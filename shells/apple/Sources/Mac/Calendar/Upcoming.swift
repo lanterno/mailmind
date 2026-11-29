@@ -1,4 +1,3 @@
-#if os(macOS)
 import SwiftUI
 
 /// When an event is, in the few words a list has room for, as the page's `eventWhen` and `meetingWhen` say it. The
@@ -97,6 +96,7 @@ enum EventWhen {
     }
 }
 
+#if os(macOS)
 /// Today and next: the events in your mail's invites from now on, each beside when it is, as the brief's side shows
 /// them (`/api/upcoming`). A recurring series shows each time it falls.
 struct UpcomingList: View {

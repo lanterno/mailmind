@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+#endif
 import Observation
 import SwiftUI
 
@@ -116,6 +117,7 @@ enum SuggestedTime {
     }
 }
 
+#if os(macOS)
 /// The card of what a message proposes, with a form for each event and task found.
 struct SuggestionCard: View {
     let copy: MailCopy

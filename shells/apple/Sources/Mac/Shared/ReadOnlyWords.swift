@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// What the app says of read only (Settings › General's switch, `MAILMIND_PROFILE=read-only`), in the page's words and
@@ -39,7 +38,11 @@ enum ReadOnlyWords {
     /// Where it is turned off: Settings › General's switch, which only a person's own run has
     /// (`ReadOnlyRun.switchable`). A demo or a test run is read only as it was started, and has no switch to name.
     private static let turnOff = String(localized: "Turn it off in Settings › General.")
+    #if os(macOS)
     private static let switchable = CoreHome.isAPersonsRun()
+    #else
+    private static let switchable = false
+    #endif
 
     /// Whether `error` is read only's refusal.
     static func refuses(_ error: any Error) -> Bool {
@@ -52,4 +55,3 @@ enum ReadOnlyWords {
         refuses(error) ? refused : otherwise()
     }
 }
-#endif

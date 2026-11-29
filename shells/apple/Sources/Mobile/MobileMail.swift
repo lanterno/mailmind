@@ -171,9 +171,11 @@ struct MobileMail: View {
     private struct ComposeDestination: Identifiable {
         let id = UUID()
         let original: API.MessageOpened?
+        var mode: API.ComposeMode = .reply
     }
     @State private var composing: ComposeDestination?
     @State private var choosingMailbox = false
+    @State private var moving: API.FolderRow?
     @State private var deleting: API.FolderRow?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
@@ -195,7 +197,7 @@ struct MobileMail: View {
                     }
                 }
                 .sheet(item: $composing) { destination in
-                    MobileCompose(core: core, accounts: store.accounts, reply: destination.original) {
+                    MobileCompose(core: core, accounts: store.accounts, reply: destination.original, mode: destination.mode) {
                         store.notice = .init("Message queued")
                     }
                 }
@@ -245,11 +247,27 @@ struct MobileMail: View {
             }
         }
         .sheet(isPresented: $choosingMailbox) {
-            MobileFolders(core: core, accounts: store.accounts, current: mailbox.folder) { folder in
+            MobileFolders(core: core, accounts: store.accounts, current: mailbox.folder, open: { source in
+                choosingMailbox = false
+                selected = source
+                path = [source]
+            }) { folder in
                 mailbox.folder = folder
                 mailbox.query = ""
                 selected = nil
                 path = []
+            }
+        }
+        .sheet(isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } })) {
+            if let row = moving {
+                MobileMove(core: core, row: row) { folder in
+                    let id = UUID()
+                    let moved = try await core.post(API.Post.Move.self, API.MoveToBody(folder: row.folder, key: row.key,
+                        mutationId: id.uuidString, to: folder, uid: row.uid, undoGroup: id.uuidString))
+                    if selected == MailCopy(row) { selected = nil }
+                    store.notice = .init("Moved to " + folder, id: id, subject: row.subject, undoable: moved.undoable)
+                    await mailbox.load(core)
+                }
             }
         }
         .confirmationDialog("Move this message to Trash?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -284,7 +302,7 @@ struct MobileMail: View {
     }
 
     private func reader(_ core: Core, _ copy: MailCopy) -> some View {
-        MobileReader(core: core, copy: copy, markedRead: mailbox.markedRead) { message in composing = ComposeDestination(original: message) }
+        MobileReader(core: core, copy: copy, markedRead: mailbox.markedRead) { message, mode in composing = ComposeDestination(original: message, mode: mode) }
             .id(copy)
     }
 
@@ -311,9 +329,18 @@ struct MobileMail: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(selected == copy && sizeClass == .regular ? .isSelected : [])
                         .listRowBackground(selected == copy && sizeClass == .regular ? Color.accentColor.opacity(0.10) : nil)
+                            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                                Button(row.seen ? "Mark unread" : "Mark read", systemImage: row.seen ? "envelope.badge" : "envelope.open") {
+                                    Task { await flag(row, .seen, on: !row.seen, core: core) }
+                                }.tint(.blue)
+                                Button(row.flagged ? "Unstar" : "Star", systemImage: row.flagged ? "star.slash" : "star") {
+                                    Task { await flag(row, .flagged, on: !row.flagged, core: core) }
+                                }.tint(.orange)
+                            }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button("Archive", systemImage: "archivebox") { Task { await file(row, core: core, trash: false) } }
                                     .tint(.indigo).disabled(store.filing)
+                                Button("Move", systemImage: "folder") { moving = row }.tint(.teal)
                                 Button("Trash", systemImage: "trash", role: .destructive) { deleting = row }
                                     .disabled(store.filing)
                             }
@@ -379,6 +406,14 @@ struct MobileMail: View {
     }
 
     private func compose() { composing = ComposeDestination(original: nil) }
+
+    private func flag(_ row: API.FolderRow, _ flag: API.FlagName, on: Bool, core: Core) async {
+        do {
+            _ = try await core.post(API.Post.Flag.self, .init(flag: flag, folder: row.folder, key: row.key,
+                                                            mutationId: UUID().uuidString, on: on, uid: row.uid))
+            await mailbox.load(core)
+        } catch { mailbox.issue = mobileProblem(error) }
+    }
 
     private func file(_ row: API.FolderRow, core: Core, trash: Bool) async {
         guard !store.filing else { return }

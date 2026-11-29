@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// What the mailbox says, in the page's words (features/mailbox/rows.ts, app/App.tsx, lib/emptyWords.ts), so a person
@@ -133,6 +132,7 @@ enum Words {
 }
 
 extension Place {
+    #if os(macOS)
     /// The list's title as the page names it (`title` in useMailbox.ts), with the account's folders to name a folder by.
     func title(folders: [API.RailFolder]) -> String {
         switch self {
@@ -145,5 +145,5 @@ extension Place {
         case .desk(let screen): return screen.title
         }
     }
+    #endif
 }
-#endif

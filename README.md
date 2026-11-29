@@ -27,8 +27,18 @@ source checkout, run `just apple demo`. [Features](#features) · [Roadmap](ROADM
 
 The native mobile app connects to IMAP and SMTP directly. On iPhone, tap a message to read or reply. On iPad,
 keep the mailbox and reader side by side. The Mailboxes button opens each account’s folders, including Drafts.
-The Brief tab explains what goes to the AI provider and lets you request a briefing. Mail is encrypted on the
-device, and account passwords are kept in its Keychain.
+In **Accounts**, enter your address to detect a provider, or choose Gmail, GentleMail or custom IMAP.
+You can test the connection before saving it. Proton Bridge requires the desktop app.
+Mail is encrypted on the device and account passwords are stored in its Keychain.
+
+Open a message’s **Message actions** menu to forward, reply to everyone, snooze, summarize, or find dates
+and tasks. The **Brief** tab brings together your inbox, upcoming invitations and saved tasks. With AI
+configured, you can ask questions with links to source messages, request a weekly review, or preview a bulk
+mail action. Use **Mailboxes → Documents** to find an attachment by filename, sender or subject. **Rules and filters** lets you
+manage saved sender decisions, preview an inbox cleanup, and create filters. Scheduled messages are available
+under **Mailboxes → Outbox**. Keep MailMind open for delivery.
+
+[![Three iPhone screenshots with fictional mail showing the provider picker, the daily brief and the message actions menu.](docs/images/mobile-features.webp)](docs/images/mobile-features.webp)
 
 [![MailMind on iPhone showing the unified inbox and on iPad showing a message alongside the inbox. Both devices show fictional mail.](docs/images/mobile.webp)](docs/images/mobile.webp)
 

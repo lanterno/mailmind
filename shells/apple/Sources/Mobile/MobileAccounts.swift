@@ -23,7 +23,7 @@ struct MobileAccounts: View {
                     ContentUnavailableView {
                         Label("Connect your mailbox", systemImage: "envelope")
                     } description: {
-                        Text("Add an IMAP account to read and send mail on this device.")
+                        Text("Connect your email address to read and send mail on this device.")
                     } actions: {
                         Button("Add Account") { editing = AccountEditor() }
                             .buttonStyle(.borderedProminent)
@@ -70,7 +70,7 @@ struct MobileAccounts: View {
                 }
             }
             .sheet(item: $editing) { item in
-                MobileAccountForm(core: core, row: item.row) {
+                MobileAccountForm(core: core, row: item.row, known: accounts.compactMap(\.email)) {
                     editing = nil
                     await load()
                     await changed()
@@ -94,80 +94,80 @@ struct MobileAccounts: View {
 private struct MobileAccountForm: View {
     let core: Core
     let row: API.AccountRow?
+    let known: [String]
     let changed: () async -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var email: String
-    @State private var alias: String
-    @State private var password = ""
-    @State private var incoming: String
-    @State private var outgoing: String
-    @State private var imapPort: String
-    @State private var smtpPort: String
-    @State private var imapStartTLS: Bool
-    @State private var smtpStartTLS: Bool
+    @State private var draft: AccountDraft
+    @State private var automatic = true
     @State private var working = false
     @State private var result: String?
     @State private var error: String?
     @State private var removing = false
 
-    init(core: Core, row: API.AccountRow?, changed: @escaping () async -> Void) {
+    init(core: Core, row: API.AccountRow?, known: [String], changed: @escaping () async -> Void) {
         self.core = core
         self.row = row
+        self.known = known
         self.changed = changed
-        _email = State(initialValue: row?.email ?? "")
-        _alias = State(initialValue: row?.alias ?? "")
-        _incoming = State(initialValue: row?.host ?? "")
-        _outgoing = State(initialValue: row?.smtpHost ?? "")
-        _imapPort = State(initialValue: String(row?.port ?? 993))
-        _smtpPort = State(initialValue: String(row?.smtpPort ?? 587))
-        _imapStartTLS = State(initialValue: row?.starttls ?? false)
-        _smtpStartTLS = State(initialValue: row?.smtpStarttls ?? true)
-    }
-
-    private var imap: Bool { row == nil || row?.type == "imap" }
-    private var credential: JSONValue? {
-        password.isEmpty ? nil : .object(["style": .string("keychain"), "value": .string(password)])
-    }
-    private var fields: API.AccountBody {
-        .init(alias: alias, credential: credential, email: email.trimmingCharacters(in: .whitespacesAndNewlines),
-              host: imap ? .string(incoming.trimmingCharacters(in: .whitespacesAndNewlines)) : nil,
-              port: imap ? .number(Double(imapPort) ?? 993) : nil,
-              smtpHost: imap ? .string(outgoing.trimmingCharacters(in: .whitespacesAndNewlines)) : nil,
-              smtpPort: imap ? .number(Double(smtpPort) ?? 587) : nil,
-              smtpStarttls: imap ? smtpStartTLS : nil, starttls: imap ? imapStartTLS : nil,
-              type: .string(row?.type ?? "imap"))
+        _draft = State(initialValue: AccountDraft(editing: row))
     }
 
     private var valid: Bool {
-        guard Addresses.looksLikeAddress(email), row != nil || !password.isEmpty else { return false }
-        guard imap else { return true }
-        return !incoming.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            UInt16(imapPort).map { $0 > 0 } == true && UInt16(smtpPort).map { $0 > 0 } == true
+        guard draft.alreadySetUp(among: known) == nil, draft.problem == nil, draft.type != .proton, Addresses.looksLikeAddress(draft.address) else { return false }
+        return draft.type != .imap || (UInt16(draft.port).map { $0 > 0 } == true && UInt16(draft.smtpPort).map { $0 > 0 } == true)
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Email address", text: $email)
+                Section("Mailbox") {
+                    TextField("Email address", text: $draft.email)
                         .keyboardType(.emailAddress).textContentType(.username)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().disabled(row != nil)
-                    TextField("Account name (optional)", text: $alias)
-                    SecureField(row == nil ? "App password" : "New password (optional)", text: $password)
-                        .textContentType(.password).privacySensitive()
-                } header: {
-                    Text("Mailbox")
-                } footer: {
-                    Text("Use your provider’s app password if required. MailMind keeps the password in this device’s Keychain.")
+                    if row == nil {
+                        Picker("Provider", selection: Binding(get: { automatic ? "auto" : draft.type.rawValue }, set: { value in
+                            automatic = value == "auto"
+                            draft.found = nil
+                            draft.pick(AccountDraft.Kind(rawValue: value) ?? .imap)
+                        })) {
+                            Text("Detect from address").tag("auto")
+                            ForEach(AccountDraft.Kind.allCases) { Text($0.label).tag($0.rawValue) }
+                        }
+                    } else { LabeledContent("Provider", value: draft.type.label) }
+                    if let duplicate = draft.alreadySetUp(among: known) { Text(duplicate).font(.footnote) }
+                    if let words = draft.presetWords {
+                        switch words {
+                        case .fits(let text): Text(text).font(.footnote)
+                        case .offer(let text, let button): Text(text); Button(button) { draft.useFound() }
+                        }
+                    }
+                    if draft.type == .proton {
+                        Text("Proton Bridge runs on a desktop computer. Connect this mailbox in MailMind on your Mac.")
+                    } else {
+                        if let note = draft.note { Text(note).font(.footnote) }
+                        if draft.typesPassword && !draft.unsupported {
+                            SecureField(draft.type == .gentlemail ? "GentleMail API key" : draft.passwordPrompt, text: $draft.password)
+                                .textContentType(.password).privacySensitive().accessibilityLabel(draft.type == .gentlemail ? "API key" : "Password")
+                        }
+                        if let link = draft.link, let url = URL(string: link.url) { Link("Provider setup instructions", destination: url) }
+                    }
                 }
-                if imap {
-                    server("Incoming mail", host: $incoming, port: $imapPort, tls: $imapStartTLS,
+                if draft.type == .imap && !draft.unsupported {
+                    server("Incoming mail", host: $draft.host, port: $draft.port, tls: $draft.security,
                            prompt: "IMAP hostname", tlsPort: "993", startPort: "143")
-                    server("Outgoing mail", host: $outgoing, port: $smtpPort, tls: $smtpStartTLS,
+                    server("Outgoing mail", host: $draft.smtpHost, port: $draft.smtpPort, tls: $draft.smtpSecurity,
                            prompt: "SMTP hostname (defaults to IMAP)", tlsPort: "465", startPort: "587")
+                } else if draft.type == .gentlemail {
+                    Section("GentleMail server") {
+                        TextField("Hostname", text: $draft.host).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(row != nil)
+                    }
+                }
+                Section("Identity") {
+                    TextField("Account name (optional)", text: $draft.alias)
+                    TextField("Signature", text: $draft.signature, axis: .vertical)
                 }
                 Section {
-                    Button(row != nil && password.isEmpty ? "Test Saved Connection" : "Test Connection") {
+                    Button(row != nil && draft.password.isEmpty ? "Test Saved Connection" : "Test Connection") {
                         Task { await test() }
                     }
                     .disabled(!valid)
@@ -180,9 +180,19 @@ private struct MobileAccountForm: View {
                     }
                 }
             }
+            .onChange(of: automatic ? draft.presetQuery : nil) { draft.found = nil }
+            .task(id: automatic ? draft.presetQuery : nil) {
+                guard automatic, let address = draft.presetQuery else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(400))
+                    let found = try await core.get(API.Get.AccountsPreset.self, ["email": address])
+                    guard !Task.isCancelled, automatic, draft.presetQuery == address else { return }
+                    draft.take(found)
+                } catch { }
+            }
             .disabled(working)
             .interactiveDismissDisabled(working)
-            .navigationTitle(row == nil ? "Add IMAP account" : "Account settings")
+            .navigationTitle(row == nil ? "Add account" : "Account settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working) }
@@ -201,16 +211,16 @@ private struct MobileAccountForm: View {
         }
     }
 
-    private func server(_ title: String, host: Binding<String>, port: Binding<String>, tls: Binding<Bool>,
+    private func server(_ title: String, host: Binding<String>, port: Binding<String>, tls: Binding<AccountDraft.Security>,
                         prompt: String, tlsPort: String, startPort: String) -> some View {
         Section(title) {
             TextField(prompt, text: host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
             Picker("Security", selection: tls) {
-                Text("TLS").tag(false)
-                Text("STARTTLS").tag(true)
+                Text("TLS").tag(AccountDraft.Security.tls)
+                Text("STARTTLS").tag(AccountDraft.Security.starttls)
             }
             .onChange(of: tls.wrappedValue) { old, now in
-                if port.wrappedValue == (old ? startPort : tlsPort) { port.wrappedValue = now ? startPort : tlsPort }
+                if port.wrappedValue == (old == .starttls ? startPort : tlsPort) { port.wrappedValue = now == .starttls ? startPort : tlsPort }
             }
             LabeledContent("Port") {
                 TextField("Port", text: port).keyboardType(.numberPad).multilineTextAlignment(.trailing)
@@ -224,13 +234,9 @@ private struct MobileAccountForm: View {
         error = nil
         result = nil
         defer { working = false }
-        let body = fields
-        let draft = API.AccountDraft(credential: body.credential, email: body.email, host: body.host, port: body.port,
-                                     smtpHost: body.smtpHost, smtpPort: body.smtpPort, smtpStarttls: body.smtpStarttls,
-                                     starttls: body.starttls, type: body.type)
+        guard let body = draft.test else { return }
         do {
-            let answer = try await SecretPost.post(core, API.Post.AccountsTest.self,
-                                             credential == nil ? .init(email: email) : .init(draft: draft))
+            let answer = try await SecretPost.post(core, API.Post.AccountsTest.self, body)
             switch answer {
             case .loggedIn: result = "Connection successful"
             case .couldntLogIn(let failure): error = failure.says
@@ -244,9 +250,9 @@ private struct MobileAccountForm: View {
         error = nil
         defer { working = false }
         do {
-            if row == nil { _ = try await SecretPost.post(core, API.Post.AccountsAdd.self, fields) }
-            else { _ = try await SecretPost.post(core, API.Post.AccountsEdit.self, fields) }
-            password = ""
+            if row == nil { _ = try await SecretPost.post(core, API.Post.AccountsAdd.self, draft.body) }
+            else { _ = try await SecretPost.post(core, API.Post.AccountsEdit.self, draft.body) }
+            draft.forgetPassword()
             core.woke()
             await changed()
         } catch { self.error = (error as? Problem)?.description ?? "Couldn’t save this account." }

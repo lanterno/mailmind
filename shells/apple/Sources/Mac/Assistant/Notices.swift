@@ -1,5 +1,4 @@
-#if os(macOS)
-import AppKit
+import Foundation
 import Observation
 import SwiftUI
 
@@ -51,6 +50,7 @@ final class DeskNotices {
     }
 }
 
+#if os(macOS)
 /// The notice as one of the window's toasts, with Undo when what it says can be taken back. Once the window relays
 /// notices to the mailbox, its toast says them instead, and this stays empty.
 struct DeskNoticeBanner: View {

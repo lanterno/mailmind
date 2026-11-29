@@ -1,4 +1,3 @@
-#if os(macOS)
 import Observation
 import SwiftUI
 
@@ -56,6 +55,7 @@ final class AskModel {
     }
 }
 
+#if os(macOS)
 /// The answer, in the list's place, as Meadow's palette shows one (`.answer`): on a moss wash, what you asked, the
 /// answer in the AI's voice, and the mail it cites as numbered rows (`.cite`). Opening a source leaves the answer on
 /// screen.

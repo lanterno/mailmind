@@ -1,4 +1,3 @@
-#if os(macOS)
 import Observation
 import SwiftUI
 
@@ -78,6 +77,7 @@ final class InviteReplies {
     }
 }
 
+#if os(macOS)
 /// An invite's card in the message, as Meadow's `.invite` draws it (#44): a calendar's leaf with the day, what it
 /// is, when and where, who asked and who's coming, the answers, and Add to calendar for the invite's own file.
 struct InviteCard: View {

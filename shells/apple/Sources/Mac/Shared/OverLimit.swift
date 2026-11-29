@@ -1,5 +1,8 @@
 #if os(macOS)
 import AppKit
+#else
+import Foundation
+#endif
 
 /// Today's AI spending and its daily limit, in millionths of a dollar, as an over-limit refusal says them: a 402 with
 /// `over_limit`, `spent_micros` and `limit_micros`.
@@ -12,12 +15,14 @@ struct OverLimit: Equatable, Sendable {
     static let goOver = String(localized: "Go over the limit")
     static let notNow = String(localized: "Not now")
 
+    #if os(macOS)
     var question: String {
         String(localized: """
             MailMind has spent \(StatusWords.dollars(spentMicros)) on AI today, and its daily limit is \
             \(StatusWords.dollars(limitMicros)). Go over the limit for this?
             """)
     }
+    #endif
 }
 
 extension OverLimit {
@@ -63,6 +68,7 @@ extension OverLimitRoutes {
     }
 }
 
+#if os(macOS)
 /// The question on screen. Calls that reach the limit while it is up share its one answer, as the page's do, so
 /// several at once ask once.
 @MainActor

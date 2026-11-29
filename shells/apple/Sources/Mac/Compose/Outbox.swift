@@ -1,4 +1,3 @@
-#if os(macOS)
 import Observation
 import SwiftUI
 
@@ -77,7 +76,11 @@ final class OutboxTray {
     }
 
     /// What a draft saved while read only was on is: kept on this Mac, until it is saved again with read only off.
+    #if os(macOS)
     static let kept = String(localized: "Kept on this Mac")
+    #else
+    static let kept = String(localized: "Kept on this device")
+    #endif
 
     /// Why a draft waits: kept on this Mac, or on its way to its server, or, while read only is on, queued earlier for
     /// the next run that writes.
@@ -177,6 +180,7 @@ extension API.PendingChange: Identifiable {}
 extension API.WaitingDraft: Identifiable {}
 extension API.OutboxItem: Identifiable {}
 
+#if os(macOS)
 /// The top bar's outbox: shown while something is going or failed, with how many. Its tray is the composing model's,
 /// read from launch: a task hung on the button would never run while nothing shows it.
 struct OutboxButton: View {

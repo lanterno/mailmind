@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// The routes as the mailbox calls them: a GET or a POST as its generated types, a refusal thrown as its `Problem`,
@@ -24,7 +23,11 @@ struct Wire: OverLimitRoutes {
     init(_ core: Core) {
         send = { method, target, body in await core.send(method, target, body) }
         sendOverLimit = { method, target, body in await core.send(method, target, body, overLimit: true) }
+        #if os(macOS)
         asksOverLimit = { await OverLimitQuestion.onScreen.ask($0) }
+        #else
+        asksOverLimit = nil
+        #endif
     }
 
     /// What `route` answers to a GET with `query`.
@@ -54,4 +57,3 @@ struct Wire: OverLimitRoutes {
         return NotJSON(data: answer.body, contentType: answer.contentType)
     }
 }
-#endif

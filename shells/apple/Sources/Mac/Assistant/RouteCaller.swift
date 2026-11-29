@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// What the assistant's, curation's, attention's and the calendar's models ask of the core: a route's GET or POST as
@@ -50,7 +49,9 @@ enum DeskRefusal {
     /// Read only's refusal says so in the app's own words.
     static func words(_ error: any Error, else fallback: String) -> String {
         guard let problem = error as? Problem else { return fallback }
+        #if os(macOS)
         if problem.isReadOnly { return ReadOnlyWords.refused }
+        #endif
         return problem.detail.flatMap { $0.isEmpty ? nil : $0 } ?? fallback
     }
 
@@ -92,4 +93,3 @@ extension MailCopy {
         API.ACopy(folder: folder, key: key, uid: uid)
     }
 }
-#endif

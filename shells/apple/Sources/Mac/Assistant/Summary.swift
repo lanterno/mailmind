@@ -1,4 +1,3 @@
-#if os(macOS)
 import Observation
 import SwiftUI
 
@@ -53,6 +52,7 @@ final class SummaryCards {
     }
 }
 
+#if os(macOS)
 /// The card, as Meadow's summary note draws it (`.note`, #44): the stored summary with no call made, the AI reading,
 /// what went wrong, or the summary written; its lead in moss, its points, the next step with the reply written ahead
 /// when there is one, and a foot that says whose words these are not.

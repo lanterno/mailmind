@@ -1,4 +1,3 @@
-#if os(macOS)
 import SwiftUI
 
 /// Short, on-demand instructions attached to the feature they describe.
@@ -24,7 +23,12 @@ enum FeatureGuide: String, CaseIterable {
         case .brief: "Your AI provider uses inbox summaries to write an overview of the day. Select a linked phrase to open the message behind it."
         case .gate: "Let in saves a rule that keeps this sender’s mail in your inbox. Screen out saves a rule that keeps it out."
         case .ask: "MailMind finds messages that match your question and sends excerpts to your selected AI provider. Open a numbered source to read the original."
-        case .plan: "Describe an action and the mail it applies to, such as “archive newsletters older than a week.” Press Return to see a preview."
+        case .plan:
+            #if os(macOS)
+            "Describe an action and the mail it applies to, such as “archive newsletters older than a week.” Press Return to see a preview."
+            #else
+            "Describe an action and the mail it applies to, such as “archive newsletters older than a week.”"
+            #endif
         case .writing: "Rewrite sends your selected words to your AI provider. With no selection, it rewrites the whole body. Undo restores the previous wording."
         case .week: "Your AI provider brings together the past week’s mail, meetings and follow-ups. Open an item to return to its original message."
         case .commitments: "Your tasks are items you confirmed from mail. The “From your mail” list shows actions the AI identified in messages."
@@ -48,6 +52,16 @@ enum FeatureGuide: String, CaseIterable {
     }
 }
 
+/// Both Apple presentations use the same help text and reading order.
+struct GuideInstructions: View {
+    let guide: FeatureGuide
+    var body: some View {
+        Text(guide.explanation)
+        Text(guide.nextStep)
+    }
+}
+
+#if os(macOS)
 struct FeatureHelp: View {
     let guide: FeatureGuide
     var labeled = false
@@ -83,8 +97,7 @@ struct FeatureGuideCard: View {
                 .font(.meadow(.display, 19, .semibold))
                 .foregroundStyle(meadow.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text(guide.explanation)
-            Text(guide.nextStep)
+            GuideInstructions(guide: guide)
         }
         .font(.meadow(.ui, 14))
         .foregroundStyle(meadow.ink2)

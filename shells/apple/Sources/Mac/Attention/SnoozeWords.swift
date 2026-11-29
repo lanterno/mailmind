@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// What a snooze says once the server has taken it: until when, as a send's time is said ("tomorrow 8:00",
@@ -20,4 +19,3 @@ enum SnoozeWords {
         return String(localized: "Snoozed “\(short)” until \(when)")
     }
 }
-#endif

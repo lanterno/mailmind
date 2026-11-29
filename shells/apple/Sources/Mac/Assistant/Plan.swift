@@ -1,4 +1,3 @@
-#if os(macOS)
 import Observation
 import SwiftUI
 
@@ -176,6 +175,7 @@ final class PlanModel {
 /// A bulk action in the palette's `!` mode, on the mockup's preview card (`.preview-bulk`): what to say while nothing
 /// is planned, the planning, what went wrong, a plan that reads as a search, and the plan itself with its press.
 /// Nothing is planned until Return, and nothing runs until the press.
+#if os(macOS)
 struct PlanCard: View {
     let model: PlanModel
     /// What is typed after the `!`.

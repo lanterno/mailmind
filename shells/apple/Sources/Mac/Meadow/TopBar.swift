@@ -32,21 +32,31 @@ struct MeadowTopBar: View {
             MeadowSearchBox(app: app, mailbox: mailbox)
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
-            HStack(spacing: 6) {
-                SoonPill(status: status)
-                StatusPill(status: status)
-                OutboxButton()
-                themeButton
-                keysButton
-                composeButton
+            if #available(macOS 26.0, *) {
+                actions
+                    .padding(4)
+                    .glassEffect(.regular, in: .capsule)
+            } else {
+                actions
             }
-            .fixedSize()
         }
         .padding(.leading, Self.leading(lights: lights, fullScreen: fullScreen))
         .padding(.trailing, 10)
         .frame(height: ShellLayout.topBar)
         .background { WindowDragArea() }
         .background { if lights > 0 { FullScreenWatch { fullScreen = $0 } } }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 6) {
+            SoonPill(status: status)
+            StatusPill(status: status)
+            OutboxButton()
+            themeButton
+            keysButton
+            composeButton
+        }
+        .fixedSize()
     }
 
     private var railButton: some View {

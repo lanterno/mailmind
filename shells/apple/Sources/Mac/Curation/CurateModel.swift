@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import Observation
 
@@ -108,6 +107,7 @@ final class CurateModel {
 
     @ObservationIgnored let link: CoreLink
     @ObservationIgnored let notices: DeskNotices
+    @ObservationIgnored var nextUndoGroup: () -> String = newUndoGroup
     @ObservationIgnored var changed: () -> Void = {}
     /// Opens a sender's unsubscribe page in the person's browser, where nothing is sent on its own.
     @ObservationIgnored var openPage: (URL) -> Void = { _ in }
@@ -202,7 +202,7 @@ final class CurateModel {
         do {
             done = try await routes.post(API.Post.CleanupExecute.self, API.CleanupBody(
                 blockScope: asked.scope, confirmToken: asked.preview.confirmToken, doUnsubscribe: asked.unsubscribe,
-                fromAddr: sender, undoGroup: newUndoGroup()))
+                fromAddr: sender, undoGroup: nextUndoGroup()))
         } catch {
             notices.say(ReadOnlyWords.said(error, else: String(localized: "Cleanup failed")), refused: true)
             return
@@ -271,7 +271,7 @@ final class CurateModel {
         notices.say(String(localized: "Cleaning up \(countNoun(senders.count, "sender", "senders"))…"))
         do {
             let done = try await routes.post(API.Post.CleanupBatch.self, API.BatchCleanupBody(
-                senders: senders, undoGroup: newUndoGroup()))
+                senders: senders, undoGroup: nextUndoGroup()))
             let failed = done.sweepFailed > 0 ? String(localized: " · \(done.sweepFailed) failed") : ""
             offer(String(localized: "Blocked \(done.blocked.count) · swept \(done.swept)") + failed,
                   undo: String(localized: "Clean Up"))
@@ -321,7 +321,7 @@ final class CurateModel {
         notices.say(String(localized: "Sweeping \(armed.planned)…"))
         do {
             let swept = try await routes.post(API.Post.Sweep.self, API.SweepBody(
-                account: armed.account, dryRun: false, undoGroup: newUndoGroup()))
+                account: armed.account, dryRun: false, undoGroup: nextUndoGroup()))
             if let result = swept.results.first {
                 let unverified = (result.stragglers ?? []).count
                 let words = result.error.map {
@@ -497,4 +497,3 @@ final class CurateModel {
         await load()
     }
 }
-#endif

@@ -1,7 +1,7 @@
-#if os(macOS)
 import Foundation
 import Observation
 
+#if os(macOS)
 /// A lane's search (discovery/Lanes.tsx): Feed's newsletters and Paper Trail's receipts, read 200 at a time and 200
 /// more when asked, as the page's list reads a search. A lane shows its hits as cards or a ledger, not as rows, so it
 /// keeps them as the server sent them: a ledger reads their dates.
@@ -83,6 +83,8 @@ final class LaneModel {
         change(&hits[at])
     }
 }
+
+#endif
 
 /// The Document Hub (discovery/Docs.tsx): every attachment across the accounts, which the server filters, groups and
 /// pages, so a search reaches every file and not only those read.
@@ -214,7 +216,7 @@ final class DocumentsModel {
     private func page(offset: Int) async throws -> API.Documents {
         let q = typed.trimmingCharacters(in: .whitespaces)
         return try await wire.get(API.Get.Documents.self, [
-            "limit": String(Lists.pageSize), "offset": String(offset), "kind": kind?.rawValue,
+            "limit": String(200), "offset": String(offset), "kind": kind?.rawValue,
             "q": q.isEmpty ? nil : q, "group": showing.grouping?.rawValue,
         ])
     }
@@ -238,6 +240,7 @@ final class DocumentsModel {
         }
     }
 
+    #if os(macOS)
     /// Meadow's icon for a kind of file.
     static func icon(_ kind: API.DocumentKind) -> MeadowIcon {
         switch kind {
@@ -249,5 +252,5 @@ final class DocumentsModel {
         case .other: .clip
         }
     }
+    #endif
 }
-#endif

@@ -3,12 +3,66 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
+private struct MobileSuggestions: View {
+    let copy: MailCopy
+    let found: API.Extracted
+    let cards: SuggestionCards
+    let export: (API.EventFile) -> Void
+    @State private var saved: Set<Int> = []
+    @State private var busy = false
+    @State private var problem: String?
+
+    var body: some View {
+        GroupBox("Suggested dates and tasks") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(found.events.isEmpty && found.tasks.isEmpty ? "No dates or tasks found." : "Review each suggestion before adding it.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                ForEach(Array(found.tasks.enumerated()), id: \.offset) { index, task in
+                    Text(task.title).font(.headline)
+                    if let due = task.due { Text(due).font(.caption) }
+                    Button(saved.contains(index) ? "Task added" : "Add task") {
+                        Task {
+                            busy = true
+                            defer { busy = false }
+                            do {
+                                try await cards.addTask(from: copy, title: task.title, due: task.due ?? "")
+                                saved.insert(index)
+                            } catch { problem = mobileProblem(error) }
+                        }
+                    }.disabled(busy || saved.contains(index))
+                }
+                ForEach(Array(found.events.enumerated()), id: \.offset) { _, event in
+                    Text(event.title).font(.headline)
+                    Text(EventWhen.long(start: event.start, allDay: event.allDay))
+                    if !event.place.isEmpty { Text(event.place).font(.caption) }
+                    Button("Save calendar file") {
+                        Task {
+                            busy = true
+                            defer { busy = false }
+                            do {
+                                export(try await cards.event(from: copy, title: event.title, start: event.start,
+                                    end: event.end ?? "", place: event.place))
+                            } catch { problem = mobileProblem(error) }
+                        }
+                    }.disabled(busy)
+                }
+                if let problem { Text(problem).foregroundStyle(.secondary) }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 /// Read one specific mailbox copy, including its envelope and attachments.
 struct MobileReader: View {
     let core: Core
     let copy: MailCopy
     let markedRead: (MailCopy) -> Void
-    let reply: (API.MessageOpened) -> Void
+    let reply: (API.MessageOpened, API.ComposeMode) -> Void
+    @State private var notices = DeskNotices()
+    @State private var invitations: InviteReplies?
+    @State private var attention: AttentionModel?
+    @State private var suggestions: SuggestionCards?
+    @State private var summaries: SummaryCards?
     @State private var opened: API.MessageOpened?
     @State private var problem: String?
     @State private var details = false
@@ -54,6 +108,56 @@ struct MobileReader: View {
                                 line("Mailbox", opened.account)
                             }
                         }
+                        if let invite = opened.invite, let invitations {
+                            GroupBox("Calendar invitation") {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(invite.summary).font(.headline)
+                                    Text(invite.when)
+                                    if !invite.location.isEmpty { Text(invite.location) }
+                                    if (invite.method == "REQUEST" || invite.method.isEmpty) && !(invite.organizer.email ?? "").isEmpty {
+                                        switch invitations.said[copy] {
+                                        case .sending: ProgressView()
+                                        case .queued(let response, _):
+                                            Button("Undo " + InviteReplies.words(response.decision)) { Task { await invitations.undo(copy) } }
+                                        case .sent(let response): Text(InviteReplies.words(response.decision))
+                                        default:
+                                            Menu("Respond") {
+                                                ForEach(API.RsvpDecision.allCases, id: \.self) { choice in
+                                                    Button(choice.rawValue.capitalized) { Task { await invitations.reply(to: copy, choice) } }
+                                                }
+                                            }.buttonStyle(.glass)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if let notice = notices.shown { Text(notice.text).font(.callout) }
+                        if let suggestions, let card = suggestions.card(for: copy) {
+                            switch card {
+                            case .reading: ProgressView("Finding dates and tasks")
+                            case .failed(let reason): Text(reason)
+                            case .found(let found):
+                                MobileSuggestions(copy: copy, found: found, cards: suggestions) { event in
+                                    attachment = MobileFile(data: Data(event.ics.utf8))
+                                    filename = event.filename
+                                    exporting = true
+                                }.id(copy)
+                            }
+                        }
+                        if let card = summaries?.card(for: copy) {
+                            switch card {
+                            case .writing: ProgressView("Summarizing conversation")
+                            case .failed(let reason): Text(reason)
+                            case .written(let summary):
+                                GroupBox("AI summary") {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text(summary.tldr).font(.headline)
+                                        ForEach(Array(summary.points.enumerated()), id: \.offset) { Text($0.element) }
+                                        if !summary.action.isEmpty { Text(summary.action).italic() }
+                                    }
+                                }
+                            }
+                        }
                         Divider()
                         if let body = opened.text, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             Text(verbatim: body).font(.body).lineSpacing(4).textSelection(.enabled)
@@ -95,7 +199,38 @@ struct MobileReader: View {
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         Button(opened.isDraft == true ? "Edit Draft" : "Reply",
-                               systemImage: opened.isDraft == true ? "square.and.pencil" : "arrowshape.turn.up.left") { reply(opened) }
+                               systemImage: opened.isDraft == true ? "square.and.pencil" : "arrowshape.turn.up.left") { reply(opened, .reply) }
+                    }
+                    ToolbarItem {
+                        Menu("Message actions", systemImage: "ellipsis.circle") {
+                            if opened.isDraft != true {
+                                Button("Reply All", systemImage: "arrowshape.turn.up.left.2") { reply(opened, .replyall) }
+                                Button("Forward", systemImage: "arrowshape.turn.up.right") { reply(opened, .forward) }
+                            }
+                            if let attention {
+                                Menu("Snooze", systemImage: "clock") {
+                                    ForEach(API.SnoozePreset.allCases, id: \.self) { preset in
+                                        Button(Snoozing.words(preset)) { Task { await attention.snooze([copy], .preset(preset)) } }
+                                    }
+                                    Button("Bring back now") { Task { await attention.unsnooze([copy]) } }
+                                }
+                                Menu("Conversation", systemImage: "bubble.left.and.bubble.right") {
+                                    Button("Mute") { Task { await attention.mute([copy]) } }
+                                    Button("Unmute") { Task { await attention.unmute([copy]) } }
+                                    Button("Save to Reply Later") { Task { await attention.replyLater([copy]) } }
+                                    Button("Mark Reply Later done") { Task { await attention.replyLaterDone([copy]) } }
+                                    Button("Dismiss follow-up") { Task { await attention.dismissFollowup([copy]) } }
+                                }.disabled(attention.acting)
+                            }
+                            Button("Find dates and tasks", systemImage: "calendar.badge.clock") {
+                                Task { await suggestions?.find(in: copy) }
+                            }
+                            Button("Summarize conversation", systemImage: "sparkles") {
+                                let model = summaries ?? SummaryCards(link: CoreLink(core))
+                                summaries = model
+                                Task { await model.summarize(copy) }
+                            }
+                        }
                     }
                 }
             } else if let problem {
@@ -107,7 +242,12 @@ struct MobileReader: View {
             } else { ProgressView("Opening message") }
         }
         .navigationTitle("Message").navigationBarTitleDisplayMode(.inline)
-        .task(id: copy) { await load() }
+        .task(id: copy) {
+            suggestions = SuggestionCards(link: CoreLink(core))
+            invitations = InviteReplies(link: CoreLink(core), notices: notices)
+            attention = AttentionModel(link: CoreLink(core), notices: notices)
+            await load()
+        }
         .fileExporter(isPresented: $exporting, document: attachment, contentType: .data, defaultFilename: filename) { result in
             if case .failure(let error) = result { problem = error.localizedDescription }
             attachment = nil

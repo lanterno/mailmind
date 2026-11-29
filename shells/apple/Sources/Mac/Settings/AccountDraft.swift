@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// An account as its form holds it while a person adds or edits one (settings/Settings.tsx's `ConnectionForm`): what
@@ -586,4 +585,59 @@ enum TestedOnCard: Equatable {
 fileprivate extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
-#endif
+
+/// What an account's Sync card offers to fix a sync's trouble with, beside Retry (#51): a button that opens the
+/// account's Edit sheet on the field that fixes it, worded for the account's kind.
+enum AccountFix: Equatable, Hashable, Sendable {
+    /// A new app password, which Gmail and the providers with a page for one take in place of the account's own.
+    case appPassword
+    /// The password, typed again.
+    case password
+    /// An Other IMAP account's server, whose name or port may be wrong.
+    case server
+
+    /// The button's words.
+    var button: String {
+        switch self {
+        case .appPassword: String(localized: "Enter App Password…")
+        case .password: String(localized: "Change Password…")
+        case .server: String(localized: "Edit Server…")
+        }
+    }
+
+    /// The fix for a sync's trouble of `kind` and class `error` at an account of `type` whose password is kept as
+    /// `credential` (its `style`), where the provider makes app passwords when `appPasswords`. None where the sheet
+    /// can't fix it: a Proton account's (its Bridge's password is kept in a card of its own), a password read from
+    /// 1Password or the environment (changed there), a Gmail login Google wants signed in on the web or IMAP turned
+    /// on for, and every other trouble. MailMind having no password at all (NO_PASSWORD) is fixed as a password turned
+    /// down is.
+    static func of(kind: String?, type: String?, error: String?, credential: String?, appPasswords: Bool)
+        -> AccountFix?
+    {
+        switch (kind, type) {
+        case ("NO_PASSWORD", "gmail"), ("NO_PASSWORD", "imap"):
+            guard credential != "op", credential != "env" else { return nil }
+            return type == "gmail" || appPasswords ? .appPassword : .password
+        case ("AUTH", "gmail"), ("AUTH", "imap"):
+            guard credential != "op", credential != "env" else { return nil }
+            if type == "gmail" {
+                return ["LoginNeedsWebSignIn", "LoginImapOff"].contains(error ?? "") ? nil : .appPassword
+            }
+            return appPasswords ? .appPassword : .password
+        case ("NETWORK", "imap"):
+            return .server
+        default:
+            return nil
+        }
+    }
+
+    /// Where the provider of a saved Other IMAP account makes the app password it takes, from what the server said of
+    /// its address (`/api/accounts/preset`): its page, when it is the provider whose server the account reads (a
+    /// custom domain may be any provider's) and one that takes a password at all.
+    static func providerPage(_ found: API.PresetFound?, host: String?) -> API.Link? {
+        guard let found, found.supported, let preset = found.preset, preset != .proton, preset != .gmail,
+              let link = found.link, let theirs = found.settings?.host
+        else { return nil }
+        return theirs.caseInsensitiveCompare(host ?? "") == .orderedSame ? link : nil
+    }
+}

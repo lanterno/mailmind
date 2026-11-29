@@ -1,4 +1,3 @@
-#if os(macOS)
 import Observation
 import SwiftUI
 
@@ -178,6 +177,7 @@ final class ScreenerModel {
     }
 }
 
+#if os(macOS)
 /// The Screener as Meadow's gate (`renderGate()`), across the list's and the pane's room: the gate in the meadow with
 /// "At the gate" on its sky, what the gate is for, the sender at the gate on a stack of cards (who, their latest
 /// message, who the AI thinks they are, and Let in, Screen out or Decide later), and beside it who else waits, who was

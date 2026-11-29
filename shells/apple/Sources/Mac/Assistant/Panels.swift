@@ -1,4 +1,3 @@
-#if os(macOS)
 import Observation
 import SwiftUI
 
@@ -114,6 +113,7 @@ final class ReviewModel {
     }
 }
 
+#if os(macOS)
 /// Commitments: the tasks you confirmed, then the AI's to-dos pulled from your mail, as one checkable agenda on paper.
 struct CommitmentsSheet: View {
     let tasks: TasksModel

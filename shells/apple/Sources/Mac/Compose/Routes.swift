@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// The routes as compose and the reader ask them, an AI call a person started with their leave to go over today's
@@ -20,4 +19,3 @@ func gone(_ error: any Error) -> Bool {
     guard let problem = error as? Problem else { return false }
     return problem.status == 404 || problem.status == 409
 }
-#endif

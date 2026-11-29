@@ -21,6 +21,10 @@ struct MobileCompose: View {
     @State private var lastSaved: Snapshot?
     @State private var waitingForDraftCopy = false
     @State private var conflict = false
+    @State private var previousWording: String?
+    @State private var scheduled = false
+    @State private var delivery = Date.now.addingTimeInterval(3600)
+    @State private var snippets: [API.Snippet] = []
     @State private var filePicker = false
     @State private var askClose = false
     @State private var sendWarning = ""
@@ -55,13 +59,13 @@ struct MobileCompose: View {
         let files: [ComposeFile]
     }
 
-    init(core: Core, accounts: [API.AccountRow], reply: API.MessageOpened?, didQueue: @escaping () -> Void) {
+    init(core: Core, accounts: [API.AccountRow], reply: API.MessageOpened?, mode: API.ComposeMode = .reply, didQueue: @escaping () -> Void) {
         self.core = core
         self.accounts = accounts
         self.reply = reply
         self.didQueue = didQueue
         let editing = reply?.isDraft == true
-        let seed = reply.flatMap { editing ? nil : Seeds.reply($0, all: false,
+        let seed = reply.flatMap { editing ? nil : mode == .forward ? Seeds.forward($0, budget: API.Limits.attachBytes) : Seeds.reply($0, all: mode == .replyall,
                                                               mine: SendGuard.mineSet(accounts.compactMap(\.email))) } ?? ComposeSeed()
         let sender = Seeds.sendingAccount(for: reply?.account, among: accounts)
         let initial = Envelope(seed, from: sender?.email ?? "", signature: sender?.signature ?? "")
@@ -79,6 +83,8 @@ struct MobileCompose: View {
     private var sender: API.AccountRow? { Seeds.sendingAccount(for: envelope.from, among: accounts) }
     private var title: String {
         if reply?.isDraft == true { return "Edit draft" }
+        if seed.mode == .forward { return "Forward" }
+        if seed.mode == .replyall { return "Reply All" }
         return reply == nil ? "New message" : "Reply"
     }
 
@@ -129,6 +135,7 @@ struct MobileCompose: View {
             .interactiveDismissDisabled(dirty || working)
             .task {
                 if !ready { await loadDraft() }
+                snippets = (try? await core.get(API.Get.Snippets.self).snippets) ?? []
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(8)) } catch { return }
                     await preserveDraft()
@@ -191,6 +198,30 @@ struct MobileCompose: View {
                 }
                 Button("Attach File", systemImage: "paperclip") { filePicker = true }
             }
+            Section {
+                if !snippets.isEmpty {
+                    Menu("Insert snippet") {
+                        ForEach(snippets, id: \.trigger) { snippet in
+                            Button(snippet.trigger) { envelope.body += snippet.text }
+                        }
+                    }
+                }
+                Menu("Writing tools", systemImage: "sparkles") {
+                    if seed.mode == .reply || seed.mode == .replyall {
+                        Button("Draft a reply") { Task { await assist(nil) } }
+                    }
+                    ForEach([API.RewriteOp.shorten, .elaborate, .formal, .friendly, .fix], id: \.self) { op in
+                        Button(op.rawValue.capitalized) { Task { await assist(op) } }.disabled(envelope.body.isEmpty)
+                    }
+                }
+                if let previousWording {
+                    Button("Restore previous wording") { envelope.body = previousWording; self.previousWording = nil }
+                }
+            } footer: { Text("Rewrite sends your draft to your AI provider. Draft a reply uses the conversation. Review the result before sending.") }
+            Section {
+                Toggle("Send later", isOn: $scheduled)
+                if scheduled { DatePicker("Delivery", selection: $delivery, in: Date.now...) }
+            }
             if !seed.note.isEmpty { Section { Text(seed.note).font(.footnote) } }
             if let quote = seed.quote, !quote.text.isEmpty {
                 Section {
@@ -233,6 +264,24 @@ struct MobileCompose: View {
         } catch { problem = (error as? Problem)?.description ?? "Try opening the draft again." }
     }
 
+    private func assist(_ operation: API.RewriteOp?) async {
+        guard !working else { return }
+        working = true
+        defer { working = false }
+        do {
+            let text: String
+            if let operation {
+                text = try await core.post(API.Post.AiRewrite.self, .init(op: operation, text: envelope.body)).text
+            } else if let reply {
+                text = try await core.post(API.Post.AiDraftReply.self, .init(account: envelope.from, folder: reply.folder,
+                    key: reply.key, uid: reply.uid)).body
+            } else { return }
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            previousWording = envelope.body
+            envelope.body = text
+        } catch { problem = mobileProblem(error) }
+    }
+
     private func checkSend() {
         guard !working else { return }
         problem = nil
@@ -247,12 +296,14 @@ struct MobileCompose: View {
         let redirect = seed.redirect.map { SendGuard.Snapshot.Redirect(to: $0.to, sender: $0.sender, stranger: true) }
         let snapshot = SendGuard.Snapshot(mode: seed.mode, subject: envelope.subject, subject0: original.subject,
                                           body: envelope.body, sigBlock: Seeds.signatureKept(envelope.body, signature: senderSignature),
-                                          nAttach: files.count, fwdAttach: seed.fwdAttach, reading: [], sendAfter: 0,
+                                          nAttach: files.count, fwdAttach: seed.fwdAttach, reading: [], sendAfter: scheduled ? Int(delivery.timeIntervalSince1970) : 0,
                                           now: Int(AppSeams.clock.now.timeIntervalSince1970), to: to.map(Addresses.recipient),
                                           cc: cc.map(Addresses.recipient), mine: accounts.compactMap(\.email),
                                           autoCc: seed.autoCc, fresh: [], redirect: redirect, ack: .init())
         let warnings = SendGuard.check(snapshot)
-        if SendGuard.blocks(warnings) {
+        if SendGuard.hard(warnings) {
+            problem = warnings.map { $0.line(when: { SendTimes.words($0) }).text }.joined(separator: "\n")
+        } else if SendGuard.blocks(warnings) {
             sendWarning = warnings.map { $0.line().text }.joined(separator: "\n")
             confirmSend = true
         } else { Task { await submit(sending: true) } }
@@ -365,7 +416,7 @@ struct MobileCompose: View {
                 _ = try await core.post(API.Post.Send.self, .init(account: address, attachments: files.map(\.json),
                     bcc: .strings(Addresses.split(envelope.bcc)), cc: .strings(Addresses.split(envelope.cc)),
                     draftId: seed.draftId, idempotencyKey: idempotencyKey, mode: seed.mode,
-                    originalKey: seed.origKey, resume: seed.resume?.json, subject: envelope.subject, text: envelope.body,
+                    originalKey: seed.origKey, resume: seed.resume?.json, sendAfter: scheduled ? Int(delivery.timeIntervalSince1970) : nil, subject: envelope.subject, text: envelope.body,
                     to: .strings(Addresses.split(envelope.to))))
                 didQueue()
             } else if try await !save(current, autosave: false) {

@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import Observation
 
@@ -221,4 +220,3 @@ final class AttentionModel {
         why.isEmpty ? what : "\(what): \(why)"
     }
 }
-#endif
