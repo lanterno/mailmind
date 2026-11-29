@@ -103,14 +103,15 @@ struct AskScreen: View {
     @ViewBuilder private func answered(_ question: String, _ answer: API.Answered) -> some View {
         AskAnswer(question: answer.question.isEmpty ? question : answer.question) {
             Text(answer.answer)
-                .font(.meadow(.ui, 16, .semibold))
-                .foregroundStyle(meadow.moss)
-                .lineSpacing(MeadowFace.ui.lineSpacing(size: 16, lineHeight: 1.6, weight: .semibold))
+                .font(.meadow(.read, 16))
+                .foregroundStyle(meadow.ink)
+                .lineSpacing(MeadowFace.read.lineSpacing(size: 16, lineHeight: 1.5))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .padding(.top, 8)
             if !answer.sources.isEmpty {
-                VStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 6) {
+                    MeadowSectionLabel(String(localized: "Sources"))
                     ForEach(Array(answer.sources.enumerated()), id: \.offset) { at, source in
                         let copy = MailCopy.named(key: source.key, folder: source.folder, uid: source.uid,
                                                   account: source.account)
@@ -119,7 +120,7 @@ struct AskScreen: View {
                 }
                 .padding(.top, 12)
             }
-            Text(Self.footnote(answer.sources.count))
+            Text(Self.sourceHint(answer.sources.count))
                 .font(.meadow(.ui, 12.5))
                 .foregroundStyle(meadow.ink2)
                 .padding(.top, 12)
@@ -149,18 +150,15 @@ struct AskScreen: View {
     }
 
     private static let nothingAsked = String(localized: """
-        Type ? and a question in the search, or choose Ask Your Mail in the Assistant menu. \
-        The AI answers from your mail and says what it read.
+        Start a question with ? in the search field. Try “When is my train?” MailMind looks for matching messages \
+        and includes sources you can open.
         """)
 
-    /// What the answer read and left alone (the palette's line under the cites).
-    static func footnote(_ cited: Int) -> String {
-        switch cited {
-        case 0: String(localized: "No message is cited. Nothing was changed.")
-        case 1: String(localized: "Only the message above was read. Nothing was changed.")
-        default: String(localized: "Only the messages above were read. Nothing was changed.")
-        }
+    static func sourceHint(_ count: Int) -> String {
+        count == 0 ? String(localized: "No source cited. Try a name or phrase from the message.")
+            : String(localized: "Select a source to read the original message.")
     }
+
 }
 
 /// An answer's card (`.answer`): grained moss wash, "You asked: …" in the quiet ink, the AI's mark, then what goes
@@ -172,12 +170,16 @@ private struct AskAnswer<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("You asked: “\(question)”")
-                .font(.meadow(.ui, 13))
-                .foregroundStyle(meadow.ink3)
-                .lineLimit(3)
-                .padding(.bottom, 8)
-            MeadowAIMark(String(localized: "Answer from your mail"))
+            HStack(spacing: 6) {
+                MeadowAIMark(String(localized: "Answer from your mail"))
+                Spacer(minLength: 4)
+                FeatureHelp(.ask)
+            }
+            Text(question)
+                .font(.meadow(.display, 21, .semibold))
+                .foregroundStyle(meadow.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
             content
         }
         .padding(.horizontal, 18)
@@ -213,11 +215,15 @@ private struct SourceRow: View {
                     .foregroundStyle(meadow.mossWash)
                     .frame(width: 22, height: 22)
                     .background(RoundedRectangle(cornerRadius: 6).fill(meadow.moss))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(Text(source.from ?? Self.short(source.account)).fontWeight(.bold)) — \(subject)")
-                        .font(.meadow(.ui, 13))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(subject)
+                        .font(.meadow(.ui, 14, .semibold))
                         .foregroundStyle(meadow.ink)
                         .lineLimit(2)
+                    Text(source.from.flatMap { $0.isEmpty ? nil : $0 } ?? Self.short(source.account))
+                        .font(.meadow(.ui, 12.5, .medium))
+                        .foregroundStyle(meadow.ink2)
+                        .lineLimit(1)
                     if !source.snippet.isEmpty {
                         Text(String(source.snippet.prefix(140)))
                             .font(.meadow(.ui, 12.5))

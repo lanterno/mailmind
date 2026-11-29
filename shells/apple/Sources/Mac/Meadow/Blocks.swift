@@ -192,7 +192,7 @@ struct MeadowButtonStyle: ButtonStyle {
     /// Its height (`min-height`), and a square button's width.
     var height: CGFloat { small ? 28 : 34 }
     var radius: CGFloat { small ? 8 : 10 }
-    var font: Font { .meadow(.ui, small ? 12.5 : 13.5, .bold) }
+    var font: Font { .meadow(.ui, small ? 13 : 14, .semibold) }
 
     /// Its box: rounded, but square on the side it is joined on.
     var shape: UnevenRoundedRectangle {
@@ -241,11 +241,13 @@ private struct MeadowButtonBody: View {
                     }
             }
             .contentShape(style.shape)
-            .offset(y: isPressed ? 1 : 0)
+            .scaleEffect(isPressed && !still ? 0.98 : 1)
+            .brightness(isPressed ? -0.045 : 0)
             .opacity(enabled ? 1 : 0.45)
             .meadowFocusRing(focused)
             .onHover { hovering = $0 && enabled }
             .animation(still ? nil : .easeOut(duration: 0.12), value: hovering)
+            .animation(still ? nil : .easeOut(duration: 0.11), value: isPressed)
     }
 
     static let highlight = MeadowShadow(x: 0, y: 1, blur: 0, spread: 0, color: Color(meadow: 0xFFFFFF, opacity: 0.16),
@@ -417,7 +419,7 @@ struct MeadowChip: View {
 
 // MARK: Labels
 
-/// A section's label (`.label`): small capitals, spaced a tenth apart, in the quietest ink.
+/// A quiet heading for a group of related controls.
 struct MeadowSectionLabel: View {
     let text: String
     @Environment(\.meadow) private var meadow
@@ -427,9 +429,8 @@ struct MeadowSectionLabel: View {
     }
 
     var body: some View {
-        Text(text.uppercased())
-            .font(.meadow(.ui, 11, .heavy))
-            .tracking(1.1)
+        Text(text)
+            .font(.meadow(.ui, 12.5, .semibold))
             .foregroundStyle(meadow.ink3)
             .accessibilityLabel(Text(text))
             .accessibilityAddTraits(.isHeader)
@@ -449,9 +450,9 @@ struct MeadowAIMark: View {
     var body: some View {
         HStack(spacing: 6) {
             MeadowIconView(.wind, size: 16)
-            Text(text.uppercased()).tracking(1.1)
+            Text(text)
         }
-        .font(.meadow(.ui, 11, .heavy))
+        .font(.meadow(.ui, 12.5, .semibold))
         .foregroundStyle(meadow.moss)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(text))

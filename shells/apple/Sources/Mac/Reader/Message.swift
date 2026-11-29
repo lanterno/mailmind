@@ -78,62 +78,6 @@ enum MessageWords {
     }
 }
 
-/// When a message came, said as the list says it (the server's `rel_time`), for a message no row speaks for: its
-/// header's date read, then "just now", "3h ago", "yesterday", "4d ago", "2w ago", else its month and day as the header
-/// wrote them. A date that won't read is said as it is written.
-@MainActor
-enum MessageWhen {
-    /// How long ago a header's date was, as the core says it on a list's row (`mm_kernel::relative::since`): counted in
-    /// the person's calendar days, so it agrees with the day heads over the rows. The same day is "just now" within a
-    /// minute and a half, then minutes or hours; the day before is "yesterday", then days within the week and weeks
-    /// within a month; further back, or on a later day than today, the date as the header wrote it.
-    static func said(_ header: String, now: Date = AppSeams.clock.now, calendar: Calendar = .current) -> String {
-        guard let date = date(header) else { return header }
-        let seconds = Int(now.timeIntervalSince(date).rounded(.down))
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
-                                           to: calendar.startOfDay(for: now)).day ?? 0
-        switch days {
-        case 0 where seconds < 90: return String(localized: "just now")
-        case 0 where seconds < 3600: return String(localized: "\(seconds / 60)m ago")
-        case 0: return String(localized: "\(seconds / 3600)h ago")
-        case 1: return String(localized: "yesterday")
-        case 2..<7: return String(localized: "\(days)d ago")
-        case 7..<30: return String(localized: "\(days / 7)w ago")
-        default: return day(header) ?? header
-        }
-    }
-
-    /// A header's date (RFC 5322), with or without its weekday and seconds, its zone as an offset or a name, and any
-    /// comment after it.
-    static func date(_ header: String) -> Date? {
-        var text = header.trimmingCharacters(in: .whitespaces)
-        if let comment = text.range(of: " (") { text = String(text[..<comment.lowerBound]) }
-        for format in ["EEE, d MMM yyyy HH:mm:ss Z", "d MMM yyyy HH:mm:ss Z", "EEE, d MMM yyyy HH:mm Z",
-                       "d MMM yyyy HH:mm Z", "EEE, d MMM yyyy HH:mm:ss zzz", "d MMM yyyy HH:mm:ss zzz"] {
-            reader.dateFormat = format
-            if let date = reader.date(from: text) { return date }
-        }
-        return nil
-    }
-
-    /// Its month and day as the header wrote them, in the sender's own day: "Nov 04".
-    private static func day(_ header: String) -> String? {
-        let words = header.split(separator: " ").map(String.init)
-        guard let at = words.firstIndex(where: { months.contains($0) }), at > 0,
-              let day = Int(words[at - 1]) else { return nil }
-        return "\(words[at]) " + (day < 10 ? "0\(day)" : "\(day)")
-    }
-
-    private static let months: Set = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-    private static let reader: DateFormatter = {
-        let reader = DateFormatter()
-        reader.locale = Locale(identifier: "en_US_POSIX")
-        reader.timeZone = TimeZone(secondsFromGMT: 0)
-        return reader
-    }()
-}
-
 /// The message's head (`.msg-h`): the sender's avatar with the account's dot, their name, their address and to whom,
 /// and when.
 struct MessageHead: View {
@@ -143,47 +87,134 @@ struct MessageHead: View {
     var account: Color?
     let mine: Set<String>
     @Environment(\.meadow) private var meadow
+    @State private var details = false
 
     private var name: String {
         [opened.fromName, opened.fromAddr].compactMap { $0 }.first { !$0.isEmpty }
             ?? String(localized: "(unknown sender)")
     }
 
+    private var addressedTo: String {
+        [opened.fromAddr == name ? "" : opened.fromAddr ?? "",
+         MessageWords.toWhom(opened.to, mine: mine, draft: opened.isDraft == true)]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var time: String {
+        when.flatMap { $0.isEmpty ? nil : $0 } ?? MessageWhen.said(opened.date)
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
-            MeadowAvatar(name: name, size: .large, account: account)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name)
-                    .font(.meadow(.ui, 15, .heavy))
-                    .foregroundStyle(meadow.ink)
-                    .lineLimit(1)
-                Text(verbatim: [opened.fromAddr ?? "", MessageWords.toWhom(opened.to, mine: mine,
-                                                                               draft: opened.isDraft == true)]
-                    .filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.meadow(.ui, 13))
-                    .foregroundStyle(meadow.ink3)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                if !opened.cc.isEmpty {
-                    Text("cc \(opened.cc)")
-                        .font(.meadow(.ui, 12.5))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                MeadowAvatar(name: name, size: .large, account: account)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: name)
+                        .font(.meadow(.ui, 16, .semibold))
+                        .foregroundStyle(meadow.ink)
+                        .lineLimit(1)
+                    Text(verbatim: addressedTo)
+                        .font(.meadow(.ui, 13))
+                        .foregroundStyle(meadow.ink2)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if !opened.cc.isEmpty {
+                        Text("Cc \(opened.cc)")
+                            .font(.meadow(.ui, 12))
+                            .foregroundStyle(meadow.ink3)
+                            .lineLimit(1)
+                    }
+                }
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: [name, addressedTo, opened.cc.isEmpty ? "" : String(localized: "Cc \(opened.cc)"), time]
+                    .filter { !$0.isEmpty }.joined(separator: ", ")))
+                .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(verbatim: time)
+                        .font(.meadow(.ui, 12, .medium))
+                        .monospacedDigit()
                         .foregroundStyle(meadow.ink3)
                         .lineLimit(1)
-                        .truncationMode(.tail)
+                        .help(opened.date)
+                        .accessibilityHidden(true)
+                    MessageDetailsButton(expanded: $details)
                 }
             }
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(verbatim: when.flatMap { $0.isEmpty ? nil : $0 } ?? MessageWhen.said(opened.date))
-                .font(.meadow(.ui, 13))
-                .foregroundStyle(meadow.ink3)
-                .lineLimit(1)
-                .fixedSize()
+            if details { MessageEnvelope(opened: opened).transition(.opacity) }
         }
-        // One heading a message, read whole (who, to whom, when): VoiceOver's rotor goes from message to message in
-        // a conversation by them. Combined alone, the head was an element of no role.
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct MessageDetailsButton: View {
+    @Binding var expanded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.meadow) private var meadow
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) { expanded.toggle() }
+        } label: {
+            HStack(spacing: 3) {
+                Text("Details")
+                MeadowIconView(.down, size: 11)
+                    .rotationEffect(.degrees(expanded ? 0 : (direction == .rightToLeft ? 90 : -90)))
+                    .accessibilityHidden(true)
+            }
+            .font(.meadow(.ui, 12, .semibold))
+            .foregroundStyle(meadow.primaryInk)
+            .padding(.horizontal, 3)
+            .frame(minHeight: 21)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focused($focused)
+        .focusEffectDisabled()
+        .meadowFocusRing(focused)
+        .accessibilityLabel("Message details")
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+        .help("Full addresses, date and receiving account")
+    }
+}
+
+/// The actual message headers stay selectable and wrap in a narrow reading pane.
+private struct MessageEnvelope: View {
+    let opened: API.MessageOpened
+    @Environment(\.meadow) private var meadow
+
+    var body: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
+            field("From", opened.fromAddr ?? opened.fromName ?? "")
+            field("Reply-To", opened.replyTo)
+            field("To", opened.to)
+            field("Cc", opened.cc)
+            field("Date", opened.date)
+            field("Account", opened.account)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(meadow.paper2, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func field(_ label: LocalizedStringKey, _ value: String) -> some View {
+        if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            GridRow(alignment: .firstTextBaseline) {
+                Text(label)
+                    .font(.meadow(.ui, 12, .semibold))
+                    .foregroundStyle(meadow.ink3)
+                    .fixedSize()
+                Text(verbatim: value)
+                    .font(.meadow(.ui, 13))
+                    .foregroundStyle(meadow.ink)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 }
 
@@ -197,10 +228,36 @@ struct TrustLine: View {
     @Environment(\.meadow) private var meadow
 
     var body: some View {
-        HStack(spacing: 8) {
-            MeadowIconView(.shield, size: 15)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                origin.fixedSize()
+                Spacer(minLength: 8)
+                protection.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                origin
+                protection
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.meadow(.ui, 12.5))
+        .foregroundStyle(meadow.ink3)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(meadow.paper2, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .contain)
+    }
+
+    private var origin: some View {
+        HStack(spacing: 6) {
+            MeadowIconView(.shield, size: 15).accessibilityHidden(true)
             lead
-            Spacer(minLength: 8)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var protection: some View {
+        HStack(spacing: 8) {
             Text(MessageWords.sandbox(blocked: blocked))
             if let loadImages, blocked > 0 {
                 Button("Show images", action: loadImages)
@@ -210,13 +267,7 @@ struct TrustLine: View {
                     .accessibilityHint("Loading one can let the sender know you opened this email")
             }
         }
-        .font(.meadow(.ui, 12.5))
-        .foregroundStyle(meadow.ink3)
-        .lineLimit(1)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(meadow.paper2, in: RoundedRectangle(cornerRadius: 10))
-        .accessibilityElement(children: .combine)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var lead: some View {
@@ -286,7 +337,9 @@ struct EarlierMessage: View {
     let row: API.FolderRow?
     let prefs: ReadingPrefs
     let mine: Set<String>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var open = false
+    @State private var details = false
     @State private var opened: API.MessageOpened?
     @State private var problem: String?
     @Environment(\.meadow) private var meadow
@@ -296,11 +349,20 @@ struct EarlierMessage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { open.toggle() } label: { line }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .accessibilityValue(open ? "Open" : "Closed")
-                .accessibilityHint(open ? "Closes this message" : "Opens this message")
+            HStack(spacing: 0) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) { open.toggle() }
+                } label: { line }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(open ? "Open" : "Closed")
+                    .accessibilityHint(open ? "Closes this message" : "Opens this message")
+                if open, opened != nil {
+                    MessageDetailsButton(expanded: $details).padding(.trailing, 8)
+                }
+            }
+            if open, details, let opened {
+                MessageEnvelope(opened: opened).padding(.horizontal, 8).transition(.opacity)
+            }
             if open {
                 Group {
                     if let opened {
@@ -335,7 +397,7 @@ struct EarlierMessage: View {
                 .font(.meadow(.ui, 13, .bold))
                 .foregroundStyle(meadow.ink)
                 .lineLimit(1)
-                .fixedSize()
+                .layoutPriority(1)
             Text(open ? "" : member.snippet)
                 .font(.meadow(.ui, 13))
                 .foregroundStyle(meadow.ink2)
@@ -346,6 +408,9 @@ struct EarlierMessage: View {
                 .foregroundStyle(meadow.ink3)
                 .lineLimit(1)
                 .fixedSize()
+            MeadowIconView(open ? .up : .down, size: 12)
+                .foregroundStyle(meadow.ink3)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)

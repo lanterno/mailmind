@@ -53,6 +53,8 @@ struct ComposerForm: View {
     @State private var snippetsShown = false
     @State private var draftOptions = false
     @State private var translating = false
+    @State private var choosingRewrite = false
+    @State private var rewriteMenu = MeadowMenuModel()
     @State private var choosingFrom = false
     @State private var fromMenu = MeadowMenuModel()
     @State private var language = "Spanish"
@@ -60,6 +62,7 @@ struct ComposerForm: View {
     @Environment(\.meadow) private var meadow
     @Environment(\.meadowLight) private var light
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The head's height: the close button's 34 and its padding, 14 above and 10 below. The traffic lights are
     /// centred on the button, so the title bar is grown to twice the button's middle.
@@ -185,7 +188,7 @@ struct ComposerForm: View {
     private var head: some View {
         HStack(spacing: 8) {
             Text(Self.heading(composer.mode, to: composer.to, names: composer.names))
-                .font(.meadow(.display, 18, .bold))
+                .font(.meadow(.display, 24, .semibold))
                 .foregroundStyle(meadow.ink)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -193,9 +196,10 @@ struct ComposerForm: View {
             Button {
                 if composer.previewing { composer.write() } else { Task { await composer.showPreview() } }
             } label: {
-                MeadowIconView(.eye)
+                MeadowIconView(composer.previewing ? .pen : .eye, size: 16)
+                Text(composer.previewing ? "Edit message" : "Preview")
             }
-            .meadowButton(.quiet, icon: true, pressed: composer.previewing)
+            .meadowButton(.quiet, small: true, pressed: composer.previewing)
             .help(composer.previewing ? "Back to writing" : "See how your message will read")
             .accessibilityLabel(composer.previewing ? "Back to writing" : "Preview")
             Button { dismiss() } label: { MeadowIconView(.x) }
@@ -235,13 +239,14 @@ struct ComposerForm: View {
                 HStack(alignment: .top, spacing: 6) {
                     ChipField(composer: composer, field: .to, label: "To", routes: host.routes)
                     if !composer.showCc {
-                        Button("Cc Bcc") {
-                            composer.showCopies()
+                        Button("Cc / Bcc") {
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { composer.showCopies() }
                             composer.focusRequest = .field(.cc)
                         }
                         .meadowButton(.quiet, small: true)
                         .padding(.top, 3)
                         .help("Copy someone in")
+                        .accessibilityLabel("Cc Bcc")
                     }
                 }
             }
@@ -257,7 +262,7 @@ struct ComposerForm: View {
                 TextField(text: Binding(get: { composer.subject }, set: { composer.setSubject($0) }),
                           prompt: Text(verbatim: "")) { Text("Subject") }
                     .textFieldStyle(.plain)
-                    .font(.meadow(.ui, 14.5))
+                    .font(.meadow(.ui, 16, .semibold))
                     .foregroundStyle(meadow.ink)
                     .frame(minHeight: 34)
                     .focused($subjectFocused)
@@ -321,27 +326,38 @@ struct ComposerForm: View {
 
     // MARK: The AI's row
 
-    /// The AI's row (`.rw`), in moss: the rewrites, which act on the selection or the whole message, and the reply
-    /// drafted when there is one to draft.
+    /// Show the scope before a person chooses a rewrite. The menu keeps all six operations within reach even in a
+    /// narrow composer with a reply draft and an Undo to offer.
     private var aiRow: some View {
-        HStack(spacing: 4) {
-            MeadowAIMark(composer.busy == .rewrite ? "Rewriting…" : "Rewrite")
-                .padding(.leading, 4)
-                .padding(.trailing, 6)
-            ForEach(API.RewriteOp.offered, id: \.self) { op in
-                Button(op.label) {
-                    if op == .translate {
-                        translating = true
-                    } else {
-                        Task { await composer.rewrite(op) }
-                    }
-                }
-                .meadowButton(.quiet, small: true)
-                .disabled(composer.busy != .none)
-                .popover(isPresented: op == .translate ? $translating : .constant(false), arrowEdge: .bottom) {
-                    translateAsk
-                }
+        let scope = composer.selection.length > 0 ? String(localized: "Selected text") : String(localized: "Whole message")
+        return HStack(spacing: 8) {
+            Button {
+                rewriteMenu.at = 0
+                choosingRewrite.toggle()
+            } label: {
+                MeadowIconView(.wind, size: 15)
+                Text(composer.busy == .rewrite ? "Rewriting…" : "Rewrite")
+                MeadowIconView(.down, size: 12)
             }
+            .meadowButton(.ai, small: true)
+            .disabled(composer.busy != .none)
+            .accessibilityLabel("Rewrite")
+            .accessibilityValue(scope)
+            .meadowPopover(isPresented: $choosingRewrite, keys: { rewriteMenu.key($0) }) {
+                MeadowMenu(parts: [.title(scope)] + API.RewriteOp.offered.map { op in
+                    .item(MeadowMenuItem(id: op.rawValue, title: op.label) {
+                        if op == .translate { translating = true }
+                        else { Task { await composer.rewrite(op) } }
+                    })
+                }, model: rewriteMenu, close: { choosingRewrite = false }, label: String(localized: "Rewrite"))
+            }
+            .popover(isPresented: $translating, arrowEdge: .bottom) { translateAsk }
+            Text(scope)
+                .font(.meadow(.ui, 13))
+                .foregroundStyle(meadow.ink2)
+                .lineLimit(1)
+                .accessibilityHidden(true)
+            FeatureHelp(.writing)
             if composer.undoRewrite != nil {
                 Button { composer.undoTheRewrite() } label: {
                     MeadowIconView(.undo, size: 15)
@@ -353,11 +369,11 @@ struct ComposerForm: View {
             Spacer(minLength: 8)
             if composer.aiOffered { draftButtons }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 18)
         .padding(.vertical, 6)
         .frame(minHeight: 40)
-        .background(meadow.paper2)
-        .overlay(alignment: .top) { ComposeHairline() }
+        .background(meadow.mossWash)
+        .overlay(alignment: .bottom) { ComposeHairline() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("AI rewrite (acts on the selection, or the whole message)")
     }
@@ -435,7 +451,7 @@ struct ComposerForm: View {
             if composer.previewing {
                 if let preview = composer.preview {
                     if !preview.formatted {
-                        Text("No Markdown here: this goes out as plain text.")
+                        Text("This message will be sent as plain text.")
                             .font(.meadow(.ui, 12.5))
                             .foregroundStyle(meadow.ink3)
                             .padding(.horizontal, 18)
@@ -473,7 +489,9 @@ struct ComposerForm: View {
     private var quote: some View {
         if let quote = composer.quote, quote.html != nil || !quote.text.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Button { quoteOpen.toggle() } label: {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { quoteOpen.toggle() }
+                } label: {
                     Text(Seeds.quoteLabel(mode: composer.mode, fwdAttach: composer.fwdAttach, open: quoteOpen))
                         .font(.meadow(.ui, 12, .bold))
                         .foregroundStyle(meadow.ink3)

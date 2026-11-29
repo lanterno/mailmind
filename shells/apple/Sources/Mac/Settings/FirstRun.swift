@@ -2,10 +2,8 @@
 import AppKit
 import SwiftUI
 
-/// The first run: no account yet. A welcome in the brief's manner (#44): the painted meadow across the window's top,
-/// under the traffic lights, with the greeting on it, a card in the brief's hand saying what MailMind will do, and the
-/// two steps as cards: connect an account (the page's `firstrun`), and AI, if you want it: off, the way to Settings ›
-/// AI to turn AI mode on; on, as it stays for whoever kept a key, the key for the provider chosen.
+/// The first run keeps connecting mail and the optional AI setup together, with the provider's disclosure
+/// visible before a person opens AI Settings.
 struct Welcome: View {
     let status: AppStatus
     /// Whether the window's traffic lights stand over the scene's top left; a test's picture has none.
@@ -28,58 +26,41 @@ struct Welcome: View {
         ScrollView {
             VStack(spacing: 0) {
                 hero
-                VStack(alignment: .leading, spacing: 0) {
-                    letter
-                        .padding(.top, -84)
-                    Text("Two steps to start")
-                        .font(.meadow(.display, 19, .bold))
-                        .foregroundStyle(meadow.ink)
-                        .padding(.top, 28)
-                        .padding(.bottom, 12)
-                        .accessibilityAddTraits(.isHeader)
-                    VStack(spacing: 10) {
-                        WelcomeStep(number: 1, title: String(localized: "Connect your first account"),
-                                    text: Self.connecting) {
-                            VStack(alignment: .leading, spacing: 10) {
-                                // The sheet hangs on the window (`StatusHooks`), so it outlives this welcome.
-                                Button { status.addingFirstAccount = true } label: {
-                                    MeadowIconView(.plus, size: 15)
-                                    Text("Connect Your First Account…")
-                                }
-                                .meadowButton(.primary)
-                                .keyboardShortcut(.defaultAction)
-                                SettingHelp(Self.readOnly)
-                                Button {
-                                    status.settingsTab = .general
-                                    openSettings()
-                                } label: {
-                                    MeadowIconView(.shield, size: 15)
-                                    Text("Read Only in Settings…")
-                                }
-                                .meadowButton(.quiet, small: true)
-                            }
+                VStack(alignment: .leading, spacing: 14) {
+                    WelcomeCard(icon: .inbox, title: String(localized: "Your mailbox"), text: Self.noAccounts) {
+                        Button { status.addingFirstAccount = true } label: {
+                            MeadowIconView(.plus, size: 15)
+                            Text("Connect an account…")
                         }
-                        WelcomeStep(number: 2, title: String(localized: "AI, if you want it"),
-                                    text: aiMode ? Self.aiOn : Self.aiOff) {
-                            VStack(alignment: .leading, spacing: 10) {
-                                // AI mode on already, as for whoever kept a key: that key, where AI needs one.
-                                if aiMode, provider.needsKey {
-                                    AIKeyView(status: status, provider: provider, kept: $kept)
-                                }
-                                Button {
-                                    status.settingsTab = .ai
-                                    openSettings()
-                                } label: {
-                                    MeadowIconView(.wind, size: 15)
-                                    Text(aiMode ? "Open AI Settings…" : "Turn On AI Mode in Settings…")
-                                }
-                                .meadowButton(aiMode ? .quiet : .ai)
-                                // What would go, and to whom, said before AI mode is turned on.
-                                SettingHelp(AIWords.sends(status.preferences, status.digest?.ai))
-                            }
+                        .meadowButton(.primary)
+                        .keyboardShortcut(.defaultAction)
+                        SettingHelp(Self.readOnly)
+                        Button {
+                            status.settingsTab = .general
+                            openSettings()
+                        } label: {
+                            MeadowIconView(.shield, size: 15)
+                            Text("Read Only in Settings…")
                         }
+                        .meadowButton(.quiet, small: true)
+                    }
+                    WelcomeCard(icon: .wind, title: String(localized: "Optional AI features"),
+                                text: aiMode ? Self.aiOn : Self.aiOff) {
+                        if aiMode, provider.needsKey {
+                            AIKeyView(status: status, provider: provider, kept: $kept)
+                        }
+                        Button {
+                            status.settingsTab = .ai
+                            openSettings()
+                        } label: {
+                            MeadowIconView(.sliders, size: 15)
+                            Text("Open AI Settings…")
+                        }
+                        .meadowButton(.ai)
+                        SettingHelp(AIWords.sends(status.preferences, status.digest?.ai))
                     }
                 }
+                .padding(.top, -48)
                 .frame(maxWidth: 800, alignment: .leading)
                 .padding(.horizontal, 40)
                 .padding(.bottom, 56)
@@ -99,32 +80,21 @@ struct Welcome: View {
         }
     }
 
-    /// The card's words under its label, which already says there are no accounts: what comes once there is one.
     static let noAccounts = String(localized: """
-        Connect an account and MailMind reads it here, on this Mac: a brief each morning, what needs you at the top, \
-        and everything else filed where it belongs.
+        Connect an account to read and write mail on this Mac. MailMind finds the settings for supported providers \
+        and keeps the account password in your login Keychain.
         """)
 
-    private static let connecting = String(localized: """
-        Gmail, iCloud, Yahoo, AOL, Fastmail, Proton through Proton Bridge, or any other IMAP server. Type its address \
-        and MailMind fills in the rest it knows. Its password is kept in your login Keychain, never in a file.
-        """)
-
-    static let readOnly = String(localized: """
-        Want to look first? Turn on Read only in Settings › General, and MailMind changes nothing on your mail servers.
-        """)
+    static let readOnly = String(localized: "To explore without changing mail on your server, turn on Read only in General.")
 
     private static let aiOff = String(localized: """
-        Summaries, the morning brief, drafted replies and asking your mail are written by the AI service you \
-        choose: Claude, OpenAI or Gemini with an API key of yours, or a model running on this Mac. AI mode is off \
-        until you turn it on in Settings › AI. While it is off nothing is sent, and everything else works as it does \
-        with it.
+        Get a daily brief, ask questions about your inbox or draft a reply. AI is off. To enable it, choose a \
+        provider or a model running on your Mac in AI Settings.
         """)
 
     private static let aiOn = String(localized: """
-        Summaries, the morning brief, drafted replies and asking your mail are written by the AI service you \
-        choose: Claude, OpenAI or Gemini with an API key of yours, or a model running on this Mac. AI mode is on; \
-        Settings › AI chooses the service, and turns it off.
+        AI is on for your daily brief, inbox questions and reply drafts. You can change the provider, set a spending \
+        limit or turn AI off in Settings.
         """)
 
     /// The scene across the top (`.bhero`), from the window's top, with the greeting on its sky: said once, with no
@@ -149,62 +119,34 @@ struct Welcome: View {
             }
     }
 
-    /// The card over the scene's foot (`.brief-card`), in the brief's hand.
-    private var letter: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                MeadowIconView(.leaf, size: 16).foregroundStyle(meadow.moss)
-                MeadowSectionLabel(String(localized: "No accounts yet"))
-            }
-            Text(Self.noAccounts)
-                .font(.meadow(.hand, 18, .semibold))
-                .foregroundStyle(meadow.moss)
-                .lineSpacing(MeadowFace.hand.lineSpacing(size: 18, lineHeight: 1.7))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(EdgeInsets(top: 20, leading: 24, bottom: 18, trailing: 24))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .meadowPanel(radius: 18, raised: true)
-    }
 }
 
-/// A step of the first run as a card (`.need`): its number on a tile, what it is, why, and what to do.
-struct WelcomeStep<Action: View>: View {
-    let number: Int
+private struct WelcomeCard<Action: View>: View {
+    let icon: MeadowIcon
     let title: String
     let text: String
     @ViewBuilder let action: () -> Action
     @Environment(\.meadow) private var meadow
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(verbatim: "\(number)")
-                .font(.meadow(.display, 17, .bold))
-                .foregroundStyle(meadow.ink2)
-                .frame(width: 34, height: 34)
-                .background(meadow.paper3, in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                MeadowIconView(icon, size: 20).foregroundStyle(meadow.ink2)
                 Text(title)
-                    .font(.meadow(.ui, 15.5, .bold))
+                    .font(.meadow(.display, 22, .semibold))
                     .foregroundStyle(meadow.ink)
-                    .padding(.top, 6)
                     .accessibilityAddTraits(.isHeader)
-                Text(text)
-                    .font(.meadow(.ui, 14))
-                    .foregroundStyle(meadow.ink2)
-                    .lineSpacing(MeadowFace.ui.lineSpacing(size: 14, lineHeight: 1.5))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 4)
-                action()
-                    .padding(.top, 12)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(text)
+                .font(.meadow(.ui, 15))
+                .foregroundStyle(meadow.ink2)
+                .lineSpacing(MeadowFace.ui.lineSpacing(size: 15, lineHeight: 1.45))
+                .fixedSize(horizontal: false, vertical: true)
+            action()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background(meadow.paperRaised, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(meadow.line))
+        .padding(22)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .meadowPanel(radius: 16, raised: true)
         .accessibilityElement(children: .contain)
     }
 }

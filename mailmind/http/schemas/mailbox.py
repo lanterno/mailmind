@@ -597,6 +597,10 @@ class RowsFiled(ManyFiled):
     partial: bool
 
 
+class UndoBody(RequestBody):
+    group: str | None = None                # omitted to undo the newest action
+
+
 class TidyUndoBody(RequestBody):
     group: str | None = None                # names one run: anything else is the use case's `bad request`
 

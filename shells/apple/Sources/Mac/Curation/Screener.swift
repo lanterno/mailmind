@@ -193,6 +193,7 @@ struct ScreenerScreen: View {
     /// Opens a sender's message in the reader.
     var open: (MailCopy) -> Void = { _ in }
     @State private var width: CGFloat = 1000
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focus: GateFocus?
     @Environment(\.meadow) private var meadow
 
@@ -204,23 +205,23 @@ struct ScreenerScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("""
-                        People writing to you for the first time wait here. Let them in once and they go straight \
-                        to your inbox; screen them out and their mail stays out of it.
-                        """)
-                        .font(.meadow(.ui, 15))
-                        .foregroundStyle(meadow.ink2)
-                        .lineSpacing(MeadowFace.ui.lineSpacing(size: 15, lineHeight: 1.55))
-                        .frame(maxWidth: 620, alignment: .leading)
-                        .padding(.bottom, 20)
+                    HStack(alignment: .center, spacing: 12) {
+                        Text("Review a first message, then choose how to handle this sender’s future mail.")
+                            .font(.meadow(.ui, 15))
+                            .foregroundStyle(meadow.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        FeatureHelp(.gate, labeled: !narrow)
+                    }
+                    .padding(.bottom, 18)
                     if wide {
                         HStack(alignment: .top, spacing: 28) {
-                            visitor.frame(maxWidth: .infinity, alignment: .leading)
+                            visitorPanel.frame(maxWidth: .infinity, alignment: .leading)
                             side.frame(width: 320)
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 24) {
-                            visitor
+                            visitorPanel
                             side
                         }
                     }
@@ -295,6 +296,11 @@ struct ScreenerScreen: View {
 
     // MARK: The visitor
 
+    private var visitorPanel: some View {
+        ZStack(alignment: .topLeading) { visitor }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.visitor?.fromAddr)
+    }
+
     @ViewBuilder private var visitor: some View {
         if model.queue == nil {
             Text("Loading…")
@@ -306,6 +312,7 @@ struct ScreenerScreen: View {
                         account: meadow.account(of: model.account, among: accounts), accountName: name,
                         suggests: suggests, focus: $focus, open: open)
                 .id(sender.fromAddr)
+                .transition(.opacity)
                 .onAppear { holdKeys() }
         } else {
             VStack(spacing: 6) {
@@ -352,27 +359,7 @@ struct ScreenerScreen: View {
                     }
                 }
             }
-            DeskSideCard(title: String(localized: "How the gate works"), icon: .shield) {
-                VStack(alignment: .leading, spacing: 6) {
-                    bullet("Each choice becomes a rule for that sender.")
-                    bullet("Let someone in and their mail goes to your inbox from then on.")
-                    bullet("""
-                        Screen someone out and their mail stays out of your inbox until you change the rule in \
-                        Curate › Rules.
-                        """)
-                }
-            }
         }
-    }
-
-    private func bullet(_ words: LocalizedStringKey) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(verbatim: "•")
-            Text(words).fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.meadow(.ui, 13))
-        .foregroundStyle(meadow.ink2)
-        .lineSpacing(MeadowFace.ui.lineSpacing(size: 13, lineHeight: 1.5))
     }
 }
 

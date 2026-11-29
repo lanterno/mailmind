@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// What a composer is, with no screen and no server, as the page's `compose/model.ts` has it: addresses, the seeds a
@@ -293,6 +292,14 @@ struct RecipientCompletion: Equatable {
 
 /// The seeds a reply and a forward open with.
 enum Seeds {
+    /// An existing message keeps its account. Only a brand-new message has a default sender.
+    static func sendingAccount(for address: String?, among accounts: [API.AccountRow]) -> API.AccountRow? {
+        accounts.first { account in
+            guard !account.disabled, let email = account.email, !email.isEmpty else { return false }
+            return address.map { email.caseInsensitiveCompare($0) == .orderedSame } ?? true
+        }
+    }
+
     private static func quote(_ d: API.MessageOpened) -> Quote {
         Quote(html: d.hasHtml ? d.html : nil, text: d.text ?? "",
               from: [d.fromName, d.fromAddr].compactMap { $0 }.first { !$0.isEmpty } ?? "", date: d.date)
@@ -615,4 +622,3 @@ enum SendTimes {
             + [("Tomorrow 8 AM", seconds(tomorrow)), ("Monday 8 AM", seconds(monday))]
     }
 }
-#endif

@@ -255,6 +255,13 @@ final class MeadowSceneLayer: CALayer {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         let layer = MeadowSceneLayer()
         layer.apply(plan, moving: false)
+        #if os(iOS)
+        // UIKit flips bitmap contents as well as geometry when rendering the layer tree into this Quartz context.
+        // Restore the top edge of each raster layer without changing where the vector grass and birds stand.
+        for bitmap in [layer.middle] + layer.cloudLayers {
+            bitmap.setAffineTransform(CGAffineTransform(scaleX: 1, y: -1))
+        }
+        #endif
         // The scene is laid out y down. A layer's flipped geometry is flipped against its superlayer's, so it is
         // drawn inside one that is y up, as the context is.
         layer.isGeometryFlipped = true

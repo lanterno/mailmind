@@ -6537,6 +6537,11 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** UndoBody */
+        UndoBody: {
+            /** Group */
+            group?: string | null;
+        };
         /** Undone */
         Undone: {
             /** Account */
@@ -20694,7 +20699,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NoBody"];
+                "application/json": components["schemas"]["UndoBody"];
             };
         };
         responses: {

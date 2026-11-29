@@ -29,6 +29,19 @@ final class MeadowDeskPictures: XCTestCase {
 
     // MARK: The places
 
+    /// The actual popover content, at its native width, for each place that teaches a feature in context.
+    func testFeatureGuidesFitInEveryLight() async throws {
+        guard Self.folder != nil else { return }
+        for light in MeadowLight.allCases {
+            for guide in FeatureGuide.allCases {
+                let card = FeatureGuideCard(guide: guide)
+                let size = NSHostingView(rootView: card.meadowLight(light)).fittingSize
+                XCTAssertEqual(size.width, 318, accuracy: 1)
+                try await draw("guide-\(guide.rawValue)-\(light.rawValue)", light: light, size: size, card)
+            }
+        }
+    }
+
     func testTheBriefInEachLight() async throws {
         let lights: [MeadowLight] = Self.folder == nil ? [.day] : MeadowLight.allCases
         let app = try await inbox()

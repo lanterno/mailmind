@@ -44,6 +44,28 @@ final class ReaderPictures: XCTestCase {
         try await draw("reader-day-1440-read", light: .day, width: 1440, world: world) { conversation(world) }
     }
 
+    /// Open the envelope through its actual control, as a person checking all recipients and the date would.
+    func testMessageDetailsShowTheWholeEnvelope() async throws {
+        let world = try await opened()
+        var mail = Mail.aoi
+        mail.opened.to = "Ada Lovelace <ada@example.test>, Lin Mori <lin@example.test>"
+        mail.opened.cc = "Planning <planning@example.test>"
+        mail.opened.replyTo = "Aoi Nakamura <aoi.nakamura@example.test>"
+        mail.opened.date = "Mon, 2 Nov 2026 09:12:00 +0900"
+        Find.assistive(true)
+        defer { Find.assistive(false) }
+        try await draw("reader-day-1440-details", light: .day, width: 1440, world: world, chosen: 2,
+                       showDetails: true) { message(world, mail) }
+    }
+
+    /// A regular mail window with the full native WebKit body, for the README's reading example.
+    func testReadingAWholeLetter() async throws {
+        guard Self.folder != nil else { return }
+        let world = try await opened()
+        try await draw("reader-day-1440-letter", light: .day, width: 1440, world: world, chosen: 2,
+                       measureLetter: true) { message(world, Mail.aoi) }
+    }
+
     func testTheConversationInEachLightAndWidth() async throws {
         guard Self.folder != nil else { return }
         let world = try await opened()
@@ -194,7 +216,7 @@ final class ReaderPictures: XCTestCase {
     /// Draw the frame at `width` by 900 in `light` with `reader` in its pane under the pane's bar, row `chosen` of the
     /// list open, each mail's body laid where its frame stands; check it drew, and write it when asked.
     private func draw(_ name: String, light: MeadowLight, width: CGFloat, world: World, chosen: Int? = 0,
-                      focus: Bool = false, scrolledToFoot: Bool = false,
+                      focus: Bool = false, scrolledToFoot: Bool = false, showDetails: Bool = false, measureLetter: Bool = false,
                       @ViewBuilder reader: () -> some View) async throws {
         let app = world.app
         if let chosen, let row = app.list?.copy(at: chosen) { app.mailbox.chose([row]) } else { app.mailbox.chose([]) }
@@ -219,12 +241,33 @@ final class ReaderPictures: XCTestCase {
         window.contentView = host
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(600))
+        if showDetails {
+            let control = try Find.role(.button, "Message details", in: window)
+            XCTAssertTrue((control.element as AnyObject).accessibilityPerformPress?() ?? false)
+            try await Task.sleep(for: .milliseconds(250))
+            let labels = Find.all(in: window).map(\.label)
+            XCTAssertTrue(labels.contains { $0.contains("planning@example.test") })
+            XCTAssertTrue(labels.contains { $0.contains("09:12:00 +0900") })
+        }
         let webs = Self.webViews(in: host)
         for web in webs {
             web.navigationDelegate = nil
             web.loadHTMLString(Mail.document(for: web.accessibilityLabel() ?? "", light: light), baseURL: nil)
         }
         if !webs.isEmpty { try await Task.sleep(for: .milliseconds(1200)) }
+        if measureLetter {
+            // Loading the fixture bypasses the delegate that ordinarily measures the delivered document.
+            let frame = try XCTUnwrap(webs.first as? FrameWebView)
+            let walls = try XCTUnwrap(frame.walls)
+            // The preview uses an in-memory WebKit document. Its measured body goes back through the
+            // same height callback as a delivered mailmind-frame: document.
+            let height = try await frame.callAsyncJavaScript("return document.body.getBoundingClientRect().height",
+                                                             arguments: [:], in: nil, contentWorld: .defaultClient)
+            let points = try XCTUnwrap(height as? NSNumber).doubleValue
+            walls.told?(.height(points))
+            await until { frame.bounds.height > 125 }
+            XCTAssertGreaterThan(frame.bounds.height, 125, "the whole letter expanded into the reader")
+        }
         if scrolledToFoot, let scroll = Self.scrollViews(in: host).max(by: { $0.frame.height < $1.frame.height }),
            let document = scroll.documentView {
             document.scroll(NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentView.bounds.height)))

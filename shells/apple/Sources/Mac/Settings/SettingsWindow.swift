@@ -73,7 +73,7 @@ struct SettingsLayout: View {
         HStack(spacing: 9) {
             MeadowIconView(.sliders).foregroundStyle(meadow.ink3)
             Text("Settings")
-                .font(.meadow(.display, 18, .bold))
+                .font(.meadow(.ui, 17, .semibold))
                 .foregroundStyle(meadow.ink)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
@@ -111,10 +111,10 @@ extension SettingsTab {
     /// The line under the place's title.
     var lede: String {
         switch self {
-        case .accounts: String(localized: "The mail MailMind reads, and how each connection stands.")
-        case .general: String(localized: "How MailMind looks, how it sends, its keys, when it opens, and your mail kept safe.")
-        case .notifications: String(localized: "What may tap you on the shoulder, and when it may not.")
-        case .ai: String(localized: "Whether AI writes for you, which service, and what it may spend.")
+        case .accounts: String(localized: "Manage your mail accounts and check their connections.")
+        case .general: String(localized: "Adjust appearance, sending, keyboard shortcuts and startup.")
+        case .notifications: String(localized: "Choose which mail can send a notification and set your quiet hours.")
+        case .ai: String(localized: "Choose a provider for briefs, summaries and drafts, and set a daily spending limit.")
         }
     }
 
@@ -133,17 +133,19 @@ extension SettingsTab {
 struct SettingsPlaces: View {
     @Binding var selection: SettingsTab
     @FocusState private var focused: Bool
+    @Environment(\.meadow) private var meadow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
             ForEach(SettingsTab.order, id: \.self) { tab in
                 SettingsPlace(tab: tab, current: tab == selection) { selection = tab }
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 12)
-        .frame(width: 200)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 18)
+        .frame(width: 174)
+        .background(meadow.paper2)
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
@@ -177,6 +179,7 @@ private struct SettingsPlace: View {
     @Environment(\.meadow) private var meadow
     @FocusState private var focused: Bool
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: choose) {
@@ -185,12 +188,19 @@ private struct SettingsPlace: View {
                 Text(tab.title).lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .font(.meadow(.ui, 14, current ? .heavy : .semibold))
+            .font(.meadow(.ui, 14, current ? .bold : .medium))
             .foregroundStyle(current ? meadow.primaryInk : hovering ? meadow.ink : meadow.ink2)
             .padding(.horizontal, 10)
-            .frame(minHeight: 36)
+            .frame(minHeight: 38)
             .background(RoundedRectangle(cornerRadius: 10)
                 .fill(current ? meadow.primaryWash : hovering ? meadow.paper3 : .clear))
+            .overlay(alignment: .leading) {
+                Capsule().fill(meadow.primary)
+                    .frame(width: 3, height: 16)
+                    .opacity(current ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: current)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -210,20 +220,21 @@ struct SettingsPage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text(tab.title)
-                        .font(.meadow(.display, 22, .bold))
+                        .font(.meadow(.display, 28, .semibold))
                         .foregroundStyle(meadow.ink)
                         .accessibilityAddTraits(.isHeader)
                     Text(tab.lede)
-                        .font(.meadow(.ui, 13.5))
-                        .foregroundStyle(meadow.ink3)
+                        .font(.meadow(.ui, 14))
+                        .foregroundStyle(meadow.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.bottom, 4)
                 content()
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 28)
             .padding(.top, 22)
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -352,9 +363,9 @@ struct SettingHelp: View {
 
     var body: some View {
         Text(text)
-            .font(.meadow(.ui, 12.5))
-            .foregroundStyle(meadow.ink3)
-            .lineSpacing(MeadowFace.ui.lineSpacing(size: 12.5, lineHeight: 1.5))
+            .font(.meadow(.ui, 13))
+            .foregroundStyle(meadow.ink2)
+            .lineSpacing(MeadowFace.ui.lineSpacing(size: 13, lineHeight: 1.45))
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -438,6 +449,7 @@ struct KeptSecretView: View {
 /// The few words on what just happened, for a moment, at the foot of Settings: Meadow's toast, as the window's.
 struct NoticeBanner: View {
     let status: AppStatus
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack {
@@ -449,7 +461,7 @@ struct NoticeBanner: View {
             }
         }
         .padding(.bottom, 20)
-        .animation(.snappy(duration: 0.2), value: status.notice)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: status.notice)
     }
 }
 #endif

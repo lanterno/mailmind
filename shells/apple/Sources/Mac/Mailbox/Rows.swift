@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// Every list the mailbox shows reads as the window's list rows (`API.FolderRow`), as the page reads every list as its
@@ -134,4 +133,3 @@ extension MailCopy {
                                 summary: "", uid: uid, when: ""))
     }
 }
-#endif

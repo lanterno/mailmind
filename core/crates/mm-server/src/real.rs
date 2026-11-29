@@ -13,6 +13,7 @@ use mm_kernel::seams::{Clock, Moment, Outside, Tripped};
 use mm_mailbox::ports::Sanitizer;
 
 use crate::app::Seams;
+#[cfg(not(target_os = "ios"))]
 use crate::login_keychain::LoginKeychain;
 
 /// The seams `mailmind-server` runs on. Nothing in it reads the environment to choose them.
@@ -20,6 +21,9 @@ pub fn seams() -> Seams {
     Seams {
         clock: Arc::new(SystemClock),
         outside: Arc::new(Unguarded),
+        #[cfg(target_os = "ios")]
+        keychain: Arc::new(crate::ios_keychain::DeviceKeychain),
+        #[cfg(not(target_os = "ios"))]
         keychain: Arc::new(LoginKeychain::new(Arc::new(Unguarded))),
         sanitizer: Arc::new(Sanitizing),
         mail_hosts: Arc::new(crate::mail_hosts::SystemMailHosts::new(Arc::new(Unguarded))),

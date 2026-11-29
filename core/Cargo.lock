@@ -1156,6 +1156,7 @@ dependencies = [
  "rcgen",
  "rusqlite",
  "rustls",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2",

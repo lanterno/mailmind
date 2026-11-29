@@ -1,0 +1,287 @@
+#if os(iOS)
+import SwiftUI
+import UniformTypeIdentifiers
+import WebKit
+
+/// Read one specific mailbox copy, including its envelope and attachments.
+struct MobileReader: View {
+    let core: Core
+    let copy: MailCopy
+    let markedRead: (MailCopy) -> Void
+    let reply: (API.MessageOpened) -> Void
+    @State private var opened: API.MessageOpened?
+    @State private var problem: String?
+    @State private var details = false
+    @State private var attachment: MobileFile?
+    @State private var filename = ""
+    @State private var exporting = false
+    @State private var downloading: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if let opened {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        Text(opened.subject.flatMap { $0.isEmpty ? nil : $0 } ?? "No subject")
+                            .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                            .textSelection(.enabled).accessibilityAddTraits(.isHeader)
+                        VStack(alignment: .leading, spacing: 12) {
+                            Button {
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { details.toggle() }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    MobileAvatar(name: opened.fromName, address: opened.fromAddr)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(opened.fromName.flatMap { $0.isEmpty ? nil : $0 } ?? opened.fromAddr ?? "Sender")
+                                            .font(.headline)
+                                        Text(MessageWhen.date(opened.date)?.formatted(date: .abbreviated, time: .shortened) ?? opened.date)
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                                        .rotationEffect(.degrees(details ? 180 : 0))
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint(details ? "Hide message details" : "Show addresses and recipients")
+                            if details {
+                                if let from = opened.fromAddr { line("From", from) }
+                                line("To", opened.to)
+                                if !opened.cc.isEmpty { line("Cc", opened.cc) }
+                                line("Date", opened.date)
+                                line("Mailbox", opened.account)
+                            }
+                        }
+                        Divider()
+                        if let body = opened.text, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text(verbatim: body).font(.body).lineSpacing(4).textSelection(.enabled)
+                        }
+                        if opened.hasHtml {
+                            NavigationLink {
+                                MobileFormattedMail(core: core, copy: copy, markedRead: markedRead)
+                            } label: {
+                                Label("View formatted message", systemImage: "doc.richtext")
+                            }
+                        }
+                        if opened.text?.isEmpty != false && !opened.hasHtml && opened.attachments.isEmpty {
+                            Text("This message has no body.").foregroundStyle(.secondary)
+                        }
+                        if !opened.attachments.isEmpty {
+                            Divider()
+                            Text("Attachments").font(.headline)
+                            ForEach(opened.attachments, id: \.partId) { part in
+                                Button { Task { await download(part) } } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "paperclip")
+                                        VStack(alignment: .leading) {
+                                            Text(part.filename.isEmpty ? "Attachment" : part.filename)
+                                            Text(ByteCountFormatter.string(fromByteCount: Int64(part.size), countStyle: .file))
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        if downloading == part.partId { ProgressView() } else { Image(systemName: "arrow.down.to.line") }
+                                    }
+                                }.disabled(downloading != nil)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: 620, alignment: .leading)
+                    .padding(.horizontal, 22).padding(.vertical)
+                    .frame(maxWidth: .infinity)
+                }
+                .modifier(MobileReadDwell(core: core, copy: copy, markedRead: markedRead))
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(opened.isDraft == true ? "Edit Draft" : "Reply",
+                               systemImage: opened.isDraft == true ? "square.and.pencil" : "arrowshape.turn.up.left") { reply(opened) }
+                    }
+                }
+            } else if let problem {
+                ContentUnavailableView {
+                    Label("Couldn’t open this message", systemImage: "envelope.badge")
+                } description: { Text(problem) } actions: {
+                    Button("Try Again") { Task { await load() } }
+                }
+            } else { ProgressView("Opening message") }
+        }
+        .navigationTitle("Message").navigationBarTitleDisplayMode(.inline)
+        .task(id: copy) { await load() }
+        .fileExporter(isPresented: $exporting, document: attachment, contentType: .data, defaultFilename: filename) { result in
+            if case .failure(let error) = result { problem = error.localizedDescription }
+            attachment = nil
+        }
+        .alert("Attachment", isPresented: Binding(get: { opened != nil && problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK") {}
+        } message: { Text(problem ?? "") }
+    }
+
+    private func line(_ title: LocalizedStringKey, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(verbatim: value).font(.subheadline).textSelection(.enabled)
+        }
+    }
+
+    private func load() async {
+        problem = nil
+        do {
+            let read = try await core.get(API.Get.MessageBody.self, ["key": String(copy.key), "folder": copy.folder, "uid": String(copy.uid)])
+            guard !Task.isCancelled else { return }
+            switch read {
+            case .messageOpened(let message): opened = message
+            case .prefetched: problem = "The message is still being downloaded."
+            }
+        } catch { if !Task.isCancelled { problem = mobileProblem(error) } }
+    }
+
+    private func download(_ part: API.AttachmentPart) async {
+        guard downloading == nil else { return }
+        downloading = part.partId
+        defer { downloading = nil }
+        do {
+            let file = try await core.document(API.Get.MessageAttachment.self, ["key": String(copy.key), "folder": copy.folder,
+                "uid": String(copy.uid), "part_id": part.partId])
+            filename = (part.filename as NSString).lastPathComponent
+            attachment = MobileFile(data: file.data)
+            exporting = true
+        } catch { problem = mobileProblem(error) }
+    }
+}
+
+/// The plain and formatted readers both count as reading the copy. SwiftUI cancels the dwell when the reader leaves.
+private struct MobileReadDwell: ViewModifier {
+    let core: Core
+    let copy: MailCopy
+    let markedRead: (MailCopy) -> Void
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content.task(id: phase) {
+            guard phase == .active else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(1200))
+                let row = try await core.get(API.Get.MessageRow.self, ["account": copy.account, "folder": copy.folder,
+                    "uid": String(copy.uid), "key": String(copy.key)]).row
+                guard !row.seen, MailCopy(row) == copy else { return }
+                let profile = try await core.get(API.Get.Digest.self).profile
+                try Task.checkCancellation()
+                guard profile != "read-only" else { return }
+                let result = try await core.post(API.Post.Seen.self,
+                                                 API.SeenBody(folder: copy.folder, key: copy.key, seen: true, uid: copy.uid))
+                if result.ok && result.msg != "cancelled" { markedRead(copy) }
+            } catch {
+                // Opening mail still succeeds if its status cannot be read or updated.
+            }
+        }
+    }
+}
+
+private struct MobileFile: FileDocument {
+    static var readableContentTypes: [UTType] { [.data] }
+    let data: Data
+
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+/// Display the core's sanitized, CSP-protected document with scripting and remote requests disabled.
+private struct MobileFormattedMail: View {
+    let core: Core
+    let copy: MailCopy
+    let markedRead: (MailCopy) -> Void
+    @State private var answer: CoreAnswer?
+    @State private var problem: String?
+    @State private var link: URL?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Group {
+            if let answer, let url = ReaderModel.frameURL(copy) {
+                MobileWebDocument(url: url, answer: answer) { link = $0 }
+                    .modifier(MobileReadDwell(core: core, copy: copy, markedRead: markedRead))
+            } else if let problem {
+                ContentUnavailableView("Couldn’t display this message", systemImage: "doc", description: Text(problem))
+            } else { ProgressView() }
+        }
+        .navigationTitle("Formatted message").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Open this link?", isPresented: Binding(get: { link != nil }, set: { if !$0 { link = nil } }),
+                            titleVisibility: .visible, presenting: link) { url in
+            Button("Open Link") { openURL(url) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(verbatim: $0.absoluteString) }
+        .task(id: copy) {
+            guard let url = ReaderModel.frameURL(copy), let target = FrameScheme.target(of: url) else { return }
+            let read = await core.send("GET", target, Data())
+            guard !Task.isCancelled else { return }
+            if (200..<300).contains(read.status) { answer = read }
+            else { problem = Problem(read).description }
+        }
+    }
+}
+
+/// WebKit receives the original response headers, including the core’s sandbox and content security policy.
+/// Only the one requested local document is served. Following an external link requires a separate user action.
+private struct MobileWebDocument: UIViewRepresentable {
+    let url: URL
+    let answer: CoreAnswer
+    let link: (URL) -> Void
+
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler {
+        let document: MobileWebDocument
+        init(_ document: MobileWebDocument) { self.document = document }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            guard let url = action.request.url else { return .cancel }
+            if action.navigationType == .linkActivated {
+                if ["https", "http", "mailto"].contains(url.scheme?.lowercased() ?? "") { document.link(url) }
+                return .cancel
+            }
+            return url == document.url && action.targetFrame?.isMainFrame == true ? .allow : .cancel
+        }
+
+        func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+            guard task.request.url == document.url else {
+                task.didFailWithError(URLError(.unsupportedURL))
+                return
+            }
+            var fields = [String: String]()
+            for header in document.answer.headers where header.name.lowercased() != "content-length" {
+                fields[header.name] = header.value
+            }
+            let viewport = #"<meta name="viewport" content="width=device-width,initial-scale=1">"#
+            let body = String(decoding: document.answer.body, as: UTF8.self)
+                .replacingOccurrences(of: "<head>", with: "<head>" + viewport, options: .caseInsensitive)
+            guard let response = HTTPURLResponse(url: document.url, statusCode: Int(document.answer.status),
+                                                 httpVersion: "HTTP/1.1", headerFields: fields) else {
+                task.didFailWithError(URLError(.badServerResponse))
+                return
+            }
+            task.didReceive(response)
+            task.didReceive(Data(body.utf8))
+            task.didFinish()
+        }
+        func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        config.defaultWebpagePreferences.preferredContentMode = .mobile
+        config.setURLSchemeHandler(context.coordinator, forURLScheme: FrameScheme.scheme)
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.navigationDelegate = context.coordinator
+        web.load(URLRequest(url: url))
+        return web
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
+}
+
+func mobileProblem(_ error: Error) -> String { (error as? Problem)?.description ?? error.localizedDescription }
+#endif

@@ -55,9 +55,13 @@ struct MailLook: Equatable, Sendable {
         }
     }
 
-    /// How far apart the lines stand (`.prose`'s 1.72); a monospaced face sits closer.
+    /// Plain mail preserves the sender's blank lines. Each face has its own leading within those paragraphs.
     static func lineHeight(_ font: API.ReadFont) -> Double {
-        font == .mono ? 1.55 : 1.72
+        switch font {
+        case .sans: 1.6
+        case .serif: 1.65
+        case .mono: 1.55
+        }
     }
 
     /// The faces: Nunito Sans, which the frame is given in its own document (`FrameFont`), with the system's behind
@@ -118,7 +122,8 @@ struct MailLook: Equatable, Sendable {
         let size = Self.size(set.size)
         let px = size == size.rounded() ? String(Int(size)) : String(size)
         let face = font(.sans), sans = set.font == .sans
-        let type = "font:\(px)px/\(lineHeight(set.font)) \(font(set.font))"
+        let leading = html ? 1.72 : lineHeight(set.font)
+        let type = "font:\(px)px/\(leading) \(font(set.font))"
         let media = "img{max-width:100%;height:auto;max-height:8000px}table{max-width:100%}"
         // The body holds its first and last children's margins, so the height the frame measures takes them in and
         // a mail that opens on a heading isn't cut short at its foot.

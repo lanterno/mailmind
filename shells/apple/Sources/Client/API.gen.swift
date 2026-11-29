@@ -6223,6 +6223,14 @@ extension API {
         }
     }
 
+    public struct UndoBody: Codable, Hashable, Sendable {
+        public var group: String?
+
+        public init(group: String? = nil) {
+            self.group = group
+        }
+    }
+
     public struct Undone: Codable, Hashable, Sendable {
         public var account: String?
         public var failed: Int?
@@ -8141,7 +8149,7 @@ extension API.Post.Trash: PostRoute {
 extension API.Post.Undo: PostRoute {
     public static let path = "/api/undo"
     public typealias Answer = API.Undone
-    public typealias Body = API.NoBody
+    public typealias Body = API.UndoBody
 }
 
 extension API.Post.Unmute: PostRoute {

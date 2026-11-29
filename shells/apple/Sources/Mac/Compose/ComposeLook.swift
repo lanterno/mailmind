@@ -27,7 +27,7 @@ struct ComposeHairline: View {
     }
 }
 
-/// A field's row (`.fld`): its name in a column 72 wide, then what it holds, a hairline above.
+/// The envelope fields share one label column and a quiet inset rule.
 struct ComposeFieldRow<Content: View>: View {
     let label: LocalizedStringKey
     @ViewBuilder let content: () -> Content
@@ -41,16 +41,16 @@ struct ComposeFieldRow<Content: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Text(label)
-                .font(.meadow(.ui, 13, .bold))
-                .foregroundStyle(meadow.ink3)
-                .frame(width: 72, height: 34, alignment: .leading)
+                .font(.meadow(.ui, 13, .semibold))
+                .foregroundStyle(meadow.ink2)
+                .frame(width: 60, height: 34, alignment: .leading)
                 .accessibilityHidden(true)
             HStack(spacing: 0) { content() }
                 .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
         }
+        .padding(.vertical, 4)
+        .overlay(alignment: .bottom) { ComposeHairline() }
         .padding(.horizontal, 18)
-        .padding(.vertical, 6)
-        .overlay(alignment: .top) { ComposeHairline() }
     }
 }
 

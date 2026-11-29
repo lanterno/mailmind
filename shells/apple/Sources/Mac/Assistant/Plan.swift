@@ -241,7 +241,11 @@ struct PlanCard: View {
                             undoKey: undoKey, close: close)
         case .intro?, nil:
             PlanCardBox {
-                MeadowAIMark(String(localized: "Act on many"))
+                HStack(spacing: 6) {
+                    MeadowAIMark(String(localized: "Act on many"))
+                    Spacer(minLength: 0)
+                    FeatureHelp(.plan)
+                }
                 PlanCardTitle(Text(words.isEmpty ? String(localized: "Say what to do with which mail")
                     : String(localized: "Press ↵ to preview “\(words)”")))
                 PlanCardNote(String(localized: """
@@ -270,7 +274,11 @@ struct PlanPreviewCard: View {
         let danger = PlanModel.destructive(verb)
         let acting = preview.capped ? preview.cap : preview.count
         PlanCardBox {
-            MeadowAIMark(String(localized: "Preview — nothing has run yet"))
+            HStack(spacing: 6) {
+                MeadowAIMark(String(localized: "Preview — nothing has run yet"))
+                Spacer(minLength: 0)
+                FeatureHelp(.plan)
+            }
             PlanCardTitle(Self.title(preview))
             PlanCardFilter(filter: preview.filter)
             VStack(spacing: 2) {

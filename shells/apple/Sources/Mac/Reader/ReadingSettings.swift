@@ -20,10 +20,9 @@ struct ReadingSettings: View {
     var body: some View {
         let prefs = ReadingPrefs(composing.preferences)
         VStack(alignment: .leading, spacing: 0) {
-            Text("Reading".uppercased())
-                .font(.meadow(.ui, 11, .heavy))
-                .tracking(1.1)
-                .foregroundStyle(meadow.ink3)
+            Text("Reading")
+                .font(.meadow(.display, 21, .semibold))
+                .foregroundStyle(meadow.ink)
                 .padding(.horizontal, 10)
                 .padding(.top, 8)
                 .padding(.bottom, 6)
@@ -58,11 +57,10 @@ struct ReadingSettings: View {
                 .init(value: .original, label: "Original"),
             ], chosen: prefs.look.colors, ringed: keys.ringed(4)) { change(API.ChangedPreferences(mailColors: $0)) }
             Text("""
-                Size and face set plain-text mail; rich mail keeps the sender’s own type. \
-                Auto shows rich mail in its own colours and plain text in the light’s.
+                Size and typeface apply to plain-text messages. With Auto colours, formatted mail keeps the sender’s colours.
                 """)
-                .font(.meadow(.ui, 12))
-                .foregroundStyle(meadow.ink3)
+                .font(.meadow(.ui, 13))
+                .foregroundStyle(meadow.ink2)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 10)
                 .padding(.bottom, 8)
@@ -156,7 +154,7 @@ private struct ReadingSet<Value: Hashable>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label)
-                .font(.meadow(.ui, 12.5, .bold))
+                .font(.meadow(.ui, 13, .semibold))
                 .foregroundStyle(meadow.ink2)
             HStack(spacing: 2) {
                 ForEach(options, id: \.value) { option in
@@ -197,22 +195,24 @@ private struct Segment: View {
     @Environment(\.isFocused) private var focused
     @Environment(\.isEnabled) private var enabled
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         label
-            .foregroundStyle(on || hovering ? meadow.ink : meadow.ink2)
+            .foregroundStyle(on ? meadow.primaryInk : hovering ? meadow.ink : meadow.ink2)
             .lineLimit(1)
             .frame(maxWidth: .infinity, minHeight: 32)
             .background {
                 if on {
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(meadow.paperRaised)
+                        .fill(meadow.primaryWash)
                         .shadow(color: Color(red: 40 / 255, green: 40 / 255, blue: 60 / 255, opacity: 0.18),
                                 radius: 1.5, y: 1)
                 }
             }
             .contentShape(RoundedRectangle(cornerRadius: 8))
             .opacity(enabled ? 1 : 0.45)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: on)
             .onHover { hovering = $0 && enabled }
             .meadowFocusRing(focused, radius: 8)
     }

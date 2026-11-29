@@ -151,6 +151,15 @@ struct DocumentHead: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: subject)
+                .font(.meadow(.display, 30, .semibold))
+                .lineSpacing(MeadowFace.display.lineSpacing(size: 30, lineHeight: 1.22, weight: .semibold))
+                .foregroundStyle(meadow.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("reader-subject")
+                .padding(.bottom, 9)
             FlowLayout(spacing: 6) {
                 ForEach(chips) { chip in
                     switch chip.kind {
@@ -162,16 +171,10 @@ struct DocumentHead: View {
                     }
                 }
             }
-            Text(verbatim: subject)
-                .font(.meadow(.display, 28, .semibold))
-                .lineSpacing(MeadowFace.display.lineSpacing(size: 28, lineHeight: 1.28, weight: .semibold))
-                .foregroundStyle(meadow.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("reader-subject")
-                .padding(.top, 10)
-                .padding(.bottom, 18)
+            Rectangle().fill(meadow.line).frame(height: 1)
+                .padding(.top, 14)
+                .padding(.bottom, 16)
+                .accessibilityHidden(true)
         }
     }
 }

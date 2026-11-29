@@ -15,16 +15,20 @@ struct MeadowSegmentedChoice<Value: Hashable>: View {
     var symbol: (Value) -> String? = { _ in nil }
     @Environment(\.meadow) private var meadow
 
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Namespace private var indicator
+
     var body: some View {
         HStack(spacing: 2) {
             ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                MeadowSegment(title: option.title, symbol: symbol(option.value), chosen: option.value == selection, fills: fills) {
+                MeadowSegment(title: option.title, symbol: symbol(option.value), chosen: option.value == selection, fills: fills, indicator: indicator) {
                     selection = option.value
                 }
                 .onKeyPress(.rightArrow) { step(from: index, by: 1) }
                 .onKeyPress(.leftArrow) { step(from: index, by: -1) }
             }
         }
+        .animation(still ? nil : .easeInOut(duration: 0.16), value: selection)
         .padding(3)
         .background(meadow.paper2, in: RoundedRectangle(cornerRadius: 10))
         .fixedSize(horizontal: !fills, vertical: true)
@@ -44,6 +48,7 @@ private struct MeadowSegment: View {
     let symbol: String?
     let chosen: Bool
     let fills: Bool
+    let indicator: Namespace.ID
     let choose: () -> Void
     @Environment(\.meadow) private var meadow
     @FocusState private var focused: Bool
@@ -55,7 +60,7 @@ private struct MeadowSegment: View {
                 if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
                 Text(title)
             }
-                .font(.meadow(.ui, 13, .bold))
+                .font(.meadow(.ui, 13.5, .semibold))
                 .foregroundStyle(chosen || hovering ? meadow.ink : meadow.ink2)
                 .lineLimit(1)
                 .padding(.horizontal, 10)
@@ -64,6 +69,7 @@ private struct MeadowSegment: View {
                     if chosen {
                         RoundedRectangle(cornerRadius: 8)
                             .fill(meadow.paperRaised)
+                            .matchedGeometryEffect(id: "selection", in: indicator)
                             .shadow(color: Color(meadow: 0x28283C, opacity: 0.18), radius: 1.5, y: 1)
                     }
                 }

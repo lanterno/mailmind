@@ -45,6 +45,8 @@ mod heard;
 pub mod workers;
 // The login Keychain, through /usr/bin/security; and the accounts' changes and their test login.
 mod account_wiring;
+#[cfg(target_os = "ios")]
+mod ios_keychain;
 pub mod login_keychain;
 // A domain's mail servers, asked of a nameserver.
 pub mod mail_hosts;

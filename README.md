@@ -1,22 +1,51 @@
 # MailMind
 
-**A local-first email client with an AI layer.** MailMind logs
-into your mailboxes over IMAP, throws away the junk, AI-summarizes everything
-that matters, and gives you a fast dashboard to read, triage, search and *send* —
-so you read *summaries of what's important*, not your inbox.
+**MailMind is a local-first email client with an optional AI assistant.** Connect your IMAP accounts to read,
+search and send mail from one inbox. Turn on AI to get a daily brief, ask questions with links to the original
+messages, or draft a reply you can edit.
 
-**[Get the Mac app](https://github.com/lanterno/mailmind/releases/latest)**, for macOS 15 or later on Apple silicon or
-Intel: no developer tools needed. [Install it](#install-the-mac-app) in a few steps; [if something goes
-wrong](#if-something-goes-wrong), Help › Copy Diagnostics has what to send; and [Uninstall](#uninstall-the-mac-app)
-takes it all away again.
+**[Download the Mac app](https://github.com/lanterno/mailmind/releases/latest)** for macOS 15 or later on Apple
+silicon and Intel. [Installation](#install-the-mac-app) · [Troubleshooting](#if-something-goes-wrong) ·
+[Uninstall](#uninstall-the-mac-app)
 
-It started as a summarizer with a reading pane and is now a full mail client:
-compose and SMTP send with a durable outbox and Undo Send, conversation
-threading, attachments, full-text search with an operator grammar, IMAP IDLE
-push, snooze/mute/waiting, and AI that summarizes new mail by itself, writes the day's brief as you
-open the Inbox, and otherwise waits for you or for a schedule you turn on.
-See [Features](#features) for what ships today and
-[ROADMAP.md](ROADMAP.md) for what doesn't yet.
+## Inside the Mac app
+
+Today’s brief brings together the messages that need a response, the people you’re waiting on and upcoming
+meetings. Select an underlined phrase to open the email behind it.
+
+[![MailMind’s native Mac inbox beside Ada’s daily brief, with three requests and the day’s meetings.](docs/images/macos/brief.webp)](docs/images/macos/brief.webp)
+
+| Read a message | Write a reply |
+| --- | --- |
+| [![A message from Aoi with its original text below MailMind’s summary.](docs/images/macos/reader.webp)](docs/images/macos/reader.webp) | [![The reply composer with recipients, a draft, an attachment and the Rewrite menu.](docs/images/macos/compose.webp)](docs/images/macos/compose.webp) |
+| Read the sender’s words alongside the summary. **Details** shows the full addresses, original date and mailbox. | **Rewrite** works on selected text or the whole message. **Preview** shows how the reply will look before you send. |
+
+These screenshots show fictional mail in the native macOS app. To explore a temporary demo mailbox from a
+source checkout, run `just apple demo`. [Features](#features) · [Roadmap](ROADMAP.md)
+
+## iPhone and iPad
+
+The native mobile app connects to IMAP and SMTP directly. On iPhone, tap a message to read or reply. On iPad,
+keep the mailbox and reader side by side. The Mailboxes button opens each account’s folders, including Drafts.
+The Brief tab explains what goes to the AI provider and lets you request a briefing. Mail is encrypted on the
+device, and account passwords are kept in its Keychain.
+
+[![MailMind on iPhone showing the unified inbox and on iPad showing a message alongside the inbox. Both devices show fictional mail.](docs/images/mobile.webp)](docs/images/mobile.webp)
+
+**Build from source** with Xcode, XcodeGen, Rust and `just`. Install an iOS 26 or later simulator runtime in Xcode,
+then run these commands from the repository root.
+
+```sh
+rustup target add aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim
+just apple xcframework
+just apple project
+open shells/apple/MailMind.xcodeproj
+```
+
+Select the **MailMind-iOS** scheme and an iPhone or iPad simulator, then choose **Product › Run**. To run on your
+own device, select your development team and a bundle identifier it can sign in the iOS target’s Signing & Capabilities settings.
+
+## Accounts and setup
 
 - **Little to install.** Python, [Node](https://nodejs.org) to build the app, and eight packages
   (FastAPI, uvicorn, the Anthropic SDK and its httpx2, IMAPClient, icalendar, recurring-ical-events and sqlcipher3) that

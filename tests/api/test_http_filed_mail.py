@@ -43,6 +43,19 @@ def test_mail_filed_is_found_at_once_under_the_folder_and_uid_it_has_there(app, 
     assert hits(app, w.ADA, "receipt 1042") == [(folder, uid)]
 
 
+def test_undo_from_one_window_leaves_the_other_windows_move_in_place(app, world):
+    second = "ada-inbox-03-newsletter.eml"
+    for name, group in [(RECEIPT, "first-window"), (second, "second-window")]:
+        assert app.post("/api/archive", {**world.copy(name), "undo_group": group}).json["undoable"]
+    assert app.post("/api/undo", {"group": "first-window"}).json["ok"]
+    assert [folder for folder, _ in stored(world, RECEIPT)] == ["INBOX"]
+    assert [folder for folder, _ in stored(world, second)] == ["Archive"]
+    assert app.post("/api/undo", {"group": "first-window"}).status == 404
+    assert [folder for folder, _ in stored(world, second)] == ["Archive"]
+    assert app.post("/api/undo", {}).json["ok"]
+    assert [folder for folder, _ in stored(world, second)] == ["INBOX"]
+
+
 def test_gmails_archive_is_found_at_once_in_all_mail(app, world):
     assert app.post("/api/archive", world.copy(PARCEL)).status == 200
     [(_, box, uid, _)] = world.where(PARCEL)["server"]

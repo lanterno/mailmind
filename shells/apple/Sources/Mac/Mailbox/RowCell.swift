@@ -125,19 +125,19 @@ final class RowInks {
 /// The rows' faces, made once.
 @MainActor
 enum RowFaces {
-    static let who = NSFont.meadow(.ui, 14, .semibold)
-    static let whoUnread = NSFont.meadow(.ui, 14, .heavy)
+    static let who = NSFont.meadow(.ui, 13, .medium)
+    static let whoUnread = NSFont.meadow(.ui, 13, .semibold)
     static let count = NSFont.meadow(.ui, 12, .bold)
-    static let time = tabular(NSFont.meadow(.ui, 12.5))
-    static let timeNeeds = tabular(NSFont.meadow(.ui, 12.5, .bold))
-    static let subject = NSFont.meadow(.ui, 14)
-    static let subjectUnread = NSFont.meadow(.ui, 14, .heavy)
+    static let time = tabular(NSFont.meadow(.ui, 12, .medium))
+    static let timeNeeds = tabular(NSFont.meadow(.ui, 12, .semibold))
+    static let subject = NSFont.meadow(.ui, 15, .medium)
+    static let subjectUnread = NSFont.meadow(.ui, 15, .bold)
     static let gist = NSFont.meadow(.ui, RowMeasure.gistSize, .medium)
     static let preview = NSFont.meadow(.ui, 13)
     static let amount = tabular(NSFont.meadow(.ui, 13, .bold))
     static let chip = NSFont.meadow(.ui, 11.5, .bold)
-    static let initials = NSFont.meadow(.ui, 12, .heavy)
-    static let head = NSFont.meadow(.ui, 11, .heavy)
+    static let initials = NSFont.meadow(.ui, 12, .bold)
+    static let head = NSFont.meadow(.ui, 12, .semibold)
 
     /// Figures all one width (`font-variant-numeric: tabular-nums`), so times line up.
     private static func tabular(_ font: NSFont) -> NSFont {
@@ -301,7 +301,7 @@ final class MailRowCell: NSTableCellView {
                 chips: RowWords.chips(row).map { ($0, TextLine($0.text, RowFaces.chip)) },
                 initials: TextLine(RowWords.initials(name: named.avatarName, address: named.avatarAddress),
                                    RowFaces.initials, kern: 0.24),
-                head: head.map { TextLine($0.uppercased(), RowFaces.head, kern: 1.1) })
+                head: head.map { TextLine($0, RowFaces.head) })
         }
         needsDisplay = true
     }
@@ -395,15 +395,24 @@ final class MailRowCell: NSTableCellView {
             .fitting(lines.gistWidth, in: bounds.width)
         let stops = measure.stops(shape)
         if let head = lines.head {
-            head.draw(in: context, x: RowMeasure.listSide + RowMeasure.side,
-                      baseline: RowFaces.baseline(RowFaces.head, top: 14, height: 11), width: box.width - 20,
-                      color: inks.ink3, mirrored: mirrored)
+            let start = box.minX + RowMeasure.side
+            head.draw(in: context, x: start, baseline: RowFaces.baseline(RowFaces.head, top: 10, height: 17),
+                      width: box.width - 20, color: inks.ink2, mirrored: mirrored)
+            let ruleStart = start + head.width + 9
+            inks.line2.setFill()
+            mirrored(NSRect(x: ruleStart, y: 18.5, width: max(0, box.maxX - RowMeasure.side - ruleStart),
+                            height: 0.5)).fill()
         }
 
         let fill = background(inks)
         if let fill {
             fill.setFill()
             NSBezierPath(roundedRect: mirrored(box), xRadius: 12, yRadius: 12).fill()
+        }
+        if state.chosen {
+            let marker = NSRect(x: box.maxX - 3, y: box.midY - 11, width: 3, height: 22)
+            inks.primary.setFill()
+            NSBezierPath(roundedRect: mirrored(marker), xRadius: 1.5, yRadius: 1.5).fill()
         }
         if state.chosen, state.keyed {
             inks.focus.setStroke()
@@ -413,7 +422,7 @@ final class MailRowCell: NSTableCellView {
         }
         if !row.seen {
             inks.primary.setFill()
-            NSBezierPath(ovalIn: mirrored(NSRect(x: box.minX + 2, y: box.minY + 22, width: 6, height: 6))).fill()
+            NSBezierPath(ovalIn: mirrored(NSRect(x: box.minX + 2, y: avatar.midY - 3, width: 6, height: 6))).fill()
         }
         drawAvatar(row, lines.initials, of: lines.named.avatarKey, look: look, ring: fill ?? inks.paper, in: context)
 
@@ -432,7 +441,7 @@ final class MailRowCell: NSTableCellView {
         let countRoom = lines.count.map { $0.width + 6 } ?? 0
         let flagsRoom = flags.isEmpty ? 0 : 6 + CGFloat(flags.count) * 14 + CGFloat(flags.count - 1) * 4
         let whoRoom = max(0, right - lines.time.width - 8 - textX - countRoom - flagsRoom)
-        lines.who.draw(in: context, x: textX, baseline: whoBaseline, width: whoRoom, color: inks.ink,
+        lines.who.draw(in: context, x: textX, baseline: whoBaseline, width: whoRoom, color: row.seen ? inks.ink2 : inks.ink,
                        mirrored: mirrored)
         var x = textX + min(lines.who.width, whoRoom)
         if let count = lines.count {
@@ -654,8 +663,8 @@ final class BriefRowCell: NSTableCellView {
         guard line != self.line || look.inks !== self.look?.inks || look.measure != self.look?.measure else { return }
         self.line = line
         self.look = look
-        texts = (TextLine(String(localized: "Today’s brief"), RowFaces.whoUnread), TextLine(line.date, RowFaces.time),
-                 TextLine(line.tally, RowFaces.subject), RowFaces.gistText(line.gist), RowFaces.gistWidth(line.gist))
+        texts = (TextLine(String(localized: "Today’s brief"), RowFaces.subjectUnread), TextLine(line.date, RowFaces.time),
+                 TextLine(line.tally, RowFaces.who), RowFaces.gistText(line.gist), RowFaces.gistWidth(line.gist))
         needsDisplay = true
     }
 
@@ -692,13 +701,13 @@ final class BriefRowCell: NSTableCellView {
 
         let textX = box.minX + RowMeasure.textX
         let right = box.maxX - RowMeasure.side
-        let whoBaseline = RowFaces.baseline(RowFaces.who, top: stops.who, height: RowMeasure.line)
+        let whoBaseline = RowFaces.baseline(RowFaces.subjectUnread, top: stops.who, height: RowMeasure.line)
         texts.date.draw(in: context, x: right - texts.date.width, baseline: whoBaseline, width: texts.date.width,
                         color: inks.ink3, mirrored: mirrored)
         texts.who.draw(in: context, x: textX, baseline: whoBaseline, width: right - texts.date.width - 8 - textX,
                        color: inks.ink, mirrored: mirrored)
         texts.tally.draw(in: context, x: textX,
-                         baseline: RowFaces.baseline(RowFaces.subject, top: stops.subject, height: RowMeasure.line),
+                         baseline: RowFaces.baseline(RowFaces.who, top: stops.subject, height: RowMeasure.line),
                          width: right - textX, color: inks.ink, mirrored: mirrored)
         let gist = TextLine.clamp(texts.gist, width: right - textX, lines: measure.lines(shape))
         for (index, line) in gist.enumerated() {

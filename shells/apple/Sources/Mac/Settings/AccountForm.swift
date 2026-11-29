@@ -37,7 +37,7 @@ struct AccountForm: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(draft.editing == nil ? "Add an account" : "Edit \(draft.alias.isEmpty ? draft.address : draft.alias)")
-                .font(.meadow(.display, 18, .bold))
+                .font(.meadow(.display, 24, .semibold))
                 .foregroundStyle(meadow.ink)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -253,8 +253,8 @@ struct AccountForm: View {
     private func row(_ label: LocalizedStringKey, @ViewBuilder _ content: () -> some View) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Text(label)
-                .font(.meadow(.ui, 13, .bold))
-                .foregroundStyle(meadow.ink3)
+                .font(.meadow(.ui, 13, .semibold))
+                .foregroundStyle(meadow.ink2)
                 .frame(width: 88, height: 32, alignment: .leading)
             content().frame(maxWidth: .infinity, alignment: .leading)
         }

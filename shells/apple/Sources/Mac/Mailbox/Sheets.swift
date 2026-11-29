@@ -109,7 +109,7 @@ struct Entries: View {
                 }
                 .onKeyPress(.downArrow) { step(1, of: rows.count) }
                 .onKeyPress(.upArrow) { step(-1, of: rows.count) }
-                .onKeyPress(.tab) { .handled }
+                .onKeyPress(.tab) { moded == nil ? .handled : .ignored }
                 .onSubmit {
                     if let moded {
                         moded.mode.submit(moded.words, close)

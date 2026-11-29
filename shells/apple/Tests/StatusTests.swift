@@ -544,8 +544,7 @@ final class AppStatusTests: XCTestCase {
         XCTAssertFalse(Guide.steps(ai: false, singleKeys: false)[1].text.contains("j and k"))
     }
 
-    /// The rail first shows folded to icons, with no sidebar to point at: the guide says where the accounts and folders
-    /// stand and how their names show, by the button and, where single keys are on, by [.
+    /// The guide describes where the accounts and folders stand, and how to fold or show their names.
     func testTheGuideSaysWhereTheRailIsAsItFirstShows() throws {
         for singleKeys in [true, false] {
             let rail = try XCTUnwrap(Guide.steps(ai: false, singleKeys: singleKeys).first { $0.id == "rail" })
@@ -557,9 +556,9 @@ final class AppStatusTests: XCTestCase {
         }
         let suite = "guide-rail-\(UUID().uuidString)"
         defer { UserDefaults().removePersistentDomain(forName: suite) }
-        XCTAssertFalse(try XCTUnwrap(UserDefaults(suiteName: suite)).bool(forKey: MeadowShell.railKey),
-                       "as it first shows: folded")
-        XCTAssertFalse(MeadowShell(defaults: try XCTUnwrap(UserDefaults(suiteName: suite))).railOpen)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        XCTAssertNil(defaults.object(forKey: MeadowShell.railKey))
+        XCTAssertTrue(MeadowShell(defaults: defaults).railOpen, "new profiles show the places named in the guide")
     }
 
     func testTheGuideCallsTheGateWhatTheRailCallsIt() throws {

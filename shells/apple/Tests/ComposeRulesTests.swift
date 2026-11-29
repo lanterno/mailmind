@@ -350,6 +350,22 @@ final class LinkCleanTests: XCTestCase {
 
 /// Addresses, seeds, snippets, pictures and times, as the page's `model.test.ts` holds them.
 final class ComposeModelTests: XCTestCase {
+    func testExistingMailRequiresItsOriginalSendingAccountOrAnExplicitChoice() {
+        var disabled = StatusFixtures.account("old@example.test")
+        disabled.disabled = true
+        let work = StatusFixtures.account("Work@example.test")
+        let personal = StatusFixtures.account("home@example.test")
+        let accounts = [disabled, personal, work]
+
+        XCTAssertEqual(Seeds.sendingAccount(for: "WORK@example.test", among: accounts), work)
+        XCTAssertNil(Seeds.sendingAccount(for: "Old@example.test", among: accounts))
+        XCTAssertNil(Seeds.sendingAccount(for: "missing@example.test", among: accounts))
+        XCTAssertNil(Seeds.sendingAccount(for: "", among: accounts))
+        XCTAssertEqual(Seeds.sendingAccount(for: nil, among: accounts), personal)
+        XCTAssertNil(Seeds.sendingAccount(for: nil, among: [disabled]))
+    }
+
+
     func testAddresses() {
         XCTAssertEqual(Addresses.parse(#"Bea <bea@example.test>, "Cy, Jr" <cy@example.test>"#), ["bea@example.test", "cy@example.test"])
         XCTAssertEqual(Addresses.first("nobody"), "")

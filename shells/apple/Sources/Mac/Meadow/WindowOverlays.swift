@@ -53,6 +53,7 @@ enum WindowDialog: Equatable {
 /// snoozes, or near the middle when neither is there; and the toasts at the window's foot, over the reading pane and
 /// clear of its reply box (`ToastPlace`). The window applies it inside `DeskSurfaces`, so the desk is here.
 struct WindowOverlays: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var still
     let mailbox: Mailbox
     var status = AppStatus.shared
     @Environment(Desk.self) private var desk: Desk?
@@ -107,7 +108,7 @@ struct WindowOverlays: ViewModifier {
                         }
                 }
             }
-            .animation(.easeOut(duration: 0.12), value: dialog?.kind)
+            .animation(still ? nil : .easeOut(duration: 0.12), value: dialog?.kind)
             // What a dialog types is its own: the list's keys and the frame's Esc wait while one is up, and the
             // keyboard goes back to where it was once the last goes.
             .onChange(of: dialog != nil) { _, up in
@@ -409,6 +410,7 @@ enum ToastPlace {
 
 /// The toasts in their place (`ToastPlace`): the mail window's, and a message's own window's.
 struct PlacedToasts<Toasts: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var still
     let room: ToastRoom
     @ViewBuilder let toasts: () -> Toasts
     /// How wide the toasts stand, which keeps them inside the window.
@@ -424,7 +426,7 @@ struct PlacedToasts<Toasts: View>: View {
                 .padding(.bottom, place.bottom)
                 .offset(x: ToastPlace.inside(place.dx, wide: wide, window: proxy.size.width))
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
-                .animation(.snappy(duration: 0.2), value: place.bottom)
+                .animation(still ? nil : .easeOut(duration: 0.18), value: place.bottom)
         }
     }
 }
@@ -432,12 +434,13 @@ struct PlacedToasts<Toasts: View>: View {
 /// The toasts at the window's foot (`.toasts`): a send's float and what writing says, what the mailbox, the status and
 /// the desk say for a moment, each with its Undo where it has one.
 struct WindowToasts: View {
+    @Environment(\.accessibilityReduceMotion) private var still
     let mailbox: Mailbox
     let status: AppStatus
     let desk: Desk?
 
     var body: some View {
-        let rise = AnyTransition.move(edge: .bottom).combined(with: .opacity)
+        let rise: AnyTransition = still ? .opacity : .move(edge: .bottom).combined(with: .opacity)
         VStack(spacing: 8) {
             SendFloatView()
                 .transition(rise)
@@ -456,11 +459,11 @@ struct WindowToasts: View {
                     .transition(rise)
             }
         }
-        .animation(.snappy(duration: 0.2), value: mailbox.toast)
-        .animation(.snappy(duration: 0.2), value: status.notice)
-        .animation(.snappy(duration: 0.2), value: desk?.notices.shown)
-        .animation(.snappy(duration: 0.2), value: Composing.shared.float)
-        .animation(.snappy(duration: 0.2), value: Composing.shared.notice)
+        .animation(still ? nil : .easeOut(duration: 0.18), value: mailbox.toast)
+        .animation(still ? nil : .easeOut(duration: 0.18), value: status.notice)
+        .animation(still ? nil : .easeOut(duration: 0.18), value: desk?.notices.shown)
+        .animation(still ? nil : .easeOut(duration: 0.18), value: Composing.shared.float)
+        .animation(still ? nil : .easeOut(duration: 0.18), value: Composing.shared.notice)
     }
 
     /// Whether the window's foot says the mailbox's toast: not while a sheet that says it on itself is up (Curate's,

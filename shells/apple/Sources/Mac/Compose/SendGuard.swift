@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// The composer's send-time checks, as the page's `compose/sendGuard.ts` makes them, in its words: pure, with no
@@ -426,4 +425,3 @@ enum GuardWarning: Equatable, Sendable {
         }
     }
 }
-#endif

@@ -207,13 +207,18 @@ async fn bulk_move(State(app): State<Arc<App>>, request: Request<Body>) -> Respo
     .await
 }
 
-/// Reverse the last thing done. A reversal that failed was logged, and is on the stack again for another try.
+/// Reverse the group the caller filed, or the last action when it didn't name one.
 async fn undo(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
-    if let Err(unread) = body::read(request).await {
-        return unread.answer();
-    }
+    let group = match body::read(request).await.map(|fields| fields.text("group").map(|g| g.map(str::to_owned))) {
+        Ok(Ok(group)) => group,
+        Ok(Err(refused)) => return answer::problem(&refused),
+        Err(unread) => return unread.answer(),
+    };
     let done = tokio::task::spawn_blocking(move || {
-        let done = app.undo.undo_last();
+        let done = match group {
+            Some(group) => app.undo.undo_group(&group),
+            None => app.undo.undo_last(),
+        };
         if done.is_ok() {
             // Undo put a message back or took one away: the rail's badges are stale.
             let _ = app.folders.invalidate(None);

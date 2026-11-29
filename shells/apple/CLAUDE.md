@@ -3,11 +3,10 @@
 One SwiftUI app over the Rust core (`../../core`), with an iOS target (iPhone and iPad) and a macOS target that share
 every source file. The core decides everything about mail; this shell only shows what it sends.
 
-On the Mac the app runs the whole of MailMind in its own process: the core's host (`mm-host`, through `mm-ffi`'s
-`CoreHost`) opens a data folder, starts the background work, and answers the page's routes with no port open. The
-window calls those routes through `Core` and their generated Swift types. iPhone and iPad, and the Mac's step 0
-measure modes, still show step 0: one message list over a fictional mailbox of 100,000 messages, made on first
-launch in a folder of its own.
+On Mac, iPhone and iPad, the app runs the mail engine in its own process. The Rust host
+(`mm-host`, through `CoreHost`) opens the encrypted data folder, syncs mail and serves typed routes through
+`Core`. The mobile app uses the device Keychain and native SwiftUI navigation in `Sources/Mobile/`.
+The step 0 measurement and smoke modes still run the 100,000-message fictional list.
 
 ## Commands
 
@@ -77,12 +76,12 @@ and `mailto:` registration), its Swift module still `MailMind`.
 | `project.yml` | The Xcode project for XcodeGen. `MailMind.xcodeproj` is generated from it and never committed. |
 | `Release/mac.yml` | What only the Mac target has, which `project.yml` includes: the icon, Sparkle (pinned), the update key and the switch for update checks, the hardened runtime. |
 | `Release/` | Besides `mac.yml`: Sparkle's Info.plist keys, the entitlements, `release.sh` and `check.sh` (`just apple release` and `release-check`), `eddsa.swift` (an appcast's signatures checked as Sparkle will), `acknowledgements.py` and `licences/` (every licence the app carries), `dmg-background.swift` and `dmg.py` (the .dmg's window), and the release notes' template. |
-| `Icon/` | `icon.swift`, which draws the Mac app's icon, and the asset catalog it renders into. iOS has no icon yet: compiling one needs an iOS simulator runtime installed. |
+| `Icon/` | `icon.swift`, which draws the Mac and iOS icons from the same artwork into their shared asset catalog. |
 | `Fonts/` | Meadow's typefaces, Nunito Sans (variable, upright and italic), Shippori Mincho (600, 700) and Klee One (600), one TrueType file a face, which `fonts.py` joins from the page's per-script WOFF2 files (`web/assets/fonts`, whose `LICENSES` the acknowledgements carry). The app registers them for its own process as it starts (`MeadowFonts.register()`). |
 | `Generated/` | The UniFFI bindings `just gen-bindings` writes. Never edit them by hand. |
 | `Sources/main.swift` | Where the app starts: a run that isn't a person's keeps its preferences apart first (`Mac/Shared/RunPreferences`), then `MailMindApp`, the scenes and the menu bar's commands. |
 | `Sources/ListModel.swift` | `HeldRows`, `ListModel`, `OncePerFrame` and `Relay`: the rows near the screen, the window asked for at most once a frame, and the core's batches handed to the main actor. |
-| `Sources/Demo.swift` | Makes the fictional mailbox on first launch, then opens the session and the list off the main thread. |
+| `Sources/Demo.swift` | Makes the fictional mailbox for the benchmark, then opens the session and the list off the main thread. |
 | `Sources/InboxView.swift` | The inbox screen, the list in it, and how a row's date is shown. |
 | `Sources/MessageTable+macOS.swift` | The Mac's list: an `NSTableView` with one row height, its rows and placeholders drawn with Core Text. |
 | `Sources/MessageTable+iOS.swift` | The iPhone and iPad list: a `UICollectionView` over a fixed-row layout, its rows and placeholders. |

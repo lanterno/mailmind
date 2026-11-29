@@ -163,6 +163,7 @@ private struct SummaryNote<Content: View>: View {
     private var mark: some View {
         HStack(spacing: 8) {
             MeadowAIMark("Summary")
+            FeatureHelp(.summary)
             if let grew {
                 Button(action: grew) { SummaryMark(text: String(localized: "Thread grew")) }
                     .buttonStyle(.plain)

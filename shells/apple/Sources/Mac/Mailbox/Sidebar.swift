@@ -189,6 +189,7 @@ private struct RailPlace: View {
     let keyed: Bool
     let action: () -> Void
     @Environment(\.meadow) private var meadow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     var body: some View {
@@ -202,13 +203,21 @@ private struct RailPlace: View {
                     count
                 }
             }
-            .font(.meadow(.ui, 14, current ? .heavy : .semibold))
+            .font(.meadow(.ui, 14, current ? .semibold : .medium))
             .foregroundStyle(current ? meadow.primaryInk : hovering ? meadow.ink : meadow.ink2)
             .padding(.horizontal, open ? 10 : 0)
             .frame(maxWidth: .infinity, minHeight: open ? 36 : 44)
             .background(RoundedRectangle(cornerRadius: 10)
                 .fill(current ? meadow.primaryWash : hovering ? meadow.paper3 : .clear))
+            .overlay(alignment: .leading) {
+                Capsule().fill(meadow.primary)
+                    .frame(width: 3, height: 16)
+                    .opacity(current ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
             .overlay(alignment: .topTrailing) { if !open { badge } }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: current)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: hovering)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -290,10 +299,8 @@ private struct RailAccountName: View {
                 Circle().fill(colour).frame(width: 8, height: 8)
                 Text(name).lineLimit(1)
                 Spacer(minLength: 0)
-                if hovering || folded || focused {
-                    MeadowIconView(folded ? .right : .down, size: 13)
-                        .foregroundStyle(meadow.ink3)
-                }
+                MeadowIconView(folded ? .right : .down, size: 13)
+                    .foregroundStyle(hovering || focused ? meadow.primaryInk : meadow.ink3)
             }
             .font(.meadow(.ui, 12.5, .bold))
             .foregroundStyle(meadow.ink2)

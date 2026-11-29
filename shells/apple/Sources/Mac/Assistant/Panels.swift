@@ -127,7 +127,10 @@ struct CommitmentsSheet: View {
         let all = BriefWords.commitments(brief.items)
         let shown = Array(all.prefix(BriefWords.commitCap))
         VStack(alignment: .leading, spacing: 0) {
-            DeskSheetHead(title: String(localized: "Commitments"), icon: .todo)
+            DeskSheetHead(title: String(localized: "Commitments"), icon: .todo) {
+                Spacer(minLength: 8)
+                FeatureHelp(.commitments)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if !tasks.tasks.isEmpty {
@@ -386,6 +389,7 @@ struct ReviewSheet: View {
                         .foregroundStyle(meadow.ink3)
                 }
                 Spacer(minLength: 8)
+                FeatureHelp(.week)
                 Button { Task { await model.again() } } label: {
                     MeadowIconView(.refresh, size: 15)
                     Text("Write again")

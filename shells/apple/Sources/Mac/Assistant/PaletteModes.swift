@@ -77,13 +77,14 @@ struct AskCard: View {
             }
             switch asking {
             case nil:
-                MeadowAIMark(String(localized: "Ask your inbox"))
-                Text(words.isEmpty ? String(localized: "Type a question, then press ↵.")
+                heading(String(localized: "Ask your inbox"))
+                Text(words.isEmpty ? String(localized: "Try “When is my train?”")
                     : String(localized: "Press ↵ to ask."))
                     .font(.meadow(.ui, 16, .semibold))
                     .foregroundStyle(meadow.moss)
                     .padding(.top, 8)
-                note(String(localized: "The AI reads your mail to answer and cites what it read. Nothing is changed."))
+                note(words.isEmpty ? String(localized: "Type a question and press Return. MailMind looks for matching messages and answers with sources.")
+                    : String(localized: "Your AI provider receives the question and matching excerpts."))
             case .reading?:
                 MeadowThinking(text: String(localized: "Reading your mail…"))
             case .failed(let question, let why)?:
@@ -112,11 +113,11 @@ struct AskCard: View {
     }
 
     @ViewBuilder private func answered(_ answer: API.Answered) -> some View {
-        MeadowAIMark(String(localized: "Answer from your mail"))
+        heading(String(localized: "Answer from your mail"))
         Text(answer.answer)
-            .font(.meadow(.ui, 16, .semibold))
-            .foregroundStyle(meadow.moss)
-            .lineSpacing(MeadowFace.ui.lineSpacing(size: 16, lineHeight: 1.6, weight: .semibold))
+            .font(.meadow(.read, 16))
+            .foregroundStyle(meadow.ink)
+            .lineSpacing(MeadowFace.read.lineSpacing(size: 16, lineHeight: 1.5))
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
             .padding(.top, 8)
@@ -131,8 +132,15 @@ struct AskCard: View {
             }
             .padding(.top, 12)
         }
-        note(answer.sources.isEmpty ? String(localized: "No message was cited. Nothing was changed.")
-            : String(localized: "Answered from your mail. Nothing was changed."))
+        note(AskScreen.sourceHint(answer.sources.count))
+    }
+
+    private func heading(_ title: String) -> some View {
+        HStack(spacing: 8) {
+            MeadowAIMark(title)
+            Spacer(minLength: 0)
+            FeatureHelp(.ask)
+        }
     }
 
     private func note(_ text: String) -> some View {

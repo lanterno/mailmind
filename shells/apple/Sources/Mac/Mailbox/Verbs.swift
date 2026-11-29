@@ -301,7 +301,7 @@ extension Mailbox {
         var answer: API.Undone?
         defer { answered?(answer) }
         do {
-            let done = try await calls.post(API.Post.Undo.self, API.NoBody())
+            let done = try await calls.post(API.Post.Undo.self, .init())
             answer = done
             if let failed = done.failed, failed > 0 {
                 say("\(failed) couldn’t be restored — press ⌘Z to try again")

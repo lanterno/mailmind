@@ -43,6 +43,7 @@ struct BriefScreen: View {
     @State private var width: CGFloat = 1000
     @Environment(\.meadow) private var meadow
     @Environment(\.meadowLight) private var light
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The mockup's container queries on the pane: a column beside from 940, the narrow brief to 700.
     private var wide: Bool { width >= 940 }
@@ -91,9 +92,9 @@ struct BriefScreen: View {
             MeadowScene(seed: 21)
             BriefClock(fixed: now) { now in
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(model.line(unread: unread, now: now).uppercased())
-                        .font(.meadow(.ui, 12, .heavy))
-                        .tracking(12 * 0.14)
+                    Text(model.line(unread: unread, now: now))
+                        .font(.meadow(.ui, 14, .semibold))
+                        .monospacedDigit()
                         .foregroundStyle(meadow.ink2)
                     Text(BriefWords.greeting(hour: Calendar.current.component(.hour, from: now), light: light,
                                              name: name))
@@ -123,14 +124,21 @@ struct BriefScreen: View {
                     MeadowSectionLabel(String(localized: "Your day"))
                     Spacer(minLength: 0)
                 } else {
-                    MeadowAIMark("Your brief")
-                    if let written = BriefWords.written(model.brief, reading: model.summarizing) {
-                        Text(written)
-                            .font(.meadow(.ui, 12.5))
-                            .foregroundStyle(meadow.ink3)
-                            .lineLimit(1)
+                    MeadowIconView(.wind, size: 19).foregroundStyle(meadow.moss)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Your brief")
+                            .font(.meadow(.display, 21, .semibold))
+                            .foregroundStyle(meadow.ink)
+                            .accessibilityAddTraits(.isHeader)
+                        if let written = BriefWords.written(model.brief, reading: model.summarizing) {
+                            Text(written)
+                                .font(.meadow(.ui, 12.5))
+                                .foregroundStyle(meadow.ink2)
+                                .lineLimit(2)
+                        }
                     }
                     Spacer(minLength: 0)
+                    FeatureHelp(.brief)
                     Button { Task { await model.write(again: true) } } label: {
                         MeadowIconView(.refresh, size: 15)
                         Text("Refresh")
@@ -141,7 +149,10 @@ struct BriefScreen: View {
                 }
             }
             .padding(.bottom, model.aiTurnedOff ? 0 : 10)
-            if !model.aiTurnedOff { narrative }
+            if !model.aiTurnedOff {
+                narrative
+                Divider().padding(.top, 16)
+            }
             if !model.aiTurnedOff, !model.topics.isEmpty {
                 BriefFlow(spacing: 6) {
                     ForEach(model.topics, id: \.label) { group in
@@ -294,8 +305,10 @@ struct BriefScreen: View {
             VStack(spacing: 10) {
                 ForEach(shown, id: \.self) { item in
                     NeedCard(item: item, model: model, attention: attention, actions: actions)
+                        .transition(.opacity)
                 }
             }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: shown.map(BriefModel.copy(of:)))
             if needs.count > shown.count {
                 let all = BriefWords.Tally(words: String(localized: "Show all \(needs.count)"), goes: .needs)
                 BriefTallyButton(tally: all) { showAll = true }
@@ -443,20 +456,40 @@ struct AIOffNote: View {
     }
 }
 
-/// The brief's text in the AI's hand (`.brief-text`): Klee One in moss, each message it names a link that opens it.
+/// The brief’s narrative, with links to the messages behind it.
 struct BriefText: View {
     let text: String
     let items: [API.DigestItem]
     let open: (MailCopy) -> Void
+    @AppStorage("mm_brief_links_tip_dismissed") private var tipDismissed = false
     @Environment(\.meadow) private var meadow
 
     var body: some View {
         let runs = BriefWords.runs(text, items)
+        VStack(alignment: .leading, spacing: 8) {
+            linkedText(runs)
+            if !tipDismissed && runs.contains(where: { $0.names != nil }) {
+                HStack(spacing: 6) {
+                    MeadowIconView(.link, size: 14)
+                    Text("Select an underlined phrase to read its message.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button { tipDismissed = true } label: { MeadowIconView(.x, size: 12) }
+                        .meadowButton(.quiet, small: true, icon: true)
+                        .accessibilityLabel("Dismiss reading tip")
+                        .help("Dismiss reading tip")
+                }
+                .font(.meadow(.ui, 12.5))
+                .foregroundStyle(meadow.ink2)
+            }
+        }
+    }
+
+    private func linkedText(_ runs: [BriefWords.Run]) -> some View {
         Text(attributed(runs))
-            .font(.meadow(.hand, 18, .semibold))
-            .foregroundStyle(meadow.moss)
-            .tint(meadow.ink)
-            .lineSpacing(MeadowFace.hand.lineSpacing(size: 18, lineHeight: 1.7, weight: .semibold))
+            .font(.meadow(.read, 18))
+            .foregroundStyle(meadow.ink)
+            .tint(meadow.primary)
+            .lineSpacing(MeadowFace.read.lineSpacing(size: 18, lineHeight: 1.48))
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
             .environment(\.openURL, OpenURLAction { url in
@@ -475,9 +508,9 @@ struct BriefText: View {
             var piece = AttributedString(run.text)
             if run.names != nil {
                 piece.link = URL(string: "mailmind-brief:run/\(at)")
-                piece[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = meadow.ink
+                piece[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = meadow.primary
                 piece[AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] =
-                    Text.LineStyle(pattern: .solid, color: meadow.moss.opacity(0.45))
+                    Text.LineStyle(pattern: .solid, color: meadow.primary.opacity(0.7))
             }
             all += piece
         }

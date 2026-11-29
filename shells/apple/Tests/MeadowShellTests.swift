@@ -181,11 +181,13 @@ final class MeadowShellTests: XCTestCase {
 
     func testTheRailAndTheListAreRememberedOnThisMac() {
         let shell = MeadowShell(defaults: defaults)
-        XCTAssertFalse(shell.railOpen, "the rail starts folded, as the mockup's does")
+        XCTAssertTrue(shell.railOpen, "new profiles show the names of their mailboxes")
         shell.toggleRail()
         shell.setListWidth(450)
         let again = MeadowShell(defaults: defaults)
-        XCTAssertTrue(again.railOpen)
+        XCTAssertFalse(again.railOpen, "a saved icon-only preference survives a relaunch")
+        again.toggleRail()
+        XCTAssertTrue(MeadowShell(defaults: defaults).railOpen)
         XCTAssertEqual(again.listWidth, 450)
         defaults.set(5000.0, forKey: MeadowShell.listKey)
         XCTAssertEqual(MeadowShell(defaults: defaults).listWidth, 560,
@@ -197,13 +199,13 @@ final class MeadowShellTests: XCTestCase {
     func testTheSidebarButtonOpensTheRailOrTheDrawer() {
         let shell = MeadowShell(defaults: defaults)
         shell.toggleRail()
-        XCTAssertTrue(shell.railOpen)
+        XCTAssertFalse(shell.railOpen)
         XCTAssertFalse(shell.drawerOpen)
         shell.width = 1000
         XCTAssertFalse(shell.docked)
         shell.toggleRail()
         XCTAssertTrue(shell.drawerOpen)
-        XCTAssertTrue(shell.railOpen, "a narrow window's drawer leaves the wide rail as it was")
+        XCTAssertFalse(shell.railOpen, "a narrow window's drawer leaves the wide rail as it was")
         shell.width = 1300
         XCTAssertFalse(shell.drawerOpen, "a window grown wide shuts the drawer")
     }

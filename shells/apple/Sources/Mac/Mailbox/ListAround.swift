@@ -17,6 +17,7 @@ struct MailboxTable: View {
     var status = AppStatus.shared
     @Environment(\.meadow) private var meadow
     @Environment(\.meadowLight) private var light
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(Desk.self) private var desk: Desk?
     /// The brief's summary fits on one line of the list as wide as it is, as the table's brief row has it.
     @State private var briefOneLine = false
@@ -28,9 +29,13 @@ struct MailboxTable: View {
         let briefWidth = brief.map { RowFaces.gistWidth($0.gist) }
         VStack(spacing: 0) {
             OfflineNote(mailbox: mailbox, account: mailbox.app?.listed?.account, status: status)
-            if mailbox.marking {
-                BulkBar(mailbox: mailbox, inTrash: inTrash)
+            VStack(spacing: 0) {
+                if mailbox.marking {
+                    BulkBar(mailbox: mailbox, inTrash: inTrash)
+                        .transition(.opacity)
+                }
             }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: mailbox.marking)
             MailboxRowsTable(list: list, mailbox: mailbox, chosen: chosen,
                              cursor: mailbox.marking ? mailbox.app?.selection.copy : nil, showsAccount: showsAccount,
                              look: RowLook(inks: RowInks.of(meadow, light: light, highContrast: status.highContrast),
@@ -88,24 +93,17 @@ struct BulkBar: View {
     var body: some View {
         let count = mailbox.chosenRows.count + mailbox.unheld.count
         HStack(spacing: 4) {
-            // The count gives way before the buttons' words do.
             Text("\(count) selected")
-                .font(.meadow(.ui, 13, .heavy))
+                .font(.meadow(.ui, 13, .semibold))
+                .monospacedDigit()
                 .foregroundStyle(meadow.primaryInk)
-                .lineLimit(2)
-                .layoutPriority(-1)
-            Spacer(minLength: 8)
-            if inTrash {
-                button(.restore, "Restore") { mailbox.restore() }
-            } else {
-                button(.archive, "File") { mailbox.file(.archive) }
-                button(.trash, "Delete", del: true) { mailbox.file(.trash) }
-                button(.clock, "Snooze") { mailbox.snoozeChosen() }
+                .fixedSize()
+                .layoutPriority(1)
+            Spacer(minLength: 4)
+            ViewThatFits(in: .horizontal) {
+                actions(labels: true)
+                actions(labels: false)
             }
-            Button { mailbox.clearMarks() } label: { MeadowIconView(.x, size: 15) }
-                .meadowButton(.quiet, small: true, icon: true)
-                .help("Clear the selection (Esc)")
-                .accessibilityLabel("Clear the selection")
         }
         .padding(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 8))
         .background(RoundedRectangle(cornerRadius: 12).fill(meadow.primaryWash))
@@ -114,14 +112,32 @@ struct BulkBar: View {
         .accessibilityLabel("Bulk actions")
     }
 
-    private func button(_ icon: MeadowIcon, _ title: LocalizedStringKey, del: Bool = false,
+    private func actions(labels: Bool) -> some View {
+        HStack(spacing: 4) {
+            if inTrash {
+                button(.restore, "Restore", labels: labels) { mailbox.restore() }
+            } else {
+                button(.archive, "File", labels: labels) { mailbox.file(.archive) }
+                button(.trash, "Delete", labels: labels, del: true) { mailbox.file(.trash) }
+                button(.clock, "Snooze", labels: labels) { mailbox.snoozeChosen() }
+            }
+            Button { mailbox.clearMarks() } label: { MeadowIconView(.x, size: 15) }
+                .meadowButton(.quiet, small: true, icon: true)
+                .help("Clear the selection (Esc)")
+                .accessibilityLabel("Clear the selection")
+        }
+        .fixedSize()
+    }
+
+    private func button(_ icon: MeadowIcon, _ title: LocalizedStringKey, labels: Bool, del: Bool = false,
                         run: @escaping () -> Void) -> some View {
         Button(action: run) {
             MeadowIconView(icon, size: 15)
-            Text(title)
+            if labels { Text(title) }
         }
-        .meadowButton(.standard, del: del, small: true)
-        .fixedSize()
+        .meadowButton(.standard, del: del, small: true, icon: !labels)
+        .help(Text(title))
+        .accessibilityLabel(Text(title))
     }
 }
 

@@ -5,8 +5,7 @@
 // It keeps Apple's macOS grid: the tile is 824 points of a 1024 canvas, with room around it for its shadow. Each size
 // is drawn from the shapes, not scaled down from the largest, so the small ones stay sharp.
 //
-// Only the Mac target has it: compiling an app icon for iOS needs an iOS simulator runtime installed, even for a
-// device build, and `just apple build` builds the iOS app on Macs without one.
+// iOS uses a full-bleed, opaque version of the same artwork. The system supplies its corner mask.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -78,11 +77,11 @@ func spark(centre: CGPoint, radius: CGFloat) -> CGPath {
 }
 
 /// The icon on a canvas of `side` pixels. Coordinates are those of a 1024 canvas with y down, scaled to the side.
-func draw(side: Int) -> CGImage {
+func draw(side: Int, mobile: Bool = false) -> CGImage {
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
     let context = CGContext(
         data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        bitmapInfo: (mobile ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue)!
     let scale = CGFloat(side) / 1024
     context.translateBy(x: 0, y: CGFloat(side))
     context.scaleBy(x: scale, y: -scale)
@@ -90,8 +89,8 @@ func draw(side: Int) -> CGImage {
     context.interpolationQuality = .high
 
     // The tile: 824 of 1024, inset 100, its shadow under it as Apple's template has it.
-    let bounds = CGRect(x: 100, y: 100, width: 824, height: 824)
-    let shape = tile(bounds)
+    let bounds = mobile ? CGRect(x: 0, y: 0, width: 1024, height: 1024) : CGRect(x: 100, y: 100, width: 824, height: 824)
+    let shape = mobile ? CGPath(rect: bounds, transform: nil) : tile(bounds)
     context.saveGState()
     // y is down here, and a shadow's offset is in the device's space, which is y up: negative is down.
     context.setShadow(offset: CGSize(width: 0, height: -10 * scale), blur: 24 * scale, color: colour(0x0B1E4A, 0.32))
@@ -188,6 +187,8 @@ func describe(_ contents: [String: Any], in folder: URL) throws {
     try (json + Data("\n".utf8)).write(to: folder.appending(path: "Contents.json"))
 }
 let info = ["author": "xcode", "version": 1] as [String: Any]
+write(draw(side: 1024, mobile: true), to: folder.appending(path: "ios-1024.png"))
+images.append(["filename": "ios-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"])
 try describe(["images": images, "info": info], in: folder)
 try describe(["info": info], in: catalog)
 print("drew: \(folder.path)")

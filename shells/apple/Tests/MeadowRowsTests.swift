@@ -148,7 +148,7 @@ final class MeadowRowsTests: XCTestCase {
         row.bucket = "receipts/transactional"
         row.snippet = "Order 7 · Total $48.00"
         guard case .amount(let money, let snippet) = RowWords.third(row) else { return XCTFail("no amount") }
-        XCTAssertTrue(money.hasSuffix("48.00"), money)
+        XCTAssertEqual(money, Ledger.money("$", 48), "the extracted amount in the reader’s locale")
         XCTAssertEqual(snippet, "Order 7 · Total $48.00")
         XCTAssertTrue(RowShape(row, head: false) == RowShape(), "an amount takes the snippet's one line")
     }

@@ -150,8 +150,8 @@ final class MailLookTests: XCTestCase {
 
     func testPlainTextIsSetByTheReadingSettingsAndRichMailKeepsItsType() {
         XCTAssertTrue(look(html: false, font: .mono, size: .xl).css.contains("font:21px/1.55 ui-monospace"))
-        XCTAssertTrue(look(html: false, size: .m).css.contains("font:17px/1.72 \"MailMind Read\""))
-        XCTAssertTrue(look(html: false, font: .serif, size: .s).css.contains("font:15px/1.72 \"Iowan Old Style\""))
+        XCTAssertTrue(look(html: false, size: .m).css.contains("font:17px/1.6 \"MailMind Read\""))
+        XCTAssertTrue(look(html: false, font: .serif, size: .s).css.contains("font:15px/1.65 \"Iowan Old Style\""))
         let rich = look(html: true, font: .mono, size: .xl)
         XCTAssertFalse(rich.css.contains("monospace"))
         XCTAssertTrue(rich.css.contains("body{margin:0px;font:17px/1.72 \"MailMind Read\""),

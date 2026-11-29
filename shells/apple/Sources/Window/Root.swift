@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What the app's window holds. On the Mac, the app itself: the core in this process, its accounts, mail and reader.
-/// On iPhone and iPad, and on the Mac in step 0's measure modes (`just apple measure` and `smoke`), step 0's list over
+/// On iPhone and iPad, the native mobile mailbox. In step 0's measure modes (`just apple measure` and `smoke`), step 0's list over
 /// its fictional mailbox.
 struct Root: View {
     /// The window's scene.
@@ -16,7 +16,7 @@ struct Root: View {
             MailWindow()
         }
         #else
-        stepZeroList
+        if Self.stepZero { stepZeroList } else { MobileMail() }
         #endif
     }
 

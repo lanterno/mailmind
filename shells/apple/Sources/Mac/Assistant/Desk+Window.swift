@@ -422,7 +422,7 @@ final class Desk {
         var answer: API.Undone?
         defer { answered(answer) }
         do {
-            let undone = try await routes.post(API.Post.Undo.self, API.NoBody())
+            let undone = try await routes.post(API.Post.Undo.self, .init())
             answer = undone
             if let failed = undone.failed, failed > 0 {
                 notices.say(String(localized: "\(failed) couldn’t be restored — Undo again to try again"))
@@ -604,7 +604,8 @@ struct DeskScreen: View {
                     week: { desk.sheet = .review }, reply: desk.reply, askUntil: { desk.askWhen($0) },
                     draftReady: { Composing.shared.chips[$0] == .ready },
                     paperTrail: desk.paperTrail.map { place in { desk.go(place) } }), tasks: desk.tasks,
-                    name: BriefWords.firstName(NSFullUserName()), unread: desk.inboxesUnread)
+                    name: CoreHome.isAPersonsRun() ? BriefWords.firstName(NSFullUserName()) : nil,
+                    unread: desk.inboxesUnread)
                     .task {
                         await desk.tasks.load()
                         await desk.brief.load()

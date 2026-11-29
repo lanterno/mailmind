@@ -129,7 +129,9 @@ struct SuggestionCard: View {
             EmptyView()
         case .reading:
             DeskCard {
-                DeskCardHeading(title: String(localized: "Found in this message"), icon: .todo, ai: true)
+                DeskCardHeading(title: String(localized: "Found in this message"), icon: .todo, ai: true) {
+                    FeatureHelp(.extraction)
+                }
                 DeskWaitingBars(lines: 2, saying: "Reading for dates and tasks…")
             }
         case .failed(let why):
@@ -142,7 +144,9 @@ struct SuggestionCard: View {
             }
         case .found(let found):
             DeskCard {
-                DeskCardHeading(title: String(localized: "Found in this message"), icon: .todo, ai: true)
+                DeskCardHeading(title: String(localized: "Found in this message"), icon: .todo, ai: true) {
+                    FeatureHelp(.extraction)
+                }
                 FoundLists(copy: copy, found: found, cards: cards, notices: notices)
                     .id(found)
                 DeskCardFoot { Text(verbatim: String(localized: "Nothing is added until you confirm it") + " · \(found.model)") }

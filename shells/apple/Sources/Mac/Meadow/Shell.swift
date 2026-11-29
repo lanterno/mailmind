@@ -123,7 +123,8 @@ final class MeadowShell {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        railOpen = defaults.bool(forKey: Self.railKey)
+        // Start with names visible so the brief, gate and other places are discoverable.
+        railOpen = (defaults.object(forKey: Self.railKey) as? Bool) ?? true
         let saved = defaults.double(forKey: Self.listKey)
         listWidth = saved > 0 ? ShellLayout.clampList(saved) : ShellLayout.listStart
     }

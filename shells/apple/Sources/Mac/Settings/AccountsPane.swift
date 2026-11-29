@@ -62,6 +62,7 @@ struct AccountsPane: View {
                               edit: { form = .editing(row.email ?? "") }, remove: { removing = row },
                               fix: { form = .fixing(row.email ?? "", $0) },
                               testNow: row.email == testNext, onTested: { testNext = nil })
+                    .id(row.email)
             } else if !status.accounts.isEmpty {
                 SettingHelp(String(localized: "Choose an account to see how it stands."))
                     .padding(.horizontal, 4)
@@ -263,6 +264,7 @@ struct AccountListRow: View {
     @Environment(\.meadow) private var meadow
     @FocusState private var focused: Bool
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let email = row.email ?? ""
@@ -270,9 +272,9 @@ struct AccountListRow: View {
         Button(action: choose) {
             HStack(spacing: 10) {
                 MeadowAvatar(name: label, account: colour, chosen: chosen)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(label).font(.meadow(.ui, 13.5, .bold)).foregroundStyle(meadow.ink)
-                    Text(email).font(.meadow(.ui, 12.5)).foregroundStyle(meadow.ink3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).font(.meadow(.ui, 15, .semibold)).foregroundStyle(meadow.ink)
+                    Text(email).font(.meadow(.ui, 13)).foregroundStyle(meadow.ink2)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 8)
@@ -283,13 +285,14 @@ struct AccountListRow: View {
                         SettingDot(colour: says.tryingAgain ? meadow.sun : says.standing.colour(meadow))
                         Text(says.words)
                     }
-                    .font(.meadow(.ui, 12))
-                    .foregroundStyle(meadow.ink3)
+                    .font(.meadow(.ui, 12, .semibold))
+                    .foregroundStyle(meadow.ink2)
                 }
             }
             .padding(8)
             .background(RoundedRectangle(cornerRadius: 10)
                 .fill(chosen ? meadow.primaryWash : hovering ? meadow.paper2 : .clear))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: chosen)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -474,7 +477,6 @@ struct AccountDetail: View {
                 }
             }
         }
-        .id(email)
         .task(id: testNow) {
             guard testNow else { return }
             await test(email)
@@ -663,23 +665,18 @@ struct HealthRow: View {
                 let words = Self.words(kind: kind, error: record?.lastError, type: account?.type,
                                        credential: account?.credential.style, providerPage: providerPage)
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        warning(when.isEmpty ? String(localized: "Couldn’t sync")
-                                : String(localized: "Couldn’t sync · \(when)"))
-                        Spacer()
+                    warning(when.isEmpty ? String(localized: "Couldn’t sync")
+                            : String(localized: "Couldn’t sync · \(when)"))
+                    SettingHelp(words.text)
+                    HStack(spacing: 8) {
+                        if let link = words.link { LinkButton(link: link) }
+                        if let fixing = words.fix {
+                            Button(fixing.button) { fix(fixing) }
+                                .meadowButton(.primary, small: true)
+                        }
                         Button(busy ? "Syncing…" : "Retry") { act { await status.retry(email) } }
                             .meadowButton(small: true)
                             .disabled(busy)
-                    }
-                    SettingHelp(words.text)
-                    if words.link != nil || words.fix != nil {
-                        HStack(spacing: 8) {
-                            if let link = words.link { LinkButton(link: link) }
-                            if let fixing = words.fix {
-                                Button(fixing.button) { fix(fixing) }
-                                    .meadowButton(.primary, small: true)
-                            }
-                        }
                     }
                 }
             }

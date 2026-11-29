@@ -59,6 +59,7 @@ from mailmind.http.schemas.mailbox import (
     ThreadArgs,
     TidyRun,
     TidyUndoBody,
+    UndoBody,
     Undone,
     ViewCounts,
     WaitingListing,
@@ -237,8 +238,10 @@ def router(mailbox):
         return mailbox.filing.do_write("/api/junk", named.with_copy(mailbox, body.model_dump(exclude_unset=True)))
 
     @r.post("/api/undo", responses=answers(Undone, {404: NothingToUndo}))
-    def undo(body: NoBody):
+    def undo(body: UndoBody):
         try:
+            if body.group is not None:
+                return mailbox.undo.undo_group(body.group)
             return mailbox.undo.undo_last()
         except (Problem, profile.ReadOnlyError):   # a read-only process asks no server: the read-only 409
             raise
