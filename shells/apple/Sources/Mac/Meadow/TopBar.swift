@@ -15,6 +15,8 @@ struct MeadowTopBar: View {
     @Environment(\.meadow) private var meadow
     @Environment(\.meadowLight) private var light
     /// The window is in full screen, where the traffic lights leave the bar.
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.meadowOpaqueSnapshot) private var opaqueSnapshot
     @State private var fullScreen = false
 
     /// The room at the bar's left: the traffic lights', in a window that shows them on the bar; else its own edge.
@@ -32,7 +34,7 @@ struct MeadowTopBar: View {
             MeadowSearchBox(app: app, mailbox: mailbox)
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
-            if #available(macOS 26.0, *) {
+            if #available(macOS 26.0, *), !reduceTransparency, !opaqueSnapshot {
                 actions
                     .padding(4)
                     .glassEffect(.regular, in: .capsule)

@@ -1,79 +1,14 @@
 import SwiftUI
 
-// Meadow's sky, its painted scene and the paper's grain (#44), as the mockup paints them: its `.sky`, `scene()` and
-// `--grain`. What stands still is SwiftUI's gradients and shapes, which cost no bitmap of their own (a Canvas would
-// keep one the size of its frame). What moves is Core Animation's layers (SceneLayers.swift), whose motion runs off
-// the main thread and stops when Reduce Motion is on. Drawn without a window, as ImageRenderer draws, it is the same
-// picture at rest.
-
-/// The window's sky, behind every panel: the light's gradient, the drifting band of clouds, and at night its stars.
+/// The theme’s color wash behind the Mac window.
 struct MeadowSky: View {
     @Environment(\.meadow) private var meadow
-    @Environment(\.displayScale) private var displayScale
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var live = false
 
     var body: some View {
-        LinearGradient(stops: [.init(color: meadow.sky1, location: 0), .init(color: meadow.sky2, location: 0.34),
-                               .init(color: meadow.sky3, location: 1)],
-                       startPoint: .top, endPoint: .bottom)
-            .overlay {
-                GeometryReader { geometry in
-                    let colors = MeadowSceneColors(meadow)
-                    #if os(macOS)
-                    if live {
-                        MeadowSkyLayers(colors: colors, size: geometry.size, displayScale: displayScale,
-                                        moving: !reduceMotion)
-                    } else {
-                        MeadowSkyAtRest(colors: colors, size: geometry.size, displayScale: displayScale)
-                    }
-                    #else
-                    MeadowSkyAtRest(colors: colors, size: geometry.size, displayScale: displayScale)
-                    #endif
-                }
-            }
-            #if os(macOS)
-            .background { MeadowLiveProbe(live: $live).frame(width: 0, height: 0) }
-            #endif
+        LinearGradient(colors: [meadow.sky1, meadow.sky3], startPoint: .topLeading, endPoint: .bottomTrailing)
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-    }
-}
-
-/// The sky's stars and its first window of clouds, where the drift starts.
-private struct MeadowSkyAtRest: View {
-    let colors: MeadowSceneColors
-    let size: CGSize
-    let displayScale: Double
-
-    var body: some View {
-        let box = CGSize(width: size.width, height: size.height * 0.6)
-        let crop = MeadowCrop(content: CGSize(width: 1000, height: 400), frame: box, alignment: .top)
-        let (sx, sy) = MeadowSkyLayer.bandScale(size.width)
-        let pixels = MeadowArt.quantized(max(sx, sy) * displayScale)
-        ZStack(alignment: .topLeading) {
-            if colors.stars > 0 {
-                // The starfield's box cuts off what falls below it.
-                let shown = MeadowSceneSeeds.skyStars.filter { crop.origin.y + $0.y * crop.scale < box.height }
-                ForEach(shown.indices, id: \.self) { index in
-                    let star = shown[index], r = star.r * crop.scale
-                    Circle().fill(.white.opacity(star.opacity))
-                        .frame(width: 2 * r, height: 2 * r)
-                        .position(x: crop.origin.x + star.x * crop.scale, y: crop.origin.y + star.y * crop.scale)
-                }
-                .opacity(colors.stars)
-            }
-            ForEach(MeadowCloud.sky.indices, id: \.self) { index in
-                let cloud = MeadowCloud.sky[index]
-                let (image, rect) = MeadowArt.skyCloud(index, colors, pixels: pixels)
-                Image(decorative: image, scale: 1).resizable()
-                    .frame(width: rect.width * sx, height: rect.height * sy)
-                    .position(x: (cloud.x + rect.midX) * sx, y: (cloud.y + rect.midY) * sy)
-                    .opacity(0.9 * cloud.opacity)
-            }
-        }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
     }
 }
 

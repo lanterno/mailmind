@@ -110,7 +110,10 @@ final class MeadowFramePictures: XCTestCase {
 
     /// Draw `view` in `light` at `size` in a window of its own, check it drew, and write it when asked.
     private func draw(_ name: String, light: MeadowLight, size: CGSize, _ view: some View) async throws {
-        let host = NSHostingView(rootView: view.meadowLight(light).frame(width: size.width, height: size.height))
+        let host = NSHostingView(rootView: view.meadowLight(light)
+            // Cached NSView snapshots omit compositor-backed glass. Capture the opaque accessibility appearance.
+            .environment(\.meadowOpaqueSnapshot, true)
+            .frame(width: size.width, height: size.height))
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: light.isDark ? .darkAqua : .aqua)

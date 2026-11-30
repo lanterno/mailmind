@@ -78,7 +78,8 @@ struct MobileReader: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         Text(opened.subject.flatMap { $0.isEmpty ? nil : $0 } ?? "No subject")
-                            .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                            .font(.system(.largeTitle, design: .default, weight: .semibold))
+                    .tracking(-0.6)
                             .textSelection(.enabled).accessibilityAddTraits(.isHeader)
                         VStack(alignment: .leading, spacing: 12) {
                             Button {
@@ -108,6 +109,7 @@ struct MobileReader: View {
                                 line("Mailbox", opened.account)
                             }
                         }
+                        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: details)
                         if let invite = opened.invite, let invitations {
                             GroupBox("Calendar invitation") {
                                 VStack(alignment: .leading, spacing: 8) {

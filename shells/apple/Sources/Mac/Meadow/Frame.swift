@@ -13,6 +13,7 @@ extension EnvironmentValues {
     @Entry var meadowPaneWidth: CGFloat = 1000
     /// Whether the rail shows its places' names as well as their icons: open in a wide window, or the drawer.
     @Entry var meadowRailOpen = false
+    @Entry var meadowOpaqueSnapshot: Bool = false
 }
 
 extension FocusedValues {
@@ -28,6 +29,7 @@ struct MeadowFrame<Pane: View>: View {
     private let status: AppStatus
     /// Whether the traffic lights stand at the top bar's left, as in a window; a test's picture has none.
     private let lights: Bool
+    @State private var fullScreen = false
     private let pane: Pane
     @Environment(\.meadow) private var meadow
     @Environment(\.accessibilityReduceMotion) private var still
@@ -64,7 +66,10 @@ struct MeadowFrame<Pane: View>: View {
             }
         }
         .background { MeadowSky().ignoresSafeArea() }
+        .clipShape(RoundedRectangle(cornerRadius: lights && !fullScreen ? 18 : 0, style: .continuous))
+        .background { if lights { FullScreenWatch { fullScreen = $0 } } }
         .ignoresSafeArea()
+        .containerBackground(.clear, for: .window)
         .meadowWindowChrome(on: lights)
         .background { escape }
         .environment(shell)
@@ -129,7 +134,7 @@ struct MeadowFrame<Pane: View>: View {
         let name = String(localized: "Mailboxes")
         if let rect = layout.rail {
             sidebar
-                .meadowPanel(opacity: 0.86)
+                .modifier(MeadowNavigationGlass(shape: RoundedRectangle(cornerRadius: 18)))
                 .placed(rect, named: name)
         } else if layout.docked {
             // Focus reading: the rail stands aside.
@@ -205,15 +210,23 @@ private struct MeadowDrawer: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = UnevenRoundedRectangle(bottomTrailingRadius: 18, topTrailingRadius: 18)
-        content
-            .background {
-                ZStack {
-                    meadow.paper
-                    MeadowGrain()
-                }
-            }
-            .clipShape(shape)
+        content.modifier(MeadowNavigationGlass(shape: shape))
             .meadowShadow(meadow.shadowPop, radius: 18)
+    }
+}
+
+private struct MeadowNavigationGlass<Outline: Shape>: ViewModifier {
+    let shape: Outline
+    @Environment(\.meadow) private var meadow
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.meadowOpaqueSnapshot) private var opaqueSnapshot
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(macOS 26, *), !reduceTransparency, !opaqueSnapshot {
+            content.glassEffect(.regular.tint(meadow.paper.opacity(0.55)), in: shape)
+        } else {
+            content.background(meadow.paper, in: shape)
+        }
     }
 }
 

@@ -24,6 +24,7 @@ struct RailAccountButton: View {
     @Environment(\.meadowLight) private var light
     @Environment(\.openSettings) private var openSettings
     @State private var menu = RailMenuModel()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
     @FocusState private var focused: Bool
 
@@ -34,7 +35,7 @@ struct RailAccountButton: View {
             menuOpen.toggle()
         } label: {
             HStack(spacing: 10) {
-                RailAccountStack(colours: colours(of: account))
+                Image(systemName: account == nil ? "tray.2" : "tray").foregroundStyle(meadow.ink2)
                 if open {
                     // Each line as tall as the page's 1.45 makes it.
                     VStack(alignment: .leading, spacing: 0) {
@@ -42,10 +43,7 @@ struct RailAccountButton: View {
                             .font(.meadow(.ui, 13.5, .bold))
                             .foregroundStyle(meadow.ink)
                             .frame(height: 13.5 * 1.45)
-                        Text(account ?? RailMenuModel.together(mailbox.accounts.count))
-                            .font(.meadow(.ui, 12))
-                            .foregroundStyle(meadow.ink3)
-                            .frame(height: 12 * 1.45)
+
                     }
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -56,8 +54,8 @@ struct RailAccountButton: View {
             .padding(.horizontal, open ? 11 : 0)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(RoundedRectangle(cornerRadius: 12).fill(meadow.paperRaised))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(hovering ? meadow.line2 : meadow.line))
+            .background(RoundedRectangle(cornerRadius: 10).fill(hovering || menuOpen ? meadow.paper3 : .clear))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -194,8 +192,6 @@ struct RailAccountMenu: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            MeadowSectionLabel(String(localized: "Show mail from"))
-                .padding(EdgeInsets(top: 8, leading: 10, bottom: 6, trailing: 10))
             ForEach(Array(model.lines.enumerated()), id: \.element.id) { index, line in
                 if line.choice == .add {
                     Rectangle().fill(meadow.line).frame(height: 1).padding(.vertical, 6).padding(.horizontal, 4)
@@ -218,14 +214,14 @@ struct RailAccountMenu: View {
         HStack(spacing: 12) {
             if line.choice == .add {
                 MeadowIconView(.plus).foregroundStyle(meadow.ink3)
-            } else if line.colours.count > 1 {
-                RailAccountStack(colours: line.colours)
+            } else if line.choice == .all {
+                Image(systemName: "tray.2").foregroundStyle(meadow.ink2)
             } else {
                 Circle().fill(line.colours.first ?? meadow.moss).frame(width: 8, height: 8)
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(line.title).font(.meadow(.ui, 14)).foregroundStyle(meadow.ink)
-                if let detail = line.detail {
+                Text(line.title).font(.system(size: 13, weight: line.chosen ? .semibold : .regular)).foregroundStyle(meadow.ink)
+                if case .account = line.choice, let detail = line.detail, detail != line.title {
                     Text(detail).font(.meadow(.ui, 12.5)).foregroundStyle(meadow.ink3)
                 }
             }

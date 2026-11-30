@@ -33,8 +33,8 @@ final class MeadowFontTests: XCTestCase {
     func testEachFaceResolvesToItsFamily() {
         XCTAssertEqual(NSFont.meadow(.ui, 14).familyName, "Nunito Sans")
         XCTAssertEqual(NSFont.meadow(.read, 17).familyName, "Nunito Sans")
-        XCTAssertEqual(NSFont.meadow(.display, 28, .bold).familyName, "Shippori Mincho")
-        XCTAssertEqual(NSFont.meadow(.hand, 18, .semibold).familyName, "Klee One")
+        XCTAssertEqual(NSFont.meadow(.display, 28, .bold).familyName, NSFont.systemFont(ofSize: 28, weight: .bold).familyName)
+        XCTAssertEqual(NSFont.meadow(.hand, 18, .semibold).familyName, NSFont.systemFont(ofSize: 18, weight: .semibold).familyName)
         XCTAssertTrue(NSFont.meadow(.mono, 10.5, .bold).isFixedPitch)
         XCTAssertEqual(NSFont.meadow(.ui, 13.5).pointSize, 13.5)
     }
@@ -60,14 +60,11 @@ final class MeadowFontTests: XCTestCase {
         XCTAssertEqual(weightAxis(font), 600)
     }
 
-    func testShipporiMinchoAndKleeOneTakeTheWeightsTheyHave() {
-        XCTAssertEqual(NSFont.meadow(.display, 28).fontName, "ShipporiMincho-SemiBold")
-        XCTAssertEqual(NSFont.meadow(.display, 28, .semibold).fontName, "ShipporiMincho-SemiBold")
-        XCTAssertEqual(NSFont.meadow(.display, 28, .bold).fontName, "ShipporiMincho-Bold")
-        XCTAssertEqual(NSFont.meadow(.display, 28, .heavy).fontName, "ShipporiMincho-Bold")
-        XCTAssertGreaterThan(width(NSFont.meadow(.display, 28, .bold)), width(NSFont.meadow(.display, 28, .semibold)))
-        for weight: NSFont.Weight in [.regular, .semibold, .bold] {
-            XCTAssertEqual(NSFont.meadow(.hand, 18, weight).fontName, "KleeOne-SemiBold")
+    func testTitlesAndBriefingUseSystemWeights() {
+        for face in [MeadowFace.display, .hand] {
+            for weight in [NSFont.Weight.regular, .semibold, .bold, .heavy] {
+                XCTAssertEqual(NSFont.meadow(face, 28, weight), NSFont.systemFont(ofSize: 28, weight: weight))
+            }
         }
     }
 
@@ -86,7 +83,12 @@ final class MeadowFontTests: XCTestCase {
             let resolved = Font.meadow(face, 17, weight, italic: italic).resolve(in: context).ctFont
             let expected = NSFont.meadow(face, 17, nsWeight, italic: italic)
             let said = "\(face) \(weight) italic \(italic)"
-            XCTAssertEqual(CTFontCopyPostScriptName(resolved) as String, expected.fontName, said)
+            if face == .display || face == .hand {
+                let native = Font.system(size: 17, weight: weight).resolve(in: context).ctFont
+                XCTAssertEqual(CTFontCopyPostScriptName(resolved), CTFontCopyPostScriptName(native), said)
+            } else {
+                XCTAssertEqual(CTFontCopyPostScriptName(resolved) as String, expected.fontName, said)
+            }
             XCTAssertEqual(weightAxis(resolved), weightAxis(expected), said)
             XCTAssertEqual(CTFontGetSymbolicTraits(resolved).contains(.traitItalic), italic, said)
             XCTAssertEqual(CTFontGetSize(resolved), 17, said)

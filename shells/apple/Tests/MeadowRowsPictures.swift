@@ -199,7 +199,7 @@ final class MeadowRowsPictures: XCTestCase {
             Color.clear
         }
         .environment(desk)
-        let host = NSHostingView(rootView: frame.meadowLight(light).frame(width: size.width, height: size.height))
+        let host = NSHostingView(rootView: frame.meadowLight(light).environment(\.meadowOpaqueSnapshot, true).frame(width: size.width, height: size.height))
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: light.isDark ? .darkAqua : .aqua)

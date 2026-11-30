@@ -12,9 +12,9 @@ import AppKit
 enum MeadowFace: Sendable {
     /// Nunito Sans: the interface, the list, the mail, summaries.
     case ui
-    /// Shippori Mincho (600 and 700): titles, the subject, the brief's greeting.
+    /// System sans serif for titles, subjects and greetings.
     case display
-    /// Klee One (600): the brief, in the AI's hand.
+    /// System sans serif for briefing text.
     case hand
     /// The reading face: Nunito Sans, or a serif when the person picks one.
     case read
@@ -25,8 +25,8 @@ enum MeadowFace: Sendable {
     var family: String? {
         switch self {
         case .ui, .read: "Nunito Sans"
-        case .display: "Shippori Mincho"
-        case .hand: "Klee One"
+        case .display: nil
+        case .hand: nil
         case .mono: nil
         }
     }
@@ -112,8 +112,8 @@ extension Font {
                        italic: Bool = false) -> Font {
         MeadowFonts.register()
         guard let family = face.family else {
-            let mono = Font.system(size: size, weight: weight, design: .monospaced)
-            return italic ? mono.italic() : mono
+            let font = Font.system(size: size, weight: weight, design: face == .mono ? .monospaced : .default)
+            return italic ? font.italic() : font
         }
         // At its size exactly: the mockup's are often a half (12.5, 13.5), and a font relative to the body's size
         // sets them a whole point larger.
@@ -171,8 +171,9 @@ extension NSFont {
                        italic: Bool = false) -> NSFont {
         MeadowFonts.register()
         guard let family = face.family else {
-            let mono = NSFont.monospacedSystemFont(ofSize: size, weight: weight)
-            return italic ? NSFontManager.shared.convert(mono, toHaveTrait: .italicFontMask) : mono
+            let font = face == .mono ? NSFont.monospacedSystemFont(ofSize: size, weight: weight)
+                : NSFont.systemFont(ofSize: size, weight: weight)
+            return italic ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
         }
         let nearest = MeadowFonts.nsWeight(css: face.weight(nearest: MeadowFonts.css(weight)))
         var traits: [NSFontDescriptor.TraitKey: Any] = [.weight: nearest]

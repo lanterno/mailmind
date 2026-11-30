@@ -18,14 +18,15 @@ struct StatusPill: View {
             open.toggle()
         } label: {
             HStack(spacing: 8) {
-                MeadowStatusDot(dot: pill.dot)
+                Image(systemName: pill.dot == .error ? "exclamationmark.arrow.trianglehead.counterclockwise.rotate.90" : "arrow.clockwise")
+                    .accessibilityHidden(true)
                 Text(pill.text).lineLimit(1)
             }
             .font(.meadow(.ui, 12.5, .semibold))
             .foregroundStyle(meadow.ink2)
             .padding(.horizontal, 12)
             .frame(height: 34)
-            .background(Capsule().fill(hovering ? meadow.paper3 : meadow.paper.opacity(meadow.seen(0.62))))
+            .background(Capsule().fill(hovering ? meadow.paper3 : .clear))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

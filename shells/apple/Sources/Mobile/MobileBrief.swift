@@ -69,7 +69,7 @@ struct MobileBrief: View {
                 .padding()
                 .frame(maxWidth: .infinity)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(scheme == .dark ? Color.black : Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Today’s brief")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -109,7 +109,8 @@ struct MobileBrief: View {
                 Text(Date.now, format: .dateTime.weekday(.wide).month(.wide).day())
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 Text("Your day in mail")
-                    .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                    .font(.system(.largeTitle, design: .default, weight: .semibold))
+                    .tracking(-0.6)
                     .accessibilityAddTraits(.isHeader)
             }
             .padding()

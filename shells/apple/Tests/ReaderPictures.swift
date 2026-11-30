@@ -233,7 +233,10 @@ final class ReaderPictures: XCTestCase {
         let frame = MeadowFrame(app: app, mailbox: app.mailbox, shell: shell, status: AppStatus.shared,
                                 lights: false) { pane }
             .environment(world.desk)
-        let host = NSHostingView(rootView: frame.meadowLight(light).frame(width: size.width, height: size.height))
+        let host = NSHostingView(rootView: frame.meadowLight(light)
+            // Cached NSView snapshots omit compositor-backed glass. Capture the opaque accessibility appearance.
+            .environment(\.meadowOpaqueSnapshot, true)
+            .frame(width: size.width, height: size.height))
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
