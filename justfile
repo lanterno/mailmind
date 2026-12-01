@@ -161,3 +161,7 @@ export-eml out="/tmp/mailmind-export":
 # Standard mbox archives
 export-mbox out="/tmp/mailmind-export":
     {{py}} export.py --format mbox --out {{out}}
+
+# is the web app answering? What the home stack asks (services.toml `health`); a page, not an IMAP login
+health port="6003":
+    curl -fsS -o /dev/null -m 4 http://127.0.0.1:{{port}}/
