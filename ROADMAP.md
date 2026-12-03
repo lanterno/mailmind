@@ -235,6 +235,6 @@ implementation.
    nothing else. A gate for each account, the Rust server's default, soaks in them too.
 2. **Developer ID signing** (medium) — the Mac app signed and notarized
    ([#42](https://github.com/lanterno/mailmind/issues/42)), which waits on the owner's Apple account.
-- **`just audit` fails on two new npm advisories** · high value · effort S · [#78](https://github.com/lanterno/mailmind/issues/78) — cross-spawn 7.0.6 and
-  minimatch 10.2.6 in `web/package-lock.json`, both dev-only: bump cross-spawn, and bump or filter minimatch with its
-  reason (`web/osv-scanner.toml`), so `just verify` runs to its end again.
+3. **`just audit` fails on two new npm advisories** (small) — cross-spawn 7.0.6 and minimatch 10.2.6 in
+   `web/package-lock.json`, both dev-only ([#78](https://github.com/lanterno/mailmind/issues/78)): bump cross-spawn, and
+   bump or filter minimatch with its reason (`web/osv-scanner.toml`), so `just verify` runs to its end again.
