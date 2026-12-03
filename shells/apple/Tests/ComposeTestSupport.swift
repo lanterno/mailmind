@@ -118,6 +118,6 @@ func opened(account: String = "ada@example.test", from: String = "bo@example.tes
 {
     API.MessageOpened(account: account, attachments: attachments, blockedCssUrls: 0, blockedImages: 0, cc: cc,
                       date: "Mon, 2 Nov 2026 12:00", folder: "INBOX", fromAddr: from, fromName: "Bo", hasHtml: false,
-                      key: key, messageId: "<m\(key)@example.test>", ok: true, replyTo: replyTo, subject: subject,
+                      imagesAllowed: false, key: key, messageId: "<m\(key)@example.test>", ok: true, replyTo: replyTo, subject: subject,
                       text: text, to: to, uid: key)
 }

@@ -147,7 +147,7 @@ final class ScreensTests: XCTestCase {
                           API.AttachmentPart(contentType: "image/jpeg", filename: "hall.jpg", isInline: 0, partId: "3",
                                              size: 2_400_000, travels: true)],
             blockedCssUrls: 0, blockedImages: 3, cc: "", date: "Mon, 2 Nov 2026 12:00", folder: "INBOX",
-            fromAddr: "bo@bank.example.test", fromName: "Bo Brown", hasHtml: true, key: 7, messageId: "<m7@example.test>",
+            fromAddr: "bo@bank.example.test", fromName: "Bo Brown", hasHtml: true, imagesAllowed: false, key: 7, messageId: "<m7@example.test>",
             ok: true, replyTo: "desk@elsewhere.example.test", sender: API.SenderFacts(count: 0, replied: 0),
             subject: "The guild dinner", to: "ada@example.test", uid: 7)
         for dark in [false, true] {

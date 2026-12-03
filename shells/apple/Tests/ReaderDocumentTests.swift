@@ -554,7 +554,7 @@ final class ReaderDocumentTests: XCTestCase {
         let routes = FakeRoutes()
         let opened = API.MessageOpened(
             account: Fixture.ada, attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "", date: "Mon",
-            folder: "INBOX", fromAddr: "bo@example.test", fromName: "Bo Brown", hasHtml: false, key: 7,
+            folder: "INBOX", fromAddr: "bo@example.test", fromName: "Bo Brown", hasHtml: false, imagesAllowed: false, key: 7,
             messageId: "<m7@example.test>", ok: true, replyTo: "", subject: "Lunch", text: "Thursday?",
             to: Fixture.ada, uid: 7)
         let body = String(decoding: try JSONEncoder().encode(opened), as: UTF8.self)

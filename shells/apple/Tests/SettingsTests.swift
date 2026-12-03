@@ -672,7 +672,7 @@ final class SettingsCoreTests: XCTestCase {
         // A reply as `Composing.reply` opens one, once it has read the message it answers.
         let original = API.MessageOpened(account: "ada@example.test", attachments: [], blockedCssUrls: 0,
                                          blockedImages: 0, cc: "", date: "Mon", folder: "INBOX",
-                                         fromAddr: "bo@example.test", fromName: "Bo Brown", hasHtml: false, key: 7,
+                                         fromAddr: "bo@example.test", fromName: "Bo Brown", hasHtml: false, imagesAllowed: false, key: 7,
                                          ok: true, replyTo: "", subject: "Plans", text: "Thursday?", threadId: nil,
                                          to: "ada@example.test", uid: 7)
         let reply = try XCTUnwrap(composing.open(Seeds.reply(original, all: false, mine: composing.mine)))

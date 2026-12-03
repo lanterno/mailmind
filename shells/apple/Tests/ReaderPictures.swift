@@ -387,7 +387,7 @@ private enum Mail {
                        invite: API.Invite? = nil) -> API.MessageOpened {
         API.MessageOpened(account: row.account, attachments: attachments, blockedCssUrls: 0, blockedImages: blocked,
                           cc: "", date: row.when, folder: row.folder, fromAddr: row.fromAddr, fromName: row.fromName,
-                          hasHtml: html, invite: invite, invitePart: invite == nil ? nil : "2", key: row.key,
+                          hasHtml: html, imagesAllowed: false, invite: invite, invitePart: invite == nil ? nil : "2", key: row.key,
                           messageId: "<m\(row.key)@example.test>", ok: true, replyTo: "", sender: facts,
                           subject: row.subject, threadId: row.threadId, to: to, uid: row.uid)
     }
@@ -505,7 +505,7 @@ final class PictureRoutes: Routes, @unchecked Sendable {
                 value = API.MessageOpened(
                     account: Fixture.work, attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "",
                     date: member.when, folder: member.folder, fromAddr: member.fromAddr, fromName: member.fromName,
-                    hasHtml: false, key: member.key, ok: true, replyTo: "", subject: member.subject,
+                    hasHtml: false, imagesAllowed: false, key: member.key, ok: true, replyTo: "", subject: member.subject,
                     to: Fixture.work, uid: member.uid)
             } else {
                 throw FakeRoutes.problem(404, "Not found")
