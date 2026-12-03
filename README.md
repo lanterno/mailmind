@@ -749,7 +749,9 @@ curation, attention and the calendar, as the page has them, with the menu bar's 
 the page's Meadow look: paper panels on a painted sky in Day, Dusk, Night or Automatic (in high contrast, with solid
 panels, when you ask in Settings or macOS's **Increase Contrast** is on), the page's typefaces and icons, a rail
 that folds to icons, the summary note and a reply under the message, the brief beside the Inbox, its greeting under a
-line on how your mail stands (what needs you and what's unread). The message is what the reading pane is for: it
+line on how your mail stands (what needs you and what's unread). In a wide window the brief's card keeps to the two
+columns under it, the brief over what needs you and the tallies over the day's side, with the brief's topics over
+what needs you to narrow it by, and a message's next step shows whole on its card however long it is. The message is what the reading pane is for: it
 starts just under the subject and the sender, the summary folded to one line beside the chips until you open it (it
 stands whole beside the message in a wide window), and a mail a sender laid out, a receipt or a newsletter, takes the
 pane's width on a white sheet in its own colours and type, drawn smaller when it is wider than the pane so it shows
