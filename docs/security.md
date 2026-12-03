@@ -117,6 +117,9 @@ the bar the page drew. A failure answers as a
 document too, or the frame would show a browser's error page. The document holds no style: `MailFrame` gives it its look
 (`mailDoc.lookOf`) as soon as it is parsed, folds a plain mail's quote and takes its link clicks through `contentDocument`, so a
 reading setting fetches nothing. Load images is a new frame on `images=1`, since moving a loaded frame would add a history entry.
+A sender a person said to always show images from (`POST /api/sender/images`, kept as the `image_senders` document) loosens
+none of this: the opened message says `images_allowed`, its body and its frame hold images back as before, and the reader asks
+with `images=1` itself. Only an exact address is kept, never a domain, and a message with no sender address is never allowed.
 The composer's quote (`QuoteFrame`) is a srcdoc with an empty `sandbox`, which inherits the page's policy.
 
 ## At rest
