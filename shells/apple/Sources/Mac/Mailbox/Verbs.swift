@@ -34,7 +34,9 @@ extension Mailbox {
         Task { restore(await paneTargets()) }
     }
 
-    /// Whether the server took them: what a message's own window closes on.
+    /// The rows leave the window at once and the reader moves on (`depart`), then the server is asked: its mail
+    /// server's answer can take seconds, and nothing here waits for it. Whether the server took them; a no puts
+    /// them back (`comeBack`).
     @discardableResult
     func fileNow(_ verb: API.FilingVerb, rows given: [API.FolderRow]? = nil) async -> Bool {
         let rows = if let given { given } else { await targets(standing: false) }
@@ -44,7 +46,7 @@ extension Mailbox {
             return false
         }
         let words = Self.words(verb)
-        let after = nextOpen(leaving: rows)
+        let gone = depart(rows)
         if rows.count > 1 {
             let group = Self.undoGroup()
             let said = await inChunks(rows) { chunk in
@@ -52,7 +54,7 @@ extension Mailbox {
                     rows: chunk.map { API.BulkRow(folder: $0.folder, key: $0.key, uid: $0.uid, whole: $0.isConversation(grouped: self.grouped)) },
                     undoGroup: group, verb: verb))
             }
-            return finish(said, rows: rows, after: after, said: { "\(words.done) \($0)" }, undoName: words.undo)
+            return finish(said, gone: gone, said: { "\(words.done) \($0)" }, undoName: words.undo)
         }
         let row = rows[0]
         let body = API.MoveBody(folder: row.folder, key: row.key, uid: row.uid)
@@ -75,12 +77,14 @@ extension Mailbox {
             say(Words.filed(words.done, count: filed.count, failed: filed.failed, queued: filed.queued),
                 undo: filed.undoable ? (n > 1 ? "\(words.done) \(n)" : words.done) : nil)
             if filed.undoable { offerUndo(words.undo) }
-            moveOn(after, leaving: rows)
+            went(gone, undoable: filed.undoable)
             took = true
         } catch let refusal as Problem where refusal.isReadOnly {
             say(ReadOnlyWords.refused, refused: true)
+            comeBack(gone)
         } catch {
             say("Couldn’t \(words.act)", detail: (error as? Problem)?.detail)
+            comeBack(gone)
         }
         readAgain()
         return took
@@ -144,7 +148,7 @@ extension Mailbox {
             say(String(localized: "Already in \(label)"), refused: true)
             return false
         }
-        let after = nextOpen(leaving: rows)
+        let gone = depart(rows)
         if rows.count > 1 {
             let group = Self.undoGroup()
             let said = await inChunks(rows) { chunk in
@@ -152,7 +156,7 @@ extension Mailbox {
                     rows: chunk.map { API.BulkRow(folder: $0.folder, key: $0.key, uid: $0.uid, whole: $0.isConversation(grouped: self.grouped)) },
                     to: folder, undoGroup: group))
             }
-            return finish(said, rows: rows, after: after, said: { "Moved \($0) to \(label)" },
+            return finish(said, gone: gone, said: { "Moved \($0) to \(label)" },
                           undoName: String(localized: "Move"), undoSaid: { "Moved \($0)" }, couldnt: "Couldn’t move")
         }
         let row = rows[0]
@@ -171,13 +175,15 @@ extension Mailbox {
             say(Words.filed("Moved", count: filed.count, failed: filed.failed, queued: filed.queued, to: label),
                 undo: filed.undoable ? (n > 1 ? "Moved \(n)" : "Moved") : nil)
             if filed.undoable { offerUndo(String(localized: "Move")) }
-            moveOn(after, leaving: rows)
+            went(gone, undoable: filed.undoable)
             took = true
         } catch let refusal as Problem where refusal.isReadOnly {
             say(ReadOnlyWords.refused, refused: true)
+            comeBack(gone)
         } catch {
             let why = (error as? Problem)?.description
             say("Couldn’t move" + (why.map { ": \($0)" } ?? ""))
+            comeBack(gone)
         }
         readAgain()
         return took
@@ -438,12 +444,13 @@ extension Mailbox {
     }
 
     /// Whether any of them went.
-    private func finish(_ chunked: Chunked, rows: [API.FolderRow], after: MailCopy??, said: (Int) -> String,
+    private func finish(_ chunked: Chunked, gone: Departure, said: (Int) -> String,
                         undoName: String, undoSaid: ((Int) -> String)? = nil, couldnt: String? = nil) -> Bool
     {
         let n = chunked.total, done = n - chunked.failed
         if chunked.readOnly && done == 0 {
             say(ReadOnlyWords.refused, refused: true)
+            comeBack(gone)
             readAgain()
             return false
         }
@@ -451,9 +458,51 @@ extension Mailbox {
             : chunked.partial ? "\(said(n)) — some messages stayed" : said(n)
         say(text, undo: chunked.undoable ? undoSaid.map { $0(done) } ?? said(done) : nil)
         if chunked.undoable { offerUndo(undoName) }
-        if done > 0 { moveOn(after, leaving: rows) }
+        // With some taken the reader stays where it went, and the list read again brings back the rest.
+        if done > 0 { went(gone, undoable: chunked.undoable) } else { comeBack(gone) }
         readAgain()
         return done > 0
+    }
+
+    // MARK: Leaving at once
+
+    /// `rows` leave the window now, at a person's click, before the server has answered: off the list and the lane,
+    /// their own windows closed, and the reader on to what comes next. What is kept says how to settle it once the
+    /// server answers: `went` when it took them, `comeBack` when it didn't.
+    func depart(_ rows: [API.FolderRow]) -> Departure {
+        let copies = rows.map(MailCopy.init), leaving = Set(copies)
+        let after = nextOpen(leaving: rows)
+        let gone = Departure(copies: copies, left: after == nil ? nil : app?.selection.copy, to: after.flatMap { $0 },
+                             windows: windowsShowing(leaving), list: app?.list, lane: lane)
+        // Whether it can be undone isn't known yet: what its Undo opens again is kept once the server says (`went`).
+        reopenable = false
+        gone.list?.leave(leaving)
+        gone.lane?.leave(leaving)
+        moveOn(after, leaving: copies)
+        return gone
+    }
+
+    /// The server took what left: an Undo opens again the message the pane moved on from, and the last window that
+    /// closed. The list read again after this is the server's own.
+    func went(_ gone: Departure, undoable: Bool) {
+        settle(gone)
+        guard undoable else { return }
+        if let left = gone.left { reopens = left }
+        if let window = gone.windows.last { reopensWindow = window }
+    }
+
+    /// The server took none of what left: the list read again after this brings the rows back, the pane opens the
+    /// message it had moved on from, unless a person has gone elsewhere since, and the windows that closed open again.
+    func comeBack(_ gone: Departure) {
+        settle(gone)
+        if let left = gone.left, app?.selection.copy == gone.to { reopen(left) }
+        gone.windows.forEach(reopenWindow)
+    }
+
+    private func settle(_ gone: Departure) {
+        let copies = Set(gone.copies)
+        gone.list?.stay(copies)
+        gone.lane?.stay(copies)
     }
 
     /// Where the reader goes once `rows` leave, when what is open is among them (`afterLeaving`): on to the next row,
@@ -521,10 +570,6 @@ extension Mailbox {
     /// Open what comes next, chosen as a click on its row chooses it, or close the message. Where what moved it on
     /// can be undone, its Undo opens the message that left again (`undoNow`). With the message open staying, the rows
     /// that left lose their marks.
-    private func moveOn(_ after: MailCopy??, leaving rows: [API.FolderRow]) {
-        moveOn(after, leaving: rows.map(MailCopy.init))
-    }
-
     private func moveOn(_ after: MailCopy??, leaving: [MailCopy]) {
         sentAway(leaving)
         guard let after else { return unmark(Set(leaving)) }
@@ -572,6 +617,20 @@ extension Mailbox {
         rereadsTallies?()
         Task { await readCounts() }
     }
+}
+
+/// What a verb took off the window at a click, before its server answered (`Mailbox.depart`).
+@MainActor
+struct Departure {
+    let copies: [MailCopy]
+    /// The message the pane had open, when it was among them and the pane moved on; and what it moved on to, nil
+    /// for nothing open.
+    let left: MailCopy?
+    let to: MailCopy?
+    /// The messages whose own windows closed.
+    let windows: [MailCopy]
+    weak var list: MailListModel?
+    weak var lane: LaneModel?
 }
 
 /// How one filing went, from whichever route took it.

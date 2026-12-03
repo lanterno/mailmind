@@ -23,6 +23,23 @@ final class LaneModel {
     @ObservationIgnored private let scope: API.SearchScope
     @ObservationIgnored private var reach = Lists.pageSize
     @ObservationIgnored private var reading = 0
+    /// Hits a verb is taking away, from a person's click until the server has answered, as `MailListModel.leaving`.
+    @ObservationIgnored private var leaving: Set<MailCopy> = []
+
+    /// Take `copies` off the lane now, before the server has answered (`MailListModel.leave`).
+    func leave(_ copies: Set<MailCopy>) {
+        guard !copies.isEmpty else { return }
+        leaving.formUnion(copies)
+        let kept = hits.filter { !copies.contains(MailCopy(API.FolderRow($0))) }
+        guard kept.count != hits.count else { return }
+        emptied = kept.isEmpty
+        hits = kept
+    }
+
+    /// The server has answered for `copies`: the lane read again says how it stands.
+    func stay(_ copies: Set<MailCopy>) {
+        leaving.subtract(copies)
+    }
 
     init(search: Search, scope: API.SearchScope, wire: Wire) {
         self.search = search
@@ -55,6 +72,7 @@ final class LaneModel {
                 return
             }
             guard number == reading else { return }
+            if !leaving.isEmpty { hits.removeAll { leaving.contains(MailCopy(API.FolderRow($0))) } }
             emptied = hits.isEmpty && (emptied || !self.hits.isEmpty)
             self.hits = hits
             hasMore = more

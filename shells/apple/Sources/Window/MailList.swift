@@ -53,7 +53,8 @@ extension API.FolderRow {
 
 /// One list of mail as the route the page lists it with answers it, a page of 200 rows at a time. It keeps only the
 /// pages near the rows on screen, and asks for one when the screen comes near it, so its memory doesn't grow with the
-/// folder. It decides nothing about mail: the order and the rows are the server's.
+/// folder. It decides nothing about mail: the order and the rows are the server's. The one thing it does ahead of
+/// the server is to leave a row out from a person's click (`leave`) until the server's answer has been read.
 @MainActor
 @Observable
 final class MailListModel: MessageRows {
@@ -70,7 +71,10 @@ final class MailListModel: MessageRows {
     /// The pages kept on either side of those on screen.
     static let margin = 1
 
-    @ObservationIgnored private(set) var total = 0
+    /// How many rows the list shows: the server's count, less the rows that are leaving.
+    var total: Int { max(0, listed - hiddenAt.count) }
+    /// How many rows the server says the list holds.
+    @ObservationIgnored private var listed = 0
     /// The tables drawing the list: one in each mail window open, as every window shows the process's one list.
     @ObservationIgnored let displays = ListDisplays()
     /// Set once, when the first page has come: whether there is mail to show, and when it came.
@@ -83,6 +87,16 @@ final class MailListModel: MessageRows {
     private(set) var held = 0
 
     @ObservationIgnored private var pages: [Int: [API.FolderRow]] = [:]
+    /// Rows a verb is taking away, from a person's click until the server's answer has been read (`leave`, `stay`):
+    /// the pages hold them as the server listed them, and the list leaves them out.
+    @ObservationIgnored private(set) var leaving: Set<MailCopy> = []
+    /// Those the server has answered for, and the pages held that were read before it answered. Such a page still
+    /// leaves them out, so a row the server took never shows again for the moment before the page comes anew; a page
+    /// read since shows what the server left, and with none stale they are no longer leaving.
+    @ObservationIgnored private var settled: Set<MailCopy> = []
+    @ObservationIgnored private var stale: Set<Int> = []
+    /// Where the rows left out stand in the server's order, ascending.
+    @ObservationIgnored private var hiddenAt: [Int] = []
     @ObservationIgnored private var asked: Set<Int> = []
     @ObservationIgnored private var shown: Range<Int> = 0..<0
     /// Bumped by a refresh, so a page asked for before it is dropped when it comes.
@@ -140,10 +154,112 @@ final class MailListModel: MessageRows {
 
     /// The server's row at `position`, when its page is held.
     func copy(at position: Int) -> API.FolderRow? {
-        guard position >= 0, let page = pages[position / Self.pageSize] else { return nil }
-        let index = position % Self.pageSize
+        guard position >= 0 else { return nil }
+        let place = listedPlace(position)
+        guard let page = pages[place / Self.pageSize] else { return nil }
+        let index = place % Self.pageSize
         return index < page.count ? page[index] : nil
     }
+
+    /// Where the row shown at `position` stands in the server's order, past the rows left out before it.
+    private func listedPlace(_ position: Int) -> Int {
+        var place = position
+        for hidden in hiddenAt {
+            guard hidden <= place else { break }
+            place += 1
+        }
+        return place
+    }
+
+    /// Where the server's row at `place` is shown, or nil for one left out.
+    private func position(listed place: Int) -> Int? {
+        var before = 0
+        for hidden in hiddenAt {
+            if hidden == place { return nil }
+            guard hidden < place else { break }
+            before += 1
+        }
+        return place - before
+    }
+
+    /// Work out again which rows held are left out.
+    private func hide() {
+        var places: [Int] = []
+        if !leaving.isEmpty {
+            for (number, page) in pages {
+                for (index, row) in page.enumerated() {
+                    let copy = MailCopy(row)
+                    if leaving.contains(copy), !settled.contains(copy) || stale.contains(number) {
+                        places.append(number * Self.pageSize + index)
+                    }
+                }
+            }
+            places.sort()
+        }
+        hiddenAt = places
+    }
+
+    /// The rows shown from the pages held, by where each is shown.
+    private func shownRows() -> [Int: API.FolderRow] {
+        var rows: [Int: API.FolderRow] = [:]
+        for (number, page) in pages {
+            for (index, row) in page.enumerated() {
+                if let position = position(listed: number * Self.pageSize + index) { rows[position] = row }
+            }
+        }
+        return rows
+    }
+
+    /// Make `change` to the pages or to what is left out, and have the tables draw again the rows that show
+    /// something else after it: only pages held can, a few hundred rows however long the folder is.
+    private func redrawing(_ change: () -> Void) {
+        let was = total
+        let before = shownRows()
+        change()
+        let after = shownRows()
+        var changed = IndexSet()
+        for position in Set(before.keys).union(after.keys) where before[position] != after[position] {
+            changed.insert(position)
+        }
+        let totalChanged = was != total
+        guard totalChanged || !changed.isEmpty else { return }
+        held += 1
+        displays.rowsChanged(changed, totalChanged: totalChanged)
+    }
+
+    /// Take `copies` off the list now, at a person's click, before the server has answered: a move asks its mail
+    /// server, which can take seconds, and the row shouldn't wait for it. `stay` ends it.
+    func leave(_ copies: Set<MailCopy>) {
+        guard !copies.isEmpty else { return }
+        redrawing {
+            leaving.formUnion(copies)
+            settled.subtract(copies)
+            hide()
+        }
+    }
+
+    /// The server has answered for `copies`: read the list again, which says how it stands. Until a page has come
+    /// anew it still leaves them out, so what the server took never shows again in between, and what it didn't take
+    /// comes back with the page.
+    func stay(_ copies: Set<MailCopy>) {
+        let ended = copies.intersection(leaving)
+        guard !ended.isEmpty else { return }
+        settled.formUnion(ended)
+        stale = Set(pages.keys)
+        refresh()
+        redrawing {
+            freshen()
+            hide()
+        }
+    }
+
+    /// With every page read since the server answered, the rows it answered for are no longer leaving.
+    private func freshen() {
+        guard !settled.isEmpty, stale.isEmpty else { return }
+        leaving.subtract(settled)
+        settled = []
+    }
+
 
     /// How many rows the list holds, as `total` says, but watched: what is said beside the list of it as a whole (the
     /// empty pane's words) is drawn again as a page brings another total, as summaries fill an Inbox's Needs you.
@@ -157,7 +273,9 @@ final class MailListModel: MessageRows {
         _ = held
         guard let chosen = selection?.copy else { return nil }
         for (number, page) in pages {
-            if let index = page.firstIndex(where: { MailCopy($0) == chosen }) { return number * Self.pageSize + index }
+            if let index = page.firstIndex(where: { MailCopy($0) == chosen }) {
+                return position(listed: number * Self.pageSize + index)
+            }
         }
         return nil
     }
@@ -166,8 +284,17 @@ final class MailListModel: MessageRows {
     func setVisible(_ rows: Range<Int>) {
         shown = rows
         let wanted = wantedPages()
+        var letGo = false
         for number in pages.keys where !wanted.contains(number) {
             pages.removeValue(forKey: number)
+            stale.remove(number)
+            letGo = true
+        }
+        if letGo, !leaving.isEmpty {
+            redrawing {
+                freshen()
+                hide()
+            }
         }
         for number in wanted where pages[number] == nil {
             ask(number)
@@ -184,7 +311,9 @@ final class MailListModel: MessageRows {
             change(&row)
             guard row != page[index] else { return false }
             pages[number]?[index] = row
-            displays.rowsChanged(IndexSet(integer: number * Self.pageSize + index), totalChanged: false)
+            if let shown = position(listed: number * Self.pageSize + index) {
+                displays.rowsChanged(IndexSet(integer: shown), totalChanged: false)
+            }
             return true
         }
         return false
@@ -233,15 +362,26 @@ final class MailListModel: MessageRows {
             problem = (error as? Problem)?.description ?? String(localized: "This list couldn't be read.")
         case .success(let page):
             problem = nil
-            let totalChanged = total != page.total
-            total = page.total
+            if firstRowsAt == nil { firstRowsAt = Date() }
+            guard leaving.isEmpty else {
+                // With rows left out, a page moves the rows after them too: what is shown is compared whole.
+                redrawing {
+                    listed = page.total
+                    pages[number] = page.rows
+                    stale.remove(number)
+                    freshen()
+                    hide()
+                }
+                break
+            }
+            let totalChanged = listed != page.total
+            listed = page.total
             let before = pages[number] ?? []
             pages[number] = page.rows
             let first = number * Self.pageSize
             let changed = IndexSet((0..<max(before.count, page.rows.count))
                 .filter { $0 >= before.count || $0 >= page.rows.count || before[$0] != page.rows[$0] }
                 .map { first + $0 })
-            if firstRowsAt == nil { firstRowsAt = Date() }
             if totalChanged || !changed.isEmpty {
                 held += 1
                 displays.rowsChanged(changed, totalChanged: totalChanged)

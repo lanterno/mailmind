@@ -578,6 +578,11 @@ final class Mailbox {
         ownWindows.append(OwnWindow(verbs: verbs))
     }
 
+    /// The messages among `copies` that a window of their own shows now, and that `sentAway` would close.
+    func windowsShowing(_ copies: Set<MailCopy>) -> [MailCopy] {
+        ownWindows.compactMap(\.verbs).filter { copies.contains($0.copy) && !$0.left }.map(\.copy)
+    }
+
     /// `copies` were sent away from where they were (filed, deleted, junked, moved, snoozed, done with), by a verb
     /// from any window: the windows of their own that show one close, and the last that can be undone opens again
     /// on its Undo, as the pane's message does. The gate showing one reads its queue again.
