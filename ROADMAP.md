@@ -172,11 +172,6 @@ Python app gets fixes only.
 
 ## Showing and sorting mail
 
-- **Ask the brief for fewer words and short topic names** · medium value · effort S · [#81](https://github.com/lanterno/mailmind/issues/81) — the brief's prompt
-  (`prompts::BRIEF`, and Python's) asks for 3-5 sentences and says nothing of a topic's name, so a busy day's brief runs
-  past 100 words and its topics are phrases that `brief::clean` cuts at 40 characters in the middle of a word. Ask for
-  less, and cut a long name at a word with an ellipsis. The Mac's brief sets a long one smaller meanwhile
-  (`BriefText.size`).
 - **Where the reader still differs from a browser** · low value · effort M · [#37](https://github.com/lanterno/mailmind/issues/37) — `mm_content::sanitize`
   shows what a browser shows of the elements it drops, but stays short of it where that was safer: an `<object>` of an
   image type or with file: or ftp: data, HTML inside an svg or math integration point (`foreignObject`, `desc`, `title`,
