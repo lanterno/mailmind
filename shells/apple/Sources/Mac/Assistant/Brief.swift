@@ -19,9 +19,11 @@ struct BriefActions {
 
 /// Today's brief, in the reading pane beside the Inbox, as Meadow draws it (`briefHTML()`): the scene with how the
 /// mail stands and a greeting, the brief the AI wrote on a card over the hills with the mail it names as links and
-/// the tallies under it, then what needs you, what is worth a read and what can wait, and beside them (below them in a
-/// narrow pane) today and next, who you're waiting on, the paper trail and your commitments. The cards, tallies, side
-/// and the line over the greeting come from the digest and the mailbox's counts, so they stand with AI off.
+/// the tallies under it, then what needs you (its topics over it, to narrow it by), what is worth a read and what can
+/// wait, and beside them (below them in a narrow pane) today and next, who you're waiting on, the paper trail and
+/// your commitments. In a wide pane the card is as wide as both columns and keeps to them: the brief over what needs
+/// you, the tallies over the side. The cards, tallies, side and the line over the greeting come from the digest and
+/// the mailbox's counts, so they stand with AI off.
 struct BriefScreen: View {
     let model: BriefModel
     let attention: AttentionModel
@@ -48,6 +50,11 @@ struct BriefScreen: View {
     /// The mockup's container queries on the pane: a column beside from 940, the narrow brief to 700.
     private var wide: Bool { width >= 940 }
     private var narrow: Bool { width <= 700 }
+    /// Whether the card stands in the two columns under it. With AI turned off it holds only the tallies.
+    private var columns: Bool { wide && !model.aiTurnedOff }
+    private static let sideWidth: CGFloat = 320
+    private static let gap: CGFloat = 28
+    private static let cardPadding: CGFloat = 24
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -56,7 +63,7 @@ struct BriefScreen: View {
                     hero
                     VStack(alignment: .leading, spacing: 0) {
                         briefCard(scroll)
-                            .frame(maxWidth: 800, alignment: .leading)
+                            .frame(maxWidth: columns ? .infinity : 800, alignment: .leading)
                             .padding(.top, -84)
                         grid
                             .padding(.top, 28)
@@ -149,31 +156,32 @@ struct BriefScreen: View {
                 }
             }
             .padding(.bottom, model.aiTurnedOff ? 0 : 10)
-            if !model.aiTurnedOff {
-                narrative
-                Divider().padding(.top, 16)
-            }
-            if !model.aiTurnedOff, !model.topics.isEmpty {
-                BriefFlow(spacing: 6) {
-                    ForEach(model.topics, id: \.label) { group in
-                        BriefTopic(label: group.label, count: group.items.count, on: topic == group.label) {
-                            topic = topic == group.label ? nil : group.label
-                            scroll.scrollTo(Self.needsID, anchor: .top)
+            if columns {
+                // The brief ends where what needs you ends under it, and the tallies start where the side starts.
+                HStack(alignment: .top, spacing: 0) {
+                    narrative.frame(maxWidth: .infinity, alignment: .leading)
+                    Divider().padding(.horizontal, Self.gap / 2)
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())], spacing: 8) {
+                        ForEach(tallies, id: \.goes) { tally in
+                            BriefTallyButton(tally: tally, fills: true) { go(tally.goes, scroll) }
                         }
                     }
+                    .frame(width: Self.sideWidth - Self.cardPadding)
                 }
-                .padding(.top, 12)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Topics in today’s mail")
-            }
-            BriefFlow(spacing: 8) {
-                ForEach(tallies, id: \.goes) { tally in
-                    BriefTallyButton(tally: tally) { go(tally.goes, scroll) }
+            } else {
+                if !model.aiTurnedOff {
+                    narrative
+                    Divider().padding(.top, 16)
                 }
+                BriefFlow(spacing: 8) {
+                    ForEach(tallies, id: \.goes) { tally in
+                        BriefTallyButton(tally: tally) { go(tally.goes, scroll) }
+                    }
+                }
+                .padding(.top, 14)
             }
-            .padding(.top, 14)
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, Self.cardPadding)
         .padding(.top, 20)
         .padding(.bottom, 18)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -249,9 +257,9 @@ struct BriefScreen: View {
 
     @ViewBuilder private var grid: some View {
         if wide {
-            HStack(alignment: .top, spacing: 28) {
+            HStack(alignment: .top, spacing: Self.gap) {
                 main.frame(maxWidth: .infinity, alignment: .leading)
-                side.frame(width: 320)
+                side.frame(width: Self.sideWidth)
             }
         } else {
             VStack(alignment: .leading, spacing: 28) {
@@ -297,6 +305,19 @@ struct BriefScreen: View {
             sectionHead(topic ?? String(localized: "Needs you"),
                         note: needs.isEmpty ? nil : String(localized: "click a title to read it here"),
                         inTopic: topic != nil)
+            // The brief's topics narrow what is listed here, so they stand over it.
+            if !model.aiTurnedOff, !model.topics.isEmpty {
+                BriefFlow(spacing: 6) {
+                    ForEach(model.topics, id: \.label) { group in
+                        BriefTopic(label: group.label, count: group.items.count, on: topic == group.label) {
+                            topic = topic == group.label ? nil : group.label
+                        }
+                    }
+                }
+                .padding(.bottom, 12)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Topics in today’s mail")
+            }
             if needs.isEmpty {
                 Text(model.calm)
                     .font(.meadow(.ui, 14.5))
@@ -484,12 +505,17 @@ struct BriefText: View {
         }
     }
 
+    /// A few sentences read at 18; a brief that runs to a long paragraph is set smaller, so it stays a note over the
+    /// mail and not a page of its own.
+    static func size(of text: String) -> CGFloat { text.count > 360 ? 16 : 18 }
+
     private func linkedText(_ runs: [BriefWords.Run]) -> some View {
-        Text(attributed(runs))
-            .font(.meadow(.read, 18))
+        let size = Self.size(of: text)
+        return Text(attributed(runs))
+            .font(.meadow(.read, size))
             .foregroundStyle(meadow.ink)
             .tint(meadow.primary)
-            .lineSpacing(MeadowFace.read.lineSpacing(size: 18, lineHeight: 1.48))
+            .lineSpacing(MeadowFace.read.lineSpacing(size: size, lineHeight: 1.48))
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
             .environment(\.openURL, OpenURLAction { url in
@@ -526,6 +552,9 @@ struct BriefText: View {
 /// A tally under the brief (`.tally`): a pill with its count and its words, in sunlight for what needs you.
 struct BriefTallyButton: View {
     let tally: BriefWords.Tally
+    /// In a grid of them, each takes its column's width with its words at the leading edge, and a counted one drops
+    /// its icon to fit.
+    var fills = false
     let action: () -> Void
     @Environment(\.meadow) private var meadow
     @FocusState private var focused: Bool
@@ -536,19 +565,19 @@ struct BriefTallyButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if sun { Circle().fill(meadow.sun).frame(width: 8, height: 8) }
-                if let icon = Self.icon(tally.goes) { MeadowIconView(icon, size: 15) }
+                if let icon = Self.icon(tally.goes), !fills || tally.count == nil { MeadowIconView(icon, size: 15) }
                 if let count = tally.count {
                     Text(count, format: .number)
                         .font(.meadow(.ui, 15, .heavy))
                         .monospacedDigit()
                         .foregroundStyle(sun ? meadow.sunInk : meadow.ink)
                 }
-                Text(tally.words)
+                Text(tally.words).lineLimit(1)
             }
             .font(.meadow(.ui, 13.5, .bold))
             .foregroundStyle(sun ? meadow.sunInk : hovering ? meadow.ink : meadow.ink2)
-            .padding(.horizontal, 15)
-            .frame(minHeight: 36)
+            .padding(.horizontal, fills ? 13 : 15)
+            .frame(maxWidth: fills ? .infinity : nil, minHeight: 36, alignment: .leading)
             .background(Capsule().fill(sun ? meadow.sunWash : meadow.paper))
             .overlay {
                 Capsule().strokeBorder(sun ? meadow.sun.opacity(0.45) : hovering ? meadow.ink3 : meadow.line2,

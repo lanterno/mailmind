@@ -3,7 +3,8 @@ import SwiftUI
 
 /// One message that needs you (`.need`): who, which account, the next step in sunlight, the subject that opens it,
 /// what the AI made of it in moss, and what to do about it: the reply (or the one written ahead), Read, and snooze,
-/// file and delete.
+/// file and delete. A next step of a few words is a chip beside who sent it; one that is a sentence stands whole on
+/// lines of its own over the buttons, where a chip would run off the card.
 struct NeedCard: View {
     let item: API.DigestItem
     let model: BriefModel
@@ -21,6 +22,7 @@ struct NeedCard: View {
         let who = named.name.isEmpty ? "—" : named.name
         let account = meadow.account(of: item.account, among: accounts)
         let action = item.action.trimmingCharacters(in: .whitespacesAndNewlines)
+        let chip = Self.fitsAChip(action)
         HStack(alignment: .top, spacing: 12) {
             MeadowAvatar(name: named.avatarKey.isEmpty ? who : named.avatarKey, account: model.multi ? account : nil)
             VStack(alignment: .leading, spacing: 0) {
@@ -34,12 +36,10 @@ struct NeedCard: View {
                                    tone: .account(account))
                     }
                     Spacer(minLength: 4)
-                    if action.isEmpty {
-                        Text(item.when).font(.meadow(.ui, 12.5)).foregroundStyle(meadow.ink3)
-                    } else {
+                    if chip {
                         MeadowChip(action, tone: .sun)
-                            .frame(maxWidth: 240, alignment: .trailing)
-                            .help(action)
+                    } else {
+                        Text(item.when).font(.meadow(.ui, 12.5)).foregroundStyle(meadow.ink3).lineLimit(1)
                     }
                 }
                 Button(subject) { actions.open(copy) }
@@ -55,8 +55,13 @@ struct NeedCard: View {
                         .foregroundStyle(meadow.moss)
                         .lineSpacing(MeadowFace.ui.lineSpacing(size: 14.5, lineHeight: 1.45, weight: .medium))
                         .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
                         .accessibilityLabel(Text("MailMind summary: \(summary)"))
+                }
+                if !chip, !action.isEmpty {
+                    NextStep(words: action)
+                        .padding(.top, 8)
                 }
                 footer(copy, subject: subject)
                     .padding(.top, 10)
@@ -113,9 +118,34 @@ struct NeedCard: View {
         }
     }
 
+    /// Whether a next step is short enough for a chip beside the sender's name: "Due Mon", "Reply by Friday".
+    static func fitsAChip(_ action: String) -> Bool { !action.isEmpty && action.count <= 28 }
+
     /// An address as the page shortens one for a chip: the part before the @.
     static func short(_ address: String) -> String {
         address.split(separator: "@").first.map(String.init) ?? address
+    }
+}
+
+/// A next step that is a sentence, in sunlight as its chip is: whole, on up to three lines.
+struct NextStep: View {
+    let words: String
+    @Environment(\.meadow) private var meadow
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 7) {
+            Circle().fill(meadow.sun).frame(width: 7, height: 7).padding(.top, 5)
+            Text(words)
+                .font(.meadow(.ui, 12.5, .bold))
+                .foregroundStyle(meadow.sunInk)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 11).fill(meadow.sunWash))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("Next step: \(words)"))
     }
 }
 

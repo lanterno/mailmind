@@ -30,7 +30,9 @@ enum BriefWords {
 
     /// The first word of a full name, as a greeting calls a person; none for a name that is only spaces.
     static func firstName(_ full: String) -> String? {
-        full.split(whereSeparator: \.isWhitespace).first.map(String.init)
+        guard let first = full.split(whereSeparator: \.isWhitespace).first.map(String.init) else { return nil }
+        // A Mac's account name typed all in small letters is still greeted as a name is written.
+        return first == first.lowercased() ? first.prefix(1).uppercased() + first.dropFirst() : first
     }
 
     /// The line over the greeting: how the mail stands, from counts the window already has. What needs you, once the
