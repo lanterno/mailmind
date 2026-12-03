@@ -750,9 +750,10 @@ the page's Meadow look: paper panels on a painted sky in Day, Dusk, Night or Aut
 panels, when you ask in Settings or macOS's **Increase Contrast** is on), the page's typefaces and icons, a rail
 that folds to icons, the summary note and a reply under the message, the brief beside the Inbox, its greeting under a
 line on how your mail stands (what needs you and what's unread). The message is what the reading pane is for: it
-starts just under the subject, the summary folded to one line above it until you open it (it stands whole beside the
-message in a wide window), and a mail a sender laid out, a receipt or a newsletter, shows on a white sheet in its own
-colours and type, drawn smaller when it is wider than the pane so it shows whole. Under the sender, **Show images**
+starts just under the subject and the sender, the summary folded to one line beside the chips until you open it (it
+stands whole beside the message in a wide window), and a mail a sender laid out, a receipt or a newsletter, takes the
+pane's width on a white sheet in its own colours and type, drawn smaller when it is wider than the pane so it shows
+whole. An image held back shows as its words, not as an empty box. Under the sender, **Show images**
 loads a message's remote images and **Always for this sender** keeps doing it for that address until you say **Stop**. It reads and
 organises as a Mac's mail app does: **File › Print** (⌘P) prints the open message, with the images you chose to show,
 ⌘F goes to the search field and **Find in Message** (⌥⌘F, or ⌘F in a message's own window) finds a word in what's
