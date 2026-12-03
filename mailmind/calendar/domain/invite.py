@@ -165,8 +165,15 @@ def rule_in_words(r: str | None) -> str:
         n = 1
     base = ("Every " + str(n) + " " + freq + "s") if n > 1 else ("Every " + freq)
     if kv.get("BYDAY"):
-        days = ", ".join(_DAYS.get(x.strip()[-2:].upper(), x) for x in kv["BYDAY"].split(","))
-        base += " on " + days
+        # In the week's order whatever order the rule lists them in, which is often the first meeting's day first
+        # ("Fri, Mon, Tue"); Monday to Friday each week is "Every weekday".
+        codes = [x.strip()[-2:].upper() for x in kv["BYDAY"].split(",")]
+        order = list(_DAYS)
+        told = sorted(zip(codes, kv["BYDAY"].split(",")), key=lambda d: order.index(d[0]) if d[0] in order else 7)
+        if freq == "week" and n == 1 and [c for c, _ in told] == order[:5]:
+            base = "Every weekday"
+        else:
+            base += " on " + ", ".join(_DAYS.get(c, x) for c, x in told)
     if kv.get("COUNT"):
         base += " ×" + kv["COUNT"]
     elif kv.get("UNTIL"):

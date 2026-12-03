@@ -637,17 +637,27 @@ pub fn rule_in_words(rule: &str, here: Here<'_>) -> String {
     let n = py_int(kv.get("INTERVAL").copied().unwrap_or("1")).unwrap_or(1);
     let mut base = if n > 1 { format!("Every {n} {freq}s") } else { format!("Every {freq}") };
     if !get("BYDAY").is_empty() {
-        let days: Vec<String> = get("BYDAY")
+        // In the week's order whatever order the rule lists them in, which is often the first meeting's day first
+        // ("Fri, Mon, Tue"); Monday to Friday each week is "Every weekday".
+        let mut told: Vec<(usize, String)> = get("BYDAY")
             .split(',')
             .map(|x| {
                 let stripped = ics::py_strip(x);
                 let tail: String = stripped.chars().rev().take(2).collect::<Vec<_>>().into_iter().rev().collect();
                 let tail = tail.to_uppercase();
-                DAY_WORDS.iter().find(|(d, _)| *d == tail).map_or_else(|| x.to_owned(), |(_, w)| (*w).to_owned())
+                match DAY_WORDS.iter().position(|(d, _)| *d == tail) {
+                    Some(at) => (at, DAY_WORDS[at].1.to_owned()),
+                    None => (7, x.to_owned()),
+                }
             })
             .collect();
-        base.push_str(" on ");
-        base.push_str(&days.join(", "));
+        told.sort_by_key(|(at, _)| *at);
+        if freq == "week" && n == 1 && told.iter().map(|(at, _)| *at).eq(0..5) {
+            base = "Every weekday".to_owned();
+        } else {
+            base.push_str(" on ");
+            base.push_str(&told.iter().map(|(_, word)| word.as_str()).collect::<Vec<_>>().join(", "));
+        }
     }
     if !get("COUNT").is_empty() {
         base.push_str(" ×");
