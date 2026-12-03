@@ -114,6 +114,64 @@ final class MailLookTests: XCTestCase {
         MailLook.of(html: html, prefs: .init(colors: colors, font: font, size: size), darkAppearance: dark, dark: night)
     }
 
+    /// A mail its sender laid out shows as they made it, in every light: a white sheet of its own, the system's face
+    /// and a browser's sizes under what it doesn't say, its padding inside the frame's measure.
+    func testADesignedMailIsAWhiteSheetInItsOwnTypeInEveryLight() {
+        for dark in [false, true] {
+            let sheet = MailLook.of(html: true, designed: true, prefs: .init(font: .serif, size: .xl),
+                                    darkAppearance: dark, dark: night)
+            XCTAssertTrue(sheet.sheet)
+            XCTAssertFalse(sheet.inverted)
+            XCTAssertFalse(sheet.readingFace, "never the reading face: the mail's own, or the system's")
+            XCTAssertNil(sheet.paper)
+            XCTAssertEqual(sheet.pad, 0, "its margin is padding, which the measure takes in")
+            XCTAssertTrue(sheet.css.hasPrefix("html{background:#ffffff}body{margin:0;padding:16px;font:15px/1.5 -apple-system,"))
+            XCTAssertTrue(sheet.css.contains("color:#1a1a1a;"))
+        }
+        // Asked to be dark, it is inverted as any rich mail is, still in its own type.
+        let darkened = MailLook.of(html: true, designed: true, prefs: .init(colors: .dark), darkAppearance: true,
+                                   dark: night)
+        XCTAssertTrue(darkened.inverted)
+        XCTAssertTrue(darkened.css.contains("font:15px/1.5 -apple-system,"))
+        // Plain text is never designed, whatever is said of it.
+        XCTAssertFalse(MailLook.of(html: false, designed: true, prefs: .init(), darkAppearance: false, dark: night).sheet)
+        // A letter's margins are outside what the frame measures, a sheet's and the paper's.
+        XCTAssertEqual(look(html: true, dark: true).pad, 30)
+        XCTAssertEqual(look(html: true).pad, 4)
+    }
+
+    /// A mail was laid out when it has a style sheet, a background of its own or a table with a width; a reply
+    /// typed in a mail app, a signature's table and plain text were not.
+    func testWhichMailWasLaidOut() {
+        XCTAssertTrue(MailLook.isDesigned("<style>.card{padding:8px}</style><div class=\"card\">Hello</div>"))
+        XCTAssertTrue(MailLook.isDesigned("<table WIDTH=\"600\"><tr><td>Receipt</td></tr></table>"))
+        XCTAssertTrue(MailLook.isDesigned("<table style=\"width:100%\"><tr><td>News</td></tr></table>"))
+        XCTAssertTrue(MailLook.isDesigned("<div style=\"background-color:#102030;color:#fff\">Sale</div>"))
+        XCTAssertTrue(MailLook.isDesigned("<table><tr><td bgcolor=\"#102030\">Sale</td></tr></table>"))
+        XCTAssertTrue(MailLook.isDesigned("<center><b>Welcome</b></center>"))
+        XCTAssertFalse(MailLook.isDesigned("<div dir=\"ltr\">See you on <b>Saturday</b>.</div>"))
+        XCTAssertFalse(MailLook.isDesigned("<p>Thanks,</p><table><tr><td>Ren</td><td>Kumo Studio</td></tr></table>"))
+        XCTAssertFalse(MailLook.isDesigned("<blockquote>On Tue, Hana wrote:<br>Happy with v2.</blockquote>"))
+        XCTAssertFalse(MailLook.isDesigned(""))
+        XCTAssertFalse(MailLook.isDesigned(nil))
+        // Only a mail's start is read: a layout shows itself there.
+        XCTAssertFalse(MailLook.isDesigned(String(repeating: "<p>word</p>", count: 7000) + "<style>p{}</style>"))
+    }
+
+    /// A mail laid out wider than its frame is drawn smaller to show whole, never larger than its size, and never
+    /// so small it can't be read.
+    func testHowMuchSmallerAWideMailIsDrawn() {
+        XCTAssertEqual(FrameFit.zoom(frame: 520, laidOut: nil), 1)
+        XCTAssertEqual(FrameFit.zoom(frame: 520, laidOut: 650), 0.8)
+        XCTAssertEqual(FrameFit.zoom(frame: 800, laidOut: 650), 1, "a frame wide enough shows it at its size")
+        XCTAssertEqual(FrameFit.zoom(frame: 200, laidOut: 1000), 0.5)
+        XCTAssertEqual(FrameFit.zoom(frame: 0, laidOut: 650), 1)
+        XCTAssertNil(FrameMessage.width(["kind": "width", "value": "650"]))
+        XCTAssertNil(FrameMessage.width(["kind": "width", "value": 650, "more": 1]))
+        XCTAssertNil(FrameMessage.width(["kind": "height", "value": 650]))
+        XCTAssertEqual(FrameMessage.width(["kind": "width", "value": 650]), 650)
+    }
+
     func testRichMailIsDarkenedByInvertingItAndMediaBack() {
         let dark = look(html: true, colors: .dark)
         XCTAssertTrue(dark.inverted)

@@ -19,24 +19,46 @@ final class ReaderDocumentTests: XCTestCase {
 
     func testTheDocumentsMarginsAndColumns() {
         let one = PaneLayout(width: 970, measure: 680)
-        XCTAssertEqual(one.padding, EdgeInsets(top: 26, leading: 48, bottom: 96, trailing: 48))
-        XCTAssertEqual(one.widest, 776, "the measure and its margins")
+        XCTAssertEqual(one.padding, EdgeInsets(top: 18, leading: 36, bottom: 88, trailing: 36))
+        XCTAssertEqual(one.widest, 752, "the measure and its margins")
         XCTAssertEqual(one.content, 680, "the measure, in a pane wider than it")
         XCTAssertEqual(one.main, 680)
 
         let narrow = PaneLayout(width: 600, measure: 680)
-        XCTAssertEqual(narrow.padding, EdgeInsets(top: 18, leading: 20, bottom: 80, trailing: 20))
-        XCTAssertEqual(narrow.content, 560, "a pane narrower than the measure: all of it but the margins")
+        XCTAssertEqual(narrow.padding, EdgeInsets(top: 14, leading: 18, bottom: 72, trailing: 18))
+        XCTAssertEqual(narrow.content, 564, "a pane narrower than the measure: all of it but the margins")
 
         let two = PaneLayout(width: 1400, measure: 680)
-        XCTAssertEqual(two.widest, 680 + 300 + 44 + 96)
-        XCTAssertEqual(two.content, 1024)
+        XCTAssertEqual(two.widest, 680 + 300 + 40 + 72)
+        XCTAssertEqual(two.content, 1020)
         XCTAssertEqual(two.main, 680, "the message keeps the measure, the aside beside it")
 
         let tightTwo = PaneLayout(width: 1150, measure: 850)
-        XCTAssertEqual(tightTwo.content, 1054)
-        XCTAssertEqual(tightTwo.main, 710, "where the pane can't hold both, the message gives way")
+        XCTAssertEqual(tightTwo.content, 1078)
+        XCTAssertEqual(tightTwo.main, 738, "where the pane can't hold both, the message gives way")
         XCTAssertEqual(PaneLayout(width: 0, measure: 680).content, 0)
+    }
+
+    /// A designed mail is read at a wider measure than a letter's lines, whatever the text's size; a letter, plain
+    /// or rich, keeps the reading measure.
+    func testADesignedMailIsReadWiderThanALetter() {
+        XCTAssertEqual([API.ReadWidth.narrow, .medium, .wide].map(MailLook.designedMeasure), [680, 800, 960])
+        var prefs = ReadingPrefs()
+        prefs.look.size = .xl
+        var mail = Self.mail(html: "<table width=\"600\"><tr><td>Your receipt</td></tr></table>")
+        XCTAssertEqual(prefs.measure(for: mail), 800)
+        mail.html = "<div dir=\"ltr\">See you on Saturday.</div>"
+        XCTAssertEqual(prefs.measure(for: mail), 840, "a rich letter keeps the reading measure")
+        mail.hasHtml = false
+        mail.html = nil
+        XCTAssertEqual(prefs.measure(for: mail), 840)
+        XCTAssertEqual(prefs.measure(for: nil), 840)
+    }
+
+    private static func mail(html: String?) -> API.MessageOpened {
+        API.MessageOpened(account: "ada@example.test", attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "",
+                          date: "", folder: "INBOX", fromAddr: "shop@example.test", hasHtml: html != nil, html: html,
+                          imagesAllowed: false, key: 1, ok: true, replyTo: "", to: "ada@example.test", uid: 1)
     }
 
     func testTheAsideIsHeldBelowTheTopButNeverPastItsRow() {

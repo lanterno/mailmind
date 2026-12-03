@@ -96,6 +96,21 @@ final class ReaderPictures: XCTestCase {
         }
     }
 
+    /// A receipt laid out by its sender: on a white sheet of its own in every light, in its own colours and type, at
+    /// the wider measure, with the summary folded to a line above it where the pane has one column.
+    func testADesignedMailOnItsSheet() async throws {
+        let world = try await opened()
+        try await draw("reader-day-1180-receipt", light: .day, width: 1180, world: world, chosen: 5,
+                       measureLetter: true) { message(world, Mail.receipt) }
+        guard Self.folder != nil else { return }
+        for light in MeadowLight.allCases {
+            try await draw("reader-\(light.rawValue)-1440-receipt", light: light, width: 1440, world: world,
+                           chosen: 5, measureLetter: true) { message(world, Mail.receipt) }
+        }
+        try await draw("reader-night-1180-receipt", light: .night, width: 1180, world: world, chosen: 5,
+                       measureLetter: true) { message(world, Mail.receipt) }
+    }
+
     func testAReplyOpenInTheBox() async throws {
         guard Self.folder != nil else { return }
         let world = try await opened()
@@ -264,10 +279,15 @@ final class ReaderPictures: XCTestCase {
             let walls = try XCTUnwrap(frame.walls)
             // The preview uses an in-memory WebKit document. Its measured body goes back through the
             // same height callback as a delivered mailmind-frame: document.
+            // A mail laid out wider than the frame is drawn smaller, as the delegate's measure would draw it.
+            let wide = try await frame.callAsyncJavaScript("return document.documentElement.scrollWidth",
+                                                           arguments: [:], in: nil, contentWorld: .defaultClient)
+            let own = try XCTUnwrap(wide as? NSNumber).doubleValue
+            frame.pageZoom = FrameFit.zoom(frame: frame.bounds.width, laidOut: own > frame.bounds.width + 1 ? own : nil)
             let height = try await frame.callAsyncJavaScript("return document.body.getBoundingClientRect().height",
                                                              arguments: [:], in: nil, contentWorld: .defaultClient)
             let points = try XCTUnwrap(height as? NSNumber).doubleValue
-            walls.told?(.height(points))
+            walls.told?(.height(points * frame.pageZoom))
             await until { frame.bounds.height > 125 }
             XCTAssertGreaterThan(frame.bounds.height, 125, "the whole letter expanded into the reader")
         }
@@ -355,14 +375,18 @@ private enum Mail {
                                action: "Reply needed", when: "8:30 am")
     static let newsRow = row(4, from: "Lantern Weekly", subject: "Five quiet tools for October", when: "Yesterday")
 
+    static let shopRow = row(5, from: "Windbell Shop", subject: "Your order is on its way",
+                             summary: "Windbell Shop sent the receipt for order #4521: a brass wind bell and a cedar "
+                                 + "stand, $48.00 in all, arriving Thursday.",
+                             snippet: "Order #4521 · Total $48.00", bucket: "receipts/transactional", when: "Yesterday")
+
     static let rows: [API.FolderRow] = [
         renRow,
         row(2, from: "Mira Okafor", subject: "Re: Wayfinding concepts — round two", count: 4, action: "Due Tue",
             summary: "The board picked concept B. She wants larger floor numbers on the stair signs.",
             when: "10:05 am"),
         aoiRow, clinicRow, newsRow,
-        row(5, from: "Windbell Shop", subject: "Your order is on its way", snippet: "Order #4521 · Total $48.00",
-            bucket: "receipts/transactional", when: "Yesterday"),
+        shopRow,
         row(6, from: "Grace Hopper", subject: "Notes from the design review", when: "Mon"),
     ] + (8...20).map { row($0, from: "Sender \($0)", subject: "A fictional message \($0)", when: "Oct \($0)") }
 
@@ -382,15 +406,44 @@ private enum Mail {
         name.lowercased().replacingOccurrences(of: " ", with: ".") + "@example.test"
     }
 
-    static func opened(_ row: API.FolderRow, to: String = Fixture.ada, html: Bool = false,
+    static func opened(_ row: API.FolderRow, to: String = Fixture.ada, html: Bool = false, body: String? = nil,
                        attachments: [API.AttachmentPart] = [], facts: API.SenderFacts? = nil, blocked: Int = 0,
                        invite: API.Invite? = nil) -> API.MessageOpened {
         API.MessageOpened(account: row.account, attachments: attachments, blockedCssUrls: 0, blockedImages: blocked,
                           cc: "", date: row.when, folder: row.folder, fromAddr: row.fromAddr, fromName: row.fromName,
-                          hasHtml: html, imagesAllowed: false, invite: invite, invitePart: invite == nil ? nil : "2", key: row.key,
+                          hasHtml: html || body != nil, html: body, imagesAllowed: false, invite: invite,
+                          invitePart: invite == nil ? nil : "2", key: row.key,
                           messageId: "<m\(row.key)@example.test>", ok: true, replyTo: "", sender: facts,
                           subject: row.subject, threadId: row.threadId, to: to, uid: row.uid)
     }
+
+    /// A receipt as a shop lays one out: a style sheet, a page of its own colour, a card 600 wide with a dark band,
+    /// a table of what was bought and a button.
+    static let receiptHTML = """
+        <style>body{margin:0;padding:0;background:#eef1f4;font-family:Helvetica,Arial,sans-serif}\
+        .card{background:#ffffff;border-radius:10px;overflow:hidden}.band{background:#1f3a5f;color:#ffffff;\
+        padding:26px 32px;font-size:22px;font-weight:bold;letter-spacing:.3px}.in{padding:28px 32px;color:#2a2f36;\
+        font-size:15px;line-height:22px}.items td{padding:10px 0;border-bottom:1px solid #e6e9ed;font-size:15px}\
+        .total td{border-bottom:0;font-weight:bold;font-size:17px}.btn{display:inline-block;background:#e0752d;\
+        color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:bold}\
+        .foot{color:#7b8591;font-size:12px;line-height:18px;padding:18px 32px 30px}</style>\
+        <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px">\
+        <table width="600" cellpadding="0" cellspacing="0" class="card"><tr><td class="band">Windbell Shop</td></tr>\
+        <tr><td class="in"><p style="margin:0 0 6px;font-size:20px;font-weight:bold;color:#1f3a5f">Your order is on \
+        its way</p><p style="margin:0 0 18px">Hi Ada, order #4521 left our workshop this morning and should reach \
+        you on Thursday.</p><table width="100%" cellpadding="0" cellspacing="0" class="items">\
+        <tr><td>Brass wind bell, small</td><td align="right">$36.00</td></tr>\
+        <tr><td>Cedar stand</td><td align="right">$9.00</td></tr>\
+        <tr><td>Shipping</td><td align="right">$3.00</td></tr>\
+        <tr class="total"><td>Total</td><td align="right">$48.00</td></tr></table>\
+        <p style="margin:22px 0 0"><a class="btn" href="https://shop.example.test/orders/4521">Track your order</a>\
+        </p></td></tr><tr><td class="foot">Windbell Shop · 14 Harbor Lane · You are receiving this because you \
+        placed an order. <a href="https://shop.example.test/help" style="color:#7b8591">Help</a></td></tr></table>\
+        </td></tr></table>
+        """
+
+    static let receipt: (row: API.FolderRow, opened: API.MessageOpened) = (shopRow, opened(
+        shopRow, body: receiptHTML, facts: API.SenderFacts(count: 6, firstAgo: "1y", replied: 0), blocked: 2))
 
     static let invite: (row: API.FolderRow, opened: API.MessageOpened) = (clinicRow, opened(
         clinicRow, facts: API.SenderFacts(count: 1, replied: 0),
@@ -451,7 +504,8 @@ private enum Mail {
 
     /// What each frame shows, by the sender its title names: the core's kind of document with the look written in.
     static func document(for title: String, light: MeadowLight) -> String {
-        let html = title.contains("Lantern Weekly")
+        let designed = title.contains("Windbell Shop")
+        let html = title.contains("Lantern Weekly") || designed
         let text: String
         if title.contains("Ren Takeda") {
             text = "Hi Hana,\n\nLegal came back on the Harbor Library agreement — v3 is attached. Two changes from the "
@@ -474,12 +528,13 @@ private enum Mail {
             + " form-action 'none'"
         let head = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv="
             + "\"Content-Security-Policy\" content=\"\(policy)\"><base target=\"_blank\"></head>"
-        let body = html
+        let body = designed ? "<body>" + receiptHTML + "</body></html>" : html
             ? "<body><h2>Five quiet tools for October</h2><p>This week: a calmer terminal, a tiny sync engine and the "
                 + "case for boring software.</p><p><a href=\"https://example.test/read\">Read the issue</a></p>"
                 + "</body></html>"
             : "<body><pre>" + PlainQuote.escaped(text) + "</pre></body></html>"
-        let look = ReaderPalette.look(html: html, prefs: MailLook.Prefs(), palette: .of(light), dark: light.isDark)
+        let look = ReaderPalette.look(html: html, designed: designed, prefs: MailLook.Prefs(), palette: .of(light),
+                                      dark: light.isDark)
         let answer = CoreAnswer(status: 200, contentType: "text/html; charset=utf-8", headers: [],
                                 body: Data((head + body).utf8))
         return String(decoding: FrameGuard.dressed(answer, look: look, html: html), as: UTF8.self)

@@ -318,6 +318,27 @@ final class MailFrameTests: XCTestCase {
         XCTAssertGreaterThan(narrow, wide, "more lines at 240 points")
     }
 
+    /// A card laid out 600 wide in a frame 400 wide is drawn smaller, whole: nothing is past the frame's edge, the
+    /// frame is as tall as the smaller drawing, and a frame grown wide enough shows the card at its size again.
+    func testAMailWiderThanItsFrameIsDrawnSmallerToShowWhole() async throws {
+        let card = "<table width=\"600\" cellpadding=\"0\" cellspacing=\"0\"><tr><td id=\"card\" width=\"600\" "
+            + "style=\"min-width:600px;height:300px;background:#1f3a5f;color:#ffffff\">Your order is on its way</td>"
+            + "</tr></table>"
+        let frame = try await frame(card, width: 400)
+        await loaded(frame)
+        try await eventually("the mail is drawn smaller") { frame.view.pageZoom < 0.7 }
+        XCTAssertEqual(frame.view.pageZoom, 400.0 / 600.0, accuracy: 0.03)
+        let right = try await place(of: "#card", in: frame).maxX * frame.view.pageZoom
+        XCTAssertLessThanOrEqual(right, 401, "the card's edge is inside the frame")
+        try await eventually("the frame is as tall as the smaller drawing") {
+            (frame.heights.last ?? 0) >= 195 && (frame.heights.last ?? 0) < 260
+        }
+
+        frame.window.setContentSize(NSSize(width: 700, height: 400))
+        try await eventually("a frame wide enough shows it at its size") { frame.view.pageZoom == 1 }
+        try await eventually("and as tall as the card") { (frame.heights.last ?? 0) >= 300 }
+    }
+
     /// A folded quote, its `<details>` opened by a click on its summary (natively: no script runs in the frame),
     /// makes the body taller, and the frame measures again.
     func testAQuoteUnfoldedMeasuresAgain() async throws {
