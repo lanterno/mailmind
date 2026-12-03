@@ -2978,6 +2978,7 @@ extension API {
         public var fromName: String?
         public var hasHtml: Bool
         public var html: String?
+        public var imagesAllowed: Bool
         public var inReplyTo: String?
         public var invite: Invite?
         public var invitePart: String?
@@ -2995,7 +2996,7 @@ extension API {
         public var to: String
         public var uid: Int
 
-        public init(account: String, attachments: [AttachmentPart], blockedCssUrls: Int, blockedImages: Int, cc: String, date: String, draftId: Int? = nil, draftMode: String? = nil, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasHtml: Bool, html: String? = nil, inReplyTo: String? = nil, invite: Invite? = nil, invitePart: String? = nil, isDraft: Bool? = nil, key: Int, messageId: String? = nil, ok: Bool, references: String? = nil, replyDraft: ReplyDraft? = nil, replyTo: String, sender: SenderFacts? = nil, subject: String? = nil, text: String? = nil, threadId: String? = nil, to: String, uid: Int) {
+        public init(account: String, attachments: [AttachmentPart], blockedCssUrls: Int, blockedImages: Int, cc: String, date: String, draftId: Int? = nil, draftMode: String? = nil, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasHtml: Bool, html: String? = nil, imagesAllowed: Bool, inReplyTo: String? = nil, invite: Invite? = nil, invitePart: String? = nil, isDraft: Bool? = nil, key: Int, messageId: String? = nil, ok: Bool, references: String? = nil, replyDraft: ReplyDraft? = nil, replyTo: String, sender: SenderFacts? = nil, subject: String? = nil, text: String? = nil, threadId: String? = nil, to: String, uid: Int) {
             self.account = account
             self.attachments = attachments
             self.blockedCssUrls = blockedCssUrls
@@ -3009,6 +3010,7 @@ extension API {
             self.fromName = fromName
             self.hasHtml = hasHtml
             self.html = html
+            self.imagesAllowed = imagesAllowed
             self.inReplyTo = inReplyTo
             self.invite = invite
             self.invitePart = invitePart
@@ -3041,6 +3043,7 @@ extension API {
             case fromName = "from_name"
             case hasHtml = "has_html"
             case html
+            case imagesAllowed = "images_allowed"
             case inReplyTo = "in_reply_to"
             case invite
             case invitePart = "invite_part"
@@ -3060,8 +3063,8 @@ extension API {
         }
 
         /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["account", "attachments", "blocked_css_urls", "blocked_images", "cc", "date", "draft_id", "draft_mode", "folder", "from_addr", "from_name", "has_html", "html", "in_reply_to", "invite", "invite_part", "is_draft", "key", "message_id", "ok", "references", "reply_draft", "reply_to", "sender", "subject", "text", "thread_id", "to", "uid"]
-        static let required: Set<String> = ["account", "attachments", "blocked_css_urls", "blocked_images", "cc", "date", "folder", "from_addr", "from_name", "has_html", "html", "in_reply_to", "invite", "invite_part", "key", "message_id", "ok", "references", "reply_to", "sender", "subject", "text", "thread_id", "to", "uid"]
+        static let named: Set<String> = ["account", "attachments", "blocked_css_urls", "blocked_images", "cc", "date", "draft_id", "draft_mode", "folder", "from_addr", "from_name", "has_html", "html", "images_allowed", "in_reply_to", "invite", "invite_part", "is_draft", "key", "message_id", "ok", "references", "reply_draft", "reply_to", "sender", "subject", "text", "thread_id", "to", "uid"]
+        static let required: Set<String> = ["account", "attachments", "blocked_css_urls", "blocked_images", "cc", "date", "folder", "from_addr", "from_name", "has_html", "html", "images_allowed", "in_reply_to", "invite", "invite_part", "key", "message_id", "ok", "references", "reply_to", "sender", "subject", "text", "thread_id", "to", "uid"]
     }
 
     /// The models a provider lists that a person may choose, sorted, and the one it asks unless they choose (None where they
@@ -5342,6 +5345,28 @@ extension API {
         static let required: Set<String> = ["count", "first_ago", "replied"]
     }
 
+    public struct SenderImages: Codable, Hashable, Sendable {
+        public var address: String
+        public var allow: Bool
+        public var ok: Bool
+
+        public init(address: String, allow: Bool, ok: Bool) {
+            self.address = address
+            self.allow = allow
+            self.ok = ok
+        }
+    }
+
+    public struct SenderImagesBody: Codable, Hashable, Sendable {
+        public var address: String?
+        public var allow: Bool
+
+        public init(address: String? = nil, allow: Bool) {
+            self.address = address
+            self.allow = allow
+        }
+    }
+
     public struct SenderPreview: Codable, Hashable, Sendable {
         public var accounts: [String]
         public var confirmToken: String
@@ -7407,6 +7432,8 @@ extension API {
         public enum Seen {}
         /// POST /api/send
         public enum Send {}
+        /// POST /api/sender/images
+        public enum SenderImages {}
         /// POST /api/snippets
         public enum Snippets {}
         /// POST /api/snooze
@@ -8072,6 +8099,12 @@ extension API.Post.Send: PostRoute {
     public static let path = "/api/send"
     public typealias Answer = API.Queued
     public typealias Body = API.SendBody
+}
+
+extension API.Post.SenderImages: PostRoute {
+    public static let path = "/api/sender/images"
+    public typealias Answer = API.SenderImages
+    public typealias Body = API.SenderImagesBody
 }
 
 extension API.Post.Snippets: PostRoute {
