@@ -48,6 +48,11 @@ L = a week-plus.
   [#69](https://github.com/lanterno/mailmind/issues/69) — `budgets.toml`'s `[counts]` show a move searching the target
   for the UID its `COPYUID` already gave, a reply listing every folder before its `APPEND` to Sent, and a kept
   connection selecting the Inbox it already has. Lower each limit as its count comes down.
+- **Answer a move once it is accepted, not once the mail server has answered** · medium value · effort M ·
+  [#80](https://github.com/lanterno/mailmind/issues/80) — a move's POST accepts the command, which hides the row, then
+  tries it on the account's gate inside the request (`mm_mailbox::commands::submit`), so the words and the Undo offer
+  wait for the mail server, and so does the next message's body when it is read over the same gate. Answer once
+  accepted and tell the outcome through the events the clients read.
 - **A new database's key refused once on CI's Linux** · low value · effort S ·
   [#70](https://github.com/lanterno/mailmind/issues/70) — `Store::open` on a new file failed with SQLCipher's catch-all
   keying error once, with four other tests keying databases beside it. Find what can fail when several connections are
@@ -122,6 +127,10 @@ Python app gets fixes only.
   senders whose remote images always show (`POST /api/sender/images`) and says so of each message it opens
   (`MessageOpened.images_allowed`), and only the Mac reader offers it (`ImageSenders`, `TrustLine`). The page's reader
   (`Reader.tsx`, **Load images**) and the iPhone and iPad reader load one message's images at a time.
+- **Snooze, mute and Done leave at the click on the Mac, and filing on iPhone and iPad** · medium value · effort S · [#79](https://github.com/lanterno/mailmind/issues/79) — the
+  Mac's Archive, Delete, Junk and Move take their rows off and move the reader on at the click (`Mailbox.depart`,
+  `MailListModel.leave`). Snooze, Mute and Reply Later's Done still wait for the server first (`Mailbox.leaving`), and
+  so does `file` in the iPhone and iPad app (`MobileMail.swift`).
 - **The kept image senders, in Settings** · low value · effort S · [#76](https://github.com/lanterno/mailmind/issues/76) — a sender is kept or let go from one of their
   messages alone: no route lists the `image_senders` document and Settings shows none.
 - **A laid-out mail's own look in the page and on iPhone and iPad** · medium value · effort M · [#77](https://github.com/lanterno/mailmind/issues/77) — the Mac reader shows a
