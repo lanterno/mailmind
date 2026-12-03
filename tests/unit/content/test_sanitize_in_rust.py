@@ -60,9 +60,12 @@ ATTRS = {
     "*": {"dir", "title", "lang", "align", "colspan", "rowspan", "width", "height",
           "valign", "span", "start", "datetime"},
     "a": {"href"},
-    "img": {"src", "alt"},
-    "td": {"colspan", "rowspan"}, "th": {"colspan", "rowspan"},
-    "font": {"color"},
+    # the core now: a table-built mail's own colours, spacing and type, each a plain value that names nothing to load
+    "img": {"src", "alt", "border"},
+    "table": {"bgcolor", "border", "cellpadding", "cellspacing"},
+    "thead": {"bgcolor"}, "tbody": {"bgcolor"}, "tfoot": {"bgcolor"}, "tr": {"bgcolor"},
+    "td": {"colspan", "rowspan", "bgcolor"}, "th": {"colspan", "rowspan", "bgcolor"},
+    "font": {"color", "face", "size"},
 }
 URL_ATTR = {"a": "href", "img": "src"}
 SAFE_URL = re.compile(r"^\s*(https?:|mailto:|cid:)", re.I)
@@ -1503,7 +1506,8 @@ URLS = ["https://e.example.test/a.png", "HTTP://e.example.test/", " https://e.ex
         "\u3000https://e.example.test/", "http\u017f://e.example.test/"]
 URL_ATTRIBUTES = {"href", "src", "srcset", "background", "formaction", "xlink:href"}
 ATTRIBUTE_NAMES = sorted(ATTRS["*"] | URL_ATTRIBUTES | {"alt", "color", "style", "onclick", "onerror", "class", "id",
-                                                         "rel", "target"})
+                                                         "rel", "target", "bgcolor", "border", "cellpadding",
+                                                         "cellspacing", "face", "size"})
 # Python's html.parser keeps a carriage return and a NUL that a browser's reading turns into a line feed and drops
 # or replaces: core/crates/mm-content/tests/sanitize.rs pins those.
 plain_text = st.text(st.characters(exclude_characters="\r\0"), max_size=10)

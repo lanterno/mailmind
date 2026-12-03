@@ -25,7 +25,12 @@ fn may_carry(tag: &str, attr: &str) -> bool {
     GLOBAL.contains(&attr)
         || matches!(
             (tag, attr),
-            ("a", "href" | "rel" | "target") | ("img", "src" | "alt") | ("font", "color") | ("details", "class")
+            ("a", "href" | "rel" | "target")
+                | ("img", "src" | "alt" | "border")
+                | ("table", "bgcolor" | "border" | "cellpadding" | "cellspacing")
+                | ("thead" | "tbody" | "tfoot" | "tr" | "td" | "th", "bgcolor")
+                | ("font", "color" | "face" | "size")
+                | ("details", "class")
         )
 }
 
@@ -649,7 +654,7 @@ fn html_breaks_out_of_an_svg_or_math() {
         ("<math><mtext>t</mtext><b>x</b>", "<b>x</b>"),
         // A <font> breaks out with a color, face or size.
         ("<svg><font color=red>x</font>after", "<font color=\"red\">x</font>after"),
-        ("<svg><FONT SIZE=3>x</font>after", "<font>x</font>after"),
+        ("<svg><FONT SIZE=3>x</font>after", "<font size=\"3\">x</font>after"),
         ("<svg><font>x</font>after", ""),
         // So does a </p> or </br>: a browser reads the one as <p></p>, the other as <br>.
         ("<svg></p>x", "</p>x"),
@@ -771,7 +776,39 @@ fn attributes_keep_to_the_allowlist() {
             "<p style=\"color:red\" align=\"center\" dir=\"rtl\">x</p>",
             [0, 0, 0],
         ),
-        ("<font color='red' face='x' size='3'>f</font>", false, true, "<font color=\"red\">f</font>", [0, 0, 0]),
+        (
+            "<font color='red' face='Georgia, serif' size='3' point-size='9'>f</font>",
+            false,
+            true,
+            "<font color=\"red\" face=\"Georgia, serif\" size=\"3\">f</font>",
+            [0, 0, 0],
+        ),
+        // A table-built mail's own colours and spacing: a dark band under white text, no gaps, no border.
+        (
+            "<table bgcolor='#1f3a5f' border=0 cellpadding=0 cellspacing=0 background='http://evil/o.gif'>\
+             <tr bgcolor=navy><td bgcolor='#fff' cellpadding=4>x</td></tr></table>",
+            false,
+            true,
+            "<table bgcolor=\"#1f3a5f\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\">\
+             <tr bgcolor=\"navy\"><td bgcolor=\"#fff\">x</td></tr></table>",
+            [0, 0, 0],
+        ),
+        // Only where a browser reads each: a paragraph has no bgcolor, a link no border.
+        (
+            "<p bgcolor=red>x</p><a href='https://example.test/' border=0>y</a>",
+            false,
+            true,
+            "<p>x</p><a href=\"https://example.test/\" rel=\"noopener noreferrer nofollow\" target=\"_blank\">y</a>",
+            [0, 0, 0],
+        ),
+        ("<td bgcolor='expression(alert(1))'>x</td>", false, true, "<td>x</td>", [0, 0, 0]),
+        (
+            "<img alt='logo' border='0' src='https://example.test/a.png'>",
+            true,
+            true,
+            "<img alt=\"logo\" border=\"0\" src=\"https://example.test/a.png\"/>",
+            [0, 0, 0],
+        ),
         ("<font color='expression(alert(1))'>x</font>", false, true, "<font>x</font>", [0, 0, 0]),
         ("<p title='/* x */'>y</p>", false, true, "<p>y</p>", [0, 0, 0]),
         (
