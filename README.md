@@ -137,6 +137,8 @@ and the AI provider you chose (Claude by default).
   shows the day's AI brief on a painted landscape (sun by day, moon and stars by
   night), tallies for what needs you, what's waiting and your
   commitments, and the messages that need you, each with its summary and next step.
+  The brief is a few short sentences that lead with what matters most, and its topics
+  are named in a few words; a longer name ends at a word, with an ellipsis.
   Every card has its verbs on it: **Use draft** when a reply is already pre-written
   (else **Reply**), **Read**, and snooze, archive and delete without opening it.
   Beside them on a wide pane (below them on a narrow one), **Today & next** lists the
@@ -181,7 +183,8 @@ and the AI provider you chose (Claude by default).
   without reloading it, and is remembered.
 - **Calendar invites become a card.** An invite — an attached `.ics`, or the inline
   calendar part Outlook sends on its own — renders above the message
-  as title, local time with timezone, human-readable recurrence, location, organizer
+  as title, local time with timezone, human-readable recurrence (its days in the week's order, Monday to
+  Friday as "Every weekday"), location, organizer
   and attendees, with `＋ Add to calendar` for your OS — and **Accept / Maybe /
   Decline** mails a standards-compliant iMIP reply to the organizer through the
   outbox, so it lands inside the Undo-Send window like any other message.
@@ -751,7 +754,9 @@ panels, when you ask in Settings or macOS's **Increase Contrast** is on), the pa
 that folds to icons, the summary note and a reply under the message, the brief beside the Inbox, its greeting under a
 line on how your mail stands (what needs you and what's unread). In a wide window the brief's card keeps to the two
 columns under it, the brief over what needs you and the tallies over the day's side, with the brief's topics over
-what needs you to narrow it by, and a message's next step shows whole on its card however long it is. The message is what the reading pane is for: it
+what needs you to narrow it by, and a message's next step shows whole on its card however long it is. The scene
+reaches the pane's top, with the reading tools and the next and previous on a small panel in its corner, and the
+Inbox's Unread tab says "172+" while more rows are still to read, where the brief says every Inbox's unread. The message is what the reading pane is for: it
 starts just under the subject and the sender, the summary folded to one line beside the chips until you open it (it
 stands whole beside the message in a wide window), and a mail a sender laid out, a receipt or a newsletter, takes the
 pane's width on a white sheet in its own colours and type, drawn smaller when it is wider than the pane so it shows
