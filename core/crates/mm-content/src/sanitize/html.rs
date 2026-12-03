@@ -63,13 +63,18 @@ const VOID: &[&str] = &["br", "hr", "img", "col", "wbr"];
 const GLOBAL_ATTRS: &[&str] =
     &["dir", "title", "lang", "align", "colspan", "rowspan", "width", "height", "valign", "span", "start", "datetime"];
 
-/// The attributes kept on one tag besides the global ones.
+/// The attributes kept on one tag besides the global ones. A mail laid out in tables says its colours and spacing
+/// in the table's own attributes and its type in `<font>`'s, as mail apps that read no style sheet need it to: a
+/// dark band's `bgcolor` under white text, `cellpadding` and `cellspacing` of none, a `border` of none round a
+/// linked image. Each is a plain value that names nothing to load.
 fn own_attrs(tag: &str) -> &'static [&'static str] {
     match tag {
         "a" => &["href"],
-        "img" => &["src", "alt"],
-        "td" | "th" => &["colspan", "rowspan"],
-        "font" => &["color"],
+        "img" => &["src", "alt", "border"],
+        "table" => &["bgcolor", "border", "cellpadding", "cellspacing"],
+        "thead" | "tbody" | "tfoot" | "tr" => &["bgcolor"],
+        "td" | "th" => &["colspan", "rowspan", "bgcolor"],
+        "font" => &["color", "face", "size"],
         _ => &[],
     }
 }
