@@ -691,7 +691,11 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   rail lists the folders MailMind already holds that account's mail in, with their counts.
 - **Bodies render in a locked sandbox** with an explicit deny-all CSP, remote images
   blocked by default, and a runtime guard that strips scripting permission from any
-  reader frame.
+  reader frame. A sender whose images you said to always show (`POST /api/sender/images`,
+  an exact address, kept in the encrypted database) is the one exception, and yours to undo.
+- **A laid-out mail keeps its look.** The sanitizer keeps what a table-built mail says in
+  attributes, `bgcolor`, `border`, `cellpadding`, `cellspacing` and `<font>`'s `face` and `size`,
+  beside its style sheets and inline styles; a `background` attribute, which names a URL, still goes.
 - **Nothing is ever sent or deleted behind your back.** AI drafts wait for you, bulk
   actions require a preview and a confirm, and every destructive action is reversible.
 - **A 60-second guided first run,** offered once and always available from `?`.
@@ -745,7 +749,11 @@ curation, attention and the calendar, as the page has them, with the menu bar's 
 the page's Meadow look: paper panels on a painted sky in Day, Dusk, Night or Automatic (in high contrast, with solid
 panels, when you ask in Settings or macOS's **Increase Contrast** is on), the page's typefaces and icons, a rail
 that folds to icons, the summary note and a reply under the message, the brief beside the Inbox, its greeting under a
-line on how your mail stands (what needs you and what's unread). It reads and
+line on how your mail stands (what needs you and what's unread). The message is what the reading pane is for: it
+starts just under the subject, the summary folded to one line above it until you open it (it stands whole beside the
+message in a wide window), and a mail a sender laid out, a receipt or a newsletter, shows on a white sheet in its own
+colours and type, drawn smaller when it is wider than the pane so it shows whole. Under the sender, **Show images**
+loads a message's remote images and **Always for this sender** keeps doing it for that address until you say **Stop**. It reads and
 organises as a Mac's mail app does: **File › Print** (⌘P) prints the open message, with the images you chose to show,
 ⌘F goes to the search field and **Find in Message** (⌥⌘F, or ⌘F in a message's own window) finds a word in what's
 open, a double-click opens a message in a window of its own (with the reader's single keys and cards), a link says
