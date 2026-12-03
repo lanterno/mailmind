@@ -140,6 +140,16 @@ final class MailLookTests: XCTestCase {
         XCTAssertEqual(look(html: true).pad, 4)
     }
 
+    /// A remote image held back has no source. It shows as its words, never as an empty box of the size the mail
+    /// gave it, in a designed mail and in a letter alike.
+    func testAHeldImageIsItsWordsNotAnEmptyBox() {
+        let designed = MailLook.of(html: true, designed: true, prefs: .init(), darkAppearance: false, dark: night)
+        for css in [designed.css, look(html: true).css, look(html: true, dark: true).css] {
+            XCTAssertTrue(css.contains("img:not([src]){width:auto!important;height:auto!important;"))
+            XCTAssertTrue(css.contains("border:0!important;"))
+        }
+    }
+
     /// A mail was laid out when it has a style sheet, a background of its own or a table with a width; a reply
     /// typed in a mail app, a signature's table and plain text were not.
     func testWhichMailWasLaidOut() {

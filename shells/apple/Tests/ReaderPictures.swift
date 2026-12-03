@@ -438,7 +438,9 @@ private enum Mail {
         color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:bold}\
         .foot{color:#7b8591;font-size:12px;line-height:18px;padding:18px 32px 30px}</style>\
         <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px">\
-        <table width="600" cellpadding="0" cellspacing="0" class="card"><tr><td class="band">Windbell Shop</td></tr>\
+        <table width="600" cellpadding="0" cellspacing="0" class="card"><tr><td><a href="https://example.test/">\
+        <img alt="Windbell Shop" width="600" height="90" border="0"></a></td></tr>\
+        <tr><td class="band">Windbell Shop</td></tr>\
         <tr><td class="in"><p style="margin:0 0 6px;font-size:20px;font-weight:bold;color:#1f3a5f">Your order is on \
         its way</p><p style="margin:0 0 18px">Hi Ada, order #4521 left our workshop this morning and should reach \
         you on Thursday.</p><table width="100%" cellpadding="0" cellspacing="0" class="items">\
