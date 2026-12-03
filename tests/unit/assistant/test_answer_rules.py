@@ -28,7 +28,15 @@ def test_a_group_with_nothing_real_in_it_goes():
 def test_a_brief_holds_its_groups_to_six_and_a_label_to_its_cap():
     told = [{"label": "L" * 60, "pks": [1]} for _ in range(9)]
     _, groups = brief.clean({"groups": told}, {1})
-    assert len(groups) == brief.GROUPS_MAX and groups[0]["label"] == "L" * 40
+    assert len(groups) == brief.GROUPS_MAX and groups[0]["label"] == "L" * 39 + "…"
+
+
+def test_a_long_topic_name_ends_at_a_word_and_says_it_was_cut():
+    assert brief.trim_label(" Bills & receipts ") == "Bills & receipts"
+    assert brief.trim_label("Agreement thread with Ferro (reply needed)") == "Agreement thread with Ferro (reply…"
+    assert brief.trim_label("Security alerts and verification codes & more") == "Security alerts and verification codes…"
+    assert brief.trim_label("é" * 41) == "é" * 39 + "…"
+    assert brief.trim_label("x" * 40) == "x" * 40
 
 
 def test_a_brief_that_says_nothing_has_no_narrative():

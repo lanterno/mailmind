@@ -3,7 +3,9 @@
 
 use std::collections::HashSet;
 
-use mm_assistant::brief::{Group, clean, clean_delta, delta_fallback, delta_since, fallback, trim_narrative};
+use mm_assistant::brief::{
+    Group, clean, clean_delta, delta_fallback, delta_since, fallback, trim_label, trim_narrative,
+};
 use mm_assistant::ports::Glance;
 use mm_assistant::review::{self, meeting_lines, meetings_of, week_so_far};
 use serde_json::{Map, Value, json};
@@ -69,12 +71,28 @@ fn a_runaway_brief_ends_at_a_sentence_or_a_word_in_its_back_half() {
 }
 
 #[test]
+fn a_long_topic_name_ends_at_a_word_and_says_it_was_cut() {
+    assert_eq!(trim_label(" Bills & receipts ", 40), "Bills & receipts");
+    assert_eq!(
+        trim_label("Agreement thread with Ferro (reply needed)", 40),
+        "Agreement thread with Ferro (reply\u{2026}"
+    );
+    assert_eq!(
+        trim_label("Security alerts and verification codes & more", 40),
+        "Security alerts and verification codes\u{2026}"
+    );
+    assert_eq!(trim_label(&"é".repeat(41), 40), format!("{}\u{2026}", "é".repeat(39)));
+    assert_eq!(trim_label(&"x".repeat(40), 40), "x".repeat(40));
+}
+
+#[test]
 fn a_models_brief_and_delta_are_held_to_their_caps_and_to_what_it_was_shown() {
     let answer = object(json!({"narrative": " Busy day. ", "groups": [
         {"label": "L".repeat(50), "pks": [3, 1, 99, true, 2.0, "3"]}, {"label": null, "pks": [99]}, "x",
         {"label": 7, "pks": [2]}]}));
     let (narrative, groups) = clean(&answer, &HashSet::from([1, 2, 3]));
-    assert_eq!((narrative.as_str(), groups), ("Busy day.", vec![group(&"L".repeat(40), &[3, 1, 1]), group("7", &[2])]));
+    let cut = format!("{}\u{2026}", "L".repeat(39));
+    assert_eq!((narrative.as_str(), groups), ("Busy day.", vec![group(&cut, &[3, 1, 1]), group("7", &[2])]));
     let delta = object(json!({"headline": "h".repeat(310), "items": [
         {"who": "W", "gist": 5, "importance": "4"}, {"who": null, "importance": 0}, {"importance": "x"},
         {"importance": 3.9}, 7]}));
