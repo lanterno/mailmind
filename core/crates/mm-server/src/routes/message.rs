@@ -1,5 +1,5 @@
 //! A message opened (`mailmind.http.routers.mailbox`): its body, the document its frame loads, a part of it as a
-//! download, and an image's preview.
+//! download, and an image's preview; and a sender whose images a person said to always show, or no longer.
 //!
 //! A frame's document and a preview carry their own policy (`perimeter.mail_frame_headers` and
 //! `attachment_preview_headers`), and this origin alone may frame them: with each other, the only answers that
@@ -11,17 +11,17 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderValue, Method, Response, Uri, header};
-use axum::routing::get;
+use axum::http::{HeaderMap, HeaderValue, Method, Response, Uri, header};
+use axum::routing::{get, post};
 use mm_kernel::errors::{Failure, Fault, Problem};
 use mm_mailbox::bodies::{Document, Part};
 use mm_mailbox::ports::NOT_YET;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::reading::{query, run};
 use crate::app::App;
 use crate::query::{Query, as_int};
-use crate::{answer, problem};
+use crate::{answer, problem, schema};
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
@@ -29,6 +29,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/api/message/body.html", get(body_document))
         .route("/api/message/attachment", get(attachment))
         .route("/api/message/attachment/preview.html", get(preview))
+        .route("/api/sender/images", post(sender_images))
 }
 
 /// The policy on a mail body's own document (`csp.mail_frame_policy`). A sandbox set here holds even if the frame's
@@ -78,6 +79,29 @@ async fn body(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response
         bodies.message_body(bodies.copy_pk(key, &folder, uid)?, prefetch)
     })
     .await
+}
+
+/// A sender whose images always show from now on, or no longer, and the address as it is kept.
+async fn sender_images(
+    State(app): State<Arc<App>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Body,
+) -> Response<Body> {
+    let asked = match crate::body::object(uri.path(), &headers, body).await {
+        Ok(body) => sender_images_body(&body),
+        Err(refused) => return *refused,
+    };
+    super::run(&app, &method, &uri, move |app| app.image_senders.change(&asked?)).await
+}
+
+/// `SenderImagesBody`: an address (left out is the use case's to word) and whether to allow it, true or false.
+fn sender_images_body(body: &Map<String, Value>) -> Result<Map<String, Value>, Problem> {
+    let mut dumped = Map::new();
+    schema::optional(body, "address", schema::text, &mut dumped)?;
+    dumped.insert("allow".to_owned(), schema::required(body, "allow", schema::flag)?);
+    Ok(dumped)
 }
 
 /// A frame's document, or a preview's, with the headers it carries.

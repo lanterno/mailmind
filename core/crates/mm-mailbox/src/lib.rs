@@ -40,6 +40,8 @@ pub mod threading;
 // sync as it opens; a message opened, and the frame it shows in.
 pub mod bodies;
 pub mod digest;
+// The senders whose images load without asking, which a message opened says of its own.
+pub mod image_senders;
 pub mod inline_images;
 pub mod listing;
 pub mod lists;

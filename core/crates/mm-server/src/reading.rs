@@ -47,11 +47,13 @@ pub(crate) struct Adapters {
     pub(crate) live_sync: Arc<crate::wiring::LiveSync>,
     /// The person's, whose days the lists' "yesterday" counts.
     pub(crate) zone: Arc<dyn mm_kernel::zone::Zone>,
+    /// The senders whose images load without asking, which a message opened says of its own.
+    pub(crate) image_senders: Arc<mm_mailbox::image_senders::ImageSenders>,
 }
 
 impl Reading {
     pub(crate) fn assemble(made: Adapters, environment: &Environment, seams: &Seams) -> Reading {
-        let Adapters { accounts, database, syncs, ai, folders, invites, fetch, live_sync, zone } = made;
+        let Adapters { accounts, database, syncs, ai, folders, invites, fetch, live_sync, zone, image_senders } = made;
         let clock = seams.clock.clone();
         let opening = MessageOpening {
             drafts: Drafts::new(database.clone(), Arc::new(DraftsFolder(folders)), clock.clone()),
@@ -63,7 +65,7 @@ impl Reading {
         Reading {
             exports,
             lists: Lists::new(accounts.clone(), database.clone(), database.clone(), syncs, clock.clone(), zone.clone()),
-            bodies: Bodies::new(database.clone(), fetch, Arc::new(opening), seams.sanitizer.clone()),
+            bodies: Bodies::new(database.clone(), fetch, Arc::new(opening), seams.sanitizer.clone(), image_senders),
             documents: DocumentHub::new(database.clone(), accounts.clone(), clock.clone(), zone.clone()),
             outbox: Outbox::new(database.clone(), clock.clone(), environment.profile() == "full"),
             digest: Digest::new(accounts, database, live_sync, ai, environment.profile(), clock, zone),

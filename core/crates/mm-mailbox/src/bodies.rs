@@ -11,6 +11,7 @@ use mm_content::mime::{self, Attachment, Parsed};
 use mm_kernel::errors::{Failure, Fault, Problem};
 use serde_json::{Value, json};
 
+use crate::image_senders::ImageSenders;
 use crate::inline_images;
 use crate::ports::{BodyFetch, NOT_YET, Opening, Row, Sanitizer, StoredBodies};
 use crate::session::NO_SUCH_FOLDER;
@@ -95,6 +96,7 @@ pub struct Bodies {
     fetch: Arc<dyn BodyFetch>,
     opening: Arc<dyn Opening>,
     sanitizer: Arc<dyn Sanitizer>,
+    image_senders: Arc<ImageSenders>,
 }
 
 impl fmt::Debug for Bodies {
@@ -105,14 +107,15 @@ impl fmt::Debug for Bodies {
 
 impl Bodies {
     /// `sanitizer` makes a body's HTML safe for the reader and its frame: the sanitizer itself, which only the test
-    /// launcher swaps for one it can take away.
+    /// launcher swaps for one it can take away. `image_senders` says whose images a person said to always show.
     pub fn new(
         stored: Arc<dyn StoredBodies>,
         fetch: Arc<dyn BodyFetch>,
         opening: Arc<dyn Opening>,
         sanitizer: Arc<dyn Sanitizer>,
+        image_senders: Arc<ImageSenders>,
     ) -> Bodies {
-        Bodies { stored, fetch, opening, sanitizer }
+        Bodies { stored, fetch, opening, sanitizer, image_senders }
     }
 
     /// The row the copy names now, or `not found`.
@@ -177,6 +180,9 @@ impl Bodies {
         let (html, blocked_images, blocked_css_urls) = self.safe_html(pk, &parsed, false)?;
         let (invite, invite_part) = self.opening.invite_of(pk, &parsed.attachments, &raw)?;
         let sender = self.opening.sender_facts(col(&row, "from_addr").as_str())?;
+        // The person said to always show this sender's images: the body here still holds them back, and the reader
+        // asks.
+        let images_allowed = self.image_senders.allowed(col(&row, "from_addr").as_str())?;
         let mut answer = json!({
             "ok": true,
             "key": col(&row, "message_key"),
@@ -190,6 +196,7 @@ impl Bodies {
             "invite_part": invite_part,
             "blocked_images": blocked_images,
             "blocked_css_urls": blocked_css_urls,
+            "images_allowed": images_allowed,
             "to": parsed.to,
             "cc": parsed.cc,
             "date": parsed.date,

@@ -214,6 +214,19 @@ pub trait BodyFetch: Send + Sync + fmt::Debug {
     fn prefetch(&self, pk: i64) -> Result<bool, Fault>;
 }
 
+/// The senders whose images load without asking, as kept: the `image_senders` document in the database.
+pub trait ImageSendersStore: Send + Sync + fmt::Debug {
+    /// What is kept, as JSON parses it, or None when nothing is kept yet or it won't parse.
+    fn read(&self) -> Result<Option<serde_json::Value>, Fault>;
+
+    /// Read what is kept and keep what `change` makes of it, in one write block, so two changes at once, from two
+    /// windows, lose neither. When `change` makes nothing, nothing is written.
+    fn change(
+        &self,
+        change: &mut dyn FnMut(Option<serde_json::Value>) -> Option<serde_json::Value>,
+    ) -> Result<(), Fault>;
+}
+
 /// What another context adds to a message as it opens (`Reader`).
 pub trait Opening: Send + Sync + fmt::Debug {
     /// The invite it carries, and the part that holds it, each null when it carries none.

@@ -49,6 +49,8 @@ mod mailbox_forget;
 mod account_mail;
 // What the body backfill reads: the stored mail with no body text yet.
 mod mailbox_backfill;
+// The senders whose images load without asking, as the Mailbox keeps them.
+pub mod mailbox_image_senders;
 mod mailbox_sync;
 pub mod page;
 // The page's own state, and what the app says of itself.

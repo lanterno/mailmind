@@ -17,6 +17,7 @@ use mm_mailbox::commands::{CommandParts, MailCommands};
 use mm_mailbox::filing::{Filing, FilingParts};
 use mm_mailbox::folders::Folders;
 use mm_mailbox::gates::Gates;
+use mm_mailbox::image_senders::ImageSenders;
 use mm_mailbox::ingest::Ingest;
 use mm_mailbox::labels::Labels;
 use mm_mailbox::reconcile::{Reconciler, ReconcilerParts};
@@ -29,6 +30,7 @@ use mm_mailbox::sync_record::SyncRecords;
 use mm_mailbox::syncing::{Syncing, SyncingParts};
 use mm_mailbox::undo::Undo;
 use mm_store::compose::SnippetsDocument;
+use mm_store::mailbox_image_senders::ImageSendersDocument;
 use mm_store::places::Places;
 use mm_store::{ConfigFile, Database, DbKey, PageFiles};
 
@@ -106,6 +108,8 @@ pub struct App {
     pub events: Arc<Hub>,
     /// The words a person keeps for the composer.
     pub snippets: Snippets,
+    /// The senders whose images load without asking, which a message opened reads too.
+    pub image_senders: Arc<ImageSenders>,
     /// How each account stands.
     pub health: Health,
     /// Each account's stored inbox counted by bucket, kept until something moves them.
@@ -247,6 +251,8 @@ impl App {
         let places = Places::new(database.clone(), seams.clock.clone());
         let events = Arc::new(Hub::new().map_err(|_| "the system's random source failed")?);
         let snippets = Snippets::new(Arc::new(SnippetsDocument::new(database.clone(), seams.clock.clone())));
+        let image_senders =
+            Arc::new(ImageSenders::new(Arc::new(ImageSendersDocument::new(database.clone(), seams.clock.clone()))));
         let syncs = MailboxSyncs(SyncRecords::new(database.clone()), live_sync.clone());
         let health = Health::new(Arc::new(syncs), seams.clock.clone());
         let plans = CurationPlans(StoredPlans::new(database.clone(), database.clone()));
@@ -314,6 +320,7 @@ impl App {
                 fetch: fetch.clone(),
                 live_sync: live_sync.clone(),
                 zone: zone.clone(),
+                image_senders: image_senders.clone(),
             },
             environment,
             seams,
@@ -522,6 +529,7 @@ impl App {
             places,
             events,
             snippets,
+            image_senders,
             health,
             stats,
             jobs,
