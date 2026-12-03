@@ -167,7 +167,7 @@ private struct SummaryLine: View {
             HStack(spacing: 10) {
                 MeadowAIMark("Summary").fixedSize()
                 Text(text)
-                    .font(.meadow(.ui, 13.5, .medium))
+                    .font(.meadow(.ui, 13, .medium))
                     .foregroundStyle(meadow.moss)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -175,10 +175,10 @@ private struct SummaryLine: View {
                 MeadowIconView(.down, size: 12)
                     .foregroundStyle(meadow.ink3)
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 36)
-            .background(meadow.mossWash, in: RoundedRectangle(cornerRadius: 10))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
+            .background(meadow.mossWash, in: RoundedRectangle(cornerRadius: 9))
+            .contentShape(RoundedRectangle(cornerRadius: 9))
         }
         .buttonStyle(.plain)
         .focused($focused)

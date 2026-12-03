@@ -5,7 +5,7 @@ import SwiftUI
 // The reading pane's document (#44), under the pane's bar: the subject and the chips, then the aside (what MailMind
 // read of the message, and cards about it) and the message itself. The message is what the pane is for, so the head
 // is short and nothing tall stands between it and the body. Narrower than 1100 the three stand in one column, the
-// aside above the message and folded to a line (`\.readerCardsFolded`); at 1100 and wider the message keeps its
+// aside folded to a line (`\.readerCardsFolded`) that shares the chips' row; at 1100 and wider the message keeps its
 // measure and the aside stands beside it, 300 wide, held in view as the message scrolls.
 
 /// Where the document stands in a pane of `width`, its message at most `measure` wide (the mockup's container rules).
@@ -17,7 +17,7 @@ struct PaneLayout: Equatable {
     static let aside: CGFloat = 300
     static let gap: CGFloat = 40
     /// The document's margin each side, and a phone's.
-    static let margin: CGFloat = 36
+    static let margin: CGFloat = 24
     static let tightMargin: CGFloat = 18
     /// How far below the pane's top the aside is held as the message scrolls (`top: 18px`).
     static let held: CGFloat = 18
@@ -30,7 +30,7 @@ struct PaneLayout: Equatable {
 
     var padding: EdgeInsets {
         tight ? EdgeInsets(top: 14, leading: Self.tightMargin, bottom: 72, trailing: Self.tightMargin)
-            : EdgeInsets(top: 18, leading: Self.margin, bottom: 88, trailing: Self.margin)
+            : EdgeInsets(top: 12, leading: Self.margin, bottom: 88, trailing: Self.margin)
     }
 
     /// The widest the document grows, its margins in it (`max-width`): the measure and the room around it, and the
@@ -60,10 +60,10 @@ extension ReadingPrefs {
     /// The reading measure the settings give.
     var measure: CGFloat { MailLook.measure(width, size: look.size) }
 
-    /// The measure `opened` is read at: a designed mail's own, wider than a letter's lines.
+    /// The measure `opened` is read at: a designed mail takes the pane's width, whatever a letter's lines are set to.
     func measure(for opened: API.MessageOpened?) -> CGFloat {
         guard let opened, opened.hasHtml, MailLook.isDesigned(opened.html) else { return measure }
-        return MailLook.designedMeasure(width)
+        return MailLook.designedMeasure
     }
 }
 
@@ -153,37 +153,46 @@ struct DocumentPlace {
     }
 }
 
-/// The subject and the chips (`.phead`), kept short: the message under them is what the pane is for.
-struct DocumentHead: View {
-    let chips: [DocumentChip]
+/// The subject (`.phead`), kept short: the message under it is what the pane is for.
+struct DocumentSubject: View {
     let subject: String
     @Environment(\.meadow) private var meadow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: subject)
-                .font(.meadow(.display, 24, .semibold))
-                .lineSpacing(MeadowFace.display.lineSpacing(size: 24, lineHeight: 1.2, weight: .semibold))
-                .foregroundStyle(meadow.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("reader-subject")
-                .padding(.bottom, 7)
-            FlowLayout(spacing: 6) {
-                ForEach(chips) { chip in
-                    switch chip.kind {
-                    case .account(let index): MeadowChip(chip.text, tone: .account(meadow.account(index)))
-                    case .folder: MeadowChip(chip.text, icon: .folder)
-                    case .needs: MeadowChip(chip.text, tone: .sun)
-                    case .place: MeadowChip(chip.text, tone: .line)
-                    case .replied: MeadowChip(chip.text, icon: .reply)
-                    }
+        Text(verbatim: subject)
+            .font(.meadow(.display, 22, .semibold))
+            .lineSpacing(MeadowFace.display.lineSpacing(size: 22, lineHeight: 1.2, weight: .semibold))
+            .foregroundStyle(meadow.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("reader-subject")
+    }
+}
+
+/// The chips under the subject (`.chips`).
+struct DocumentChips: View {
+    let chips: [DocumentChip]
+    @Environment(\.meadow) private var meadow
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(chips) { chip in
+                switch chip.kind {
+                case .account(let index): MeadowChip(chip.text, tone: .account(meadow.account(index)))
+                case .folder: MeadowChip(chip.text, icon: .folder)
+                case .needs: MeadowChip(chip.text, tone: .sun)
+                case .place: MeadowChip(chip.text, tone: .line)
+                case .replied: MeadowChip(chip.text, icon: .reply)
                 }
             }
-            .padding(.bottom, 14)
         }
     }
+}
+
+extension PaneLayout {
+    /// Up to this tall the folded aside is a line, and shares the chips' row; opened, it takes a row of its own.
+    static let asideLine: CGFloat = 44
 }
 
 // MARK: The document
@@ -206,15 +215,18 @@ struct PaneDocument<Aside: View, Main: View>: View {
     @ViewBuilder let main: Main
     @Environment(\.meadowPaneWidth) private var width
     @State private var scroll = DocumentScroll()
-    /// Whether the aside has anything in it: an empty one leaves no gap above the message.
-    @State private var asideShown = false
+    /// How tall the aside above the message is: a line stands beside the chips, more than that under them.
+    @State private var asideHeight: CGFloat = 0
 
     var body: some View {
         let layout = PaneLayout(width: width, measure: measure)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                DocumentHead(chips: chips, subject: subject)
+                DocumentSubject(subject: subject)
+                    .padding(.bottom, 6)
                 if layout.twoColumns {
+                    DocumentChips(chips: chips)
+                        .padding(.bottom, 12)
                     HStack(alignment: .top, spacing: PaneLayout.gap) {
                         VStack(alignment: .leading, spacing: 0) { main }
                             .frame(width: layout.main, alignment: .leading)
@@ -227,12 +239,20 @@ struct PaneDocument<Aside: View, Main: View>: View {
                         scroll.row = $0
                     }
                 } else {
-                    // Above the message the cards fold to a line each, so the message starts near the top.
-                    VStack(alignment: .leading, spacing: 8) { aside }
-                        .environment(\.readerCardsFolded, true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .onGeometryChange(for: Bool.self) { $0.size.height > 1 } action: { asideShown = $0 }
-                        .padding(.bottom, asideShown ? 12 : 0)
+                    // Above the message the cards fold to a line, which shares the chips' row, so the message
+                    // starts near the top. A card opened, or a second one, stands under the chips.
+                    let stacked = asideHeight > PaneLayout.asideLine
+                    let row = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                        : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+                    row {
+                        DocumentChips(chips: chips)
+                            .fixedSize(horizontal: !stacked, vertical: false)
+                        VStack(alignment: .leading, spacing: 8) { aside }
+                            .environment(\.readerCardsFolded, true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { asideHeight = $0 }
+                    }
+                    .padding(.bottom, 10)
                     VStack(alignment: .leading, spacing: 0) { main }
                 }
             }

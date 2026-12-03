@@ -130,16 +130,16 @@ struct MessageHead: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                MeadowAvatar(name: name, size: .large, account: account)
-                VStack(alignment: .leading, spacing: 2) {
+                MeadowAvatar(name: name, size: .regular, account: account)
+                VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: name)
-                        .font(.meadow(.ui, 16, .semibold))
+                        .font(.meadow(.ui, 15, .semibold))
                         .foregroundStyle(meadow.ink)
                         .lineLimit(1)
                     Text(verbatim: addressedTo)
-                        .font(.meadow(.ui, 13))
+                        .font(.meadow(.ui, 12.5))
                         .foregroundStyle(meadow.ink2)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -156,7 +156,7 @@ struct MessageHead: View {
                 .accessibilityLabel(Text(verbatim: [name, addressedTo, opened.cc.isEmpty ? "" : String(localized: "Cc \(opened.cc)"), time]
                     .filter { !$0.isEmpty }.joined(separator: ", ")))
                 .accessibilityAddTraits(.isHeader)
-                VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 8) {
                     Text(verbatim: time)
                         .font(.meadow(.ui, 12, .medium))
                         .monospacedDigit()
@@ -244,7 +244,8 @@ private struct MessageEnvelope: View {
 }
 
 /// The trust line (`.trust`): where the mail is from, and that its frame is a sandbox with what it kept out, with
-/// the images it held back a click away, for this message or for every one from its sender.
+/// the images it held back a click away, for this message or for every one from its sender. One quiet line under
+/// the sender, with no box of its own: the mail under it is what is read.
 struct TrustLine: View {
     let from: MessageWords.From
     var images = RemoteImages.none
@@ -263,23 +264,21 @@ struct TrustLine: View {
                 Spacer(minLength: 8)
                 protection.fixedSize()
             }
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 1) {
                 origin
                 protection
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.meadow(.ui, 12.5))
+        .font(.meadow(.ui, 12))
         .foregroundStyle(meadow.ink3)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(meadow.paper2, in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, 2)
         .accessibilityElement(children: .contain)
     }
 
     private var origin: some View {
         HStack(spacing: 6) {
-            MeadowIconView(.shield, size: 15).accessibilityHidden(true)
+            MeadowIconView(.shield, size: 14).accessibilityHidden(true)
             lead
         }
         .fixedSize(horizontal: false, vertical: true)

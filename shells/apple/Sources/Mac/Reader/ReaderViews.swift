@@ -110,7 +110,7 @@ struct MessageContent: View {
                       },
                       always: remembered.map { address in { allow in remember(address, allow) } },
                       sender: remembered)
-                .padding(.top, 10)
+                .padding(.top, 6)
             if let imagesProblem {
                 TrustWarning(text: imagesProblem).padding(.top, 8)
             }
@@ -122,7 +122,7 @@ struct MessageContent: View {
             }
             ReaderCards(placement: .message, context: context)
             frame
-                .padding(.top, 14)
+                .padding(.top, 10)
             let files = AttachmentsRow.shown(opened.attachments)
             if !files.isEmpty {
                 AttachmentsRow(core: core, copy: copy, files: files)
