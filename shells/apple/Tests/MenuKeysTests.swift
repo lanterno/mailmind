@@ -412,13 +412,16 @@ final class MenuKeysTests: XCTestCase {
         XCTAssertEqual(verbs.moving?.from, copy.folder)
         verbs.moving = nil
 
-        // Archive, Delete, Mute and Snooze each send it away, and the window closes.
+        // Archive, Delete, Mute and Snooze each send it away, and the window closes: at the key for Archive and
+        // Delete, with the server asked behind.
         XCTAssertEqual(fired(try RealKeys.event(a, [.maskControl, .maskCommand]), in: menus), ["Archive"])
         await until { verbs.left }
+        await until { !server.asked(API.Post.Archive.path).isEmpty }
         XCTAssertEqual(Self.keys(server, API.Post.Archive.path), [copy.key])
         await again()
         XCTAssertEqual(fired(try RealKeys.event(delete, .maskCommand), in: menus), ["Delete"])
         await until { verbs.left }
+        await until { !server.asked(API.Post.Trash.path).isEmpty }
         XCTAssertEqual(Self.keys(server, API.Post.Trash.path), [copy.key])
         await again()
         XCTAssertEqual(fired(try RealKeys.event(m, [.maskControl, .maskCommand]), in: menus), ["Mute Thread"])

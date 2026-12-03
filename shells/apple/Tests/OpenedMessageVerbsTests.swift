@@ -1038,6 +1038,83 @@ final class OpenedMessageVerbsTests: XCTestCase {
         XCTAssertEqual(world.mailbox.marked, [again], "chosen in its row")
     }
 
+    /// A row filed leaves the list and the reader moves on at the click, while the server is still asking the mail
+    /// server: its answer brings the words and the Undo, which opens the message again. A no brings the row back
+    /// and the reader to it, unless a person has opened something else meanwhile.
+    func testAFiledRowLeavesAtTheClickAndComesBackOnANo() async throws {
+        let server = Self.server()
+        let answers = DispatchSemaphore(value: 0)
+        server.on("POST", API.Post.Archive.path) { _ in
+            answers.wait()
+            return FakeServer.ok(API.Filed(msg: "ok", ok: true, undoable: true))
+        }
+        server.on("POST", API.Post.Trash.path) { _ in
+            answers.wait()
+            return FakeServer.refused(502, "The mail server said no")
+        }
+        let world = await world(server)
+        await inbox(world.app)
+        let list = try XCTUnwrap(world.app.list)
+        world.mailbox.chose([try XCTUnwrap(list.copy(at: 0))])
+
+        world.mailbox.file(.archive)
+        await waiting(for: "the server asked") { !server.asked(API.Post.Archive.path).isEmpty }
+        XCTAssertEqual(list.total, 4, "off the list before the server has answered")
+        XCTAssertEqual(list.copy(at: 0).map(MailCopy.init), MailCopy(Self.rows[1]))
+        XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[1]), "and the reader on to the next")
+        XCTAssertNil(world.mailbox.toast?.undo, "nothing to undo is offered before the server says so")
+        answers.signal()
+        await waiting(for: "the answer said") { world.mailbox.toast?.undo != nil }
+        XCTAssertEqual(world.mailbox.reopens, MailCopy(Self.rows[0]), "its Undo opens it again")
+        // This test's server lists what it always did, so the row is back once the list is read again.
+        await waiting(for: "the list read again") { list.total == 5 }
+        XCTAssertTrue(list.leaving.isEmpty)
+
+        world.mailbox.chose([try XCTUnwrap(list.copy(at: 2))])
+        world.mailbox.file(.trash)
+        await waiting(for: "the server asked") { !server.asked(API.Post.Trash.path).isEmpty }
+        XCTAssertEqual(list.total, 4)
+        XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[3]))
+        answers.signal()
+        await waiting(for: "the no said") { world.mailbox.toast?.text == "Couldn’t delete" }
+        await waiting(for: "the reader back on it") { world.app.selection.copy == MailCopy(Self.rows[2]) }
+        XCTAssertEqual(list.total, 5, "and its row back")
+        XCTAssertNil(world.mailbox.toast?.undo)
+
+        // A person who opened another message while the server was asked stays there.
+        world.mailbox.file(.trash)
+        await waiting(for: "the server asked") { server.asked(API.Post.Trash.path).count == 2 }
+        let other = try XCTUnwrap(list.copy(at: 3))
+        world.mailbox.chose([other])
+        answers.signal()
+        await waiting(for: "the row back") { list.total == 5 }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(world.app.selection.copy, MailCopy(other))
+    }
+
+    /// A lane's hit leaves the same way: off the lane and the reader on at the click, back on a no.
+    func testALanesHitLeavesAtTheClickAndComesBackOnANo() async throws {
+        let server = Self.server()
+        let answers = DispatchSemaphore(value: 0)
+        server.on("POST", API.Post.Trash.path) { _ in
+            answers.wait()
+            return FakeServer.refused(502, "The mail server said no")
+        }
+        let world = await world(server)
+        world.app.place = .search(Search(q: "category:newsletter", lane: .feed))
+        await waiting(for: "the lane's hits") { world.mailbox.lane?.loaded == true }
+        let lane = try XCTUnwrap(world.mailbox.lane)
+        world.mailbox.chose([API.FolderRow(try XCTUnwrap(lane.hits.first))])
+
+        world.mailbox.file(.trash)
+        await waiting(for: "the server asked") { !server.asked(API.Post.Trash.path).isEmpty }
+        XCTAssertEqual(lane.hits.map(\.key), [51, 52], "off the lane before the server has answered")
+        XCTAssertEqual(world.app.selection.copy, Self.hitCopy(1), "and the reader on to the next")
+        answers.signal()
+        await waiting(for: "its hit back") { lane.hits.map(\.key) == [50, 51, 52] }
+        await waiting(for: "the reader back on it") { world.app.selection.copy == Self.hitCopy(0) }
+    }
+
     /// Undo opens nothing again when the last thing that can be undone didn't move the pane on, nor when a person
     /// chose another row before the list came back, nor after a verb that can't be undone.
     func testUndoOpensNothingAgainThatItDidntMoveThePaneOnFrom() async throws {
@@ -1055,6 +1132,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         await world.mailbox.fileNow(.trash)
         XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[2]))
         await world.mailbox.undoNow()
+        await waiting(for: "the list read again") { world.app.list?.copy(at: 4) != nil }
         let chosen = try XCTUnwrap(world.app.list?.copy(at: 4))
         world.mailbox.chose([chosen])
         try await Task.sleep(for: .milliseconds(50))
@@ -1356,6 +1434,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         world.mailbox.opensWindow = { opened.append($0) }
         await window.mailbox.fileNow(.trash, rows: window.shown)
         XCTAssertTrue(window.left)
+        await waiting(for: "the list read again") { world.app.list?.copy(at: 4) != nil }
         await world.mailbox.fileNow(.archive, rows: [try XCTUnwrap(world.app.list?.copy(at: 4))])
         await world.mailbox.undoNow()
         try await Task.sleep(for: .milliseconds(50))

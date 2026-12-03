@@ -58,13 +58,15 @@ final class ReadOnlyTests: XCTestCase {
         return server
     }
 
+    /// A row leaves at the click, before the server says no: the no brings it back, and the reader to it.
     func testFilingAMessageSaysReadOnlyAndTheReaderStays() async throws {
         let app = await opened(refusing(API.Post.Archive.path))
         app.mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
         await app.mailbox.fileNow(.archive)
         XCTAssertEqual(app.mailbox.toast?.text, Self.refused)
         XCTAssertNil(app.mailbox.toast?.undo, "nothing was done, so nothing undoes")
-        XCTAssertEqual(app.selection.copy?.key, 1, "the message didn't go, so the reader stays on it")
+        await waiting(for: "the reader back on it") { app.selection.copy?.key == 1 }
+        XCTAssertEqual(app.list?.copy(at: 0)?.key, 1, "the message didn't go, so its row is back")
     }
 
     func testMovingSaysReadOnly() async throws {

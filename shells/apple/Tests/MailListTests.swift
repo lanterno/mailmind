@@ -45,6 +45,48 @@ final class MailListTests: XCTestCase {
         XCTAssertEqual(display.changes.last, IndexSet(integer: 5), "only the row that changed is redrawn")
     }
 
+    /// Rows a verb takes away leave at the click, before the server has answered: the rows after them close up
+    /// across the pages held, a page that comes meanwhile and still holds them leaves them out, and once the server
+    /// has answered the list read again says how it stands, here with the rows the server didn't take.
+    func testRowsLeaveAtOnceAndStayOffUntilTheServerHasAnswered() async throws {
+        let folder = Folder(count: 450)
+        let display = Recorder()
+        let list = MailListModel(load: folder.load)
+        list.displays.add(display)
+        list.start()
+        await until { list.total == 450 }
+        list.setVisible(190..<230)
+        await until { list.row(at: 449) != nil }
+        let gone = Set(try [5, 205].map { MailCopy(try XCTUnwrap(list.copy(at: $0))) })
+
+        list.leave(gone)
+        XCTAssertEqual(list.total, 448)
+        XCTAssertEqual(list.leaving, gone)
+        XCTAssertEqual(list.row(at: 4)?.subject, "Message 4", "the rows before stay")
+        XCTAssertEqual(list.row(at: 5)?.subject, "Message 6", "the rows after close up")
+        XCTAssertEqual(list.row(at: 199)?.subject, "Message 200", "across a page's end")
+        XCTAssertEqual(list.row(at: 204)?.subject, "Message 206", "and past the second that left")
+        XCTAssertEqual(list.row(at: 447)?.subject, "Message 449")
+        XCTAssertNil(list.row(at: 448))
+        XCTAssertEqual(display.changes.last, IndexSet(integersIn: 5..<450), "drawn again from the first that left")
+
+        // The server still lists them: read before it hid them, or not taken yet.
+        await folder.rename(0, "Plan, again")
+        list.refresh()
+        await until { list.row(at: 0)?.subject == "Plan, again" }
+        XCTAssertEqual(list.total, 448, "a page that comes meanwhile leaves them out")
+        XCTAssertEqual(list.row(at: 5)?.subject, "Message 6")
+
+        // The server has answered, and here took neither: each comes back with its page read anew, not before.
+        list.stay(gone)
+        XCTAssertEqual(list.total, 448, "still left out until a page has come since the answer")
+        await until { list.total == 450 }
+        XCTAssertTrue(list.leaving.isEmpty)
+        XCTAssertEqual(list.row(at: 5)?.subject, "Message 5", "what the server didn't take is back")
+        list.leave([])
+        XCTAssertEqual(list.total, 450)
+    }
+
     /// The server says how long ago a row's mail came ("just now", "12m ago") as the list is read. While a row on
     /// screen says minutes, the list is read again once a minute, in place; while one says hours, every ten minutes;
     /// never for rows that say days, nor for a row that says minutes off the screen.
