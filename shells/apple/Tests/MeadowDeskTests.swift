@@ -39,6 +39,19 @@ final class MeadowDeskTests: XCTestCase {
         XCTAssertEqual(BriefWords.firstName("Ada King Lovelace"), "Ada")
         XCTAssertEqual(BriefWords.firstName("  Grace  "), "Grace")
         XCTAssertNil(BriefWords.firstName("   "))
+        XCTAssertEqual(BriefWords.firstName("ada lovelace"), "Ada", "an account name typed small is greeted as a name")
+        XCTAssertEqual(BriefWords.firstName("McKay Lin"), "McKay")
+    }
+
+    /// A next step of a few words is a chip beside the sender's name. A sentence would run off the card there, so it
+    /// stands on lines of its own. A brief that runs long is set smaller.
+    func testALongNextStepAndALongBriefAreSetToFit() {
+        XCTAssertTrue(NeedCard.fitsAChip("Due Mon"))
+        XCTAssertTrue(NeedCard.fitsAChip("Reply by Friday afternoon"))
+        XCTAssertFalse(NeedCard.fitsAChip("Reply with a day for the call: Tuesday or Wednesday"))
+        XCTAssertFalse(NeedCard.fitsAChip(""), "no next step, no chip")
+        XCTAssertEqual(BriefText.size(of: DeskPictures.brief.narrative), 18)
+        XCTAssertEqual(BriefText.size(of: DeskPictures.busyBrief.narrative), 16)
     }
 
     func testTheBriefReadsTheTimeAsTheClockTurnsNotWhenItWasMade() throws {

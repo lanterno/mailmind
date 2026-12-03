@@ -73,6 +73,24 @@ final class MeadowDeskPictures: XCTestCase {
         }
     }
 
+    /// A busy day's brief, as real mail fills it: a brief of five long sentences, six topics with long names, next
+    /// steps that are whole sentences. Drawn at the pane's width in a wide window on every run, and with a folder
+    /// given at 1440's and 1180's too, by day and by night.
+    func testABusyBrief() async throws {
+        let desk = try await desk(DeskPictures.routes(digest: DeskPictures.busyDigest, brief: DeskPictures.busyBrief))
+        XCTAssertEqual(desk.brief.topics.count, 6)
+        let sizes = [("1728", 1086.0), ("1440", 972.0), ("1180", 712.0)]
+        for light in Self.folder == nil ? [MeadowLight.day] : [.day, .night] {
+            for (name, width) in Self.folder == nil ? [sizes[0]] : sizes {
+                let page = brief(desk, light, unread: 230)
+                    .meadowPanel()
+                    .environment(desk)
+                try await draw("\(name)-\(light.rawValue)-brief-busy", light: light,
+                               size: CGSize(width: width, height: width > 900 ? 1500 : 2200), page)
+            }
+        }
+    }
+
     /// Today & next offers Accept and Open under an invite, and nothing under an event that asks for no answer.
     func testTodayAndNextOffersAnAnswerOnlyUnderAnInvite() async throws {
         let desk = try await desk()
@@ -339,6 +357,53 @@ enum DeskPictures {
         stats: API.DigestStats(kept: 6, needs: 3, summarized: 11, total: 11, verified: 11),
         status: [:], sync: API.SyncState(result: "ok", running: false))
 
+    /// A busy day: the day's mail and five more messages that need you, their next steps whole sentences.
+    static let busyItems: [API.DigestItem] = [
+        item(121, account: home, from: "security@shop.example.test", name: "shop.example.test",
+             subject: "Sign-in attempt", needs: true, importance: 5,
+             action: "Reset the shop password in the app or by typing its address into your browser (not through "
+                + "the email's link), and review the account's sign-ins",
+             summary: "A security notice says someone tried to sign in to the account from a phone abroad, and "
+                + "includes a code and a 'deny' link. If it wasn't you, the account may be under attack.",
+             when: "1:05 pm"),
+        item(122, from: "luca@partners.example.test", name: "Luca Ferro", subject: "Re: The agreement, and a call",
+             needs: true, importance: 5, action: "Reply with a day for the call: Tuesday or Wednesday",
+             summary: "He is free Tuesday or Wednesday and is waiting for a meeting invite.", when: "12:20 pm"),
+        item(123, from: "payments@store.example.test", name: "Store Payments",
+             subject: "Tax details needed for your payments profile", needs: true, importance: 4,
+             action: "Submit the tax details before the 15th",
+             summary: "Payments pause on the 15th unless the profile has tax details.", when: "Yesterday"),
+    ] + items
+
+    static let busyDigest = API.Digest(
+        accounts: [work, home],
+        ai: API.AiStatus(backgroundModel: "claude-haiku-4-5", cloudModel: false, engine: "anthropic", keyFrom: "keychain", lastTs: 0,
+                         limitMicros: 15_000_000,
+                         model: "claude-haiku-4-5", provider: .anthropic),
+        aliases: [work: "Work", home: "Personal"], colours: [work: 0, home: 1], generated: "2026-11-15T09:00:00Z", items: busyItems, profile: "full",
+        sendAccounts: [work, home], signatureDefault: "", signatures: [:],
+        stats: API.DigestStats(kept: 9, needs: 6, summarized: 14, total: 14, verified: 14),
+        status: [:], sync: API.SyncState(result: "ok", running: false))
+
+    static let busyBrief = API.Brief(
+        cached: false, generated: "2026-11-15T08:10:00Z",
+        groups: [("Security alerts & verification codes", [121]), ("Agreement thread with Ferro (reply neede", [122]),
+                 ("Account actions required", [123]), ("Meetings & bookings", [103]),
+                 ("Bills, receipts & refunds", [104, 108]), ("Low-priority notices", [107, 109, 110, 111])]
+            .map { label, keys in
+                API.BriefGroup(count: keys.count, label: label,
+                               messages: keys.map { API.Copy(folder: "INBOX", key: $0, uid: $0 - 100) })
+            },
+        model: "claude-haiku-4-5",
+        narrative: "The most urgent item is a shop.example.test security notice about a sign-in attempt from "
+            + "abroad; if you did not start it, do not share the code and check the account. The agreement thread "
+            + "with Luca Ferro needs a reply: he is free Tuesday or Wednesday and is waiting for a meeting invite. "
+            + "Three account tasks are also open: submitting tax details to Store Payments, signing the office lease "
+            + "for Ruth by Monday, and sending Grace the regional split. There are three calendar items, including "
+            + "the Studio sync at 17:00 today, plus five finance emails (your train ticket and a café receipt among "
+            + "them). The remaining four are low-priority notices.",
+        ok: true, stale: false)
+
     /// A quiet day with AI turned off: the same accounts, nothing that needs you, and no brief written.
     static let quiet = API.Digest(
         accounts: [work, home],
@@ -446,7 +511,8 @@ enum DeskPictures {
                                 subject: "Your e-ticket: the coast, Sat 21 Nov", uid: 4)])
 
     /// The routes the desk reads, answered with the day above.
-    static func routes(found: [API.SearchHit] = receipts, digest: API.Digest = digest) -> DeskRoutes {
+    static func routes(found: [API.SearchHit] = receipts, digest: API.Digest = digest,
+                       brief: API.Brief = brief) -> DeskRoutes {
         let routes = DeskRoutes()
         routes.answer("GET", "/api/digest", digest)
         routes.answer("GET", "/api/briefing", API.BriefingAnswer.brief(brief))
