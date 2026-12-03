@@ -357,6 +357,15 @@ def world(request, world_template, data_dir):
 
 
 @pytest.fixture
+def corpus_days():
+    """The clock set to NOW and running, for a test off the `app` fixture whose answer leans on how old the world's mail
+    is: the background summarizes the last 30 days alone, and the corpus is dated the day before NOW, whatever today is."""
+    import time_machine
+    with time_machine.travel(NOW, tick=True):
+        yield
+
+
+@pytest.fixture
 def app(world, monkeypatch):
     """The app as `python -m mailmind serve` builds it, in this process, over this test's world and the new set of objects
     `_fresh_app` assembled, with the clock frozen at NOW. Yields an AppClient; its .clock moves the frozen time

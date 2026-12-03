@@ -1,11 +1,15 @@
 """What is kept with an assessment, by each path that makes one: the model that served its reply, its prompt's version and
 its outcome. And what a row from before those were kept reads as. Everything here is against the fake API."""
+import pytest
+
 from fakes import anthropic_api as fa
 from mailmind.assistant.domain import prompts
 from mailmind.bootstrap import assistant
 from mailmind.bootstrap.assistant import answers
 from mailmind.bootstrap.mailbox import store
 from mailmind.kernel.assessment import Assessment
+
+pytestmark = pytest.mark.usefixtures("corpus_days")
 
 OTHER = "claude-opus-4-8"       # a model other than the one asked for, as a server-side fallback leaves
 

@@ -10,6 +10,7 @@ from mailmind.bootstrap.assistant import answers
 from mailmind.bootstrap import background
 from mailmind.bootstrap import wiring
 
+pytestmark = pytest.mark.usefixtures("corpus_days")
 
 def posts(ai):
     return [r for r in ai.requests if r.method == "POST" and r.path.startswith(fa.BATCHES)]

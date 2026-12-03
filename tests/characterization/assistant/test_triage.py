@@ -1,7 +1,11 @@
 """Triage: a failed call is asked again, an unusable reply is stored once, and with no key no mail is sent."""
+import pytest
+
 from fakes import anthropic_api as fa
 from assistant_world import CLIENT, QUILT
 from stored_rows import q
+
+pytestmark = pytest.mark.usefixtures("corpus_days")
 
 
 def test_hwf_triage_retries_a_failed_call_but_stores_an_unusable_reply_once(world, ai):
