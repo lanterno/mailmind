@@ -7,6 +7,7 @@ from mailmind.kernel.errors import NotFound
 from mailmind.kernel.ids import FolderName, MessageKey
 from mailmind.kernel.parsed import as_int
 from mailmind.kernel.row import Row
+from mailmind.mailbox.application.image_senders import ImageSenders
 from mailmind.mailbox.application.ports import Reader, StoredMail
 from mailmind.mailbox.application.session import FolderGone
 from mailmind.mailbox.application.sync import Ingest
@@ -29,11 +30,12 @@ def _as_number(text: str) -> int | None:
     return as_int(text) if text.isascii() and text.isdigit() else None
 
 class Bodies:
-    def __init__(self, uow: UnitOfWork, store: StoredMail, ingest: Ingest, reader: Reader):
+    def __init__(self, uow: UnitOfWork, store: StoredMail, ingest: Ingest, reader: Reader, image_senders: ImageSenders):
         self._uow = uow
         self._store = store
         self._ingest = ingest
         self._reader = reader
+        self._image_senders = image_senders
 
     def _fetch(self, row: Row, pk: int, priority: int, wait: bool = True) -> Parsed | None:
         """The message's body as `Ingest.fetch_body` has it, on the account's gate. Its folder gone from the server
@@ -94,6 +96,8 @@ class Bodies:
             "invite": invite, "invite_part": invite_part,
             "blocked_images": info.get("blocked_images", 0),
             "blocked_css_urls": info.get("blocked_css_urls", 0),
+            # the person said to always show this sender's images: the body above still holds them back, and the reader asks
+            "images_allowed": self._image_senders.allowed(row["from_addr"]),
             "to": parsed.get("to"), "cc": parsed.get("cc"), "date": parsed.get("date"),
             "reply_to": parsed.get("reply_to"),
             "from_name": row["from_name"], "from_addr": row["from_addr"],

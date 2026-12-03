@@ -21,7 +21,7 @@ from mailmind.attention.adapters import sqlite as attention_store
 from mailmind.compose.adapters import sqlite as compose_store
 from mailmind.curation.adapters import sqlite as curation_store
 from mailmind.discovery.adapters import fts
-from mailmind.mailbox.adapters import reconcile_trail
+from mailmind.mailbox.adapters import image_senders_store, reconcile_trail
 from mailmind.mailbox.adapters import sqlite as store
 from mailmind.mailbox.adapters.sqlite import stored_mail  # noqa: F401  (all the other contexts' wiring reaches of the store)
 from mailmind.mailbox.adapters.imap.imap_names import BadValue, imap_quote
@@ -33,6 +33,7 @@ from mailmind.mailbox.application.copies import Copies
 from mailmind.mailbox.application.filing import Filing
 from mailmind.mailbox.application.folder_changes import FolderChanges
 from mailmind.mailbox.application.folders import Folders
+from mailmind.mailbox.application.image_senders import ImageSenders
 from mailmind.mailbox.application.pool import Pool
 from mailmind.mailbox.application.queries import Queries
 from mailmind.mailbox.application.realtime import Realtime
@@ -404,7 +405,7 @@ def assemble():
     stack, and imaplib for every account with nothing else offered. Importing this module assembles them once, which is
     all the command line needs; wiring.assemble makes a new set of every context's."""
     global copies, server_ops, commands, pool, ingest, warm, realtime, stats, folders, queries, bodies, reversals, undo, \
-        filing, tidying, syncing, reconciler, digest, folder_changes
+        filing, tidying, syncing, reconciler, digest, folder_changes, image_senders
     reset()
     copies = Copies(_open, imap_quote)
     server_ops = ServerOps(_uow, store, _directory, _open, imap_quote)
@@ -417,7 +418,8 @@ def assemble():
     ingest.forgetting_gone(folders.gone)        # a body fetched, or Undo's read, from a folder another client deleted
     warm = Warming(_directory, _open, lambda *a, **kw: ingest.sync_folder(*a, **kw), folders.gone)
     queries = Queries(_uow, store, _attention, folders, _directory)
-    bodies = Bodies(_uow, store, ingest, _Reader())
+    image_senders = ImageSenders(_uow, image_senders_store)
+    bodies = Bodies(_uow, store, ingest, _Reader(), image_senders)
     reversals = Reversals(_uow, store, _directory, server_ops, commands, ingest)
     undo = Undo(_uow, {"move": reversals.move, "gmail_archive": reversals.gmail_archive,
                        "sweep_back": lambda d: reversals.sweep_back([d])[0], "snooze": _reverse_snooze,

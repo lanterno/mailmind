@@ -548,6 +548,7 @@ class MessageOpened(Answer):
     invite_part: str | None
     blocked_images: int
     blocked_css_urls: int
+    images_allowed: bool                    # the person said to always show this sender's images: the reader asks for them
     to: str
     cc: str
     date: str
@@ -570,6 +571,17 @@ class MessageOpened(Answer):
 class Prefetched(Answer):
     ok: Literal[True]
     prefetched: bool                        # false: it gave way to another job on the account's gate
+
+
+class SenderImagesBody(RequestBody):
+    address: str | None = None              # left out is the use case's to word
+    allow: Flag                             # true keeps the sender, false lets it go
+
+
+class SenderImages(Answer):
+    ok: Literal[True]
+    address: str                            # as it is kept: trimmed, in lowercase
+    allow: bool
 
 
 # ── filing ───────────────────────────────────────────────────────────────────────────────────────────────────────────

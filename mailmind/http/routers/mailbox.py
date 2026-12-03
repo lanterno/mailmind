@@ -50,6 +50,8 @@ from mailmind.http.schemas.mailbox import (
     ReplyLaterListing,
     RowsFiled,
     SeenBody,
+    SenderImages,
+    SenderImagesBody,
     SnoozedListing,
     Stats,
     SyncRetried,
@@ -184,6 +186,10 @@ def router(mailbox):
     def copy_document(args: Annotated[CopyDocumentArgs, Query()]):
         load_images = args.images == "1"
         return _document(mailbox.bodies.copy_document(args.key, args.folder, args.uid, load_images), load_images)
+
+    @r.post("/api/sender/images", responses=answers(SenderImages))    # always show this sender's images, or stop
+    def sender_images(body: SenderImagesBody):
+        return mailbox.image_senders.change(body.model_dump(exclude_unset=True))
 
     @r.post("/api/pending/retry", responses=answers(Done))
     def pending_retry(body: NamesAPending):

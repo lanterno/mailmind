@@ -126,6 +126,14 @@ class Reader(Protocol):
     def sender_facts(self, addr: str | None) -> Mapping[str, Any] | None: ...
 
 
+class ImageSendersStore(Protocol):
+    """Where the senders whose images load without asking are kept: adapters.image_senders_store. What a read gives is
+    whatever was kept, which may be anything."""
+    def read(self, c: Connection) -> object: ...
+
+    def write(self, c: Connection, addresses: list[str]) -> None: ...
+
+
 class Index(Protocol):
     def index_message(self, c: Connection, pk: int) -> object: ...
 
