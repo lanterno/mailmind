@@ -178,6 +178,39 @@ fn a_refusal_is_the_problem_document_the_page_gets() {
     assert_eq!((bad.status, json_of(&bad)["title"].clone()), (400, json!("Bad Request")));
 }
 
+#[test]
+fn a_sender_whose_images_always_show_is_kept_in_the_home_and_a_refusal_says_why_not() {
+    let folder = tempfile::tempdir().expect("a home");
+    let host = opened(folder.path());
+    let allowed =
+        host.request("POST", "/api/sender/images", br#"{"address": " News@Loom.Example.TEST ", "allow": true}"#);
+    assert_eq!((allowed.status, allowed.content_type.as_str()), (200, "application/json"));
+    assert_eq!(json_of(&allowed), json!({"ok": true, "address": "news@loom.example.test", "allow": true}));
+    // What isn't an address is the use case's refusal, in its words; a body with no true or false, the bad request.
+    for body in [&br#"{"address": "The Weekly Loom", "allow": true}"#[..], br#"{"allow": false}"#] {
+        let refused = host.request("POST", "/api/sender/images", body);
+        assert_eq!((refused.status, refused.content_type.as_str()), (400, "application/problem+json"));
+        assert_eq!(
+            json_of(&refused),
+            json!({"type": "/problems/refused", "title": "Refused", "status": 400,
+                   "detail": "Images are always shown for one address, such as name@example.com."})
+        );
+    }
+    let unread = host.request("POST", "/api/sender/images", br#"{"address": "news@loom.example.test"}"#);
+    assert_eq!((unread.status, json_of(&unread)["detail"].clone()), (400, json!("bad request")));
+    assert_eq!(host.request("GET", "/api/sender/images", &[]).status, 404, "only a POST reaches it");
+    // It is kept in the home's database, so the app opened again still has it, and letting it go answers the same.
+    let kept = |host: &Host| host.app().image_senders.allowed(Some("NEWS@loom.example.test")).expect("read");
+    assert!(kept(&host));
+    host.close();
+    let again = opened(folder.path());
+    assert!(kept(&again), "kept across the app closing");
+    let let_go =
+        again.request("POST", "/api/sender/images", br#"{"address": "news@loom.example.test", "allow": false}"#);
+    assert_eq!(json_of(&let_go), json!({"ok": true, "address": "news@loom.example.test", "allow": false}));
+    assert!(!kept(&again));
+}
+
 /// A subscriber that hands what it hears to the test.
 struct Heard(Mutex<Sender<Option<Event>>>);
 
