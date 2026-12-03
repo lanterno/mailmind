@@ -65,11 +65,44 @@ struct SummaryCard: View {
     var author: String?
     /// Their address, which tells a person's name from an organisation's.
     var authorAddress: String?
+    @Environment(\.readerCardsFolded) private var folds
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(CardFold.summaryOpen) private var open = false
+    /// A summary a person asked the AI for is shown whole, whatever the fold was left at.
+    @State private var asked = false
+
+    /// Above the message the summary is a line, which opens to the whole note and stays as a person left it.
+    private var folded: Bool { folds && !open && !asked }
+    /// Fold the note back to its line, where it folds at all.
+    private var fold: (() -> Void)? { folds ? { set(open: false) } : nil }
+
+    private func set(open now: Bool) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+            open = now
+            if !now { asked = false }
+        }
+    }
 
     var body: some View {
+        Group { card }
+            .onChange(of: cards.card(for: copy) == .writing, initial: true) { _, writing in
+                if writing { asked = true }
+            }
+    }
+
+    @ViewBuilder private var card: some View {
         switch cards.card(for: copy) {
         case nil:
-            storedCard
+            if folded {
+                // The line says what the message comes to, or with no summary, what it asks.
+                let said = [stored?.summary, stored?.action]
+                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
+                if let said { SummaryLine(text: said) { set(open: true) } }
+            } else {
+                storedCard
+            }
+        case .written(let summary) where folded:
+            SummaryLine(text: summary.tldr.isEmpty ? summary.action : summary.tldr) { set(open: true) }
         case .writing:
             SummaryNote(source: String(localized: "Reading the thread…")) {
                 DeskWaitingBars(saying: "Reading the thread…")
@@ -88,7 +121,7 @@ struct SummaryCard: View {
         let summary = stored?.summary.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let action = stored?.action.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !summary.isEmpty || !action.isEmpty {
-            SummaryNote(source: Self.source(1)) {
+            SummaryNote(source: Self.source(1), fold: fold) {
                 if !summary.isEmpty { SummaryLead(text: summary) }
                 if !action.isEmpty { SummaryNext(text: action, copy: copy) }
                 SummaryFoot(author: author, address: authorAddress,
@@ -100,7 +133,8 @@ struct SummaryCard: View {
     }
 
     private func written(_ summary: API.Summary) -> some View {
-        SummaryNote(source: Self.source(max(summary.messageCount, 1)), grew: summary.stale ? { rerun() } : nil) {
+        SummaryNote(source: Self.source(max(summary.messageCount, 1)), grew: summary.stale ? { rerun() } : nil,
+                    fold: fold) {
             SummaryLead(text: summary.tldr)
             if !summary.points.isEmpty { SummaryPoints(points: summary.points) }
             if !summary.action.isEmpty { SummaryNext(text: summary.action, copy: copy) }
@@ -120,11 +154,51 @@ struct SummaryCard: View {
     }
 }
 
+/// The summary as one line above a message (`\.readerCardsFolded`): the AI's mark, what the message comes to, cut at
+/// the line's end, and a chevron. A click opens the whole note.
+private struct SummaryLine: View {
+    let text: String
+    let open: () -> Void
+    @Environment(\.meadow) private var meadow
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 10) {
+                MeadowAIMark("Summary").fixedSize()
+                Text(text)
+                    .font(.meadow(.ui, 13.5, .medium))
+                    .foregroundStyle(meadow.moss)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                MeadowIconView(.down, size: 12)
+                    .foregroundStyle(meadow.ink3)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(meadow.mossWash, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .focused($focused)
+        .focusEffectDisabled()
+        .meadowFocusRing(focused)
+        .help("Show the whole summary")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("MailMind summary")
+        .accessibilityValue(Text(verbatim: text))
+        .accessibilityHint("Shows the whole summary")
+    }
+}
+
 /// The note (`.note`): the moss wash under the paper's grain, radius 14, the AI's mark and what it read.
 private struct SummaryNote<Content: View>: View {
     let source: String
     /// Re-run, when the thread grew since the summary was written: said in sunlight in its head.
     var grew: (() -> Void)?
+    /// Fold the note back to a line, above a message.
+    var fold: (() -> Void)?
     @ViewBuilder let content: Content
     @Environment(\.meadow) private var meadow
 
@@ -136,9 +210,14 @@ private struct SummaryNote<Content: View>: View {
                     mark
                     Spacer(minLength: 8)
                     read.fixedSize()
+                    folder
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    mark
+                    HStack(spacing: 8) {
+                        mark
+                        Spacer(minLength: 8)
+                        folder
+                    }
                     read
                 }
             }
@@ -177,6 +256,20 @@ private struct SummaryNote<Content: View>: View {
             .font(.meadow(.ui, 12))
             .foregroundStyle(meadow.ink3)
             .lineLimit(1)
+    }
+
+    @ViewBuilder private var folder: some View {
+        if let fold {
+            Button(action: fold) {
+                MeadowIconView(.up, size: 12)
+                    .foregroundStyle(meadow.ink3)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Fold the summary to a line")
+            .accessibilityLabel("Fold the summary")
+        }
     }
 }
 

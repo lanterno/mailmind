@@ -2,8 +2,8 @@
 import SwiftUI
 
 // The aside beside (or above) the message (#44's `.paside`): the desk's cards (the summary, what the message
-// proposes), then cards of facts the reader already has: a receipt's paper trail, and, where the aside stands beside
-// the message, who the sender is and the message's files.
+// proposes), then, where the aside stands beside the message, cards of facts the reader already has: a receipt's
+// paper trail, who the sender is and the message's files.
 
 /// What the aside's cards say.
 enum AsideWords {
@@ -65,7 +65,8 @@ struct DocumentAside: View {
 
     var body: some View {
         ReaderCards(placement: .top, context: context)
-        if let amount = AsideWords.receipt(context.row, lane: lane) {
+        // The reader's own cards say what the message already does, so they stand only beside it, never above.
+        if wide, let amount = AsideWords.receipt(context.row, lane: lane) {
             SideCard(title: String(localized: "Paper trail"), icon: .receipt) {
                 MeadowFact(String(localized: "Amount"), value: amount)
                 let from = context.row?.fromName.flatMap { $0.isEmpty ? nil : $0 } ?? context.row?.fromAddr

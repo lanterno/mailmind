@@ -243,7 +243,7 @@ struct TrustLine: View {
         .font(.meadow(.ui, 12.5))
         .foregroundStyle(meadow.ink3)
         .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.vertical, 6)
         .background(meadow.paper2, in: RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .contain)
     }
@@ -322,7 +322,7 @@ struct MessageArticle: View {
             MessageHead(opened: opened, when: when, account: account, mine: mine)
             MessageContent(core: core, copy: copy, opened: opened, context: context, prefs: prefs, mine: mine)
         }
-        .padding(.top, 16)
+        .padding(.top, 4)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Message from \(opened.fromName ?? opened.fromAddr ?? "")")
     }

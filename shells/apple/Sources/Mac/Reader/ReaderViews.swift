@@ -34,8 +34,8 @@ final class ShownImages {
 
 /// What stands under a message's head, then the body, as the page's `MailContent` and Meadow's `.msg` order them:
 /// the trust line (where it's from, that its frame is a sandbox, the remote images held back a click away), a Reply-To
-/// that would take an answer elsewhere, the invite, the body on the pane's paper, and its files. Asking for images
-/// loads the frame again with them, and nothing else.
+/// that would take an answer elsewhere, the invite, the body on the pane's paper or its own sheet, and its files.
+/// Asking for images loads the frame again with them, and nothing else.
 struct MessageContent: View {
     let core: Core
     let copy: MailCopy
@@ -53,6 +53,8 @@ struct MessageContent: View {
 
     private var images: Bool { shownImages.contains(copy) }
     private var blocked: Int { images ? 0 : opened.blockedImages + opened.blockedCssUrls }
+    /// Whether the mail was laid out by its sender, and is shown as they made it (`MailLook.isDesigned`).
+    private var designed: Bool { opened.hasHtml && MailLook.isDesigned(opened.html) }
     private var senderDomain: String? {
         opened.fromAddr.flatMap { $0.split(separator: "@").last.map { String($0).lowercased() } }
     }
@@ -64,7 +66,7 @@ struct MessageContent: View {
                           shownImages.show(copy)
                           height = nil
                       } : nil)
-                .padding(.top, 12)
+                .padding(.top, 10)
             if let note = ReplyGoesElsewhere.text(opened, mine: mine) {
                 TrustWarning(text: note).padding(.top, 8)
             }
@@ -73,7 +75,7 @@ struct MessageContent: View {
             }
             ReaderCards(placement: .message, context: context)
             frame
-                .padding(.top, 20)
+                .padding(.top, 14)
             let files = AttachmentsRow.shown(opened.attachments)
             if !files.isEmpty {
                 AttachmentsRow(core: core, copy: copy, files: files)
@@ -91,10 +93,11 @@ struct MessageContent: View {
     }
 
     private var frame: some View {
-        let look = ReaderPalette.look(html: opened.hasHtml, prefs: prefs.look, palette: meadow, dark: light.isDark)
+        let look = ReaderPalette.look(html: opened.hasHtml, designed: designed, prefs: prefs.look, palette: meadow,
+                                      dark: light.isDark)
         let url = ReaderModel.frameURL(copy, images: images)
         // A sheet of the mail's own has its margins inside the frame; mail on the pane's paper has none.
-        let pad: CGFloat = look.sheet ? 30 : 4
+        let pad = look.pad
         let shown = height.map { $0 > 0 ? $0 + pad : minHeight + pad } ?? minHeight
         return Group {
             if let url {
@@ -110,6 +113,13 @@ struct MessageContent: View {
                     .id("\(url.absoluteString)\n\(look.css)\n\(look.paper ?? "")")
                     .frame(height: min(shown, MailFrame.tallest))
                     .clipShape(RoundedRectangle(cornerRadius: look.sheet ? 12 : 0))
+                    // A white sheet on Day's pale paper needs its edge drawn.
+                    .overlay {
+                        if look.sheet {
+                            RoundedRectangle(cornerRadius: 12).strokeBorder(meadow.line, lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
+                    }
             }
         }
     }

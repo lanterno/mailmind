@@ -2,10 +2,11 @@
 import Observation
 import SwiftUI
 
-// The reading pane's document (#44), as the mockup's `.pdoc` lays it out under the pane's bar: the chips and the
-// subject, then the aside (what MailMind read of the message, and cards about it) and the message itself. Narrower
-// than 1100 the three stand in one column, the aside above the message; at 1100 and wider the message keeps the
-// reading measure and the aside stands beside it, 300 wide, held in view as the message scrolls.
+// The reading pane's document (#44), under the pane's bar: the subject and the chips, then the aside (what MailMind
+// read of the message, and cards about it) and the message itself. The message is what the pane is for, so the head
+// is short and nothing tall stands between it and the body. Narrower than 1100 the three stand in one column, the
+// aside above the message and folded to a line (`\.readerCardsFolded`); at 1100 and wider the message keeps its
+// measure and the aside stands beside it, 300 wide, held in view as the message scrolls.
 
 /// Where the document stands in a pane of `width`, its message at most `measure` wide (the mockup's container rules).
 struct PaneLayout: Equatable {
@@ -14,7 +15,10 @@ struct PaneLayout: Equatable {
     /// Up to this wide the document's margins are a phone's.
     static let tightUpTo: CGFloat = 700
     static let aside: CGFloat = 300
-    static let gap: CGFloat = 44
+    static let gap: CGFloat = 40
+    /// The document's margin each side, and a phone's.
+    static let margin: CGFloat = 36
+    static let tightMargin: CGFloat = 18
     /// How far below the pane's top the aside is held as the message scrolls (`top: 18px`).
     static let held: CGFloat = 18
 
@@ -25,14 +29,14 @@ struct PaneLayout: Equatable {
     var tight: Bool { width <= Self.tightUpTo }
 
     var padding: EdgeInsets {
-        tight ? EdgeInsets(top: 18, leading: 20, bottom: 80, trailing: 20)
-            : EdgeInsets(top: 26, leading: 48, bottom: 96, trailing: 48)
+        tight ? EdgeInsets(top: 14, leading: Self.tightMargin, bottom: 72, trailing: Self.tightMargin)
+            : EdgeInsets(top: 18, leading: Self.margin, bottom: 88, trailing: Self.margin)
     }
 
     /// The widest the document grows, its margins in it (`max-width`): the measure and the room around it, and the
     /// aside's beside it when there are two columns.
     var widest: CGFloat {
-        (twoColumns ? measure + Self.aside + Self.gap : measure) + 96
+        (twoColumns ? measure + Self.aside + Self.gap : measure) + 2 * Self.margin
     }
 
     /// The width inside the margins.
@@ -55,6 +59,12 @@ struct PaneLayout: Equatable {
 extension ReadingPrefs {
     /// The reading measure the settings give.
     var measure: CGFloat { MailLook.measure(width, size: look.size) }
+
+    /// The measure `opened` is read at: a designed mail's own, wider than a letter's lines.
+    func measure(for opened: API.MessageOpened?) -> CGFloat {
+        guard let opened, opened.hasHtml, MailLook.isDesigned(opened.html) else { return measure }
+        return MailLook.designedMeasure(width)
+    }
 }
 
 // MARK: The chips
@@ -143,7 +153,7 @@ struct DocumentPlace {
     }
 }
 
-/// The chips and the subject (`.phead`).
+/// The subject and the chips (`.phead`), kept short: the message under them is what the pane is for.
 struct DocumentHead: View {
     let chips: [DocumentChip]
     let subject: String
@@ -152,14 +162,14 @@ struct DocumentHead: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(verbatim: subject)
-                .font(.meadow(.display, 30, .semibold))
-                .lineSpacing(MeadowFace.display.lineSpacing(size: 30, lineHeight: 1.22, weight: .semibold))
+                .font(.meadow(.display, 24, .semibold))
+                .lineSpacing(MeadowFace.display.lineSpacing(size: 24, lineHeight: 1.2, weight: .semibold))
                 .foregroundStyle(meadow.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("reader-subject")
-                .padding(.bottom, 9)
+                .padding(.bottom, 7)
             FlowLayout(spacing: 6) {
                 ForEach(chips) { chip in
                     switch chip.kind {
@@ -171,10 +181,7 @@ struct DocumentHead: View {
                     }
                 }
             }
-            Rectangle().fill(meadow.line).frame(height: 1)
-                .padding(.top, 14)
-                .padding(.bottom, 16)
-                .accessibilityHidden(true)
+            .padding(.bottom, 14)
         }
     }
 }
@@ -220,10 +227,12 @@ struct PaneDocument<Aside: View, Main: View>: View {
                         scroll.row = $0
                     }
                 } else {
-                    VStack(alignment: .leading, spacing: 14) { aside }
+                    // Above the message the cards fold to a line each, so the message starts near the top.
+                    VStack(alignment: .leading, spacing: 8) { aside }
+                        .environment(\.readerCardsFolded, true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .onGeometryChange(for: Bool.self) { $0.size.height > 1 } action: { asideShown = $0 }
-                        .padding(.bottom, asideShown ? 20 : 0)
+                        .padding(.bottom, asideShown ? 12 : 0)
                     VStack(alignment: .leading, spacing: 0) { main }
                 }
             }

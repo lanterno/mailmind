@@ -21,7 +21,9 @@ final class MessagePrinter: NSObject {
     func print(_ copy: MailCopy, opened: API.MessageOpened, core: Core, prefs: ReadingPrefs, window: NSWindow?,
                shown: ShownImages = .shared) {
         guard going == nil, let url = Self.documentURL(copy, shown: shown) else { return }
-        let guarded = FrameGuard(core: core, url: url, look: Self.look(html: opened.hasHtml, prefs: prefs),
+        let designed = opened.hasHtml && MailLook.isDesigned(opened.html)
+        let guarded = FrameGuard(core: core, url: url,
+                                 look: Self.look(html: opened.hasHtml, designed: designed, prefs: prefs),
                                  html: opened.hasHtml)
         guarded.printHead = Self.head(opened)
         let configuration = WKWebViewConfiguration()
@@ -82,12 +84,13 @@ final class MessagePrinter: NSObject {
 
     /// The look on paper: the Day light's prose and the mail's own colours, never darkened, and every `<details>` open
     /// (`unfolded`).
-    static func look(html: Bool, prefs: ReadingPrefs) -> MailLook {
+    static func look(html: Bool, designed: Bool = false, prefs: ReadingPrefs) -> MailLook {
         var set = prefs.look
         set.colors = .original
-        let look = MailLook.of(html: html, prefs: set, darkAppearance: false, dark: ReaderPalette.of(dark: true))
+        let look = MailLook.of(html: html, designed: designed, prefs: set, darkAppearance: false,
+                               dark: ReaderPalette.of(dark: true))
         return MailLook(css: look.css + unfolded, inverted: look.inverted, sheet: look.sheet,
-                        readingFace: look.readingFace, paper: look.paper)
+                        readingFace: look.readingFace, paper: look.paper, pad: look.pad)
     }
 
     /// Paper can't unfold anything, so every `<details>` prints open, the core's quote and the mail's own, through

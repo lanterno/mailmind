@@ -15,6 +15,17 @@ struct ReaderContext {
     let conversation: (id: String, account: String)?
 }
 
+extension EnvironmentValues {
+    /// Whether the cards in the `.top` slot stand above the message, where the pane has one column: there a card
+    /// folds to a line, which a click opens, so the message starts near the top. Beside the message they stand whole.
+    @Entry var readerCardsFolded = false
+}
+
+/// Whether a card folded above the message is open, as a person last left it, for every message from then on.
+enum CardFold {
+    static let summaryOpen = "reader.summary.open"
+}
+
 /// The cards other areas show in the reader. Area D's add one line each here, and nothing else in the reader changes:
 ///
 /// - `.top`: under the subject, once for the message or conversation open, where the page's AI card and suggestion

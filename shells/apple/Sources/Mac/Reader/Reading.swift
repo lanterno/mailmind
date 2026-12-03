@@ -21,7 +21,7 @@ struct MessageReader: View {
         let place = DocumentPlace.of(app: app, mailbox: mailbox, copy: copy, needsYou: row?.needsYou ?? false,
                                      replied: false)
         PaneDocument(chips: place.chips, subject: opened.subject.flatMap { $0.isEmpty ? nil : $0 } ?? "(no subject)",
-                     measure: prefs.measure) {
+                     measure: prefs.measure(for: opened)) {
             DocumentAside(context: context, opened: opened, filed: place.filed, lane: place.lane, write: place.write,
                           allMail: place.allMail, mine: mine)
         } main: {
@@ -192,7 +192,7 @@ struct ConversationReader: View {
                                      needsYou: row?.needsYou ?? false, replied: answers?.answered ?? false)
         let subject = row?.subject ?? members.first?.subject ?? ""
         return PaneDocument(chips: place.chips, subject: subject.isEmpty ? "(no subject)" : subject,
-                            measure: prefs.measure) {
+                            measure: prefs.measure(for: latest)) {
             DocumentAside(context: context, opened: latest, filed: place.filed, lane: place.lane, write: place.write,
                           allMail: place.allMail, mine: mine)
         } main: {
@@ -202,7 +202,7 @@ struct ConversationReader: View {
                         EarlierMessage(core: core, model: model, member: member, row: row, prefs: prefs, mine: mine)
                     }
                 }
-                .padding(.bottom, 6)
+                .padding(.bottom, 12)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Earlier in this conversation")
             }

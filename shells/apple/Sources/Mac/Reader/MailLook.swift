@@ -2,9 +2,12 @@
 import AppKit
 import SwiftUI
 
-/// How a mail looks in its frame, as Meadow's `.prose` sets it on the pane's paper (#44), from the reading settings
-/// the page's `readPrefs.ts` keeps: a stylesheet, and whether a rich mail is inverted to darken it. The body's
-/// document comes from the core with no style of its own, so its look is the app's to give. Pure, given the colours.
+/// How a mail looks in its frame, from the reading settings the page's `readPrefs.ts` keeps: a stylesheet, and whether
+/// a rich mail is inverted to darken it. The body's document comes from the core with no style of its own, so its
+/// look is the app's to give. Plain text and a letter someone wrote read as Meadow's `.prose` sets them on the pane's
+/// paper (#44). A designed mail (a receipt, a newsletter) is shown as its sender made it: on a white sheet of its
+/// own, in its own colours and type, with a browser's plain defaults under what it doesn't say. Pure, given the
+/// colours.
 struct MailLook: Equatable, Sendable {
     /// The reading settings (Aa) a look depends on, each as the server names it.
     struct Prefs: Equatable, Sendable {
@@ -34,6 +37,30 @@ struct MailLook: Equatable, Sendable {
     /// The pane's paper under a mail that lies on it, which a frame that can't be clear paints itself; nil for a
     /// sheet, which paints its own.
     var paper: String?
+    /// What the frame is taller than its measured content by: the body's margins, which the measure leaves out.
+    var pad: CGFloat = 4
+
+    /// A designed mail's lines, wider than a letter's: most are laid out 600 to 700 points wide, and one that
+    /// follows its frame's width has room for its columns.
+    static func designedMeasure(_ width: API.ReadWidth) -> CGFloat {
+        switch width {
+        case .narrow: 680
+        case .medium: 800
+        case .wide: 960
+        }
+    }
+
+    /// Whether a rich mail was laid out, not written: it has a style sheet, a background of its own, or a table with
+    /// a width. Such a mail expects a white page and a browser's defaults; a letter (a reply typed in a mail app)
+    /// has none of these and reads as prose. Only the mail's start is read, where a layout shows itself.
+    static func isDesigned(_ html: String?) -> Bool {
+        guard let html, !html.isEmpty else { return false }
+        let start = String(html.utf8.prefix(65536))?.lowercased() ?? String(html.prefix(65536)).lowercased()
+        if ["<style", "bgcolor=", "background-color", "background:", "<center"].contains(where: start.contains) {
+            return true
+        }
+        return start.range(of: #"<table[^>]*\bwidth"#, options: .regularExpression) != nil
+    }
 
     /// The line's length (the mockup's `--measure`): the text's size times as many of its widths as the setting says.
     static func measure(_ width: API.ReadWidth, size: API.ReadSize) -> CGFloat {
@@ -104,14 +131,28 @@ struct MailLook: Equatable, Sendable {
         }
     }
 
+    /// What a designed mail is set in where it says nothing: the system's face at a browser's reading size, as the
+    /// page sets rich mail, so its own sizes and spacing come out as its sender saw them.
+    private static let designedType = #"font:15px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif"#
+
     /// The look of a mail, rich (`html`) or plain, in the appearance the window has. `dark` is the palette a dark
     /// mail takes and `light` the one it takes otherwise: the light's own. Plain text is set as `.prose` sets it, in
-    /// the reading face and size; rich mail keeps the sender's own type, and where it sets none, reads in the reading
-    /// face at the size with nothing said, whatever the settings say for plain text.
-    static func of(html: Bool, prefs: Prefs, darkAppearance: Bool, dark: Palette, light: Palette = MailLook.light)
-        -> MailLook
+    /// the reading face and size; a rich letter keeps the sender's own type, and where it sets none, reads in the
+    /// reading face at the size with nothing said, whatever the settings say for plain text. A `designed` mail is a
+    /// white sheet in every light, in its own colours and the system's face (`isDesigned`).
+    static func of(html: Bool, designed: Bool = false, prefs: Prefs, darkAppearance: Bool, dark: Palette,
+                   light: Palette = MailLook.light) -> MailLook
     {
         let darkened = isDark(html: html, prefs: prefs, darkAppearance: darkAppearance)
+        if html && designed && !darkened {
+            // The sheet's own margin is padding, which a mail that fills its page sets to none; the frame's
+            // measure takes it in, so the frame adds nothing.
+            return MailLook(css: "html{background:#ffffff}body{margin:0;padding:16px;\(designedType);color:#1a1a1a;"
+                + "overflow-wrap:break-word;display:flow-root}a{color:#0b66c3}"
+                + "img{max-width:100%;height:auto;max-height:8000px}table{max-width:100%}"
+                + "blockquote{border-left:3px solid #ccc;margin:0 0 0 4px;padding-left:12px;color:#555}"
+                + quote(Self.light, face: font(.sans)), inverted: false, sheet: true, readingFace: false, pad: 0)
+        }
         // A mail as dark as the light lies on the pane's paper; one lighter or darker than it is a sheet of its own.
         let sheet = darkened != darkAppearance
         let colors = darkened ? dark : darkAppearance ? Self.light : light
@@ -123,7 +164,7 @@ struct MailLook: Equatable, Sendable {
         let px = size == size.rounded() ? String(Int(size)) : String(size)
         let face = font(.sans), sans = set.font == .sans
         let leading = html ? 1.72 : lineHeight(set.font)
-        let type = "font:\(px)px/\(leading) \(font(set.font))"
+        let type = html && designed ? designedType : "font:\(px)px/\(leading) \(font(set.font))"
         let media = "img{max-width:100%;height:auto;max-height:8000px}table{max-width:100%}"
         // The body holds its first and last children's margins, so the height the frame measures takes them in and
         // a mail that opens on a heading isn't cut short at its foot.
@@ -133,14 +174,15 @@ struct MailLook: Equatable, Sendable {
             return MailLook(css: "html{background:\(back)}body{margin:\(margin)px;\(type);overflow-wrap:break-word;"
                 + "\(holds);filter:invert(.92) hue-rotate(180deg)}body img,body picture,body video,body svg,"
                 + "body [style*=background-image]{filter:invert(1) hue-rotate(180deg)}\(media)"
-                + quote(dark, face: face), inverted: true, sheet: sheet, readingFace: sans, paper: paper)
+                + quote(dark, face: face), inverted: true, sheet: sheet, readingFace: sans, paper: paper,
+                pad: sheet ? 30 : 4)
         }
         if html && sheet {
             // Its own light colours at night, as a printed page would be.
             return MailLook(css: "html{background:#ffffff}body{margin:14px;\(type);color:#1a1a1a;"
                 + "overflow-wrap:break-word;\(holds)}a{color:#0b66c3}\(media)"
                 + "blockquote{border-left:3px solid #ccc;margin:0 0 0 4px;padding-left:12px;color:#555}"
-                + quote(Self.light, face: face), inverted: false, sheet: true, readingFace: sans)
+                + quote(Self.light, face: face), inverted: false, sheet: true, readingFace: sans, pad: 30)
         }
         let prose = "html{background:\(back)}body{margin:\(margin)px;\(type);color:\(colors.ink);"
             + "overflow-wrap:break-word;-webkit-font-smoothing:antialiased;\(holds)}a{color:\(colors.link)}"
@@ -148,10 +190,10 @@ struct MailLook: Equatable, Sendable {
             + "color:\(colors.quoteInk)}"
         if html {
             return MailLook(css: prose + media + quote(colors, face: face), inverted: false, sheet: sheet,
-                            readingFace: sans, paper: paper)
+                            readingFace: sans, paper: paper, pad: sheet ? 30 : 4)
         }
         return MailLook(css: prose + "pre{white-space:pre-wrap;font:inherit;margin:0}" + quote(colors, face: face),
-                        inverted: false, sheet: sheet, readingFace: sans, paper: paper)
+                        inverted: false, sheet: sheet, readingFace: sans, paper: paper, pad: sheet ? 30 : 4)
     }
 
     /// The core's document for a frame with this look in its head: the reading face's rule when it is set in it,
@@ -259,8 +301,10 @@ enum ReaderPalette {
     }
 
     /// The look of one message in a light: a mail shown dark takes Night's colours, any other the light's own.
-    static func look(html: Bool, prefs: MailLook.Prefs, palette: MeadowPalette, dark: Bool) -> MailLook {
-        MailLook.of(html: html, prefs: prefs, darkAppearance: dark, dark: of(dark: true), light: of(palette))
+    static func look(html: Bool, designed: Bool = false, prefs: MailLook.Prefs, palette: MeadowPalette,
+                     dark: Bool) -> MailLook {
+        MailLook.of(html: html, designed: designed, prefs: prefs, darkAppearance: dark, dark: of(dark: true),
+                    light: of(palette))
     }
 
     /// The look of one message in the window's appearance, where no light is at hand (the composer's quote).
