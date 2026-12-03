@@ -121,7 +121,8 @@ enum BriefWords {
         return name.isEmpty || name.contains("@") ? nil : name
     }
 
-    /// Where `name` stands in `text` as whole words, in any case, outside the ranges already linked.
+    /// Where `name` stands in `text` as whole words, in any case, outside the ranges already linked. A word that is
+    /// part of an address or a hyphened word ("shop" in "shop.example.test") isn't the name.
     private static func wordRange(of name: String, in text: String, avoiding: [Range<String.Index>])
         -> Range<String.Index>?
     {
@@ -130,25 +131,46 @@ enum BriefWords {
                                      range: from..<text.endIndex) {
             let before = found.lowerBound == text.startIndex ? nil : text[text.index(before: found.lowerBound)]
             let after = found.upperBound == text.endIndex ? nil : text[found.upperBound]
-            let whole = !(before.map { $0.isLetter || $0.isNumber } ?? false)
+            var whole = !(before.map { $0.isLetter || $0.isNumber } ?? false)
                 && !(after.map { $0.isLetter || $0.isNumber } ?? false)
+            // Joined to more of a word on either side by a mark an address or a compound is written with.
+            if whole, let after, joins.contains(after) {
+                let next = text.index(after: found.upperBound)
+                if next < text.endIndex, text[next].isLetter || text[next].isNumber { whole = false }
+            }
+            if whole, let before, joins.contains(before) {
+                let mark = text.index(before: found.lowerBound)
+                if mark > text.startIndex {
+                    let last = text[text.index(before: mark)]
+                    if last.isLetter || last.isNumber { whole = false }
+                }
+            }
             if whole, !avoiding.contains(where: { $0.overlaps(found) }) { return found }
             from = found.upperBound
         }
         return nil
     }
 
+    private static let joins: Set<Character> = [".", "@", "-", "_"]
+
     /// Where the clause that starts at `start` ends: before a stop, a comma, a dash, or an "and" or a "but" that
-    /// joins another, after at most `words` words.
+    /// joins another, after at most `words` words. A stop, a comma or a colon inside a word isn't its end: an
+    /// address ("example.test"), a time ("17:00"), a number ("1,200").
     private static func clauseEnd(in text: String, from start: String.Index, words: Int) -> String.Index {
         let stops: Set<Character> = [".", ",", ";", ":", "!", "?", "—", "–", "(", ")", "\n"]
+        let within: Set<Character> = [".", ",", ":"]
         var at = start
         var count = 0
         var inWord = false
         var wordEnd = start
         while at < text.endIndex {
             let character = text[at]
-            if stops.contains(character) { break }
+            if stops.contains(character) {
+                let next = text.index(after: at)
+                let inside = within.contains(character) && inWord && next < text.endIndex
+                    && (text[next].isLetter || text[next].isNumber)
+                if !inside { break }
+            }
             if character.isWhitespace {
                 if inWord {
                     inWord = false
