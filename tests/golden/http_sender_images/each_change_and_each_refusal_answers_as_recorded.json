@@ -1,0 +1,555 @@
+[
+ {
+  "body": {
+   "address": "news@loom.example.test",
+   "allow": true,
+   "ok": true
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "allow a sender",
+  "status": 200
+ },
+ {
+  "body": {
+   "address": "news@loom.example.test",
+   "allow": true,
+   "ok": true
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "allow it again",
+  "status": 200
+ },
+ {
+  "body": {
+   "address": "lin@example.test",
+   "allow": true,
+   "ok": true
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "allow one typed in capitals with spaces around it",
+  "status": 200
+ },
+ {
+  "note": "the image_senders document",
+  "value": [
+   "lin@example.test",
+   "news@loom.example.test"
+  ]
+ },
+ {
+  "body": {
+   "address": "news@loom.example.test",
+   "allow": false,
+   "ok": true
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "let one go",
+  "status": 200
+ },
+ {
+  "body": {
+   "address": "news@loom.example.test",
+   "allow": false,
+   "ok": true
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "let it go again",
+  "status": 200
+ },
+ {
+  "body": {
+   "address": "noor@studio.example.test",
+   "allow": false,
+   "ok": true
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "let go one never allowed",
+  "status": 200
+ },
+ {
+  "note": "the image_senders document after",
+  "value": [
+   "lin@example.test"
+  ]
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "allow a bare name",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "let go a bare name",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "allow a domain",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "let go a domain",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "allow a name with its address in brackets",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "let go a name with its address in brackets",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "allow two addresses",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "let go two addresses",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "allow an address with a space in it",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "let go an address with a space in it",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "allow nothing",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "let go nothing",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "allow null",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "let go null",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "Images are always shown for one address, such as name@example.com.",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "allow with no address",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "bad request",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "an address that is a number",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "bad request",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "no allow",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "bad request",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "an allow that is a word",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "bad request",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "an allow that is a number",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "bad request",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "an allow that is null",
+  "status": 400
+ },
+ {
+  "body": {
+   "detail": "not found",
+   "status": 404,
+   "title": "Not Found",
+   "type": "about:blank"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "content-type": "application/problem+json",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
+   "referrer-policy": "no-referrer",
+   "x-content-type-options": "nosniff",
+   "x-frame-options": "DENY"
+  },
+  "request": "a GET of it",
+  "status": 404
+ },
+ {
+  "note": "the image_senders document at the end",
+  "value": [
+   "lin@example.test"
+  ]
+ }
+]
