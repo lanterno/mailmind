@@ -51,6 +51,14 @@ final class MeadowWindowTests: XCTestCase {
         XCTAssertGreaterThan(size.width, 120, "the reading tools and the next and previous")
     }
 
+    /// Unread and Everything are counted over the rows read, and say so with more to read; Needs you isn't.
+    func testATabsCountSaysWhenMoreRowsAreNotRead() {
+        XCTAssertTrue(MeadowListHead.more(.unread, hasMore: true))
+        XCTAssertTrue(MeadowListHead.more(.all, hasMore: true))
+        XCTAssertFalse(MeadowListHead.more(.needs, hasMore: true))
+        XCTAssertFalse(MeadowListHead.more(.unread, hasMore: false))
+    }
+
     // MARK: What meets the window's top
 
     /// The first run's welcome over the mail window, as it opens with no account and at the size it opens at
