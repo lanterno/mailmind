@@ -36,9 +36,19 @@ final class MeadowWindowTests: XCTestCase {
     }
 
     func testThePanesBarIsTallerOverAMessage() {
-        // The mockup's `.pbar .grp` pads a message's bar to 70; the brief's and an empty pane's stay 52.
+        // The mockup's `.pbar .grp` pads a message's bar to 70; an empty pane's stays 52.
         XCTAssertEqual(MeadowPaneBar.height(message: true), 70)
         XCTAssertEqual(MeadowPaneBar.height(message: false), 52)
+    }
+
+    /// Over the brief the pane's tools are a small panel on the scene's corner, not a band across the pane.
+    func testThePanesToolsFloatOverTheBriefAsASmallPanel() {
+        let app = MailApp()
+        let size = NSHostingView(rootView: MeadowPaneBar(app: app, mailbox: app.mailbox, message: false,
+                                                         floats: true)).fittingSize
+        XCTAssertLessThan(size.width, 240)
+        XCTAssertLessThan(size.height, 70)
+        XCTAssertGreaterThan(size.width, 120, "the reading tools and the next and previous")
     }
 
     // MARK: What meets the window's top

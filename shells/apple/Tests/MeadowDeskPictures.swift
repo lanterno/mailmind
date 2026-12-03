@@ -49,9 +49,8 @@ final class MeadowDeskPictures: XCTestCase {
         app.place = .desk(.brief)
         for light in lights {
             for (name, size) in Self.folder == nil ? [Self.sizes[0]] : Self.sizes {
-                let pane = VStack(spacing: 0) {
-                    MeadowPaneBar(app: app, mailbox: app.mailbox, message: false)
-                    brief(desk, light)
+                let pane = brief(desk, light).overlay(alignment: .topTrailing) {
+                    MeadowPaneBar(app: app, mailbox: app.mailbox, message: false, floats: true)
                 }
                 try await draw("\(name)-\(light.rawValue)-brief", light: light, size: size, frame(app, desk) { pane })
             }
@@ -88,6 +87,20 @@ final class MeadowDeskPictures: XCTestCase {
                 try await draw("\(name)-\(light.rawValue)-brief-busy", light: light,
                                size: CGSize(width: width, height: width > 900 ? 1500 : 2200), page)
             }
+        }
+        guard Self.folder != nil else { return }
+        // The pane as a wide window holds it, its tools floating on the scene.
+        let app = try await inbox()
+        app.place = .desk(.brief)
+        for light in MeadowLight.allCases {
+            let pane = brief(desk, light, unread: 230)
+                .overlay(alignment: .topTrailing) {
+                    MeadowPaneBar(app: app, mailbox: app.mailbox, message: false, floats: true)
+                }
+                .meadowPanel()
+                .environment(desk)
+            try await draw("1728-\(light.rawValue)-pane-busy", light: light, size: CGSize(width: 1086, height: 1000),
+                           pane)
         }
     }
 
