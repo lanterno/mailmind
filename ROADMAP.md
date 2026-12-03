@@ -118,6 +118,15 @@ Python app gets fixes only.
 - **Measure the desktop app on Windows and Linux** · high value · effort S · [#12](https://github.com/lanterno/mailmind/issues/12) — CI shows only that their lists open and
   scroll (`just desktop smoke`). Measure launch, idle memory and frame times on the runners, add budgets for each to
   `budgets.toml`, and decide each platform's shell from them (see The desktop app).
+- **“Always for this sender” in the page and on iPhone and iPad** · medium value · effort S · [#75](https://github.com/lanterno/mailmind/issues/75) — the server keeps the
+  senders whose remote images always show (`POST /api/sender/images`) and says so of each message it opens
+  (`MessageOpened.images_allowed`), and only the Mac reader offers it (`ImageSenders`, `TrustLine`). The page's reader
+  (`Reader.tsx`, **Load images**) and the iPhone and iPad reader load one message's images at a time.
+- **The kept image senders, in Settings** · low value · effort S · [#76](https://github.com/lanterno/mailmind/issues/76) — a sender is kept or let go from one of their
+  messages alone: no route lists the `image_senders` document and Settings shows none.
+- **A laid-out mail's own look in the page and on iPhone and iPad** · medium value · effort M · [#77](https://github.com/lanterno/mailmind/issues/77) — the Mac reader shows a
+  mail its sender laid out on a white sheet in its own colours and type, wider, and drawn smaller when wider than the
+  pane (`MailLook.isDesigned`, `FrameFit`). The page (`mailDoc.ts`) and the mobile reader keep one look and one measure.
 - **Run the iPhone smoke check once** · medium value · effort S · [#14](https://github.com/lanterno/mailmind/issues/14) — `just apple smoke` scrolls the list in an iPhone
   simulator on CI's Mac, and has yet to complete there.
 - **Real app identifiers** · medium value · effort S · [#15](https://github.com/lanterno/mailmind/issues/15) — `app.mailmind` is a placeholder on Android
@@ -209,8 +218,9 @@ implementation.
   unified-inbox-across-accounts and global search both want broader coverage.
 - **Where the data directory lives by default** · [#24](https://github.com/lanterno/mailmind/issues/24) — `MAILMIND_HOME` names one, and unset it is the repo
   folder, where it has always been. Left for later on 2026-11-03.
-- **Default remote-image policy** · [#25](https://github.com/lanterno/mailmind/issues/25) — block-by-default with per-message "Load images" (current, and the
-  privacy-preserving choice) vs. allowing images for known/personal senders.
+- **Default remote-image policy** · [#25](https://github.com/lanterno/mailmind/issues/25) — block-by-default with per-message "Load images" and a sender a person names
+  kept for always (`POST /api/sender/images`; current, and the privacy-preserving choice) vs. allowing images unasked
+  for known/personal senders.
 - **Which secret scanner, in CI and before a commit** · [#71](https://github.com/lanterno/mailmind/issues/71) — gitleaks,
   trufflehog, or GitHub's own secret scanning and push protection (free for a public repository, nothing added to the
   repo); each needs the fakes' made-up keys allowed first.
