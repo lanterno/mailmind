@@ -67,6 +67,19 @@ def trim_narrative(s: str | None, cap: int = 1500) -> str:
     return (cut[:sp] if sp > 0 else cut).rstrip() + "…"   # first-half space; else hard-cut at the cap)
 
 
+def trim_label(s: str | None, cap: int = 40) -> str:
+    """A topic's name whole under its cap. A longer one ends at a word, with an ellipsis to say it was cut: the old
+    hard [:40] cut it mid-word ("…(reply neede") and said nothing."""
+    s = (s or "").strip()
+    if len(s) <= cap:
+        return s
+    cut = s[:cap - 1]
+    sp = cut.rfind(" ")
+    if s[cap - 1] != " " and sp > 0:         # the cap falls inside a word: end at the word before it
+        cut = cut[:sp]
+    return cut.rstrip(" ,;:-–—(&/") + "…"
+
+
 def is_morning(hour: int) -> bool:
     """Whether a brief may be written ahead at this local hour."""
     return AHEAD_FROM <= hour < AHEAD_UNTIL
@@ -84,7 +97,7 @@ def clean(obj: Mapping[str, Any], valid_pks: Collection[int]) -> tuple[str, list
         pks = citations.in_group(named, valid_pks)
         if not pks:
             continue
-        groups.append({"label": str(g.get("label") or "")[:40], "count": len(pks), "pks": pks})
+        groups.append({"label": trim_label(str(g.get("label") or "")), "count": len(pks), "pks": pks})
     return narrative, groups
 
 

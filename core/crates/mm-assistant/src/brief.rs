@@ -98,6 +98,24 @@ pub fn trim_narrative(text: &str, cap: usize) -> String {
     format!("{}\u{2026}", kept.trim_end_matches(is_space))
 }
 
+/// A topic's name whole under its cap. A longer one ends at a word, with an ellipsis to say it was cut.
+pub fn trim_label(text: &str, cap: usize) -> String {
+    let text = strip(text);
+    if length(text) <= cap {
+        return text.to_owned();
+    }
+    let all: Vec<char> = text.chars().collect();
+    let mut cut = &all[..cap - 1];
+    // The cap falls inside a word: end at the word before it.
+    if all[cap - 1] != ' '
+        && let Some(space) = cut.iter().rposition(|&c| c == ' ').filter(|&s| s > 0)
+    {
+        cut = &cut[..space];
+    }
+    let kept: String = cut.iter().collect();
+    format!("{}\u{2026}", kept.trim_end_matches([' ', ',', ';', ':', '-', '\u{2013}', '\u{2014}', '(', '&', '/']))
+}
+
 /// A list a model's JSON gave, or nothing: Python's `x or []` where only a list is iterated.
 fn listed(value: Option<&Value>) -> &[Value] {
     match value {
@@ -135,7 +153,7 @@ pub fn clean(answer: &Map<String, Value>, valid: &HashSet<i64>) -> (String, Vec<
         if pks.is_empty() {
             continue;
         }
-        groups.push(Group { label: cut(&said(g, "label"), 40).to_owned(), count: pks.len(), pks });
+        groups.push(Group { label: trim_label(&said(g, "label"), 40), count: pks.len(), pks });
     }
     (narrative, groups)
 }
