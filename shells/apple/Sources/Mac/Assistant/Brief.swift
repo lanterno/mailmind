@@ -161,12 +161,8 @@ struct BriefScreen: View {
                 HStack(alignment: .top, spacing: 0) {
                     narrative.frame(maxWidth: .infinity, alignment: .leading)
                     Divider().padding(.horizontal, Self.gap / 2)
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())], spacing: 8) {
-                        ForEach(tallies, id: \.goes) { tally in
-                            BriefTallyButton(tally: tally, fills: true) { go(tally.goes, scroll) }
-                        }
-                    }
-                    .frame(width: Self.sideWidth - Self.cardPadding)
+                    tallyGrid(scroll)
+                        .frame(width: Self.sideWidth - Self.cardPadding)
                 }
             } else {
                 if !model.aiTurnedOff {
@@ -188,6 +184,20 @@ struct BriefScreen: View {
         .meadowPanel(radius: 18, raised: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Today’s brief")
+    }
+
+    /// The tallies two to a row, the last across the row where it would stand alone.
+    private func tallyGrid(_ scroll: ScrollViewProxy) -> some View {
+        let all = tallies
+        return VStack(spacing: 8) {
+            ForEach(Array(stride(from: 0, to: all.count, by: 2)), id: \.self) { at in
+                HStack(spacing: 8) {
+                    ForEach(all[at..<min(at + 2, all.count)], id: \.goes) { tally in
+                        BriefTallyButton(tally: tally, fills: true) { go(tally.goes, scroll) }
+                    }
+                }
+            }
+        }
     }
 
     private var tallies: [BriefWords.Tally] {
@@ -615,7 +625,9 @@ struct BriefTopic: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Text(label)
+                // A long name gives way at its end, so one topic never takes a row to itself.
+                Text(label).lineLimit(1).truncationMode(.tail).frame(maxWidth: 220, alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false)
                 Text(count, format: .number).monospacedDigit().foregroundStyle(on ? meadow.primaryInk : meadow.ink3)
             }
             .font(.meadow(.ui, 12.5, .semibold))
@@ -631,6 +643,7 @@ struct BriefTopic: View {
         .meadowFocusRing(focused, radius: 13)
         .onHover { hovering = $0 }
         .accessibilityAddTraits(on ? .isSelected : [])
+        .help(label)
     }
 }
 
