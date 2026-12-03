@@ -348,7 +348,8 @@ struct PaneWriting: Equatable {
 
 /// The reading pane's bar (`.pbar`, `paneBar()`): over a message, its triage and its writing with their keys (in
 /// Trash, Restore in their place; in Archive, Move to Inbox in File's), then reading settings and focus, and where it
-/// stands in the list with the next and previous; over anything else only the last three.
+/// stands in the list with the next and previous; over anything else only the last three. Over the brief those float
+/// on the scene's corner (`floats`), so the scene reaches the pane's top with no empty band over it.
 struct MeadowPaneBar: View {
     let app: MailApp
     let mailbox: Mailbox
@@ -357,6 +358,9 @@ struct MeadowPaneBar: View {
     var writing = PaneWriting()
     /// One fold alone, in place of those the pane's width gives: a test measures it.
     var only: PaneBarFold?
+    /// The reading tools and the next and previous alone, on a small panel of their own that what is under it
+    /// scrolls beneath: over the brief, whose scene is the pane's top.
+    var floats = false
     @Environment(\.meadow) private var meadow
     @Environment(\.meadowPaneWidth) private var width
     @Environment(MeadowShell.self) private var shell: MeadowShell?
@@ -369,6 +373,26 @@ struct MeadowPaneBar: View {
     static func height(message: Bool) -> CGFloat { message ? 70 : 52 }
 
     var body: some View {
+        if floats { floating } else { bar }
+    }
+
+    private var floating: some View {
+        HStack(spacing: 2) {
+            tools
+            separator
+            nav(.folded)
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3)
+        .background(RoundedRectangle(cornerRadius: 13).fill(meadow.paper.opacity(0.9)))
+        .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(meadow.line, lineWidth: 1) }
+        .shadow(color: .black.opacity(0.1), radius: 8, y: 2)
+        .padding(10)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Reading pane")
+    }
+
+    private var bar: some View {
         // The fold the pane's width gives, else the first further one whose buttons all fit: a label never runs out
         // of room mid-word, and in the narrowest pane the bar folds to icons that stay inside it.
         ViewThatFits(in: .horizontal) {

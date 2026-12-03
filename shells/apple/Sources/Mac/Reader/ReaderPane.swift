@@ -93,13 +93,24 @@ struct ReaderPane: View {
 
     var body: some View {
         let draft = openMessage?.isDraft == true ? openCopy : nil
-        VStack(spacing: 0) {
-            MeadowPaneBar(app: app, mailbox: app.mailbox, message: app.reader.stage != .empty,
-                          writing: PaneWriting(replyTo: replyTo, draft: draft))
-            if find.open, openCopy != nil { ReaderFindBar(find: find) }
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .environment(\.readerFind, find)
+        Group {
+            if showsBrief {
+                // The brief's scene is the pane's top: the pane's tools float on its corner.
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .topTrailing) {
+                        MeadowPaneBar(app: app, mailbox: app.mailbox, message: false, floats: true)
+                    }
+            } else {
+                VStack(spacing: 0) {
+                    MeadowPaneBar(app: app, mailbox: app.mailbox, message: app.reader.stage != .empty,
+                                  writing: PaneWriting(replyTo: replyTo, draft: draft))
+                    if find.open, openCopy != nil { ReaderFindBar(find: find) }
+                    content
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .environment(\.readerFind, find)
+                }
+            }
         }
         .focusedSceneValue(\.mailWriting, MailWriting(replyTo: replyTo, draft: draft, current: current))
         .focusedSceneValue(\.readerTools, tools)
@@ -132,6 +143,12 @@ struct ReaderPane: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await composing.readPreferences() }
         }
+    }
+
+    /// The brief stands in the pane: nothing open, beside the Inbox.
+    private var showsBrief: Bool {
+        guard app.reader.stage == .empty, case .desk(.brief)? = app.place else { return false }
+        return true
     }
 
     @ViewBuilder private var content: some View {
