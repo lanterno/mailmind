@@ -153,6 +153,11 @@ WORDS = {
     "said-empty": ("SUMMARY:", "summary", ""),
     "every-two-weeks-so-many-times": ("RRULE:INTERVAL=2;BYDAY=MO;FREQ=WEEKLY;COUNT=9", "recurrence", "Every 2 weeks on Mon ×9"),
     "until-a-date": ("RRULE:FREQ=WEEKLY;UNTIL=20261102", "recurrence", "Every week until Nov 2, 2026"),
+    "days-in-the-weeks-order": ("RRULE:FREQ=WEEKLY;BYDAY=FR,MO,WE", "recurrence", "Every week on Mon, Wed, Fri"),
+    "monday-to-friday": ("RRULE:FREQ=WEEKLY;BYDAY=FR,MO,TU,WE,TH;UNTIL=20261231", "recurrence",
+                         "Every weekday until Dec 31, 2026"),
+    "monday-to-friday-every-other-week": ("RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TU,WE,TH,FR", "recurrence",
+                                          "Every 2 weeks on Mon, Tue, Wed, Thu, Fri"),
 }
 
 

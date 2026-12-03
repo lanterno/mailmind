@@ -150,7 +150,7 @@ type Word = fn(&invite::Invite) -> &str;
 
 #[test]
 fn what_the_card_says() {
-    let words: [(&str, Word, &str); 10] = [
+    let words: [(&str, Word, &str); 13] = [
         (r"SUMMARY:One\, two\; three\\four", |i| &i.summary, "One, two; three\\four"),
         (r"DESCRIPTION:Line one\nLine two\NLine three", |i| &i.description, "Line one\nLine two\nLine three"),
         (r"SUMMARY:C:\\new\\notes", |i| &i.summary, "C:\\new\\notes"),
@@ -161,6 +161,17 @@ fn what_the_card_says() {
         ("SUMMARY:", |i| &i.summary, ""),
         ("RRULE:INTERVAL=2;BYDAY=MO;FREQ=WEEKLY;COUNT=9", |i| &i.recurrence, "Every 2 weeks on Mon ×9"),
         ("RRULE:FREQ=WEEKLY;UNTIL=20261102", |i| &i.recurrence, "Every week until Nov 2, 2026"),
+        ("RRULE:FREQ=WEEKLY;BYDAY=FR,MO,WE", |i| &i.recurrence, "Every week on Mon, Wed, Fri"),
+        (
+            "RRULE:FREQ=WEEKLY;BYDAY=FR,MO,TU,WE,TH;UNTIL=20261231",
+            |i| &i.recurrence,
+            "Every weekday until Dec 31, 2026",
+        ),
+        (
+            "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TU,WE,TH,FR",
+            |i| &i.recurrence,
+            "Every 2 weeks on Mon, Tue, Wed, Thu, Fri",
+        ),
     ];
     for (line, field, said) in words {
         let inv = parse(&cal(&[MON, line], "REQUEST")).unwrap();
