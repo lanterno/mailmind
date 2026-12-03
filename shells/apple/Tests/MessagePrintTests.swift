@@ -61,6 +61,9 @@ final class MessagePrintTests: XCTestCase {
         shown.show(ticket)
         XCTAssertTrue(try XCTUnwrap(MessagePrinter.documentURL(ticket, shown: shown)).absoluteString.contains("images=1"))
         XCTAssertTrue(try XCTUnwrap(MessagePrinter.documentURL(other, shown: shown)).absoluteString.contains("images=0"))
+        // So does one from a sender whose images always show.
+        XCTAssertTrue(try XCTUnwrap(MessagePrinter.documentURL(other, shown: shown, always: true)).absoluteString
+            .contains("images=1"))
     }
 
     func testTheJobIsNamedForItsSubject() {

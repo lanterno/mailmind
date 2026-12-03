@@ -55,6 +55,47 @@ final class ReaderDocumentTests: XCTestCase {
         XCTAssertEqual(prefs.measure(for: nil), 840)
     }
 
+    /// A sender whose images a person said always show: the server is asked to keep them, the messages already
+    /// open follow at once whatever case their address is in, another sender's stay held back, and Stop undoes it,
+    /// over what the server said as it opened the message. A refusal changes nothing.
+    func testASendersImagesAlwaysShowOnceAPersonSaysSo() async throws {
+        let routes = FakeRoutes()
+        let senders = ImageSenders()
+        var mail = Self.mail(html: "<p>Your receipt</p>")
+        mail.fromAddr = "Shop@Example.test"
+        var other = mail
+        other.fromAddr = "news@example.test"
+        XCTAssertFalse(senders.always(mail))
+
+        routes.answer(API.Post.SenderImages.path, #"{"ok": true, "address": "shop@example.test", "allow": true}"#)
+        try await senders.set("shop@example.test", allow: true, routes: routes)
+        XCTAssertEqual(routes.calls(to: API.Post.SenderImages.path).map(\.body),
+                       [.object(["address": .string("shop@example.test"), "allow": .bool(true)])])
+        XCTAssertTrue(senders.always(mail))
+        XCTAssertFalse(senders.always(other))
+        other.imagesAllowed = true
+        XCTAssertTrue(senders.always(other), "as the server said when it opened the message")
+
+        routes.answer(API.Post.SenderImages.path) { _ in throw FakeRoutes.problem(409, "MailMind is read only.") }
+        do {
+            try await senders.set("shop@example.test", allow: false, routes: routes)
+            XCTFail("a refusal is thrown")
+        } catch {
+            XCTAssertEqual(said(error), "MailMind is read only.")
+        }
+        XCTAssertTrue(senders.always(mail), "a refusal changes nothing")
+
+        routes.answer(API.Post.SenderImages.path, #"{"ok": true, "address": "shop@example.test", "allow": false}"#)
+        try await senders.set("shop@example.test", allow: false, routes: routes)
+        mail.imagesAllowed = true
+        XCTAssertFalse(senders.always(mail), "Stop holds over the older answer the open message carries")
+
+        mail.fromAddr = nil
+        XCTAssertFalse(senders.always(mail), "no sender to say it of")
+        XCTAssertNil(ImageSenders.key("not an address"))
+        XCTAssertEqual(ImageSenders.key("  Shop@Example.test "), "shop@example.test")
+    }
+
     private static func mail(html: String?) -> API.MessageOpened {
         API.MessageOpened(account: "ada@example.test", attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "",
                           date: "", folder: "INBOX", fromAddr: "shop@example.test", hasHtml: html != nil, html: html,
@@ -429,6 +470,19 @@ final class ReaderDocumentTests: XCTestCase {
         XCTAssertEqual(MessageWords.sandbox(blocked: 0), "Sandboxed")
         XCTAssertEqual(MessageWords.sandbox(blocked: 1), "Sandboxed · 1 tracker blocked")
         XCTAssertEqual(MessageWords.sandbox(blocked: 4), "Sandboxed · 4 trackers blocked")
+    }
+
+    /// What the trust line says became of a mail's remote images: none to speak of, held back, shown for this
+    /// message, or always shown for its sender, which outranks the session's choice.
+    func testWhatBecameOfTheRemoteImages() {
+        XCTAssertEqual(RemoteImages.of(remote: 0, shown: true, always: true), .none, "a mail with none says nothing")
+        XCTAssertEqual(RemoteImages.of(remote: 3, shown: false, always: false), .held(3))
+        XCTAssertEqual(RemoteImages.of(remote: 3, shown: true, always: false), .shown)
+        XCTAssertEqual(RemoteImages.of(remote: 3, shown: false, always: true), .always)
+        XCTAssertEqual(RemoteImages.of(remote: 3, shown: true, always: true), .always)
+        XCTAssertEqual(MessageWords.sandbox(.held(3)), "Sandboxed · 3 trackers blocked")
+        XCTAssertEqual(MessageWords.sandbox(.shown), "Sandboxed · images shown")
+        XCTAssertEqual(MessageWords.sandbox(.always), "Sandboxed · this sender’s images always show")
     }
 
     func testAFilesBadge() {

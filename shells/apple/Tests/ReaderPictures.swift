@@ -111,6 +111,16 @@ final class ReaderPictures: XCTestCase {
                        measureLetter: true) { message(world, Mail.receipt) }
     }
 
+    /// The trust line once a person said this sender's images always show, with Stop to undo it.
+    func testASendersImagesAlwaysShown() async throws {
+        guard Self.folder != nil else { return }
+        let world = try await opened()
+        var mail = Mail.receipt
+        mail.opened.imagesAllowed = true
+        try await draw("reader-day-1440-receipt-always", light: .day, width: 1440, world: world, chosen: 5,
+                       measureLetter: true) { message(world, mail) }
+    }
+
     func testAReplyOpenInTheBox() async throws {
         guard Self.folder != nil else { return }
         let world = try await opened()
