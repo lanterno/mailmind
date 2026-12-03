@@ -9,7 +9,8 @@ import WebKit
 /// conversation, a body taller than the reader or a window in Night all print the same: in the Day light, with every
 /// fold open, the quote's and the mail's own. It has the frame's walls: the mail's JavaScript off, nothing kept on disk, the frame's scheme the only
 /// one answered, and no navigation. Remote images stay held back, as the frame holds them, unless a person asked to
-/// see this message's (`ShownImages`): then they print, as a ticket's code must.
+/// see this message's (`ShownImages`) or always to see its sender's (`ImageSenders`): then they print, as a
+/// ticket's code must.
 @MainActor
 final class MessagePrinter: NSObject {
     static let shared = MessagePrinter()
@@ -19,8 +20,9 @@ final class MessagePrinter: NSObject {
 
     /// Load the message's document with its head, then show the print panel over `window`.
     func print(_ copy: MailCopy, opened: API.MessageOpened, core: Core, prefs: ReadingPrefs, window: NSWindow?,
-               shown: ShownImages = .shared) {
-        guard going == nil, let url = Self.documentURL(copy, shown: shown) else { return }
+               shown: ShownImages = .shared, senders: ImageSenders = .shared) {
+        guard going == nil,
+              let url = Self.documentURL(copy, shown: shown, always: senders.always(opened)) else { return }
         let designed = opened.hasHtml && MailLook.isDesigned(opened.html)
         let guarded = FrameGuard(core: core, url: url,
                                  look: Self.look(html: opened.hasHtml, designed: designed, prefs: prefs),
@@ -56,8 +58,8 @@ final class MessagePrinter: NSObject {
     }
 
     /// The document a copy prints from: the frame's, with the remote images a person asked to see.
-    static func documentURL(_ copy: MailCopy, shown: ShownImages) -> URL? {
-        ReaderModel.frameURL(copy, images: shown.contains(copy))
+    static func documentURL(_ copy: MailCopy, shown: ShownImages, always: Bool = false) -> URL? {
+        ReaderModel.frameURL(copy, images: shown.contains(copy) || always)
     }
 
     @objc private func printed(_ operation: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {

@@ -32,10 +32,41 @@ final class ShownImages {
     func show(_ copy: MailCopy) { shown.insert(copy) }
 }
 
+/// The senders whose remote images always show, once a person has said so (`/api/sender/images`). The server keeps
+/// them, and says of each message it opens whether its sender is one (`images_allowed`). What a person says in this
+/// run is kept here beside it, since a message opened before they said it carries the older answer.
+@MainActor
+@Observable
+final class ImageSenders {
+    static let shared = ImageSenders()
+    private var said: [String: Bool] = [:]
+
+    /// An address as the list holds one, or nil for what isn't an address.
+    static func key(_ address: String?) -> String? {
+        let key = (address ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return key.contains("@") ? key : nil
+    }
+
+    /// Whether `opened`'s sender's images always show: what was said in this run, else what the server said as it
+    /// opened the message.
+    func always(_ opened: API.MessageOpened) -> Bool {
+        guard let key = Self.key(opened.fromAddr) else { return false }
+        return said[key] ?? opened.imagesAllowed
+    }
+
+    /// Have the server keep `address` (or let it go), and hold its answer for the messages already open.
+    func set(_ address: String, allow: Bool, routes: any OverLimitRoutes) async throws {
+        let answer = try await routes.post(API.Post.SenderImages.self,
+                                           API.SenderImagesBody(address: address, allow: allow))
+        said[answer.address] = answer.allow
+        if let key = Self.key(address) { said[key] = answer.allow }
+    }
+}
+
 /// What stands under a message's head, then the body, as the page's `MailContent` and Meadow's `.msg` order them:
 /// the trust line (where it's from, that its frame is a sandbox, the remote images held back a click away), a Reply-To
 /// that would take an answer elsewhere, the invite, the body on the pane's paper or its own sheet, and its files.
-/// Asking for images loads the frame again with them, and nothing else.
+/// Asking for images, for this message or always for its sender, loads the frame again with them, and nothing else.
 struct MessageContent: View {
     let core: Core
     let copy: MailCopy
@@ -46,13 +77,23 @@ struct MessageContent: View {
     let prefs: ReadingPrefs
     let mine: Set<String>
     var shownImages = ShownImages.shared
+    var imageSenders = ImageSenders.shared
     @State private var height: CGFloat?
+    /// Why the choice for this sender's images couldn't be kept, in the server's words.
+    @State private var imagesProblem: String?
     @Environment(\.meadow) private var meadow
     @Environment(\.meadowLight) private var light
     @Environment(\.linkHover) private var linkHover
 
-    private var images: Bool { shownImages.contains(copy) }
-    private var blocked: Int { images ? 0 : opened.blockedImages + opened.blockedCssUrls }
+    /// Whether this sender's images always show. Your own mail has no sender to say it of.
+    private var always: Bool { imageSenders.always(opened) }
+    private var images: Bool { shownImages.contains(copy) || always }
+    /// The sender a person may say it of, where there is one.
+    private var remembered: String? {
+        MessageWords.isYours(opened, mine: mine) ? nil : ImageSenders.key(opened.fromAddr)
+    }
+    /// The remote images the mail has, as the server counts them with all held back.
+    private var remote: Int { opened.blockedImages + opened.blockedCssUrls }
     /// Whether the mail was laid out by its sender, and is shown as they made it (`MailLook.isDesigned`).
     private var designed: Bool { opened.hasHtml && MailLook.isDesigned(opened.html) }
     private var senderDomain: String? {
@@ -61,12 +102,18 @@ struct MessageContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            TrustLine(from: Self.from(opened, mine: mine), blocked: blocked,
-                      loadImages: blocked > 0 ? {
+            TrustLine(from: Self.from(opened, mine: mine),
+                      images: .of(remote: remote, shown: images, always: always),
+                      show: {
                           shownImages.show(copy)
                           height = nil
-                      } : nil)
+                      },
+                      always: remembered.map { address in { allow in remember(address, allow) } },
+                      sender: remembered)
                 .padding(.top, 10)
+            if let imagesProblem {
+                TrustWarning(text: imagesProblem).padding(.top, 8)
+            }
             if let note = ReplyGoesElsewhere.text(opened, mine: mine) {
                 TrustWarning(text: note).padding(.top, 8)
             }
@@ -80,6 +127,20 @@ struct MessageContent: View {
             if !files.isEmpty {
                 AttachmentsRow(core: core, copy: copy, files: files)
                     .padding(.top, 18)
+            }
+        }
+    }
+
+    /// Always show `address`'s images, or stop: the server keeps it, and the frame loads again as it now stands.
+    private func remember(_ address: String, _ allow: Bool) {
+        let senders = imageSenders, core = core
+        Task {
+            do {
+                try await senders.set(address, allow: allow, routes: core)
+                imagesProblem = nil
+                height = nil
+            } catch {
+                imagesProblem = said(error)
             }
         }
     }

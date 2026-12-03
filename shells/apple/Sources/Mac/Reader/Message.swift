@@ -73,8 +73,33 @@ enum MessageWords {
 
     /// The trust line's other side: the frame's sandbox, and the trackers it kept out.
     static func sandbox(blocked: Int) -> String {
-        blocked > 0 ? String(localized: "Sandboxed · \(blocked) tracker\(blocked == 1 ? "" : "s") blocked")
-            : String(localized: "Sandboxed")
+        sandbox(blocked > 0 ? .held(blocked) : .none)
+    }
+
+    /// The frame's sandbox, and what became of the mail's remote images.
+    static func sandbox(_ images: RemoteImages) -> String {
+        switch images {
+        case .none: String(localized: "Sandboxed")
+        case .held(let blocked): String(localized: "Sandboxed · \(blocked) tracker\(blocked == 1 ? "" : "s") blocked")
+        case .shown: String(localized: "Sandboxed · images shown")
+        case .always: String(localized: "Sandboxed · this sender’s images always show")
+        }
+    }
+}
+
+/// What became of a mail's remote images, which can tell a sender the mail was opened: it has none, they are held
+/// back, a person asked to see this message's, or they said this sender's always show.
+enum RemoteImages: Equatable {
+    case none
+    case held(Int)
+    case shown
+    case always
+
+    /// `remote`: how many the mail has, as the server counts them with all held back.
+    static func of(remote: Int, shown: Bool, always: Bool) -> RemoteImages {
+        if remote <= 0 { return .none }
+        if always { return .always }
+        return shown ? .shown : .held(remote)
     }
 }
 
@@ -219,12 +244,16 @@ private struct MessageEnvelope: View {
 }
 
 /// The trust line (`.trust`): where the mail is from, and that its frame is a sandbox with what it kept out, with
-/// the images it held back a click away.
+/// the images it held back a click away, for this message or for every one from its sender.
 struct TrustLine: View {
     let from: MessageWords.From
-    let blocked: Int
-    /// Load the remote images held back, when there are any.
-    var loadImages: (() -> Void)?
+    var images = RemoteImages.none
+    /// Load this message's remote images, while they are held back.
+    var show: (() -> Void)?
+    /// Always show this sender's images (true), or stop (false); nil where there is no sender to remember.
+    var always: ((Bool) -> Void)?
+    /// The sender, as the choice's help names them.
+    var sender: String?
     @Environment(\.meadow) private var meadow
 
     var body: some View {
@@ -257,17 +286,39 @@ struct TrustLine: View {
     }
 
     private var protection: some View {
-        HStack(spacing: 8) {
-            Text(MessageWords.sandbox(blocked: blocked))
-            if let loadImages, blocked > 0 {
-                Button("Show images", action: loadImages)
-                    .buttonStyle(ReaderLinkStyle(size: 12))
-                    .focusEffectDisabled()
-                    .help("Loading a remote image can let the sender know you opened this email")
-                    .accessibilityHint("Loading one can let the sender know you opened this email")
+        HStack(spacing: 6) {
+            Text(MessageWords.sandbox(images))
+            if case .held = images, let show {
+                choice("Show images", help: "Loading a remote image can let the sender know you opened this email",
+                       action: show)
+            }
+            if let always {
+                switch images {
+                case .held, .shown:
+                    choice("Always for this sender",
+                           help: "Show images in every message from \(sender ?? String(localized: "this sender")), now and from now on") {
+                        always(true)
+                    }
+                case .always:
+                    choice("Stop", help: "Hold this sender’s images back again until you ask for them") {
+                        always(false)
+                    }
+                case .none:
+                    EmptyView()
+                }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func choice(_ title: LocalizedStringKey, help: LocalizedStringKey, action: @escaping () -> Void)
+        -> some View
+    {
+        Button(title, action: action)
+            .buttonStyle(ReaderLinkStyle(size: 12))
+            .focusEffectDisabled()
+            .help(help)
+            .accessibilityHint(help)
     }
 
     @ViewBuilder private var lead: some View {
