@@ -68,6 +68,8 @@ struct MeadowListHead: View {
     }
 
     /// A tab with what it counts (`counts` in App.tsx): Needs you's in sunlight, Everything's only once it is read.
+    /// Unread is counted over the rows read, so with more rows to read it says "172+", as Everything does: the brief
+    /// beside it says every Inbox's unread, and a bare number here read as a different answer to the same question.
     private func tab(_ tab: InboxTab) -> MeadowTabs<InboxTab>.Tab {
         let facts = mailbox.facts
         let n: Int? = switch tab {
@@ -75,9 +77,12 @@ struct MeadowListHead: View {
         case .all: mailbox.tab == .all ? (facts.total ?? app.list?.total) : nil
         case .unread: facts.unread
         }
-        let count = n.map { "\($0)\(tab == .all && facts.hasMore ? "+" : "")" }
+        let count = n.map { "\($0)\(Self.more(tab, hasMore: facts.hasMore) ? "+" : "")" }
         return .init(value: tab, title: tab.title, count: count, sun: tab == .needs)
     }
+
+    /// Whether a tab's count is of the rows read alone, with more to read.
+    static func more(_ tab: InboxTab, hasMore: Bool) -> Bool { hasMore && tab != .needs }
 
     /// What the place is, in a sentence (`.lsub`), and how much it holds: either, both, or nil for neither.
     private func sentence(_ place: Place?) -> (about: String?, count: String?)? {
