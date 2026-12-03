@@ -155,6 +155,21 @@ final class MeadowDeskTests: XCTestCase {
                        ["Marie wrote a long note", " about the kiln the glaze and the next three classes"])
     }
 
+    /// An address, a time and a number are each one word: a name inside an address names no one, and a link runs
+    /// through them to its clause's end.
+    func testABriefLinkReadsAnAddressATimeAndANumberAsOneWord() {
+        let weekly = person(107, "Shop Weekly", subject: "Deals", importance: 1)
+        let notice = person(108, "shop.example.test", subject: "Sign-in attempt", importance: 5)
+        let runs = BriefWords.runs("A shop.example.test notice came at 17:00 today, and Shop Weekly sent 1,200 deals.",
+                                   [weekly, notice])
+        XCTAssertEqual(runs.map(\.text), ["A ", "shop.example.test notice came at 17:00 today", ", and ",
+                                          "Shop Weekly sent 1,200 deals", "."])
+        XCTAssertEqual(runs.map { $0.names?.key }, [nil, 108, nil, 107, nil])
+        XCTAssertEqual(BriefWords.runs("Write to grace-anne@example.test.", [
+            person(109, "Grace Hopper", subject: "Hi", importance: 1),
+        ]).count, 1, "a first name inside an address or a hyphened name is not hers")
+    }
+
     func testABriefLinkMatchesWholeWordsInAnyCaseAndAccent() {
         let cafe = person(106, "Café Lumen", subject: "Your order", importance: 1)
         XCTAssertEqual(BriefWords.runs("A receipt from cafe lumen came in.", [cafe]).map(\.text),
