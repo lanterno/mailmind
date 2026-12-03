@@ -67,12 +67,13 @@ Subject: {subject}
 THREAD_LABELS = {"MESSAGE": "Message", "THREAD": "Messages, oldest first"}
 THREAD_OMITTED = ", {n} older omitted"
 
-BRIEF = Template("brief", 2, """You are writing the morning briefing for a personal email dashboard. Write a 3-5 \
-sentence plain-English prose summary of what needs attention today (e.g. how many need a reply, \
-how many are bills/finance, and that the rest is low-priority noise). Then group the items into a \
-few buckets. Reply with ONLY a JSON object {"narrative": "...", "groups": [{"label": "...", \
-"count": N, "pks": [ids]}]} where each pks entry contains the EXACT item ids given below \
-(never invent ids). Use at most 6 groups.
+BRIEF = Template("brief", 3, """You are writing the morning briefing for a personal email dashboard. Write 2-4 \
+short sentences of plain-English prose, 70 words at most, on what needs attention today: lead with the one or \
+two things that matter most, then say the rest in a clause (e.g. how many need a reply, how many are \
+bills/finance, and that the rest is low-priority noise). Do not list every item. Then group the items into a \
+few buckets, each label 1-3 words (e.g. "Bills & receipts"). Reply with ONLY a JSON object \
+{"narrative": "...", "groups": [{"label": "...", "count": N, "pks": [ids]}]} where each pks entry contains the \
+EXACT item ids given below (never invent ids). Use at most 6 groups.
 
 Items (most important first):
 {items}
