@@ -133,3 +133,26 @@ def test_an_icloud_plus_domain_is_named_with_nothing_to_save_and_told_to_add_its
     assert (r.status, which(r)) == (200, answer(ACME, "icloud", False))
     assert (r.json["name"], r.json["supported"], r.json["settings"], r.json["link"]) == ("iCloud", False, None, None)
     assert "iCloud+" in r.json["note"] and "Add your @icloud.com address" in r.json["note"]
+
+
+def test_an_accounts_server_names_its_provider_before_its_address_does(app, dns):
+    """Asked with the server an account reads (#67), as the Mac's Sync card asks: an iCloud account on a domain of its
+    own is iCloud's by imap.mail.me.com, with the page where its app-specific password is made, and nothing is looked
+    up. A server that is no provider's says what the address does."""
+    dns.mx(ACME, ["mx1.example.test"])
+    r = app.get(f"/api/accounts/preset?host=imap.mail.me.com&email={quote('ada@' + ACME)}")
+    assert (r.status, which(r)) == (200, answer(ACME, "icloud", True))
+    assert r.json["link"] == {"url": "https://account.apple.com", "words": "Make an app-specific password"}
+    assert dns.asked == []
+    r = app.get("/api/accounts/preset?host=IMAP.mail.yahoo.com")
+    assert (r.status, which(r), r.json["settings"]["host"]) == (200, answer(None, "yahoo", True), "imap.mail.yahoo.com")
+    assert app.get(f"/api/accounts/preset?host=imap.{ACME}&email={quote('ada@' + ACME)}").json == answer(ACME, None, False) | NOTHING
+    assert dns.asked == [(ACME, 15)]
+    assert app.get(f"/api/accounts/preset?host=imap.{ACME}").json == answer(None, None, False) | NOTHING
+
+
+@pytest.mark.parametrize("path", ["/api/accounts/preset?host=", "/api/accounts/preset?host=%20&email="],
+                         ids=["blank-host", "blank-both"])
+def test_a_blank_server_and_no_address_is_a_bad_request(app, path):
+    r = app.get(path)
+    assert (r.status, r.json) == (400, problems.BAD_REQUEST)

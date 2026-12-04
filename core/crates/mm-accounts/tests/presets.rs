@@ -294,3 +294,35 @@ fn a_presets_imap_host_names_its_provider() {
     assert_eq!(provider_of_host("imap.fastmail.com").map(|p| p.preset), Some("fastmail"));
     assert_eq!(provider_of_host("imap.example.test").map(|p| p.preset), None);
 }
+
+/// Asked with the server an account reads (#67), the provider whose IMAP server it is comes first, `sure` and with no
+/// lookup, as a test's words find it: an iCloud or Yahoo account on a domain of its own is its provider's, with the
+/// page where its app password is made. A host that is no provider's says what the address does; neither given is
+/// still a bad request.
+#[test]
+fn a_host_names_its_provider_before_the_address_does() {
+    let found = hosts("ada.example.test", &["mx.ada.example.test"]);
+    let presets = Presets::new(found.clone());
+    let said = presets.preset_at(Some(" IMAP.mail.me.com "), Some("ada@ada.example.test")).unwrap();
+    assert_eq!(which(&said), answer(Some("ada.example.test"), Some("icloud"), true));
+    assert_eq!(said["settings"]["host"], "imap.mail.me.com");
+    assert_eq!(said["link"]["url"], "https://account.apple.com");
+    assert!(found.asked.lock().unwrap().is_empty(), "no lookup for a provider's server");
+
+    let yahoo = presets.preset_at(Some("imap.mail.yahoo.com"), None).unwrap();
+    assert_eq!(which(&yahoo), answer(None, Some("yahoo"), true));
+    assert_eq!(yahoo["link"]["url"], "https://login.yahoo.com/account/security");
+
+    let own = presets.preset_at(Some("imap.ada.example.test"), Some("ada@ada.example.test")).unwrap();
+    assert_eq!(which(&own), answer(Some("ada.example.test"), None, false));
+    assert_eq!(*found.asked.lock().unwrap(), vec!["ada.example.test".to_owned()]);
+    let gmail = presets.preset_at(Some("imap.example.test"), Some("ada@gmail.com")).unwrap();
+    assert_eq!(which(&gmail), answer(Some("gmail.com"), Some("gmail"), true));
+    let none = presets.preset_at(Some("imap.example.test"), Some(" ")).unwrap();
+    assert_eq!(which(&none), answer(None, None, false));
+
+    for (host, email) in [(None, None), (Some(" "), None), (Some(""), Some(""))] {
+        let refused = presets.preset_at(host, email).unwrap_err();
+        assert_eq!(refused, Failure::Problem(Problem::bad_request()), "{host:?} {email:?}");
+    }
+}
