@@ -2,7 +2,7 @@
 //! what to do next, and the page that helps, by the kind of trouble `connections::quiet` named. The class stays in
 //! the answer's `error`, for the owner.
 //!
-//! The words come from `quiet`'s, never a server's or an error's, so both servers say the same of the same trouble: a
+//! The words come from `quiet`'s, never a server's or an error's, so the same trouble always reads the same: a
 //! password refused (and the provider's page where an app password is made), a server that didn't answer, a
 //! certificate not trusted, Proton Bridge not running. A trouble at the outgoing (SMTP) server, met only once the
 //! incoming one let MailMind in, says reading mail works.
