@@ -213,6 +213,38 @@
     "title": "AccountDraft",
     "type": "object"
    },
+   "AccountExpiring": {
+    "additionalProperties": false,
+    "description": "One account's part of a shelf life's preview: how many of its Inbox messages would go, or the class of why its server couldn't say.",
+    "properties": {
+     "account": {
+      "title": "Account",
+      "type": "string"
+     },
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     }
+    },
+    "required": [
+     "account",
+     "count",
+     "error"
+    ],
+    "title": "AccountExpiring",
+    "type": "object"
+   },
    "AccountReconciled": {
     "additionalProperties": false,
     "properties": {
@@ -4437,6 +4469,77 @@
      "expired"
     ],
     "title": "Expired",
+    "type": "object"
+   },
+   "ExpiringMessage": {
+    "additionalProperties": false,
+    "description": "One of the messages a shelf life would send to Trash, and when it arrived.",
+    "properties": {
+     "account": {
+      "title": "Account",
+      "type": "string"
+     },
+     "arrived": {
+      "title": "Arrived",
+      "type": "string"
+     },
+     "from_addr": {
+      "title": "From Addr",
+      "type": "string"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "account",
+     "from_addr",
+     "subject",
+     "arrived"
+    ],
+    "title": "ExpiringMessage",
+    "type": "object"
+   },
+   "ExpiryPreview": {
+    "additionalProperties": false,
+    "description": "What the next round of the expiry rules would send to Trash under a shelf life of `hours` on `token`, were it set: how many, the newest few, and each account's part.",
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "examples": {
+      "items": {
+       "$ref": "#/components/schemas/ExpiringMessage"
+      },
+      "title": "Examples",
+      "type": "array"
+     },
+     "hours": {
+      "title": "Hours",
+      "type": "integer"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/AccountExpiring"
+      },
+      "title": "Results",
+      "type": "array"
+     },
+     "token": {
+      "title": "Token",
+      "type": "string"
+     }
+    },
+    "required": [
+     "token",
+     "hours",
+     "count",
+     "examples",
+     "results"
+    ],
+    "title": "ExpiryPreview",
     "type": "object"
    },
    "ExportGroup": {
@@ -10345,7 +10448,7 @@
     "type": "object"
    },
    "RuleBody": {
-    "description": "A block trashes the copy `key` and `folder` name too, if it is still there.",
+    "description": "A block trashes the copy `key` and `folder` name too, if it is still there. `expire` gives the sender's or the domain's mail a shelf life of `hours`, in place of any it had, and 0 clears it.",
     "properties": {
      "folder": {
       "anyOf": [
@@ -10357,6 +10460,17 @@
        }
       ],
       "title": "Folder"
+     },
+     "hours": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hours"
      },
      "key": {
       "anyOf": [
@@ -10425,6 +10539,10 @@
      },
      {
       "const": "remove",
+      "type": "string"
+     },
+     {
+      "const": "expire",
       "type": "string"
      }
     ]
@@ -27016,6 +27134,158 @@
      }
     },
     "summary": "Rule"
+   }
+  },
+  "/api/rules/expiry": {
+   "get": {
+    "operationId": "rules_expiry_api_rules_expiry_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Token"
+      }
+     },
+     {
+      "in": "query",
+      "name": "hours",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Hours"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExpiryPreview"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    },
+    "summary": "Rules Expiry"
    }
   },
   "/api/screener": {
