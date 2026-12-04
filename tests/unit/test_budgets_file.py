@@ -50,11 +50,11 @@ def test_the_file_check_names_what_is_wrong(entry, complaint):
     assert any(complaint in f for f in found), found
 
 
-def test_a_count_is_a_whole_number_and_may_be_measured_on_each_server():
-    entry = {"what": "a count", "on": "both servers", "limit": 4, "measured": {"python": 4, "rust": 3}}
+def test_a_count_is_a_whole_number():
+    entry = {"what": "a count", "on": "here", "limit": 4, "measured": 3}
     assert budgets.problems({"counts": {"move_commands": entry}}) == []
     assert any("whole number" in f for f in budgets.problems({"counts": {"move_commands": dict(entry, limit=4.0)}}))
-    over = dict(entry, measured={"python": 5, "rust": 3})
+    over = dict(entry, measured=5)
     assert any("over its limit" in f for f in budgets.problems({"counts": {"move_commands": over}}))
 
 
