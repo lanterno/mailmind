@@ -373,6 +373,16 @@ impl App {
             folders: folders.clone(),
             events: mailbox_events.clone(),
         });
+        // Stored mail sorted under an older classifier is sorted again, once, here alone (#20): no server is asked.
+        // One that fails is tried again at the next start.
+        let sorted_by = mm_store::curation::CurationStore::new(database.clone(), seams.clock.clone());
+        if let Err(failure) = mm_curation::resort::once(&sorted_by, &sorted_by) {
+            let class = match failure {
+                mm_kernel::errors::Failure::Fault(fault) => fault.class,
+                mm_kernel::errors::Failure::Problem(_) => "Problem",
+            };
+            mm_kernel::log::warning("curation", "stored mail couldn't be sorted again", &[], Some(class));
+        }
         let curation =
             crate::bound::Curation::assemble(&database, &directory, &seams.clock, &zone, curation_filing.clone());
         let flags = Arc::new(FilingFlags(filing.clone()));

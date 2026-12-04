@@ -1,11 +1,14 @@
 //! What Curation reads and writes of the database: the rule book, kept as the `rules` document, stored mail by
-//! sender, how stored mail is classified (`classified_from` and `set_classifications`) and the audit trails.
+//! sender, how stored mail is classified (`classified_from` and `set_classifications`), the classifier's version it
+//! was last sorted under (the `classifier` document) and the audit trails.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
-use mm_curation::ports::{AuditTrail, Classified, InboxSender, NoisySender, Reclassified, RuleBook, SenderMail};
+use mm_curation::ports::{
+    AuditTrail, Classified, InboxSender, NoisySender, Reclassified, Resorting, RuleBook, SenderMail,
+};
 use mm_curation::rulebook::Rules;
 use mm_kernel::errors::{Failure, Fault};
 use mm_kernel::seams::Clock;
@@ -17,6 +20,8 @@ use crate::db::Database;
 
 /// The rule book's name among the documents.
 const RULES: &str = "rules";
+/// The document that says which classifier's version stored mail was last sorted under (`resort`).
+const CLASSIFIER: &str = "classifier";
 const MALFORMED: Fault = Fault::new("MalformedRules");
 
 /// Curation's view of the database.
@@ -72,7 +77,7 @@ impl RuleBook for CurationStore {
     }
 }
 
-const CLASSIFIED: &str = "pk, from_addr, from_name, subject, bucket, reason, list_unsub_method";
+const CLASSIFIED: &str = "pk, from_addr, from_name, subject, bucket, reason, list_unsub_method, list_unsub_raw";
 
 fn classified(r: &Row) -> rusqlite::Result<Classified> {
     Ok(Classified {
@@ -83,7 +88,47 @@ fn classified(r: &Row) -> rusqlite::Result<Classified> {
         bucket: r.get("bucket")?,
         reason: r.get("reason")?,
         list_unsub_method: r.get("list_unsub_method")?,
+        list_unsub_raw: r.get("list_unsub_raw")?,
     })
+}
+
+fn set_classifications(c: &Connection, changes: &[Reclassified]) -> rusqlite::Result<()> {
+    let mut update = c.prepare_cached("UPDATE messages SET bucket=?, confidence=?, reason=?, is_junk=? WHERE pk=?")?;
+    for ch in changes {
+        update.execute(rusqlite::params![ch.bucket, ch.confidence, ch.reason, i64::from(ch.is_junk), ch.pk])?;
+    }
+    Ok(())
+}
+
+impl Resorting for CurationStore {
+    fn sorted_under(&self) -> Result<i64, Fault> {
+        let held = self.db.read(|c| blocks::document(c, CLASSIFIER))?;
+        Ok(held.get("version").and_then(Value::as_i64).unwrap_or(1))
+    }
+
+    fn resort(
+        &self,
+        after: i64,
+        limit: usize,
+        sort: &dyn Fn(&Classified) -> Option<Reclassified>,
+    ) -> Result<Option<(i64, usize)>, Fault> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.db.write(|c| {
+            let rows: Vec<Classified> = c
+                .prepare_cached(&format!("SELECT {CLASSIFIED} FROM messages WHERE pk>? ORDER BY pk LIMIT ?"))?
+                .query_map(rusqlite::params![after, limit], classified)?
+                .collect::<rusqlite::Result<_>>()?;
+            let Some(last) = rows.last().map(|r| r.pk) else { return Ok(None) };
+            let changes: Vec<Reclassified> = rows.iter().filter_map(sort).collect();
+            set_classifications(c, &changes)?;
+            Ok(Some((last, changes.len())))
+        })
+    }
+
+    fn sorted(&self, version: i64) -> Result<(), Fault> {
+        let now = mm_kernel::when::iso(self.clock.now());
+        self.db.write(|c| blocks::write_document(c, CLASSIFIER, &serde_json::json!({"version": version}), &now))
+    }
 }
 
 fn classified_from(c: &Connection, token: &str) -> rusqlite::Result<Vec<Classified>> {
@@ -121,14 +166,7 @@ impl SenderMail for CurationStore {
     }
 
     fn set_classifications(&self, changes: &[Reclassified]) -> Result<(), Fault> {
-        self.db.write(|c| {
-            let mut update =
-                c.prepare_cached("UPDATE messages SET bucket=?, confidence=?, reason=?, is_junk=? WHERE pk=?")?;
-            for ch in changes {
-                update.execute(rusqlite::params![ch.bucket, ch.confidence, ch.reason, i64::from(ch.is_junk), ch.pk])?;
-            }
-            Ok(())
-        })
+        self.db.write(|c| set_classifications(c, changes))
     }
 
     fn noisy_senders(&self, buckets: &[&str], min_count: i64) -> Result<Vec<NoisySender>, Fault> {

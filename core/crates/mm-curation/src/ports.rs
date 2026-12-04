@@ -38,6 +38,8 @@ pub struct Classified {
     pub bucket: Option<String>,
     pub reason: Option<String>,
     pub list_unsub_method: Option<String>,
+    /// The List-Unsubscribe header as ingest kept it, empty or None where there was none.
+    pub list_unsub_raw: Option<String>,
 }
 
 /// A new classification for a stored message.
@@ -80,6 +82,22 @@ pub trait SenderMail: Send + Sync + fmt::Debug {
     /// by sender: what a preview would most likely say, with no body read and no server asked. A sender none of whose
     /// mail was read so is left out.
     fn ways_out(&self, addrs: &[String]) -> Result<HashMap<String, String>, Fault>;
+}
+
+/// Every stored message, as the classifier reads it, for sorting it again once under a newer classifier (`resort`).
+pub trait Resorting: Send + Sync + fmt::Debug {
+    /// The classifier's version (`classifier::VERSION`) stored mail was last sorted under: 1 where none was kept.
+    fn sorted_under(&self) -> Result<i64, Fault>;
+    /// In one write block: up to `limit` stored messages, the first past pk `after` on, each read and what `sort`
+    /// makes of it put in place. The last pk read and how many changed, or None where none is left.
+    fn resort(
+        &self,
+        after: i64,
+        limit: usize,
+        sort: &dyn Fn(&Classified) -> Option<Reclassified>,
+    ) -> Result<Option<(i64, usize)>, Fault>;
+    /// Stored mail is sorted under `version` now.
+    fn sorted(&self, version: i64) -> Result<(), Fault>;
 }
 
 /// The accounts the app may use, by address.

@@ -12,6 +12,7 @@ pub mod cleanup_ports;
 pub mod expiry;
 pub mod filters;
 pub mod ports;
+pub mod resort;
 pub mod rulebook;
 pub mod rules;
 pub mod screener;

@@ -609,6 +609,27 @@ pub fn looks_human(local: Option<&str>) -> bool {
     local.bytes().any(|b| b.is_ascii_lowercase())
 }
 
+/// What `classify` makes of stored mail, by number: one more each time that changes, so mail sorted under an older
+/// one is sorted again, once (`resort`). 1 found its patterns inside longer words; 2 finds them only as words (#20).
+pub const VERSION: i64 = 2;
+
+/// What a reason `classify` gave says it read of the message's List headers: true where it said so, false where it
+/// got past the list check, so the message had none, and None where it decided before it asked (a rule, fraud, a
+/// protected domain, a receipt) or the reason is none of its own.
+pub fn listed_by_reason(reason: Option<&str>) -> Option<bool> {
+    let reason = reason?;
+    match reason {
+        "List-Unsubscribe header" | "a person's reply in a list thread" => Some(true),
+        "bulk email-service-provider domain"
+        | "reply/forward in an active thread"
+        | "no-reply / notification address"
+        | "person on a personal mailbox"
+        | "unclassified \u{2014} review" => Some(false),
+        _ if reason.starts_with("bulk sub-domain (") || reason.starts_with("marketing role address (") => Some(false),
+        _ => None,
+    }
+}
+
 /// Whether a reason `classify` gave says one of the person's rules decided.
 pub fn by_rule(reason: Option<&str>) -> bool {
     reason.is_some_and(|reason| reason.contains("by rule"))
