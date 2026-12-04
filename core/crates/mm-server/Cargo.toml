@@ -71,7 +71,6 @@ serde.workspace = true
 zeroize.workspace = true
 mail-builder = "0.4"
 mail-parser.workspace = true
-rusqlite.workspace = true
 
 [target.'cfg(target_os = "ios")'.dependencies]
 security-framework = "3.7.0"
