@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::command::{Accepted, Outcome};
 use crate::command_ports::{self, Tokens, Tx};
-use crate::commands::MailCommands;
+use crate::commands::{MailCommands, Withdrawn};
 use crate::folders::Folders;
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
 use crate::ingest::Ingest;
@@ -494,14 +494,14 @@ impl Filing {
         Ok(json!({"ok": true}))
     }
 
-    /// The tray's Discard, on the account's gate. A message whose row went when it was queued is read back. A gate
-    /// that stays held is Busy.
+    /// The tray's Discard, on the account's gate. A message whose row went when it was queued, or that the server put
+    /// back where it was, is read back. A gate that stays held is Busy.
     pub fn pending_discard(&self, id: i64) -> Result<Value, Failure> {
         let Some(row) = command_ports::read(self.commands.store(), |tx| tx.command(id))? else {
             return Err(Problem::not_found("").into());
         };
-        let job = || -> Result<bool, Fault> {
-            let Some(gone) = self.commands.discard(id)? else { return Ok(false) };
+        let job = || -> Result<bool, Failure> {
+            let Some(Withdrawn { row: gone, .. }) = self.commands.discard(id)? else { return Ok(false) };
             if gone.kind == "flag" || gone.message_id.is_empty() {
                 return Ok(true);
             }
@@ -517,7 +517,7 @@ impl Filing {
         match on_gate(&*self.gates, &row.account, Priority::Interactive, Wait::For(Self::PENDING_WAIT), job) {
             Err(Refused::Busy) => return Err(Problem::new(Kind::Busy, "").into()),
             Err(Refused::Nested) => return Err(Fault::new("NestedGate").into()),
-            Ok(Err(fault)) => return Err(fault.into()),
+            Ok(Err(failure)) => return Err(failure),
             Ok(Ok(false)) => return Err(Problem::not_found("").into()),
             Ok(Ok(true)) => {}
         }

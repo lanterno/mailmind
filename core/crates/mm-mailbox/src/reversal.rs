@@ -1,7 +1,7 @@
-//! What reverses a move: the Mailbox's kinds of undo entry. One that hasn't reached the server is cancelled; one that
-//! has gets a counter-move, from where its command says it went. A sweep's ways back (`sweep_back`) go together, an
-//! account's on one session. A read-only process cancels as ever, and refuses a counter-move (`READ_ONLY`) before any
-//! server is asked.
+//! What reverses a move: the Mailbox's kinds of undo entry. One that hasn't applied is cancelled, put back on the
+//! server first where a try may have reached it; one that has gets a counter-move, from where its command says it
+//! went. A sweep's ways back (`sweep_back`) go together, an account's on one session. A read-only process cancels as
+//! ever, and refuses a counter-move or a put-back (`READ_ONLY`) before any server is asked.
 
 use std::sync::Arc;
 
@@ -11,8 +11,10 @@ use serde_json::Value;
 
 use crate::command::Command;
 use crate::command_ports::{self, Tx};
-use crate::commands::MailCommands;
+use crate::commands::{MailCommands, TryFailed};
 use crate::ingest::Ingest;
+use crate::server_ops::PutBack;
+use crate::session::ServerError;
 use crate::undo::{Reversed, Reverser};
 
 const TAG: &str = "undo";
@@ -55,16 +57,19 @@ impl Reversals {
         }
     }
 
-    /// The copy the move left in `folder` went back with the Undo: its row goes, as that folder's next reconcile would
-    /// take it, so the folder no longer lists what its server no longer holds. Only logged when it fails: the message
-    /// is back where it was.
-    fn forget_left(&self, account: &str, folder: &str, message_id: &str) {
+    /// The copy at `uid` in `folder` went back with the Undo: its row goes, as that folder's next reconcile would take
+    /// it, so the folder no longer lists what its server no longer holds. Another copy of the message there stays, as
+    /// it does on the server. Only logged when it fails: the message is back where it was.
+    fn forget_left(&self, account: &str, folder: &str, message_id: &str, uid: u32) {
         let now = self.commands.now();
-        let forgot =
-            command_ports::write(self.commands.store(), |tx| match tx.newest_copy_in(account, folder, message_id)? {
+        let forgot = command_ports::write(self.commands.store(), |tx| {
+            let Some(any) = tx.newest_copy_in(account, folder, message_id)? else { return Ok(()) };
+            let Some(key) = tx.message(any)?.and_then(|m| m.message_key) else { return Ok(()) };
+            match tx.copy_pk(key, folder, Some(i64::from(uid)))? {
                 Some(pk) => tx.delete_message(pk, now),
                 None => Ok(()),
-            });
+            }
+        });
         if let Err(fault) = forgot {
             log::warning(TAG, "a copy moved back couldn't be forgotten", &[], Some(fault.class));
         }
@@ -75,10 +80,11 @@ impl Reversals {
         self.ingest.ingest_message(account, folder, message_id).unwrap_or(0)
     }
 
-    /// The entry, reconciled with the command path. A move that hasn't reached the server (waiting, being tried or
-    /// given up) is cancelled and its message listed again: its row waited, marked, for the move to settle, so no
-    /// server is asked. The answer, or None when a counter-move is still needed; and the entry, with where the move
-    /// went and what the server did on the way.
+    /// The entry, reconciled with the command path. A move that hasn't applied (waiting, being tried or given up) is
+    /// taken back (`MailCommands::withdraw`) and its message listed again: its row waited, marked, for the move to
+    /// settle, so no server is asked, unless a try may have reached one (`begun`), which puts it back there first.
+    /// The answer, or None when a counter-move is still needed; and the entry, with where the move went and what the
+    /// server did on the way.
     fn settled_with_command(&self, entry: &Value) -> Result<(Option<Reversed>, Value), Fault> {
         let mut entry = entry.clone();
         let (account, mid) = (text(&entry, "account").to_owned(), text(&entry, "message_id").to_owned());
@@ -93,24 +99,36 @@ impl Reversals {
                     "" => "INBOX".to_owned(),
                     src => src.to_owned(),
                 };
-                let (cancelled, listed) = command_ports::write(store, |tx| {
-                    let cancelled = tx.cancel_unapplied(q.id)?;
-                    if cancelled {
-                        tx.restore_pending(q.id)?;
+                let withdrawn = match self.commands.withdraw(q.id, false) {
+                    Ok(withdrawn) => withdrawn,
+                    // The server wouldn't put it back: the move still waits, and so does its entry.
+                    Err(TryFailed::Server(ServerError::Refused(_))) => {
+                        return Ok((Some(done(&account, &src, false)), entry));
                     }
-                    Ok((cancelled, cancelled && tx.copy_in(&account, &src, &mid, true)?))
-                })?;
-                if listed {
+                    Err(TryFailed::Server(error)) => return Err(Fault::new(error.class())),
+                    Err(TryFailed::Store(fault)) => return Err(fault),
+                };
+                // It applied meanwhile: a counter-move.
+                let Some(withdrawn) = withdrawn else { return Ok((None, entry)) };
+                match withdrawn.put_back {
+                    Some(PutBack::Returned) => {
+                        self.read_back(&account, &src, &mid);
+                        return Ok((Some(done(&account, &src, true)), entry));
+                    }
+                    // Where it went no one here knows.
+                    Some(PutBack::Gone) => return Ok((Some(done(&account, &src, false)), entry)),
+                    Some(PutBack::Stayed) | None => {}
+                }
+                if command_ports::read(store, |tx| tx.copy_in(&account, &src, &mid, true))? {
                     return Ok((Some(done(&account, &src, true)), entry));
                 }
-                if cancelled {
-                    if self.read_back(&account, &src, &mid) > 0 {
-                        return Ok((Some(done(&account, &src, true)), entry));
-                    }
-                    if text(&entry, "dest_folder").is_empty() {
-                        // It left by no doing of ours: nothing names where to look.
-                        return Ok((Some(done(&account, &src, true)), entry));
-                    }
+                if self.read_back(&account, &src, &mid) > 0 {
+                    return Ok((Some(done(&account, &src, true)), entry));
+                }
+                if withdrawn.put_back.is_some() || text(&entry, "dest_folder").is_empty() {
+                    // The server says it is where it was, or it left by no doing of ours and nothing names where to
+                    // look.
+                    return Ok((Some(done(&account, &src, true)), entry));
                 }
                 Ok((None, entry))
             }
@@ -141,12 +159,10 @@ impl Reversals {
             .server()
             .move_by_msgid(account, text(&entry, "dest_folder"), src, mid, unseen)
             .map_err(|e| Fault::new(e.class()))?;
-        if !moved {
-            return Ok(done(account, src, false));
-        }
+        let Some(uid) = moved else { return Ok(done(account, src, false)) };
         self.note_undone(&entry);
         self.read_back(account, src, mid);
-        self.forget_left(account, text(&entry, "dest_folder"), mid);
+        self.forget_left(account, text(&entry, "dest_folder"), mid, uid);
         Ok(done(account, src, true))
     }
 

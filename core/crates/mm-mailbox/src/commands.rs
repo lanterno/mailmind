@@ -26,10 +26,10 @@ use mm_kernel::when;
 use serde_json::{Value, json};
 
 use crate::command::{self, Accepted, Command, Message, Outcome, ServerAnswer};
-use crate::command_ports::{self, CommandStore, MoveAccounts, NewCommand, Tokens, Tx};
+use crate::command_ports::{self, CommandStore, MoveAccount, MoveAccounts, NewCommand, Tokens, Tx};
 use crate::destination::{self, Destination};
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
-use crate::server_ops::ServerOps;
+use crate::server_ops::{PutBack, ServerOps};
 use crate::session::{MailServer, ServerError};
 use crate::sync_ports::{Events, MailboxEvent};
 use crate::undo;
@@ -39,6 +39,17 @@ const TAG: &str = "commands";
 
 /// What a read-only process answers a change to the mail it may not make: nothing is queued.
 pub use mm_kernel::errors::READ_ONLY;
+
+/// What a Discard answers when the server didn't say where a move that may have reached it left the message.
+const NOT_PUT_BACK: &str = "the change may have reached the server, which couldn\u{2019}t put it back now";
+
+/// A change taken back before it applied (`MailCommands::withdraw`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Withdrawn {
+    pub row: Command,
+    /// Where the server put back a move that may have reached it; None when no server was asked.
+    pub put_back: Option<PutBack>,
+}
 
 /// Why a try at a command didn't come to an outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -355,11 +366,22 @@ impl MailCommands {
                 return Ok(Outcome::Removed);
             };
             let first_try = command::is_first_try(just_accepted, fresh.begun);
-            if !fresh.begun {
-                command_ports::write(&*self.store, |tx| tx.set_begun(id, true))?;
-            }
             let timeout = just_accepted.then_some(Self::TRY_TIMEOUT);
-            answer = self.server.apply(&fresh, &account, first_try, timeout)?;
+            // Begun once a session is open, before anything is sent. A first try that opened none reached no server,
+            // and leaves the change as never tried: an Undo or a Discard of it asks no server.
+            let reached = Cell::new(false);
+            let opened = || {
+                reached.set(true);
+                if fresh.begun {
+                    return Ok(());
+                }
+                command_ports::write(&*self.store, |tx| tx.set_begun(id, true)).map_err(ServerError::Failed)
+            };
+            let tried = self.server.apply(&fresh, &account, first_try, timeout, opened);
+            if first_try && fresh.begun && !reached.get() && tried.is_err() {
+                command_ports::write(&*self.store, |tx| tx.set_begun(id, false))?;
+            }
+            answer = tried?;
             if let Some(wont) = answer.wont {
                 return Ok(wont);
             }
@@ -549,19 +571,70 @@ impl MailCommands {
         })
     }
 
-    /// Drop a change that hasn't reached a server: its message is as the server has it again, and there is nothing
-    /// for Undo to reverse. The row, or None when it had reached one or is gone. The caller holds the account's
-    /// gate, so a try at it is over or hasn't begun.
-    pub fn discard(&self, id: i64) -> Result<Option<Command>, Fault> {
-        command_ports::write(&*self.store, |tx| {
-            let Some(row) = tx.command(id)? else { return Ok(None) };
+    /// The account a try at the move `row` may have reached the server of: one begun, not applied and still waiting,
+    /// whose message the server can find by its Message-ID. None for anything else, and for an account that is gone.
+    /// One given up on (`error`) gave its message back as the server had it then, and it may have been filed again
+    /// since: nothing of what the server holds now is its to put back.
+    fn may_have_reached(&self, row: &Command) -> Result<Option<MoveAccount>, Fault> {
+        let waiting = matches!(row.state.as_str(), "queued" | "running");
+        if row.kind == "flag" || !row.begun || row.applied || !waiting || row.message_id.trim().is_empty() {
+            return Ok(None);
+        }
+        self.accounts.move_account(&row.account)
+    }
+
+    /// Take back the change `id`, which hasn't applied: cancelled, and its message as the server has it again. A move
+    /// a try may have reached the server with is put back there first (`ServerOps::put_back`), so its message is
+    /// listed again only where it is: the rows it hid come back where it stayed, and go where it was moved back (its
+    /// row is read again) or has left. `forget` takes its entry off the undo stack too, as a Discard does. None when
+    /// it had applied or is gone; a server that can't be asked or won't put it back changes nothing here. A read-only
+    /// process refuses one that would ask a server (`READ_ONLY`). The caller holds the account's gate, so a try at it
+    /// is over or hasn't begun.
+    pub fn withdraw(&self, id: i64, forget: bool) -> Result<Option<Withdrawn>, TryFailed> {
+        let Some(row) = command_ports::read(&*self.store, |tx| tx.command(id))? else { return Ok(None) };
+        if row.applied {
+            return Ok(None);
+        }
+        let put_back = match self.may_have_reached(&row)? {
+            Some(account) => {
+                self.refuse_writes()?;
+                Some(self.server.put_back(&row, &account)?)
+            }
+            None => None,
+        };
+        let now = self.now();
+        let withdrawn = command_ports::write(&*self.store, |tx| {
+            let hidden = tx.pending_removal_pks(id)?;
             if !tx.cancel_unapplied(id)? {
                 return Ok(None);
             }
-            Self::give_back(tx, &row)?;
-            Self::forget_undo(tx, &row)?;
-            Ok(Some(row))
-        })
+            match put_back {
+                Some(PutBack::Returned | PutBack::Gone) => {
+                    for pk in hidden {
+                        tx.delete_message(pk, now)?;
+                    }
+                }
+                Some(PutBack::Stayed) | None => Self::give_back(tx, &row)?,
+            }
+            if forget {
+                Self::forget_undo(tx, &row)?;
+            }
+            Ok(Some(Withdrawn { row: row.clone(), put_back }))
+        })?;
+        Ok(withdrawn)
+    }
+
+    /// Drop a change that hasn't applied: its message is as the server has it again (`withdraw`), and there is
+    /// nothing for Undo to reverse. The row, or None when it had applied or is gone. A server that can't be asked to
+    /// put back a move that may have reached it is `Unreachable`, and one that won't a `Conflict`: the change still
+    /// waits, as it was.
+    pub fn discard(&self, id: i64) -> Result<Option<Withdrawn>, Failure> {
+        match self.withdraw(id, true) {
+            Ok(withdrawn) => Ok(withdrawn),
+            Err(TryFailed::Store(fault)) => Err(fault.into()),
+            Err(TryFailed::Server(ServerError::Refused(_))) => Err(Problem::new(Kind::Conflict, NOT_PUT_BACK).into()),
+            Err(TryFailed::Server(_)) => Err(Problem::new(Kind::Unreachable, NOT_PUT_BACK).into()),
+        }
     }
 
     /// A change that won't happen, and no one is waiting to hear: to error, for the tray, and the local row as the
