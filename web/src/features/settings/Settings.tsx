@@ -27,7 +27,7 @@ import { useLayer } from "../../lib/backTrap";
 
 type Connection = NonNullable<GetAnswers["/api/accounts"]["accounts"]>[number];
 type Health = GetAnswers["/api/account-health"]["accounts"][number];
-type Credential = { set?: boolean; style?: string; ref?: string | string[]; var?: string; item?: string };
+type Credential = { set?: boolean; in_file?: boolean; style?: string; ref?: string | string[]; var?: string; item?: string };
 type Kind = "gmail" | "imap" | "proton";
 type Cred = "keychain" | "op" | "env" | "proton_bridge";
 type Link = { url: string; words: string };
@@ -308,6 +308,7 @@ function ConnectionForm({ row, signatureDefault, done, cancel }: { row: Connecti
 }
 
 function Credentials({ c }: { c: Credential | null }) {
+  if (c?.in_file) return <span className="set-cred">password written in mailmind.config.json, never used: Edit to type it</span>;
   if (!c?.set) return <span className="set-cred">no password set</span>;
   if (c.style === "keychain") return <span className="set-cred"><span className="lock"><Icon name="lock" /></span> in the Keychain</span>;
   if (c.style === "op") return <span className="set-cred"><Icon name="key" /> {refOf(c)}</span>;

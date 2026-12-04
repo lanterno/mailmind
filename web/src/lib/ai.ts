@@ -24,7 +24,7 @@ export const PROVIDER_NAME: Record<AiProvider, string> = {
 };
 
 // Whether what only AI can do is offered. Turned off in Settings, none of it shows and nothing says it is missing. Off for want
-// of a key, a model or a URL, it still shows, and says how to set AI up. Before the digest has come, nothing is hidden.
+// of a key (or with one written in the config file), a model or a URL, it still shows, and says how to set AI up. Before the digest has come, nothing is hidden.
 export const aiOffered = (ai: Said | null | undefined) => ai?.off !== "turned-off";
 
 // Whether the provider answers on this Mac: a model on this Mac, which the server holds there, or any service at a loopback
@@ -115,6 +115,7 @@ export function whyOff(ai: Said | null | undefined): string {
   const name = PROVIDER_NAME[ai.provider];
   if (ai.off === "turned-off") return "it is turned off in Settings";
   if (ai.off === "no-key") return `there’s no key for ${name}`;
+  if (ai.off === "key-in-file") return `the key for ${name} is written in mailmind.config.json, which MailMind never uses: keep it in Settings`;
   if (ai.off === "no-url") return `${name} has no URL`;
   return ai.provider === "local" ? "no model on this Mac is chosen" : `no model is chosen for ${name}`;
 }
