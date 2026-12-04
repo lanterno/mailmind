@@ -51,7 +51,7 @@ __pycache__/
 web/node_modules/
 web/lint/node_modules/
 web/gen-api/node_modules/
-mailmind/http/dist/
+web/dist/
 
 # the core's build
 core/target/
