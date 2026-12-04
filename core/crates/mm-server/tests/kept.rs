@@ -2,8 +2,9 @@
 //! each connection was asked: the jobs on an account's gate log in once between them, whatever use case runs them,
 //! and every session holding no gate logs in and out as before; a connection the server ended while it sat is replaced
 //! with no job failing; a wake closes them; an account's change or removal, and a quit, log its connection out; a
-//! folder made, renamed or deleted shares the login, and one renamed that the connection had selected logs it out; and
-//! how long one may serve is its provider's.
+//! folder made, renamed or deleted shares the login, and one renamed that the connection had selected logs it out; a
+//! job's folder is left with UNSELECT where the server offers it, and CONDSTORE enabled only for a job that reads by
+//! MODSEQ; and how long one may serve is its provider's.
 
 #![allow(clippy::unwrap_used)]
 
@@ -250,4 +251,61 @@ fn proton_bridge_and_a_server_like_it_on_this_machine_recycle_sooner() {
     let remote = json!({"email": ADA, "type": "imap", "host": "imap.example.test", "port": 143, "starttls": true});
     assert_eq!(account(remote), Keeping::USUAL);
     assert_eq!(account(json!({"email": ADA, "type": "gmail"})), Keeping::USUAL);
+}
+
+/// Ada's and Bea's Inbox on a server that offers UNSELECT, ENABLE and CONDSTORE, as Dovecot and Gmail do.
+fn inboxes_offering_unselect() -> Imap {
+    let imap = inboxes();
+    imap.held().offers = vec!["UNSELECT", "ENABLE", "CONDSTORE"];
+    imap
+}
+
+/// What `account` was sent on connection `on`, in order.
+fn sent_on_connection(w: &World, account: &str, on: usize) -> Vec<String> {
+    w.imap.sent_on(account, "").into_iter().filter(|(connection, _)| *connection == on).map(|(_, c)| c).collect()
+}
+
+#[test]
+fn where_the_server_offers_unselect_a_kept_connection_holds_no_folder_selected_between_jobs() {
+    let w = world(inboxes_offering_unselect(), &[ADA], &[]);
+    job(&w, ADA, 1);
+    job(&w, ADA, 2);
+    let sent = sent_on_connection(&w, ADA, 1);
+    assert_eq!(
+        sent.iter().map(|c| c.split(' ').next().unwrap()).collect::<Vec<_>>(),
+        ["LOGIN", "EXAMINE", "UID", "UNSELECT", "NOOP", "EXAMINE", "UID", "UNSELECT"],
+        "{sent:?}"
+    );
+    assert!(w.imap.sent(ADA, "CLOSE").is_empty(), "never CLOSE, which expunges");
+    assert!(w.imap.sent(ADA, "LOGOUT").is_empty(), "kept");
+}
+
+#[test]
+fn a_kept_connection_enables_condstore_only_for_a_job_that_reads_by_modseq() {
+    let w = world(inboxes_offering_unselect(), &[ADA], &[]);
+    // Messages opened: none reads by MODSEQ.
+    job(&w, ADA, 1);
+    job(&w, ADA, 2);
+    assert!(w.imap.sent(ADA, "ENABLE").is_empty());
+    // A folder synced as a person opens it reads what changed by MODSEQ: it asks, with no folder selected.
+    for _ in 0..2 {
+        on_gate(&*w.app.gates, ADA, Priority::Interactive, Wait::Ever, || {
+            w.app.ingest.sync_folder(ADA, "INBOX", false, None).unwrap();
+        })
+        .unwrap();
+    }
+    assert_eq!(logins(&w, ADA), [1]);
+    assert_eq!(w.imap.sent_on(ADA, "ENABLE"), [(1, "ENABLE CONDSTORE".to_owned())], "asked once, by the first sync");
+}
+
+#[test]
+fn without_unselect_a_kept_connection_enables_condstore_as_it_opens() {
+    let imap = inboxes();
+    imap.held().offers = vec!["ENABLE", "CONDSTORE"];
+    let w = world(imap, &[ADA], &[]);
+    job(&w, ADA, 1);
+    job(&w, ADA, 2);
+    let sent = sent_on_connection(&w, ADA, 1);
+    assert_eq!(sent[..2], ["LOGIN".to_owned(), "ENABLE CONDSTORE".to_owned()]);
+    assert!(w.imap.sent(ADA, "UNSELECT").is_empty());
 }

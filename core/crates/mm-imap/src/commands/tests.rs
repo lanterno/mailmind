@@ -270,3 +270,21 @@ fn a_header_line_of_a_megabyte_reads_whole_inside_its_literal() {
     assert_eq!(s.body(7).unwrap(), Some(raw));
     server.join().unwrap();
 }
+
+#[test]
+fn unselect_goes_only_where_offered_and_a_refusal_says_the_folder_is_still_selected() {
+    let (mut s, server) = session(|mut peer| {
+        assert_eq!(peer.heard(), "MM1 UNSELECT");
+        peer.say("MM1 OK [CLOSED] done");
+        assert_eq!(peer.heard(), "MM2 UNSELECT");
+        peer.say("MM2 BAD no mailbox selected");
+        peer.until_gone();
+    });
+    // A server that doesn't offer it is sent nothing, and never a CLOSE in its place.
+    assert_eq!(s.unselect(), Ok(false));
+    s.connection.capabilities = vec!["IMAP4REV1".to_owned(), "UNSELECT".to_owned()];
+    assert_eq!(s.unselect(), Ok(true));
+    assert_eq!(s.unselect(), Ok(false));
+    drop(s);
+    server.join().unwrap();
+}

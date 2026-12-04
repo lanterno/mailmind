@@ -1,8 +1,9 @@
 //! Each account's connection kept between the jobs that hold its gate (#5), over servers that write down what each
 //! connection was asked: lent only to a job holding the gate and only once at a time, checked with a NOOP before each
 //! lending, replaced when it has served long enough for its provider, closed when it fails, on a wake, when its
-//! account changes and on a quit; a lending that starts with no folder selected; and a folder made, renamed or deleted
-//! on it, one it had selected logging it out.
+//! account changes and on a quit; a lending that starts with no folder selected, and ends with UNSELECT where the
+//! server offers it; CONDSTORE enabled for the first job that asks for it; and a folder made, renamed or deleted on it,
+//! one it had selected logging it out.
 
 #![allow(clippy::unwrap_used)]
 
@@ -36,6 +37,8 @@ struct Trouble {
     noop_lost: bool,
     /// The server offers CONDSTORE.
     condstore: bool,
+    /// The server offers UNSELECT.
+    unselect: bool,
     /// What a LOGOUT waits for its answer: a server gone quiet.
     logout_takes: Duration,
 }
@@ -70,7 +73,11 @@ impl MailSession for Server {
 
 impl MailServer for Server {
     fn capabilities(&self) -> Vec<String> {
-        vec!["IMAP4rev1".to_owned()]
+        let mut offered = vec!["IMAP4rev1".to_owned()];
+        if self.trouble.lock().unwrap().unselect {
+            offered.push("UNSELECT".to_owned());
+        }
+        offered
     }
 
     fn select(&mut self, folder: &str, _readonly: bool) -> Result<Selected, ServerError> {
@@ -166,6 +173,14 @@ impl MailServer for Server {
     fn delete_folder(&mut self, name: &str) -> Result<(), ServerError> {
         self.said(format!("DELETE {name}"));
         Ok(())
+    }
+
+    fn unselect(&mut self) -> Result<bool, ServerError> {
+        let offered = self.trouble.lock().unwrap().unselect;
+        if offered {
+            self.said("UNSELECT");
+        }
+        Ok(offered)
     }
 }
 
@@ -599,13 +614,111 @@ fn a_bridge_connection_is_replaced_after_90_seconds_or_40_jobs() {
 }
 
 #[test]
-fn condstore_is_enabled_as_the_connection_opens_and_told_to_each_job() {
+fn without_unselect_condstore_is_enabled_as_the_connection_opens_and_told_to_each_job() {
     let k = keeper();
     k.trouble().condstore = true;
     assert!(k.job(ADA, |s| s.enable_condstore().unwrap()));
     assert!(k.job(ADA, |s| s.enable_condstore().unwrap()));
     let enables: Vec<String> = k.log(0).into_iter().filter(|l| l.ends_with("ENABLE")).collect();
     assert_eq!(enables, ["1 ENABLE"], "ENABLE goes once, before any SELECT");
+}
+
+#[test]
+fn where_the_server_offers_unselect_each_job_leaves_no_folder_selected_behind_it() {
+    let k = keeper();
+    k.trouble().unselect = true;
+    k.job(ADA, |s| read(s, 1).unwrap());
+    // A job that selected nothing has nothing to leave.
+    k.job(ADA, |s| s.append("Drafts", b"x", &[], None).unwrap());
+    k.job(ADA, |s| s.select("Archive", false).and_then(|_| s.uid_move(&[2], "Trash")).unwrap());
+    assert_eq!(
+        k.log(0),
+        [
+            "1 LOGIN ada@example.test 60",
+            "1 SELECT INBOX",
+            "1 BODY 1",
+            "1 UNSELECT",
+            "1 TIMEOUT 10",
+            "1 NOOP",
+            "1 TIMEOUT 60",
+            "1 APPEND Drafts",
+            "1 TIMEOUT 10",
+            "1 NOOP",
+            "1 TIMEOUT 60",
+            "1 SELECT Archive",
+            "1 MOVE Trash",
+            "1 UNSELECT",
+        ]
+    );
+    assert!(!k.log(0).iter().any(|l| l.contains("CLOSE")), "never CLOSE, which expunges");
+    assert_eq!(k.opened(), 1);
+}
+
+#[test]
+fn no_unselect_goes_to_a_connection_that_is_closing() {
+    let k = keeper();
+    k.trouble().unselect = true;
+    // Lost: closed at once.
+    assert!(k.job(ADA, |s| read(s, 66)).is_err());
+    // A wake while it is lent: its server may be gone.
+    on_gate(&*k.gates, ADA, Priority::Interactive, Wait::Ever, || {
+        let mut s = k.kept.open(ADA, 60).unwrap();
+        read(&mut *s, 1).unwrap();
+        k.kept.woke();
+        s.logout();
+    })
+    .unwrap();
+    // Its account removed while it is lent: logged out instead.
+    on_gate(&*k.gates, ADA, Priority::Interactive, Wait::Ever, || {
+        let mut s = k.kept.open(ADA, 60).unwrap();
+        read(&mut *s, 1).unwrap();
+        k.kept.forget(ADA);
+        s.logout();
+    })
+    .unwrap();
+    assert!(!k.log(0).iter().any(|l| l.ends_with("UNSELECT")), "{:?}", k.log(0));
+    assert_eq!(k.log(0).last().unwrap(), "3 LOGOUT");
+}
+
+#[test]
+fn where_the_server_offers_unselect_condstore_is_enabled_for_the_first_job_that_asks_for_it() {
+    let k = keeper();
+    {
+        let mut trouble = k.trouble();
+        trouble.unselect = true;
+        trouble.condstore = true;
+    }
+    k.job(ADA, |s| read(s, 1).unwrap());
+    assert!(!k.log(0).iter().any(|l| l.ends_with("ENABLE")), "no job has asked for it yet");
+    // A job that reads by MODSEQ asks before it selects, on a connection the last job left with no folder selected.
+    let mark = k.mark();
+    assert!(k.job(ADA, |s| {
+        let on = s.enable_condstore().unwrap();
+        s.select("INBOX", true).unwrap();
+        on
+    }));
+    assert_eq!(k.log(mark)[3..], ["1 ENABLE", "1 SELECT INBOX", "1 UNSELECT"]);
+    // Asked once: each job after is told.
+    assert!(k.job(ADA, |s| s.enable_condstore().unwrap()));
+    let enables: Vec<String> = k.log(0).into_iter().filter(|l| l.ends_with("ENABLE")).collect();
+    assert_eq!(enables, ["1 ENABLE"]);
+}
+
+#[test]
+fn an_enable_asked_after_a_select_is_the_servers_to_answer_and_isnt_kept() {
+    let k = keeper();
+    {
+        let mut trouble = k.trouble();
+        trouble.unselect = true;
+        trouble.condstore = true;
+    }
+    k.job(ADA, |s| {
+        s.select("INBOX", true).unwrap();
+        s.enable_condstore().unwrap();
+    });
+    k.job(ADA, |s| s.enable_condstore().unwrap());
+    let enables: Vec<String> = k.log(0).into_iter().filter(|l| l.ends_with("ENABLE")).collect();
+    assert_eq!(enables, ["1 ENABLE", "1 ENABLE"], "the first, after a SELECT, told the keeper nothing");
 }
 
 #[test]
