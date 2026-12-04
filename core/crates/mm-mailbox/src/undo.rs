@@ -198,16 +198,17 @@ impl Undo {
     }
 
     /// A group's members, newest first, each run of one kind and one account that goes back together (`together`) at
-    /// one turn of its gate and the rest one at a time: what each came to, in their order, and whether a read-only
-    /// process refused any. One run's or member's trouble never stops the rest.
-    fn reverse_members(&self, newest_first: &[Value]) -> (Vec<Option<Reversed>>, bool) {
+    /// one turn of its gate and the rest one at a time: what each came to, in their order, and how many of them a
+    /// read-only process refused, as they would have asked a server. One run's or member's trouble never stops the
+    /// rest.
+    fn reverse_members(&self, newest_first: &[Value]) -> (Vec<Option<Reversed>>, usize) {
         let mut out = Vec::with_capacity(newest_first.len());
-        let mut refused = false;
+        let mut refused = 0;
         let mut at = 0;
         while let Some(first) = newest_first.get(at) {
             let (kind, gate) = (kind_of(first), gate_of(first));
             let Some(reverser) = self.reverser(kind).filter(|r| r.together(kind)) else {
-                out.push(self.reverse_one(first).map_err(|fault| Self::member_failed(&fault, &mut refused)).ok());
+                out.push(self.reverse_one(first).map_err(|fault| Self::member_failed(&fault, 1, &mut refused)).ok());
                 at += 1;
                 continue;
             };
@@ -216,7 +217,7 @@ impl Undo {
             match self.on_gate(gate, || reverser.reverse_together(members)) {
                 Ok(answers) => out.extend((0..run).map(|k| answers.get(k).cloned())),
                 Err(fault) => {
-                    Self::member_failed(&fault, &mut refused);
+                    Self::member_failed(&fault, run, &mut refused);
                     out.extend((0..run).map(|_| None));
                 }
             }
@@ -225,10 +226,10 @@ impl Undo {
         (out, refused)
     }
 
-    /// A member that didn't go back: a read-only process's refusal is noted, and anything else logged.
-    fn member_failed(fault: &Fault, refused: &mut bool) {
+    /// `members` that didn't go back: a read-only process's refusal is counted, and anything else logged.
+    fn member_failed(fault: &Fault, members: usize, refused: &mut usize) {
         if *fault == READ_ONLY {
-            *refused = true;
+            *refused += members;
         } else {
             log::warning(TAG, "a group member: %(why)s", &[(Field::Why, fault.class)], None);
         }
@@ -297,14 +298,16 @@ impl Undo {
                 self.put_back(&smaller)?;
                 *kept = true;
             }
-            if refused && done == 0 {
+            if refused > 0 && done == 0 {
                 // Each would have asked a server: nothing went back, and the answer says why.
                 return Err(READ_ONLY.into());
             }
+            // Of those that didn't go back, how many a read-only process kept for a full run: trying again here
+            // would only meet the same refusal.
             (
                 done > 0,
                 json!({"ok": true, "label": label, "account": account, "folder": folder, "reversed": done,
-                       "failed": left.len()}),
+                       "failed": left.len(), "waiting_for_full_run": refused}),
             )
         } else {
             let (ok, account, folder) = self.reverse_one(entry)?;

@@ -13594,6 +13594,18 @@
        }
       ],
       "title": "Reversed"
+     },
+     "waiting_for_full_run": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Of a group's members that didn't go back, how many a read-only process kept on the stack for a full run, as they would have asked a server: an Undo here would only be refused again.",
+      "title": "Waiting For Full Run"
      }
     },
     "required": [
