@@ -5,9 +5,12 @@ import SwiftUI
 /// The window when MailMind didn't open: what the core said, in words a person can select and copy, that the mail on
 /// the servers is untouched, and the ways on: copy the details for whoever gave you MailMind, see the data folder in
 /// the Finder, open again once the step the words name is taken, or, where a new copy fixes it, start fresh with one,
-/// the old one kept in `backups/`.
+/// the old one kept in `backups/`. Which of the last two it offers is the failure's kind, as the core sent it: its
+/// words may change, and the buttons don't with them.
 struct LaunchFailure: View {
     let why: String
+    /// The kind of way on, which chooses between Start Fresh, Try Again and neither.
+    let kind: NotOpenedKind
     /// The data folder, when one was chosen: what Show in Finder shows and Start Fresh empties.
     let folder: URL?
     /// Open again once the database has moved aside.
@@ -38,27 +41,27 @@ struct LaunchFailure: View {
                 .background(meadow.paperRaised, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(meadow.line))
                 .padding(.top, 16)
-            Text(Self.safe(startsFresh: Self.startsFresh(why)))
+            Text(Self.safe(startsFresh: Self.startsFresh(kind)))
                 .font(.meadow(.ui, 14))
                 .foregroundStyle(meadow.ink2)
                 .lineSpacing(MeadowFace.ui.lineSpacing(size: 14, lineHeight: 1.5))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 14)
             HStack(spacing: 8) {
-                if Self.triesAgain(why) {
+                if Self.triesAgain(kind) {
                     Button("Try Again") { Task { await tryAgain() } }
                         .meadowButton(.primary)
                         .disabled(trying)
                 }
                 Button("Copy Details") { Task { await Diagnostics.copy() } }
-                    .meadowButton(Self.triesAgain(why) ? .standard : .primary)
+                    .meadowButton(Self.triesAgain(kind) ? .standard : .primary)
                 Button("Show in Finder") {
                     if let folder { AppSeams.links.reveal([folder]) }
                 }
                 .meadowButton()
                 .disabled(folder == nil)
                 Spacer(minLength: 8)
-                if Self.startsFresh(why) {
+                if Self.startsFresh(kind) {
                     Button("Start Fresh…") { asking = true }
                         .meadowButton(.danger)
                         .disabled(folder == nil)
@@ -105,18 +108,18 @@ struct LaunchFailure: View {
             """)
     }
 
-    /// Whether a new copy of the mail fixes what the core said went wrong, so Start Fresh is offered. A Keychain that
-    /// is locked or wouldn't give or keep MailMind's key, and a copy made by a newer MailMind, are not fixed by one:
-    /// the core's words for them say what to do instead (unlock the Keychain, install the newest MailMind), and
-    /// moving the copy aside would only leave behind what it holds.
-    static func startsFresh(_ why: String) -> Bool {
-        !why.contains("Unlock your login Keychain") && !why.contains("made by a newer MailMind")
+    /// Whether a new copy of the mail fixes what went wrong, so Start Fresh is offered: the core says so of a copy
+    /// it can't read or upgrade. A Keychain that is locked or wouldn't give or keep MailMind's key, and a copy made by
+    /// a newer MailMind, are not fixed by one: the core's words for them say what to do instead (unlock the Keychain,
+    /// install the newest MailMind), and moving the copy aside would only leave behind what it holds.
+    static func startsFresh(_ kind: NotOpenedKind) -> Bool {
+        kind == .startFresh
     }
 
     /// Whether opening again may work once the step the words name is taken: the Keychain unlocked, room made on the
     /// disk, an upgrade tried again, or something MailMind didn't expect.
-    static func triesAgain(_ why: String) -> Bool {
-        why.localizedCaseInsensitiveContains("open MailMind again")
+    static func triesAgain(_ kind: NotOpenedKind) -> Bool {
+        kind == .tryAgain
     }
 
     static let fresh = String(localized: """

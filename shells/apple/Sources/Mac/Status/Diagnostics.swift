@@ -64,7 +64,7 @@ enum Diagnostics {
     static func copy() async {
         let app = MailApp.shared
         var failure: String?
-        if case .failed(let why) = app.stage { failure = why }
+        if case .failed(let why, _) = app.stage { failure = why }
         let text = await gather(core: app.core, folder: app.folder, failure: failure)
         AppSeams.pasteboard.clearContents()
         AppSeams.pasteboard.setString(text, forType: .string)

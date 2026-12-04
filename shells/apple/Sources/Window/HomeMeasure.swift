@@ -35,7 +35,7 @@ final class HomeMeasure {
                 emit("idle_footprint_mb", Measure.footprintMB())
                 exit(0)
             }
-            if case .failed(let why) = app.stage {
+            if case .failed(let why, _) = app.stage {
                 print("failed: \(why)")
                 fflush(stdout)
                 exit(3)

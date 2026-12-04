@@ -37,7 +37,7 @@ final class MobileMailStore {
             let opened = try await Core.open(.ofThisProcess())
             core = opened
             Task { await listen(opened) }
-        } catch HostProblem.NotOpened(let why) {
+        } catch HostProblem.NotOpened(let why, _) {
             launchIssue = why.localizedCaseInsensitiveContains("keychain")
                 ? "MailMind couldn’t open its encrypted mailbox with the device Keychain. Unlock your device and try again."
                 : why

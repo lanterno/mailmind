@@ -22,7 +22,7 @@ class HostedCase: XCTestCase {
         try await super.setUp()
         try onTheTestHome()
         try await until("the core opened", within: 60) {
-            if case .failed(let why) = MailApp.shared.stage { throw KitError("MailMind didn't open: \(why)") }
+            if case .failed(let why, _) = MailApp.shared.stage { throw KitError("MailMind didn't open: \(why)") }
             return MailApp.shared.stage == .open
         }
         // A fresh home's mail has no AI verdicts yet, so nothing needs you: the Inbox shows Everything.

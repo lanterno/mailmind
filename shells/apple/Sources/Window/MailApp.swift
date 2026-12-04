@@ -11,7 +11,8 @@ final class MailApp {
     enum Stage: Equatable {
         case opening
         case open
-        case failed(String)
+        /// What the person is told, and the kind of way on there is, which chooses the window's buttons.
+        case failed(String, NotOpenedKind)
     }
 
     /// The topics after which the lists and the folders' counts are read again (`MAIL_CHANGED` in app/realtime.ts),
@@ -115,7 +116,7 @@ final class MailApp {
             #endif
             if let events { listen(to: events) }
         } catch {
-            stage = .failed(Self.words(error))
+            stage = .failed(Self.words(error), Self.kind(error))
         }
     }
 
@@ -131,11 +132,21 @@ final class MailApp {
     /// carrying its message (UniFFI's `rustPanic`), which can quote mail, and the window and Copy Details show this.
     static func words(_ error: any Error) -> String {
         switch error {
-        case HostProblem.NotOpened(let why): why
+        case HostProblem.NotOpened(let why, _): why
         case let problem as Problem: problem.description
         case let named as NoHomeNamed: named.description
         case let dev as DevNamesNoHome: dev.description
         default: unexpected
+        }
+    }
+
+    /// The kind of way on from a core that didn't open: the core's own, never read from its words. What the shell
+    /// said itself (no home named) has neither; a failure nobody worded may pass, so it offers to open again.
+    static func kind(_ error: any Error) -> NotOpenedKind {
+        switch error {
+        case HostProblem.NotOpened(_, let kind): kind
+        case is Problem, is NoHomeNamed, is DevNamesNoHome: .other
+        default: .tryAgain
         }
     }
 
