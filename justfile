@@ -84,6 +84,56 @@ mm *args: _web-deps
     if [ "${1:-}" = up ]; then cargo build -q --manifest-path core/Cargo.toml -p mm-served; fi
     uv run python tests/framework/mm "$@"
 
+# The IMAP session's contract (core/crates/mm-imap/tests/real_server.rs) against a real server, Dovecot in Docker, over
+# TLS from the first byte and then over STARTTLS, and then against the tests' fake IMAP server, held to the same cases
+# so it can't drift from a real one. Needs Docker running, and openssl for the server's throwaway certificate; the first
+# run pulls the image (43 MB). The container goes as the recipe ends, however it ends. `just test-dovecot idle` picks cases
+[positional-arguments]
+test-dovecot *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    image='dovecot/dovecot:2.3.21@sha256:1c18c756f20d03867077a1b509a6e2e3008ab1eafa56377b6f2eca12dc1ba581'
+    conf=tests/support/dovecot
+    name="mailmind-dovecot-$$"
+    tmp=$(mktemp -d)
+    trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+    trap 'exit 130' INT TERM
+    cargo test -q --manifest-path core/Cargo.toml -p mm-imap --test real_server --no-run
+    openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/key.pem" -out "$tmp/cert.pem" -days 2 -subj /CN=localhost 2>/dev/null
+    docker create --name "$name" --platform linux/amd64 -p 127.0.0.1::143 -p 127.0.0.1::993 "$image" >/dev/null
+    for f in "$conf/dovecot.conf" "$conf/users" "$tmp/cert.pem" "$tmp/key.pem"; do docker cp -q "$f" "$name:/etc/dovecot/"; done
+    docker start "$name" >/dev/null
+    port() { docker port "$name" "$1/tcp" | head -1 | sed 's/.*://'; }
+    greets() { (exec 3<>"/dev/tcp/127.0.0.1/$1" && IFS= read -r -t 2 said <&3 && [[ $said == "* OK"* ]]) 2>/dev/null; }
+    tries=0
+    until greets "$(port 143)"; do
+        tries=$((tries + 1))
+        if [ "$tries" -gt 120 ]; then echo "Dovecot never answered:"; docker logs --tail 40 "$name"; exit 1; fi
+        sleep 0.5
+    done
+    user() { sed -n "$1s/:.*//p" "$conf/users"; }
+    password() { sed -n "$1s/^[^:]*:{PLAIN}//p" "$conf/users"; }
+    against() {
+        echo "── mm-imap against Dovecot, port $2 ($1)"
+        MAILMIND_TEST_IMAP_HOST=127.0.0.1 MAILMIND_TEST_IMAP_PORT="$(port "$2")" MAILMIND_TEST_IMAP_TLS="$1" \
+        MAILMIND_TEST_IMAP_CERT="$tmp/cert.pem" MAILMIND_TEST_IMAP_USER="$(user 1)" MAILMIND_TEST_IMAP_PASSWORD="$(password 1)" \
+        MAILMIND_TEST_IMAP_OTHER_USER="$(user 2)" MAILMIND_TEST_IMAP_OTHER_PASSWORD="$(password 2)" \
+            cargo test -q --manifest-path core/Cargo.toml -p mm-imap --test real_server -- --ignored "${@:3}"
+    }
+    failed=0
+    against implicit 993 "$@" || failed=1
+    against starttls 143 "$@" || failed=1
+    echo "── mm-imap against the fake IMAP server"
+    uv run python tests/support/imap_fake.py \
+        cargo test -q --manifest-path core/Cargo.toml -p mm-imap --test real_server -- --ignored "$@" || failed=1
+    exit "$failed"
+
+# That contract against the fake IMAP server alone (tests/support/imap_fake.py starts it), which needs no Docker
+[positional-arguments]
+test-imap-fake *args:
+    uv run python tests/support/imap_fake.py \
+        cargo test -q --manifest-path core/Cargo.toml -p mm-imap --test real_server -- --ignored "$@"
+
 # Undefined names, unused imports and pyflakes' other checks over the tests and the scripts, run by ruff
 lint:
     uv run ruff check
