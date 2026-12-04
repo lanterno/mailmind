@@ -1,7 +1,9 @@
 //! `mailmind-server [port]`: the Rust server on 127.0.0.1 (default port 8721), over the data MAILMIND_HOME names,
 //! serving the page `just build-web` built. It makes the database if there is none and upgrades it if its version is
-//! behind, then runs until it is stopped. `mailmind-server db check-upgrade` tries the upgrade on a copy first.
+//! behind, then runs until it is stopped. `mailmind-server db check-upgrade` tries the upgrade on a copy first, and
+//! `mailmind-server page-limits` prints the limits the page holds a person to (`page_limits`).
 
+use std::io::Write;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,11 +26,27 @@ fn main() -> ExitCode {
     {
         return mm_server::db_command::main(rest);
     }
+    // `mailmind-server page-limits [--json]`: web/src/lib/api/limits.gen.ts, as `just gen-api` writes it, or the same
+    // as JSON, which the Mac app's types are written from.
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["page-limits"] => {
+            say(&mm_server::page_limits::module());
+            return ExitCode::SUCCESS;
+        }
+        ["page-limits", "--json"] => {
+            say(&format!("{}\n", mm_server::page_limits::json()));
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
     let port = match std::env::args().nth(1).map(|p| p.parse::<u16>()) {
         None => DEFAULT_PORT,
         Some(Ok(port)) => port,
         Some(Err(_)) => {
-            eprintln!("usage: mailmind-server [port], or mailmind-server db check-upgrade [--db PATH]");
+            eprintln!(
+                "usage: mailmind-server [port], mailmind-server db check-upgrade [--db PATH], or mailmind-server \
+                 page-limits [--json]"
+            );
             return ExitCode::from(2);
         }
     };
@@ -46,6 +64,11 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// What a command prints: standard output, whole, and nothing said if it is closed.
+fn say(text: &str) {
+    let _ = std::io::stdout().lock().write_all(text.as_bytes());
 }
 
 async fn serve(port: u16) -> Result<(), String> {

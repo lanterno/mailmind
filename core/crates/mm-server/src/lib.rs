@@ -26,6 +26,8 @@ pub mod json;
 // Where the log goes: standard error, and mailmind.log in the data folder.
 pub mod logging;
 pub mod page;
+// The limits the page holds a person to, as `just gen-api` writes them for it.
+pub mod page_limits;
 pub mod perimeter;
 pub mod problem;
 pub mod query;
