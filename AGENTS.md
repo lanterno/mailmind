@@ -16,6 +16,7 @@ just test-full                    # every test, plus the browser tests in Chromi
 just e2e [-m feature]             # the end-to-end scenarios: the page on the server, on fictional mail
 just mm up page                   # drive that page by hand, a verb at a time (`just mm shown`, `just mm down`)
 just core-verify                  # the Rust crates: format, clippy with warnings as errors, their tests
+just test-dovecot                 # mm-imap's session contract against Dovecot in Docker, then against the fake IMAP server
 just demo [port]                  # the whole app on fictional mail and fake servers: nothing of yours is read or changed
 just dev [port]                   # read-only: writes nothing to a mail server, no background sync
 just run [port]                   # build the page and the server, then the real thing (default http://127.0.0.1:8721)

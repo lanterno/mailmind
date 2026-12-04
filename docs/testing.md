@@ -17,7 +17,7 @@ cd core
 cargo test -p mm-curation --test classifier        # classifier behaviour (20)
 cargo test -p mm-content --test sanitize           # HTML sanitizer: each output read back as a browser reads it, held to the allowlist (28)
 cargo test -p mm-content --test css                # CSS sanitizer (23)
-cargo test -p mm-curation --test expiry            # expiry rules, one account's pass and the background round (31)
+cargo test -p mm-curation --test expiry            # expiry rules, one account's pass, the background round, a shelf life set and its preview (45)
 cargo test -p mm-calendar --test agenda            # Today & next invites, a repeating event's next time, cancellations (37)
 cargo test -p mm-calendar --test invite_text       # what an invite's text comes to: who an RSVP goes to, its dates, what's left of a broken one (44)
 cargo test -p mm-calendar --test reader_contract   # the reader of invites: never panics, a zone is the database's, bounded (26)
@@ -42,6 +42,19 @@ uv run pytest --browser tests/e2e/browser/test_mail_frame.py   # a mail body in 
 
 A pytest test that starts the server needs `core/target/debug/mm-served`, which `just test` builds first and
 `cargo build --manifest-path core/Cargo.toml -p mm-served` builds alone; without it the test fails naming that command.
+
+IMAP against a real server — `just test-dovecot` runs the session's contract, `core/crates/mm-imap/tests/real_server.rs`
+(32 cases: the login and the certificate's pin, LIST and the folders' roles, odd folder names, SELECT and EXAMINE, a
+first sync's fetches, CONDSTORE, MOVE and the move by copy, flags, APPEND, a search by Message-ID, an expunge of named
+UIDs, IDLE), against Dovecot 2.3 in Docker, over TLS from the first byte and again over STARTTLS, and then against
+`tests/fakes/imap_server.py`, so the fake every served test runs on is held to what a real server does. Each case
+sees what a call left through a connection of its own, IMAP written by hand. It needs Docker running and `openssl`
+(the server's throwaway certificate); the image is pinned by digest, the first run pulls it, and the container goes as
+the run ends, pass or fail. `just test-imap-fake` runs the fake's part alone, with no Docker. `cargo test` lists the
+file's tests as ignored: only those recipes name a server, in the `MAILMIND_TEST_IMAP_*` variables the file's head
+lists, and the file refuses a user that isn't at example.test, since each case empties the mailbox. Run it for a
+change in `mm-imap` or in the fake; a case the two servers answer differently is the fake's to fix, or says in the
+file why it takes both.
 
 The composer's send-time checks and reopen helpers are `web/src/features/compose/sendGuard.ts` and `draftResume.ts`, free of DOM
 and `state` references, with Vitest suites beside them. The send guard's reads `tests/fixtures/send_guard_words.json`.
@@ -137,7 +150,8 @@ reaches it over HTTP, with the CSRF token its page carries, and over a line prot
   `"drafts"`, `"snoozes"`, `"follow-ups"`, `"assess"` (triage what AI hasn't summarized), `"tidy"`, `"draft-ahead"`
   (draft one reply ahead, once a test turns `draft_ahead` on), `"forget"` (what went a month ago let go), `"backfill"` (a
   round of the body backfill), `"warm"` (a round of warming folders beyond the Inbox), `"retry"` (a try of each account
-  whose server didn't answer, while its trouble may pass), `app.work("reconcile", account)`
+  whose server didn't answer, while its trouble may pass), `"expire"` (a round of the expiry rules),
+  `app.work("reconcile", account)`
   (the ghost pruner's round), or `app.work("sync", account, folder)`, which `world.deliver` runs after delivering.
   `app.work("kicked")` runs a pass of each job the server kicked since the last, as its worker would have run it then,
   so a test shows that something asked for a round now: a first sync asking for its summaries. One that takes
