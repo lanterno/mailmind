@@ -11,8 +11,10 @@
 //! (`workers::run_forever`) drains it whenever kicked, when the next row comes due, and at least every `POLL`. An
 //! account's server that answers again (`release`) lets go of the waits of its changes backing off, so they go now
 //! rather than minutes on. A try that panics is an attempt that failed (`Panic`), as one that lost its connection is:
-//! it backs off, and its message is listed again at the last; the rest of the pass goes on.
+//! it backs off, and its message is listed again at the last; the rest of the pass goes on. A pass runs each
+//! account's due changes in turn on a thread of their own, so a server that never answers holds up only its own.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -645,19 +647,41 @@ impl MailCommands {
         command_ports::read(&*self.store, |tx| Ok(tx.command(id)?.is_some_and(|now| now.state == "running")))
     }
 
-    /// Each queued command that is due, oldest first; one that fails, or panics, is logged and never stops the rest.
-    /// A read-only process queued none, and leaves what a full run queued for the next.
+    /// Each queued command that is due, each account's in its lane on a thread of its own, oldest first, so one whose
+    /// server never answers holds up only its own account's; it returns once every lane has run. One that fails, or
+    /// panics, is logged and never stops the rest. A read-only process queued none, and leaves what a full run queued
+    /// for the next.
     pub fn drain(&self) -> Result<(), Fault> {
         if self.read_only {
             return Ok(());
         }
         let now = self.now();
-        for id in command_ports::read(&*self.store, |tx| tx.due(now))? {
-            // A try that panicked is put right in apply_one; this catches what panics around it.
-            if let Err(fault) = caught(|| self.apply_one(id)).and_then(|applied| applied) {
-                log::error(TAG, "apply_one #%(id)s errored", &[(Field::Id, &id.to_string())], Some(fault.class));
+        let lanes = command_ports::read(&*self.store, |tx| {
+            let mut lanes: BTreeMap<String, Vec<i64>> = BTreeMap::new();
+            for id in tx.due(now)? {
+                if let Some(row) = tx.command(id)? {
+                    lanes.entry(row.account).or_default().push(id);
+                }
             }
-        }
+            Ok(lanes)
+        })?;
+        std::thread::scope(|scope| {
+            for ids in lanes.into_values() {
+                scope.spawn(move || {
+                    for id in ids {
+                        // A try that panicked is put right in apply_one; this catches what panics around it.
+                        if let Err(fault) = caught(|| self.apply_one(id)).and_then(|applied| applied) {
+                            log::error(
+                                TAG,
+                                "apply_one #%(id)s errored",
+                                &[(Field::Id, &id.to_string())],
+                                Some(fault.class),
+                            );
+                        }
+                    }
+                });
+            }
+        });
         Ok(())
     }
 
