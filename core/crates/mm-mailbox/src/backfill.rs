@@ -113,6 +113,12 @@ impl Backfill {
                     held.resting.insert(account.clone(), lost_at.saturating_add(UNREACHABLE_REST * 1_000_000));
                     over.insert(account);
                 }
+                // No message was asked for: the account rests, and its messages stay as they were.
+                Tried::Unreached => {
+                    let rest_from = self.clock.now().micros();
+                    held.resting.insert(account.clone(), rest_from.saturating_add(UNREACHABLE_REST * 1_000_000));
+                    over.insert(account);
+                }
                 Tried::Ran => {
                     tried.extend(pks);
                     paced = true;

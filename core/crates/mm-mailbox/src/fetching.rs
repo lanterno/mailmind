@@ -194,27 +194,30 @@ impl Fetching {
         Ok(wanted)
     }
 
-    /// `try_bodies` with the gate held, on the session its account's jobs share.
-    fn bodies_held(&self, account: &str, folder: &str, messages: &[(i64, u32)]) -> Result<(), ServerError> {
-        let messages = self.still_wanted(account, folder, messages).map_err(ServerError::Failed)?;
+    /// `try_bodies` with the gate held, on the session its account's jobs share. A failure says whether a message had
+    /// been asked for: the login, and the folder's SELECT, ask for none.
+    fn bodies_held(&self, account: &str, folder: &str, messages: &[(i64, u32)]) -> Result<(), (ServerError, Asked)> {
+        let messages = self.still_wanted(account, folder, messages).map_err(|f| (ServerError::Failed(f), Asked::No))?;
         if messages.is_empty() {
             return Ok(());
         }
-        let mut server = self.servers.open(account, TIMEOUT_SECONDS)?;
-        let read = self.read_bodies(&mut *server, folder, &messages);
+        let mut server = self.servers.open(account, TIMEOUT_SECONDS).map_err(|e| (e, Asked::No))?;
+        let read = match select_or_gone(&mut *server, folder, true) {
+            Ok(_) => self.read_bodies(&mut *server, &messages).map_err(|e| (e, Asked::Yes)),
+            Err(e) => Err((e, Asked::No)),
+        };
         match read {
-            Err(ServerError::Unreachable(_)) => server.shutdown(),
+            Err((ServerError::Unreachable(_), _)) => server.shutdown(),
             _ => server.logout(),
         }
-        self.forget_if_gone(account, folder, &read)?;
+        let gone = read.as_ref().map_err(|(e, _)| *e);
+        self.forget_if_gone(account, folder, &gone).map_err(|e| (e, Asked::Yes))?;
         read
     }
 
-    /// Each message's opening, then the whole of those cut off but small enough, each kept as it comes: what was
-    /// kept stays kept, however the rest goes. A folder the server won't select keeps nothing; one it no longer has
-    /// fails as `NO_SUCH_FOLDER`.
-    fn read_bodies(&self, s: &mut dyn MailServer, folder: &str, messages: &[(i64, u32)]) -> Result<(), ServerError> {
-        select_or_gone(s, folder, true)?;
+    /// Each message's opening, then the whole of those cut off but small enough, each kept as it comes, in the folder
+    /// selected: what was kept stays kept, however the rest goes.
+    fn read_bodies(&self, s: &mut dyn MailServer, messages: &[(i64, u32)]) -> Result<(), ServerError> {
         let pk_of: HashMap<u32, i64> = messages.iter().map(|(pk, uid)| (*uid, *pk)).collect();
         let uids: Vec<u32> = messages.iter().map(|(_, uid)| *uid).collect();
         let when = when::iso(self.clock.now());
@@ -262,6 +265,13 @@ impl BodyFetch for Fetching {
     }
 }
 
+/// Whether a try at a folder's bodies had asked the server for any message when it failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Asked {
+    No,
+    Yes,
+}
+
 impl BackfillFetch for Fetching {
     /// `gates.run(account, fetch_bodies, MAINTENANCE, wait=False)`: a held gate is Busy at once, and a lost connection
     /// is told apart from everything else that can go wrong.
@@ -270,7 +280,8 @@ impl BackfillFetch for Fetching {
         match on_gate(&*self.gates, account, Priority::Maintenance, Wait::Not, fetch) {
             // Busy, or a wait from inside a job, which no lane is.
             Err(_) => Tried::Busy,
-            Ok(Err(ServerError::Unreachable(_))) => Tried::Unreachable,
+            Ok(Err((ServerError::Unreachable(_), Asked::No))) => Tried::Unreached,
+            Ok(Err((ServerError::Unreachable(_), Asked::Yes))) => Tried::Unreachable,
             Ok(_) => Tried::Ran,
         }
     }

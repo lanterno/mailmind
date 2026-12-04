@@ -30,8 +30,10 @@ pub enum Tried {
     Ran,
     /// Its account's gate was held: a person's work is live there.
     Busy,
-    /// The connection failed or was lost (`UNREACHABLE`).
+    /// The connection failed or was lost (`UNREACHABLE`) once a message had been asked for.
     Unreachable,
+    /// The connection, or the login, failed before any message was asked for: the account's trouble, and no message's.
+    Unreached,
 }
 
 /// A few bodies of one folder fetched and kept for the backfill: on their account's gate at background priority,

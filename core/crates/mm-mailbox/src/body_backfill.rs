@@ -13,6 +13,8 @@
 //!   can fetch costs its account a turn less and less often, and an outage costs each message it fell on no more than
 //!   that message's wait. A batch the connection was lost over sets each of its messages aside, and each goes alone
 //!   from then on, so one that no try can fetch costs no other message its turn again.
+//! - A connection or a login that failed before any message was asked for is the account's trouble alone: it rests for
+//!   `UNREACHABLE_REST`, and its messages are left as they were.
 //!
 //! The Mailbox keeps what this hands back in memory: a restart tries everything again, which costs a few turns and
 //! nothing else. Times are the clock's microseconds since the epoch.
