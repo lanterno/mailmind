@@ -239,7 +239,7 @@ extension CoreHome {
     /// (`MAILMIND_PROFILE` for a read-only run, a demo's database key and its fake Claude API), and the few a
     /// program it starts needs. Nothing else of the environment reaches the core.
     static let passedOn = [
-        "MAILMIND_PROFILE", "MAILMIND_NOSYNC", "MAILMIND_WORKERS", "MAILMIND_POOL", "MAILMIND_WARM_FOLDERS",
+        "MAILMIND_PROFILE", "MAILMIND_NOSYNC", "MAILMIND_POOL", "MAILMIND_WARM_FOLDERS",
         "MAILMIND_LOG_LEVEL", "MAILMIND_RECONCILE_SECS", "MAILMIND_EXPIRE_SECS", "MAILMIND_NO_DRAFT_TICK",
         "MAILMIND_NO_BATCHES", "MAILMIND_NO_SCHEMA", "MAILMIND_MODEL", "MAILMIND_PROTON_BRIDGE_PASS",
         "MAILMIND_PROTON_OP_ITEM", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "MAILMIND_DB_KEY",
