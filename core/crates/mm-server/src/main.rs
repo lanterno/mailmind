@@ -1,8 +1,10 @@
 //! `mailmind-server [port]`: the Rust server on 127.0.0.1 (default port 8721), over the data MAILMIND_HOME names,
 //! serving the page `just build-web` built. It makes the database if there is none and upgrades it if its version is
-//! behind, then runs until it is stopped. `mailmind-server db check-upgrade` tries the upgrade on a copy first, `db
-//! compact` and `db rethread` are the database's upkeep (`db_command`), and `mailmind-server page-limits` prints the
-//! limits the page holds a person to (`page_limits`).
+//! behind, then runs until Ctrl-C's SIGINT or a SIGTERM stops it, which it does as a quit does: it stops serving, waits
+//! briefly for the requests being answered, stops its background work, logs each kept IMAP connection out and exits 0.
+//! A second signal while it stops ends it at once. `mailmind-server db check-upgrade` tries the upgrade on a copy
+//! first, `db compact` and `db rethread` are the database's upkeep (`db_command`), and `mailmind-server page-limits`
+//! prints the limits the page holds a person to (`page_limits`).
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -85,11 +87,46 @@ async fn serve(port: u16) -> Result<(), String> {
     // The background work: the change queue's worker and the jobs, which the served suites never start.
     let workers =
         Workers::start(&app, environment.read_only(), environment.reconcile_secs(), environment.expire_secs());
+    // Heard from before it says it serves, so a signal sent once it has is never the default's sudden end.
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let stop = Arc::new(stop);
+    stop_on_signals(&stop);
     eprintln!("MailMind at http://127.0.0.1:{port}");
-    // Nothing stops it but the process ending.
-    let (_stop, stopped) = tokio::sync::watch::channel(false);
     server.run(app.clone(), stopped, Duration::from_secs(3)).await;
     workers.stop();
     app.kept.close();
     Ok(())
+}
+
+/// Ctrl-C's SIGINT and a SIGTERM say `stop`; a second while it stops ends the process at once, as the signal would
+/// have. A signal that can't be listened for keeps its default, which ends the process where it stands.
+#[cfg(unix)]
+fn stop_on_signals(stop: &Arc<tokio::sync::watch::Sender<bool>>) {
+    use tokio::signal::unix::{SignalKind, signal};
+    for kind in [SignalKind::interrupt(), SignalKind::terminate()] {
+        let Ok(mut heard) = signal(kind) else { continue };
+        let stop = stop.clone();
+        tokio::spawn(async move {
+            if heard.recv().await.is_none() {
+                return;
+            }
+            if stop.send_replace(true) {
+                std::process::exit(128 + kind.as_raw_value());
+            }
+            if heard.recv().await.is_some() {
+                std::process::exit(128 + kind.as_raw_value());
+            }
+        });
+    }
+}
+
+/// Ctrl-C says `stop`, where there are no Unix signals.
+#[cfg(not(unix))]
+fn stop_on_signals(stop: &Arc<tokio::sync::watch::Sender<bool>>) {
+    let stop = stop.clone();
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            let _ = stop.send_replace(true);
+        }
+    });
 }
