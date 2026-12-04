@@ -9,7 +9,7 @@ use std::net::{TcpListener, TcpStream};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use mm_mailbox::session::{MailServer, NO_SUCH_FOLDER, ServerError};
+use mm_mailbox::session::{Landed, MailServer, NO_SUCH_FOLDER, Search, ServerError};
 
 use crate::session::{Connection, Session};
 use crate::wire::Stream;
@@ -286,5 +286,44 @@ fn unselect_goes_only_where_offered_and_a_refusal_says_the_folder_is_still_selec
     assert_eq!(s.unselect(), Ok(true));
     assert_eq!(s.unselect(), Ok(false));
     drop(s);
+    server.join().unwrap();
+}
+
+#[test]
+fn a_move_and_a_copy_say_where_each_copy_landed_as_copyuid_says() {
+    // A MOVE says it in an untagged OK before its expunges (RFC 6851), a COPY in its tagged OK (RFC 4315); a server
+    // that says nothing of it leaves the caller to ask the folder.
+    let (mut s, server) = session(|mut peer| {
+        assert_eq!(peer.heard(), "MM1 UID MOVE 3,5 \"Archive\"");
+        peer.say("* OK [COPYUID 7 3,5 9:10] moved");
+        peer.say("* 1 EXPUNGE");
+        peer.say("* 1 EXPUNGE");
+        peer.say("MM1 OK done");
+        assert_eq!(peer.heard(), "MM2 UID COPY 4 \"Trash\"");
+        peer.say("MM2 OK [COPYUID 8 4 21] copied");
+        assert_eq!(peer.heard(), "MM3 UID MOVE 6 \"Archive\"");
+        peer.say("MM3 OK done");
+    });
+    let moved = s.uid_move(&[3, 5], "Archive").unwrap();
+    assert_eq!(moved, Landed(vec![(3, 9), (5, 10)]));
+    assert_eq!((moved.of(5), moved.of(4)), (Some(10), None));
+    assert_eq!(s.copy(&[4], "Trash").unwrap().of(4), Some(21));
+    assert_eq!(s.uid_move(&[6], "Archive"), Ok(Landed::default()));
+    server.join().unwrap();
+}
+
+#[test]
+fn a_syncs_search_leaves_out_what_is_flagged_deleted() {
+    let (mut s, server) = session(|mut peer| {
+        assert_eq!(peer.heard(), "MM1 UID SEARCH UNDELETED UID 41:*");
+        peer.say("* SEARCH 41 43");
+        peer.say("MM1 OK done");
+        assert_eq!(peer.heard(), "MM2 UID SEARCH UNDELETED UID 1:39");
+        peer.say("* SEARCH 2");
+        peer.say("MM2 OK done");
+    });
+    assert_eq!(s.search(Search::UndeletedAbove(40)), Ok(vec![41, 43]));
+    assert_eq!(s.search(Search::UndeletedBelow(40)), Ok(vec![2]));
+    assert_eq!(s.search(Search::UndeletedBelow(1)), Ok(vec![]), "none below 1, and nothing asked");
     server.join().unwrap();
 }

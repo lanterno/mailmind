@@ -19,7 +19,7 @@ use mm_mailbox::gates::{Gates, Priority, Refused, Wait, on_gate};
 use mm_mailbox::kept::{Counts, Keeping, KeptAccounts, KeptParts, KeptServers, QUIT_SECONDS, SlotStats};
 use mm_mailbox::ports::{MailSession, SessionError};
 use mm_mailbox::roles::Folder;
-use mm_mailbox::session::{Headers, MailServer, MailServers, Search, Selected, ServerError};
+use mm_mailbox::session::{Headers, Landed, MailServer, MailServers, Search, Selected, ServerError};
 
 const ADA: &str = "ada@example.test";
 const BEA: &str = "bea@example.test";
@@ -127,13 +127,13 @@ impl MailServer for Server {
         Ok(())
     }
 
-    fn copy(&mut self, _: &[u32], _: &str) -> Result<(), ServerError> {
-        Ok(())
+    fn copy(&mut self, _: &[u32], _: &str) -> Result<Landed, ServerError> {
+        Ok(Landed::default())
     }
 
-    fn uid_move(&mut self, _: &[u32], dest: &str) -> Result<(), ServerError> {
+    fn uid_move(&mut self, _: &[u32], dest: &str) -> Result<Landed, ServerError> {
         self.said(format!("MOVE {dest}"));
-        Ok(())
+        Ok(Landed::default())
     }
 
     fn expunge(&mut self, _: &[u32]) -> Result<(), ServerError> {

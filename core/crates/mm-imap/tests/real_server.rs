@@ -501,7 +501,7 @@ fn odd_folder_names_come_back_as_list_gave_them_and_work_as_given() {
     // And a message goes to one by its name, as a filing sends it.
     let uid = case.own.seed_inbox(1)[0];
     s.select("INBOX", false).unwrap();
-    assert_eq!(move_to(&mut s, &[uid], r#"Say \"hi\""#), Ok(()));
+    assert_eq!(move_to(&mut s, &[uid], r#"Say \"hi\""#).map(drop), Ok(()));
     assert_eq!(case.own.subjects(r#"Say \"hi\""#), messages(&[1, 1]));
 }
 
@@ -787,8 +787,8 @@ fn a_session_that_asked_for_condstore_reads_and_writes_as_any_other() {
     assert_eq!(got.iter().map(|h| h.uid).collect::<Vec<_>>(), uids);
     assert_eq!(s.body(uids[2]), Ok(Some(message(3))));
     assert_eq!(s.openings(&uids, 16).map(|openings| openings.len()), Ok(3));
-    assert_eq!(move_to(&mut s, &uids[..1], "Archive"), Ok(()));
-    assert_eq!(move_by_copy(&mut s, &uids[1..2], "Archive"), Ok(()));
+    assert_eq!(move_to(&mut s, &uids[..1], "Archive").map(drop), Ok(()));
+    assert_eq!(move_by_copy(&mut s, &uids[1..2], "Archive").map(drop), Ok(()));
     assert_eq!(s.search(Search::All), Ok(vec![uids[2]]));
     assert_eq!(case.own.subjects("Archive"), messages(&[1, 2]));
 }
@@ -820,11 +820,11 @@ fn several_move_in_one_command_and_the_rest_stay() {
     let uids = case.own.seed_inbox(3);
     let mut s = open();
     s.select("INBOX", false).unwrap();
-    assert_eq!(s.uid_move(&uids[..2], "Archive"), Ok(()));
+    assert_eq!(s.uid_move(&uids[..2], "Archive").map(drop), Ok(()));
     assert_eq!(case.own.subjects("INBOX"), messages(&[3]));
     assert_eq!(case.own.subjects("Archive"), messages(&[1, 2]));
     // And as a use case asks: by MOVE, since the server offers it.
-    assert_eq!(move_to(&mut s, &uids[2..], "Trash"), Ok(()));
+    assert_eq!(move_to(&mut s, &uids[2..], "Trash").map(drop), Ok(()));
     assert_eq!(case.own.subjects("INBOX"), messages(&[]));
     assert_eq!(case.own.subjects("Trash"), messages(&[3]));
 }
@@ -841,7 +841,7 @@ fn a_copy_leaves_the_originals_and_carries_their_flags() {
     let uids: Vec<u32> = seeded.collect();
     let mut s = open();
     s.select("INBOX", false).unwrap();
-    assert_eq!(s.copy(&uids, "Archive"), Ok(()));
+    assert_eq!(s.copy(&uids, "Archive").map(drop), Ok(()));
     // Every flag goes with a copy, \Deleted among them: a copy of a message on its way out is on its way out too.
     let held =
         |own: &mut Own, folder: &str| own.holds(folder).into_values().map(|(_, flags)| flags).collect::<Vec<_>>();
@@ -849,7 +849,7 @@ fn a_copy_leaves_the_originals_and_carries_their_flags() {
     assert_eq!(held(&mut case.own, "Archive"), marked);
     assert_eq!(case.own.subjects("Archive"), messages(&[1, 2, 3]));
     // And with a move.
-    assert_eq!(s.uid_move(&uids, "Trash"), Ok(()));
+    assert_eq!(s.uid_move(&uids, "Trash").map(drop), Ok(()));
     assert_eq!(held(&mut case.own, "Trash"), marked);
     assert_eq!(case.own.subjects("INBOX"), messages(&[]));
 }
@@ -862,7 +862,7 @@ fn a_move_by_copy_removes_those_uids_and_no_other() {
     let others = case.own.seed("INBOX", &message(3), &["\\Deleted"]); // another client's, not ours to expunge
     let mut s = open();
     s.select("INBOX", false).unwrap();
-    assert_eq!(move_by_copy(&mut s, &uids, "Archive"), Ok(()));
+    assert_eq!(move_by_copy(&mut s, &uids, "Archive").map(drop), Ok(()));
     assert_eq!(case.own.holds("INBOX"), BTreeMap::from([(others, ("Message 3".to_owned(), flags(&["\\Deleted"])))]));
     let archived: Vec<_> = case.own.holds("Archive").into_values().collect();
     assert_eq!(archived, [("Message 1".to_owned(), flags(&[])), ("Message 2".to_owned(), flags(&[]))]);
@@ -933,8 +933,8 @@ fn a_read_only_session_reads_but_writes_nothing() {
     assert_eq!(s.body(uid), Ok(Some(message(1))));
     let read_only = Err(ServerError::Unreachable("ReadOnlyError"));
     assert_eq!(s.store_flags(&[uid], true, &["\\Seen"]), read_only);
-    assert_eq!(s.uid_move(&[uid], "Archive"), read_only);
-    assert_eq!(s.copy(&[uid], "Archive"), read_only);
+    assert_eq!(s.uid_move(&[uid], "Archive").map(drop), read_only);
+    assert_eq!(s.copy(&[uid], "Archive").map(drop), read_only);
     assert_eq!(s.expunge(&[uid]), read_only);
     assert_eq!(s.append("Drafts", &message(2), &[], None), Err(ServerError::Unreachable("ReadOnlyError")));
     s.logout();

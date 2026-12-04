@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use mm_mailbox::ports::{MailSession, SessionError};
 use mm_mailbox::roles::Folder;
 use mm_mailbox::server_ops::ServerOps;
-use mm_mailbox::session::{Headers, MailServer, MailServers, Search, Selected, ServerError};
+use mm_mailbox::session::{Headers, Landed, MailServer, MailServers, Search, Selected, ServerError};
 
 const ADA: &str = "ada@example.test";
 
@@ -137,12 +137,12 @@ impl MailServer for Server {
         Err(ServerError::Refused("NO"))
     }
 
-    fn copy(&mut self, uids: &[u32], dest: &str) -> Result<(), ServerError> {
-        self.moving(uids, dest, "COPY")
+    fn copy(&mut self, uids: &[u32], dest: &str) -> Result<Landed, ServerError> {
+        self.moving(uids, dest, "COPY").map(|()| Landed::default())
     }
 
-    fn uid_move(&mut self, uids: &[u32], dest: &str) -> Result<(), ServerError> {
-        self.moving(uids, dest, "MOVE")
+    fn uid_move(&mut self, uids: &[u32], dest: &str) -> Result<Landed, ServerError> {
+        self.moving(uids, dest, "MOVE").map(|()| Landed::default())
     }
 
     fn expunge(&mut self, _: &[u32]) -> Result<(), ServerError> {

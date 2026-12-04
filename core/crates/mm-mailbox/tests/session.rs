@@ -10,8 +10,8 @@ use mm_kernel::errors::Fault;
 use mm_mailbox::ports::{MailSession, SessionError};
 use mm_mailbox::roles::Folder;
 use mm_mailbox::session::{
-    Headers, MailServer, ReadOnly, Search, Selected, ServerError, by_message_id, find_role, found_by_message_id,
-    move_by_copy, move_to,
+    Headers, Landed, MailServer, ReadOnly, Search, Selected, ServerError, by_message_id, find_role,
+    found_by_message_id, move_by_copy, move_to,
 };
 
 /// A server that writes down what it was asked, and refuses what `refuse` names.
@@ -107,12 +107,12 @@ impl MailServer for Recording {
         self.answer("STORE", format!("LABELS {uids:?} {}{labels:?}", if add { '+' } else { '-' }))
     }
 
-    fn copy(&mut self, uids: &[u32], dest: &str) -> Result<(), ServerError> {
-        self.answer("COPY", format!("COPY {uids:?} {dest}"))
+    fn copy(&mut self, uids: &[u32], dest: &str) -> Result<Landed, ServerError> {
+        self.answer("COPY", format!("COPY {uids:?} {dest}")).map(|()| Landed::default())
     }
 
-    fn uid_move(&mut self, uids: &[u32], dest: &str) -> Result<(), ServerError> {
-        self.answer("MOVE", format!("MOVE {uids:?} {dest}"))
+    fn uid_move(&mut self, uids: &[u32], dest: &str) -> Result<Landed, ServerError> {
+        self.answer("MOVE", format!("MOVE {uids:?} {dest}")).map(|()| Landed::default())
     }
 
     fn expunge(&mut self, uids: &[u32]) -> Result<(), ServerError> {
@@ -219,8 +219,8 @@ fn a_read_only_session_examines_and_sends_no_write() {
     let unreachable = Err(ServerError::Unreachable("ReadOnlyError"));
     assert_eq!(session.store_flags(&[1], true, &["\\Seen"]), unreachable);
     assert_eq!(session.store_labels(&[1], false, &["\\Inbox"]), unreachable);
-    assert_eq!(session.copy(&[1], "Archive"), unreachable);
-    assert_eq!(move_to(&mut session, &[1], "Archive"), unreachable);
+    assert_eq!(session.copy(&[1], "Archive").map(drop), unreachable);
+    assert_eq!(move_to(&mut session, &[1], "Archive").map(drop), unreachable);
     assert_eq!(session.expunge(&[1]), unreachable);
     assert_eq!(session.append("Drafts", b"", &[], None), Err(ServerError::Unreachable("ReadOnlyError")));
     assert!(ServerError::Unreachable("ReadOnlyError").is_unreachable());

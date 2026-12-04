@@ -14,7 +14,7 @@ fn uids(from: u32, to: u32) -> Vec<u32> {
 fn a_folder_never_read_or_renumbered_is_read_whole() {
     let first = plan_folder(Some(7), None, 0, Scan::Never, false, None);
     assert!(first.whole && !first.reset && !first.read_flags);
-    assert_eq!(first.search(), Search::All);
+    assert_eq!(first.search(), Search::Undeleted, "none flagged \\Deleted, which is on its way out");
 
     let renumbered = plan_folder(Some(8), Some(7), 40, Scan::Whole, false, None);
     assert!(renumbered.reset && renumbered.whole);
@@ -28,7 +28,7 @@ fn a_folder_no_scan_has_begun_is_read_as_a_first_scan_though_it_has_a_watermark(
     // A quit part way through a first scan, as before a step stored the watermark and the scan_state at once.
     let left = plan_folder(Some(7), Some(7), 40, Scan::Never, false, None);
     assert!(left.whole && !left.reset && !left.read_flags);
-    assert_eq!(left.search(), Search::All);
+    assert_eq!(left.search(), Search::Undeleted);
     assert!(!left.arrives_in("INBOX"), "what was there is no new mail");
     // It stores the newest now and leaves the rest to the background, as any first scan does, so it has begun.
     let [step] = left.steps(uids(1, CHUNK as u32 + 10)).try_into().unwrap();
@@ -42,7 +42,7 @@ fn a_folder_no_scan_has_begun_is_read_as_a_first_scan_though_it_has_a_watermark(
 fn a_folder_read_before_is_read_above_its_watermark() {
     let plan = plan_folder(Some(7), Some(7), 40, Scan::Whole, false, None);
     assert!(!plan.whole && plan.read_flags);
-    assert_eq!(plan.search(), Search::Above(40));
+    assert_eq!(plan.search(), Search::UndeletedAbove(40));
     // N:* always matches the last UID, even one below N.
     assert_eq!(plan.to_fetch(vec![38, 41, 42]), (vec![41, 42], None));
     assert!(plan.arrives_in("INBOX") && !plan.arrives_in("Archive"));
@@ -132,7 +132,7 @@ fn a_first_scan_stores_the_newest_chunk_now_and_leaves_the_rest_below_it() {
 fn a_folder_still_being_read_is_caught_up_above_its_watermark_even_when_asked_whole() {
     let plan = plan_folder(Some(7), Some(7), 1200, Scan::Down(701), true, None);
     assert!(!plan.whole && plan.read_flags);
-    assert_eq!(plan.search(), Search::Above(1200));
+    assert_eq!(plan.search(), Search::UndeletedAbove(1200));
     assert!(!plan_folder(Some(7), Some(7), 1200, Scan::Cut, true, None).steps(uids(1, 3)).is_empty());
     // A renumbered one is read afresh, whatever it had read.
     let renumbered = plan_folder(Some(8), Some(7), 1200, Scan::Down(701), false, None);

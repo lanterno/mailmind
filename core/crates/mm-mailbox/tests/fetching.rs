@@ -17,9 +17,11 @@ use mm_mailbox::backfill_ports::{BackfillFetch, Tried};
 use mm_mailbox::fetch_ports::{KeptBodies, KeptBody, KeptText};
 use mm_mailbox::fetching::{FETCH_BYTES, Fetching, FetchingParts, OPENING_BYTES, WHOLE_MOST};
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait};
-use mm_mailbox::ports::{BodyFetch, MailSession, Row, SessionError, StoredBodies};
+use mm_mailbox::ports::{BodyFetch, MailSession, Row, SessionError, StoredBodies, UNREACHED};
 use mm_mailbox::roles::Folder;
-use mm_mailbox::session::{Headers, MailServer, MailServers, NO_SUCH_FOLDER, Opening, Search, Selected, ServerError};
+use mm_mailbox::session::{
+    Headers, Landed, MailServer, MailServers, NO_SUCH_FOLDER, Opening, Search, Selected, ServerError,
+};
 use serde_json::json;
 
 const ADA: &str = "ada@example.test";
@@ -162,11 +164,11 @@ impl MailServer for Server {
         Err(ServerError::Refused("write"))
     }
 
-    fn copy(&mut self, _: &[u32], _: &str) -> Result<(), ServerError> {
+    fn copy(&mut self, _: &[u32], _: &str) -> Result<Landed, ServerError> {
         Err(ServerError::Refused("write"))
     }
 
-    fn uid_move(&mut self, _: &[u32], _: &str) -> Result<(), ServerError> {
+    fn uid_move(&mut self, _: &[u32], _: &str) -> Result<Landed, ServerError> {
         Err(ServerError::Refused("write"))
     }
 
@@ -376,9 +378,11 @@ fn a_message_its_server_no_longer_has_is_an_empty_body() {
 
 #[test]
 fn a_lost_connection_or_a_refused_select_fails_and_still_logs_out() {
-    for (body, class) in [(Body::Lost, "abort"), (Body::RefusesTheSelect, "error")] {
+    // A server that couldn't be reached or didn't answer is `UNREACHED`, whatever it was said in: asking again may
+    // help. A refusal keeps its class.
+    for (body, fault) in [(Body::Lost, UNREACHED), (Body::RefusesTheSelect, Fault::new("error"))] {
         let world = World::new(body);
-        assert_eq!(world.fetching.fetch(1), Err(Fault::new(class)));
+        assert_eq!(world.fetching.fetch(1), Err(fault));
         assert_eq!(world.asked().last().map(String::as_str), Some("LOGOUT"));
         assert!(world.store.bodies.lock().unwrap().is_empty());
     }

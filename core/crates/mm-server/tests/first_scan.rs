@@ -292,7 +292,7 @@ impl Connection {
                 return Ok(false);
             }
             "UID" if command.to_uppercase().starts_with("UID SEARCH") => {
-                let criteria = &command["UID SEARCH ".len()..];
+                let criteria = command["UID SEARCH ".len()..].trim_start_matches("UNDELETED").trim_start();
                 let found = match criteria.strip_prefix("UID ") {
                     Some(set) => named(set, &inbox),
                     None => inbox.keys().copied().collect(),
@@ -535,7 +535,7 @@ fn a_first_sync_stores_the_newest_500_then_the_rest_newest_first_and_says_how_fa
     assert!(!w.app.syncing.read_older().unwrap(), "two steps of 500 read the rest");
     assert_eq!(w.stored(ADA), range(1, 1200));
     assert_eq!(w.imap.headers_from(ADA), [701, 1001, 201, 501, 1]);
-    assert_eq!(w.imap.sent(ADA, "UID SEARCH"), ["UID SEARCH ALL", "UID SEARCH UID 1:700"]);
+    assert_eq!(w.imap.sent(ADA, "UID SEARCH"), ["UID SEARCH UNDELETED", "UID SEARCH UNDELETED UID 1:700"]);
     let said = w.said(ADA);
     assert!(said.get("done").is_none() && said.get("total").is_none(), "{said}");
     // Every message's text came from its opening: none was fetched whole.
@@ -561,7 +561,7 @@ fn a_first_scan_stopped_part_way_goes_on_where_its_last_step_left_it() {
     let w = World { app: assemble(home.path(), &keychain, "full"), imap, home, keychain };
     assert!(!w.app.syncing.read_older().unwrap());
     assert_eq!(w.stored(ADA), range(1, 3000));
-    assert_eq!(w.imap.sent(ADA, "UID SEARCH").last().unwrap(), "UID SEARCH UID 1:500");
+    assert_eq!(w.imap.sent(ADA, "UID SEARCH").last().unwrap(), "UID SEARCH UNDELETED UID 1:500");
 }
 
 #[test]
@@ -697,7 +697,7 @@ fn a_process_that_only_reads_reads_a_first_scans_older_mail_too_and_says_how_far
     w.imap.let_go(ADA);
     until(|| w.stored(ADA) == range(1, 1200) && w.said(ADA).get("done").is_none());
     workers.stop();
-    assert_eq!(w.imap.sent(ADA, "UID SEARCH"), ["UID SEARCH ALL", "UID SEARCH UID 1:700"]);
+    assert_eq!(w.imap.sent(ADA, "UID SEARCH"), ["UID SEARCH UNDELETED", "UID SEARCH UNDELETED UID 1:700"]);
     assert_eq!(w.snippet(ADA, 3), "Note 3 says hello.");
 }
 

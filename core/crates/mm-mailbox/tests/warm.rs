@@ -13,7 +13,7 @@ use mm_kernel::errors::Fault;
 use mm_mailbox::ingest::SyncError;
 use mm_mailbox::ports::{MailSession, SessionError};
 use mm_mailbox::roles::Folder;
-use mm_mailbox::session::{Headers, MailServer, MailServers, NO_SUCH_FOLDER, Search, Selected, ServerError};
+use mm_mailbox::session::{Headers, Landed, MailServer, MailServers, NO_SUCH_FOLDER, Search, Selected, ServerError};
 use mm_mailbox::warm::{WARM_RECENT, Warming, WarmingParts, Which};
 use mm_mailbox::warm_ports::{WarmAccount, WarmAccounts, WarmSync};
 
@@ -116,11 +116,11 @@ impl MailServer for Server {
         Err(NOT_ASKED)
     }
 
-    fn copy(&mut self, _: &[u32], _: &str) -> Result<(), ServerError> {
+    fn copy(&mut self, _: &[u32], _: &str) -> Result<Landed, ServerError> {
         Err(NOT_ASKED)
     }
 
-    fn uid_move(&mut self, _: &[u32], _: &str) -> Result<(), ServerError> {
+    fn uid_move(&mut self, _: &[u32], _: &str) -> Result<Landed, ServerError> {
         Err(NOT_ASKED)
     }
 
