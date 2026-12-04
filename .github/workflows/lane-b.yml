@@ -86,6 +86,11 @@ jobs:
         id: hosted
         run: just apple test-hosted
 
+      # The scenarios' world is made by the server as the tests start it (core/crates/mm-served), whichever client
+      # they then drive.
+      - name: The server the scenarios' world is made by
+        run: cargo build --manifest-path core/Cargo.toml -p mm-served
+
       - name: The scenarios on the Mac client
         run: uv run pytest --e2e --client mac tests/scenarios
 
