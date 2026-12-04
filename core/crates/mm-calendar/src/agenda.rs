@@ -1,6 +1,5 @@
-//! Today & next: which invites make the list, and when (`mailmind.calendar.domain.agenda`, `application.agenda` and
-//! the expansion of `adapters.icalendar_acl`). What a message says about an event, as the reader parsed it: an
-//! update replaces the original, a cancellation removes it, and a message about one occurrence of a series
+//! Today & next: which invites make the list, and when. What a message says about an event, as the reader parsed it:
+//! an update replaces the original, a cancellation removes it, and a message about one occurrence of a series
 //! (RECURRENCE-ID) moves or cancels just that one, or with RANGE=THISANDFUTURE, that one and every one after it.
 //!
 //! It reads only stored bodies, never IMAP.
@@ -22,9 +21,9 @@ use crate::time::{DAY, Dt, Tz, fromisoformat};
 
 /// The folders whose mail lists no event.
 pub const SKIPPED_ROLES: [&str; 2] = ["trash", "junk"];
-/// Days a rule may look at to find its next occurrence, as the Python app gave one 0.1 s of its time.
+/// Days a rule may look at to find its next occurrence.
 pub const RULE_DAYS: u64 = 400_000;
-/// Days the rules of one list may look at, as the Python app gave a list 1 s: past it, a series shows its first date.
+/// Days the rules of one list may look at: past it, a series shows its first date.
 const LIST_DAYS: u64 = 4_000_000;
 
 /// What makes two invites say the same event: its UID, or its title and start where it has none, and the
@@ -78,7 +77,7 @@ pub fn changed_occurrences<'a>(
 }
 
 /// An occurrence a RECURRENCE-ID names, on the person's wall clock: None for one that won't read or that their zone
-/// pushes past Python's years.
+/// pushes before year 1 or after 9999.
 fn occurrence(iso: &str, person: &dyn Zone) -> Option<Dt> {
     fromisoformat(iso)?.local_naive(person)
 }
@@ -223,8 +222,8 @@ pub fn next_occurrence(inv: &Invite, after: &Dt, here: Here<'_>, budget: &Budget
     None
 }
 
-/// The series' occurrences from `since` on, in order: its start and its RDATEs beside what its rule gives, as
-/// `recurring_ical_events` sets them. None for a rule this doesn't expand; an `Err` once the budget is spent.
+/// The series' occurrences from `since` on, in order: its start and its RDATEs beside what its rule gives. None for a
+/// rule this doesn't expand; an `Err` once the budget is spent.
 fn occurrences<'a>(
     inv: &Invite,
     origin: &Dt,
@@ -258,7 +257,7 @@ fn occurrences<'a>(
         None
     } else {
         let until = invite::until_bound(kv, origin, here).ok()?;
-        // A floating bound on a series an RDATE made aware: recurring_ical_events reads it as UTC's.
+        // A floating bound on a series an RDATE made aware is read as UTC's.
         let until = until.map(|u| if start.is_aware() && !u.is_aware() { u.with_tz(Tz::Fixed(0)) } else { u });
         Some(Rule::read(kv, &start, until)?)
     };

@@ -8,7 +8,7 @@ use mm_kernel::errors::{Failure, Fault};
 use mm_kernel::zone::Zone;
 use serde_json::Value;
 
-/// The zone database: what `ZoneInfo(name)` finds.
+/// The zone database, by each zone's name.
 pub trait ZoneNames: Send + Sync + fmt::Debug {
     /// The zone `name` names, None where the database holds no zone of that name or the name is no key of it.
     fn zone(&self, name: &str) -> Option<Arc<dyn Zone>>;
@@ -71,7 +71,7 @@ pub trait Messages: Send + Sync + fmt::Debug {
     fn body(&self, pk: i64) -> Result<Vec<u8>, Failure>;
 }
 
-/// An answer to an invite, for the outbox: what `SystemSend.build` and `enqueue` take in the Python app.
+/// An answer to an invite, for the outbox to build a message of and queue.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reply {
     /// The message it answers.

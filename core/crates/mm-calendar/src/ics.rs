@@ -1,6 +1,5 @@
-//! An iCalendar text (RFC 5545) read into its components, as the Python app's reader (`icalendar`'s parser, with
-//! what `mailmind.calendar.adapters.icalendar_acl` leaves out of it) reads one. A stranger wrote it, so nothing here
-//! fails on it but the one thing that made the Python app drop the whole text, an END with no BEGIN before it:
+//! An iCalendar text (RFC 5545) read into its components. A stranger wrote it, so nothing here fails on it but the one
+//! thing that drops the whole text, an END with no BEGIN before it:
 //!
 //! - A line that won't read as a property is skipped, and so is a property outside any component.
 //! - A VTIMEZONE is dropped once it ends: a TZID means what `invite::zone` says it means, never what the sender's
@@ -60,7 +59,7 @@ impl Component {
         self.props.iter().rev().find(|p| p.name == name)
     }
 
-    /// This component and each it holds, depth first, that has this name: `Component.walk(name)`.
+    /// This component and each it holds, depth first, that has this name.
     pub fn walk<'a>(&'a self, name: &str, found: &mut Vec<&'a Component>) {
         if self.name == name {
             found.push(self);
@@ -145,7 +144,7 @@ fn unfold(text: &str) -> String {
 /// A property line's name, its parameters and its value as said.
 type Line<'a> = (String, Vec<(String, Param)>, &'a str);
 
-/// A line's name, parameters and value as said, or None where it isn't a property line (`Contentline.raw_parts`).
+/// A line's name, parameters and value as said, or None where it isn't a property line.
 fn parts(line: &str) -> Option<Line<'_>> {
     let (mut name_split, mut value_split) = (None, None);
     let (mut in_quotes, mut escaped) = (false, false);
@@ -167,7 +166,7 @@ fn parts(line: &str) -> Option<Line<'_>> {
     }
     let value_split = value_split.filter(|&at| at > 0).unwrap_or(line.len());
     let name_split = name_split.filter(|&at| at > 0)?;
-    let name: String = py_strip(&line[..name_split]).chars().filter(|c| !matches!(c, ' ' | '\t')).collect();
+    let name: String = strip(&line[..name_split]).chars().filter(|c| !matches!(c, ' ' | '\t')).collect();
     if !is_token(&name) || name_split + 1 == value_split {
         return None;
     }
@@ -202,12 +201,13 @@ pub fn unescape(value: &str) -> String {
     out
 }
 
-/// Python's `str.strip()`.
-pub(crate) fn py_strip(text: &str) -> &str {
+/// `text` with the whitespace around it gone: Unicode's White_Space, and the four separators from U+001C.
+pub(crate) fn strip(text: &str) -> &str {
     mm_kernel::text::strip(text)
 }
 
-/// Python's `str.splitlines()`.
+/// `text`'s lines, without their breaks: a line feed, a carriage return or the two together, a vertical tab, a form
+/// feed, a separator from U+001C to U+001E, a next line (U+0085), or a line or paragraph separator.
 pub(crate) fn splitlines(text: &str) -> Vec<&str> {
     let breaks = |c: char| {
         matches!(
@@ -237,8 +237,7 @@ pub(crate) fn splitlines(text: &str) -> Vec<&str> {
     lines
 }
 
-/// The parameters with the whitespace around each `;` and `=` outside quotes taken out, and the ends stripped
-/// (`_strip_ows_around_delimiters`).
+/// The parameters with the whitespace around each `;` and `=` outside quotes taken out, and the ends stripped.
 fn strip_ows(text: &str) -> String {
     if !text.contains([' ', '\t']) {
         return text.to_owned();
@@ -286,20 +285,20 @@ fn strip_ows(text: &str) -> String {
     if !after_delimiter {
         out.push_str(&pending);
     }
-    py_strip(&out).to_owned()
+    strip(&out).to_owned()
 }
 
-/// A parameter's backslash escapes as the percent signs `unescape_params` turns back (`_escape_string`).
+/// A parameter's backslash escapes as the percent signs `unescape_params` turns back.
 fn escape_params(text: &str) -> String {
     text.replace('%', "%25").replace("\\,", "%2C").replace("\\:", "%3A").replace("\\;", "%3B").replace("\\\\", "%5C")
 }
 
-/// `_unescape_string`.
+/// `escape_params`' percent signs as the characters they stand for.
 fn unescape_params(text: &str) -> String {
     text.replace("%2C", ",").replace("%3A", ":").replace("%3B", ";").replace("%5C", "\\").replace("%25", "%")
 }
 
-/// `q_split`: `text` split at `sep` outside double quotes, into at most `most + 1` pieces where `most` is given.
+/// `text` split at `sep` outside double quotes, into at most `most + 1` pieces where `most` is given.
 fn q_split(text: &str, sep: char, most: Option<usize>) -> Vec<&str> {
     let mut out = Vec::new();
     let (mut cursor, mut quoted, mut splits) = (0, false, 0);
@@ -326,7 +325,7 @@ fn caret_unescape(text: &str) -> String {
     text.replace("^^", "\u{0}").replace("^n", "\n").replace("^'", "\"").replace('\u{0}', "^")
 }
 
-/// `Parameters.from_ical`, then each name and value unescaped. None where one won't read, which drops the line.
+/// A line's parameters, each name and value unescaped. None where one won't read, which drops the line.
 fn parameters(text: &str) -> Option<Vec<(String, Param)>> {
     let unsafe_char = |c: char, quoted: bool| {
         matches!(c, '\u{0}'..='\u{8}' | '\u{a}'..='\u{1f}' | '\u{7f}' | '"')

@@ -1,6 +1,6 @@
-//! The invite reader's contract (tests/contract/test_ics_reader_contract.py): an invite is a stranger's text, read on
-//! request threads, so nothing panics however broken it is, a TZID means only what the zone database says, and no
-//! text or rule costs more than a bound. invite_text.rs says what a text comes to. All fictional.
+//! The invite reader's contract: an invite is a stranger's text, read on request threads, so nothing panics however
+//! broken it is, a TZID means only what the zone database says, and no text or rule costs more than a bound.
+//! invite_text.rs says what a text comes to. All fictional.
 
 #![allow(clippy::unwrap_used)]
 
@@ -209,7 +209,7 @@ impl Draw {
 
 #[test]
 fn whatever_a_mangled_invite_says_the_reader_holds_together() {
-    // A real invite, its lines dropped, moved, cut, or added to: what the Python suite's property test draws.
+    // A real invite, its lines dropped, moved, cut, or added to.
     let lines = lines_to_mangle();
     let noise = ["", ":", ";", "\\", "^", "\"", "=", ",", "\u{e9}", "\u{0}", "\r", "\n", " ", "x"];
     let mut draw = Draw(0x9e37_79b9_7f4a_7c15);
@@ -265,7 +265,7 @@ fn nothing_in_an_invite_puts_a_line_of_its_own_in_a_reply() {
 }
 
 #[test]
-fn what_the_reader_gives_is_the_invite_the_python_app_read() {
+fn what_the_reader_gives_is_the_invite_key_for_key_in_order() {
     let inv = parse(&FULL.join("\r\n")).unwrap();
     let keys: Vec<String> = inv.to_json().as_object().unwrap().keys().cloned().collect();
     assert_eq!(

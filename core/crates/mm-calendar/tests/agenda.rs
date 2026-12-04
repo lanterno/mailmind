@@ -1,6 +1,6 @@
 //! Today & next (`Agenda`) over invites held in memory: which events make the list, when a repeating one next
-//! happens, what a cancellation ends, and which revision counts (tests/unit/calendar/test_upcoming.py and
-//! test_cancel_method.py). What the store hands over, which mail and which part, is mm-store's. All fictional.
+//! happens, what a cancellation ends, and which revision counts. What the store hands over, which mail and which part,
+//! is mm-store's. All fictional.
 
 #![allow(clippy::unwrap_used)]
 
@@ -28,7 +28,7 @@ fn later(by: i64) -> Dt {
 
 const HOUR: i64 = 3600;
 
-/// An invite of one event, as the Python tests' `_ics` writes one.
+/// An invite of one event.
 #[derive(Clone)]
 struct Ics {
     uid: String,
@@ -406,7 +406,7 @@ fn listing_with_never_ending(rules: usize) -> std::time::Duration {
 }
 
 #[test]
-fn a_time_at_the_edge_of_a_datetime_costs_only_that_event_its_place() {
+fn a_time_at_the_edge_of_the_years_costs_only_that_event_its_place() {
     let edges: [&[&str]; 8] = [
         &["DTSTART:00010101T000000Z"],
         &["DTSTART:99991231T235959Z"],
@@ -432,7 +432,7 @@ fn a_time_at_the_edge_of_a_datetime_costs_only_that_event_its_place() {
 
 // ── a cancellation that says so only in its METHOD ──────────────────────────
 
-/// An event of half an hour, as test_cancel_method.py's `event` writes one.
+/// An event of half an hour.
 fn event(uid: &str, start: Dt, method: &str) -> Ics {
     let end = start.plus(1800).unwrap();
     ics(uid, start).end(end).method(method)

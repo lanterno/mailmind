@@ -1,4 +1,4 @@
-//! The invite a message carries, for its card and for an answer to it (`mailmind.calendar.application.invites`).
+//! The invite a message carries, for its card and for an answer to it.
 
 use std::sync::Arc;
 

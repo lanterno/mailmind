@@ -15,7 +15,7 @@ use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::zone::{Tzif, Utc, Zone};
 use serde_json::Value;
 
-/// The system's zone files, as `ZoneInfo` reads them.
+/// The system's zone files, each read by its name.
 #[derive(Debug)]
 pub struct Zones;
 
@@ -53,7 +53,7 @@ pub fn zoned(year: i64, month: u32, day: u32, hour: u32, minute: u32, name: &str
     Dt::from_parts(year, month, day, hour, minute, 0, tz).unwrap()
 }
 
-/// A time to the minute, with its offset where it has one: `isoformat(timespec="minutes")`.
+/// A time to the minute, with its offset where it has one.
 pub fn minutes(at: &Dt) -> String {
     let iso = at.isoformat();
     format!("{}{}", &iso[..16], &iso[19..])

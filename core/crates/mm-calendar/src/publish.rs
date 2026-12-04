@@ -1,8 +1,7 @@
 //! An event a person has confirmed, as a METHOD:PUBLISH calendar: a file for their calendar, beside an answer to
-//! someone else's (`mailmind.calendar.domain.publish`, `application.publishing`, and the reading of what is
-//! proposed for a calendar, `mailmind.kernel.proposed`). It sends nothing and makes nothing: the page saves what this
-//! answers, and the person opens it. It is sent to no one, so it holds no ATTENDEE, and its ORGANIZER, which a
-//! PUBLISH must name (RFC 5546), is the person whose calendar it goes in.
+//! someone else's, and the reading of what is proposed for a calendar. It sends nothing and makes nothing: the page
+//! saves what this answers, and the person opens it. It is sent to no one, so it holds no ATTENDEE, and its ORGANIZER,
+//! which a PUBLISH must name (RFC 5546), is the person whose calendar it goes in.
 //!
 //! What it says came from a stranger's mail by way of a model, or as a person typed it, so nothing in it may break a
 //! line, and a date that won't do is refused and said so.
@@ -131,7 +130,7 @@ pub fn read_moment(text: Option<&str>, today: i64) -> Option<String> {
         Reading::Day(day) => date_iso(day),
         Reading::At(at) => {
             let iso = at.isoformat();
-            // To the minute: `isoformat(timespec="minutes")`.
+            // To the minute, its seconds cut out from before the offset.
             format!("{}{}", &iso[..16], &iso[19..])
         }
     })

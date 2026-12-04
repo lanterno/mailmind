@@ -1,12 +1,11 @@
-//! A calendar's time as Python's `datetime` holds one: a wall-clock time to the second and what it is in, which is a
-//! zone the zone database names, a fixed offset (`datetime.fromisoformat` of a time written with one), or nothing at
-//! all, a floating time read as the person's own wall clock.
+//! A calendar's time: a wall-clock time to the second and what it is in, which is a zone the zone database names, a
+//! fixed offset (a time written with one), or nothing at all, a floating time read as the person's own wall clock.
 //!
-//! Python's arithmetic is copied, since what an invite means hangs on it. Adding to a time adds to its wall clock.
-//! Two times in the same named zone are compared and subtracted by their wall clocks, any other two aware ones by
-//! the moments they name. A wall-clock time in a named zone is placed as `zoneinfo` places it: `fold` 0 is the first
-//! of two that a change of clocks repeats and, in a gap, the offset before it; `fold` 1 the other. Python's year
-//! runs from 1 to 9999, and a time past either end is no time (its `OverflowError`).
+//! What an invite means hangs on the arithmetic. Adding to a time adds to its wall clock. Two times in the same named
+//! zone are compared and subtracted by their wall clocks, any other two aware ones by the moments they name. A
+//! wall-clock time in a named zone is placed by its `fold`: `fold` 0 is the first of two that a change of clocks
+//! repeats and, in a gap, the offset before it; `fold` 1 the other. A year runs from 1 to 9999, and a time past either
+//! end is no time.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -25,8 +24,7 @@ pub const MAX_WALL: i64 = 253_402_300_799;
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/// A zone the zone database names: `ZoneInfo(name)`. Two of the same name are the same zone, as `ZoneInfo`'s cache
-/// makes them the same object.
+/// A zone the zone database names. Two of the same name are the same zone.
 #[derive(Clone)]
 pub struct Named {
     pub name: String,
@@ -54,7 +52,7 @@ impl Tz {
         !matches!(self, Tz::Floating)
     }
 
-    /// Whether Python would take the two for the same `tzinfo` object, which compares by the wall clock.
+    /// Whether the two are the same named zone, whose times compare by the wall clock.
     fn same(&self, other: &Tz) -> bool {
         match (self, other) {
             (Tz::Named(a), Tz::Named(b)) => a.name == b.name,
@@ -69,16 +67,17 @@ pub struct Dt {
     /// The wall-clock time, counted in seconds from 1970 as though it were UTC.
     pub wall: i64,
     pub tz: Tz,
-    /// The later of two wall-clock times a change of clocks repeats, as `zoneinfo` marks one it converted to.
+    /// The later of two wall-clock times a change of clocks repeats, set on a time a moment was converted to.
     pub fold: bool,
 }
 
-/// `wall` if it is a time Python's years hold.
+/// `wall` if its year is from 1 to 9999.
 fn in_range(wall: i64) -> Option<i64> {
     (MIN_WALL..=MAX_WALL).contains(&wall).then_some(wall)
 }
 
-/// The offset `zone` has at the wall-clock time `wall`, as `ZoneInfo.utcoffset` reads it with `fold`.
+/// The offset `zone` has at the wall-clock time `wall`, which `fold` places where a change of clocks repeats or skips
+/// it.
 fn offset_in(zone: &dyn Zone, wall: i64, fold: bool) -> i64 {
     let first = wall - zone::place(zone, wall);
     if !fold {
@@ -129,7 +128,7 @@ impl Dt {
         self.tz.is_aware()
     }
 
-    /// Seconds east of UTC, None for a floating time: `utcoffset()`.
+    /// Seconds east of UTC, None for a floating time.
     pub fn offset(&self) -> Option<i64> {
         match &self.tz {
             Tz::Floating => None,
@@ -143,12 +142,12 @@ impl Dt {
         self.offset().map(|offset| self.wall - offset)
     }
 
-    /// The moment it names, a floating time placed on the person's wall clock as Python's `astimezone()` placed it.
+    /// The moment it names, a floating time placed on the person's wall clock.
     pub fn moment(&self, person: &dyn Zone) -> i64 {
         self.utc().unwrap_or_else(|| zone::place(person, self.wall))
     }
 
-    /// `astimezone(tz)`: the same moment on `tz`'s wall clock. None past Python's years.
+    /// The same moment on `tz`'s wall clock. None where that is before year 1 or after 9999.
     pub fn astimezone(&self, tz: &Tz, person: &dyn Zone) -> Option<Dt> {
         let utc = self.moment(person);
         match tz {
@@ -162,24 +161,22 @@ impl Dt {
         }
     }
 
-    /// The person's wall-clock time at this moment, floating; a floating time is already that. Python's
-    /// `astimezone().replace(tzinfo=None)`.
+    /// The person's wall-clock time at this moment, floating; a floating time is already that.
     pub fn local_naive(&self, person: &dyn Zone) -> Option<Dt> {
         if self.is_aware() { self.astimezone(&Tz::Floating, person) } else { Some(self.clone()) }
     }
 
-    /// `replace(tzinfo=tz)`: the same wall clock, in `tz`.
+    /// The same wall clock, in `tz`.
     pub fn with_tz(&self, tz: Tz) -> Dt {
         Dt { wall: self.wall, tz, fold: self.fold }
     }
 
-    /// `self + timedelta(seconds=seconds)`: on the wall clock, with fold 0. None past Python's years.
+    /// `seconds` later on the wall clock, with fold 0. None where that is before year 1 or after 9999.
     pub fn plus(&self, seconds: i64) -> Option<Dt> {
         Some(Dt::new(in_range(self.wall.checked_add(seconds)?)?, self.tz.clone()))
     }
 
-    /// `self - other` in seconds, as Python subtracts: by the wall clock in one named zone or where both float, by
-    /// the moments otherwise.
+    /// `self - other` in seconds: by the wall clock in one named zone or where both float, by the moments otherwise.
     pub fn minus(&self, other: &Dt) -> i64 {
         match (self.utc(), other.utc()) {
             (Some(a), Some(b)) if !self.tz.same(&other.tz) => a - b,
@@ -187,7 +184,7 @@ impl Dt {
         }
     }
 
-    /// Python's comparison of the two, for times both aware or both floating.
+    /// The order of the two as `minus` measures it, for times both aware or both floating.
     pub fn cmp_to(&self, other: &Dt) -> Ordering {
         self.minus(other).cmp(&0)
     }
@@ -212,7 +209,7 @@ impl Dt {
         weekday(self.day())
     }
 
-    /// `datetime.isoformat()`: `YYYY-MM-DDTHH:MM:SS`, with its offset where it has one.
+    /// `YYYY-MM-DDTHH:MM:SS`, with its offset where it has one.
     pub fn isoformat(&self) -> String {
         let mut out = format!("{}T{}", date_iso(self.day()), clock(self.second_of_day()));
         if let Some(offset) = self.offset() {
@@ -221,19 +218,19 @@ impl Dt {
         out
     }
 
-    /// `isoformat(timespec="minutes")` of a floating time: `YYYY-MM-DDTHH:MM`.
+    /// A floating time to the minute: `YYYY-MM-DDTHH:MM`.
     pub fn minutes_iso(&self) -> String {
         let second = self.second_of_day();
         format!("{}T{:02}:{:02}", date_iso(self.day()), second / 3600, second % 3600 / 60)
     }
 
-    /// `strftime("%a, %b ") + str(day)`.
+    /// Its day in words: `Mon, Nov 2`.
     pub fn day_words(&self) -> String {
         let (_, month, day) = self.date();
         format!("{}, {} {day}", WEEKDAYS[self.weekday()], MONTHS[month as usize - 1])
     }
 
-    /// `strftime("%-I:%M %p")`.
+    /// Its time of day on a twelve-hour clock: `9:05 AM`.
     pub fn clock_words(&self) -> String {
         let second = self.second_of_day();
         let (hour, minute) = (second / 3600, second % 3600 / 60);
@@ -241,13 +238,13 @@ impl Dt {
         format!("{twelve}:{minute:02} {}", if hour < 12 { "AM" } else { "PM" })
     }
 
-    /// `strftime("%b %-d, %Y")`.
+    /// Its date in words: `Nov 2, 2026`.
     pub fn month_day_year(&self) -> String {
         let (year, month, day) = self.date();
         format!("{} {day}, {year:04}", MONTHS[month as usize - 1])
     }
 
-    /// `strftime("%Y%m%dT%H%M%S")`.
+    /// `YYYYMMDDTHHMMSS`, as iCalendar writes a time.
     pub fn basic(&self) -> String {
         let (year, month, day) = self.date();
         let second = self.second_of_day();
@@ -255,8 +252,8 @@ impl Dt {
     }
 }
 
-/// `datetime.fromisoformat(text)`, a time with no zone floating and one with an offset fixed at it. The fraction of
-/// a second is dropped: no time MailMind writes has one.
+/// The time an ISO 8601 text names, a time with no zone floating and one with an offset fixed at it. The fraction of a
+/// second is dropped: no time MailMind writes has one.
 pub fn fromisoformat(text: &str) -> Option<Dt> {
     let time = isoformat::read(text)?;
     let w = time.wall;
@@ -285,7 +282,7 @@ pub fn weekday(day: i64) -> usize {
     (day + 3).rem_euclid(7) as usize
 }
 
-/// `date.isoformat()` of a day counted from 1970-01-01.
+/// `YYYY-MM-DD` of a day counted from 1970-01-01.
 pub fn date_iso(day: i64) -> String {
     let (year, month, date) = civil(day);
     format!("{year:04}-{month:02}-{date:02}")

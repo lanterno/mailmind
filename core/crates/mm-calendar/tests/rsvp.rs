@@ -1,6 +1,6 @@
 //! An answer to an invite (`Rsvp`) and the invite a message carries (`invites::card`), on fakes behind the
 //! calendar's ports: what goes to the organizer, under which key, and each way a request is refused before anything
-//! is sent (tests/unit/calendar/test_rsvp_use_case.py and test_rsvp_reply.py). All fictional.
+//! is sent. All fictional.
 
 #![allow(clippy::unwrap_used)]
 
@@ -206,7 +206,7 @@ fn an_answer_queues_a_reply_to_the_organizer_under_its_own_key() {
 }
 
 #[test]
-fn the_reply_is_the_one_the_python_app_wrote() {
+fn the_reply_is_written_line_for_line() {
     let world = World::new();
     answer(&world, "accept").unwrap();
     assert_eq!(
@@ -344,7 +344,7 @@ fn a_name_with_no_quote_goes_as_it_did() {
 }
 
 #[test]
-fn a_time_utc_would_take_past_a_datetime_leaves_the_reply_without_it() {
+fn a_time_utc_would_take_past_the_years_leaves_the_reply_without_it() {
     for start in ["DTSTART;TZID=Asia/Tokyo:00010101T000000", "DTSTART;TZID=America/New_York:99991231T235959"] {
         let text = ["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:u", start, "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
         let reply = rsvp::build_reply(&parse(&text).unwrap(), ADA, "Ada", "ACCEPTED", &stamp(), &Utc);

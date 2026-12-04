@@ -1,5 +1,4 @@
-//! Invites, recurring series, Today & next, an answer to an invite and an event file of a person's own
-//! (`mailmind.calendar`).
+//! Invites, recurring series, Today & next, an answer to an invite and an event file of a person's own.
 //!
 //! Nothing here reads the disk, the network or the clock: the use cases reach the world through `ports`, which the
 //! store and the server implement. An invite is a stranger's text, so its reader (`ics`, `invite`) and the expansion

@@ -1,5 +1,5 @@
 //! What Windows calls each time zone, as Outlook and Exchange write it in a TZID, and the zone it is: Unicode CLDR's
-//! mapping (windowsZones.xml, each name's default territory), as `mailmind.calendar.domain.windows_zones` holds it.
+//! mapping (windowsZones.xml, each name's default territory).
 
 /// (Windows' name, the zone database's).
 const WINDOWS_ZONES: [(&str, &str); 141] = [

@@ -1,5 +1,4 @@
-//! An invite as a reader of its text gives it, which Today & next and an answer read and a message's card shows
-//! (`mailmind.calendar.domain.invite`, and the reading of `adapters.icalendar_acl`).
+//! An invite as a reader of its text gives it, which Today & next and an answer read and a message's card shows.
 //!
 //! What a TZID means is one rule, `zone`: a name the zone database holds, or Windows' name for one. Any other makes
 //! the time floating, whatever the invite's own VTIMEZONE says. A RRULE, a UID, an ORGANIZER and an ATTENDEE are kept
@@ -73,7 +72,7 @@ pub struct Invite {
 }
 
 impl Invite {
-    /// The card's invite: the Python app's dict, its keys in its order.
+    /// The card's invite as JSON, its keys in this order.
     pub fn to_json(&self) -> Value {
         let party = |p: &Party| json!({"name": p.name, "email": p.email});
         let mut out = Map::new();
@@ -118,7 +117,7 @@ pub fn events(text: &str, here: Here<'_>) -> Vec<Invite> {
     let Ok(tops) = ics::read(text) else { return Vec::new() };
     let mut found = Vec::new();
     for top in &tops {
-        let method = top.last("METHOD").map(|m| ics::py_strip(&m.value).to_uppercase()).unwrap_or_default();
+        let method = top.last("METHOD").map(|m| ics::strip(&m.value).to_uppercase()).unwrap_or_default();
         let mut each = Vec::new();
         top.walk("VEVENT", &mut each);
         for event in each {
@@ -185,8 +184,8 @@ struct Fields {
 }
 
 fn fields(event: &Component, here: Here<'_>) -> Fields {
-    let text = |name: &str| event.last(name).map(|p| ics::py_strip(&p.value).to_owned());
-    let said = |name: &str| event.last(name).map(|p| ics::py_strip(&p.raw).to_owned());
+    let text = |name: &str| event.last(name).map(|p| ics::strip(&p.value).to_owned());
+    let said = |name: &str| event.last(name).map(|p| ics::strip(&p.raw).to_owned());
     let mut e = Fields {
         attendees: event.each("ATTENDEE").map(|a| party(&a.raw, &a.param("CN"))).collect(),
         summary: text("SUMMARY"),
@@ -216,7 +215,7 @@ fn fields(event: &Component, here: Here<'_>) -> Fields {
         e.this_and_future = recurrence_id.param("RANGE").to_uppercase() == "THISANDFUTURE";
     }
     if let Some(sequence) = event.last("SEQUENCE") {
-        e.sequence = py_int(ics::py_strip(&sequence.value)).filter(|s| (0..MAX_SEQUENCE).contains(s)).unwrap_or(0);
+        e.sequence = integer(ics::strip(&sequence.value)).filter(|s| (0..MAX_SEQUENCE).contains(s)).unwrap_or(0);
     }
     // A whole day struck from a timed series stays a date, which says so; from an all-day one it's that midnight.
     e.exdates = times(event, "EXDATE", here)
@@ -282,17 +281,17 @@ pub fn zone(tzid: &str, zones: &dyn ZoneNames) -> Option<Tz> {
 }
 
 pub fn party(value: &str, name: &str) -> Party {
-    let mut email = ics::py_strip(value);
+    let mut email = ics::strip(value);
     if email.get(..7).is_some_and(|head| head.eq_ignore_ascii_case("mailto:")) {
         email = &email[7..];
     }
-    Party { name: ics::py_strip(name).to_owned(), email: ics::py_strip(email).to_owned() }
+    Party { name: ics::strip(name).to_owned(), email: ics::strip(email).to_owned() }
 }
 
-/// Python's `int(text)` of a short field: its digits, with a sign and the spaces around it Python allows, and an
-/// underscore between two digits.
-pub(crate) fn py_int(text: &str) -> Option<i64> {
-    let text = ics::py_strip(text);
+/// The whole number a short field spells: its digits, with a sign, whitespace around it, and an underscore between
+/// two digits.
+pub(crate) fn integer(text: &str) -> Option<i64> {
+    let text = ics::strip(text);
     let (negative, digits) = match text.as_bytes().first() {
         Some(b'-') => (true, &text[1..]),
         Some(b'+') => (false, &text[1..]),
@@ -310,7 +309,7 @@ pub(crate) fn py_int(text: &str) -> Option<i64> {
     Some(if negative { -value } else { value })
 }
 
-/// What an iCalendar date, date-time, duration, period or time value is (`vDDDTypes.from_ical`).
+/// What an iCalendar date, date-time, duration, period or time value is.
 enum Ddd {
     At(Dt),
     Day(i64),
@@ -320,7 +319,7 @@ enum Ddd {
     Other,
 }
 
-/// `vDDDTypes.from_ical`: None where it raises.
+/// A value read as whichever of those it is: None where it is none of them.
 fn ddd(value: &str) -> Option<Ddd> {
     let upper = value.to_uppercase();
     if upper.starts_with('P') || upper.starts_with("-P") || upper.starts_with("+P") {
@@ -339,7 +338,7 @@ fn ddd(value: &str) -> Option<Ddd> {
     match value.chars().count() {
         15 | 16 => date_time(value).map(Ddd::At),
         8 if value.bytes().all(|b| b.is_ascii_digit()) => {
-            let field = |from: usize, to: usize| value.get(from..to).and_then(py_int);
+            let field = |from: usize, to: usize| value.get(from..to).and_then(integer);
             let small = |from: usize, to: usize| field(from, to).and_then(|n| u32::try_from(n).ok());
             let day = Dt::from_parts(field(0, 4)?, small(4, 6)?, small(6, 8)?, 0, 0, 0, Tz::Floating)?;
             Some(Ddd::Day(day.day()))
@@ -349,7 +348,7 @@ fn ddd(value: &str) -> Option<Ddd> {
     }
 }
 
-/// `vDatetime.from_ical`: `YYYYMMDDTHHMMSS`, with `Z` for UTC.
+/// A date-time: `YYYYMMDDTHHMMSS`, with `Z` for UTC.
 fn date_time(value: &str) -> Option<Dt> {
     let v = value.rsplit(':').next()?;
     if !v.is_ascii() || v.len() < 15 || v.as_bytes()[8] != b'T' {
@@ -360,12 +359,12 @@ fn date_time(value: &str) -> Option<Dt> {
         "Z" => Tz::Fixed(0),
         _ => return None,
     };
-    let field = |from: usize, to: usize| py_int(&v[from..to]);
+    let field = |from: usize, to: usize| integer(&v[from..to]);
     let small = |from: usize, to: usize| field(from, to).and_then(|n| u32::try_from(n).ok());
     Dt::from_parts(field(0, 4)?, small(4, 6)?, small(6, 8)?, small(9, 11)?, small(11, 13)?, small(13, 15)?, tz)
 }
 
-/// Whether `vTime.from_ical` reads it: `HHMMSS`, with `Z` for UTC.
+/// Whether it is a time of day: `HHMMSS`, with `Z` for UTC.
 fn time_of_day(value: &str) -> bool {
     let v = value.rsplit(':').next().unwrap_or_default();
     let v = v.strip_suffix('Z').unwrap_or(v);
@@ -376,7 +375,7 @@ fn time_of_day(value: &str) -> bool {
     field(0) < 24 && field(2) < 60 && field(4) < 60
 }
 
-/// A DURATION in seconds (`vDuration.from_ical`), None where it won't read.
+/// A DURATION in seconds, None where it won't read.
 fn duration(value: &str) -> Option<i64> {
     let (negative, rest) = match value.as_bytes().first() {
         Some(b'-') => (true, &value[1..]),
@@ -402,7 +401,7 @@ fn duration(value: &str) -> Option<i64> {
         take(&mut rest, 'M', 60)?;
         take(&mut rest, 'S', 1)?;
     }
-    // A timedelta holds 999,999,999 days at most.
+    // A duration runs to 999,999,999 days at most.
     (rest.is_empty() && total < 1_000_000_000 * DAY).then_some(if negative { -total } else { total })
 }
 
@@ -417,8 +416,8 @@ fn zoned(at: Dt, tzid: &str, zones: &dyn ZoneNames) -> Dt {
     }
 }
 
-/// DTSTART's, DTEND's or RECURRENCE-ID's time, and whether it is a whole day (`_time`). What the iCalendar reader
-/// wouldn't read goes to `read_time`.
+/// DTSTART's, DTEND's or RECURRENCE-ID's time, and whether it is a whole day. What the iCalendar reader wouldn't
+/// read goes to `read_time`.
 fn prop_time(prop: &Prop, here: Here<'_>) -> (Option<Dt>, bool) {
     match prop.param("VALUE").to_uppercase().as_str() {
         "TEXT" | "INTEGER" | "URI" | "CAL-ADDRESS" | "UNKNOWN" => {
@@ -468,7 +467,7 @@ fn times(event: &Component, name: &str, here: Here<'_>) -> Vec<Moment> {
     out
 }
 
-/// One field of a `strptime` format, as Python's `_strptime` matches it.
+/// One field of the format a time is read with.
 #[derive(Clone, Copy)]
 enum Field {
     Year,
@@ -481,7 +480,7 @@ enum Field {
 }
 
 impl Field {
-    /// The lengths this field can take at the start of `rest`, in the order Python's regular expression tries them.
+    /// The lengths this field can take at the start of `rest`, in the order they are tried.
     fn takes(self, rest: &[u8]) -> Vec<usize> {
         let at = |i: usize| rest.get(i).copied().unwrap_or(0);
         let d = |i: usize| at(i).is_ascii_digit();
@@ -540,7 +539,8 @@ fn first_match(fields: &[Field], text: &[u8]) -> Option<Vec<usize>> {
     None
 }
 
-/// `datetime.strptime(text, format)` for the formats an invite's times are read with: None where it raises.
+/// `text` read as `fields`, all of it, for the formats an invite's times are read with: None where it doesn't match or
+/// what it spells is no date or time of day.
 fn strptime(text: &str, fields: &[Field]) -> Option<Dt> {
     let bytes = text.as_bytes();
     let lens = first_match(fields, bytes)?;
@@ -572,10 +572,10 @@ const TO_MINUTE: [Field; 6] = [Field::Year, Field::Month, Field::Day, Field::T, 
 const TO_SECOND: [Field; 7] =
     [Field::Year, Field::Month, Field::Day, Field::T, Field::Hour, Field::Minute, Field::Second];
 
-/// A time as a line said it, and whether it is a whole day (`read_time`): one ending in Z is UTC's, any other in the
-/// zone its TZID names, or floating.
+/// A time as a line said it, and whether it is a whole day: one ending in Z is UTC's, any other in the zone its TZID
+/// names, or floating.
 pub fn read_time(value: &str, tzid: &str, here: Here<'_>) -> (Option<Dt>, bool) {
-    let v = ics::py_strip(value);
+    let v = ics::strip(value);
     if v.chars().count() == 8 && v.bytes().all(|b| b.is_ascii_digit()) {
         return (strptime(v, &DATE), true);
     }
@@ -583,7 +583,7 @@ pub fn read_time(value: &str, tzid: &str, here: Here<'_>) -> (Option<Dt>, bool) 
         Some(rest) => (true, rest),
         None => (false, v),
     };
-    // This order: strptime would read 1030 as 10:03:00, with seconds to fill.
+    // This order: read to the second first, 1030 would be 10:03:00, with seconds to fill.
     let Some(at) = strptime(v, &TO_MINUTE).or_else(|| strptime(v, &TO_SECOND)) else { return (None, false) };
     if utc {
         return (Some(at.with_tz(Tz::Fixed(0))), false);
@@ -594,7 +594,7 @@ pub fn read_time(value: &str, tzid: &str, here: Here<'_>) -> (Option<Dt>, bool) 
     }
 }
 
-/// An aware time on the person's wall clock; a floating one, or one past Python's years there, as it is.
+/// An aware time on the person's wall clock; a floating one, or one before year 1 or after 9999 there, as it is.
 fn local(at: &Dt, here: Here<'_>) -> Dt {
     at.local_naive(here.person).unwrap_or_else(|| at.clone())
 }
@@ -634,7 +634,7 @@ pub fn rule_in_words(rule: &str, here: Here<'_>) -> String {
     let get = |k: &str| kv.get(k).copied().unwrap_or_default();
     let freq = get("FREQ").to_uppercase();
     let Some(&(_, freq)) = FREQ_WORDS.iter().find(|(f, _)| *f == freq) else { return String::new() };
-    let n = py_int(kv.get("INTERVAL").copied().unwrap_or("1")).unwrap_or(1);
+    let n = integer(kv.get("INTERVAL").copied().unwrap_or("1")).unwrap_or(1);
     let mut base = if n > 1 { format!("Every {n} {freq}s") } else { format!("Every {freq}") };
     if !get("BYDAY").is_empty() {
         // In the week's order whatever order the rule lists them in, which is often the first meeting's day first
@@ -642,7 +642,7 @@ pub fn rule_in_words(rule: &str, here: Here<'_>) -> String {
         let mut told: Vec<(usize, String)> = get("BYDAY")
             .split(',')
             .map(|x| {
-                let stripped = ics::py_strip(x);
+                let stripped = ics::strip(x);
                 let tail: String = stripped.chars().rev().take(2).collect::<Vec<_>>().into_iter().rev().collect();
                 let tail = tail.to_uppercase();
                 match DAY_WORDS.iter().position(|(d, _)| *d == tail) {
@@ -684,13 +684,13 @@ pub fn rule_parts(rule: &str) -> BTreeMap<String, String> {
     let mut kv = BTreeMap::new();
     for part in rule.split(';') {
         if let Some((k, v)) = part.split_once('=') {
-            kv.insert(ics::py_strip(k).to_uppercase(), ics::py_strip(v).to_uppercase());
+            kv.insert(ics::strip(k).to_uppercase(), ics::strip(v).to_uppercase());
         }
     }
     kv
 }
 
-/// A bound past Python's years, where reading it raised.
+/// A bound before year 1 or after 9999, which is no time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PastYears;
 

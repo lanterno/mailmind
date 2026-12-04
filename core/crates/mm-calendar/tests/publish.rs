@@ -1,6 +1,5 @@
 //! An event a person confirmed, as a METHOD:PUBLISH file for their own calendar: it invites no one, nothing a
-//! stranger's mail said can add a line to it, and a date that won't do is refused in words
-//! (tests/unit/calendar/test_publish.py). All fictional.
+//! stranger's mail said can add a line to it, and a date that won't do is refused in words. All fictional.
 
 #![allow(clippy::unwrap_used)]
 
@@ -47,7 +46,7 @@ fn built(event: &NewEvent) -> String {
 }
 
 #[test]
-fn it_is_the_publish_the_python_app_wrote() {
+fn the_publish_is_written_line_for_line() {
     assert_eq!(
         built(&design_review()),
         [
@@ -155,7 +154,7 @@ fn a_long_title_is_folded_on_character_boundaries() {
 fn the_same_event_has_the_same_uid_so_a_calendar_replaces_it() {
     let first = event("Design review", "2026-11-12T15:00", None, "");
     let uid = publish::uid_for(ME, Some(7), &first);
-    // As the Python app made it.
+    // The uid the Python app gave this event too: a calendar that holds that one replaces it.
     assert_eq!(uid, "3a388e78461cfd64a1a137392944c400@mailmind.local");
     assert_eq!(
         uid,

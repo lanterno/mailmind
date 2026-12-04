@@ -1,17 +1,16 @@
-//! A recurrence rule's occurrences, as the Python app expanded one (`dateutil.rrule`, through
-//! `recurring_ical_events`), for the rules an invite says: a series by the day, the week, the month or the year.
+//! A recurrence rule's occurrences, for the rules an invite says: a series by the day, the week, the month or the
+//! year.
 //!
-//! dateutil's walk is copied: a period at a time (a year, a month, a week from WKST, a day), each day of it kept or
-//! dropped by the BY parts, BYSETPOS choosing among what is left, and every time of day BYHOUR, BYMINUTE and
-//! BYSECOND give. Its defaults too: a yearly rule with no day parts falls on its start's month and day, a monthly one
-//! on its start's day, a weekly one on its start's weekday; an nth weekday counts in a month or a year only; and the
-//! start itself is no occurrence unless the rule gives it (`recurring_ical_events` adds it beside the rule).
+//! The walk goes a period at a time (a year, a month, a week from WKST, a day), each day of it kept or dropped by the
+//! BY parts, BYSETPOS choosing among what is left, and every time of day BYHOUR, BYMINUTE and BYSECOND give. A yearly
+//! rule with no day parts falls on its start's month and day, a monthly one on its start's day, a weekly one on its
+//! start's weekday; an nth weekday counts in a month or a year only; and the start itself is no occurrence unless the
+//! rule gives it (the agenda adds it beside the rule).
 //!
-//! What it doesn't expand is not a rule here, and the agenda falls back to the event's first date for it, as the
-//! Python app did for a rule its reader couldn't expand: anything finer than a day, a part it doesn't know, a value
-//! that won't read, and dateutil's own BYEASTER, which no invite MailMind has seen says. A rule that
-//! would walk for ever finding nothing, or give more times than any person could attend, stops at `Budget`'s count, as
-//! the Python app's stopped at its time.
+//! What it doesn't expand is not a rule here, and the agenda falls back to the event's first date for it: anything
+//! finer than a day, a part it doesn't know, a value that won't read, and BYEASTER, an extension which no invite
+//! MailMind has seen says. A rule that would walk for ever finding nothing, or give more times than any person could
+//! attend, stops at `Budget`'s count.
 
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -19,7 +18,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use mm_kernel::when::{civil, days_from_civil};
 
-use crate::invite::py_int;
+use crate::invite::integer;
 use crate::time::{DAY, Dt, days_in_month, is_leap, weekday};
 
 const WEEKDAY_CODES: [&str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
@@ -58,7 +57,7 @@ enum Freq {
     Daily,
 }
 
-/// A rule as dateutil holds it once read.
+/// A rule once read.
 #[derive(Clone, Debug)]
 pub struct Rule {
     freq: Freq,
@@ -85,7 +84,7 @@ fn sorted<T: Ord>(values: &mut Vec<T>) {
 }
 
 fn ints(value: &str) -> Option<Vec<i64>> {
-    value.split(',').map(py_int).collect()
+    value.split(',').map(integer).collect()
 }
 
 /// A BYDAY item: its weekday and its nth, if it has one (`+1MO`, `-1SU`, `TU`).
@@ -115,8 +114,8 @@ impl Rule {
             Some("DAILY") => Freq::Daily,
             _ => return None,
         };
-        // Below 1, dateutil would stand still for ever.
-        let interval = kv.get("INTERVAL").map_or(Some(1), |i| py_int(i))?.max(1);
+        // Below 1, the walk would stand still for ever.
+        let interval = kv.get("INTERVAL").map_or(Some(1), |i| integer(i))?.max(1);
         let count = kv.get("COUNT").filter(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit()));
         let mut rule = Rule {
             freq,
@@ -198,7 +197,7 @@ impl Rule {
                 Freq::Daily => {}
             }
         }
-        // dateutil holds each part as a set: a stranger's list of the same day forty thousand times is one day.
+        // Each part is a set: a stranger's list of the same day forty thousand times is one day.
         sorted(&mut rule.bymonth);
         sorted(&mut rule.bymonthday);
         sorted(&mut rule.bynmonthday);
@@ -276,9 +275,9 @@ impl Rule {
                 || self.byyearday.contains(&(yearday - yearlen - 1)))
     }
 
-    /// The days of `year` its BYWEEKNO weeks hold, marked as dateutil marks them (`_iterinfo.rebuild`): a week runs
-    /// from WKST, week 1 is the first with four or more of the year's days, a week 1 that begins late in the year
-    /// counts too, and so do the year's first days where they are the year before's last week and the rule names it.
+    /// The days of `year` its BYWEEKNO weeks hold: a week runs from WKST, week 1 is the first with four or more of the
+    /// year's days, a week 1 that begins late in the year counts too, and so do the year's first days where they are
+    /// the year before's last week and the rule names it.
     fn weeks(&self, year: i64) -> Weeks {
         let first = days_from_civil(year, 1, 1);
         let mut marked = vec![false; 380];
@@ -326,7 +325,7 @@ impl Rule {
             } else {
                 let lyearweekday = weekday(days_from_civil(year - 1, 1, 1)) as i64;
                 let lyearlen: i64 = if is_leap(year - 1) { 366 } else { 365 };
-                // This year's length where it is the year before's that counts: as dateutil has it.
+                // This year's length, though it is the year before's weeks that are counted.
                 if (7 - lyearweekday + wkst).rem_euclid(7) >= 4 {
                     52 + (lyearlen + (lyearweekday - wkst).rem_euclid(7)) % 7 / 4
                 } else {
@@ -379,7 +378,7 @@ impl Rule {
 }
 
 /// The days of a year BYWEEKNO keeps, from the year's first day: a week period that runs into the next year reads
-/// the days past its end from the same marks, as dateutil's does.
+/// the days past its end from the same marks.
 #[derive(Debug)]
 struct Weeks {
     first: i64,
@@ -494,7 +493,7 @@ impl Expansion<'_> {
         }
     }
 
-    /// Every time of `day`, as dateutil yields them, until the rule ends.
+    /// Every time of `day`, in order, until the rule ends.
     fn give(&mut self, day: i64) {
         for i in 0..self.rule.timeset.len() {
             self.offer(day, self.rule.timeset[i]);

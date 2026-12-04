@@ -1,6 +1,6 @@
 //! What an invite's text comes to: who an answer goes to, the dates it says, and what is left when a line won't
-//! read (tests/unit/calendar/test_invite_text.py). A stranger wrote each of these, so what's kept is what would send
-//! a reply astray, show a wrong date or lose the invite. Oct 5 2026 is a Monday. All fictional.
+//! read. A stranger wrote each of these, so what's kept is what would send a reply astray, show a wrong date or lose
+//! the invite. Oct 5 2026 is a Monday. All fictional.
 
 #![allow(clippy::unwrap_used)]
 
@@ -529,7 +529,7 @@ fn what_a_series_comes_to() {
         (MON, "RRULE:FREQ=YEARLY;BYWEEKNO=41,45;BYDAY=MO", "2026-10-05 2026-11-02 2027-10-11 2027-11-08"),
         (MON, "RRULE:FREQ=YEARLY;BYYEARDAY=278,310", "2026-10-05 2026-11-06 2027-10-05 2027-11-06"),
         (MON, "RRULE:FREQ=YEARLY;BYDAY=1MO", "2026-10-05 2027-01-04 2028-01-03 2029-01-01"),
-        // What the RFC forbids or leaves open, and dateutil reads.
+        // What the RFC forbids or leaves open, and is read all the same.
         (MON, "RRULE:FREQ=WEEKLY;BYMONTHDAY=5", "2026-10-05 2026-11-05 2026-12-05 2027-01-05"),
         (MON, "RRULE:FREQ=WEEKLY;BYDAY=1MO", "2026-10-05 2026-10-12 2026-10-19 2026-10-26"),
         (MON, "RRULE:FREQ=WEEKLY;BYDAY=TU", "2026-10-05 2026-10-06 2026-10-13 2026-10-20"),
@@ -866,9 +866,9 @@ fn a_person_in_another_zone_reads_the_same_dates() {
 }
 
 #[test]
-fn week_numbers_count_as_dateutil_counts_them() {
-    // Each as the Python app's reader expanded it: week 1 the first with four days of the year, the year's last week
-    // where the next year's first days are, and a week said with no day holding all seven.
+fn week_numbers_count_from_the_first_week_with_four_days_of_the_year() {
+    // Week 1 is the first with four days of the year, the year's last week is where the next year's first days are,
+    // and a week said with no day holds all seven.
     let weeks: [(&str, &str); 8] = [
         ("RRULE:FREQ=YEARLY;BYWEEKNO=1", "2026-10-05 2027-01-04 2027-01-05 2027-01-06 2027-01-07 2027-01-08"),
         (

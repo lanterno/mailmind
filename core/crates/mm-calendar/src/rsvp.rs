@@ -1,6 +1,5 @@
 //! An answer to an invite (iMIP, METHOD:REPLY): what it says, how it is keyed, and the use case that sends it to the
-//! organizer through the outbox, so it can be undone like any send (`mailmind.calendar.domain.rsvp` and
-//! `application.rsvp`).
+//! organizer through the outbox, so it can be undone like any send.
 
 use std::sync::Arc;
 
