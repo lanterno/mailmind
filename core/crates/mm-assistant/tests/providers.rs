@@ -128,13 +128,11 @@ fn the_startup_line_names_the_provider_the_model_and_the_key_or_why_ai_is_off_an
     );
     assert_eq!(
         line(Gemini, "gemini-4-hydrogen", Some(Off::TurnedOff), "", false),
-        "Google Gemini · gemini-4-hydrogen · AI mode is off: turn it on in Settings, or with `uv run python -m \
-         mailmind ai on`"
+        "Google Gemini · gemini-4-hydrogen · AI mode is off: turn it on in Settings"
     );
     assert_eq!(
         line(Anthropic, "claude-opus-5-5", Some(Off::NoKey), "ANTHROPIC_API_KEY", false),
-        "Claude (Anthropic) · claude-opus-5-5 · no key, so AI is off: keep one with `uv run python -m mailmind ai key`, \
-         or set ANTHROPIC_API_KEY"
+        "Claude (Anthropic) · claude-opus-5-5 · no key, so AI is off: keep one in Settings, or set ANTHROPIC_API_KEY"
     );
     assert_eq!(
         line(OpenAi, "gpt-6.1-sol", Some(Off::NoKey), config, false),
@@ -142,8 +140,7 @@ fn the_startup_line_names_the_provider_the_model_and_the_key_or_why_ai_is_off_an
     );
     assert_eq!(
         line(Gemini, "gemini-4-hydrogen", Some(Off::NoKey), "", false),
-        "Google Gemini · gemini-4-hydrogen · no key, so AI is off: keep one in Settings, or with `uv run python -m \
-         mailmind ai key --provider gemini`"
+        "Google Gemini · gemini-4-hydrogen · no key, so AI is off: keep one in Settings"
     );
     assert_eq!(
         line(Compatible, "mixtral", Some(Off::NoUrl), "", false),
