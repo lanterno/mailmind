@@ -305,6 +305,30 @@ final class MeadowOverlayTests: XCTestCase {
         XCTAssertFalse(MeadowPopoverKeys.typesText(calendar))
     }
 
+    /// The chooser asks the server when each preset wakes each time it opens (#45), and says it under each; where
+    /// the server didn't answer, the presets say only their names.
+    func testTheSnoozeChooserSaysWhenEachPresetWakes() async throws {
+        let routes = DeskRoutes()
+        let attention = AttentionModel(link: CoreLink(routes), notices: DeskNotices())
+        let now = Date(timeIntervalSince1970: 1_795_176_000)   // Friday 20 November 2026, noon UTC
+        let unanswered = await attention.wakes()
+        XCTAssertEqual(unanswered, [:], "no answer, no times")
+        routes.answer("GET", API.Get.SnoozePresets.path, json: """
+            {"presets": [{"preset": "later_today", "until": \(1_795_176_000 + 3 * 3600)},
+                         {"preset": "tomorrow", "until": \(1_795_176_000 + 20 * 3600)}]}
+            """)
+        let wakes = await attention.wakes()
+        XCTAssertEqual(wakes, [.laterToday: 1_795_186_800, .tomorrow: 1_795_248_000])
+        XCTAssertEqual(routes.sent("GET", API.Get.SnoozePresets.path).count, 2, "asked each time")
+
+        let items = MeadowMenu.items(SnoozeChooser.parts(copies: [DeskFixture.ada], wakes: wakes, canUnsnooze: false,
+                                                         model: attention, now: now) { _ in })
+        let details = items.prefix(API.SnoozePreset.allCases.count).map(\.detail)
+        XCTAssertEqual(details, [Snoozing.wakeWords(1_795_186_800, now: now), Snoozing.wakeWords(1_795_248_000, now: now),
+                                 nil, nil], "said on this Mac's clock, and nothing where the server said nothing")
+        XCTAssertEqual(items.map(\.id), API.SnoozePreset.allCases.map(\.rawValue) + ["own"], "the same items, in order")
+    }
+
     func testADigitPicksASnoozePreset() {
         XCTAssertEqual(SnoozeChooser.preset(forKey: "1"), API.SnoozePreset.allCases.first)
         XCTAssertEqual(SnoozeChooser.preset(forKey: "\(API.SnoozePreset.allCases.count)"),

@@ -321,6 +321,24 @@ final class DeskWordsTests: XCTestCase {
         XCTAssertEqual(Snoozing.words(.tomorrow, at: Self.at(22), calendar: Self.utc), "Tomorrow 8am")
     }
 
+    /// When each preset wakes, said under it as the page's menu says it (#45): today and tomorrow by name, a day of
+    /// the coming week by its own, and a week on or more with its date too, so it isn't taken for today.
+    func testASnoozePresetSaysWhenItWakesAsThePageSaysIt() {
+        let now = Self.at(12)   // Friday
+        func wakes(_ day: Int, _ hour: Int) -> String {
+            let until = Self.utc.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour))!
+            return Snoozing.wakeWords(Int(until.timeIntervalSince1970), now: now, calendar: Self.utc,
+                                      locale: Locale(identifier: "en_US"))
+                .replacingOccurrences(of: "\u{202F}", with: " ")
+        }
+        XCTAssertEqual(wakes(20, 15), "Today, 3:00 PM")
+        XCTAssertEqual(wakes(21, 8), "Tomorrow, 8:00 AM")
+        XCTAssertEqual(wakes(22, 8), "Sun, 8:00 AM")
+        XCTAssertEqual(wakes(26, 8), "Thu, 8:00 AM")
+        XCTAssertEqual(wakes(27, 8), "Fri, Nov 27, 8:00 AM", "a week on says its date")
+        XCTAssertEqual(wakes(30, 8), "Mon, Nov 30, 8:00 AM")
+    }
+
     /// A calendar on UTC, and 20 November 2026 at `hour`:`minute` in it.
     private static var utc: Calendar {
         var calendar = Calendar(identifier: .gregorian)
