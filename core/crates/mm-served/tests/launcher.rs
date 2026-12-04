@@ -1,4 +1,4 @@
-//! What the launcher hands the server: the frozen clock, the tripwire guard.py is for the Python app, the fake
+//! What the launcher hands the server: the frozen clock, the tripwire guard.py is for the tests' own process, the fake
 //! Keychain's file, and the sanitizer a test can take away.
 
 #![allow(clippy::unwrap_used)]
