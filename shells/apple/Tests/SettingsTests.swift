@@ -60,37 +60,40 @@ final class AccountDraftTests: XCTestCase {
         let gmail = draft.body
         XCTAssertEqual(gmail.email, "ada@example.test")
         XCTAssertEqual(gmail.alias, "Ada")
-        XCTAssertEqual(gmail.type, .string("gmail"))
+        XCTAssertEqual(gmail.type, "gmail")
         XCTAssertNil(gmail.host, "a type's server is the server's to fill in")
         XCTAssertNil(gmail.smtpHost)
-        XCTAssertEqual(gmail.credential, .object(["style": .string("keychain"), "value": .string(typed)]))
+        XCTAssertEqual(gmail.credential, API.CredentialAsked(style: "keychain", value: typed))
 
         draft.pick(.imap)
         draft.host = "imap.example.test"
         draft.port = "143"
         draft.security = .starttls
         let blank = draft.body
-        XCTAssertEqual(blank.host, .string("imap.example.test"))
-        XCTAssertEqual(blank.port, .number(143))
+        XCTAssertEqual(blank.host, "imap.example.test")
+        XCTAssertEqual(blank.port, 143)
         XCTAssertEqual(blank.starttls, true)
         XCTAssertNil(blank.smtpHost, "an outgoing server left blank is the server's to fill in")
-        XCTAssertEqual(blank.smtpPort, .number(587))
+        XCTAssertEqual(blank.smtpPort, 587)
         XCTAssertEqual(blank.smtpStarttls, true)
 
         draft.smtpHost = " smtp.example.test "
         draft.smtpPort = "465"
         draft.smtpSecurity = .tls
         let typedOut = draft.body
-        XCTAssertEqual(typedOut.smtpHost, .string("smtp.example.test"))
-        XCTAssertEqual(typedOut.smtpPort, .number(465))
+        XCTAssertEqual(typedOut.smtpHost, "smtp.example.test")
+        XCTAssertEqual(typedOut.smtpPort, 465)
         XCTAssertEqual(typedOut.smtpStarttls, false)
         let test = try XCTUnwrap(draft.test?.draft)
+        XCTAssertEqual(test.credential, .object(["style": .string("keychain"), "value": .string(typed)]))
+        XCTAssertEqual(test.host, .string("imap.example.test"))
+        XCTAssertEqual(test.port, .number(143))
         XCTAssertEqual(test.smtpHost, .string("smtp.example.test"), "a test logs in where the account will send from")
         XCTAssertEqual(test.smtpPort, .number(465))
         XCTAssertEqual(test.smtpStarttls, false)
 
         draft.pick(.proton)
-        XCTAssertEqual(draft.body.credential, .object(["style": .string("proton_bridge")]))
+        XCTAssertEqual(draft.body.credential, API.CredentialAsked(style: "proton_bridge"))
         XCTAssertNil(draft.body.host)
     }
 
@@ -109,7 +112,7 @@ final class AccountDraftTests: XCTestCase {
         XCTAssertEqual(draft.smtpSecurity, .starttls)
         draft.alias = "Dee"
         let left = draft.body
-        XCTAssertEqual(left.host, .string("imap.example.test"))
+        XCTAssertEqual(left.host, "imap.example.test")
         XCTAssertNil(left.smtpHost, "the incoming host isn't written in as the outgoing one")
         XCTAssertNil(left.smtpPort, "a port the file doesn't hold stays the type's")
         XCTAssertNil(left.smtpStarttls)
@@ -118,15 +121,15 @@ final class AccountDraftTests: XCTestCase {
         draft.smtpSecurity = .tls
         draft.smtpHost = "smtp.example.test"
         let changed = draft.body
-        XCTAssertEqual(changed.smtpHost, .string("smtp.example.test"), "what a person changes is sent")
-        XCTAssertEqual(changed.smtpPort, .number(465))
+        XCTAssertEqual(changed.smtpHost, "smtp.example.test", "what a person changes is sent")
+        XCTAssertEqual(changed.smtpPort, 465)
         XCTAssertEqual(changed.smtpStarttls, false)
 
         var gmail = row
         gmail.type = "gmail"
         var becomes = AccountDraft(editing: gmail)
         becomes.pick(.imap)
-        XCTAssertEqual(becomes.body.smtpPort, .number(587), "one becoming Other IMAP sends what the form shows")
+        XCTAssertEqual(becomes.body.smtpPort, 587, "one becoming Other IMAP sends what the form shows")
         XCTAssertEqual(becomes.body.smtpStarttls, true)
     }
 
@@ -179,7 +182,7 @@ final class AccountDraftTests: XCTestCase {
 
         var becomes = AccountDraft(editing: F.account("bea@example.test"))
         becomes.pick(.proton)
-        XCTAssertEqual(becomes.body.credential, .object(["style": .string("proton_bridge")]),
+        XCTAssertEqual(becomes.body.credential, API.CredentialAsked(style: "proton_bridge"),
                        "an account made Proton by the edit logs in with the Bridge's")
         XCTAssertNil(becomes.protonOwn)
     }
