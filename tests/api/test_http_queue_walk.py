@@ -25,11 +25,10 @@ And every dozen steps or so, and as the walk ends, with the server back and the 
 and every folder synced and reconciled: nothing is hidden, each message is in one place on the server, and the rows and
 each folder's list are that place, with the flags the server has.
 
-What the walk found the server not to hold is at the end of this file, each as its smallest case, an
-`xfail(strict=True)` stating the right behaviour, and the walk leaves just those out: a message whose half-made move an
-Undo or a Discard gave back without asking the server is held, from then on, only to being somewhere it was asked to go
-(`spoiled`), and a copy an Undo left behind unlisted is let be (`doubled`). Reconcile leaves alone a folder the server
-says is empty, so each folder mail goes to holds a message that never moves.
+What the walk found is at the end of this file, each as its smallest case: a move that reached the server unheard is
+put back there by an Undo or a Discard, an Undo leaves listed a second copy of its message where its move went, and a
+flag change on its way stays on a copy Undo read back as that copy's folder syncs.
+Reconcile leaves alone a folder the server says is empty, so each folder mail goes to holds a message that never moves.
 
 The machine this replaces (Hypothesis, on the Python app's own functions) also crashed the process at chosen points:
 before the server was asked, after it answered, before the local rows settled, and half way through accepting a
@@ -86,8 +85,6 @@ class Walk:
         self.mutation = 0
         self.down = False
         self.half_moved = False       # a move by COPY may have stopped halfway
-        self.doubled = set()          # (name, folder): an Undo ran while the folder held two copies of the message
-        self.spoiled = set()          # names an Undo or a Discard left as a try had left them on the server
         self.shifted = timedelta(0)   # how far the clock has moved
         self.heard = world.mark()     # how much of the fake server's log the steps so far account for
         self.was = {n: self.boxes(n) for n in NAMES}
@@ -220,16 +217,12 @@ class Walk:
     def undo(self):
         stack = self.stack()
         top = stack[-1] if stack else {}
-        commands = {r["id"]: r for r in self.commands()}
         back = {}                                      # each message the newest entry names: where it came from
-        unheard = set()
         for moved in top.get("children", [top]):
             if moved.get("message_id") in self.ids:
                 name, src = self.ids[moved["message_id"]], moved["src_folder"]
                 back[name] = src
                 self.allow(name, src)
-                if self.reached_the_server_unheard(commands.get(moved.get("command"))):
-                    unheard.add(name)
         before = {n: self.copies(n) for n in NAMES}
         got = self.app.post("/api/undo", {})
         self.say(f"POST /api/undo ({top.get('label', 'nothing')} {sorted(back)}) -> {got.status} "
@@ -245,49 +238,34 @@ class Walk:
             assert got.status in (404, 409, 500), got.json
             assert len(after) == len(stack) or got.status == 404, (got.json, stack, after)
             return
-        self.spoiled |= unheard
         went = len(back) if "children" not in top else got.json["reversed"]
         assert got.json["remaining"] == len(after), (got.json, after)
         assert len(after) == len(stack) - (0 if got.json.get("failed") else 1), (got.json, stack, after)
         home = [n for n, src in back.items() if src in self.live(n) and self.in_inbox(n)]
-        assert len(home) >= went - len(self.spoiled & set(back)), \
+        assert len(home) >= went, \
             f"undone, and not back where it came from: {back}, of which only {home} are: " + \
             f"{ {n: (self.copies(n), self.rows_of(n)) for n in back} }"
         for name in NAMES:
             if name not in back:
                 assert self.copies(name) == before[name], f"an Undo of {sorted(back)} changed {name}"
                 continue
-            # Two copies in one folder, as a move by COPY that stopped halfway and was asked again leaves (see
-            # test_an_undo_leaves_listed_the_copy_it_left_behind).
-            folders = [box for box, _ in before[name]]
-            self.doubled |= {(name, box) for box in folders if folders.count(box) > 1}
-            if name in home and name not in self.spoiled and not self.half_moved:
+            if name in home and not self.half_moved:
                 # Back in the one place it came from, with the flags it had.
                 assert self.live(name) == {back[name]}, (name, self.copies(name))
                 assert sorted({flags for _, flags in before[name]}) == sorted({flags for _, flags in self.copies(name)}), \
                     f"{name} came back with other flags: {before[name]} -> {self.copies(name)}"
-
-    def reached_the_server_unheard(self, move):
-        """Whether the move `move`, a row of the queue, isn't applied and yet its message has left where it was, or
-        is flagged \\Deleted there: a try reached the server and its answer didn't come. An Undo or a Discard of it
-        gives the row back and leaves the server as that try left it (the known bug of
-        test_a_move_the_server_made_unheard_is_put_back), so from then on the walk holds that message only to being
-        somewhere, and nowhere it wasn't asked to go."""
-        name = self.ids.get(move["message_id"]) if move else None
-        return bool(name and move["kind"] != "flag" and move["begun"] and not move["applied"]
-                    and move["state"] != "done" and move["src_folder"] not in self.live(name))
 
     def discard(self):
         rows = self.open_rows() + self.stuck_rows()
         if not rows:
             return self.say("(nothing waits to discard)")
         row = self.pick.choice(rows)
-        unheard = self.reached_the_server_unheard(row)
+        if row["kind"] != "flag" and row["message_id"] in self.ids:
+            self.allow(self.ids[row["message_id"]], row["src_folder"])       # a move the server made goes back
         got = self.app.post("/api/pending/discard", {"id": row["id"]})
         self.say(f"POST /api/pending/discard #{row['id']} ({row['kind']}, {row['state']}) -> {got.status}")
-        assert got.status in (200, 404, 409), got.json
-        if unheard and got.status == 200:
-            self.spoiled.add(self.ids[row["message_id"]])
+        # Discarded, gone, or (502) a move that may have reached the server, which couldn't be asked to put it back.
+        assert got.status in (200, 404, 409, 502), got.json
 
     def retry(self):
         rows = self.stuck_rows()
@@ -445,9 +423,8 @@ class Walk:
             # nothing can tell that copy from one put there on purpose, so it stays. A stray, never a loss.
             assert len(live) == 1 or (self.half_moved and live), (name, where)
             assert rows and set(rows) <= set(server), (name, where)
-            if name not in self.spoiled:              # one of those may be listed only where it is flagged \\Deleted
-                unlisted = {(name, box) for _, box, uid, _ in live if (box, uid) not in rows}
-                assert unlisted <= self.doubled and len(unlisted) < len(live), (name, where)
+            unlisted = [(box, uid) for _, box, uid, _ in live if (box, uid) not in rows]
+            assert not unlisted, (name, unlisted, where)
             for at, row in rows.items():
                 flags = server[at]
                 assert (row["flagged"], row["seen"]) == ("\\Flagged" in flags, "\\Seen" in flags), (name, where)
@@ -474,10 +451,6 @@ def live_boxes(world, name):
     return [box for _, box, _, flags in world.where(name)["server"] if "\\Deleted" not in flags]
 
 
-@pytest.mark.xfail(strict=True, reason="An Undo or a Discard of a move not yet applied gives its row back and asks no "
-                   "server (Reversals::settled_with_command, MailCommands::discard), though `begun` says a try may have "
-                   "reached one: where that try moved the message and its answer was lost, the message stays where "
-                   "the move put it, or flagged \\Deleted in the Inbox with its copy filed, and the Inbox lists it (#93)")
 @pytest.mark.parametrize("way_out", ["undo", "discard"])
 @pytest.mark.parametrize("has_move", [True, False], ids=["move", "copy-and-expunge"])
 def test_a_move_the_server_made_unheard_is_put_back(app, world, has_move, way_out):
@@ -497,9 +470,6 @@ def test_a_move_the_server_made_unheard_is_put_back(app, world, has_move, way_ou
     assert live_boxes(world, RECEIPT) == ["INBOX"]
 
 
-@pytest.mark.xfail(strict=True, reason="An Undo forgets every row of the Message-ID in the folder its move went to "
-                   "(Reversals::forget_left), a second copy's too, which is still there on the server; that folder's "
-                   "next sync reads only what is new, so no list shows that copy again (#94)")
 def test_an_undo_leaves_listed_the_copy_it_left_behind(app, world):
     world.server.without.add("MOVE")
     world.server.drop("UID STORE", user=w.ADA)                    # the copy lands in Archive, and the move stops there
@@ -514,3 +484,35 @@ def test_an_undo_leaves_listed_the_copy_it_left_behind(app, world):
     where = world.where(RECEIPT)
     assert sorted(live_boxes(world, RECEIPT)) == ["Archive", "INBOX"]
     assert [(r["folder"], r["uid"]) for r in where["db"]] == [(box, uid) for _, box, uid, _ in where["server"]]
+
+
+PARCEL = "cy-inbox-03-unrelated.eml"                               # Cy's account is Gmail's
+
+
+@pytest.mark.parametrize("way_out", ["undo", "discard"])
+def test_a_gmail_archive_the_server_made_unheard_is_put_back(app, world, way_out):
+    before = world.where(PARCEL)
+    world.server.drop_after("UID STORE", user=w.CY)               # \Inbox comes off, and the answer never comes
+    assert app.post("/api/archive", world.copy(PARCEL)).json["status"] == "queued"
+    assert "INBOX" not in [box for _, box, _, _ in world.where(PARCEL)["server"]]
+    if way_out == "undo":
+        assert app.post("/api/undo", {}).json["ok"]
+    else:
+        [waiting] = app.get("/api/pending").json["items"]
+        assert app.post("/api/pending/discard", {"id": waiting["id"]}).json["ok"]
+    after = world.where(PARCEL)
+    assert sorted(box for _, box, _, _ in after["server"]) == sorted(box for _, box, _, _ in before["server"])
+    assert [r["folder"] for r in after["db"]] == [r["folder"] for r in before["db"]]
+
+
+def test_a_flag_change_on_its_way_shows_on_a_copy_undo_read_back_as_its_folder_syncs(app, world):
+    """Undo reads its copy back without moving the folder's watermark, so the folder's next sync stores it again: the flag
+    change still on its way stays on its row, not the flags the server has before it lands."""
+    assert app.post("/api/trash", world.copy(RECEIPT)).json["msg"] == "trashed"
+    assert app.post("/api/undo", {}).json["ok"]
+    [back] = world.where(RECEIPT)["db"]
+    world.server.drop_after("SELECT", user=w.ADA)                 # the flag's try gets no answer
+    copy = {"key": world.key(RECEIPT), "folder": "INBOX", "uid": back["uid"]}
+    assert app.post("/api/flag", {**copy, "flag": "flagged", "on": True}).json["status"] == "queued"
+    app.work("sync", w.ADA, "INBOX")
+    assert [r["flagged"] for r in world.where(RECEIPT)["db"]] == [1]
