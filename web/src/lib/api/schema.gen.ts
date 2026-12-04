@@ -2549,7 +2549,7 @@ export interface components {
             ok: true;
         };
         /** @enum {string} */
-        AiOff: "turned-off" | "no-key" | "no-model" | "no-url";
+        AiOff: "turned-off" | "no-key" | "key-in-file" | "no-model" | "no-url";
         /** @enum {string} */
         AiProvider: "anthropic" | "openai" | "gemini" | "local" | "compatible";
         /**
@@ -3080,9 +3080,12 @@ export interface components {
         /**
          * CredentialShown
          * @description `CredentialRef.masked`: its style, whether it's set, and at most a pointer to it, a Keychain item's name, an op reference
-         *     or a variable's name.
+         *     or a variable's name. `in_file` is there, true, where the only password the account has is one mailmind.config.json
+         *     holds itself, which MailMind never uses (`credential::masked_of`): `set` is false.
          */
         CredentialShown: {
+            /** In File */
+            in_file?: boolean;
             /** Item */
             item?: string | null;
             /** Ref */
@@ -4800,7 +4803,12 @@ export interface components {
             /** Thread Id */
             thread_id: string;
         };
-        /** Outbox */
+        /**
+         * Outbox
+         * @description `Outbox.tray`: the newest sends; the saves that should have reached their server by now (`drafts`); and every save
+         *     not on its server yet, due or not (`unpushed_drafts`), as removing an account warns of what only this Mac holds.
+         *     Neither names a draft whose send is queued or going.
+         */
         Outbox: {
             /** Drafts */
             drafts: components["schemas"]["WaitingDraft"][];
@@ -4811,6 +4819,8 @@ export interface components {
              * @constant
              */
             ok: true;
+            /** Unpushed Drafts */
+            unpushed_drafts: components["schemas"]["WaitingDraft"][];
         };
         /** OutboxItem */
         OutboxItem: {
@@ -5148,7 +5158,8 @@ export interface components {
          *     one whose domain's mail servers are a provider's, offered (`sure` false); none for any other. `domain` is the
          *     address's, in lower case, or None when it names none a lookup could ask about. `name` is the provider's; `settings`
          *     what its account is saved as, None where MailMind can't log in to it yet (`supported` false); `note` what the form
-         *     says before the password, and `link` where that password is made.
+         *     says before the password, and `link` where that password is made. Asked with a `host` (`Presets.preset_at`), the
+         *     provider whose IMAP server it is comes first, `sure`, as a test's words find it; else the address's, as above.
          */
         PresetFound: {
             /** Domain */
@@ -8151,6 +8162,7 @@ export interface operations {
         parameters: {
             query?: {
                 email?: string | null;
+                host?: string | null;
             };
             header?: never;
             path?: never;
