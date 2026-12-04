@@ -2,8 +2,8 @@ import Foundation
 import Observation
 
 /// Looking after the mailbox itself, as the page's Curate drawer does: senders flooding you and cleaning them up
-/// (block, sweep, unsubscribe), what each inbox holds and its sweep, the rules MailMind has learned, your filters, and
-/// what it has done. Cleaning up and sweeping both show what they would do before they do it, and a destructive one
+/// (block, sweep, unsubscribe), what each inbox holds and its sweep, the rules MailMind has learned and each sender's
+/// shelf life, your filters, and what it has done. Cleaning up and sweeping both show what they would do before they do it, and a destructive one
 /// takes a second press.
 @MainActor
 @Observable
@@ -63,6 +63,55 @@ final class CurateModel {
         }
     }
 
+    /// The shelf life a sheet holds: one being given, or one a sender or a domain has, being changed. The sheet counts
+    /// in hours or days; the server keeps hours, and says what is no shelf life.
+    struct ShelfForm: Equatable, Identifiable {
+        enum Unit: String, CaseIterable, Identifiable {
+            case hours, days
+
+            var id: Self { self }
+
+            var hours: Int { self == .days ? 24 : 1 }
+
+            var title: String {
+                switch self {
+                case .hours: String(localized: "hours")
+                case .days: String(localized: "days")
+                }
+            }
+        }
+
+        var token: String
+        var amount: String
+        var unit: Unit
+        /// One this sender has: the sheet changes it, and names no other sender.
+        var held: Bool
+
+        var id: String { held ? token : "" }
+
+        static func new() -> ShelfForm {
+            ShelfForm(token: "", amount: "", unit: .days, held: false)
+        }
+
+        /// The sheet for a shelf life of `hours` that `token` has: whole days as days, anything else as hours.
+        static func changing(_ token: String, hours: Int) -> ShelfForm {
+            hours % 24 == 0 ? ShelfForm(token: token, amount: String(hours / 24), unit: .days, held: true)
+                : ShelfForm(token: token, amount: String(hours), unit: .hours, held: true)
+        }
+
+        /// The hours the amount typed comes to, or nil for what is no whole number of hours. Whether that many may be
+        /// a shelf life is the server's to say.
+        var hours: Int? {
+            let typed = amount.trimmingCharacters(in: .whitespaces)
+            // Digits, a point and a sign, so nothing a number can also be written as ("1e3", "0x10", "inf") counts.
+            guard typed.allSatisfy({ ("0"..."9").contains($0) || $0 == "." || $0 == "-" }), let typed = Double(typed) else {
+                return nil
+            }
+            let hours = typed * Double(unit.hours)
+            return hours == hours.rounded() && abs(hours) < 9_007_199_254_740_992 ? Int(hours) : nil
+        }
+    }
+
     private(set) var flood: API.NoisySenders?
     private(set) var floodFailed = false
     private(set) var stats: API.Stats?
@@ -104,6 +153,7 @@ final class CurateModel {
         }
     }
     var filterForm: FilterForm?
+    var shelfForm: ShelfForm?
 
     @ObservationIgnored let link: CoreLink
     @ObservationIgnored let notices: DeskNotices
@@ -433,6 +483,8 @@ final class CurateModel {
             case .keep: notices.say(String(localized: "Keeping \(token)"))
             case .block: notices.say(String(localized: "Blocked \(token)"))
             case .remove: notices.say(String(localized: "Removed \(token)"))
+            // A shelf life has its own sheet, which says what it kept (`keepShelfLife`).
+            case .expire: break
             }
             stats = try? await routes.get(API.Get.Stats.self, [:])
             // A rule changed how stored mail reads.
@@ -452,6 +504,91 @@ final class CurateModel {
             return detail
         }
         return String(localized: "Rule failed")
+    }
+
+    // MARK: Shelf lives
+
+    /// Each sender's or domain's shelf life, by name.
+    var shelfLives: [(token: String, hours: Int)] {
+        (rules?.expireHours ?? [:]).map { (token: $0.key, hours: $0.value) }.sorted { $0.token < $1.token }
+    }
+
+    /// What the next round would take under the shelf life the sheet holds, read off each Inbox now: nothing is kept.
+    /// A refusal says, in the server's words, what is no sender or no shelf life; it is thrown for the sheet to show.
+    func previewShelfLife(_ form: ShelfForm) async throws -> API.ExpiryPreview? {
+        guard let routes = link.routes else { return nil }
+        guard let hours = form.hours else { throw ShelfLifeProblem.notHours }
+        return try await routes.get(API.Get.RulesExpiry.self, [
+            "token": form.token.trimmingCharacters(in: .whitespaces), "hours": String(hours)])
+    }
+
+    /// Keep the shelf life a preview was of: the sender and the hours the server read and showed.
+    func keepShelfLife(_ shown: API.ExpiryPreview) async throws {
+        guard let routes = link.routes else { return }
+        let changed = try await routes.post(API.Post.Rules.self, API.RuleBody(
+            hours: shown.hours, token: shown.token, verdict: .expire))
+        rules = changed.rules
+        notices.say(String(localized: "Mail from \(shown.token) leaves your Inbox after \(Self.lifeWords(shown.hours))"))
+        shelfForm = nil
+    }
+
+    /// No hours is no shelf life: the rule goes, and the mail stays where it is.
+    func clearShelfLife(_ token: String) async {
+        guard let routes = link.routes else { return }
+        do {
+            let changed = try await routes.post(API.Post.Rules.self, API.RuleBody(hours: 0, token: token, verdict: .expire))
+            rules = changed.rules
+            notices.say(String(localized: "Cleared the shelf life for \(token)"))
+        } catch {
+            notices.say(DeskRefusal.words(error, else: String(localized: "Couldn’t clear the shelf life")), refused: true)
+        }
+    }
+
+    /// What the sheet itself refuses, before the server is asked.
+    enum ShelfLifeProblem: Error, Equatable {
+        case notHours
+
+        var words: String {
+            switch self {
+            case .notHours: String(localized: "Say how long as a whole number of hours or days.")
+            }
+        }
+    }
+
+    /// A preview or a shelf life that wasn't kept: the sheet's own words, the server's when it refused, else
+    /// `fallback`.
+    static func shelfLifeFailed(_ error: any Error, else fallback: String) -> String {
+        (error as? ShelfLifeProblem)?.words ?? DeskRefusal.words(error, else: fallback)
+    }
+
+    /// How long a shelf life of `hours` is: in days when it comes to whole days (the page's `lifeWords`).
+    static func lifeWords(_ hours: Int) -> String {
+        hours % 24 == 0 ? countNoun(hours / 24, String(localized: "day"), String(localized: "days"))
+            : countNoun(hours, String(localized: "hour"), String(localized: "hours"))
+    }
+
+    /// What a preview found, before the person says yes (the page's `goingWords`).
+    static func goingWords(_ count: Int) -> String {
+        switch count {
+        case 0: String(localized: "Nothing in your Inbox is that old yet, so nothing goes for now.")
+        case 1: String(localized: "1 message in your Inbox is older than that, and goes to Trash the next time MailMind checks.")
+        default: String(localized: "\(count) messages in your Inbox are older than that, and go to Trash the next time MailMind checks.")
+        }
+    }
+
+    /// How many more would go than the preview names, or nil.
+    static func moreWords(_ shown: API.ExpiryPreview) -> String? {
+        shown.count > shown.examples.count ? String(localized: "and \(shown.count - shown.examples.count) more") : nil
+    }
+
+    /// The accounts a preview couldn't look at, by the names the window shows them under, or nil (the page's
+    /// `unreadWords`).
+    static func unreadWords(_ shown: API.ExpiryPreview, _ nameOf: (String) -> String) -> String? {
+        let names = shown.results.filter { $0.error != nil }.map { nameOf($0.account) }
+        guard let last = names.last else { return nil }
+        let listed = names.count == 1 ? last
+            : String(localized: "\(names.dropLast().joined(separator: ", ")) and \(last)")
+        return String(localized: "Couldn’t look at \(listed), so there may be more. Try again in a moment.")
     }
 
     /// Save the filter the sheet holds. A refusal says, in the server's words, what a filter can't look at; it is

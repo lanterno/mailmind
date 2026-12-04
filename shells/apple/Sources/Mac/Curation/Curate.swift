@@ -69,6 +69,9 @@ struct CurateSheet: View {
         .sheet(item: $model.filterForm) { form in
             FilterSheet(form: form, model: model)
         }
+        .sheet(item: $model.shelfForm) { form in
+            ShelfLifeSheet(form: form, model: model, nameOf: nameOf)
+        }
     }
 }
 
@@ -549,10 +552,47 @@ private struct RulesPage: View {
                 Text("A sender or a whole domain: keep it in your inbox always, or send it to the trash always.")
                     .font(.meadow(.ui, 12.5))
                     .foregroundStyle(meadow.ink3)
+                Rectangle().fill(meadow.line).frame(height: 1).padding(.vertical, 6)
+                MeadowSectionLabel(String(localized: "Shelf life"))
+                shelfLives
+                Button { model.shelfForm = .new() } label: {
+                    MeadowIconView(.plus, size: 15)
+                    Text("New Shelf Life…")
+                }
+                .meadowButton(small: true)
+                .disabled(model.rules == nil)
             }
             .padding(16)
         }
         .scrollContentBackground(.hidden)
+    }
+
+    /// Each sender or domain whose mail leaves the Inbox once it is old enough, with how long it stays.
+    @ViewBuilder private var shelfLives: some View {
+        let lives = model.shelfLives
+        if lives.isEmpty {
+            Text("none").font(.meadow(.ui, 12.5)).foregroundStyle(meadow.ink3)
+        } else {
+            VStack(spacing: 2) {
+                ForEach(lives, id: \.token) { life in
+                    DeskSheetRow {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(life.token).font(.meadow(.mono, 13)).foregroundStyle(meadow.ink)
+                            Text("Leaves your Inbox after \(CurateModel.lifeWords(life.hours))")
+                                .font(.meadow(.ui, 12.5))
+                                .foregroundStyle(meadow.ink3)
+                        }
+                        Spacer()
+                        Button("Change") { model.shelfForm = .changing(life.token, hours: life.hours) }
+                            .meadowButton(.quiet, small: true)
+                            .accessibilityLabel("Change the shelf life for \(life.token)")
+                        Button("Clear") { Task { await model.clearShelfLife(life.token) } }
+                            .meadowButton(.quiet, del: true, small: true)
+                            .accessibilityLabel("Clear the shelf life for \(life.token)")
+                    }
+                }
+            }
+        }
     }
 
     /// What was typed stays until the rule is kept, so a refused one can be put right rather than typed again.
@@ -710,6 +750,138 @@ struct FilterSheet: View {
         } catch {
             why = DeskRefusal.words(error, else: String(localized: "Couldn’t save the filter."))
             saving = false
+        }
+    }
+}
+
+/// A sender's or a domain's shelf life: how long its mail stays in the Inbox before it goes to Trash. The sheet shows
+/// what the next round would take before anything is kept, and the server says what is no shelf life, in words the
+/// sheet shows.
+struct ShelfLifeSheet: View {
+    let model: CurateModel
+    /// An account's name as the window shows it.
+    let nameOf: (String) -> String
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.meadow) private var meadow
+    @State private var form: CurateModel.ShelfForm
+    /// What the next round would take, of the sender and the hours the form held when it was asked.
+    @State private var shown: API.ExpiryPreview?
+    @State private var why = ""
+    @State private var busy = false
+    @FocusState private var typing: Field?
+
+    private enum Field { case token, amount }
+
+    init(form: CurateModel.ShelfForm, model: CurateModel, nameOf: @escaping (String) -> String) {
+        self.model = model
+        self.nameOf = nameOf
+        _form = State(initialValue: form)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                MeadowIconView(.hourglass, size: 18).foregroundStyle(meadow.ink2)
+                Text(form.held ? "Change shelf life" : "New shelf life")
+                    .font(.meadow(.display, 19, .bold))
+                    .foregroundStyle(meadow.ink)
+            }
+            Text("Mail from this sender or domain").font(.meadow(.ui, 13.5)).foregroundStyle(meadow.ink2)
+            TextField("name@host or domain.com", text: $form.token)
+                .focused($typing, equals: .token)
+                .deskField(focused: typing == .token)
+                .autocorrectionDisabled()
+                .disabled(form.held || busy)
+                .accessibilityLabel("Mail from this sender or domain")
+            Text("leaves your Inbox for Trash once it has been there")
+                .font(.meadow(.ui, 13.5))
+                .foregroundStyle(meadow.ink2)
+            HStack(spacing: 8) {
+                TextField("7", text: $form.amount)
+                    .focused($typing, equals: .amount)
+                    .deskField(focused: typing == .amount)
+                    .frame(width: 90)
+                    .accessibilityLabel("How long")
+                MeadowSegmentedChoice(label: String(localized: "Hours or days"), selection: $form.unit,
+                                      options: CurateModel.ShelfForm.Unit.allCases.map { ($0, $0.title) }, fills: false)
+                Spacer()
+            }
+            .disabled(busy)
+            Text("It goes whether or not you have read it or starred it. MailMind checks about once an hour. Undo doesn’t bring it back: it stays in Trash until your mail server empties that.")
+                .font(.meadow(.ui, 12.5))
+                .foregroundStyle(meadow.ink3)
+            if busy, shown == nil {
+                Text("Looking at your Inbox…").font(.meadow(.ui, 12.5)).foregroundStyle(meadow.ink3)
+            }
+            if let shown { going(shown) }
+            if !why.isEmpty {
+                Text(why).font(.meadow(.ui, 13)).foregroundStyle(meadow.rust)
+            }
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Cancel", role: .cancel) {
+                    model.shelfForm = nil
+                    dismiss()
+                }
+                .meadowButton(.quiet)
+                .keyboardShortcut(.cancelAction)
+                Button(shown == nil ? "See What Goes" : form.held ? "Save" : "Set Shelf Life") { Task { await press() } }
+                    .meadowButton(.primary)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(busy)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+        .background(meadow.paper)
+        // What was shown is of the sender and the hours it was asked about: a change to either asks again before
+        // anything is kept.
+        .onChange(of: form) {
+            shown = nil
+            why = ""
+        }
+    }
+
+    /// What the next round would take, as the server read it off the Inbox just now.
+    @ViewBuilder private func going(_ shown: API.ExpiryPreview) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(CurateModel.goingWords(shown.count)).font(.meadow(.ui, 13)).foregroundStyle(meadow.ink)
+            ForEach(Array(shown.examples.enumerated()), id: \.offset) { _, message in
+                Text("· \(message.subject.isEmpty ? String(localized: "(no subject)") : message.subject) · \(Self.when(message.arrived))")
+                    .font(.meadow(.ui, 12.5))
+                    .foregroundStyle(meadow.ink2)
+                    .lineLimit(1)
+            }
+            if let more = CurateModel.moreWords(shown) {
+                Text(more).font(.meadow(.ui, 12.5)).foregroundStyle(meadow.ink3)
+            }
+            if let unread = CurateModel.unreadWords(shown, nameOf) {
+                Text(unread).font(.meadow(.ui, 12.5)).foregroundStyle(meadow.rust)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    static func when(_ arrived: String) -> String {
+        EventWhen.moment(arrived)?.formatted(.dateTime.month(.abbreviated).day()) ?? ""
+    }
+
+    /// The first press looks at what would go; the second, with that on the sheet, keeps the shelf life.
+    private func press() async {
+        busy = true
+        why = ""
+        defer { busy = false }
+        do {
+            if let shown {
+                try await model.keepShelfLife(shown)
+                dismiss()
+            } else {
+                shown = try await model.previewShelfLife(form)
+            }
+        } catch {
+            why = CurateModel.shelfLifeFailed(error, else: shown == nil
+                ? String(localized: "Couldn’t look at your Inbox. Try again in a moment.")
+                : String(localized: "Couldn’t save the shelf life."))
         }
     }
 }
