@@ -31,6 +31,8 @@ THE_POLICY = ("sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inl
 # mm-mailbox, bodies.rs: NO_PREVIEW and PREVIEW_FAILED, what a preview says of a part it can't show and of a failure.
 NO_PREVIEW = "This file can’t be previewed. Download it to see it."
 PREVIEW_FAILED = "Couldn’t load this file."
+# mm-mailbox, bodies.rs: PREVIEW_NOT_REACHED, when the file's mail server didn't answer.
+PREVIEW_NOT_REACHED = "Couldn’t load this file: its mail server didn’t answer in time. Try again in a moment."
 # mm-mailbox, bodies.rs: PREVIEW_MAX_BYTES, the most a preview holds of one image.
 PREVIEW_MAX_BYTES = 10 << 20
 
@@ -174,7 +176,7 @@ def test_a_failure_says_so_without_naming_what_went_wrong(app, world):
     world.server.drop("UID FETCH", user=w.ADA, times=None)
     r = preview(app, names)
     body = r.body.decode()
-    assert r.status == 500 and PREVIEW_FAILED in body
+    assert r.status == 502 and PREVIEW_NOT_REACHED in body     # a server that hangs up: asking again may help
     assert r.headers["content-security-policy"] == THE_POLICY and r.headers["x-frame-options"] == "SAMEORIGIN"
     assert "<img" not in body and "data:" not in body
     for why in ("abort", "EOF", "Connection", "reset", "UID FETCH", w.ADA):
