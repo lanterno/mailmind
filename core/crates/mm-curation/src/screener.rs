@@ -1,6 +1,5 @@
-//! The Screener and a person's verdict on a sender (`mailmind.curation.application.screener`), the stored mail a rule
-//! covers classified again (`mailbox.application.sync.reclassify`, which reads only the classifier and the rules),
-//! and the audit trail as the page reads it.
+//! The Screener and a person's verdict on a sender, the stored mail a rule covers classified again (which reads only
+//! the classifier and the rules), and the audit trail as the page reads it.
 
 use std::sync::Arc;
 
@@ -124,8 +123,8 @@ impl Screener {
         }))
     }
 
-    /// Undo of a block (`Cleanup.reverse_block`, an `unblock` entry): the rule on `token` goes, and the mail it
-    /// decided is classified again. Whether that went.
+    /// Undo of a block (an `unblock` entry): the rule on `token` goes, and the mail it decided is classified again.
+    /// Whether that went.
     pub fn reverse_block(&self, token: &str) -> bool {
         let token = token_of(token);
         let removed = self.rules.change(&mut |rules| {

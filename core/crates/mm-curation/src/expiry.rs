@@ -1,6 +1,6 @@
-//! Shelf life (`mailmind.curation.application.expiry` and `domain.expiry`): INBOX mail past its expiry rule's age
-//! moves to Trash. Ages come from the live server, so the answer is right whether or not the store is synced; the move
-//! is verified, and audited before it starts. Strictly past the age, and an unknown age never expires.
+//! Shelf life: INBOX mail past its expiry rule's age moves to Trash. Ages come from the live server, so the answer is
+//! right whether or not the store is synced; the move is verified, and audited before it starts. Strictly past the
+//! age, and an unknown age never expires.
 //!
 //! A person gives a sender or a domain its shelf life, changes it or clears it (`Expiry::set`), having seen what the
 //! next round would take under it (`Expiry::preview`): the same live read the round makes, of that rule's mail alone.
@@ -36,7 +36,7 @@ pub fn expiry_rule<'a>(addr: &str, expire: &'a [(String, i64)]) -> Option<&'a (S
     if let Some(rule) = expire.iter().find(|(token, _)| *token == addr) {
         return Some(rule);
     }
-    // What follows the first @, as `str.partition` gives it: none, with no @.
+    // What follows the first @: none, with no @.
     let domain = addr.split_once('@').map_or("", |(_, domain)| domain);
     expire.iter().filter(|(token, _)| is_domain(token) && domain_covers(domain, token)).min_by_key(|(_, hours)| *hours)
 }

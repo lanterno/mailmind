@@ -1,40 +1,38 @@
-//! Text as the Python app read it. The classifier's tables were written against Python's `str` and `re`, and the
-//! buckets they gave are stored, so what's here answers as Python 3.14 does, character for character.
+//! Text as the classifier reads it. The buckets in a database the Python app wrote came of its reading of a word, of
+//! whitespace and of case, so what's here answers as it did, character for character, by Unicode 16.0.
 //!
-//! Python 3.14 knows Unicode 16.0, and so do the `regex` crate's tables, which answer every question here about what
-//! a character is. Rust's own `char::to_lowercase` knows a later Unicode, so a character Python doesn't know yet keeps
-//! its case, as it does there.
+//! The `regex` crate's tables are Unicode 16.0's, and answer every question here about what a character is. Rust's own
+//! `char::to_lowercase` knows a later Unicode, so a character Unicode 16.0 doesn't assign keeps its case.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
-/// Where Python's `\b` stands before a word: at the start, or after a character Python's `\w` doesn't match. Python's
-/// `\w` is a letter, a number or `_`; the `regex` crate's own `\w` and `\b` count marks and connector punctuation
-/// too. Case is never ignored in it, which would add the marks that fold to a letter.
+/// Where a word starts: at the start, or after a character that isn't a word's. A word's character is a letter, a
+/// number or `_`; the `regex` crate's own `\w` and `\b` count marks and connector punctuation too. Case is never
+/// ignored in it, which would add the marks that fold to a letter.
 macro_rules! word_starts {
     () => {
         r"(?-i:\A|[^\p{L}\p{N}_])"
     };
 }
 
-/// Where Python's `\b` stands after a word: at the end, or before a character Python's `\w` doesn't match.
+/// Where a word ends: at the end, or before a character that isn't a word's.
 macro_rules! word_ends {
     () => {
         r"(?-i:\z|[^\p{L}\p{N}_])"
     };
 }
 
-/// Python's `\w`: a letter, a number or `_`.
+/// A word's character: a letter, a number or `_`.
 macro_rules! word {
     () => {
         r"(?-i:[\p{L}\p{N}_])"
     };
 }
 
-/// Python's `\s`: Unicode's White_Space, and the four information separators U+001C to U+001F, which Python counts
-/// as well.
+/// Whitespace: Unicode's White_Space, and the four information separators U+001C to U+001F.
 macro_rules! space {
     () => {
         r"(?-i:[\s\x1C-\x1F])"
@@ -48,19 +46,19 @@ pub(crate) fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("a pattern written in this crate compiles")
 }
 
-/// Whether Python's `str.isspace` holds of `c`, which `strip` goes by: Unicode's White_Space, which Rust's
-/// `is_whitespace` is, and the four information separators U+001C to U+001F, which Python counts as well.
+/// Whether `c` is whitespace, which `strip` goes by: Unicode's White_Space, which Rust's `is_whitespace` is, and the
+/// four information separators U+001C to U+001F.
 pub(crate) fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-/// Python's `s.strip()`.
+/// `s` without the whitespace around it.
 pub(crate) fn strip(s: &str) -> &str {
     s.trim_matches(is_space)
 }
 
-/// Python's `s.lower()`: each character's full lowercase mapping, and a capital sigma as Python reads where it
-/// stands. A character Python's Unicode doesn't know stays as it is.
+/// `s` in lower case: each character's full lowercase mapping, and a capital sigma by where it stands
+/// (`final_sigma`). A character Unicode 16.0 doesn't assign stays as it is.
 pub(crate) fn lower(s: &str) -> Cow<'_, str> {
     if s.is_ascii() {
         return if s.bytes().any(|b| b.is_ascii_uppercase()) {
@@ -73,7 +71,7 @@ pub(crate) fn lower(s: &str) -> Cow<'_, str> {
     for (at, c) in s.char_indices() {
         if c == 'Σ' {
             out.push(if final_sigma(s, at) { 'ς' } else { 'σ' });
-        } else if c.to_lowercase().eq([c]) || !KNOWN_TO_PYTHON.is_match(c.encode_utf8(&mut [0; 4])) {
+        } else if c.to_lowercase().eq([c]) || !IN_UNICODE_16.is_match(c.encode_utf8(&mut [0; 4])) {
             out.push(c);
         } else {
             out.extend(c.to_lowercase());
@@ -82,8 +80,8 @@ pub(crate) fn lower(s: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Whether the capital sigma at byte `at` ends a word, as Python decides it: a cased letter comes before it, past any
-/// case-ignorable characters, and none comes after it.
+/// Whether the capital sigma at byte `at` ends a word, by Unicode's Final_Sigma: a cased letter comes before it, past
+/// any case-ignorable characters, and none comes after it.
 fn final_sigma(s: &str, at: usize) -> bool {
     CASED_BEFORE.is_match(&s[..at]) && !CASED_AFTER.is_match(&s[at + 'Σ'.len_utf8()..])
 }
@@ -93,11 +91,11 @@ static CASED_BEFORE: LazyLock<Regex> =
 static CASED_AFTER: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"\A\p{Case_Ignorable}*[\p{Cased}--\p{Case_Ignorable}]"));
 
-/// A character assigned by Unicode 16.0, the one Python 3.14 knows.
-static KNOWN_TO_PYTHON: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A\p{Age=16.0}"));
+/// A character assigned by Unicode 16.0.
+static IN_UNICODE_16: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A\p{Age=16.0}"));
 
-/// How many characters of `s` Python's `str.isdigit` holds of: a decimal digit (Nd), or one Unicode gives a digit
-/// value without making it decimal, as `²` and `①` are. The list is Python 3.14's, which no `regex` class names.
+/// How many characters of `s` are digits: a decimal digit (Nd), or one Unicode gives a digit value without making it
+/// decimal, as `²` and `①` are. The list is Unicode 16.0's Numeric_Type=Digit, which no `regex` class names.
 pub(crate) fn digits(s: &str) -> usize {
     if s.is_ascii() { s.bytes().filter(u8::is_ascii_digit).count() } else { DIGIT.find_iter(s).count() }
 }
@@ -111,9 +109,9 @@ static DIGIT: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-/// `s` as a pattern that ignores case reads it. Python's `re.IGNORECASE` matches `i` with `İ` and `ı` too, as their
-/// simple case mappings lead there, and the `regex` crate's case folding doesn't. So each is written `i`, which
-/// changes nothing else a pattern here asks of it: all three are letters, one character each.
+/// `s` as a pattern that ignores case reads it. Such a pattern takes `İ` and `ı` for `i` too, as their simple case
+/// mappings lead there, and the `regex` crate's case folding doesn't. So each is written `i`, which changes nothing
+/// else a pattern here asks of it: all three are letters, one character each.
 pub(crate) fn i_folded(s: &str) -> Cow<'_, str> {
     if s.contains(['\u{130}', '\u{131}']) {
         Cow::Owned(s.replace(['\u{130}', '\u{131}'], "i"))

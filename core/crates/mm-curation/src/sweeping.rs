@@ -1,10 +1,9 @@
-//! Sweeping an inbox (`mailmind.curation.application.sweep`, `domain.live` and `mailbox.application.bulk_moves`):
-//! classify it as the server shows it now, then move its junk to Trash, verified and audited. Mail is read live before
-//! anything moves, so a stored row can't send the wrong message anywhere. Starred and unread mail stays where it is,
-//! whatever it is. A plan names what would go, bucket by bucket, with its senders and subjects, so a person sees it
-//! before saying yes. What a sweep moves goes on the undo stack under one group, so one Undo puts it all back from
-//! Trash, each message found there by its Message-ID, an account's on one session. Each account's work is on its own
-//! gate.
+//! Sweeping an inbox: classify it as the server shows it now, then move its junk to Trash, verified and audited. Mail
+//! is read live before anything moves, so a stored row can't send the wrong message anywhere. Starred and unread mail
+//! stays where it is, whatever it is. A plan names what would go, bucket by bucket, with its senders and subjects, so
+//! a person sees it before saying yes. What a sweep moves goes on the undo stack under one group, so one Undo puts it
+//! all back from Trash, each message found there by its Message-ID, an account's on one session. Each account's work
+//! is on its own gate.
 //!
 //! Once the account's first scan has read its INBOX whole, a plan comes from the stored INBOX at once
 //! (`ScannedInbox`): no server is asked and no gate waited for, where reading every message's headers off a big Inbox

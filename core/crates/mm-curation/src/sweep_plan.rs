@@ -1,6 +1,6 @@
-//! What a sweep would take, worked out from mail already stored (`mailmind.curation.domain.sweep_plan`, and
-//! `application.sweep`'s `plan_stored`): how an inbox falls into buckets and which of it is junk. No server is asked,
-//! so the Curate drawer's counts are instant; a sweep still reads the inbox live before it moves anything.
+//! What a sweep would take, worked out from mail already stored: how an inbox falls into buckets and which of it is
+//! junk. No server is asked, so the Curate drawer's counts are instant; a sweep still reads the inbox live before it
+//! moves anything.
 
 use std::sync::Arc;
 
@@ -82,7 +82,7 @@ pub fn tally(mail: impl IntoIterator<Item = (Bucket, String)>) -> Map<String, Va
     out
 }
 
-/// The senders who sent most, at most `TOP_SENDERS` of them, the first to come ahead on a tie (`Counter.most_common`).
+/// The senders who sent most, at most `TOP_SENDERS` of them, the first to come ahead on a tie.
 fn most_common(senders: &[String]) -> Vec<&str> {
     let mut counted: Vec<(&str, usize)> = Vec::new();
     for sender in senders {

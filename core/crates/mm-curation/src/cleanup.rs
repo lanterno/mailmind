@@ -1,6 +1,5 @@
-//! Who to clean up after first (`mailmind.curation.domain.noise`, `application.cleanup.Cleanup.senders`): the senders
-//! of the most unread recent marketing and notifications, which no rule decides yet. The database alone: no AI, no
-//! mail server.
+//! Who to clean up after first: the senders of the most unread recent marketing and notifications, which no rule
+//! decides yet. The database alone: no AI, no mail server.
 
 use std::sync::Arc;
 

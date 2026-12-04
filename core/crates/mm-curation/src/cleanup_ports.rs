@@ -1,7 +1,7 @@
-//! What a sender's cleanup, its unsubscribe, a sweep and expiry need of the world (`mailmind.curation.application.ports`): the
-//! stored mail they read and Curation's own tables, the mail servers, the two ways an unsubscribe goes out, the sweep
-//! trail and the confirm tokens. The store and the program implement them; what they ask of the Mailbox's filing is
-//! Curation's `ports::Filing`.
+//! What a sender's cleanup, its unsubscribe, a sweep and expiry need of the world: the stored mail they read and
+//! Curation's own tables, the mail servers, the two ways an unsubscribe goes out, the sweep trail and the confirm
+//! tokens. The store and the program implement them; what they ask of the Mailbox's filing is Curation's
+//! `ports::Filing`.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -109,8 +109,7 @@ pub trait SweepTrail: Send + Sync + fmt::Debug {
     fn cleaned_up(&self, from_addr: &str, token: &str, swept: usize, status: &str) -> Result<(), Fault>;
 }
 
-/// Confirm tokens (`perimeter.tokens`), under this run's secret: proof that this server showed a person this very
-/// thing a moment ago.
+/// Confirm tokens, under this run's secret: proof that this server showed a person this very thing a moment ago.
 pub trait ConfirmTokens: Send + Sync + fmt::Debug {
     /// A token for `purpose` and what was shown, minted at `now`, in whole seconds.
     fn mint(&self, purpose: &str, subject: &[Option<String>], now: i64) -> String;

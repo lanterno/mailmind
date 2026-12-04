@@ -1,5 +1,4 @@
-//! The rule book as it is kept, and who is worth cleaning up after, held to the Python app's answers
-//! (tests/unit/curation/test_rulebook.py, test_noise.py).
+//! The rule book as it is kept, and who is worth cleaning up after.
 
 use mm_curation::cleanup::{BUCKETS, LIMIT, MIN_COUNT, age_in_days, noise_score, ranked};
 use mm_curation::ports::NoisySender;
@@ -174,10 +173,10 @@ fn a_candidate_is_its_rows_numbers_and_what_they_come_to() {
 }
 
 #[test]
-fn the_ratio_and_the_score_are_shown_to_two_places_as_python_rounds() {
+fn the_ratio_and_the_score_are_shown_to_two_places_a_tie_to_the_even_one() {
     let got = &ranked(&[row("a@news.example.test", 7, 2, Some(NOW), "newsletters/marketing")], NOW, 40)[0];
     assert_eq!((got.unseen_ratio, got.score), (0.29, 3.5));
-    // A tie at the third place rounds to even, as Python's round does.
+    // A tie at the third place rounds to even.
     let got = &ranked(&[row("a@news.example.test", 8, 1, Some(NOW), "newsletters/marketing")], NOW, 40)[0];
     assert_eq!(got.unseen_ratio, 0.12);
 }

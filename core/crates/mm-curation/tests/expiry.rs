@@ -1,7 +1,6 @@
-//! Expiry, held to the Python app's answers (tests/unit/curation/test_expire.py and test_expiry_rounds.py): which
-//! rule covers a sender, which mail is past its age, what is read of a message, then one account's pass, its turn on
-//! the gate and the background round, on fakes behind Curation's ports. Then a shelf life as a person gives one: set,
-//! changed and cleared, and the preview of what the next round would take under it.
+//! Expiry: which rule covers a sender, which mail is past its age, what is read of a message, then one account's pass,
+//! its turn on the gate and the background round, on fakes behind Curation's ports. Then a shelf life as a person
+//! gives one: set, changed and cleared, and the preview of what the next round would take under it.
 
 #![allow(clippy::unwrap_used)]
 

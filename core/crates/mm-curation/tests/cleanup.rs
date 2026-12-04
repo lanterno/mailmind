@@ -1,7 +1,6 @@
-//! A sender's cleanup and its unsubscribe, held to the Python app's answers (tests/unit/curation/test_cleanup_plan.py,
-//! test_unsubscribe_attempt.py, test_unsub_capture.py and test_batch_cleanup.py): what a cleanup is before anything
-//! happens, what trying a way out comes to, where the way comes from, and that a way this server can't send yet
-//! changes nothing. On fakes behind Curation's ports, with no database and no I/O.
+//! A sender's cleanup and its unsubscribe: what a cleanup is before anything happens, what trying a way out comes to,
+//! where the way comes from, and that a way this server can't send yet changes nothing. On fakes behind Curation's
+//! ports, with no database and no I/O.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -300,7 +299,7 @@ fn a_mailtos_subject_stays_on_one_line_and_its_text_keeps_one_paragraph_break() 
 }
 
 #[test]
-fn a_mailto_goes_as_python_writes_it_with_crlf() {
+fn a_mailto_goes_with_its_headers_in_order_and_crlf() {
     let to = Mailto {
         to: "unsubscribe@loom.example.test".into(),
         subject: "unsubscribe ada".into(),

@@ -1,7 +1,6 @@
-//! Cleaning up after one sender, or many (`mailmind.curation.application.cleanup` and `domain.cleanup_plan`): what it
-//! would do, and doing it. The block and the sweep can be undone, so they stand whatever comes of the unsubscribe,
-//! which can't be and wants a preview's token. The sweep goes through the Mailbox's filing, a message at a time as a
-//! click on it would, so a server that's away queues it.
+//! Cleaning up after one sender, or many: what it would do, and doing it. The block and the sweep can be undone, so
+//! they stand whatever comes of the unsubscribe, which can't be and wants a preview's token. The sweep goes through
+//! the Mailbox's filing, a message at a time as a click on it would, so a server that's away queues it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -155,7 +154,7 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
-/// Is this a token at all, and of the last `life` seconds (`tokens.in_date`)? Asked first, as going on costs something.
+/// Is this a token at all, and of the last `life` seconds? Asked first, as going on costs something.
 pub fn in_date(token: &str, now: i64, life: i64) -> bool {
     let ts = token.split_once('.').map_or(token, |(ts, _)| ts);
     if ts.is_empty() || ts.len() > 12 || !ts.bytes().all(|b| b.is_ascii_digit()) {

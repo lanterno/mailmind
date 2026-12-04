@@ -1,6 +1,6 @@
-//! What Curation's use cases need of the world (`mailmind.curation.application.ports`): the rule book, the stored mail
-//! by sender and in each inbox, the accounts, the audit trail, and what it asks of the Mailbox and of Discovery. The store
-//! (`mm-store`) and the program implement them; Curation knows no other context.
+//! What Curation's use cases need of the world: the rule book, the stored mail by sender and in each inbox, the
+//! accounts, the audit trail, and what it asks of the Mailbox and of Discovery. The store (`mm-store`) and the program
+//! implement them; Curation knows no other context.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -125,7 +125,7 @@ pub trait AuditTrail: Send + Sync + fmt::Debug {
     fn newest(&self, n: i64) -> Result<(Vec<Value>, bool), Fault>;
 }
 
-/// Where a new filter's id comes from: `f-` and 8 random bytes in URL-safe base64, as `secrets.token_urlsafe(8)`.
+/// Where a new filter's id comes from: `f-` and 8 random bytes in URL-safe base64.
 pub trait FilterIds: Send + Sync + fmt::Debug {
     fn filter_id(&self) -> Result<String, Fault>;
 }

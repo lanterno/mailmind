@@ -1,6 +1,5 @@
-//! A person's filters judged of a message as it arrives, as the Python app's `tests/unit/curation/
-//! test_filters_on_arrival.py` has them: what the filters it fits ask comes together, one no filter fits is asked
-//! nothing, and a store that can't judge them asks nothing and stops nothing.
+//! A person's filters judged of a message as it arrives: what the filters it fits ask comes together, one no filter
+//! fits is asked nothing, and a store that can't judge them asks nothing and stops nothing.
 
 #![allow(clippy::unwrap_used)]
 

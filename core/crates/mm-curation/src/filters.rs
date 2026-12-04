@@ -1,5 +1,5 @@
-//! A person's filters (`mailmind.curation.application.filters`): what to do with new mail that fits a search. They
-//! live in the rule book; whether a search can be one is Discovery's to say.
+//! A person's filters: what to do with new mail that fits a search. They live in the rule book; whether a search can
+//! be one is Discovery's to say.
 
 use std::sync::Arc;
 

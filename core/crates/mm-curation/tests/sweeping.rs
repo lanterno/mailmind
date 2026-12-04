@@ -1,6 +1,5 @@
-//! A sweep, held to the Python app's answers (tests/unit/mailbox/test_bulk_moves.py, and what
-//! tests/api/test_http_settings.py's sweep shows): the moves checked and tried once more, then the sweep of an account
-//! on fakes behind Curation's ports, its plan read off the server or from the stored INBOX.
+//! A sweep, held to what tests/api/test_http_settings.py's sweep shows: the moves checked and tried once more, then
+//! the sweep of an account on fakes behind Curation's ports, its plan read off the server or from the stored INBOX.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};

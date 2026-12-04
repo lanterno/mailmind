@@ -1,7 +1,6 @@
-//! Leaving a sender's list (`mailmind.curation.domain.unsubscribe`, `application.unsubscribe` and
-//! `content.mime.list_unsub`): what a sender's mail says of the way out, what that way is, and what trying it once
-//! comes to. An attempt that got somewhere is latched by the sender's key, so a repeat never fires again, and anything
-//! else stays retryable.
+//! Leaving a sender's list: what a sender's mail says of the way out, what that way is, and what trying it once comes
+//! to. An attempt that got somewhere is latched by the sender's key, so a repeat never fires again, and anything else
+//! stays retryable.
 //!
 //! Two ways out send something: a one-click POST to the list's host (RFC 8058), and a message from each account the
 //! sender wrote to. Each goes through a port (`SafeHttp`, `SystemSend`), and a port that can't send yet says so before
@@ -19,7 +18,7 @@ use crate::text::{lower, strip};
 
 /// Seconds a preview's confirm token stands.
 pub const TOKEN_LIFE: i64 = 600;
-/// The ways out a list's headers name (`mime.list_unsub`), `none` among them.
+/// The ways out a list's headers name (`list_unsub`), `none` among them.
 pub const WAYS_OUT: [&str; 4] = ["one-click", "mailto", "http-page", "none"];
 /// What a confirm token is for, which a token minted for anything else isn't.
 pub const TOKEN_PURPOSE: &str = "cleanup";
@@ -67,7 +66,7 @@ impl UnsubWay {
     }
 }
 
-/// Python's `\s+` removed: Unicode's White_Space and the four information separators.
+/// `text` with its whitespace removed: Unicode's White_Space and the four information separators.
 fn unspaced(text: &str) -> String {
     text.chars().filter(|c| !crate::text::is_space(*c)).collect()
 }
@@ -81,7 +80,7 @@ pub fn list_unsub(lu: &str, post: &str) -> UnsubWay {
     let lup = lower(&unspaced(post)).into_owned();
     let mut uris = Vec::new();
     let mut rest = lu;
-    // re.findall(r"<([^>]+)>", lu): each `<` with at least one character and a `>` after it.
+    // Each `<` with at least one character and a `>` after it.
     while let Some(open) = rest.find('<') {
         let after = &rest[open + 1..];
         match after.find('>') {
@@ -130,7 +129,7 @@ pub fn list_unsub_stored(raw: &str) -> UnsubWay {
     list_unsub(lu, post)
 }
 
-/// The way out a raw message's headers offer (`parse_list_unsub`).
+/// The way out a raw message's headers offer.
 pub fn parse_list_unsub(raw: &[u8]) -> UnsubWay {
     list_unsub_stored(&mm_content::mime::fields(raw).unsub_raw)
 }
@@ -140,7 +139,7 @@ pub fn said(parsed: UnsubWay) -> UnsubWay {
     if parsed.offers_a_way() { parsed } else { UnsubWay::none() }
 }
 
-/// Python's `urllib.parse.unquote`: each `%XX` a byte, the bytes read as UTF-8 with what isn't replaced.
+/// `text` with its percent escapes undone: each `%XX` a byte, the bytes read as UTF-8 with what isn't replaced.
 fn unquote(text: &str) -> String {
     if !text.contains('%') {
         return text.to_owned();
@@ -164,7 +163,7 @@ fn unquote(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The parts of a URL `urllib.parse.urlsplit` reads: (netloc, path, query), its fragment left off.
+/// A URL's parts after its scheme: (netloc, path, query), its fragment left off.
 fn split_url(uri: &str) -> (&str, &str, &str) {
     let after_scheme = uri.split_once(':').map_or(uri, |(_, rest)| rest);
     let (netloc, rest) = match after_scheme.strip_prefix("//") {
@@ -179,7 +178,7 @@ fn split_url(uri: &str) -> (&str, &str, &str) {
     (netloc, path, query)
 }
 
-/// Who a `mailto:` writes to, and the subject and body it asks for (`urlparse` and `parse_qs`).
+/// Who a `mailto:` writes to, and the subject and body it asks for.
 fn mailto_parts(uri: &str) -> (Option<String>, Option<String>, Option<String>) {
     let (_, path, query) = split_url(uri);
     let to = Some(strip(&unquote(path)).to_owned()).filter(|t| !t.is_empty());
@@ -200,7 +199,7 @@ fn mailto_parts(uri: &str) -> (Option<String>, Option<String>, Option<String>) {
     (to, subject, body)
 }
 
-/// The host an https URI names, lower-case, as `urlparse(uri).hostname` reads it; None where it names none.
+/// The host an https URI names, past any login and without its port, lower-case; None where it names none.
 fn hostname(uri: &str) -> Option<String> {
     let (netloc, _, _) = split_url(uri);
     let info = netloc.rsplit_once('@').map_or(netloc, |(_, info)| info);
@@ -332,7 +331,7 @@ pub fn mailto_of(info: &UnsubWay) -> Option<Mailto> {
     Some(Mailto { to, subject, text: breaks_kept_short(text).chars().take(TEXT_MAX).collect() })
 }
 
-/// `re.sub(r"[\r\n]{3,}", "\n\n", text)`.
+/// `text` with each run of three or more line breaks, `\r` or `\n`, made two `\n`.
 fn breaks_kept_short(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut run = String::new();
@@ -379,8 +378,8 @@ pub fn stored<E>(
     Ok(None)
 }
 
-/// A message as it goes from `from` to a list's mailto: (`email.message.EmailMessage`, written with SMTP's CRLF):
-/// the headers Python writes, in its order, and the text as 7bit, or 8bit where it isn't ASCII.
+/// A message as it goes from `from` to a list's mailto:, written with SMTP's CRLF: its headers in this order, a
+/// subject that isn't ASCII as a base64 encoded word, and the text as 7bit, or 8bit where it isn't ASCII.
 pub fn mailto_message(from: &str, mailto: &Mailto, date: &str, message_id: &str) -> Vec<u8> {
     let subject = if mailto.subject.is_ascii() {
         mailto.subject.clone()
@@ -419,7 +418,7 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// `email.utils.format_datetime` of a moment in UTC: `Mon, 02 Nov 2026 12:00:00 +0000`.
+/// A moment in UTC as RFC 5322 writes a date: `Mon, 02 Nov 2026 12:00:00 +0000`.
 pub fn mail_date(at: Moment) -> String {
     const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -504,7 +503,7 @@ impl Unsubscribing {
         Unsubscribing { mail, headers, http, send, ids, clock, writes_allowed, pace: Pace::default() }
     }
 
-    /// Whether this process may write to a mail server or anywhere else outside (`profile.writes_allowed`).
+    /// Whether this process may write to a mail server or anywhere else outside.
     pub fn writes_allowed(&self) -> bool {
         self.writes_allowed
     }

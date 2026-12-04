@@ -1,5 +1,5 @@
-//! The person's keep and block rules, each sender's shelf life and the filters, as the `rules` document holds them
-//! (`mailmind.curation.domain.rulebook` and `domain.filters`): what a rule covers and what a change leaves.
+//! The person's keep and block rules, each sender's shelf life and the filters, as the `rules` document holds them:
+//! what a rule covers and what a change leaves.
 //!
 //! Expiry is separate from keep and block: a kept sender can also expire. Keep decides what the classifier shows,
 //! expiry how long it stays.
@@ -46,7 +46,8 @@ pub struct Rules {
     pub filters: Vec<Filter>,
 }
 
-/// Python's `int()` of what JSON parsed, as a shelf life's hours are read.
+/// The whole number a shelf life's hours are in a document: true is 1 and false 0, a number loses its fraction, and a
+/// text is read without the whitespace around it or its underscores. None for anything else.
 fn hours(value: &Value) -> Option<i64> {
     match value {
         Value::Bool(b) => Some(i64::from(*b)),
@@ -56,7 +57,7 @@ fn hours(value: &Value) -> Option<i64> {
     }
 }
 
-/// Python's truth of what JSON parsed.
+/// Whether a value in a document says something: null, false, 0 and an empty text, list or object don't.
 fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => false,
@@ -74,7 +75,7 @@ impl Rules {
     }
 
     /// The rules a document held, lowered, without repeats, and only the shelf lives that are positive. None for a
-    /// shape that isn't rules, where Python raised.
+    /// shape that isn't rules.
     pub fn normalized(raw: &Value) -> Option<Rules> {
         let raw = raw.as_object()?;
         let mut rules = Rules::default();

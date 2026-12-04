@@ -1,7 +1,5 @@
-//! The classifier, as the Python app ran it: every expected value here is what
-//! `mailmind.curation.domain.classifier.classify` returned for the same arguments, before it called this crate, but
-//! where a test says the core fixed a bug since. The Python suite holds the two to the same answers over many more
-//! (tests/unit/curation/test_classifier_in_rust.py).
+//! The classifier: a message's bucket, how sure it is and why. Every expected value here is the one in a database the
+//! Python app wrote, but where a test says what a pattern keeps out.
 
 use std::sync::LazyLock;
 
@@ -15,10 +13,10 @@ fn sets(keep_senders: &[&str], block_senders: &[&str], keep_domains: &[&str], bl
 
 static NONE: LazyLock<RuleSets> = LazyLock::new(RuleSets::default);
 
-/// The Python unit suite's rule book.
+/// A rule book of one kept domain and one blocked.
 static UNIT: LazyLock<RuleSets> = LazyLock::new(|| sets(&[], &[], &["work-example.test"], &["spam-platform.test"]));
 
-/// The Python characterization suite's rule book, where every scope disagrees with another.
+/// A rule book where every scope disagrees with another.
 static PRECEDENCE: LazyLock<RuleSets> = LazyLock::new(|| {
     sets(
         &["both@rules.example.test"],
@@ -28,8 +26,7 @@ static PRECEDENCE: LazyLock<RuleSets> = LazyLock::new(|| {
     )
 });
 
-/// A keep rule for each address `a_sender_rule_names_the_address_python_lower_cased` sends, as Python's
-/// `strip().lower()` wrote it.
+/// A keep rule for each address `a_sender_rule_names_the_address_lower_cased` sends, stripped and lower-cased.
 static ADDRESSES: LazyLock<RuleSets> = LazyLock::new(|| {
     sets(
         &[
@@ -297,7 +294,7 @@ fn rules_come_first_in_their_order() {
 
 #[test]
 fn medi_is_medical_but_media_and_medium_are_not() {
-    // Fixed in the core: Python's `\bmedi` took both for medical, so their mail was never junk.
+    // Kept out: media and medium, which `medi` at a word's start alone would take for medical, their mail never junk.
     const PROTECTED: [&str; 3] = ["personal/protected", "high", "government/education/medical/financial domain"];
     const NOTIFIED: [&str; 3] = ["automated-notifications", "med", "no-reply / notification address"];
     assert_eq!(said("noreply@medium.example", "Your weekly digest", "", false, &NONE), NOTIFIED);
@@ -311,7 +308,7 @@ fn medi_is_medical_but_media_and_medium_are_not() {
 
 #[test]
 fn wise_com_and_stripe_com_are_whole_labels() {
-    // Fixed in the core: Python's `wise\.com` matched likewise.com, and `stripe\.com$` pinstripe.com.
+    // Kept out: likewise.com, which ends like wise.com, and pinstripe.com, which ends like stripe.com.
     const PROTECTED: [&str; 3] = ["personal/protected", "high", "government/education/medical/financial domain"];
     const UNCLASSIFIED: [&str; 3] = ["other/personal-ish", "low", "unclassified \u{2014} review"];
     for domain in ["wise.com", "x.wise.com", "wise.com.au", "stripe.com", "x.stripe.com", "WISE.COM"] {
@@ -324,7 +321,7 @@ fn wise_com_and_stripe_com_are_whole_labels() {
 
 #[test]
 fn no_hospitality_is_a_hospital_and_no_revolution_is_revolut() {
-    // Fixed in the core: Python's `hospital` and `revolut` matched both.
+    // Kept out: the longer words that hold `hospital` and `revolut`.
     const PROTECTED: [&str; 3] = ["personal/protected", "high", "government/education/medical/financial domain"];
     const UNCLASSIFIED: [&str; 3] = ["other/personal-ish", "low", "unclassified \u{2014} review"];
     for domain in ["cityhospital.example", "x.hospital", "x.hospitali", "x.hospitalit", "hospitalitx.example"] {
@@ -340,7 +337,7 @@ fn no_hospitality_is_a_hospital_and_no_revolution_is_revolut() {
 
 #[test]
 fn a_matrix_counts_glued_into_a_name_and_a_cycler_where_a_word_starts() {
-    // Fixed in the core: Python's `matrix` and `cycler` counted anywhere, so a person's word was fraud.
+    // Kept out: `matrix` and `cycler` anywhere at all, which would make a person's word fraud.
     const SPAM: [&str; 3] = ["spam/scam", "high", "fraud/MLM pattern"];
     const PERSON: [&str; 3] = ["other/personal-ish", "med", "person on a personal mailbox"];
     for subject in ["Matrixforall", "the CashMatrix", "matrix_plan", "matrix2", "2matrix", "Cycler", "1-up cycler"] {
@@ -355,7 +352,7 @@ fn a_matrix_counts_glued_into_a_name_and_a_cycler_where_a_word_starts() {
 
 #[test]
 fn a_weak_phrase_counts_where_a_word_starts() {
-    // Fixed in the core: Python found each inside a longer word.
+    // Kept out: each phrase inside a longer word.
     const SPAM: [&str; 3] = ["spam/scam", "high", "fraud/MLM pattern"];
     const PERSON: [&str; 3] = ["other/personal-ish", "med", "person on a personal mailbox"];
     for subject in ["get paid", "(earn $5)", "-be your own boss"] {
@@ -396,7 +393,7 @@ fn a_weak_phrase_counts_where_a_word_starts() {
 
 #[test]
 fn ck_page_is_whole_labels() {
-    // Fixed in the core: Python found the marker inside nick.page, a person's domain.
+    // Kept out: the marker inside nick.page, a person's domain.
     const BULK: [&str; 3] = ["newsletters/marketing", "high", "bulk email-service-provider domain"];
     const UNCLASSIFIED: [&str; 3] = ["other/personal-ish", "low", "unclassified \u{2014} review"];
     for domain in ["ck.page", "x.ck.page", "ck.page.example", "x.CK.Page"] {
@@ -408,7 +405,7 @@ fn ck_page_is_whole_labels() {
 }
 
 #[test]
-fn an_address_is_read_as_python_lower_cased_and_stripped_it() {
+fn an_address_is_read_lower_cased_and_stripped() {
     assert_eq!(
         said("  Lin@Studio.Example.Test\u{9}", "hi", "", false, &NONE),
         ["other/personal-ish", "low", "unclassified \u{2014} review"]
@@ -426,7 +423,7 @@ fn an_address_is_read_as_python_lower_cased_and_stripped_it() {
 }
 
 #[test]
-fn a_sender_rule_names_the_address_python_lower_cased() {
+fn a_sender_rule_names_the_address_lower_cased() {
     assert_eq!(
         said("  Lin@Studio.Example.Test\u{9}", "hi", "", false, &ADDRESSES),
         ["personal/protected", "high", "kept by rule (sender)"]
@@ -439,7 +436,7 @@ fn a_sender_rule_names_the_address_python_lower_cased() {
         said("\u{3000}Ada@Example.Test\u{85}", "hi", "", false, &ADDRESSES),
         ["personal/protected", "high", "kept by rule (sender)"]
     );
-    // A capital sigma that ends a word lowers to a final sigma, where Python says a word ends.
+    // A capital sigma that ends a word lowers to a final sigma.
     assert_eq!(
         said("\u{391}\u{3a3}@example.test", "hi", "", false, &ADDRESSES),
         ["personal/protected", "high", "kept by rule (sender)"]
@@ -460,7 +457,7 @@ fn a_sender_rule_names_the_address_python_lower_cased() {
         said("\u{391}'\u{3a3}@example.test", "hi", "", false, &ADDRESSES),
         ["personal/protected", "high", "kept by rule (sender)"]
     );
-    // U+A7CE came after Unicode 16, so Python neither lowers it nor counts it as a letter.
+    // U+A7CE came after Unicode 16, so it is neither lowered nor counted as a letter.
     assert_eq!(
         said("\u{391}\u{3a3}\u{a7ce}@example.test", "hi", "", false, &ADDRESSES),
         ["personal/protected", "high", "kept by rule (sender)"]
@@ -502,8 +499,8 @@ fn an_empty_domain_rule_covers_what_has_no_domain() {
 }
 
 #[test]
-fn word_boundaries_are_pythons() {
-    // A mark isn't a word character to Python, so a word ends before one.
+fn a_word_is_letters_numbers_and_underscores() {
+    // A mark isn't a word's character, so a word ends before one.
     assert_eq!(
         said("lin@example.test", "Your refund\u{301}", "", false, &NONE),
         ["receipts/transactional", "med", "transactional/receipt signal"]
@@ -538,8 +535,8 @@ fn word_boundaries_are_pythons() {
         said("lin@example.test", "Order #123", "", false, &NONE),
         ["receipts/transactional", "med", "transactional/receipt signal"]
     );
-    // Fixed in the core: Python's `\b` after `order #` wanted a word right after the sign, so an order number
-    // written with a space wasn't a receipt. `order no.` still wants a word after it.
+    // `order #` wants no word right after the sign, so an order number written with a space is a receipt too.
+    // `order no.` still wants a word after it.
     for subject in ["Order # 123", "order #: 5", "Your order #", "order #\u{301}"] {
         assert_eq!(
             said("lin@example.test", subject, "", false, &NONE),
@@ -593,8 +590,8 @@ fn word_boundaries_are_pythons() {
 }
 
 #[test]
-fn case_is_ignored_as_python_ignored_it() {
-    // Python matches `i` with a dotted capital I and a dotless small i, `s` with a long s, and `k` with the Kelvin sign.
+fn ignoring_case_takes_each_letter_that_maps_to_the_one_asked() {
+    // `i` matches a dotted capital I and a dotless small i, `s` a long s, and `k` the Kelvin sign.
     assert_eq!(
         said("lin@example.test", "RECE\u{130}PT", "", false, &NONE),
         ["receipts/transactional", "med", "transactional/receipt signal"]
@@ -636,7 +633,7 @@ fn case_is_ignored_as_python_ignored_it() {
 }
 
 #[test]
-fn whitespace_is_what_python_called_whitespace() {
+fn whitespace_is_unicodes_and_the_four_separators() {
     assert_eq!(said("lin@gmail.com", "$5\u{1c}a day", "", false, &NONE), ["spam/scam", "high", "fraud/MLM pattern"]);
     assert_eq!(
         said("lin@gmail.com", "$5\u{3000}a\u{2003}day", "", false, &NONE),
@@ -730,7 +727,7 @@ fn a_person_on_free_mail() {
         said("li22@gmail.com", "hi", "", false, &NONE),
         ["other/personal-ish", "med", "person on a personal mailbox"]
     );
-    // Python counts a superscript digit and a circled one as digits.
+    // A superscript digit and a circled one count as digits.
     assert_eq!(
         said("l\u{b2}\u{b2}@gmail.com", "hi", "", false, &NONE),
         ["other/personal-ish", "low", "unclassified \u{2014} review"]
@@ -778,7 +775,7 @@ fn a_person_on_free_mail() {
 }
 
 #[test]
-fn a_local_part_looks_human_as_python_judged_it() {
+fn which_local_parts_look_human() {
     for (local, human) in [
         (None, false),
         (Some(""), false),

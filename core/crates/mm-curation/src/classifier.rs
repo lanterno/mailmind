@@ -9,9 +9,9 @@
 //! - Keeping is conservative: government, education, medical and financial senders, and real people, are never junk
 //!   unless they're fraud.
 //!
-//! The Python app wrote these rules against Python's `str` and `re`, and the buckets they gave are stored, so each
-//! comparison here answers as Python did, but where a comment says what a pattern keeps out: a longer word, or a
-//! domain that only ends like the one meant, which Python's took in. `crate::text` says how.
+//! The buckets in a database the Python app wrote came of these rules as it read them, so each comparison here answers
+//! as it did, but where a comment says what a pattern keeps out: a longer word, or a domain that only ends like the
+//! one meant. `crate::text` says how.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -355,8 +355,8 @@ const MACHINE_WORDS: &[&str] = &["news", "newsletter", "notif", "mailer", "mktg"
 
 // -- what a subject says --------------------------------------------------------------------------------------------
 //
-// Each pattern is the Python app's, written for the `regex` crate: its `\b` as `word_starts!` or `word_ends!`, its
-// `\s` as `space!`, its `$` as `\n?\z`, which is where Python's matches. Each that ignores case reads its haystack
+// Each pattern is written for the `regex` crate: a word's edge as `word_starts!` or `word_ends!`, whitespace as
+// `space!`, and the end as `\n?\z`, which a last line break may come before. Each that ignores case reads its haystack
 // through `text::i_folded`.
 
 /// Receipts, bookings and orders.
@@ -369,7 +369,7 @@ static TRANSACTIONAL: LazyLock<Regex> = LazyLock::new(|| {
         r"order (?:confirm|no|placed|shipped|dispatched)|has shipped|out for delivery|refund|tax invoice|vat|charged|",
         r"transaction (?:receipt|confirm))",
         word_ends!(),
-        // `order no.` ends on a character that isn't a word's, so Python's `\b` after it wants one. `order #` is an
+        // `order no.` ends on a character that isn't a word's, so a word's must come right after it. `order #` is an
         // order's number whatever follows the sign, as in `Order # 123`.
         r"|",
         word_starts!(),
@@ -388,7 +388,7 @@ static STRONG_SCAM: LazyLock<Regex> = LazyLock::new(|| {
         word_starts!(),
         r"(?:(?:viagra|cialis)",
         word_ends!(),
-        // Python's `enlarge\w*\b` always finds where the word ends.
+        // `enlarge` may run on into a longer word, so no word's end is asked for after it.
         r"|penis enlarge)",
     ))
 });

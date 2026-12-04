@@ -1,4 +1,4 @@
-//! What a rule covers, as `mailmind.curation.domain.rulebook.domain_covers` and `domain_listed` answered.
+//! What a rule covers, as `domain_covers` and `domain_listed` answer.
 
 use std::collections::HashSet;
 
