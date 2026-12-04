@@ -47,8 +47,13 @@
   runs each account's rows in turn on a thread of their own, and waits for every lane it ran. So does the change
   queue's pass (`MailCommands::drain`), so a server that never answers holds up only its own account's changes.
 - A move or a copy of a message flagged `\Deleted` takes the mark off the copy it landed (`ServerOps::apply`), as a
-  plain server carries every flag over. An Undo forgets the row of only the copy it moved back, by its UID
+  plain server carries every flag over. On a server with UIDPLUS the try reads the message's flags before it moves
+  it and takes the copy's UID from the answer's COPYUID (`session::Landed`); without, it finds the copy by Message-ID
+  where it went. An Undo forgets the row of only the copy it moved back, by its UID
   (`Reversals::forget_left`): another copy of the message in that folder stays listed.
+- A sync stores no copy flagged `\Deleted` (its searches ask `UNDELETED`, `FolderPlan::search`): such a copy is on
+  its way out, as a mail client hides it. An original a refused EXPUNGE left flagged in the Inbox is not listed beside
+  the copy an Undo brings back.
 - `SmtpTransport::send` (`compose_wiring`) tells apart the two sides of a message's last bytes. `before_dot` sets `outbox.wire_begun`
   just before they go, and with no answer after them the send is `mm_smtp::Error::Unanswered`: the row goes
   to `error` as `outbox_item::UNSURE`, listed `unsure`, and only a person's retry sends it again. A failure that had an
