@@ -87,6 +87,36 @@ final class MailListTests: XCTestCase {
         XCTAssertEqual(list.total, 450)
     }
 
+    /// The iPhone's and iPad's list leaves a filed row out from the click (#79): a read begun before the server
+    /// answered still leaves it out, one begun after says how it stands, and a refusal shows it again at once.
+    func testASimpleListLeavesRowsOutFromTheClickUntilAReadSinceTheAnswer() {
+        let rows = (1...4).map { Fixture.row($0) }
+        let first = MailCopy(rows[0]), second = MailCopy(rows[1])
+        var leaving = LeavingRows()
+        XCTAssertEqual(leaving.showing(rows), rows)
+
+        leaving.leave([first, second])
+        XCTAssertEqual(leaving.showing(rows).map(\.key), [3, 4], "gone at the click")
+        let before = leaving.begin()
+        leaving.settle([first], took: true)
+        leaving.settle([second], took: false)
+        XCTAssertEqual(leaving.showing(rows).map(\.key), [2, 3, 4], "refused, it shows again at once")
+        leaving.read(began: before)
+        XCTAssertEqual(leaving.showing(rows).map(\.key), [2, 3, 4], "a read begun before the answer may still list it")
+        XCTAssertTrue(leaving.contains(first))
+        let after = leaving.begin()
+        leaving.read(began: after)
+        XCTAssertTrue(leaving.isEmpty, "a read begun since the answer says how it stands")
+        XCTAssertEqual(leaving.showing(rows), rows, "here the server still lists it")
+
+        leaving.leave([first])
+        let during = leaving.begin()
+        leaving.read(began: during)
+        XCTAssertTrue(leaving.contains(first), "no answer yet: still leaving, whatever a read says")
+        leaving.settle([second], took: true)
+        XCTAssertFalse(leaving.contains(second), "an answer for a row that isn't leaving changes nothing")
+    }
+
     /// The server says how long ago a row's mail came ("just now", "12m ago") as the list is read. While a row on
     /// screen says minutes, the list is read again once a minute, in place; while one says hours, every ten minutes;
     /// never for rows that say days, nor for a row that says minutes off the screen.
