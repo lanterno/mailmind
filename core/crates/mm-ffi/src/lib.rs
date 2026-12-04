@@ -16,7 +16,7 @@ mod host;
 #[cfg(feature = "host")]
 pub use host::{
     CoreAnswer, CoreEvent, CoreHeader, CoreHome, CoreHost, EventListener, EventSubscription, HostProblem,
-    TestWorldProblem,
+    NotOpenedKind, TestWorldProblem,
 };
 
 /// Why the core did not do what it was asked.

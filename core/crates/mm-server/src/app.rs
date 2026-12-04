@@ -149,14 +149,15 @@ pub struct App {
 
 impl App {
     /// The app over the data in `settings.home`, serving the page built in `dist`, on `port`. It fails, saying why
-    /// in words a person can act on and naming no secret, when the database's key can't be had.
+    /// in words a person can act on and naming no secret, with the kind of way on there is, when the database's key
+    /// can't be had or the database isn't ready.
     pub fn assemble(
         environment: &Environment,
         settings: &Settings,
         dist: PathBuf,
         port: u16,
         seams: &Seams,
-    ) -> Result<App, String> {
+    ) -> Result<App, crate::database_version::NotStarted> {
         let key: DbKey = crate::database_version::key(environment, &settings.db(), seams)?;
         let csrf = crate::perimeter::new_token().map_err(|_| "the system's random source failed")?;
         let config = Arc::new(ConfigFile::new(settings.config(), seams.outside.clone()));

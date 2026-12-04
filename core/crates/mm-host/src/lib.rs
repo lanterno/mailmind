@@ -51,6 +51,7 @@ use mm_server::{App, Seams};
 use tokio::runtime::Runtime;
 use tokio::task::AbortHandle;
 
+pub use mm_server::{FailureKind, NotStarted};
 pub use stream::Event;
 
 /// No port is open. The perimeter's Host and Origin checks are given this one, which nothing listens on, and every
@@ -186,8 +187,9 @@ impl Host {
     /// Open `home`: the database made or upgraded, the app assembled over it and its background workers started (all
     /// but the minute's round and the reading of a first scan's older mail left out when the profile only reads, as
     /// `Workers::start` leaves them). A home in a test world (`Home::test_clock`) gets the test clock and starts no
-    /// workers. It fails saying why in words a person can act on, naming no secret.
-    pub fn open(home: Home) -> Result<Host, String> {
+    /// workers. It fails saying why in words a person can act on, naming no secret, with the kind of way on there is
+    /// (`FailureKind`), which a shell offers its buttons by.
+    pub fn open(home: Home) -> Result<Host, NotStarted> {
         let environment = home.environment();
         if !home.folder.is_dir() {
             mm_server::logging::to_terminal(environment.log_debug());

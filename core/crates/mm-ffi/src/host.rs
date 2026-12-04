@@ -66,11 +66,32 @@ pub struct CoreEvent {
     pub data: String,
 }
 
+/// What way on a home that didn't open has, which a shell offers its buttons by: its words may change, this doesn't.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum NotOpenedKind {
+    /// A new copy of the mail fixes it (Start Fresh); opening again without one changes nothing.
+    StartFresh,
+    /// Opening again may work once the step the words name is taken (Try Again); a new copy wouldn't help.
+    TryAgain,
+    /// Neither: a copy a newer MailMind made, or what only a developer or a test meets.
+    Other,
+}
+
+impl From<mm_host::FailureKind> for NotOpenedKind {
+    fn from(kind: mm_host::FailureKind) -> NotOpenedKind {
+        match kind {
+            mm_host::FailureKind::StartFresh => NotOpenedKind::StartFresh,
+            mm_host::FailureKind::TryAgain => NotOpenedKind::TryAgain,
+            mm_host::FailureKind::Other => NotOpenedKind::Other,
+        }
+    }
+}
+
 /// Why the host did not do what it was asked.
 #[derive(Debug, PartialEq, Eq, uniffi::Error)]
 pub enum HostProblem {
-    /// The home didn't open, in words a person can act on, naming no secret.
-    NotOpened { why: String },
+    /// The home didn't open: words a person can act on, naming no secret, and the kind of way on there is.
+    NotOpened { why: String, kind: NotOpenedKind },
     /// The route refused: its problem document.
     Refused { answer: CoreAnswer },
 }
@@ -78,7 +99,7 @@ pub enum HostProblem {
 impl std::fmt::Display for HostProblem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            HostProblem::NotOpened { why } => f.write_str(why),
+            HostProblem::NotOpened { why, .. } => f.write_str(why),
             HostProblem::Refused { answer } => write!(f, "refused with {}", answer.status),
         }
     }
@@ -138,7 +159,7 @@ impl CoreHost {
         for value in home.variables.values_mut() {
             value.zeroize();
         }
-        let inner = opened.map_err(|why| HostProblem::NotOpened { why })?;
+        let inner = opened.map_err(|not| HostProblem::NotOpened { why: not.why, kind: not.kind.into() })?;
         Ok(Arc::new(CoreHost { inner }))
     }
 
