@@ -132,7 +132,7 @@ def test_a_server_without_move_gets_copy_store_expunge(app, golden, world):
 
 
 def test_an_unreachable_server_queues_the_move(app, golden, world):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     name = "ada-inbox-05-receipt.eml"
     world.server.drop("SELECT", user=w.ADA)
     act(app, golden, world, "archive while the server drops us", "/api/archive",

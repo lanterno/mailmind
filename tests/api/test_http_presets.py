@@ -1,7 +1,7 @@
 """The preset an address's account takes, over HTTP (GET /api/accounts/preset), as Settings asks while the address is
 typed: a provider's for its own domains (Gmail's, iCloud's, Yahoo's, Microsoft's that MailMind can't log in to yet...),
 offered where the domain's MX records name a provider's mail servers, none for any other. The server asks the test's fake nameserver (the `dns` fixture), and no other: without it, none at all. Which
-domains and hosts count is tests/unit/accounts/test_presets.py's, and the lookup's test_mail_hosts.py's."""
+domains and hosts count is core/crates/mm-accounts/tests/presets.rs's, and the lookup's core/crates/mm-net/tests/dns.rs's."""
 from urllib.parse import quote
 
 import pytest

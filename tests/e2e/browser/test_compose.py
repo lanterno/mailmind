@@ -14,8 +14,7 @@ from playwright.sync_api import expect
 
 from fakes import anthropic_api as fa
 from fixtures import world as w
-from mailmind.bootstrap.assistant import answers
-from mailmind.compose.domain import outbox_item
+from server_constants import OUTBOX_BACKOFF_CAP, OUTBOX_MAX_ATTEMPTS
 
 pytestmark = pytest.mark.browser
 
@@ -138,13 +137,12 @@ def open_folder(page, account, folder):
 def spent_the_daily_limit(app):
     """Today's spend at the $15 limit, in the ledger the database keeps, so written while the server is stopped."""
     import time
-    from mailmind.assistant.application.gateway import local_day
-    from mailmind.assistant.application.ports import Spend, Usage
-    from mailmind.bootstrap import assistant
+    from datetime import date
+    import stored as store
     now = time.time()
     with app.stopped():
-        assistant.LEDGER.record(Spend(local_day(now), "ask", "claude-opus-5-5", "claude-opus-5-5", "ok", Usage(), 15_000_000,
-                                      int(now)))
+        store.record_spend(date.fromtimestamp(now).isoformat(), "ask", "claude-opus-5-5", "claude-opus-5-5", "ok",
+                           15_000_000, int(now))
 
 
 # ── sending ─────────────────────────────────────────────────────────────
@@ -624,7 +622,7 @@ def test_a_send_with_no_answer_says_it_may_have_gone_and_only_a_person_sends_it_
     fly = page.locator("#outboxFly")
     expect(fly).to_contain_text("May have gone out")
     expect(fly).to_contain_text("unsure")
-    app.clock.shift(timedelta(seconds=outbox_item.BACKOFF_CAP + 1))
+    app.clock.shift(timedelta(seconds=OUTBOX_BACKOFF_CAP + 1))
     app.work("outbox")
     assert len(world.smtp.messages) == 1
     fly.get_by_role("button", name="Send again").click()
@@ -643,8 +641,8 @@ def give_up_on_a_send(page, app, world):
     compose(page, LIN, "Thread colours", "Which blue did you mean?")
     let_undo_pass(page)
     due(app, page)
-    for _ in range(outbox_item.MAX_ATTEMPTS - 1):
-        app.clock.shift(timedelta(seconds=outbox_item.BACKOFF_CAP))
+    for _ in range(OUTBOX_MAX_ATTEMPTS - 1):
+        app.clock.shift(timedelta(seconds=OUTBOX_BACKOFF_CAP))
         app.work("outbox")
     assert [o["state"] for o in app.get("/api/outbox").json["items"]] == ["error"]
     return page.locator("#outboxBtn")
@@ -871,13 +869,13 @@ def test_no_quick_replies_on_a_receipt(page, world):
 
 def lunch_needs_a_reply(app, world):
     """Triaged as needing a reply, as the database keeps it, so written while the server is stopped."""
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     pk = world.pk(LUNCH[1])
     with app.stopped():
         c = store.conn()
         try:
-            answers.save_summary(c, pk, "Lin confirms lunch on Thursday.", 5, "action-needed", "Reply", "claude-opus-5-5",
-                                 "2026-11-02T11:00:00+00:00")
+            store.save_summary(c, pk, "Lin confirms lunch on Thursday.", 5, "action-needed", "Reply", "claude-opus-5-5",
+                               "2026-11-02T11:00:00+00:00")
             c.commit()
         finally:
             c.close()

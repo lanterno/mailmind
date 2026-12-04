@@ -8,7 +8,7 @@ import os
 from urllib.parse import quote
 
 from fixtures import world as w
-from mailmind.bootstrap.mailbox import store
+import stored as store
 
 RECEIPT = "ada-inbox-05-receipt.eml"           # unread
 LUNCH = "ada-inbox-01-lunch.eml"               # read, answered: its thread holds the confirmation too

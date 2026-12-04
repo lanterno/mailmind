@@ -1,8 +1,8 @@
-"""What the app says of its own running, for its owner (`mailmind.http.routers.debug`): what AI cost each day with the cost
+"""What the app says of its own running, for its owner (core/crates/mm-server/src/routes/debug.rs): what AI cost each day with the cost
 governor and the batch out (`/api/debug/ai`), the background jobs (`/api/debug/jobs`), and all of that at a glance with
 the queues (`/api/debug/health`). Ids and counts only, never an address.
 
-The served suites start no workers, so neither server has a job to show, and the clock is frozen, so what AI cost lands
+The served suites start no workers, so the server has no job to show, and the clock is frozen, so what AI cost lands
 on known days and the governor's seconds come out the same. Asking how the app is doing never counts as someone being
 here: drafting a reply ahead, which waits for someone, shows it. The golden files are in tests/golden/http_debug/.
 """
@@ -36,7 +36,7 @@ LEDGER = [
 
 def stored(app, *statements):
     """Rows put in the database while the server is stopped, as another process would have left them."""
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     with app.stopped():
         c = store.conn()
         try:

@@ -8,8 +8,8 @@ import json
 import pytest
 
 from fixtures import world as w
-from mailmind.platform.db.uow import UnitOfWork
-from stored_rows import document
+import stored as store
+from stored import document
 
 DEE = "dee@example.test"
 
@@ -21,7 +21,7 @@ def disk(world, name):
 
 def kept(name):
     """What the database keeps as the document `name`, its JSON parsed, or None."""
-    with UnitOfWork().read() as c:
+    with store.read() as c:
         row = c.execute("SELECT body FROM documents WHERE name=?", (name,)).fetchone()
     return None if row is None else json.loads(row["body"])
 
@@ -189,7 +189,7 @@ def test_a_sweeps_preview_reads_the_server_until_a_first_scan_has_read_the_inbox
     """While Ada's first scan hasn't read her whole Inbox (none has begun, a warm read only its newest, or older mail is
     still to come), only the server can say what it holds: the preview reads it there, flags and all."""
     with app.stopped():
-        with UnitOfWork().write() as c:
+        with store.write() as c:
             c.execute("UPDATE sync_state SET scan_state=? WHERE account=? AND folder='INBOX'", (scan, w.ADA))
     for name in JUNK:
         world.server_flags(name, "\\Seen")                     # read in another client, and MailMind not told
@@ -223,7 +223,7 @@ def test_a_sweep_after_its_preview_from_the_stored_inbox_leaves_the_mail_older_t
     only what is stored, so Confirm, which reads her Inbox off the server, leaves Loom's issue there, read junk as it is."""
     flagged_elsewhere(app, world, {name: ("\\Seen",) for name in JUNK})
     with app.stopped():
-        with UnitOfWork().write() as c:
+        with store.write() as c:
             c.execute("DELETE FROM messages WHERE account=? AND folder='INBOX' AND uid<=?",
                       (w.ADA, world.uid("ada-inbox-03-newsletter.eml")))
     [plan] = app.post("/api/sweep", {"account": w.ADA, "dry_run": True}).json["results"]

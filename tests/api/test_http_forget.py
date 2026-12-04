@@ -8,7 +8,7 @@ tests look only at the Mailbox's part.
 from datetime import timedelta
 
 from fixtures import world as w
-from stored_rows import q
+from stored import q
 
 
 def gone_from_the_server(app, world, name):
@@ -20,7 +20,7 @@ def gone_from_the_server(app, world, name):
 
 def said_of(key):
     """What the AI said of a message, as its assessment row: here, that it is a receipt."""
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         c.execute("INSERT OR REPLACE INTO assessments (message_key, summary, created_at) VALUES (?, 'A receipt.', "

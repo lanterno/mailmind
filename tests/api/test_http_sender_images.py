@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 
 import problems
 from fixtures import world as w
-from mailmind.platform.db.uow import UnitOfWork
+import stored as store
 
 NEWSLETTER = "ada-inbox-03-newsletter.eml"          # from the Loom, with a remote image
 LUNCH = "ada-inbox-01-lunch.eml"                    # from Lin
@@ -25,7 +25,7 @@ WITH_IMAGES = NO_IMAGES.replace("img-src data:", "img-src data: https:")
 
 def kept():
     """What the database keeps as the image_senders document, its JSON parsed, or None."""
-    with UnitOfWork().read() as c:
+    with store.read() as c:
         row = c.execute("SELECT body FROM documents WHERE name='image_senders'").fetchone()
     return None if row is None else json.loads(row["body"])
 

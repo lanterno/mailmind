@@ -37,12 +37,15 @@ def test_a_password_written_into_the_log_is_found_by_name_and_never_shown(world)
     watch.check()
 
 
-def test_what_the_app_in_this_process_logs_is_watched(world):
-    from mailmind.platform.logging import get_logger
+def test_what_the_server_the_suite_started_says_is_watched(world, tmp_path_factory):
+    """Its output is a file of the suite's own, outside the world's home, which the suite names as it starts it."""
     watch = canaries.current()
-    get_logger("canary").info("a line holding " + KEY)       # not a literal on purpose: the key is in the message
-    assert "the Claude API key in what the app in the test's process logged" in caught(watch)
-    watch.texts.clear()
+    said = tmp_path_factory.mktemp("server") / "server.log"
+    said.write_text("a line holding " + KEY + "\n")
+    canaries.log_file(said)
+    assert f"the Claude API key in {said}" in caught(watch)
+    said.unlink()                    # so the world's own check, as this test ends, finds it clean
+    watch.check()
 
 
 def test_a_key_in_an_answer_and_the_phrase_in_a_refusal_are_found(tmp_path):

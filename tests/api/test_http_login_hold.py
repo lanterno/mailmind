@@ -1,8 +1,8 @@
 """A login its server refused, over HTTP: nothing the server does sends it again until its hold ends, the account changes,
 someone asks, or the server starts again. What the page hears of it is the account's health, which reads while a login is
 held as it did when it was refused, and a test of the account, which goes whatever the hold says. How long each hold lasts
-is tests/unit/accounts/test_refused_login.py's, and what the Python app's insides do with one
-tests/integration/accounts/test_refused_login.py's.
+is core/crates/mm-accounts/tests/login_hold.rs's, and what the server's insides do with one
+core/crates/mm-server/tests/login_hold.rs's.
 """
 from datetime import timedelta
 
@@ -11,7 +11,7 @@ import pytest
 from fixtures import world as w
 
 REFUSED = "NO [AUTHENTICATIONFAILED] invalid credentials"
-FIRST = 300     # seconds: the first hold (accounts.domain.login_hold.FIRST); the suite imports nothing of the server's
+FIRST = 300     # seconds: the first hold (mm-accounts' login_hold::FIRST); the suite imports nothing of the server's
 
 
 def logins(world, who=w.ADA):

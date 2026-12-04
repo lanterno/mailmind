@@ -8,11 +8,11 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from fixtures import world as w
-from mailmind.attention.domain import followups as follow_up_rules
+from server_constants import EXPIRE_DAYS
 
 
 def rows(sql, *args):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         return [dict(r) for r in c.execute(sql, args)]
@@ -170,6 +170,6 @@ def test_a_received_nudge_stops_after_the_expiry_window(app, world, ai):
     app.work("follow-ups")
     assert rows("SELECT state FROM followups WHERE thread_id=?", alert["thread_id"]) == [{"state": "due"}]
     app.clock.move_to(datetime.fromtimestamp(alert["ts"], timezone.utc)
-                      + timedelta(days=follow_up_rules.EXPIRE_DAYS, hours=1))
+                      + timedelta(days=EXPIRE_DAYS, hours=1))
     app.work("follow-ups")
     assert rows("SELECT state FROM followups WHERE thread_id=?", alert["thread_id"]) == []

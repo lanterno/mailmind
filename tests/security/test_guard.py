@@ -13,7 +13,7 @@ import sys
 import pytest
 
 import guard
-from mailmind.bootstrap import curation
+import stored
 
 ROOT = guard.ROOT
 
@@ -51,15 +51,16 @@ def test_opening_the_owners_database_with_sqlite_is_refused(refused):
 
 
 def test_opening_the_owners_database_with_the_encrypted_driver_is_refused(refused):
-    """It raises no audit event of its own, so the tripwire wraps its connect, and so MailMind's own way in."""
-    from mailmind.platform.db import database, driver
+    """It raises no audit event of its own, so the tripwire wraps its connect, and so the tests' own way in
+    (support/stored.py)."""
+    from sqlcipher3 import dbapi2
     with pytest.raises(guard.Tripwire):
-        driver.connect(os.path.join(ROOT, "mailmind.db"))
+        dbapi2.connect(os.path.join(ROOT, "mailmind.db"))
     with pytest.raises(guard.Tripwire):
-        driver.connect(f"file:{ROOT}/mailmind.db?mode=ro", uri=True)
+        dbapi2.connect(f"file:{ROOT}/mailmind.db?mode=ro", uri=True)
     with pytest.raises(guard.Tripwire):
-        database.keyed(os.path.join(ROOT, "mailmind.db"), read_only=True)
-    assert len(refused) == 4        # MailMind's way in, twice: reading the file's first bytes, then connecting
+        stored.keyed(os.path.join(ROOT, "mailmind.db"), read_only=True)
+    assert len(refused) == 4        # the tests' way in, twice: reading the file's first bytes, then connecting
 
 
 def test_renaming_onto_or_deleting_the_owners_data_is_refused(tmp_path, refused):
@@ -120,14 +121,11 @@ def test_a_relative_name_given_no_directory_is_judged_where_the_test_runs(tmp_pa
 
 
 def test_reading_the_owners_bridge_password_file_is_refused(refused):
-    """The Bridge password's last source, read only when the Keychain holds none: a test that reaches it fails, whether or
-    not this computer has one. The Python server the served suites start reads one in its own data directory instead."""
-    from mailmind.accounts.adapters import secrets
+    """The Bridge password kept in a file in the person's home: a test that reaches it fails, whether or not this
+    computer has one."""
     with pytest.raises(guard.Tripwire):
         open(os.path.expanduser("~/.config/mailmind/proton_bridge_pass"), "rb")
-    with pytest.raises(guard.Tripwire):
-        secrets.BRIDGE_FILE.read_text()
-    assert len(refused) == 2
+    assert len(refused) == 1
 
 
 def test_a_swallowed_refusal_is_still_recorded(refused):
@@ -139,7 +137,7 @@ def test_a_swallowed_refusal_is_still_recorded(refused):
 
 
 def test_a_program_started_with_a_loud_guard_says_a_swallowed_refusal_as_it_happens():
-    """As the server the demo starts installs it: no test reads its record, so what it prints must hold it."""
+    """As a program whose record no test reads installs it (`mm`, mmtest/cli.py): what it prints must hold it."""
     code = (f"import socket, sys; sys.path[:0] = [{os.path.join(ROOT, 'tests', 'support')!r}, {ROOT!r}]; import guard; "
             "guard.install(loud=True)\n"
             "try: socket.socket().connect(('127.0.0.1', 11434))\n"
@@ -150,11 +148,11 @@ def test_a_program_started_with_a_loud_guard_says_a_swallowed_refusal_as_it_happ
     assert done.stdout == "[\"connect to ('127.0.0.1', 11434)\"]\n"
 
 
-def test_a_module_path_left_pointing_at_the_repo_is_caught(refused):
-    from mailmind.bootstrap.mailbox import store
-    with pytest.raises(guard.Tripwire):                               # no data_dir here; refused whether
-        store.conn()                                                  # or not the file exists in this checkout
-    assert refused == [f"open {os.path.join(ROOT, 'mailmind.db')!r}"]          # before SQLite is asked to, and nothing swallows it
+def test_a_data_directory_left_pointing_at_the_repo_is_caught(refused):
+    with stored.at(ROOT), pytest.raises(guard.Tripwire):              # refused whether or not the file exists
+        stored.conn()                                                 # in this checkout
+    assert refused == [f"open {os.path.join(ROOT, 'mailmind.db')!r}",          # before SQLCipher is asked to,
+                       f"sqlcipher3.connect {os.path.join(ROOT, 'mailmind.db')!r}"]   # and as it is
 
 
 @pytest.mark.parametrize("host", ["192.0.2.1", "2001:db8::1"])
@@ -182,10 +180,18 @@ def test_connecting_to_a_model_server_on_this_machine_is_refused(host, refused):
 
 
 def test_the_model_servers_ports_are_those_the_app_finds_servers_on():
+    """The servers the Rust core knows of (mm-assistant's local_servers.rs, `KNOWN`), read from its source, and where it
+    reaches a model on this Mac unless told another URL (providers.rs, `default_base_url`)."""
+    import re
     from urllib.parse import urlsplit
-    from mailmind.assistant.domain.providers import LOCAL_SERVERS, PROVIDERS
-    assert guard.MODEL_SERVER_PORTS == {urlsplit(url).port for _, url in LOCAL_SERVERS}
-    assert urlsplit(PROVIDERS["local"].base_url).port in guard.MODEL_SERVER_PORTS
+    crate = os.path.join(ROOT, "core", "crates", "mm-assistant", "src")
+    with open(os.path.join(crate, "local_servers.rs"), encoding="utf-8") as f:
+        known = re.search(r"pub const KNOWN: [^=]*= \[(.*?)\];", f.read(), re.S).group(1)
+    urls = re.findall(r'\("[^"]+", "([^"]+)"\)', known)
+    assert len(urls) == 6 and guard.MODEL_SERVER_PORTS == {urlsplit(url).port for url in urls}
+    with open(os.path.join(crate, "providers.rs"), encoding="utf-8") as f:
+        [local] = re.findall(r'AiProvider::Local => "([^"]+)"', f.read().split("pub fn default_base_url", 1)[1].split("\n}", 1)[0])
+    assert urlsplit(local).port in guard.MODEL_SERVER_PORTS
 
 
 def test_a_fake_on_a_port_of_its_own_on_this_machine_is_reached(refused):
@@ -232,37 +238,17 @@ def test_what_tests_need_is_allowed(tmp_path):
     assert not guard.violations
 
 
-def test_data_dir_is_the_data_directory_every_module_uses(data_dir):
-    import json
-    from mailmind.bootstrap.accounts import config
-    from mailmind.bootstrap.curation import rules
-    from mailmind.bootstrap.mailbox import store
-    from mailmind.bootstrap.compose import snippets
-    from mailmind.bootstrap.discovery import views
-    from mailmind.mailbox.adapters import reconcile_trail
-    from mailmind.platform import settings
-    from mailmind.platform.db.uow import UnitOfWork
-    assert settings.current().home == str(data_dir)
-    c = store.conn()
+def test_data_dir_is_the_data_directory_a_test_reads_and_writes(data_dir):
+    """The database a test opens (support/stored.py) is the one in its own temp directory, which holds nothing else."""
+    assert stored.home() == str(data_dir)
+    c = stored.conn()
     try:
         db = c.execute("PRAGMA database_list").fetchone()["file"]
+        assert c.execute("SELECT count(*) FROM messages").fetchone()[0] == 0          # at the newest schema, and empty
     finally:
         c.close()
     assert os.path.realpath(db) == os.path.realpath(data_dir / "mailmind.db")
-    config.save({"accounts": []})
-    rules.add("lin@example.test", "keep")
-    views.add("From Lin", "from:lin")
-    snippets.post({"verb": "save", "trigger": "hi", "text": "Hello"})
-    curation.AUDIT.swept("ada@example.test", [])
-    curation.AUDIT.cleaned_up("lin@example.test", "lin@example.test", 0, "ok")
-    with UnitOfWork().write() as c:
-        reconcile_trail.pruned(c, [{"account": "ada@example.test", "live": 1, "stored": 2, "ghosts": 1, "pruned": 1,
-                                    "error": None, "folders": 1}])
-    assert curation.classify("lin@example.test", "hi")[0] == "personal/protected"     # the rules just written
-    assert json.loads((data_dir / "mailmind.config.json").read_text()) == {"accounts": []}
-    assert sorted(e["kind"] for e in curation.AUDIT.read()["events"]) == ["reconcile", "sender_cleanup"]
-    assert sorted(p.name for p in data_dir.iterdir() if not p.name.startswith("mailmind.db")) == [
-        "mailmind.config.json"]
+    assert sorted(p.name for p in data_dir.iterdir() if not p.name.startswith("mailmind.db")) == []
 
 
 def test_the_directory_mailmind_home_names_is_guarded_too(tmp_path, refused):
@@ -277,40 +263,29 @@ def test_the_directory_mailmind_home_names_is_guarded_too(tmp_path, refused):
 
 
 def test_the_tests_never_inherit_a_data_directory():
-    from mailmind.platform import settings
     assert "MAILMIND_HOME" not in os.environ
-    assert os.path.realpath(settings.from_env().home) == ROOT        # what a test without data_dir gets
-
-
-def test_no_module_builds_a_data_path_beside_its_source():
-    """Data paths come from mailmind.platform.settings, so moving the data directory moves them all."""
-    import re
-    found = set()
-    for fn in sorted(os.listdir(ROOT)):
-        if fn.endswith(".py") and not fn.startswith("test"):
-            src = open(os.path.join(ROOT, fn), encoding="utf-8").read()
-            for attr in re.findall(r"^([A-Z_][A-Z_0-9]*) = os\.path\.join\(", src, re.M):
-                found.add((fn[:-3], attr))
-    assert not found, sorted(found)
+    with pytest.raises(RuntimeError):                                 # what a test without data_dir gets: no database,
+        stored.conn()                                                 # the repo root's least of all
+    assert not guard.violations
 
 
 def test_a_test_keeps_and_reads_its_secrets_in_the_stand_in_never_the_login_keychain(fake_keychain):
-    from mailmind.platform import keychain
-    assert keychain.use(fake_keychain) is fake_keychain is guard.KEYCHAIN
-    keychain.put("account:ada@example.test", "app-password")
+    assert fake_keychain is guard.KEYCHAIN
+    fake_keychain.add("account:ada@example.test", "app-password", replace=True)
     assert fake_keychain.items() == {"account:ada@example.test": "app-password"}
+    assert fake_keychain.find("account:ada@example.test") == "app-password"
 
 
 def test_a_program_started_with_the_guard_has_the_stand_in_and_shares_it_through_the_file_named(tmp_path, monkeypatch):
-    """As `serve` does in a test, and the demo's server: what one process keeps, another started with it reads."""
+    """What one process keeps, another started with it reads, through the file MAILMIND_TEST_KEYCHAIN names: as the
+    server a suite starts reads the world's passwords (mm-served's own stand-in reads the same file)."""
     import fake_keychain
-    from mailmind.platform import keychain
     monkeypatch.setenv(fake_keychain.VARIABLE, str(tmp_path / "keychain.json"))
-    keychain.put("account:ada@example.test", "app-password")
-    code = (f"import sys; sys.path[:0] = [{os.path.join(ROOT, 'tests', 'support')!r}, {ROOT!r}]; import guard; guard.install(); "
-            "from mailmind.platform import keychain; print(type(keychain._backend).__name__, keychain.find('account:ada@example.test')); "
-            "keychain.put('anthropic-api-key', 'sk-ant-from-the-child')")
+    guard.KEYCHAIN.add("account:ada@example.test", "app-password", replace=True)
+    code = (f"import sys; sys.path[:0] = [{os.path.join(ROOT, 'tests', 'support')!r}]; import guard; guard.install(); "
+            "print(type(guard.KEYCHAIN).__name__, guard.KEYCHAIN.find('account:ada@example.test')); "
+            "guard.KEYCHAIN.add('anthropic-api-key', 'sk-ant-from-the-child', replace=True)")
     done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60)
     assert (done.returncode, done.stdout) == (0, "FakeKeychain app-password\n"), done.stderr
-    assert keychain.find("anthropic-api-key") == "sk-ant-from-the-child"
+    assert guard.KEYCHAIN.find("anthropic-api-key") == "sk-ant-from-the-child"
     assert (tmp_path / "keychain.json").stat().st_mode & 0o777 == 0o600

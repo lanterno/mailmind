@@ -1,8 +1,8 @@
 """A credential kept in 1Password, over HTTP: a server reads one through the `op` program, which no test may start, so
 each read here is one the server's tripwire refuses and says so. An account whose password is a 1Password reference
 asks op for it as it logs in, and a Claude API key that is one asks op for it when AI's state is read, which then
-says AI is off. What op gives back, and how a read is kept for the process, are tests/unit/accounts/test_secrets.py's
-and the Rust server's own tests' (core/crates/mm-server/tests/one_password.rs, mm-accounts' tests/one_password.rs).
+says AI is off. What op gives back, and how a read is kept for the process, are the server's own
+tests' (core/crates/mm-server/tests/one_password.rs, mm-accounts' tests/one_password.rs).
 """
 import json
 

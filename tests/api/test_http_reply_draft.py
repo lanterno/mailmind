@@ -46,7 +46,7 @@ def drafts_on_the_server(world, account=w.ADA):
 
 def listed_in_drafts():
     """The copies of the reply the database lists in Ada's Drafts."""
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         return c.execute("SELECT count(*) FROM messages WHERE account=? AND folder='Drafts' AND subject=?",

@@ -6,7 +6,6 @@ from playwright.sync_api import expect
 
 from fakes import anthropic_api as fa
 from fixtures import world as w
-from mailmind.bootstrap.assistant import answers
 
 pytestmark = pytest.mark.browser
 
@@ -79,7 +78,7 @@ def test_a_deep_link_opens_the_message(page, world):
 
 
 def inbox_pks():
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         return {r["pk"] for r in c.execute("SELECT pk FROM messages WHERE account=? AND folder='INBOX'", (w.ADA,))}
@@ -824,12 +823,12 @@ def test_a_search_saves_as_a_view_in_the_rail_and_the_view_runs_it(page, world):
 
 
 def test_a_saved_summary_shows_at_once_with_no_call_and_a_full_one_comes_when_asked(page, app, world, ai):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     with app.stopped():                                  # summarized before the server started
         c = store.conn()
         try:
-            answers.save_summary(c, world.pk(RECEIPT), "Saved words", 3, "personal", "Keep the receipt", "claude-opus-5-5",
-                                 "2026-11-02")
+            store.save_summary(c, world.pk(RECEIPT), "Saved words", 3, "personal", "Keep the receipt", "claude-opus-5-5",
+                               "2026-11-02")
             c.commit()
         finally:
             c.close()
@@ -918,13 +917,12 @@ def test_axe_finds_nothing_with_the_palette_and_the_menus_open(page, world, ever
 
 def test_at_the_daily_limit_a_summary_goes_only_when_you_say_so(page, app, world, ai):
     import time
-    from mailmind.assistant.application.gateway import local_day
-    from mailmind.assistant.application.ports import Spend, Usage
-    from mailmind.bootstrap import assistant
+    from datetime import date
+    import stored as store
     now = time.time()                                    # the server's frozen time, as this process has it too
     with app.stopped():                                  # the day's limit spent before the server started
-        assistant.LEDGER.record(Spend(local_day(now), "ask", "claude-opus-5-5", "claude-opus-5-5", "ok", Usage(), 15_000_000,
-                                      int(now)))
+        store.record_spend(date.fromtimestamp(now).isoformat(), "ask", "claude-opus-5-5", "claude-opus-5-5", "ok",
+                           15_000_000, int(now))
     ai.responder = lambda req: fa.answer({"tldr": "Over the limit, as asked.", "points": [], "action": ""})
     opened(page)
     row(page, world, RECEIPT).click()

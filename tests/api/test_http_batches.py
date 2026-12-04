@@ -5,7 +5,7 @@ a batch in progress until a test ends it.
 A backlog is 100 messages waiting with no summary. It goes as one batch, but for the 20 newest, which are triaged at once
 at full price, and while it is out everything older than the newest it took waits for the next. Its answers are asked
 for every five minutes, counted at half price once they are in, and the batch is then removed from the API. One the API
-didn't take, or no longer has, gives its messages back. The rows are the same for either server, so a batch another
+didn't take, or no longer has, gives its messages back. Its rows outlive the process that sent it, so a batch another
 process left is brought in too, and MAILMIND_NO_BATCHES stops only the sending.
 """
 import json
@@ -15,7 +15,7 @@ from datetime import timedelta
 from event_stream import Stream
 from fakes import anthropic_api as fa
 from fixtures import world as w
-from stored_rows import q
+from stored import q
 
 BACKLOG = 111                   # with the 14 messages in the world's inboxes, 125 wait
 NOW_TS = 1_793_620_800          # conftest.NOW, as the server's clock counts it
@@ -149,7 +149,7 @@ def test_a_batch_the_api_did_not_take_is_never_sent_again_and_gives_its_messages
     backlog(app, world)
     lost = ["Backlog note 0", "Backlog note 1"]
     with app.stopped():                     # a batch a crash cut off sixteen minutes ago, as its row says
-        from mailmind.bootstrap.mailbox import store
+        import stored as store
         c = store.conn()
         try:
             batch = c.execute("INSERT INTO ai_batches(feature, model, state, requests, estimate_micros, cutoff_ts, "
@@ -200,14 +200,14 @@ def test_a_batch_takes_only_its_share_of_what_the_daily_limit_leaves(app, golden
 
 
 def test_a_batch_another_process_left_comes_in_and_the_switch_stops_only_the_sending(app, golden, world, ai):
-    """The rows are the same for either server: a batch the other sent, before the prompt's version was kept, comes in
+    """A batch's rows outlive the process that sent it: one another sent, before the prompt's version was kept, comes in
     under its own model and feature. MAILMIND_NO_BATCHES keeps the round from sending another, and a backlog then goes
     one message at a time."""
     backlog(app, world)
     left = ["Backlog note 3", "Backlog note 4", "Backlog note 5"]
     app.env["MAILMIND_NO_BATCHES"] = "1"
     with app.stopped():
-        from mailmind.bootstrap.mailbox import store
+        import stored as store
         c = store.conn()
         try:
             batch = c.execute("INSERT INTO ai_batches(remote_id, feature, model, state, requests, estimate_micros, "

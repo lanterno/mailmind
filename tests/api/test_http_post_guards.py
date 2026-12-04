@@ -11,7 +11,7 @@ import pytest
 
 import problems
 from fixtures import world as w
-from mailmind.assistant.application.governor import PRESENCE_SECONDS
+from server_constants import PRESENCE_SECONDS
 
 # The routes that send mail or act on queued sends, where a POST the page didn't make costs most.
 SENDS = ("/api/send", "/api/draft", "/api/invite/rsvp", "/api/outbox/retry", "/api/outbox/cancel",
@@ -66,10 +66,10 @@ def test_the_size_cap_and_malformed_bodies(app, golden):
 
 @pytest.mark.parametrize("length", ["-1", "lots"])
 def test_a_length_that_isnt_one_is_refused_before_any_route_runs(app, world, length):
-    """A Content-Length that isn't a length is broken HTTP, so uvicorn answers 400 before the app
+    """A Content-Length that isn't a length is broken HTTP, so the server answers 400 before a route
     sees the request. The route never runs: it would answer 200.
 
-    No body follows the headers. uvicorn closes the connection as it answers, and a body it never
+    No body follows the headers. The server closes the connection as it answers, and a body it never
     read would make that close a reset, which can cut its answer off before the test reads it."""
     since = world.mark()
     status, _ = raw_post(app, "/api/seen", b"", headers={"Content-Length": length})

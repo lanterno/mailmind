@@ -1,6 +1,6 @@
 """The perimeter matrix: every route the app has, and what no route matches, against each way a request can be wrong, on the
-served server, so both servers are held to one set. The walk reads the route table (support/route_tables.py), so a route added
-tomorrow is in it. tests/security/test_perimeter.py and the Rust server's tests/perimeter.rs pin each check on its own, and
+server as a program. The walk reads the route table (support/route_tables.py), so a route added
+tomorrow is in it. core/crates/mm-server/tests/perimeter.rs pins each check on its own, and
 test_http_post_guards.py a few routes end to end.
 
 The routes are the server's own, so a refusal is told from a route's answer by what it says: the perimeter's 403 with its own

@@ -26,7 +26,7 @@ def read_only(app):
 
 
 def rows(sql, *args):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         return [dict(r) for r in c.execute(sql, args)]

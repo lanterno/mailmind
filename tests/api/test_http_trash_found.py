@@ -1,6 +1,7 @@
 """Where an account's Trash is, over HTTP: the folder the account names when its server lists it, else the one LIST marks
 \\Trash, then one whose name says trash. A trash, its Undo and a sweep all go there, so iCloud's "Deleted Messages" and a
-localised Gmail's Trash work with no setting. Which folder plays Trash is tests/unit/mailbox/test_find_trash.py's."""
+localised Gmail's Trash work with no setting. Which folder plays Trash is
+core/crates/mm-mailbox/tests/folders.rs's."""
 from fixtures import world as w
 from world_helpers import server_boxes
 

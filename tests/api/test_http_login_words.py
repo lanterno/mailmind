@@ -1,6 +1,6 @@
 """A test of a login that didn't work, over HTTP (POST /api/accounts/test), says what went wrong in plain words and what to
 do next (`says`), with the page that helps where one does (`link`); its class stays in `error`, for the owner. Which words
-each trouble takes is tests/unit/accounts/test_login_words.py's; here both servers say them of a real login."""
+each trouble takes is core/crates/mm-accounts/tests/login_words.rs's; here the server says them of a real login."""
 import socket
 
 from fixtures import world as w

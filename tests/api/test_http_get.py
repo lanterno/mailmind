@@ -15,8 +15,7 @@ import pytest
 import problems
 import served
 from fixtures import world as w
-from mailmind.bootstrap.assistant import answers
-from mailmind.platform.db import database
+import stored as store
 
 
 def fetch(app, golden, path, label=None, **kw):
@@ -73,8 +72,8 @@ def test_accounts_rules_views_and_audit(app, golden):
     fetch(app, golden, "/api/audit")
     fetch(app, golden, "/api/audit?limit=5")
     fetch(app, golden, "/api/outbox")
-    # Whether connections are kept is each server's: the Rust server keeps every account's, and the Python one as
-    # MAILMIND_POOL says, which the suite passes under either way. What a fresh app's pool says else is pinned.
+    # Whether connections are kept is the server's own: it keeps every account's, whatever MAILMIND_POOL says, which
+    # the suite passes under either way. What a fresh app's pool says else is pinned.
     pool = app.get("/api/debug/pool")
     assert pool.body.pop("enabled") == bool(pool.body.pop("target"))
     golden.record("GET /api/debug/pool", pool)
@@ -88,7 +87,7 @@ def test_account_health_and_stats(app, golden):
 def test_export_plan_and_database_export(app, golden, tmp_path, world):
     plan = app.get("/api/export/plan")
     # The room the database takes on this disk, as Settings says it: its file and the log of what it hasn't taken in
-    # yet, which no work changes while the test reads them. Its bytes are each server's own.
+    # yet, which no work changes while the test reads them. Its bytes are the server's own.
     files = (world.dir / "mailmind.db", world.dir / "mailmind.db-wal")
     assert plan.body.pop("database_bytes") == sum(f.stat().st_size for f in files if f.exists()) > 0
     golden.record("GET /api/export/plan", plan)
@@ -96,7 +95,7 @@ def test_export_plan_and_database_export(app, golden, tmp_path, world):
     golden.record("GET /api/export", r, body=False)
     assert not r.body.startswith(b"SQLite format 3\x00")           # encrypted with the database's key, which opens it below
     (tmp_path / "export.db").write_bytes(r.body)
-    db = database.keyed(tmp_path / "export.db")
+    db = store.keyed(tmp_path / "export.db")
     try:
         golden.note("messages in the export", db.execute("SELECT count(*) FROM messages").fetchone()[0])
     finally:
@@ -270,15 +269,15 @@ LUNCH = "ada-inbox-02-lunch-confirm.eml"        # Lin's last word in Ada's lunch
     ("/api/screener/suggest", {"account": w.ADA}),
     ("/api/contact/summary", {"addr": "lin@example.test"})])
 def test_without_a_key_every_ai_request_says_ai_is_off(app, world, anthropic_api, capfd, path, body):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     lunch = world.pk(LUNCH)
     if body.get("key") == LUNCH:                       # the lunch confirmation, by its key and folder
         body = {**body, **world.copy(LUNCH)}
     with app.stopped():                                # triaged, so the brief has something to say
         c = store.conn()
         try:
-            answers.save_summary(c, lunch, "Lin confirms lunch.", 5, "action-needed", "Reply", "claude-opus-5-5",
-                                 "2026-11-02T11:00:00+00:00")
+            store.save_summary(c, lunch, "Lin confirms lunch.", 5, "action-needed", "Reply", "claude-opus-5-5",
+                               "2026-11-02T11:00:00+00:00")
             c.commit()
         finally:
             c.close()

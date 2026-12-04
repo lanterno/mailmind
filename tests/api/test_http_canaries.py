@@ -1,4 +1,4 @@
-"""The world's canaries (support/canaries.py) are looked for in what the server says, whichever server it is: a password
+"""The world's canaries (support/canaries.py) are looked for in what the server says: a password
 written into its output on purpose is found, by name and never shown, as the test ends."""
 import pytest
 

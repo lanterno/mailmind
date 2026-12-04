@@ -7,8 +7,8 @@ No outbox worker runs on its own: a test lets the clock pass the Undo Send windo
 run one outbox pass (app.work), so every step happens in a known order. Message-IDs, MIME boundaries and
 idempotency keys the server draws at random are named in the record.
 
-Whether the outbox publishes Sent or Failed on the in-process bus is pinned in
-tests/characterization/test_http_send_in_process.py: no answer over HTTP tells the two apart.
+Whether the outbox publishes Sent or Failed to the rest of the app is pinned in
+core/crates/mm-compose/tests/delivery.rs: no answer over HTTP tells the two apart.
 """
 import base64
 import email
@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from fixtures import world as w
-from mailmind.compose.domain import outbox_item
+from server_constants import OUTBOX_BACKOFF_CAP, OUTBOX_MAX_ATTEMPTS
 
 OUTBOX_COLS = ("id", "account", "state", "attempts", "last_error", "delivered", "sent_appended",
                "answered_set", "followup_recorded", "draft_deleted", "subject", "envelope", "recipients",
@@ -28,7 +28,7 @@ OUTBOX_COLS = ("id", "account", "state", "attempts", "last_error", "delivered", 
 
 
 def rows(sql, *args):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         return [dict(r) for r in c.execute(sql, args)]
@@ -199,10 +199,10 @@ def test_a_temporary_failure_backs_off_then_gives_up_then_retries(send):
     send.world.smtp.fail("RCPT", "451 4.3.0 try again later", times=None)
     send.post("send", "/api/send", new(idempotency_key="k-fail"))
     send.drain("first attempt")
-    for attempt in range(2, outbox_item.MAX_ATTEMPTS + 1):
-        send.drain(f"attempt {attempt}", seconds=outbox_item.BACKOFF_CAP)
+    for attempt in range(2, OUTBOX_MAX_ATTEMPTS + 1):
+        send.drain(f"attempt {attempt}", seconds=OUTBOX_BACKOFF_CAP)
     send.world.smtp.clear_faults()
-    send.drain("after giving up, nothing more", seconds=outbox_item.BACKOFF_CAP)
+    send.drain("after giving up, nothing more", seconds=OUTBOX_BACKOFF_CAP)
     send.post("retry", "/api/outbox/retry", {"id": 1})
     send.drain("after retry", seconds=0)
     send.post("retry a sent one", "/api/outbox/retry", {"id": 1})
@@ -212,12 +212,12 @@ def test_a_refused_login_and_a_rejected_message_give_up_at_once(send):
     send.world.smtp.users[w.ADA] = "changed"
     send.post("send with a password the server no longer takes", "/api/send", new(idempotency_key="k-auth"))
     send.drain("login refused")
-    send.drain("not tried again", seconds=outbox_item.BACKOFF_CAP)
+    send.drain("not tried again", seconds=OUTBOX_BACKOFF_CAP)
     send.world.smtp.users[w.ADA] = send.world.server.accounts[w.ADA].password
     send.world.smtp.fail("DATA-END", "554 5.7.1 message rejected as spam")
     send.post("retry, the password put right", "/api/outbox/retry", {"id": 1})
     send.drain("message rejected", seconds=0)
-    send.drain("not sent again", seconds=outbox_item.BACKOFF_CAP)
+    send.drain("not sent again", seconds=OUTBOX_BACKOFF_CAP)
 
 
 def test_a_recipient_refused_for_good_is_given_up_at_once(app, world):

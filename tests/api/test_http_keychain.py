@@ -4,7 +4,7 @@ kept with a POST and taken out with another, in the tests' stand-in for the Keyc
 log line holds the secret, the keys' answers say only which providers have one, and the Bridge's whether it is set.
 
 Where the Bridge's password is looked for, and that what is found is kept for the process, are
-tests/unit/accounts/test_secrets.py's and the Rust server's own tests' (mm-accounts' tests/bridge.rs).
+the server's own tests' (core/crates/mm-accounts/tests/bridge.rs).
 """
 import json
 

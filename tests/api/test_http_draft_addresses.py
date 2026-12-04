@@ -3,8 +3,8 @@ saved. It reopens as it was typed, from the save this Mac keeps and from its cop
 it is refused in words that name what isn't an address. What was typed reaches the draft's bytes only on one line, in a
 header of MailMind's own, so no line break typed in a recipient makes a header; and nothing typed in Bcc reaches them.
 
-The builder's own rules are tests/unit/compose/test_typed_recipients.py; what Python built, byte for byte, the Rust core
-builds (core/crates/mm-compose/tests/fixtures/builder_oracle.json).
+The builder's own rules are core/crates/mm-compose/tests/typed_recipients.rs's, and its bytes are held to recorded ones
+(core/crates/mm-compose/tests/fixtures/builder_oracle.json).
 """
 import email
 import email.policy
@@ -19,7 +19,7 @@ ON_ONE_LINE = "bob@example Bcc: eve@example.test X-Injected: yes"
 
 
 def rows(sql, *args):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         return [dict(r) for r in c.execute(sql, args)]

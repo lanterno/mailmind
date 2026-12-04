@@ -10,8 +10,7 @@ from playwright.sync_api import expect
 
 from fakes import anthropic_api as fa
 from fixtures import world as w
-from mailmind.bootstrap.assistant import answers
-from mailmind.bootstrap.mailbox import store
+import stored as store
 
 pytestmark = pytest.mark.browser
 
@@ -46,8 +45,8 @@ def the_brief_has_a_topic(app, world, ai):
     with app.stopped():                 # what triage said of the lunch confirmation and nothing else, as no pass would
         c = store.conn()
         try:
-            answers.save_summary(c, world.pk(LUNCH[1]), "A summary.", 5, "action-needed", "Reply", "claude-opus-5-5",
-                                 "2026-11-02T11:00:00+00:00")
+            store.save_summary(c, world.pk(LUNCH[1]), "A summary.", 5, "action-needed", "Reply", "claude-opus-5-5",
+                               "2026-11-02T11:00:00+00:00")
             c.commit()
         finally:
             c.close()
@@ -198,8 +197,8 @@ def test_a_folders_link_opened_in_a_new_tab_opens_that_folder(page, world):
 
 def kept():
     """The ids of the places the server keeps, from this test's own database."""
-    from mailmind.platform.db.uow import UnitOfWork
-    with UnitOfWork().read() as c:
+    import stored as store
+    with store.read() as c:
         return {row[0] for row in c.execute("SELECT id FROM places")}
 
 

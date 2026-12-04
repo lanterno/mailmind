@@ -11,7 +11,7 @@ from datetime import timedelta
 from urllib.parse import quote
 
 from fixtures import world as w
-from mailmind.bootstrap.mailbox import store
+import stored as store
 
 ARCHIVED = "ada-archive-01-old-thread.eml"       # "What about a log cabin layout?"
 SENT = "ada-sent-01-lunch-reply.eml"

@@ -21,7 +21,7 @@ MARKET = (b"From: Lin Mori <lin@example.test>\r\nTo: Ada Park <ada@example.test>
 
 def stored(account):
     """How many rows of `account`'s this Mac keeps in each table that keeps them under its address."""
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         return {table: c.execute(f"SELECT count(*) FROM {table} WHERE account=?", (account,)).fetchone()[0]
@@ -31,7 +31,7 @@ def stored(account):
 
 
 def q(sql, *args):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         return [tuple(r) for r in c.execute(sql, args)]
@@ -41,7 +41,7 @@ def q(sql, *args):
 
 def seed(*statements):
     """Rows written as the app would have, while the server is stopped: each (sql, args)."""
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         for sql, args in statements:

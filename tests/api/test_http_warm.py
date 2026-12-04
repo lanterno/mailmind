@@ -10,7 +10,7 @@ import json
 import pytest
 
 from fixtures import world as w
-from mailmind.bootstrap.mailbox import store
+import stored as store
 
 LIKE = "ada-inbox-02-lunch-confirm.eml"
 

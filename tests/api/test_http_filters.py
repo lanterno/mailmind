@@ -1,8 +1,8 @@
 """A filter at ingest, over HTTP: new Inbox mail that fits is starred or marked read through the command path, and nothing
-else is touched. tests/integration/curation/test_filters_on_arrival.py holds the same in the app's own process, with what
-only that process can reach (a whole scan, the read-only profile, the worker's kick)."""
+else is touched. core/crates/mm-curation/tests/arriving.rs holds how a person's filters judge a message as it
+arrives."""
 from fixtures import world as w
-from mailmind.bootstrap.mailbox import store
+import stored as store
 
 LUNCH = "ada-inbox-02-lunch-confirm.eml"
 NEWS = "ada-inbox-03-newsletter.eml"

@@ -31,7 +31,7 @@ def triage(req):
 def triaged(app, ai):
     """The server's triage pass over every message, answered by `triage`; how many it summarized, as the database
     keeps them (the world starts with none)."""
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     ai.responder = triage
     app.work("assess")
     ai.requests.clear()
@@ -215,7 +215,7 @@ def test_the_weeks_numbers_count_all_that_needs_you_and_all_you_wait_on_not_only
     """Ten more parts of Ivo's contract in Bea's Inbox, beside the three the world's mail asks, and eleven threads Ada waits
     on an answer in: more of each than the review lists. Its numbers say how many there are in all, as the brief says the
     same mail needs you, each alone in its conversation and none answered; its lists hold the first eight of each."""
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     for n in range(10):
         world.deliver(w.BEA, "INBOX", w.variant("bea-inbox-01-client.eml", Message_ID=f"<contract-v2-{n}@harbor.example.test>",
                                                 Subject=f"Contract draft v2, part {n}",

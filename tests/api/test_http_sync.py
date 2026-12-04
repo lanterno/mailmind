@@ -12,7 +12,7 @@ import pytest
 
 from event_stream import Stream
 from fixtures import world as w
-from mailmind.bootstrap.mailbox import store
+import stored as store
 
 INVITE = "ada-inbox-06-outlook-invite.eml"
 DEE = "dee@example.test"            # not one of the world's accounts

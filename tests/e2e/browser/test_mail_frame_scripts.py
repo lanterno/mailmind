@@ -11,7 +11,7 @@ import pytest
 from playwright.sync_api import expect
 
 from fixtures import world as w
-from mailmind.bootstrap.mailbox import store
+import stored as store
 
 pytestmark = pytest.mark.browser
 

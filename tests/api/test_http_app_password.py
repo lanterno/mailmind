@@ -1,6 +1,7 @@
 """A Gmail App Password typed into Settings as Google shows it, four groups of four letters with spaces between, over HTTP:
 the server keeps it in the Keychain without its spaces, and a test of it, saved or not, logs in with it so. Any other
-account keeps a password as it was typed. Which passwords are taken for one is tests/unit/accounts/test_app_passwords.py's.
+account keeps a password as it was typed. Which passwords are taken for one is
+core/crates/mm-accounts/tests/app_passwords.rs's.
 """
 import json
 

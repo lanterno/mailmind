@@ -1,7 +1,7 @@
 """What a test of an account's login says over HTTP when Gmail refused it: Gmail's answer to LOGIN says which refusal it
 is, and the answer says what to do about it in a sentence of its own, never what the server said. Cy's is the world's
 Gmail account; Ada's is generic IMAP. Which of Gmail's words come to which refusal is
-tests/unit/accounts/test_gmail_refusals.py's."""
+core/crates/mm-accounts/tests/gmail_refusals.rs's."""
 import json
 
 import pytest

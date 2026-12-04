@@ -6,7 +6,6 @@ from playwright.sync_api import expect
 
 from fakes import anthropic_api as fa
 from fixtures import world as w
-from mailmind.bootstrap.assistant import answers
 
 pytestmark = pytest.mark.browser
 
@@ -32,12 +31,12 @@ def until(page, check, what):
 def judge(app, world, *verdicts):
     """What triage said of just these messages. They are stored while the server is stopped, since a triage pass would
     say something of every message."""
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     with app.stopped():
         c = store.conn()
         try:
             for name, importance, category, action in verdicts:
-                answers.save_summary(c, world.pk(name), "A summary.", importance, category, action, "claude-opus-5-5", NOW)
+                store.save_summary(c, world.pk(name), "A summary.", importance, category, action, "claude-opus-5-5", NOW)
             c.commit()
         finally:
             c.close()
@@ -305,7 +304,7 @@ def test_needs_you_opens_a_list_of_its_own_with_a_way_back(page, app, world, ai)
 
 def test_the_tally_of_the_waiting_place_says_waiting_of_both_kinds_and_opens_it(page, app, world, ai):
     """Waiting holds what waits on others and what others wait on you for, so its tally says waiting, of both."""
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     brief_replies(ai)
     with app.stopped():
         c = store.conn()
@@ -329,7 +328,7 @@ def test_the_tally_of_the_waiting_place_says_waiting_of_both_kinds_and_opens_it(
 def test_see_all_under_who_youre_waiting_on_says_how_many_waiting_holds(page, app, world, ai):
     """The card lists who you're waiting on, three of them; See all opens Waiting, which holds what others wait on you
     for too, so it says how many Waiting holds, as the tally does."""
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     brief_replies(ai)
     sent = ("ada-inbox-03-newsletter.eml", "ada-inbox-04-ci.eml", RECEIPT, "ada-inbox-06-outlook-invite.eml")
     with app.stopped():

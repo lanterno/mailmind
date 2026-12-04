@@ -19,7 +19,7 @@ pytestmark = pytest.mark.browser
 RECEIPT = "ada-inbox-05-receipt.eml"
 READ_ONLY_REFUSED = "Read only is on, so nothing was changed."
 # The server waits a while for a folder's first read before it answers with what it has, so a list said to be on its first
-# read comes no sooner than that (8 s, the Python server's).
+# read comes no sooner than that.
 FIRST_READ = 30_000
 _arrivals = itertools.count(1)
 
@@ -869,14 +869,13 @@ def test_a_view_that_wont_go_says_so(page, app, world):
 
 def test_a_card_on_the_brief_says_where_it_filed_the_mail(page, app, world, ai):
     from fakes import anthropic_api as fa
-    from mailmind.bootstrap.assistant import answers
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     lunch, receipt = "ada-inbox-01-lunch.eml", RECEIPT
     with app.stopped():                                         # triaged, so the brief has cards
         c = store.conn()
         try:
             for name in (lunch, receipt):
-                answers.save_summary(c, world.pk(name), "A summary.", 5, "action-needed", "Reply", "claude-opus-5-5", "2026-11-02T11:00:00+00:00")
+                store.save_summary(c, world.pk(name), "A summary.", 5, "action-needed", "Reply", "claude-opus-5-5", "2026-11-02T11:00:00+00:00")
             c.commit()
         finally:
             c.close()
@@ -989,10 +988,10 @@ def test_a_first_read_that_fails_after_saying_its_reading_says_so_and_only_a_per
 
 
 def test_an_inbox_whose_first_read_fails_stops_all_inboxes_saying_its_reading_and_isnt_read_again(page, app, world):
-    """All inboxes answers from what is stored while an Inbox's first read goes on. Whether that read waits for the
-    account's gate (the Python app) or joins its sync, which holds none (the Rust server), the Inbox's own server is slow
+    """All inboxes answers from what is stored while an Inbox's first read goes on. That read joins the
+    account's sync, which holds no gate, and the Inbox's own server is slow
     to answer it here, so it is still reading when the list comes; then it fails."""
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     with app.stopped():                                         # an inbox never read yet
         c = store.conn()
         try:
@@ -1027,7 +1026,7 @@ def test_a_browser_gone_offline_still_reaches_its_own_server(page, app, world):
 
 def test_a_tab_nobody_is_looking_at_counts_as_no_one_and_reads_what_it_missed_on_return(page, app, world, ai):
     from urllib.parse import urlsplit
-    from mailmind.http.shared import UI_QUIET
+    from server_constants import UI_QUIET
     page.pw.add_init_script(AWAY + STREAM)
     with page.pw.expect_response("**/api/digest*"):
         page.goto(f"/m/{w.ADA}/Archive")

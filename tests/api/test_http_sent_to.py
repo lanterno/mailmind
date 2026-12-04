@@ -5,7 +5,7 @@ Snoozed, Waiting and the digest carry the same, read from what the store keeps o
 from urllib.parse import quote, urlencode
 
 from fixtures import world as w
-from mailmind.bootstrap.mailbox import store
+import stored as store
 
 LIN = {"name": "Lin Mori", "addr": "lin@example.test"}
 BEA = {"name": None, "addr": "bea@example.test"}

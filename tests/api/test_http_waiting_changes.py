@@ -3,7 +3,7 @@ goes as soon as the server answers again, a sync of it working after one failed,
 (`/api/sync-retry-account`), not when its wait runs out, minutes on. Only that account's changes go, and their tries stand.
 """
 from fixtures import world as w
-from mailmind.bootstrap.mailbox import store
+import stored as store
 
 ADAS = "ada-inbox-05-receipt.eml"
 BEAS = "bea-inbox-01-client.eml"

@@ -35,7 +35,7 @@ def clean(page):
 
 
 def hub_files(world, n):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         for i in range(n):
@@ -48,7 +48,7 @@ def hub_files(world, n):
 
 def no_files():
     """The hub without the files the world's sync kept, for a test that counts its own."""
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         c.execute("DELETE FROM attachments")
@@ -58,7 +58,7 @@ def no_files():
 
 
 def one_file(world, name, filename, part="one", kind="application/pdf"):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         c.execute("INSERT INTO attachments(message_pk, part_id, filename, content_type, size, is_inline) "
@@ -99,7 +99,7 @@ def a_stored_file(app, world, data, filename, maintype, subtype):
     m.set_content("Attached.")
     m.add_attachment(data, maintype=maintype, subtype=subtype, filename=filename)
     uid = world.deliver(w.ADA, "INBOX", m.as_bytes())
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         key = c.execute("SELECT message_key FROM messages WHERE account=? AND folder='INBOX' AND uid=?",
@@ -150,7 +150,7 @@ def test_only_one_image_previews_at_a_time(page, app, world):
 
 
 def from_someone(world, name, sender, addr):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         c.execute("UPDATE messages SET from_name=?, from_addr=? WHERE pk=?", (sender, addr, world.pk(name)))

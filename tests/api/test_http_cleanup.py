@@ -8,8 +8,8 @@ when the server runs an outbox pass (app.work).
 
 The one-click POST can't be made by a served app here: it is https only, refuses a host that resolves to loopback, and
 its lookup of the list's host is one the server's tripwire refuses and reports, which fails the test. So these tests
-see that none was made, and the cleanups whose POST must be made and answered are in
-tests/characterization/test_http_cleanup_in_process.py. The method is resolved from a stored body only, so each test
+see that none was made, and the POST itself, with its guards, is
+core/crates/mm-oneclick/tests/post.rs's. The method is resolved from a stored body only, so each test
 opens a message first. It is resolved before the sweep, which deletes the rows it moves; most tests put the issue that
 carries the header in the Archive, which the sweep leaves alone, and the ones at the end keep it in the INBOX.
 """
@@ -33,7 +33,7 @@ def one_click_posts():
 
 
 def pk_of(message_id):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     c = store.conn()
     try:
         return c.execute("SELECT pk FROM messages WHERE message_id=?", (message_id,)).fetchone()["pk"]
@@ -192,7 +192,7 @@ def test_the_senders_list_names_the_way_out_the_newest_mail_stored_offers(app, w
 
 
 def test_a_sender_none_of_whose_headers_were_read_names_no_way_out(app, world):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     loom_issues(world)
     with app.stopped():
         c = store.conn()
@@ -319,7 +319,7 @@ def _clean_up_the_loom(app):
 
 
 def test_a_cleanup_with_the_server_away_queues_the_sweep_and_undo_takes_it_back(app, world):
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     world.server.stop()
     r = _clean_up_the_loom(app)
     assert (r["swept"], r["sweep_queued"], r["sweep_failed"]) == (1, 1, 0)
@@ -337,7 +337,7 @@ def test_a_cleanup_with_the_server_away_queues_the_sweep_and_undo_takes_it_back(
 def test_undo_brings_a_swept_newsletter_back_saying_what_it_said(app, world):
     # A newsletter is junk, so no sync reads its text; opened, it has some. Undo reads it as it puts it back, so its row
     # says what it said before it left, not nothing until the body backfill comes to it.
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     newsletter = w.message_id(NEWSLETTER)
 
     def said():

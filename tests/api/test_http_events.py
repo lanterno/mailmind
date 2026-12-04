@@ -2,9 +2,9 @@
 how a tab that reconnects resumes, and how the stream ends. The golden files are in
 tests/golden/http_events/, each event's id written <run>-<n>.
 
-The stream is read over a raw socket, as EventSource would (support/event_stream.py). A server keeps its own keepalive
-interval, cap on listeners and count of events kept for tabs that reconnect; the tests that cut those to something a test
-reaches are in tests/characterization/test_http_events_in_process.py.
+The stream is read over a raw socket, as EventSource would (support/event_stream.py). The server keeps its own keepalive
+interval, cap on listeners and count of events kept for tabs that reconnect; the hub's own tests are
+core/crates/mm-server/tests/events.rs.
 """
 import json
 import re
@@ -12,7 +12,7 @@ from datetime import timedelta
 
 from event_stream import CONNECTION_HEADERS, Stream
 from fixtures import world as w
-from mailmind.platform.sse import MAX_LISTENERS
+from server_constants import MAX_LISTENERS
 from waiting import wait_until
 
 READ_THREAD = "ada-inbox-04-ci.eml"                     # muting it queues nothing: no `outbox` event among these

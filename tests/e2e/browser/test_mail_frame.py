@@ -1,5 +1,5 @@
 """A mail body in the app's frame, loaded from its own URL under its own policy: what a browser lets it do, and what
-the page around it still does to it. tests/security/test_mail_frame.py holds what the route answers.
+the page around it still does to it. core/crates/mm-content/tests/frame.rs holds the document the route answers with.
 
 The sandbox and the policy are the walls and the sanitizer only stands behind them, so what would get past them has to
 reach them: the tests that take `unsanitized` have the server hand the mail back as it came, as if the sanitizer had
@@ -11,8 +11,8 @@ import pytest
 from playwright.sync_api import expect
 
 from fixtures import world as w
-from mailmind.bootstrap.mailbox import store
-from mailmind.platform import perimeter
+import stored as store
+from server_constants import PAGE_POLICY
 
 pytestmark = pytest.mark.browser
 
@@ -365,7 +365,7 @@ def test_a_message_gone_by_the_time_its_frame_asks_says_so_in_the_frame(page, ap
 
 def test_the_page_lets_no_remote_image_in_though_a_frame_may_ask_for_one(page, world):
     answer = page.goto("/")
-    assert answer.header_value("content-security-policy") == perimeter.page_policy()
+    assert answer.header_value("content-security-policy") == PAGE_POLICY
     page.evaluate("""url => {
         const i = document.createElement("img");
         i.src = url;

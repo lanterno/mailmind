@@ -1,12 +1,12 @@
-"""A request that doesn't read as one gets the 400 a malformed request gets, not the 500 that means a bug here, on the served
-server, so both are held to it. The last test walks every POST route the route table (support/route_tables.py) has, so a route
-added tomorrow is walked with no edit here. tests/unit/kernel/test_parsed.py pins how a number reads."""
+"""A request that doesn't read as one gets the 400 a malformed request gets, not the 500 that means a bug here, on the server
+as a program. The last test walks every POST route the route table (support/route_tables.py) has, so a route
+added tomorrow is walked with no edit here. core/crates/mm-kernel/tests/parsed.rs pins how a number reads."""
 import pytest
 
 import problems
 import route_tables
 from fixtures import world as w
-from mailmind.bootstrap.mailbox import store
+import stored as store
 
 BAD_REQUEST = {"type": "/problems/refused", "title": "Refused", "status": 400, "detail": "bad request"}
 TOO_LARGE = "99999999999999999999999"

@@ -3,8 +3,7 @@ message, under its account and folder, or of an mbox file a folder, that any oth
 
 Each test records the answer's headers, the files the zip holds and what a mail program reads in each message into its
 golden file under tests/golden/http_export/. A message whose whole bytes were never fetched is written from what is
-stored of it; the Python app loses its Date as it does (tests/unit/platform/test_export.py states that as a known bug),
-so the Date is the one header not recorded.
+stored of it (core/crates/mm-store/tests/export_archive.rs holds how); its Date is the one header not recorded.
 """
 import email
 import io

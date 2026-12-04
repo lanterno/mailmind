@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 
 from event_stream import Stream
 from fixtures import world as w
-from mailmind.bootstrap.mailbox import store
+import stored as store
 
 CLIENT = "bea-inbox-01-client.eml"         # Ivo's, which Bea hasn't answered: her draft of a reply sits in Drafts
 

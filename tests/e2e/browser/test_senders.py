@@ -99,14 +99,13 @@ CONFIRM = "ada-inbox-02-lunch-confirm.eml"
 def judge(app, world, *verdicts):
     """What triage said of just these messages. They are stored while the server is stopped, since a triage pass would
     say something of every message."""
-    from mailmind.bootstrap.assistant import answers
-    from mailmind.bootstrap.mailbox import store
+    import stored as store
     with app.stopped():
         c = store.conn()
         try:
             for name, importance, category, action in verdicts:
-                answers.save_summary(c, world.pk(name), "A summary.", importance, category, action, "claude-opus-5-5",
-                                     "2026-11-02T11:00:00+00:00")
+                store.save_summary(c, world.pk(name), "A summary.", importance, category, action, "claude-opus-5-5",
+                                   "2026-11-02T11:00:00+00:00")
             c.commit()
         finally:
             c.close()
