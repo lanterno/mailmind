@@ -47,6 +47,7 @@ mkdir -p "$out"
 echo "## the core, for Apple silicon and Intel"
 # The same build as the xcframework recipe's, with the Mac's slice for both architectures joined by lipo:
 # an XCFramework holds one library for each platform. For the lowest OS the app runs on, project.yml's, as there.
+# Without the core's test world (mm-ffi's `test-world`), which only MailMind Dev runs in.
 export IPHONEOS_DEPLOYMENT_TARGET="$(sed -n 's/^ *iOS: *"\(.*\)"$/\1/p' "$here/project.yml")"
 export MACOSX_DEPLOYMENT_TARGET="$(sed -n 's/^ *macOS: *"\(.*\)"$/\1/p' "$here/project.yml")"
 [[ -n "$IPHONEOS_DEPLOYMENT_TARGET" && -n "$MACOSX_DEPLOYMENT_TARGET" ]] || stop "project.yml names no deploymentTarget"
@@ -78,6 +79,9 @@ xcodebuild -quiet -project "$here/MailMind.xcodeproj" -scheme MailMind-macOS -co
 built="$derived/Build/Products/Release/MailMind.app"
 app="$out/MailMind.app"
 ditto "$built" "$app"
+# This core has no test world, which MailMind Dev's driver needs: none is left where the Debug build would link it.
+# `just apple xcframework` makes the one every other build links.
+/bin/rm -rf "$here/build/MailMindCore.xcframework"
 
 # Every licence the app has to carry, which MailMind › Acknowledgements shows. In the bundle before it is signed, so
 # the signature seals it. It reads the crates' sources from cargo's cache, offline, and cargo's metadata wants every

@@ -25,7 +25,9 @@ build: xcframework project
     echo "built: build/ios/Release-iphonesimulator/MailMind.app, build/ios/Release-iphoneos/MailMind.app"
     echo "built: build/DerivedData/Build/Products/Release/MailMind.app"
 
-# The core as release static libraries for iPhone, the iOS simulator and Mac, in build/MailMindCore.xcframework
+# The core as release static libraries for iPhone, the iOS simulator and Mac, in build/MailMindCore.xcframework, with
+# the test world MailMind Dev's driver runs the scenarios in (mm-ffi's `test-world`). The release builds its own
+# without it (Release/release.sh).
 xcframework:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -39,7 +41,7 @@ xcframework:
     libs=()
     for target in {{targets}}; do
         # Only the static library: the cdylib and rlib the crate also declares are not needed here.
-        cargo rustc -q --release -p mm-ffi --lib --crate-type staticlib --target "$target"
+        cargo rustc -q --release -p mm-ffi --features test-world --lib --crate-type staticlib --target "$target"
         libs+=(-library "target/$target/release/libmailmind_core.a" -headers "{{out}}/headers")
     done
     mkdir -p "{{out}}/headers"
