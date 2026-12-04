@@ -198,7 +198,10 @@ fn a_sender_whose_images_always_show_is_kept_in_the_home_and_a_refusal_says_why_
     }
     let unread = host.request("POST", "/api/sender/images", br#"{"address": "news@loom.example.test"}"#);
     assert_eq!((unread.status, json_of(&unread)["detail"].clone()), (400, json!("bad request")));
-    assert_eq!(host.request("GET", "/api/sender/images", &[]).status, 404, "only a POST reaches it");
+    assert_eq!(
+        json_of(&host.request("GET", "/api/sender/images", &[])),
+        json!({"senders": ["news@loom.example.test"]})
+    );
     // It is kept in the home's database, so the app opened again still has it, and letting it go answers the same.
     let kept = |host: &Host| host.app().image_senders.allowed(Some("NEWS@loom.example.test")).expect("read");
     assert!(kept(&host));

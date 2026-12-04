@@ -528,14 +528,13 @@
  },
  {
   "body": {
-   "detail": "not found",
-   "status": 404,
-   "title": "Not Found",
-   "type": "about:blank"
+   "senders": [
+    "lin@example.test"
+   ]
   },
   "headers": {
    "cache-control": "no-store",
-   "content-type": "application/problem+json",
+   "content-type": "application/json",
    "cross-origin-opener-policy": "same-origin",
    "cross-origin-resource-policy": "same-origin",
    "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
@@ -543,8 +542,8 @@
    "x-content-type-options": "nosniff",
    "x-frame-options": "DENY"
   },
-  "request": "a GET of it",
-  "status": 404
+  "request": "a GET of it: those kept, listed",
+  "status": 200
  },
  {
   "note": "the image_senders document at the end",

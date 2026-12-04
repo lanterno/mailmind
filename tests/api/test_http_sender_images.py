@@ -72,7 +72,7 @@ def test_each_change_and_each_refusal_answers_as_recorded(app, golden, world):
     post("an allow that is a word", {"address": LOOM, "allow": "yes"})
     post("an allow that is a number", {"address": LOOM, "allow": 1})
     post("an allow that is null", {"address": LOOM, "allow": None})
-    golden.record("a GET of it", app.get("/api/sender/images"))
+    golden.record("a GET of it: those kept, listed", app.get("/api/sender/images"))
     golden.note("the image_senders document at the end", kept())
 
 

@@ -219,6 +219,17 @@ fn without_a_true_or_false_it_is_a_bad_request() {
 }
 
 #[test]
+fn those_kept_are_listed_in_order_as_far_as_they_hold_addresses_and_one_let_go_leaves_the_list() {
+    assert_eq!(ImageSenders::new(Arc::new(Kept::default())).listing().unwrap(), json!({"senders": []}));
+    let kept = Kept::holding(json!([NOOR, "LIN@example.test", "not one", 7, NOOR]));
+    let senders = ImageSenders::new(kept.clone());
+    assert_eq!(senders.listing().unwrap(), json!({"senders": [LIN, NOOR]}));
+    senders.change(&asked(json!({"address": NOOR, "allow": false}))).unwrap();
+    assert_eq!(senders.listing().unwrap(), json!({"senders": [LIN]}));
+    assert_eq!(ImageSenders::new(Kept::holding(json!({"not": "a list"}))).listing().unwrap(), json!({"senders": []}));
+}
+
+#[test]
 fn a_message_with_no_sender_asks_nothing_of_the_store() {
     let kept = Kept::holding(json!([LIN]));
     let senders = ImageSenders::new(kept.clone());
