@@ -119,6 +119,7 @@ fn upsert(c: &Connection, account: &SyncAccount, folder: &str, m: &Incoming) -> 
 fn store_one(c: &Connection, account: &SyncAccount, folder: &str, m: &Incoming) -> rusqlite::Result<(i64, bool)> {
     let pk = upsert(c, account, folder, m)?;
     set_flags(c, pk, &m.flags)?;
+    show_waiting_flags(c, pk, &account.email, folder, &m.fields.message_id)?;
     c.prepare_cached("UPDATE messages SET list_unsub_raw=?, list_unsub_method=? WHERE pk=?")?.execute(params![
         m.fields.unsub_raw,
         m.fields.unsub_method,
@@ -156,6 +157,33 @@ fn store_one(c: &Connection, account: &SyncAccount, folder: &str, m: &Incoming) 
 fn set_flags(c: &Connection, pk: i64, flags: &[i64; 5]) -> rusqlite::Result<()> {
     c.prepare_cached("UPDATE messages SET seen=?, flagged=?, answered=?, draft=?, deleted=? WHERE pk=?")?
         .execute(params![flags[0], flags[1], flags[2], flags[3], flags[4], pk])?;
+    Ok(())
+}
+
+/// A flag change still on its way to the server for the message stored at `pk` shows on its row, as it did when it
+/// was asked: what the server said of the flags is from before it lands. A copy Undo read back is stored again by
+/// the folder's next sync, as its UID is above the watermark.
+fn show_waiting_flags(c: &Connection, pk: i64, account: &str, folder: &str, message_id: &str) -> rusqlite::Result<()> {
+    if message_id.trim().is_empty() {
+        return Ok(());
+    }
+    let waiting: Vec<Option<String>> = c
+        .prepare_cached(
+            "SELECT params FROM mail_commands WHERE account=? AND src_folder=? AND message_id=? AND kind='flag' \
+             AND applied=0 AND state IN ('queued', 'running') ORDER BY id",
+        )?
+        .query_map(params![account, folder, message_id.trim()], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for params in waiting.into_iter().flatten() {
+        let Ok(serde_json::Value::Object(asked)) = serde_json::from_str::<serde_json::Value>(&params) else { continue };
+        let Some(serde_json::Value::Object(flags)) = asked.get("flags") else { continue };
+        for (name, on) in flags {
+            // Only a flag column's name is ever written into the statement.
+            if let (Some(column), Some(on)) = (COLUMNS.iter().find(|c| **c == name.as_str()), on.as_bool()) {
+                c.execute(&format!("UPDATE messages SET {column}=? WHERE pk=?"), params![i64::from(on), pk])?;
+            }
+        }
+    }
     Ok(())
 }
 
