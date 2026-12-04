@@ -147,9 +147,9 @@ fn without_the_variable_a_test_home_runs_on_the_systems_clock_and_its_jobs_run_f
 fn a_test_home_that_names_another_clock_or_no_time_does_not_open() {
     let folder = tempfile::tempdir().expect("a home");
     let refused = Host::open(home(folder.path(), &[("MAILMIND_TEST_CLOCK", "running")])).expect_err("refused");
-    assert_eq!(refused, "MAILMIND_TEST_CLOCK is paused or unset");
+    assert_eq!(refused.why, "MAILMIND_TEST_CLOCK is paused or unset");
     let at = [("MAILMIND_TEST_CLOCK", "paused"), ("MAILMIND_TEST_NOW", "soon")];
-    assert_eq!(Host::open(home(folder.path(), &at)).expect_err("refused"), "MAILMIND_TEST_NOW isn't a time");
+    assert_eq!(Host::open(home(folder.path(), &at)).expect_err("refused").why, "MAILMIND_TEST_NOW isn't a time");
     let later = Host::open(home(folder.path(), &[("MAILMIND_TEST_CLOCK", " Paused ")])).expect("opened");
     let read = later.test_world().expect("a test world").now().seconds();
     let system = SystemTime::now().duration_since(UNIX_EPOCH).expect("after 1970").as_secs_f64();

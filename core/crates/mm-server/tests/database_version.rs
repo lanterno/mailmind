@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use mm_kernel::seams::{Clock, Keychain, KeychainProblem, Moment, Outside, Secret, Tripped};
 use mm_server::environment::{Environment, Settings};
 use mm_server::real::Sanitizing;
-use mm_server::{App, Seams};
+use mm_server::{App, FailureKind, NotStarted, Seams};
 use mm_store::migrate::BASE;
 use mm_store::schema::VERSION;
 use mm_store::{Database, DbKey, Store};
@@ -80,7 +80,7 @@ impl Keychain for Held {
 }
 
 /// What starting the server over `home` says, with `environment` and `keychain`: nothing when it starts.
-fn start_with(home: &Path, environment: &Environment, keychain: Arc<Held>) -> Result<(), String> {
+fn start_with(home: &Path, environment: &Environment, keychain: Arc<Held>) -> Result<(), NotStarted> {
     std::fs::write(home.join("mailmind.config.json"), r#"{"accounts": []}"#).unwrap();
     let settings = Settings { home: home.to_path_buf() };
     let seams = Seams {
@@ -95,7 +95,7 @@ fn start_with(home: &Path, environment: &Environment, keychain: Arc<Held>) -> Re
 }
 
 /// What starting the server over `home` with MAILMIND_DB_KEY set says.
-fn start(home: &Path) -> Result<(), String> {
+fn start(home: &Path) -> Result<(), NotStarted> {
     let environment = Environment::from_pairs([("MAILMIND_DB_KEY", "5e".repeat(32).as_str())]);
     start_with(home, &environment, Arc::new(Held::default()))
 }
@@ -208,6 +208,8 @@ fn a_database_with_no_key_gets_none_made_for_it() {
     database(home.path(), [0x5e; 32], VERSION);
     let keychain = Arc::new(Held::default());
     let said = start_with(home.path(), &Environment::default(), keychain.clone()).unwrap_err();
+    assert_eq!(said.kind, FailureKind::StartFresh, "{said}");
+    let said = said.why;
     assert!(said.contains("key to this Mac's copy of your mail isn't in your Keychain"), "{said}");
     assert!(said.contains("Start Fresh makes a new copy"), "{said}");
     for_a_person(&said);
@@ -219,6 +221,8 @@ fn a_keychain_that_wont_keep_a_new_key_makes_no_database() {
     let home = tempfile::tempdir().unwrap();
     let keychain = Arc::new(Held { keeps_nothing: true, ..Held::default() });
     let said = start_with(home.path(), &Environment::default(), keychain).unwrap_err();
+    assert_eq!(said.kind, FailureKind::TryAgain, "{said}");
+    let said = said.why;
     assert!(said.contains("Your Keychain wouldn't keep MailMind's key"), "{said}");
     for_a_person(&said);
     assert!(!home.path().join("mailmind.db").exists());
@@ -230,6 +234,8 @@ fn a_keychain_that_doesnt_answer_gets_no_key_made_in_it() {
     let home = tempfile::tempdir().unwrap();
     let keychain = Arc::new(Held { answers_nothing: true, ..Held::default() });
     let said = start_with(home.path(), &Environment::default(), keychain).unwrap_err();
+    assert_eq!(said.kind, FailureKind::TryAgain, "{said}");
+    let said = said.why;
     assert!(said.contains("Your Keychain didn't give MailMind the key") && said.contains("Unlock"), "{said}");
     for_a_person(&said);
     assert!(!home.path().join("mailmind.db").exists());
@@ -242,6 +248,8 @@ fn a_keychain_key_that_isnt_one_is_told_in_a_persons_words() {
     let keychain = Arc::new(Held::default());
     keychain.items.lock().unwrap().insert("database-key".to_owned(), "not a key".to_owned());
     let said = start_with(home.path(), &Environment::default(), keychain).unwrap_err();
+    assert_eq!(said.kind, FailureKind::StartFresh, "{said}");
+    let said = said.why;
     assert!(said.contains("What your Keychain holds as MailMind's key") && said.contains("Start Fresh"), "{said}");
     for_a_person(&said);
 }
@@ -265,6 +273,8 @@ fn after_start_fresh_a_keychain_key_that_isnt_one_gives_way_to_a_new_key_and_a_n
     let keychain = Arc::new(Held::default());
     keychain.items.lock().unwrap().insert("database-key".to_owned(), "not a key".to_owned());
     let said = start_with(home.path(), &Environment::default(), keychain.clone()).unwrap_err();
+    assert_eq!(said.kind, FailureKind::StartFresh, "{said}");
+    let said = said.why;
     assert!(said.contains("Start Fresh"), "{said}");
     // Refused over a database that is there, the item is left as it is.
     assert_eq!(keychain.holding("database-key").as_deref(), Some("not a key"));
@@ -284,6 +294,8 @@ fn after_start_fresh_a_keychain_that_wont_let_the_item_go_makes_no_database() {
     let keychain = Arc::new(Held { keeps_nothing: true, ..Held::default() });
     keychain.items.lock().unwrap().insert("database-key".to_owned(), "not a key".to_owned());
     let said = start_with(home.path(), &Environment::default(), keychain.clone()).unwrap_err();
+    assert_eq!(said.kind, FailureKind::TryAgain, "{said}");
+    let said = said.why;
     assert!(said.contains("Your Keychain wouldn't keep MailMind's key"), "{said}");
     for_a_person(&said);
     assert!(!home.path().join("mailmind.db").exists());
@@ -296,6 +308,8 @@ fn a_variables_key_that_isnt_one_names_the_variable() {
     let home = tempfile::tempdir().unwrap();
     let environment = Environment::from_pairs([("MAILMIND_DB_KEY", "5e")]);
     let said = start_with(home.path(), &environment, Arc::new(Held::default())).unwrap_err();
+    assert_eq!(said.kind, FailureKind::Other, "{said}");
+    let said = said.why;
     assert_eq!(said, "MAILMIND_DB_KEY isn't 64 hex digits.");
     assert!(!home.path().join("mailmind.db").exists());
 }
@@ -305,6 +319,8 @@ fn on_the_command_line_a_keys_words_say_where_a_developer_gives_one() {
     let home = tempfile::tempdir().unwrap();
     database(home.path(), [0x5e; 32], VERSION);
     let said = start_with(home.path(), &Environment::default(), Arc::new(Held::default())).unwrap_err();
+    assert_eq!(said.kind, FailureKind::StartFresh, "{said}");
+    let said = said.why;
     let told = mm_server::on_the_command_line(&said);
     assert!(told.starts_with(&said) && told.contains("MAILMIND_DB_KEY"), "{told}");
     // Anything else is said as it is.
@@ -326,6 +342,8 @@ fn over_an_older_database_it_says_it_left_it_as_it_is() {
     // Older than the Python app's schema the core starts from: from there on it upgrades.
     database(home.path(), [0x5e; 32], BASE - 1);
     let said = start(home.path()).unwrap_err();
+    assert_eq!(said.kind, FailureKind::StartFresh, "{said}");
+    let said = said.why;
     assert!(said.contains(&format!("version {}", BASE - 1)) && said.contains("was left as it is"), "{said}");
     for_a_person(&said);
 }
@@ -339,6 +357,8 @@ fn over_a_database_never_upgraded_it_says_it_left_it_as_it_is() {
         .create_list_tables()
         .unwrap();
     let said = start(home.path()).unwrap_err();
+    assert_eq!(said.kind, FailureKind::StartFresh, "{said}");
+    let said = said.why;
     assert!(said.contains("version 0") && said.contains("was left as it is"), "{said}");
     for_a_person(&said);
 }
@@ -348,6 +368,8 @@ fn over_a_newer_database_it_says_to_install_the_newest_mailmind_and_opens_nothin
     let home = tempfile::tempdir().unwrap();
     database(home.path(), [0x5e; 32], VERSION + 1);
     let said = start(home.path()).unwrap_err();
+    assert_eq!(said.kind, FailureKind::Other, "{said}");
+    let said = said.why;
     assert!(said.contains(&format!("version {}", VERSION + 1)), "{said}");
     assert!(said.contains("install the newest MailMind"), "{said}");
     for_a_person(&said);
@@ -373,6 +395,8 @@ fn a_file_that_isnt_a_database_is_told_as_one_the_key_doesnt_open_and_left_as_it
     std::fs::write(home.path().join("mailmind.db"), &garbage).unwrap();
     let before = files(home.path());
     let said = start(home.path()).unwrap_err();
+    assert_eq!(said.kind, FailureKind::StartFresh, "{said}");
+    let said = said.why;
     assert!(said.starts_with("MailMind's key doesn't open this Mac's copy of your mail"), "{said}");
     assert!(said.contains("Start Fresh"), "{said}");
     for_a_person(&said);
@@ -390,6 +414,8 @@ fn a_database_cut_short_is_left_as_it_was() {
     std::fs::write(&path, &whole[..whole.len() / 3]).unwrap();
     let before = files(home.path());
     let said = start(home.path()).unwrap_err();
+    assert_eq!(said.kind, FailureKind::StartFresh, "{said}");
+    let said = said.why;
     // SQLCipher can't tell a file cut short from one another key made: either way a new copy is what helps.
     assert!(said.contains("Start Fresh makes a new copy from your mail's servers"), "{said}");
     for_a_person(&said);
@@ -401,6 +427,8 @@ fn a_key_that_doesnt_open_it_is_told_apart() {
     let home = tempfile::tempdir().unwrap();
     database(home.path(), [0x11; 32], VERSION);
     let said = start(home.path()).unwrap_err();
+    assert_eq!(said.kind, FailureKind::StartFresh, "{said}");
+    let said = said.why;
     assert!(said.starts_with("MailMind's key doesn't open this Mac's copy of your mail"), "{said}");
     for_a_person(&said);
 }

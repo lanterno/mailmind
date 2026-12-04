@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mm_host::{Answer, Event, Home, Host, Subscriber};
+use mm_host::{Answer, Event, FailureKind, Home, Host, Subscriber};
 use mm_kernel::events::{Events, Topic};
 use mm_server::environment::{Environment, Settings};
 use mm_server::workers::OLDER_MAIL;
@@ -420,7 +420,50 @@ fn a_home_that_isnt_there_says_so() {
     let folder = tempfile::tempdir().expect("a home");
     let gone = folder.path().join("not-made");
     let said = Host::open(home(&gone)).expect_err("no folder, no app");
-    assert!(!said.contains(KEY), "an error names no secret");
+    assert!(!said.why.contains(KEY), "an error names no secret");
+    assert_eq!(said.kind, FailureKind::Other, "a new copy can't make the folder, nor opening again: {said}");
+}
+
+/// A home whose database `key` (hex) made, at `version`.
+fn database_at(folder: &Path, key: &str, version: i64) {
+    let key = mm_store::DbKey::from_hex(key).expect("a key");
+    mm_store::Store::open(&folder.join("mailmind.db"), &key).expect("made").set_version(version).expect("set");
+}
+
+#[test]
+fn a_database_a_new_copy_fixes_is_told_as_start_fresh() {
+    // Another key made it: this key opens nothing in it.
+    let folder = tempfile::tempdir().expect("a home");
+    database_at(folder.path(), &"5e".repeat(32), mm_store::schema::VERSION);
+    let said = Host::open(home(folder.path())).expect_err("the key doesn't fit");
+    assert_eq!(said.kind, FailureKind::StartFresh, "{said}");
+    // Older than the oldest the core upgrades.
+    let folder = tempfile::tempdir().expect("a home");
+    database_at(folder.path(), KEY, mm_store::migrate::BASE - 1);
+    let said = Host::open(home(folder.path())).expect_err("too old to upgrade");
+    assert_eq!(said.kind, FailureKind::StartFresh, "{said}");
+}
+
+#[test]
+fn a_keychain_that_doesnt_answer_is_told_as_try_again() {
+    // The stand-in unreadable, as a locked Keychain is, and no key among the variables: the key can't be had.
+    let folder = tempfile::tempdir().expect("a home");
+    std::fs::write(folder.path().join("keychain.json"), b"locked").expect("a stand-in");
+    let locked = Home { variables: vec![], ..home(folder.path()) };
+    let said = Host::open(locked.clone()).expect_err("no key");
+    assert_eq!(said.kind, FailureKind::TryAgain, "{said}");
+    assert!(!folder.path().join("mailmind.db").exists(), "no copy made under a key nothing keeps");
+    // Unlocked, opening again opens it.
+    std::fs::remove_file(folder.path().join("keychain.json")).expect("unlocked");
+    Host::open(locked).expect("opened once the Keychain answers").close();
+}
+
+#[test]
+fn a_database_a_newer_mailmind_made_is_neither_started_fresh_nor_tried_again() {
+    let folder = tempfile::tempdir().expect("a home");
+    database_at(folder.path(), KEY, mm_store::schema::VERSION + 1);
+    let said = Host::open(home(folder.path())).expect_err("newer than this core");
+    assert_eq!(said.kind, FailureKind::Other, "{said}");
 }
 
 /// How many rounds the job has run, as `/api/debug/jobs` says.

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
 use std::thread;
 
-use mailmind_core::{CoreHome, CoreHost, HostProblem, Session};
+use mailmind_core::{CoreHome, CoreHost, HostProblem, NotOpenedKind, Session};
 
 /// A key made for the tests: it guards only fictional mail.
 const KEY: &str = "1f2e3d4c5b6a79889786a5b4c3d2e1f01f2e3d4c5b6a79889786a5b4c3d2e1f0";
@@ -176,6 +176,31 @@ fn a_home_or_a_database_that_cant_open_is_a_refusal() {
     assert!(Session::open(database, vec![1, 2, 3], 1).is_err(), "a key of three bytes");
     let missing = folder.0.join("no-such-folder").join("session.db").to_string_lossy().into_owned();
     assert!(Session::open(missing, vec![7; 32], 1).is_err());
+}
+
+/// The kind a shell offers its buttons by crosses with the words: Start Fresh for a copy a new one fixes, Try Again
+/// for a Keychain that didn't answer, neither for what only a developer meets.
+#[test]
+fn a_home_that_didnt_open_says_its_kind_of_way_on() {
+    fn kind(home: CoreHome) -> NotOpenedKind {
+        match CoreHost::open(home) {
+            Err(HostProblem::NotOpened { kind, why }) => {
+                assert!(!why.is_empty() && !why.contains(KEY), "words, naming no key");
+                kind
+            }
+            other => panic!("it opened, or refused otherwise: {:?}", other.map(|_| "opened")),
+        }
+    }
+    let folder = Folder::new("kinds");
+    assert_eq!(kind(home(&folder, "not a key")), NotOpenedKind::Other, "MAILMIND_DB_KEY is a developer's");
+    opened(&folder).close();
+    // The copy is there, and another key opens nothing in it.
+    assert_eq!(kind(home(&folder, &"5e".repeat(32))), NotOpenedKind::StartFresh);
+    let locked = Folder::new("kinds-locked");
+    std::fs::write(locked.0.join("keychain.json"), b"locked").expect("a stand-in as unreadable as a locked Keychain");
+    let mut asks_the_keychain = home(&locked, KEY);
+    asks_the_keychain.variables.remove("MAILMIND_DB_KEY");
+    assert_eq!(kind(asks_the_keychain), NotOpenedKind::TryAgain);
 }
 
 /// A listener that hears nothing: the stream it would get is refused first.
