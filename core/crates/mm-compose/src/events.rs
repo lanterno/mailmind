@@ -1,5 +1,4 @@
-//! What Compose says happened (`compose.domain.events`): the server tells the open tabs, and lets go of the counts
-//! a send moved.
+//! What Compose says happened: the server tells the open tabs, and lets go of the counts a send moved.
 
 /// An event of Compose's, published through `sending_ports::Events`.
 #[derive(Clone, Debug, PartialEq, Eq)]

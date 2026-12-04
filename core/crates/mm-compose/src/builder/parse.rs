@@ -1,10 +1,8 @@
-//! Header values parsed into trees as Python's `email._header_value_parser` parses them (`get_unstructured`,
+//! Header values parsed into trees by RFC 5322's grammar, its obsolete forms included (`get_unstructured`,
 //! `get_address_list`, `parse_message_id`, `parse_message_ids` and the pieces under them), for `fold` to fold.
 //!
-//! A step that fails is `Err(())`, where Python raised `HeaderParseError` and a caller tried something else. The
-//! defects Python notes on the way change nothing a message's bytes say, so none are kept. An RFC 2047 encoded word
-//! is decoded where Python decodes one when its charset is UTF-8, ASCII or Latin-1; one in another charset, or whose
-//! bytes don't decode, is read as text.
+//! A step that fails is `Err(())`, and its caller tries something else. An RFC 2047 encoded word is decoded when its
+//! charset is UTF-8, ASCII or Latin-1; one in another charset, or whose bytes don't decode, is read as text.
 
 use super::fold::{Kind, SPECIALS, Tok};
 use mm_kernel::text::is_space;
@@ -37,29 +35,29 @@ fn is_cfws_leader(c: char) -> bool {
     is_wsp(c) || c == '('
 }
 
-/// `ATOM_ENDS`.
+/// Whether `c` ends an atom: a special or a blank.
 fn is_atom_end(c: char) -> bool {
     is_special(c) || is_wsp(c)
 }
 
-/// `PHRASE_ENDS`: `.`, `"` and `(` don't end a phrase.
+/// Whether `c` ends a phrase: a special, but `.`, `"` and `(` don't.
 fn is_phrase_end(c: char) -> bool {
     is_special(c) && !matches!(c, '.' | '"' | '(')
 }
 
-/// `_wsp_splitter(value, 1)`: (what comes before the first run of blanks, the rest from it on).
+/// (What comes before the first run of blanks, the rest from it on).
 fn wsp_split(value: &str) -> (&str, &str) {
     let at = value.find([' ', '\t']).unwrap_or(value.len());
     value.split_at(at)
 }
 
-/// `get_fws`: the blanks, and whatever whitespace follows them, as `str.lstrip` takes it.
+/// The blanks a value starts with, and whatever space follows them (`is_space`).
 fn get_fws(value: &str) -> (Tok, &str) {
     let rest = value.trim_start_matches(is_space);
     (Tok::space(&value[..value.len() - rest.len()], "fws"), rest)
 }
 
-/// `_get_ptext_to_endchars`: the text up to one of `endchars` or a blank, quoted pairs unquoted.
+/// The text up to one of `endchars` or a blank, quoted pairs unquoted.
 fn ptext_to_endchars<'a>(value: &'a str, endchars: &str) -> (String, &'a str) {
     if value.is_empty() {
         return (String::new(), "");
@@ -88,13 +86,13 @@ fn ptext_to_endchars<'a>(value: &'a str, endchars: &str) -> (String, &'a str) {
     (vchars, &value[stop..])
 }
 
-/// Why `get_encoded_word` refused: `_InvalidEwError`, or another `HeaderParseError`.
+/// Why `get_encoded_word` refused: what looks like an encoded word doesn't decode, or the value doesn't start with one.
 enum EwRefusal {
     Invalid,
     NotOne,
 }
 
-/// `get_encoded_word`.
+/// The RFC 2047 encoded word a value starts with, decoded: its words terminals of this type, its blanks between them.
 fn get_encoded_word<'a>(value: &'a str, terminal_type: &'static str) -> Result<(Tok, &'a str), EwRefusal> {
     let Some(body) = value.strip_prefix("=?") else {
         return Err(EwRefusal::NotOne);
@@ -134,7 +132,7 @@ fn get_encoded_word<'a>(value: &'a str, terminal_type: &'static str) -> Result<(
     Ok((Tok::list(Kind::EncodedWord, parts), rest))
 }
 
-/// `_ew.decode` of `=?{tok}?=`, for the charsets this module reads.
+/// What `=?{tok}?=` decodes to, for the charsets this module reads.
 fn decode_ew(tok: &str) -> Option<String> {
     let pieces: Vec<&str> = tok.split('?').collect();
     let [charset, cte, encoded] = pieces[..] else {
@@ -164,7 +162,7 @@ fn decode_ew(tok: &str) -> Option<String> {
     }
 }
 
-/// `_ew.decode_q`.
+/// Q encoding read: `_` a space, `=` and two hex digits a byte.
 fn decode_q(encoded: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -186,7 +184,7 @@ fn decode_q(encoded: &[u8]) -> Vec<u8> {
     out
 }
 
-/// `_ew.decode_b`, where the text is well-formed base64 once padded.
+/// B encoding read, where the text is well-formed base64 once padded.
 fn decode_b(encoded: &[u8]) -> Option<Vec<u8>> {
     let mut text = encoded.to_vec();
     while !text.len().is_multiple_of(4) {
@@ -219,7 +217,7 @@ fn decode_b(encoded: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// `rfc2047_matcher`.
+/// Whether there is an encoded word somewhere in `tok`.
 fn looks_encoded(tok: &str) -> bool {
     static MATCHER: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     MATCHER
@@ -227,7 +225,7 @@ fn looks_encoded(tok: &str) -> bool {
         .is_match(tok)
 }
 
-/// `get_unstructured`.
+/// RFC 5322's `unstructured`: words and the blanks between them, each encoded word decoded.
 pub(super) fn get_unstructured(value: &str) -> Tok {
     let mut parts: Vec<Tok> = Vec::new();
     let mut value = value;
@@ -268,19 +266,19 @@ pub(super) fn get_unstructured(value: &str) -> Tok {
     Tok::list(Kind::Unstructured, parts)
 }
 
-/// `get_qp_ctext`.
+/// A comment's text: up to a parenthesis or a blank, quoted pairs unquoted.
 fn get_qp_ctext(value: &str) -> (Tok, &str) {
     let (ptext, rest) = ptext_to_endchars(value, "()");
     (Tok::space(ptext, "ptext"), rest)
 }
 
-/// `get_qcontent`.
+/// A quoted string's text: up to a double quote or a blank, quoted pairs unquoted.
 fn get_qcontent(value: &str) -> (Tok, &str) {
     let (ptext, rest) = ptext_to_endchars(value, "\"");
     (Tok::value(ptext, "ptext"), rest)
 }
 
-/// `get_atext`.
+/// RFC 5322's `atext`: the characters up to what ends an atom, one at least.
 fn get_atext(value: &str) -> Parsed<'_> {
     let at = value.find(is_atom_end).unwrap_or(value.len());
     if at == 0 {
@@ -289,7 +287,7 @@ fn get_atext(value: &str) -> Parsed<'_> {
     Ok((Tok::value(&value[..at], "atext"), &value[at..]))
 }
 
-/// `get_bare_quoted_string`.
+/// A quoted string from quote to quote, without the comments and blanks around it.
 fn get_bare_quoted_string(value: &str) -> Parsed<'_> {
     if first(value) != Some('"') {
         return Err(());
@@ -328,7 +326,7 @@ fn get_bare_quoted_string(value: &str) -> Parsed<'_> {
     Ok((bare, after_first(value)))
 }
 
-/// `get_comment`.
+/// RFC 5322's `comment`.
 fn get_comment(value: &str) -> Parsed<'_> {
     if first(value) != Some('(') {
         return Err(());
@@ -353,7 +351,7 @@ fn get_comment(value: &str) -> Parsed<'_> {
     Ok((comment, after_first(value)))
 }
 
-/// `get_cfws`.
+/// RFC 5322's `CFWS`: blanks and comments.
 fn get_cfws(value: &str) -> Parsed<'_> {
     let mut parts: Vec<Tok> = Vec::new();
     let mut value = value;
@@ -365,7 +363,7 @@ fn get_cfws(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::Cfws, parts), value))
 }
 
-/// `get_quoted_string`.
+/// RFC 5322's `quoted-string`, the comments and blanks around it inside.
 fn get_quoted_string(value: &str) -> Parsed<'_> {
     let mut parts: Vec<Tok> = Vec::new();
     let mut value = value;
@@ -385,7 +383,7 @@ fn get_quoted_string(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::QuotedString, parts), value))
 }
 
-/// `get_atom`.
+/// RFC 5322's `atom`, the comments and blanks around it inside.
 fn get_atom(value: &str) -> Parsed<'_> {
     let mut parts: Vec<Tok> = Vec::new();
     let mut value = value;
@@ -415,7 +413,7 @@ fn get_atom(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::Atom, parts), value))
 }
 
-/// `get_dot_atom_text`.
+/// RFC 5322's `dot-atom-text`.
 fn get_dot_atom_text(value: &str) -> Parsed<'_> {
     if value.is_empty() || starts(value, is_atom_end) {
         return Err(());
@@ -437,7 +435,7 @@ fn get_dot_atom_text(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::DotAtomText, parts), value))
 }
 
-/// `get_dot_atom`.
+/// RFC 5322's `dot-atom`, the comments and blanks around it inside.
 fn get_dot_atom(value: &str) -> Parsed<'_> {
     let mut parts: Vec<Tok> = Vec::new();
     let mut value = value;
@@ -464,7 +462,7 @@ fn get_dot_atom(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::DotAtom, parts), value))
 }
 
-/// `get_word`: an atom or a quoted string, with the blanks before it inside.
+/// RFC 5322's `word`: an atom or a quoted string, with the blanks before it inside.
 fn get_word(value: &str) -> Parsed<'_> {
     let mut value = value;
     let mut leader = None;
@@ -485,7 +483,7 @@ fn get_word(value: &str) -> Parsed<'_> {
     Ok((tok, rest))
 }
 
-/// `get_phrase`.
+/// RFC 5322's `phrase`, with the dots and comments an obsolete one may hold.
 fn get_phrase(value: &str) -> Parsed<'_> {
     let mut parts: Vec<Tok> = Vec::new();
     let mut value = value;
@@ -515,7 +513,7 @@ fn get_phrase(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::Phrase, parts), value))
 }
 
-/// `get_local_part`.
+/// RFC 5322's `local-part`: a dot-atom or a word, or the obsolete form where more follows.
 fn get_local_part(value: &str) -> Parsed<'_> {
     let mut value = value;
     let mut leader = None;
@@ -561,7 +559,7 @@ fn get_local_part(value: &str) -> Parsed<'_> {
     Ok((local_part, value))
 }
 
-/// `get_obs_local_part`.
+/// RFC 5322's `obs-local-part`.
 fn get_obs_local_part(value: &str) -> Parsed<'_> {
     let mut parts: Vec<Tok> = Vec::new();
     let mut value = value;
@@ -595,13 +593,13 @@ fn get_obs_local_part(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::ObsLocalPart, parts), value))
 }
 
-/// `get_dtext`.
+/// A domain literal's text: up to a bracket or a blank, quoted pairs unquoted.
 fn get_dtext(value: &str) -> (Tok, &str) {
     let (ptext, rest) = ptext_to_endchars(value, "[]");
     (Tok::value(ptext, "ptext"), rest)
 }
 
-/// `get_domain_literal`.
+/// RFC 5322's `domain-literal`.
 fn get_domain_literal(value: &str) -> Parsed<'_> {
     let mut parts: Vec<Tok> = Vec::new();
     let mut value = value;
@@ -654,7 +652,7 @@ fn get_domain_literal(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::DomainLiteral, parts), value))
 }
 
-/// `get_domain`.
+/// RFC 5322's `domain`: a domain literal, a dot-atom, or atoms with a dot between each.
 fn get_domain(value: &str) -> Parsed<'_> {
     let mut value = value;
     let mut leader = None;
@@ -699,7 +697,7 @@ fn get_domain(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::Domain, parts), value))
 }
 
-/// `get_addr_spec`.
+/// RFC 5322's `addr-spec`.
 fn get_addr_spec(value: &str) -> Parsed<'_> {
     let (local, value) = get_local_part(value)?;
     let mut parts = vec![local];
@@ -712,7 +710,7 @@ fn get_addr_spec(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::AddrSpec, parts), value))
 }
 
-/// `get_angle_addr`, but for an obsolete route, which no address this module writes holds.
+/// RFC 5322's `angle-addr`, but for an obsolete route, which no address this module writes holds.
 fn get_angle_addr(value: &str) -> Parsed<'_> {
     let mut parts: Vec<Tok> = Vec::new();
     let mut value = value;
@@ -745,13 +743,13 @@ fn get_angle_addr(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::AngleAddr, parts), value))
 }
 
-/// `get_display_name`.
+/// RFC 5322's `display-name`.
 fn get_display_name(value: &str) -> Parsed<'_> {
     let (phrase, rest) = get_phrase(value)?;
     Ok((Tok::list(Kind::DisplayName, phrase.parts), rest))
 }
 
-/// `get_name_addr`.
+/// RFC 5322's `name-addr`.
 fn get_name_addr(value: &str) -> Parsed<'_> {
     let mut value = value;
     if value.is_empty() {
@@ -792,7 +790,7 @@ fn get_name_addr(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::NameAddr, parts), rest))
 }
 
-/// `get_mailbox`.
+/// RFC 5322's `mailbox`: a name-addr, or else an addr-spec.
 fn get_mailbox(value: &str) -> Parsed<'_> {
     let (tok, rest) = match get_name_addr(value) {
         Ok(found) => found,
@@ -801,7 +799,7 @@ fn get_mailbox(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::Mailbox, vec![tok]), rest))
 }
 
-/// `get_invalid_mailbox`.
+/// What stands where a mailbox should and isn't one, up to the next comma.
 fn get_invalid_mailbox(value: &str) -> Parsed<'_> {
     let mut parts: Vec<Tok> = Vec::new();
     let mut value = value;
@@ -818,14 +816,14 @@ fn get_invalid_mailbox(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::InvalidMailbox, parts), value))
 }
 
-/// `get_address`: a group needs a `:` after its name, which only a quoted name holds in an address this module
+/// RFC 5322's `address`: a group needs a `:` after its name, which only a quoted name holds in an address this module
 /// writes, so each is a mailbox.
 fn get_address(value: &str) -> Parsed<'_> {
     let (mailbox, rest) = get_mailbox(value)?;
     Ok((Tok::list(Kind::Address, vec![mailbox]), rest))
 }
 
-/// `get_address_list`.
+/// RFC 5322's `address-list`, what isn't a mailbox kept where it stands.
 pub(super) fn get_address_list(value: &str) -> Result<Tok, ()> {
     let mut parts: Vec<Tok> = Vec::new();
     let mut value = value;
@@ -870,7 +868,7 @@ pub(super) fn get_address_list(value: &str) -> Result<Tok, ()> {
     Ok(Tok::list(Kind::AddressList, parts))
 }
 
-/// `get_no_fold_literal`.
+/// RFC 5322's `no-fold-literal`.
 fn get_no_fold_literal(value: &str) -> Parsed<'_> {
     if first(value) != Some('[') {
         return Err(());
@@ -883,7 +881,7 @@ fn get_no_fold_literal(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::NoFoldLiteral, parts), after_first(rest)))
 }
 
-/// `get_msg_id`.
+/// RFC 5322's `msg-id`.
 fn get_msg_id(value: &str) -> Parsed<'_> {
     let mut parts: Vec<Tok> = Vec::new();
     let mut value = value;
@@ -933,7 +931,7 @@ fn get_msg_id(value: &str) -> Parsed<'_> {
     Ok((Tok::list(Kind::MsgId, parts), value))
 }
 
-/// `parse_message_id`.
+/// A Message-ID's value: a message id, or what is there read as unstructured text.
 pub(super) fn parse_message_id(value: &str) -> Tok {
     match get_msg_id(value) {
         Ok((msg_id, _)) => Tok::list(Kind::MsgId, vec![msg_id]),
@@ -941,7 +939,8 @@ pub(super) fn parse_message_id(value: &str) -> Tok {
     }
 }
 
-/// `parse_message_ids`.
+/// The value of In-Reply-To or References: message ids, a comma between them read as a space, and from what isn't
+/// one on, unstructured text.
 pub(super) fn parse_message_ids(value: &str) -> Tok {
     let mut parts: Vec<Tok> = Vec::new();
     let mut value = value;

@@ -1,5 +1,4 @@
-//! The outbox and its delivery (`compose.application.outbox.Outbox`): a durable queue of sends and the pass that
-//! delivers what is due.
+//! The outbox and its delivery: a durable queue of sends and the pass that delivers what is due.
 //!
 //! A send is queued once `build_message` has judged it; a pass claims it (queued to sending, which only one caller
 //! wins), delivers it over SMTP holding no IMAP gate, then does what a delivered send owes: the copy in Sent where the
@@ -17,7 +16,7 @@
 //! thread ends. The worker that calls it is the program's: it waits `until_due`, and a send queued, retried or brought
 //! forward wakes it (`Worker`).
 //!
-//! What happened is said as Python's outbox says it: Sent, Failed and DraftCopyRemoved (`Events`).
+//! What happened is said as an event: Sent, Failed and DraftCopyRemoved (`Events`).
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
@@ -69,8 +68,8 @@ pub struct DeliveryParts {
     pub worker: Arc<dyn Worker>,
     pub gate: Arc<dyn Gate>,
     pub clock: Arc<dyn Clock>,
-    /// Whether this process writes to mail servers (`profile.writes_allowed`): a read-only one queues no send, and a
-    /// send queued before waits for a run that writes.
+    /// Whether this process writes to mail servers: a read-only one queues no send, and a send queued before waits for
+    /// a run that writes.
     pub writes: bool,
 }
 
@@ -132,8 +131,8 @@ impl Delivery {
         self.parts.accounts.undo_send_seconds().unwrap_or(outbox_item::SEND_DELAY)
     }
 
-    /// The row of the message a send replies to (`_Messages.original`): by Message-ID, since a pk may have been
-    /// renumbered, else by the pk it was queued with.
+    /// The row of the message a send replies to: by Message-ID, since a pk may have been renumbered, else by the pk it
+    /// was queued with.
     fn original(
         &self,
         pk: Option<i64>,
@@ -254,7 +253,7 @@ impl Delivery {
         )
     }
 
-    /// The pk a send's original has now, for one with no Message-ID to go by (`_original_pk`).
+    /// The pk a send's original has now, for one with no Message-ID to go by.
     fn original_pk(&self, row: &OutboxRow) -> Option<i64> {
         if row.orig_message_id.as_deref().is_some_and(|m| !m.is_empty()) || row.original_key.unwrap_or(0) == 0 {
             return None;
@@ -265,8 +264,8 @@ impl Delivery {
         named.get("pk").and_then(Value::as_i64)
     }
 
-    /// What a delivered send owes, each done once and only until its flag is set (`_side_effects`). Each IMAP step
-    /// is a job of its own on its account's gate. What failed is said back, scrubbed, for `send_one` to try again.
+    /// What a delivered send owes, each done once and only until its flag is set. Each IMAP step is a job of its own on
+    /// its account's gate. What failed is said back, scrubbed, for `send_one` to try again.
     fn side_effects(&self, id: i64, row: &OutboxRow, saves_sent: bool) -> Result<Option<String>, Fault> {
         let mut owed: Option<String> = None;
         let owes = outbox_item::owed(row, saves_sent);
@@ -546,8 +545,8 @@ impl Delivery {
         self.freed.notify_all();
     }
 
-    /// At start: sends a crash left going go back to the queue, but one that may have gone out to error, for a
-    /// person to decide (`reset_stuck`).
+    /// At start: sends a crash left going go back to the queue, but one that may have gone out to error, for a person
+    /// to decide.
     pub fn recover(&self) -> Result<(), Fault> {
         self.write(|book| book.outbox_reset_stuck(outbox_item::UNSURE))
     }

@@ -1,5 +1,5 @@
-//! A send (`compose.application.sending`): a new message, a reply or a forward, built and queued. And what another
-//! context hands over to be sent, an invite's answer or an unsubscribe by mail, through the same outbox (`Outgoing`).
+//! A send: a new message, a reply or a forward, built and queued. And what another context hands over to be sent, an
+//! invite's answer or an unsubscribe by mail, through the same outbox (`Outgoing`).
 
 use std::fmt;
 use std::sync::Arc;
@@ -66,7 +66,7 @@ impl Sending {
         Sending { store, composing, delivery, mint }
     }
 
-    /// A compose, reply or forward request judged, built and queued (`Sending.send`).
+    /// A compose, reply or forward request judged, built and queued.
     pub fn send(&self, asked: &Composition) -> Result<Value, Failure> {
         let send_after =
             attachments::send_after(asked.send_after, self.mint.clock.now().micros()).map_err(Problem::refused)?;
@@ -121,7 +121,7 @@ impl Outgoing {
         Outgoing { store, delivery, mint }
     }
 
-    /// Build `spec` as `build_message` does, its refusal in Python's words.
+    /// Build `spec` as `build_message` does, its refusal in `build_message`'s words.
     pub fn build(&self, spec: &MessageSpec) -> Result<Built, String> {
         build_message(spec, false, self.mint.minting())
     }

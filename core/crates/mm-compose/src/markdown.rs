@@ -1,18 +1,17 @@
-//! What a person typed in Markdown, as the HTML that goes out beside it (`compose.domain.markdown`). A subset that
-//! reads well in mail: paragraphs, *emphasis* and **strong**, [links](https://example.test), lists, > quotes, `code`
-//! and fences, # headings and a picture the message itself carries, ![its name](cid:its-id). A line break stays one,
-//! as it does in a message. What it doesn't know stays as typed, escaped, so no HTML a person typed gets through, and
-//! what comes out goes through the sanitizer all the same.
+//! What a person typed in Markdown, as the HTML that goes out beside it. A subset that reads well in mail: paragraphs,
+//! *emphasis* and **strong**, [links](https://example.test), lists, > quotes, `code` and fences, # headings and a
+//! picture the message itself carries, ![its name](cid:its-id). A line break stays one, as it does in a message. What
+//! it doesn't know stays as typed, escaped, so no HTML a person typed gets through, and what comes out goes through the
+//! sanitizer all the same.
 //!
 //! `render` answers None for text with no Markdown in it, which goes out as plain text. A bare address is no Markdown,
 //! and neither is a `>` line, which plain mail has always quoted with: each becomes a link or a quote only in a
 //! message that has HTML anyway. Each span gives up at the first thing it can't close and bounds what it looks ahead
 //! at, so the time this takes follows the length of the text.
 //!
-//! It answers as the Python app does, character for character. Its limits count characters, as Python's `len` does,
-//! and what is a space, a letter or a digit is what `str.isspace`, `str.isalnum` and `re`'s `\s` and `\d` say:
-//! Unicode's, with Python's own additions. Its HTML goes through the sanitizer the Python app calls, so the two send
-//! the same.
+//! Its limits count characters, not bytes. What is a space, a letter or a digit is Unicode's: a space is White_Space or
+//! one of the four separators U+001C to U+001F, a letter or a number is one by its general category, and a digit is a
+//! decimal digit (Nd).
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -39,7 +38,7 @@ const CID_SUFFIX: &str = "@mailmind";
 /// What a bare address can't end in: the sentence's punctuation, and the marks of emphasis around it.
 const TRAILING: &[char] = &['.', ',', ';', ':', '!', '?', '*', '_', '~'];
 
-/// Python's `\s`, which is `str.isspace`: Unicode's White_Space and the four separators U+001C to U+001F.
+/// A space: Unicode's White_Space and the four separators U+001C to U+001F.
 macro_rules! space {
     () => {
         r"[\s\x1C-\x1F]"
@@ -53,14 +52,14 @@ macro_rules! url_char {
     };
 }
 
-/// `https?:` as Python's `re.I` reads it, which takes `ſ` for `s`.
+/// `http:` or `https:` in either case, with `ſ` taken for `s`.
 macro_rules! http {
     () => {
         r"[hH][tT][tT][pP][sS\x{17F}]?:"
     };
 }
 
-/// `mailto:` as Python's `re.I` reads it, which takes `İ` and `ı` for `i`.
+/// `mailto:` in either case, with `İ` and `ı` taken for `i`.
 macro_rules! mailto {
     () => {
         r"[mM][aA][iI\x{130}\x{131}][lL][tT][oO]:"
@@ -71,20 +70,20 @@ fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("a pattern written in this crate compiles")
 }
 
-/// `_HASHES`: a heading's hashes.
+/// A heading's hashes.
 static HASHES: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A {0,3}(#{1,6})[ \t]+"));
-/// `_QUOTE`: a quoted line's mark.
+/// A quoted line's mark.
 static QUOTE: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A {0,3}> ?"));
-/// `_ITEM` but for its look-ahead, which `item` makes: a list item's bullet or number, and the spaces after it.
+/// A list item's bullet or number, and the spaces after it. What must follow them is `item`'s to check.
 static ITEM: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A( {0,3})([-*+]|(\d{1,9})[.)]) +"));
-/// `_SPECIAL`: where a span could start.
+/// Where a span could start.
 static SPECIAL: LazyLock<Regex> = LazyLock::new(|| pattern(concat!(r"[\\`*_\[!<\n]|", http!(), "//")));
-/// `_PICTURE`: a picture's mark, its name and the token of the file it shows.
+/// A picture's mark, its name and the token of the file it shows.
 static PICTURE: LazyLock<Regex> = LazyLock::new(|| pattern(r"!\[([^\[\]\n]{0,300})\]\(cid:([A-Za-z0-9_-]{1,64})\)"));
-/// `_PICTURE`, where it starts.
+/// A picture's mark, at the start of what is read.
 static PICTURE_AT: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"\A!\[([^\[\]\n]{0,300})\]\(cid:([A-Za-z0-9_-]{1,64})\)"));
-/// `_LINK_TARGET`: a link's `(target "title")`, the target an address with a scheme a link keeps, which may hold
+/// A link's `(target "title")`, the target an address with a scheme a link keeps, which may hold
 /// parentheses in pairs.
 static LINK_TARGET: LazyLock<Regex> = LazyLock::new(|| {
     pattern(concat!(
@@ -107,33 +106,33 @@ static LINK_TARGET: LazyLock<Regex> = LazyLock::new(|| {
         r"*\)",
     ))
 });
-/// The scheme `_ANGLED` starts with.
+/// The scheme an address in angle brackets starts with.
 static ANGLED_SCHEME: LazyLock<Regex> = LazyLock::new(|| pattern(concat!(r"\A(?:", http!(), "|", mailto!(), ")")));
-/// The scheme `_BARE_URL` starts with.
+/// The scheme a bare address starts with.
 static BARE_SCHEME: LazyLock<Regex> = LazyLock::new(|| pattern(concat!(r"\A", http!(), "//")));
-/// `str.isalnum` of a character: a letter or a number, by Unicode's general category, which is what Python reads.
+/// A letter or a number, by Unicode's general category.
 static ALNUM: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A[\p{L}\p{N}]"));
-/// Python's `\d`: a decimal digit, Unicode's Nd.
+/// A decimal digit, Unicode's Nd.
 static DECIMAL: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A\d\z"));
 
-/// `TOKEN.fullmatch(s)`: whether `s` is what a picture's mark names it by, 1 to 64 ASCII letters, digits, `_` or `-`.
+/// Whether `s` is what a picture's mark names it by: 1 to 64 ASCII letters, digits, `_` or `-`.
 pub fn is_token(s: &str) -> bool {
     (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// The Content-ID, without its angle brackets, of the picture a mark names by `token` (`markdown.content_id`).
+/// The Content-ID, without its angle brackets, of the picture a mark names by `token`.
 pub fn content_id(token: &str) -> String {
     format!("{token}{CID_SUFFIX}")
 }
 
-/// The token of a Content-ID this renderer gave out, and None for anyone else's (`markdown.token_of`).
+/// The token of a Content-ID this renderer gave out, and None for anyone else's.
 pub fn token_of(cid: Option<&str>) -> Option<String> {
     let token = cid?.strip_suffix(CID_SUFFIX)?;
     is_token(token).then(|| token.to_owned())
 }
 
 /// What a picture's mark reads as for someone reading the text alone: its name, as a mention of what they aren't
-/// seeing (`markdown.plain_pictures`). A mark naming none of `shown` stays as typed.
+/// seeing. A mark naming none of `shown` stays as typed.
 pub fn plain_pictures(text: &str, shown: &BTreeSet<String>) -> String {
     PICTURE
         .replace_all(
@@ -145,8 +144,8 @@ pub fn plain_pictures(text: &str, shown: &BTreeSet<String>) -> String {
         .into_owned()
 }
 
-/// The sanitized HTML of what a person typed, or None where there is no Markdown in it (`markdown.render`).
-/// `pictures` are the tokens of the files this message carries in its text: a mark naming any other stays as typed.
+/// The sanitized HTML of what a person typed, or None where there is no Markdown in it. `pictures` are the tokens of
+/// the files this message carries in its text: a mark naming any other stays as typed.
 pub fn render(text: &str, pictures: &BTreeSet<String>) -> Option<String> {
     if text.is_empty() || (text.len() > MAX_TEXT && text.chars().count() > MAX_TEXT) {
         return None;
@@ -159,7 +158,7 @@ pub fn render(text: &str, pictures: &BTreeSet<String>) -> Option<String> {
     r.formatted.then(|| sanitize(&html, !pictures.is_empty(), false).html)
 }
 
-/// `html.escape(s, quote=False)`, written onto `out`.
+/// `s` with `&`, `<` and `>` escaped, written onto `out`.
 fn push_text(out: &mut String, s: &str) {
     for c in s.chars() {
         match c {
@@ -171,14 +170,14 @@ fn push_text(out: &mut String, s: &str) {
     }
 }
 
-/// `markdown._text`: `html.escape(s, quote=False)`.
+/// `s` with `&`, `<` and `>` escaped.
 fn escape_text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     push_text(&mut out, s);
     out
 }
 
-/// Whether `str.isalnum` holds of `c`.
+/// Whether `c` is a letter or a number.
 fn is_alnum(c: char) -> bool {
     c.is_ascii_alphanumeric() || (!c.is_ascii() && ALNUM.is_match(c.encode_utf8(&mut [0; 4])))
 }
@@ -212,12 +211,12 @@ fn char_before(s: &str, at: usize) -> Option<char> {
     s.get(..at)?.chars().next_back()
 }
 
-/// `str.rstrip()`.
+/// `s` without the space it ends with.
 fn rstrip(s: &str) -> &str {
     s.trim_end_matches(is_space)
 }
 
-/// `_FENCE.match(line)`: up to three spaces, a run of three or more backticks or tildes, and the rest of the line.
+/// A fence's line: up to three spaces, a run of three or more backticks or tildes, and the rest of the line.
 fn fence(line: &str) -> Option<(&str, &str)> {
     let rest = line.trim_start_matches(' ');
     if line.len() - rest.len() > 3 {
@@ -228,7 +227,7 @@ fn fence(line: &str) -> Option<(&str, &str)> {
     (width >= 3).then(|| rest.split_at(width))
 }
 
-/// `markdown._closing_fence`: the line that closes a fence opening on line `at`, or None. A fence that never closes
+/// The line that closes a fence opening on line `at`, or None. A fence that never closes
 /// is no fence, so one stray run of backticks can't swallow the rest of a message.
 fn closing_fence(lines: &[&str], at: usize) -> Option<usize> {
     let (run, info) = fence(lines[at])?;
@@ -243,7 +242,7 @@ fn closing_fence(lines: &[&str], at: usize) -> Option<usize> {
     })
 }
 
-/// `markdown._title`: a heading line's level and words.
+/// A heading line's level and words.
 fn heading(line: &str) -> Option<(usize, &str)> {
     let m = HASHES.captures(line)?;
     let level = m.get(1)?.len();
@@ -256,25 +255,25 @@ fn heading(line: &str) -> Option<(usize, &str)> {
     (!title.is_empty()).then_some((level, title))
 }
 
-/// `markdown._indent`: how many spaces a line starts with.
+/// How many spaces a line starts with.
 fn indent(line: &str) -> usize {
     line.len() - line.trim_start_matches(' ').len()
 }
 
-/// A line's list item mark, as `_ITEM` matches it.
+/// A line's list item mark.
 #[derive(Debug, Clone, Copy)]
 struct Item<'a> {
     /// The spaces before the mark (`m[1]`).
     indent: usize,
     /// Where the mark and the spaces after it end, in bytes.
     end: usize,
-    /// The same, in characters (`m.end()`).
+    /// The same, in characters.
     width: usize,
     /// The number of a numbered item (`m[3]`).
     number: Option<&'a str>,
 }
 
-/// `_ITEM.match(line)`: a bullet, or a number and `.` or `)`, then spaces and something that isn't one.
+/// A line's list item mark: a bullet, or a number and `.` or `)`, then spaces and something that isn't one.
 fn item(line: &str) -> Option<Item<'_>> {
     let m = ITEM.captures(line)?;
     let end = m.get(0)?.end();
@@ -286,7 +285,7 @@ fn item(line: &str) -> Option<Item<'_>> {
     Some(Item { indent: m.get(1)?.len(), end, width: line[..end].chars().count(), number })
 }
 
-/// `_Render._interrupts`: whether line `i` ends the paragraph above it. A numbered line does only if it starts at 1:
+/// Whether line `i` ends the paragraph above it. A numbered line does only if it starts at 1:
 /// "1985. A vintage year" in the middle of a paragraph is a sentence.
 fn interrupts(lines: &[&str], i: usize) -> bool {
     let line = lines[i];
@@ -296,7 +295,7 @@ fn interrupts(lines: &[&str], i: usize) -> bool {
     item(line).is_some_and(|item| item.number.is_none_or(|n| n == "1"))
 }
 
-/// `_Render._item_lines`: an item's lines, its first, then those indented under it, with the blank lines between.
+/// An item's lines: its first, then those indented under it, with the blank lines between.
 fn item_lines<'a>(lines: &[&'a str], mut i: usize, need: usize, first: &'a str) -> (usize, Vec<&'a str>) {
     let (mut body, n) = (vec![first], lines.len());
     while i < n {
@@ -322,20 +321,19 @@ fn item_lines<'a>(lines: &[&'a str], mut i: usize, need: usize, first: &'a str) 
     (i, body)
 }
 
-/// `markdown._opens`: whether the emphasis mark of `width` at `at` can open: something but a space follows it, and no
-/// letter or digit comes before it.
+/// Whether the emphasis mark of `width` at `at` can open: something but a space follows it, and no letter or digit
+/// comes before it.
 fn opens(s: &str, at: usize, width: usize) -> bool {
     char_at(s, at + width).is_some_and(|after| !is_space(after)) && !char_before(s, at).is_some_and(is_alnum)
 }
 
-/// `markdown._closes`: whether the emphasis mark of `width` at `at` can close: no space comes before it, and no letter
-/// or digit follows it.
+/// Whether the emphasis mark of `width` at `at` can close: no space comes before it, and no letter or digit follows it.
 fn closes(s: &str, at: usize, width: usize) -> bool {
     !char_before(s, at).is_some_and(is_space) && !char_at(s, at + width).is_some_and(is_alnum)
 }
 
-/// `markdown._closer`: where the emphasis `mark` opened before `start` closes. A run longer than the mark is taken from
-/// its far end, so ***both*** comes apart, and a single mark goes past a double one.
+/// Where the emphasis `mark` opened before `start` closes. A run longer than the mark is taken from its far end, so
+/// ***both*** comes apart, and a single mark goes past a double one.
 fn closer(s: &str, start: usize, mark: &str) -> Option<usize> {
     let b = s.as_bytes();
     let (ch, width) = (mark.as_bytes()[0], mark.len());
@@ -366,16 +364,16 @@ fn backticks_end(s: &str, at: usize) -> usize {
     at + s[at..].bytes().take_while(|b| *b == b'`').count()
 }
 
-/// `_ANGLED.match(s, at)`: `<`, an address with a scheme a link keeps and up to `MAX_URL` characters past it with no
-/// space or angle bracket, and `>`. Where the address ends, and the match.
+/// An address in angle brackets at `at`: `<`, an address with a scheme a link keeps and up to `MAX_URL` characters past
+/// it with no space or angle bracket, and `>`. Where the address ends, and the match.
 fn angled(s: &str, at: usize) -> Option<(usize, usize)> {
     let start = at + 1 + ANGLED_SCHEME.find(&s[at + 1..])?.end();
     let end = start + run(&s[start..], |c| !matches!(c, '<' | '>'));
     (end > start && s[end..].starts_with('>')).then_some((end, end + 1))
 }
 
-/// `_BARE_URL.match(s, at)`: an address's scheme and up to `MAX_URL` characters past it with no space, angle bracket
-/// or quote. Where it ends.
+/// A bare address at `at`: its scheme and up to `MAX_URL` characters past it with no space, angle bracket or quote.
+/// Where it ends.
 fn bare_url_end(s: &str, at: usize) -> Option<usize> {
     let start = at + BARE_SCHEME.find(&s[at..])?.end();
     let end = start + run(&s[start..], |c| !matches!(c, '<' | '>' | '"' | '\''));
@@ -391,19 +389,19 @@ fn run(s: &str, keep: impl Fn(char) -> bool) -> usize {
         .map_or(0, |(at, c)| at + c.len_utf8())
 }
 
-/// `_LINK_TARGET.match(s, at)`: a link's target, where its address is and where the match ends.
+/// A link's target at `at`: where its address is and where the match ends.
 fn link_target(s: &str, at: usize) -> Option<(std::ops::Range<usize>, usize)> {
     let m = LINK_TARGET.captures(s.get(at..)?)?;
     let url = m.get(1)?.range();
     Some((url.start + at..url.end + at, at + m.get(0)?.end()))
 }
 
-/// `markdown._Render._link`.
+/// A link to `url` around `inner`, which is HTML already.
 fn link_html(url: &str, inner: &str) -> String {
     format!("<a href=\"{}\">{inner}</a>", html_escape(url))
 }
 
-/// A mark with nothing left to close it in the text a span reads (`dead` in `_Render.spans`).
+/// A mark with nothing left to close it in the text a span reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Mark {
     /// `](`, which a link's words end with.
@@ -429,7 +427,7 @@ impl Counted {
     }
 }
 
-/// The next `](` ahead in a span's text, and the target after it (`link_end` and `link` in `_Render.spans`).
+/// The next `](` ahead in a span's text, and the target after it.
 #[derive(Debug)]
 struct LinkAhead {
     /// Where the `](` is, in bytes.
@@ -440,7 +438,7 @@ struct LinkAhead {
     target: Option<(std::ops::Range<usize>, usize)>,
 }
 
-/// One text's rendering (`markdown._Render`). `formatted` says whether anything in it was Markdown.
+/// One text's rendering. `formatted` says whether anything in it was Markdown.
 #[derive(Debug)]
 struct Render<'p> {
     formatted: bool,
@@ -448,7 +446,7 @@ struct Render<'p> {
 }
 
 impl Render<'_> {
-    /// `_Render.blocks`.
+    /// The HTML of `lines`, block by block: a fence, a heading, a quote, a list or a paragraph.
     fn blocks(&mut self, lines: &[&str], depth: usize) -> String {
         let mut out: Vec<String> = Vec::new();
         let (mut i, n) = (0, lines.len());
@@ -483,7 +481,7 @@ impl Render<'_> {
         out.join("\n")
     }
 
-    /// `_Render._quote`.
+    /// The quote that starts on line `i`: where it ends, and its HTML.
     fn quote(&mut self, lines: &[&str], mut i: usize, depth: usize) -> (usize, String) {
         let mut inner = Vec::new();
         while i < lines.len()
@@ -495,7 +493,7 @@ impl Render<'_> {
         (i, format!("<blockquote>{}</blockquote>", self.blocks(&inner, depth + 1)))
     }
 
-    /// `_Render._list`, from the item `blocks` has just found on line `i`.
+    /// The list that starts with the item `blocks` has just found on line `i`: where it ends, and its HTML.
     fn list(&mut self, lines: &[&str], mut i: usize, depth: usize, first: Item<'_>) -> (usize, String) {
         let (ordered, n) = (first.number.is_some(), lines.len());
         let mut items = String::new();
@@ -532,7 +530,7 @@ impl Render<'_> {
         (i, format!("<{tag}{start}>{items}</{tag}>"))
     }
 
-    /// `_Render._paragraph`.
+    /// The paragraph that starts on line `i`: where it ends, and its HTML.
     fn paragraph(&mut self, lines: &[&str], mut i: usize) -> (usize, String) {
         let mut para = vec![strip(lines[i])];
         i += 1;
@@ -543,7 +541,8 @@ impl Render<'_> {
         (i, format!("<p>{}</p>", self.spans(&para.join("\n"), 0, false)))
     }
 
-    /// `_Render.spans`. Every place a span starts is an ASCII character, so a step past one is a byte.
+    /// The HTML of a block's text, span by span. Every place a span starts is an ASCII character, so a step past one is
+    /// a byte.
     fn spans(&mut self, s: &str, depth: usize, in_link: bool) -> String {
         let mut out = String::with_capacity(s.len());
         let mut pos = 0;
@@ -646,7 +645,7 @@ impl Render<'_> {
         out
     }
 
-    /// `_Render._code`: a code span from the run of backticks at `at` to the next run as long, or the run as typed.
+    /// A code span from the run of backticks at `at` to the next run as long, or the run as typed.
     fn code(&mut self, s: &str, at: usize, dead: &mut BTreeSet<Mark>) -> (usize, String) {
         let run_end = backticks_end(s, at);
         let width = run_end - at;
@@ -676,7 +675,7 @@ impl Render<'_> {
         (run_end, s[at..run_end].to_owned())
     }
 
-    /// `_Render._emphasis`: emphasis or strong from the mark at `at` to where it closes, or the mark's first character.
+    /// Emphasis or strong from the mark at `at` to where it closes, or the mark's first character.
     fn emphasis(
         &mut self,
         s: &str,
@@ -712,15 +711,15 @@ impl Render<'_> {
         (at + 1, mark[..1].to_owned())
     }
 
-    /// `_Render._bare_url`: a bare address as a link, without the punctuation that ends its sentence or the closing
-    /// parentheses it doesn't open.
+    /// A bare address as a link, without the punctuation that ends its sentence or the closing parentheses it doesn't
+    /// open.
     fn bare_url(&mut self, s: &str, at: usize, in_link: bool) -> (usize, String) {
         let found = bare_url_end(s, at);
         let (Some(end), false) = (found, in_link || char_before(s, at).is_some_and(is_alnum)) else {
             return (at + 1, escape_text(&s[at..at + 1]));
         };
         let mut url = s[at..end].trim_end_matches(TRAILING);
-        // Python counts both again each time round. Stripping takes no `(` off, so one count of each is enough.
+        // Stripping takes no `(` off, so one count of each is enough.
         let (opened, mut closed) = (url.matches('(').count(), url.matches(')').count());
         while url.ends_with(')') && closed > opened {
             url = url[..url.len() - 1].trim_end_matches(TRAILING);

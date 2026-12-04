@@ -1,11 +1,10 @@
-//! The part of a reply or forward you typed, and the quote that comes after it (`content.quote`).
+//! The part of a reply or forward you typed, and the quote that comes after it.
 
 /// The quote a reply's HTML puts the original in.
 pub const BLOCKQUOTE: &str =
     "<blockquote type=\"cite\" style=\"margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex\">";
 
-/// `s` with `&`, `<`, `>` and both quotes escaped, as Python's `html.escape` does by default (`quote.html_escape`,
-/// which reads None as "").
+/// `s` with `&`, `<`, `>` and both quotes escaped.
 pub fn html_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -21,13 +20,12 @@ pub fn html_escape(s: &str) -> String {
     out
 }
 
-/// The HTML a reply or forward opens with: what you typed, before the quote (`quote.own_html`).
+/// The HTML a reply or forward opens with: what you typed, before the quote.
 pub fn own_html(new_text: &str) -> String {
     format!("<div>{}</div><br>", html_escape(new_text).replace('\n', "<br>"))
 }
 
-/// A quote with no HTML of its own, for a message whose own words have some: line for line, its `>` lines as a quote
-/// (`quote.quoted_text_html`).
+/// A quote with no HTML of its own, for a message whose own words have some: line for line, its `>` lines as a quote.
 pub fn quoted_text_html(tail: &str) -> String {
     let mut out = String::new();
     let mut lines = tail.trim_matches('\n').split('\n').peekable();
@@ -63,8 +61,8 @@ pub fn quoted_text_html(tail: &str) -> String {
 }
 
 /// What `reply_bodies` or `forward_bodies` added after what you typed, as text and as HTML, kept so a reopened draft
-/// can send its quote again without quoting twice (`quote.quote_tail`). Each is None where `text` or `html` doesn't
-/// start with what you typed, or holds nothing after it.
+/// can send its quote again without quoting twice. Each is None where `text` or `html` doesn't start with what you
+/// typed, or holds nothing after it.
 pub fn quote_tail(new_text: &str, text: Option<&str>, html: Option<&str>) -> (Option<String>, Option<String>) {
     let tail = text.and_then(|text| text.strip_prefix(new_text)).filter(|tail| !tail.is_empty());
     let head = own_html(new_text);

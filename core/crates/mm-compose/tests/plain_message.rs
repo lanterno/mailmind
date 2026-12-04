@@ -1,6 +1,5 @@
-//! A message of a few headers over a plain text, byte for byte as Python's `EmailMessage` writes one with each header
-//! set by its name and `set_content(text)`: the cases in `fixtures/plain_message_oracle.json`, each with the bytes
-//! Python wrote for it. The export writes one for each copy whose whole message was never fetched.
+//! A message of a few headers over a plain text, byte for byte: the cases in `fixtures/plain_message_oracle.json`, each
+//! with the bytes recorded for it. The export writes one for each copy whose whole message was never fetched.
 #![allow(clippy::unwrap_used)]
 
 use mm_compose::builder::{Header, plain_message};
@@ -17,7 +16,7 @@ fn name(text: &str) -> &'static str {
 }
 
 #[test]
-fn each_case_is_written_as_python_writes_it() {
+fn each_case_is_written_as_the_oracle_recorded_it() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/plain_message_oracle.json");
     let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert!(cases.len() >= 16);

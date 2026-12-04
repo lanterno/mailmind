@@ -1,10 +1,10 @@
-//! A saved draft read back into the composer as the Python app's `resume.read` and `resume_files` read it: the drafts
-//! in `fixtures/resume_oracle.json` (the corpus's, the core's hand-made MIME cases, a battery of Subject, To, Bcc and
-//! threading headers, drafts the builder writes and hard ones), each with what Python answered for it.
+//! A saved draft read back into the composer: the drafts in `fixtures/resume_oracle.json` (the corpus's, the core's
+//! hand-made MIME cases, a battery of Subject, To, Bcc and threading headers, drafts the builder writes and hard ones),
+//! each with the answer recorded for it.
 //!
-//! Left out of the oracle, where the two part on purpose or at the edges: an attached email, which comes back as it
-//! was sent where Python wrote it out again; base64 cut short or padded mid-line; and a part's header nested past
-//! what Python's stack held, or a multipart whose boundary is empty.
+//! Left out of the oracle, where this reader parts from it on purpose or at the edges: an attached email, which comes
+//! back as it was sent; base64 cut short or padded mid-line; and a part's header nested past what `headers` reads, or a
+//! multipart whose boundary is empty.
 #![allow(clippy::unwrap_used)]
 
 use mm_compose::builder::thread_ids;
@@ -43,7 +43,7 @@ fn answer(raw: &[u8]) -> Value {
 }
 
 #[test]
-fn each_draft_reopens_as_python_reopened_it() {
+fn each_draft_reopens_as_the_oracle_recorded_it() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/resume_oracle.json");
     let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert!(cases.len() > 400, "the oracle holds its cases");
@@ -56,7 +56,7 @@ fn each_draft_reopens_as_python_reopened_it() {
                     v.map(Value::to_string).unwrap_or_default().chars().take(300).collect::<String>()
                 };
                 differ.push(format!(
-                    "{}: {field} is {}, Python's {}",
+                    "{}: {field} is {}, recorded {}",
                     case["name"].as_str().unwrap(),
                     shown(mine.get(field)),
                     shown(Some(theirs))

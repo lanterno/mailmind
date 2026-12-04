@@ -1,5 +1,5 @@
-//! What a draft still asks of its server (`compose.domain.draft_journal`, decision D5): a save is local, and a push
-//! follows it on close, on an explicit save and at most every PUSH_EVERY seconds while someone types.
+//! What a draft still asks of its server (decision D5): a save is local, and a push follows it on close, on an explicit
+//! save and at most every PUSH_EVERY seconds while someone types.
 
 use crate::sending_ports::Waiting;
 

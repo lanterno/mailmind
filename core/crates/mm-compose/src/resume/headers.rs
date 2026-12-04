@@ -1,13 +1,10 @@
-//! A draft's headers as the Python app read them, with `email.policy.default` (`mailmind.content.headers`): the
-//! Subject as its header registry decodes it, and To, Cc and Bcc as composer chips, split as its address parser
-//! splits them, with `header_chips`'s fallbacks where that parser raised.
+//! A draft's headers read: the Subject with its encoded words decoded, and To, Cc and Bcc as composer chips, split by
+//! RFC 5322's address grammar, with `header_chips`'s fallbacks where a value doesn't parse.
 //!
-//! The parser is `email._header_value_parser`'s, step for step: `get_unstructured` for the Subject, and
-//! `get_address_list` with the tokens it builds and the properties read off them for an address list. A header's
-//! bytes are read as UTF-8 here, where Python kept each 8-bit byte as a lone surrogate and read the text as UTF-8 only
-//! at the end: the two part only where such bytes fall on either side of a break the parser makes, which no client
-//! writes. An encoded word in a charset other than UTF-8, ASCII and Latin-1 decodes as a browser decodes that charset,
-//! where Python used its own codec.
+//! The parser reads RFC 5322's grammar, its obsolete forms included: `unstructured` for the Subject, and
+//! `Parser::address_list` with the tokens it builds and what is read off them for an address list. A header's bytes are
+//! read as UTF-8. An encoded word in a charset other than UTF-8, ASCII and Latin-1 decodes as a browser decodes that
+//! charset.
 
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -20,11 +17,10 @@ use mm_kernel::text::{is_space, strip};
 
 use super::parts::Header;
 
-/// How deep comments nest before Python's parser ran out of stack (`RecursionError`), as a script calling
-/// `header_chips` measured it: 493 parentheses open at once. A deeper call stack ran out sooner.
+/// How deep comments may nest: a value whose comments nest deeper doesn't parse, and `header_chips` falls back.
 const DEEPEST_COMMENT: usize = 492;
 
-/// RFC 5322's specials, as `_header_value_parser.SPECIALS`.
+/// RFC 5322's specials.
 const SPECIALS: &str = "()<>@,:;.\\\"[]";
 
 /// `TSPECIALS`: what ends a MIME token besides a blank.
@@ -34,16 +30,16 @@ fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("a pattern written in this crate compiles")
 }
 
-/// `_header_value_parser.rfc2047_matcher`: an encoded word anywhere in a run of text.
+/// An encoded word anywhere in a run of text.
 static ENCODED_WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r"=\?[^?]*\?[qQbB]\?.*?\?="));
-/// `headers._CHIP_QUOTE`: what a chip's name is quoted for.
+/// What a chip's name is quoted for.
 static CHIP_QUOTE: LazyLock<Regex> = LazyLock::new(|| pattern(r#"[()<>\[\]:;@\\,."]"#));
 /// The addresses `header_chips` finds in a header no parser reads.
 static WRITTEN_ADDRESS: LazyLock<Regex> =
     LazyLock::new(|| pattern(r#"[^\s\x1C-\x1F<>,;:"()\[\]]+@[^\s\x1C-\x1F<>,;:"()\[\]]+"#));
 
-/// `headers.addr_chip`: a recipient the way the composer holds one, the bare address, or Name <address> with the name
-/// quoted when it has a character an address list would split on.
+/// A recipient the way the composer holds one, the bare address, or Name <address> with the name quoted when it has a
+/// character an address list would split on.
 pub fn addr_chip(name: &str, addr: &str) -> String {
     let name = strip(name);
     if name.is_empty() || name.to_lowercase() == addr.to_lowercase() {
@@ -55,7 +51,7 @@ pub fn addr_chip(name: &str, addr: &str) -> String {
     format!("{name} <{addr}>")
 }
 
-/// Every value of one header, as `header_source_parse` stored it.
+/// Every value of one header, as `parts` keeps it.
 pub(super) fn raw_values<'h>(headers: &'h [Header], name: &str) -> Vec<&'h [u8]> {
     headers
         .iter()
@@ -64,12 +60,12 @@ pub(super) fn raw_values<'h>(headers: &'h [Header], name: &str) -> Vec<&'h [u8]>
         .collect()
 }
 
-/// A stored value as the header registry parses it (`header_fetch_parse`): read as UTF-8, every line break gone.
+/// A kept value as it is parsed: read as UTF-8, every line break gone.
 pub(super) fn fetched(raw: &[u8]) -> String {
     String::from_utf8_lossy(raw).chars().filter(|c| *c != '\r' && *c != '\n').collect()
 }
 
-/// `headers.raw_header`: every value of one header as written, unfolded and unparsed.
+/// Every value of one header as written, unfolded and unparsed.
 fn raw_header(headers: &[Header], name: &str) -> Vec<String> {
     static FOLD: LazyLock<Regex> = LazyLock::new(|| pattern(r"\r?\n([ \t])"));
     raw_values(headers, name)
@@ -78,14 +74,14 @@ fn raw_header(headers: &[Header], name: &str) -> Vec<String> {
         .collect()
 }
 
-/// `headers.header_text` of an unstructured header, the Subject: its first value with its encoded words decoded,
-/// or None when there is none.
+/// The text of an unstructured header, the Subject: its first value with its encoded words decoded, or None when there
+/// is none.
 pub(super) fn header_text(headers: &[Header], name: &str) -> Option<String> {
     raw_values(headers, name).first().map(|raw| unstructured(&fetched(raw)))
 }
 
-/// `headers.header_text` of In-Reply-To or References, which the header registry reads as message IDs
-/// (`ReferencesHeader`): the first value as `parse_message_ids` writes it out, or as written where that raised.
+/// The text of In-Reply-To or References, which hold message IDs: the first value as `message_ids` writes it out, or as
+/// written where it doesn't parse.
 pub(super) fn header_ids(headers: &[Header], name: &str) -> Option<String> {
     let first = raw_values(headers, name).into_iter().next()?;
     match message_ids(&fetched(first)) {
@@ -94,8 +90,8 @@ pub(super) fn header_ids(headers: &[Header], name: &str) -> Option<String> {
     }
 }
 
-/// `headers.header_chips`: one address header as composer chips, each address once whatever its case. A header the
-/// parser raised on gives its bare addresses.
+/// One address header as composer chips, each address once whatever its case. A header that doesn't parse gives its
+/// bare addresses.
 pub(super) fn header_chips(headers: &[Header], name: &str) -> Vec<String> {
     let parsed: Result<Vec<Vec<(String, String)>>, Fail> =
         raw_values(headers, name).into_iter().map(|raw| addresses(&fetched(raw))).collect();
@@ -114,8 +110,8 @@ pub(super) fn header_chips(headers: &[Header], name: &str) -> Vec<String> {
     out
 }
 
-/// `header_chips`'s fallback: the addresses `email.utils.getaddresses` finds in the values as written, or failing
-/// that, every word with an `@` in it. Comments nested past what Python's stack held raised there too.
+/// `header_chips`'s fallback: the addresses `getaddresses` finds in the values as written, or failing that, every word
+/// with an `@` in it. Comments nested past `DEEPEST_COMMENT` leave `getaddresses` nothing to find.
 fn written_pairs(raw: &[String]) -> Vec<(String, String)> {
     let values: Vec<&str> = raw.iter().map(String::as_str).collect();
     let found: Vec<(String, String)> = if values.iter().any(|value| nesting(value) > DEEPEST_COMMENT) {
@@ -153,16 +149,16 @@ fn nesting(value: &str) -> usize {
 /// Why a step of the parser gave up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fail {
-    /// `HeaderParseError`: the step found something else, and its caller may try another.
+    /// The step found something else, and its caller may try another.
     Parse,
-    /// `_InvalidEwError`, a `HeaderParseError` of its own: what looked like an encoded word isn't one.
+    /// What looked like an encoded word isn't one. A caller may try another step for this too.
     InvalidWord,
-    /// Any other exception: `header_chips` falls back to the values as written.
+    /// The value can't be parsed at all: `header_chips` falls back to the values as written.
     Raised,
 }
 
 impl Fail {
-    /// Whether `except errors.HeaderParseError` catches it.
+    /// Whether a caller may try another step.
     fn caught(self) -> bool {
         matches!(self, Fail::Parse | Fail::InvalidWord)
     }
@@ -192,22 +188,22 @@ impl Rest {
         self.str().chars().next()
     }
 
-    /// Whether the value starts with a character `test` holds for: Python's `value and value[0] in ...`.
+    /// Whether the value starts with a character `test` holds for.
     fn starts(&self, test: impl Fn(char) -> bool) -> bool {
         self.first().is_some_and(test)
     }
 
-    /// `value[0]`, which raises `IndexError` on an empty value.
+    /// The value's first character. An empty value can't be parsed at all.
     fn head(&self) -> Result<char, Fail> {
         self.first().ok_or(Fail::Raised)
     }
 
-    /// `value[n:]`, by bytes: what follows a prefix already read.
+    /// What follows a prefix already read, `bytes` long.
     fn skip(&self, bytes: usize) -> Rest {
         Rest { text: Rc::clone(&self.text), at: (self.at + bytes).min(self.text.len()) }
     }
 
-    /// `value[1:]`.
+    /// What follows the first character.
     fn skip_char(&self) -> Rest {
         self.skip(self.first().map_or(0, char::len_utf8))
     }
@@ -221,40 +217,40 @@ fn is_special(c: char) -> bool {
     SPECIALS.contains(c)
 }
 
-/// `ATOM_ENDS`.
+/// Whether `c` ends an atom: a special or a blank.
 fn atom_end(c: char) -> bool {
     is_special(c) || is_wsp(c)
 }
 
-/// `PHRASE_ENDS`: the specials but `.`, `"` and `(`, which don't end a phrase.
+/// Whether `c` ends a phrase: the specials but `.`, `"` and `(`, which don't end one.
 fn phrase_end(c: char) -> bool {
     is_special(c) && !matches!(c, '.' | '"' | '(')
 }
 
-/// `CFWS_LEADER`.
+/// Whether `c` starts comments or blanks.
 fn cfws_leader(c: char) -> bool {
     is_wsp(c) || c == '('
 }
 
-/// What Python's `str.isspace` holds of a header's own text, where every byte past ASCII was a lone surrogate.
+/// Space in a header's own text: ASCII's only.
 fn ascii_space(c: char) -> bool {
     c.is_ascii() && is_space(c)
 }
 
-/// What a token is: its class, and its `token_type` where the parser looks at it.
+/// What a token is, and its type where the parser looks at it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
-    /// A `ValueTerminal`.
+    /// A terminal holding a value.
     Value,
-    /// The `DOT` terminal.
+    /// A dot.
     Dot,
-    /// A `WhiteSpaceTerminal`: blanks, or a comment's text.
+    /// A terminal holding blanks, or a comment's text.
     Space,
-    /// An `EWWhiteSpaceTerminal`: blanks between two encoded words, which go.
+    /// The blanks between two encoded words, which go.
     EwSpace,
-    /// A `TokenList` with no properties of its own here.
+    /// A list of tokens with nothing of its own here.
     List,
-    /// `CFWSList`.
+    /// Comments and blanks.
     Cfws,
     Comment,
     BareQuoted,
@@ -281,7 +277,7 @@ struct Tok {
     kind: Kind,
     text: String,
     items: Vec<Tok>,
-    /// Its `token_type` was set to `invalid-mailbox` after the fact, as a mailbox (or a group) with more after it is.
+    /// It was marked an invalid mailbox after the fact, as a mailbox (or a group) with more after it is.
     marked: bool,
 }
 
@@ -306,24 +302,24 @@ impl Tok {
         !matches!(self.kind, Kind::Value | Kind::Dot | Kind::Space | Kind::EwSpace)
     }
 
-    /// `token_type == 'fws'`.
+    /// Whether it is folding white space.
     fn is_fws(&self) -> bool {
         matches!(self.kind, Kind::Space | Kind::EwSpace) && self.text.starts_with(is_wsp)
     }
 
-    /// `token_type` is `mailbox` or `invalid-mailbox`.
+    /// Whether it is a mailbox, valid or not.
     fn is_mailbox(&self) -> bool {
         matches!(self.kind, Kind::Mailbox | Kind::InvalidMailbox) || self.marked
     }
 
-    /// `token[:0] = [leader]`.
+    /// Put `leader` before its tokens.
     fn lead(&mut self, leader: Option<Tok>) {
         if let Some(leader) = leader {
             self.items.insert(0, leader);
         }
     }
 
-    /// `str(token)`: the text as the parse tree writes it out.
+    /// The text as the parse tree writes it out.
     fn str(&self) -> String {
         match self.kind {
             Kind::Value | Kind::Dot | Kind::Space => self.text.clone(),
@@ -344,7 +340,7 @@ impl Tok {
         }
     }
 
-    /// `token.value`: the text as an address's parts read it, a run of blanks or a comment as one space.
+    /// The text as an address's parts read it, a run of blanks or a comment as one space.
     fn value(&self) -> String {
         match self.kind {
             Kind::Value | Kind::Dot => self.text.clone(),
@@ -356,22 +352,22 @@ impl Tok {
     }
 }
 
-/// `TokenList(items).value`.
+/// The value of tokens in a row.
 fn joined_values(items: &[Tok]) -> String {
     items.iter().map(Tok::value).collect()
 }
 
-/// `quote_string`.
+/// The text as a quoted string.
 fn quote_string(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// `_wsp_splitter(value, 1)`: the text up to the first blank, and the rest from there.
+/// The text up to the first blank, and the rest from there.
 fn wsp_split(value: &str) -> (&str, &str) {
     value.split_at(value.find(is_wsp).unwrap_or(value.len()))
 }
 
-/// `get_unstructured`, as text: blanks as written, each encoded word decoded, and the blanks between two encoded
+/// RFC 5322's `unstructured`, as text: blanks as written, each encoded word decoded, and the blanks between two encoded
 /// words gone.
 pub(super) fn unstructured(value: &str) -> String {
     #[derive(PartialEq)]
@@ -421,8 +417,8 @@ pub(super) fn unstructured(value: &str) -> String {
     pieces.into_iter().map(|(_, text)| text).collect()
 }
 
-/// `ContentTransferEncodingHeader.cte` (`parse_content_transfer_encoding_header`): the value's first token past the
-/// comments and blanks before it, lowercase, or `7bit` where there is none.
+/// A Content-Transfer-Encoding's value: its first token past the comments and blanks before it, lowercase, or `7bit`
+/// where there is none.
 pub(super) fn transfer_encoding(value: &str) -> String {
     const UNSAID: &str = "7bit";
     let mut parser = Parser { depth: 0 };
@@ -432,8 +428,8 @@ pub(super) fn transfer_encoding(value: &str) -> String {
     if token.is_empty() { UNSAID.to_owned() } else { strip(token).to_lowercase() }
 }
 
-/// `get_fws`: the blanks a value starts with, and what Python's `lstrip()` takes with them. `space` says what
-/// `lstrip()` takes: a header's own text held only ASCII; an encoded word's decoded text, any character.
+/// The blanks a value starts with, and the space that follows them. `space` says what is space: in a header's own text
+/// ASCII's only; in an encoded word's decoded text, any.
 fn fws(value: &Rest, space: fn(char) -> bool) -> (Tok, Rest) {
     let text = value.str();
     let rest = text.trim_start_matches(space);
@@ -441,7 +437,7 @@ fn fws(value: &Rest, space: fn(char) -> bool) -> (Tok, Rest) {
     (Tok::term(Kind::Space, &text[..len]), value.skip(len))
 }
 
-/// `get_encoded_word`: an encoded word, its decoded text split into blanks and words.
+/// An RFC 2047 encoded word, its decoded text split into blanks and words.
 fn encoded_word(value: &Rest) -> Result<(Tok, Rest), Fail> {
     let text = value.str();
     let Some(inner) = text.strip_prefix("=?") else { return Err(Fail::Parse) };
@@ -476,7 +472,7 @@ fn text_len(whole: &str, tail: &str) -> usize {
     whole.len() - tail.len()
 }
 
-/// `_encoded_words.decode` of `charset?encoding?text`: None where Python raised (`ValueError`, `KeyError`).
+/// What `charset?encoding?text` decodes to: None where it isn't those three, or its encoding is neither Q nor B.
 fn decode_word(token: &str) -> Option<String> {
     let mut parts = token.split('?');
     let (Some(charset), Some(encoding), Some(text), None) = (parts.next(), parts.next(), parts.next(), parts.next())
@@ -492,7 +488,7 @@ fn decode_word(token: &str) -> Option<String> {
     Some(in_charset(charset, &bytes))
 }
 
-/// `_encoded_words.decode_q`: `_` a space, `=` and two hex digits a byte.
+/// Q encoding read: `_` a space, `=` and two hex digits a byte.
 fn decode_q(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     let mut at = 0;
@@ -516,8 +512,7 @@ fn decode_q(text: &[u8]) -> Vec<u8> {
     out
 }
 
-/// `_encoded_words.decode_b`: strictly with the padding mended, else leniently, else with padding added, else the
-/// text itself.
+/// B encoding read: strictly with the padding mended, else leniently, else with padding added, else the text itself.
 pub(super) fn decode_b(text: &[u8]) -> Vec<u8> {
     let missing = (4 - text.len() % 4) % 4;
     let padded = [text, &b"==="[..missing]].concat();
@@ -527,7 +522,7 @@ pub(super) fn decode_b(text: &[u8]) -> Vec<u8> {
         .unwrap_or_else(|| text.to_vec())
 }
 
-/// `binascii.a2b_base64`, in its strict mode or not: None where it raised.
+/// Base64 read, strictly or not: None where it doesn't read.
 fn a2b_base64(text: &[u8], strict: bool) -> Option<Vec<u8>> {
     let sextet = |byte: u8| match byte {
         b'A'..=b'Z' => Some(byte - b'A'),
@@ -591,14 +586,12 @@ fn a2b_base64(text: &[u8], strict: bool) -> Option<Vec<u8>> {
     (quad == 0).then_some(out)
 }
 
-/// Bytes decoded in a charset as Python's `bytes.decode(charset)` read them and the header registry then mended them:
-/// a byte that isn't the charset's, and every byte of a charset Python didn't know, read as UTF-8 at the end. So
-/// ASCII reads as UTF-8 does.
+/// Bytes decoded in a charset. A charset that isn't known reads as UTF-8, and so does ASCII.
 pub(super) fn in_charset(label: &str, bytes: &[u8]) -> String {
     in_known_charset(label, bytes).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned())
 }
 
-/// Bytes decoded in a charset as `in_charset` reads them, or None for a charset Python didn't know (`LookupError`).
+/// Bytes decoded in a charset as `in_charset` reads them, or None for a charset that isn't known.
 pub(super) fn in_known_charset(label: &str, bytes: &[u8]) -> Option<String> {
     Some(match codec_name(label).as_str() {
         "latin_1" | "latin1" | "latin" | "l1" | "iso8859" | "iso8859_1" | "iso_8859_1" | "iso_8859_1_1987" | "8859"
@@ -610,8 +603,7 @@ pub(super) fn in_known_charset(label: &str, bytes: &[u8]) -> Option<String> {
     })
 }
 
-/// `encodings.normalize_encoding` of a lowered label: each run of other characters between letters, digits and
-/// dots one `_`.
+/// A charset's label made one name, lowercase: each run of other characters between letters, digits and dots one `_`.
 fn codec_name(label: &str) -> String {
     let mut name = String::new();
     let mut gap = false;
@@ -631,9 +623,9 @@ fn codec_name(label: &str) -> String {
     name
 }
 
-/// `AddressHeader.parse` and `.addresses` of one value: each address's (display name, addr-spec). Err where Python
-/// raised: an address whose parts hold a line break once decoded (`ValueError`), comments nested past the stack, and
-/// the parse tree's own `IndexError` and `AttributeError`.
+/// The addresses of one value: each one's (display name, addr-spec). Err where the value can't be parsed at all: an
+/// address whose parts hold a line break once decoded, comments nested past `DEEPEST_COMMENT`, and a parse tree without
+/// a token an address needs.
 fn addresses(value: &str) -> Result<Vec<(String, String)>, Fail> {
     let mut parser = Parser { depth: 0 };
     let (list, _) = parser.address_list(Rest::new(value))?;
@@ -656,8 +648,8 @@ fn addresses(value: &str) -> Result<Vec<(String, String)>, Fail> {
     Ok(out)
 }
 
-/// `parse_message_ids` of a value, as text: each message ID as its token writes it out (with the `>` it may have
-/// lacked), a comma as a space, and from the first that isn't one, the rest as `get_unstructured` reads it.
+/// A list of message IDs, as text: each message ID as its token writes it out (with the `>` it may have lacked), a
+/// comma as a space, and from the first that isn't one, the rest as `unstructured` reads it.
 fn message_ids(value: &str) -> Result<String, Fail> {
     let mut parser = Parser { depth: 0 };
     let mut out = String::new();
@@ -683,7 +675,7 @@ fn message_ids(value: &str) -> Result<String, Fail> {
     Ok(out)
 }
 
-/// `headerregistry.Address.addr_spec`.
+/// An addr-spec from its parts: the local part quoted where it must be, `<>` for neither.
 fn addr_spec(local: &str, domain: &str) -> String {
     let local = if local.contains(|c: char| atom_end(c) && c != '.') { quote_string(local) } else { local.to_owned() };
     if !domain.is_empty() {
@@ -692,7 +684,7 @@ fn addr_spec(local: &str, domain: &str) -> String {
     if local.is_empty() { "<>".to_owned() } else { local }
 }
 
-/// `Address.all_mailboxes` of an address token.
+/// The mailboxes of an address token: itself, or a group's members.
 fn all_mailboxes(address: &Tok) -> Result<Vec<&Tok>, Fail> {
     let first = address.items.first().ok_or(Fail::Raised)?;
     if first.is_mailbox() {
@@ -710,8 +702,8 @@ fn all_mailboxes(address: &Tok) -> Result<Vec<&Tok>, Fail> {
     }
 }
 
-/// A mailbox's (`display_name`, `local_part`, `domain`), each None where Python's was. A group read as a mailbox has
-/// no local part: Python raised `AttributeError`.
+/// A mailbox's (display name, local part, domain), each None where it has none. A group read as a mailbox has no local
+/// part, and can't be parsed at all.
 type Parts = (Option<String>, Option<String>, Option<String>);
 
 fn mailbox_parts(mailbox: &Tok) -> Result<Parts, Fail> {
@@ -743,7 +735,7 @@ fn mailbox_parts(mailbox: &Tok) -> Result<Parts, Fail> {
     }
 }
 
-/// `DisplayName.display_name`: its words' values, a comment or blanks at either end left out.
+/// A display name's text: its words' values, a comment or blanks at either end left out.
 fn display_name(name: &Tok) -> Result<String, Fail> {
     let mut res = name.items.clone();
     if res.is_empty() {
@@ -765,7 +757,7 @@ fn display_name(name: &Tok) -> Result<String, Fail> {
     Ok(joined_values(&res))
 }
 
-/// `LocalPart.local_part`: its words and dots, blanks and comments gone from its ends and around its dots.
+/// A local part's text: its words and dots, blanks and comments gone from its ends and around its dots.
 fn local_part(part: &Tok) -> Result<String, Fail> {
     let token = part.items.first().ok_or(Fail::Raised)?;
     let mut res = vec![Tok::dot()];
@@ -792,12 +784,12 @@ fn local_part(part: &Tok) -> Result<String, Fail> {
     Ok(joined_values(&res[1..res.len() - 1]))
 }
 
-/// `Domain.domain`: its value without blanks.
+/// A domain's text: its value without blanks.
 fn domain_of(domain: &Tok) -> String {
     domain.value().chars().filter(|c| !is_space(*c)).collect()
 }
 
-/// `email._header_value_parser`'s address-list functions, each giving its token and the rest of the value.
+/// The address grammar's steps, each giving its token and the rest of the value.
 struct Parser {
     /// How deep comments nest where the parser is.
     depth: usize,
@@ -806,7 +798,7 @@ struct Parser {
 type Got = Result<(Tok, Rest), Fail>;
 
 impl Parser {
-    /// `_get_ptext_to_endchars`: the text up to a blank or one of `ends`, its quoted pairs read.
+    /// The text up to a blank or one of `ends`, its quoted pairs read.
     fn ptext(value: &Rest, ends: &str) -> (String, Rest) {
         let text = value.str();
         let (fragment, _) = wsp_split(text);
@@ -833,13 +825,13 @@ impl Parser {
         (chars, value.skip(stop))
     }
 
-    /// `get_qcontent`.
+    /// A quoted string's text, up to a double quote or a blank.
     fn qcontent(value: &Rest) -> (Tok, Rest) {
         let (text, rest) = Parser::ptext(value, "\"");
         (Tok::term(Kind::Value, text), rest)
     }
 
-    /// `get_atext`.
+    /// RFC 5322's `atext`.
     fn atext(value: &Rest) -> Got {
         let text = value.str();
         let len = text.find(atom_end).unwrap_or(text.len());
@@ -849,7 +841,7 @@ impl Parser {
         Ok((Tok::term(Kind::Value, &text[..len]), value.skip(len)))
     }
 
-    /// `get_bare_quoted_string`.
+    /// A quoted string from quote to quote, without the comments and blanks around it.
     fn bare_quoted_string(&mut self, value: &Rest) -> Got {
         if value.first() != Some('"') {
             return Err(Fail::Parse);
@@ -889,7 +881,7 @@ impl Parser {
         Ok((quoted, value.skip_char()))
     }
 
-    /// `get_comment`, which recursed, as Python's stack allowed.
+    /// RFC 5322's `comment`, as deep as `DEEPEST_COMMENT` allows.
     fn comment(&mut self, value: &Rest) -> Got {
         if value.starts(|c| c != '(') {
             return Err(Fail::Parse);
@@ -919,7 +911,7 @@ impl Parser {
         Ok((comment, value.skip_char()))
     }
 
-    /// `get_cfws`.
+    /// RFC 5322's `CFWS`: comments and blanks.
     fn cfws(&mut self, value: &Rest) -> Got {
         let mut cfws = Tok::list(Kind::Cfws);
         let mut value = value.clone();
@@ -944,7 +936,7 @@ impl Parser {
         Ok((None, value.clone()))
     }
 
-    /// `get_quoted_string`.
+    /// RFC 5322's `quoted-string`, the comments and blanks around it inside.
     fn quoted_string(&mut self, value: &Rest) -> Got {
         let mut quoted = Tok::list(Kind::Quoted);
         let (leader, value) = self.leader(value)?;
@@ -956,7 +948,7 @@ impl Parser {
         Ok((quoted, value))
     }
 
-    /// An encoded word where one may stand, else what `fallback` reads (`get_atom`, `get_dot_atom`).
+    /// An encoded word where one may stand, else what `fallback` reads (`atom`, `dot_atom`).
     fn word_or(&mut self, value: &Rest, fallback: fn(&mut Parser, &Rest) -> Got) -> Got {
         if value.str().starts_with("=?") {
             match encoded_word(value) {
@@ -968,7 +960,7 @@ impl Parser {
         fallback(self, value)
     }
 
-    /// `get_atom`.
+    /// RFC 5322's `atom`, the comments and blanks around it inside.
     fn atom(&mut self, value: &Rest) -> Got {
         let mut atom = Tok::list(Kind::List);
         let (leader, value) = self.leader(value)?;
@@ -983,7 +975,7 @@ impl Parser {
         Ok((atom, value))
     }
 
-    /// `get_dot_atom_text`.
+    /// RFC 5322's `dot-atom-text`.
     fn dot_atom_text(value: &Rest) -> Got {
         let mut text = Tok::list(Kind::List);
         if !value.starts(|c| !atom_end(c)) {
@@ -1005,7 +997,7 @@ impl Parser {
         Ok((text, value))
     }
 
-    /// `get_dot_atom`.
+    /// RFC 5322's `dot-atom`, the comments and blanks around it inside.
     fn dot_atom(&mut self, value: &Rest) -> Got {
         let mut atom = Tok::list(Kind::DotAtom);
         value.head()?;
@@ -1018,7 +1010,7 @@ impl Parser {
         Ok((atom, value))
     }
 
-    /// `get_word`: an atom or a quoted string, with what comes before it.
+    /// RFC 5322's `word`: an atom or a quoted string, with what comes before it.
     fn word(&mut self, value: &Rest) -> Got {
         value.head()?;
         let (leader, value) = self.leader(value)?;
@@ -1034,7 +1026,7 @@ impl Parser {
         Ok((token, value))
     }
 
-    /// `get_phrase`.
+    /// RFC 5322's `phrase`, with what an obsolete one may hold.
     fn phrase(&mut self, value: &Rest) -> Got {
         let mut phrase = Tok::list(Kind::List);
         let mut value = value.clone();
@@ -1068,7 +1060,7 @@ impl Parser {
         Ok((phrase, value))
     }
 
-    /// `get_local_part`.
+    /// RFC 5322's `local-part`, or its obsolete form.
     fn local_part(&mut self, value: &Rest) -> Got {
         let mut local = Tok::list(Kind::LocalPart);
         let (leader, value) = self.leader(value)?;
@@ -1097,7 +1089,7 @@ impl Parser {
         Ok((local, value))
     }
 
-    /// `get_obs_local_part`.
+    /// RFC 5322's `obs-local-part`.
     fn obs_local_part(&mut self, value: &Rest) -> Got {
         let mut obs = Tok::list(Kind::List);
         let mut value = value.clone();
@@ -1134,7 +1126,7 @@ impl Parser {
         Ok((obs, value))
     }
 
-    /// `get_domain_literal`.
+    /// RFC 5322's `domain-literal`.
     fn domain_literal(&mut self, value: &Rest) -> Got {
         let mut literal = Tok::list(Kind::List);
         value.head()?;
@@ -1182,7 +1174,7 @@ impl Parser {
         Ok((literal, value))
     }
 
-    /// `get_domain`.
+    /// RFC 5322's `domain`, or its obsolete form.
     fn domain(&mut self, value: &Rest) -> Got {
         let mut domain = Tok::list(Kind::Domain);
         let (leader, value) = self.leader(value)?;
@@ -1217,7 +1209,7 @@ impl Parser {
         Ok((domain, value))
     }
 
-    /// `get_no_fold_literal`.
+    /// RFC 5322's `no-fold-literal`.
     fn no_fold_literal(value: &Rest) -> Got {
         if value.first() != Some('[') {
             return Err(Fail::Parse);
@@ -1233,7 +1225,8 @@ impl Parser {
         Ok((literal, value.skip_char()))
     }
 
-    /// `get_msg_id`: `<`, the id's left, `@` and right, and `>`, which it writes out whether or not the value had it.
+    /// RFC 5322's `msg-id`: `<`, the id's left, `@` and right, and `>`, which is written out whether or not the value
+    /// had it.
     fn msg_id(&mut self, value: &Rest) -> Got {
         let mut id = Tok::list(Kind::List);
         let (leader, value) = self.leader(value)?;
@@ -1285,7 +1278,7 @@ impl Parser {
         Ok((id, value))
     }
 
-    /// `get_addr_spec`.
+    /// RFC 5322's `addr-spec`.
     fn addr_spec(&mut self, value: &Rest) -> Got {
         let mut spec = Tok::list(Kind::AddrSpec);
         let (local, value) = self.local_part(value)?;
@@ -1299,7 +1292,7 @@ impl Parser {
         Ok((spec, value))
     }
 
-    /// `get_obs_route`.
+    /// RFC 5322's `obs-route`.
     fn obs_route(&mut self, value: &Rest) -> Got {
         let mut route = Tok::list(Kind::List);
         let mut value = value.clone();
@@ -1348,7 +1341,7 @@ impl Parser {
         Ok((route, value.skip_char()))
     }
 
-    /// `get_angle_addr`.
+    /// RFC 5322's `angle-addr`.
     fn angle_addr(&mut self, value: &Rest) -> Got {
         let mut angle = Tok::list(Kind::AngleAddr);
         let (leader, value) = self.leader(value)?;
@@ -1385,13 +1378,13 @@ impl Parser {
         Ok((angle, value))
     }
 
-    /// `get_display_name`.
+    /// RFC 5322's `display-name`.
     fn display_name(&mut self, value: &Rest) -> Got {
         let (phrase, value) = self.phrase(value)?;
         Ok((Tok::of(Kind::DisplayName, phrase.items), value))
     }
 
-    /// `get_name_addr`.
+    /// RFC 5322's `name-addr`.
     fn name_addr(&mut self, value: &Rest) -> Got {
         let mut name_addr = Tok::list(Kind::NameAddr);
         if value.is_empty() {
@@ -1424,7 +1417,7 @@ impl Parser {
         Ok((name_addr, value))
     }
 
-    /// `get_mailbox`.
+    /// RFC 5322's `mailbox`.
     fn mailbox(&mut self, value: &Rest) -> Got {
         let (token, value) = match self.name_addr(value) {
             Ok(found) => found,
@@ -1438,7 +1431,7 @@ impl Parser {
         Ok((Tok::of(Kind::Mailbox, vec![token]), value))
     }
 
-    /// `get_invalid_mailbox`: everything up to one of `ends`.
+    /// What stands where a mailbox should and isn't one: everything up to one of `ends`.
     fn invalid_mailbox(&mut self, value: &Rest, ends: &str) -> Got {
         let mut invalid = Tok::list(Kind::InvalidMailbox);
         let mut value = value.clone();
@@ -1459,8 +1452,8 @@ impl Parser {
         Ok((invalid, value))
     }
 
-    /// A list's entry that isn't an address (`get_mailbox_list`'s and `get_address_list`'s `except`): a leader alone,
-    /// nothing, or an invalid mailbox, which `wrap` puts in the list.
+    /// A list's entry that isn't an address: a leader alone, nothing, or an invalid mailbox, which `wrap` puts in the
+    /// list.
     fn not_an_entry(&mut self, list: &mut Tok, value: Rest, ends: &str, wrap: fn(Tok) -> Tok) -> Result<Rest, Fail> {
         let first = value.head()?;
         if cfws_leader(first) {
@@ -1482,8 +1475,7 @@ impl Parser {
         Ok(rest)
     }
 
-    /// After an entry: anything before the next of `ends` joins the last entry, which is marked invalid
-    /// (`mailbox.token_type = 'invalid-mailbox'` and `mailbox.extend(token)`).
+    /// After an entry: anything before the next of `ends` joins the last entry, which is marked invalid.
     fn crap_after(&mut self, last: Option<&mut Tok>, value: Rest, ends: &str) -> Result<Rest, Fail> {
         if !value.starts(|c| !ends.contains(c)) {
             return Ok(value);
@@ -1498,7 +1490,7 @@ impl Parser {
         Ok(rest)
     }
 
-    /// `get_mailbox_list`, which ends at a `;` or at the end.
+    /// RFC 5322's `mailbox-list`, which ends at a `;` or at the end.
     fn mailbox_list(&mut self, value: &Rest) -> Got {
         let mut list = Tok::list(Kind::MailboxList);
         let mut value = value.clone();
@@ -1520,7 +1512,7 @@ impl Parser {
         Ok((list, value))
     }
 
-    /// `get_group_list`.
+    /// RFC 5322's `group-list`.
     fn group_list(&mut self, value: &Rest) -> Got {
         let mut group_list = Tok::list(Kind::GroupList);
         if value.is_empty() {
@@ -1542,7 +1534,7 @@ impl Parser {
         Ok((group_list, value))
     }
 
-    /// `get_group`.
+    /// RFC 5322's `group`.
     fn group(&mut self, value: &Rest) -> Got {
         let mut group = Tok::list(Kind::Group);
         let (name, value) = self.display_name(value)?;
@@ -1567,7 +1559,7 @@ impl Parser {
         Ok((group, value))
     }
 
-    /// `get_address`.
+    /// RFC 5322's `address`: a group or a mailbox.
     fn address(&mut self, value: &Rest) -> Got {
         let (token, value) = match self.group(value) {
             Ok(found) => found,
@@ -1581,7 +1573,7 @@ impl Parser {
         Ok((Tok::of(Kind::Address, vec![token]), value))
     }
 
-    /// `get_address_list`, to the end of the value.
+    /// RFC 5322's `address-list`, to the end of the value.
     fn address_list(&mut self, value: Rest) -> Got {
         let mut list = Tok::list(Kind::List);
         let mut value = value;

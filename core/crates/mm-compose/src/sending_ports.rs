@@ -1,8 +1,8 @@
-//! What sending and saving need of the world (`compose.application.ports`): Compose's own tables a block of work at a
-//! time (`Book`, which also reads the Mailbox's rows Compose needs), the wire (`Transport`), the copies kept on a mail
-//! server (`Copies`), the sending accounts, what a delivered send sets off elsewhere (`Effects`), what the page is
-//! told (`Screen`) and what Compose says happened (`Events`), the outbox's worker (`Worker`), and the gate each
-//! account's IMAP work passes (`Gate`). The store and the program implement them.
+//! What sending and saving need of the world: Compose's own tables a block of work at a time (`Book`, which also reads
+//! the Mailbox's rows Compose needs), the wire (`Transport`), the copies kept on a mail server (`Copies`), the sending
+//! accounts, what a delivered send sets off elsewhere (`Effects`), what the page is told (`Screen`) and what Compose
+//! says happened (`Events`), the outbox's worker (`Worker`), and the gate each account's IMAP work passes (`Gate`). The
+//! store and the program implement them.
 //!
 //! A block (`Book`) is one transaction: what a use case reads in it decides what it writes, and no one comes between.
 //! No block stays open across a network call: a use case commits before it asks a server anything.
@@ -49,7 +49,7 @@ pub struct OutboxRow {
     pub original_key: Option<i64>,
 }
 
-/// A send as it goes into the outbox, queued (`outbox_item.new_row`).
+/// A send as it goes into the outbox, queued (`outbox_item::new_row`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NewSend {
     pub account: String,
@@ -78,7 +78,7 @@ pub enum Mark {
     AnsweredSet,
     DraftDeleted,
     FollowupRecorded,
-    /// What a queued send waits for: `outbox_item.GRACE`, `SCHEDULED` or `BACKOFF`.
+    /// What a queued send waits for: `outbox_item::GRACE`, `SCHEDULED` or `BACKOFF`.
     WaitKind(&'static str),
 }
 
@@ -132,8 +132,7 @@ pub struct Waiting {
     pub attempts: i64,
 }
 
-/// What a save records of what the composer held (`draft_journal.Record`): it describes these very bytes and no
-/// others.
+/// What a save records of what the composer held: it describes these very bytes and no others.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Record {
     pub raw_sha: String,
@@ -160,8 +159,8 @@ pub struct Save<'a> {
     pub attempts: i64,
 }
 
-/// Compose's tables, `outbox`, `drafts` and `draft_journal`, and the Mailbox's rows Compose reads, inside one block
-/// of work (`compose.adapters.sqlite`, and `bootstrap.compose._Messages`).
+/// Compose's tables, `outbox`, `drafts` and `draft_journal`, and the Mailbox's rows Compose reads, inside one block of
+/// work.
 pub trait Book {
     // The outbox.
     /// (its id, created): created is false when the idempotency key was seen already, a double submit.
@@ -284,7 +283,7 @@ pub trait Book {
     fn message_by_msgid(&self, account: &str, message_id: Option<&str>) -> Result<Option<Row>, Fault>;
     /// The newest row of a message by its key.
     fn message_by_key(&self, account: &str, key: i64) -> Result<Option<Row>, Fault>;
-    /// A copy of the message a key names (`pk_of_message`).
+    /// A copy of the message a key names.
     fn message_pk(&self, key: i64) -> Result<Option<i64>, Fault>;
     /// Its raw bytes, where they are stored.
     fn body(&self, pk: i64) -> Result<Option<Vec<u8>>, Fault>;
@@ -292,7 +291,7 @@ pub trait Book {
     fn uidvalidity(&self, account: &str, folder: &str) -> Result<Option<i64>, Fault>;
     /// A message's row goes, as of `now`.
     fn remove_message(&self, pk: i64, now: i64) -> Result<(), Fault>;
-    /// The rows of copies gone from a folder go with them (`delete_by_uids`).
+    /// The rows of copies gone from a folder go with them.
     fn remove_copies(&self, account: &str, folder: &str, uids: &[i64], now: i64) -> Result<(), Fault>;
 }
 
@@ -329,8 +328,7 @@ pub fn read<T>(store: &dyn ComposeStore, work: impl FnOnce(&dyn Book) -> Result<
     once(|w| store.read(w), work)
 }
 
-/// Why a send didn't go (`SmtpTransport.permanent`, `sanitize_error`, `Unanswered`), in fixed words that hold nothing
-/// a server said.
+/// Why a send didn't go, in fixed words that hold nothing a server said.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotSent {
     /// The fixed, secret-free words stored and shown.
@@ -363,7 +361,7 @@ impl From<Fault> for CopyFailed {
     }
 }
 
-/// The copy a push asks its own APPEND to replace (`draft.InPlace`).
+/// The copy a push asks its own APPEND to replace.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InPlace {
     pub prev_uid: Option<i64>,
@@ -383,8 +381,8 @@ pub struct Appended {
     pub removed: Vec<i64>,
 }
 
-/// The copies Compose keeps on a mail server, in the Mailbox (`mailbox.application.copies`). Each opens a session of
-/// its own; all but `probe` run with the account's gate held.
+/// The copies Compose keeps on a mail server, in the Mailbox. Each opens a session of its own; all but `probe` run with
+/// the account's gate held.
 pub trait Copies: Send + Sync + fmt::Debug {
     /// APPEND the sent bytes to the account's Sent, \Seen; given `message_id`, a copy filed under it already is kept
     /// and nothing is appended. The folder.
@@ -413,8 +411,8 @@ pub trait Copies: Send + Sync + fmt::Debug {
     /// Whether this UID is there now, as (the folder's UIDVALIDITY, whether it is), or None when that can't be told.
     /// Read-only, with a short time limit, and no gate.
     fn probe(&self, account: &str, folder: &str, uid: i64, timeout: Duration) -> Option<(Option<i64>, bool)>;
-    /// A stored message's raw bytes, read from its server where they aren't stored (`Ingest.fetch_body`): None
-    /// when its row has gone, empty when the server has nothing.
+    /// A stored message's raw bytes, read from its server where they aren't stored: None when its row has gone, empty
+    /// when the server has nothing.
     fn fetch_body(&self, pk: i64) -> Result<Option<Vec<u8>>, CopyFailed>;
     /// A folder synced whole, as only a full scan brings back older UIDs.
     fn sync_whole(&self, account: &str, folder: &str) -> Result<(), CopyFailed>;
@@ -442,10 +440,9 @@ pub trait Accounts: Send + Sync + fmt::Debug {
 
 /// What a delivered send sets off elsewhere: \Answered on the original, and a follow-up.
 pub trait Effects: Send + Sync + fmt::Debug {
-    /// \Answered on the message a send replied to, wherever it is by now (`server_ops.mark_answered`): whether it
-    /// was found and flagged.
+    /// \Answered on the message a send replied to, wherever it is by now: whether it was found and flagged.
     fn mark_answered(&self, pk: Option<i64>, account: &str, message_id: Option<&str>) -> Result<bool, CopyFailed>;
-    /// A sent-no-reply follow-up on the thread, unless it has one (`followup_record_sent`).
+    /// A sent-no-reply follow-up on the thread, unless it has one.
     fn followup_sent(&self, account: &str, thread_id: &str, now: i64, at: &str) -> Result<(), Fault>;
     /// The account's original was marked answered just now: what an answer meets is settled at once, a thread
     /// waiting on the reply leaving Waiting, rather than at the minute's round. Best effort: it never fails a send.
@@ -454,7 +451,7 @@ pub trait Effects: Send + Sync + fmt::Debug {
 
 /// What the Mailbox keeps about folders, and what the page is told.
 pub trait Screen: Send + Sync + fmt::Debug {
-    /// Whether a folder's name says Drafts on its own (`roles.names_drafts`).
+    /// Whether a folder's name says Drafts on its own.
     fn names_drafts(&self, folder: &str) -> bool;
     /// Whether the folder is the account's Drafts, as the last LIST said.
     fn plays_drafts(&self, account: &str, folder: &str) -> bool;
@@ -469,7 +466,7 @@ pub trait Screen: Send + Sync + fmt::Debug {
     fn stats_changed(&self);
 }
 
-/// Where Compose's events go (`bus.publish`).
+/// Where Compose's events go.
 pub trait Events: Send + Sync + fmt::Debug {
     fn publish(&self, event: ComposeEvent);
 }
@@ -504,7 +501,7 @@ pub struct Busy;
 /// What passes for every account at once: no gate is held, and it holds them all.
 pub const EVERY_ACCOUNT: &str = "*";
 
-/// The gate each account's IMAP work passes (`platform.workers.gates`).
+/// The gate each account's IMAP work passes.
 pub trait Gate: Send + Sync + fmt::Debug {
     /// Run `job` with `account`'s gate held.
     fn run(&self, account: &str, priority: Priority, wait: GateWait, job: &mut dyn FnMut()) -> Result<(), Busy>;

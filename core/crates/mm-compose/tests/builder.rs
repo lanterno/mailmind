@@ -1,6 +1,6 @@
-//! Building a message, byte for byte as the Python app's `builder.build_message` builds it: the cases in
-//! `fixtures/builder_oracle.json`, each with what Python answered for it (its bytes, Message-ID, envelope and who it is
-//! to, or the words it refused in), and the threading ids a reply and a reopened draft name.
+//! Building a message, byte for byte: the cases in `fixtures/builder_oracle.json`, each with the answer recorded for it
+//! (its bytes, Message-ID, envelope and who it is to, or the words it refused in), and the threading ids a reply and a
+//! reopened draft name.
 #![allow(clippy::unwrap_used)]
 
 use std::collections::VecDeque;
@@ -11,7 +11,7 @@ use mm_compose::spec::{Attachment, Draws, MessageSpec, Minting};
 use mm_kernel::seams::Moment;
 use serde_json::Value;
 
-/// Random numbers replayed in order, as the oracle replayed them to Python's `random`.
+/// Random numbers replayed in order, as the oracle recorded them drawn.
 #[derive(Debug)]
 struct Replay(Mutex<VecDeque<u64>>);
 
@@ -64,7 +64,7 @@ fn spec_of(s: &Value) -> MessageSpec {
     }
 }
 
-/// What differs between this builder's answer to a case and Python's, one line each.
+/// What differs between this builder's answer to a case and the one recorded, one line each.
 fn differences(case: &Value) -> Vec<String> {
     let name = case["name"].as_str().unwrap();
     let draws = Replay(Mutex::new(case["draws"].as_array().unwrap().iter().map(|d| d.as_u64().unwrap()).collect()));
@@ -78,18 +78,18 @@ fn differences(case: &Value) -> Vec<String> {
     let refused = want["error"].as_str().or_else(|| want["words"].as_str());
     let built = match (got, refused) {
         (Err(got), Some(said)) if got == said => return Vec::new(),
-        (Err(got), said) => return vec![format!("{name}: refused {got:?}, Python {said:?}")],
-        (Ok(_), Some(said)) => return vec![format!("{name}: built, where Python refused {said:?}")],
+        (Err(got), said) => return vec![format!("{name}: refused {got:?}, recorded {said:?}")],
+        (Ok(_), Some(said)) => return vec![format!("{name}: built, where the record refused {said:?}")],
         (Ok(built), None) => built,
     };
     let mut out = Vec::new();
     let raw: String = built.raw.iter().map(|b| char::from(*b)).collect();
-    let (lines, python): (Vec<&str>, Vec<&str>) =
+    let (lines, recorded): (Vec<&str>, Vec<&str>) =
         (raw.split("\r\n").collect(), want["raw"].as_str().unwrap().split("\r\n").collect());
-    for at in 0..lines.len().max(python.len()) {
-        let (mine, theirs) = (lines.get(at).copied(), python.get(at).copied());
+    for at in 0..lines.len().max(recorded.len()) {
+        let (mine, theirs) = (lines.get(at).copied(), recorded.get(at).copied());
         if mine != theirs {
-            out.push(format!("{name}: line {at} is {mine:?}, Python's {theirs:?}"));
+            out.push(format!("{name}: line {at} is {mine:?}, recorded {theirs:?}"));
         }
     }
     let left = draws.0.lock().unwrap().len();
@@ -102,14 +102,14 @@ fn differences(case: &Value) -> Vec<String> {
         ("draws left", Value::from(left), &want["left"]),
     ] {
         if &mine != theirs {
-            out.push(format!("{name}: {what} is {mine}, Python's {theirs}"));
+            out.push(format!("{name}: {what} is {mine}, recorded {theirs}"));
         }
     }
     out
 }
 
 #[test]
-fn each_case_is_built_as_python_built_it() {
+fn each_case_is_built_as_the_oracle_recorded_it() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/builder_oracle.json");
     let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert!(cases.len() > 60, "the oracle holds its cases");

@@ -1,7 +1,6 @@
-//! Drafts, building a message, the outbox and delivery (`mailmind.compose`): a send built and queued, delivered over
-//! SMTP with its copy in Sent, a draft saved locally first and on its server after, and opened back into the composer
-//! from its own bytes; what the outbox tray lists, a draft as it opens in the reader, and the snippets a person keeps
-//! for the composer.
+//! Drafts, building a message, the outbox and delivery: a send built and queued, delivered over SMTP with its copy in
+//! Sent, a draft saved locally first and on its server after, and opened back into the composer from its own bytes;
+//! what the outbox tray lists, a draft as it opens in the reader, and the snippets a person keeps for the composer.
 //!
 //! What it needs of the world is in `ports` and `sending_ports`, which the store and the server implement; nothing
 //! here reads the disk, the network or the clock.

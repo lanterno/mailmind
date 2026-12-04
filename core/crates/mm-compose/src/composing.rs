@@ -1,5 +1,4 @@
-//! What a save and a send share (`compose.application.composing`): a request made into the message it asks for, and
-//! the composer's Preview.
+//! What a save and a send share: a request made into the message it asks for, and the composer's Preview.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -18,11 +17,10 @@ use crate::spec::Attachment;
 
 const TAG: &str = "compose";
 
-/// The modes a reopened draft or a send that answers another goes by (`resume.REPLIES`).
+/// The modes a reopened draft or a send that answers another goes by.
 pub const REPLIES: [&str; 2] = ["reply", "replyall"];
 
-/// What a send and a save ask (`schemas.compose.Composition`, and `SendBody`'s and `DraftBody`'s own), as the request
-/// gave it once its schema let it through.
+/// What a send and a save ask, as the request gave it once its schema let it through.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Composition {
     pub account: Option<String>,
@@ -33,14 +31,14 @@ pub struct Composition {
     pub bcc: Vec<String>,
     pub subject: Option<String>,
     pub text: Option<String>,
-    /// Each file as the composer sent it, for `attachments.decode` to judge.
+    /// Each file as the composer sent it, for `attachments::decode` to judge.
     pub attachments: Option<Vec<Value>>,
     /// A reopened draft's quote and threading.
     pub resume: Option<Map<String, Value>>,
     /// The copy of the original the request's `original_key` names now, where one is left.
     pub in_reply_to_pk: Option<i64>,
-    /// Whether a forward takes the original's files along: None where the request left it out, which takes them,
-    /// and false where it said null, as `body.get("forward_attachments", True)` reads it.
+    /// Whether a forward takes the original's files along: None where the request left it out, which takes them, and
+    /// false where it said null.
     pub forward_attachments: Option<bool>,
     pub draft_id: Option<i64>,
     pub idempotency_key: Option<String>,
@@ -102,8 +100,8 @@ impl Composing {
         self.accounts.sending(email)?.ok_or_else(|| Problem::refused("unknown sending account").into())
     }
 
-    /// Shared by a send and a save (`Composing.spec`): the account resolved, the files decoded, a reply's or a
-    /// forward's body and threading made. (the message to build, the original's pk where it answers one, the account).
+    /// Shared by a send and a save: the account resolved, the files decoded, a reply's or a forward's body and
+    /// threading made. (the message to build, the original's pk where it answers one, the account).
     pub fn spec(&self, asked: &Composition) -> Result<(Composed, Option<i64>, SendingAccount), Failure> {
         let mode = asked.mode();
         let account = self.account(asked)?;
@@ -199,7 +197,7 @@ impl Composing {
     }
 
     /// A reopened reply's original by its Message-ID, a pk may have been renumbered; past that From changed, and only
-    /// the request's own pk can name it, if it is the message the draft's In-Reply-To says (`_reopened_original`).
+    /// the request's own pk can name it, if it is the message the draft's In-Reply-To says.
     fn reopened_original(&self, asked: &Composition, account: &str, in_reply_to: &str) -> Result<Option<i64>, Failure> {
         let found = sending_ports::read(&*self.store, |book| {
             if let Some(row) = book.message_by_msgid(account, Some(in_reply_to))? {

@@ -12,17 +12,16 @@ pub type Row = serde_json::Map<String, serde_json::Value>;
 
 /// The outbox and the drafts' journal, read.
 pub trait StoredOutbox: Send + Sync + fmt::Debug {
-    /// The newest sends first, at most `limit` of them (`outbox_list`): a negative limit is no limit, as SQLite's.
+    /// The newest sends first, at most `limit` of them: a negative limit is no limit, as SQLite's.
     fn recent(&self, limit: i64) -> Result<Vec<Row>, Fault>;
     /// The saves that should have reached their server by `before` and haven't, and those a read-only process kept on
-    /// this Mac, newest first, leaving out a draft whose send is queued or going (`journal_overdue`).
+    /// this Mac, newest first, leaving out a draft whose send is queued or going.
     fn overdue(&self, before: i64) -> Result<Vec<Row>, Fault>;
-    /// How many sends stand in each state, sent ones too (the outbox's `DurableQueue.counts`).
+    /// How many sends stand in each state, sent ones too.
     fn counts(&self) -> Result<BTreeMap<String, i64>, Fault>;
 }
 
-/// A draft MailMind starts to track (`draft.tracked`): as a message opens, or as a first save makes it, which has no
-/// copy yet.
+/// A draft MailMind starts to track: as a message opens, or as a first save makes it, which has no copy yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tracked {
     pub account: String,
@@ -40,13 +39,13 @@ pub struct Tracked {
 pub trait StoredDrafts: Send + Sync + fmt::Debug {
     /// The draft an account tracks under a Message-ID (`draft_by_msgid`): none for a message with none.
     fn by_message_id(&self, account: &str, message_id: Option<&str>) -> Result<Option<Row>, Fault>;
-    /// Track a draft found on its server, and say its id (`draft_upsert` of a new row).
+    /// Track a draft found on its server, and say its id.
     fn track(&self, draft: &Tracked) -> Result<i64, Fault>;
-    /// A folder's UIDVALIDITY as its last sync read it (the Mailbox's `get_uidvalidity`).
+    /// A folder's UIDVALIDITY as its last sync read it.
     fn uidvalidity(&self, account: &str, folder: &str) -> Result<Option<i64>, Fault>;
-    /// MailMind's drafts that answer a message, by the Message-ID their newest save named (`drafts_answering`): each
-    /// with its `id` and `saved_at`, when that save was made. None a send holds or a discard is taking, and none with
-    /// neither a save waiting nor a copy.
+    /// MailMind's drafts that answer a message, by the Message-ID their newest save named: each with its `id` and
+    /// `saved_at`, when that save was made. None a send holds or a discard is taking, and none with neither a save
+    /// waiting nor a copy.
     fn answering(&self, message_id: &str) -> Result<Vec<Row>, Fault>;
     /// The copies listed that name a message in their In-Reply-To or References (the Mailbox's `answering`): `pk`,
     /// `account`, `folder`, `uid`, `message_key`, `message_id`, `in_reply_to`, `ts` and `draft`.

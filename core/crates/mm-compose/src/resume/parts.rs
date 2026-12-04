@@ -1,11 +1,9 @@
-//! A draft's parts as the Python app's `email` package cut them (`feedparser`, under `policy.default`), and what
-//! `resume_files` asked of each: its type, file name, disposition and decoded body (`email.message`).
+//! A draft's bytes cut into parts, and what `resume_files` asks of each: its type, file name, disposition and decoded
+//! body.
 //!
-//! The cut is the feed parser's, step for step, so the parts are the ones Python numbered and checked: a line ends at
-//! CRLF, CR or LF; a part's headers run to the first line that can't be one; a multipart is cut at its delimiters,
-//! and a part in it ends at its own multipart's delimiter or at any outer one; an attached email is a message of its
-//! own. A header's text is read as `headers` reads it, as UTF-8 where Python kept each 8-bit byte as a lone
-//! surrogate: the two part only for a boundary or a name with such bytes in it.
+//! The cut, a line at a time: a line ends at CRLF, CR or LF; a part's headers run to the first line that can't be one;
+//! a multipart is cut at its delimiters, and a part in it ends at its own multipart's delimiter or at any outer one; an
+//! attached email is a message of its own. A header's text is read as `headers` reads it, as UTF-8.
 
 use std::collections::VecDeque;
 use std::sync::LazyLock;
@@ -15,17 +13,16 @@ use regex::Regex;
 
 use super::headers;
 
-/// How deep parts nest before Python's stack ran out reading them, which `_opened` answered as unreadable: a script
-/// measured 972 multiparts, one in another, and 978 attached emails. The app's own calls ahead of it left less.
+/// How deep parts may nest, one in another: a draft whose parts nest deeper is unreadable.
 const DEEPEST_PART: usize = 960;
 
-/// A header as `header_source_parse` stored it: its name as written, and its value with blanks and line breaks off
-/// its start and line breaks off its end.
+/// A header as it is kept: its name as written, and its value with blanks and line breaks off its start and line breaks
+/// off its end.
 pub(super) type Header = (Vec<u8>, Vec<u8>);
 
 /// What a part holds.
 pub(super) enum Payload {
-    /// Its body as written (Python's payload string).
+    /// Its body as written.
     Text(Vec<u8>),
     /// The parts it holds, by their place in the tree: a multipart's, or an attached email.
     Parts(Vec<usize>),
@@ -33,7 +30,7 @@ pub(super) enum Payload {
 
 pub(super) struct Part {
     pub headers: Vec<Header>,
-    /// `get_content_type()`.
+    /// Its type, lowercase: text/plain where what it says isn't type/subtype, and its default where it says none.
     pub content_type: String,
     pub payload: Payload,
 }
@@ -43,7 +40,7 @@ pub(super) struct Tree {
     pub parts: Vec<Part>,
 }
 
-/// What ends a part early (the feed parser's EOF matchers).
+/// What ends a part early.
 enum End {
     /// A blank line, between the blocks of a delivery report.
     Blank,
@@ -60,19 +57,19 @@ impl End {
     }
 }
 
-/// `FeedParser._parsegen` and its input, with all of the message pushed in at once.
+/// The reading of a message into parts, and its input: all of the message's lines.
 struct Feed<'r> {
     lines: VecDeque<&'r [u8]>,
     ends: Vec<End>,
     parts: Vec<Part>,
     stack: Vec<usize>,
     last: usize,
-    /// Python raised: it ran out of stack, or a check it asserted failed.
+    /// The reading failed: parts nested too deep, or a check on them didn't hold.
     raised: bool,
 }
 
 impl<'r> Feed<'r> {
-    /// `BufferedSubFile.readline`: the next line, or nothing where the input ends or a part must end.
+    /// The next line, or nothing where the input ends or a part must end.
     fn readline(&mut self) -> &'r [u8] {
         let Some(line) = self.lines.pop_front() else { return b"" };
         if self.ends.iter().any(|end| end.matches(line)) {
@@ -98,7 +95,7 @@ impl<'r> Feed<'r> {
         }
     }
 
-    /// `_new_message`: a part, attached to the one being read. A digest's parts are attached emails unless they say.
+    /// A new part, attached to the one being read. A digest's parts are attached emails unless they say.
     fn new_message(&mut self) -> usize {
         let parent = self.stack.last().copied();
         let digest = parent.is_some_and(|parent| self.parts[parent].content_type == "multipart/digest");
@@ -124,7 +121,7 @@ impl<'r> Feed<'r> {
         self.stack.pop();
     }
 
-    /// `_parsegen`: one part, its headers and then its body, from where the input stands.
+    /// One part, its headers and then its body, from where the input stands.
     fn parse(&mut self, depth: usize) {
         let at = self.new_message();
         if depth > DEEPEST_PART || self.raised {
@@ -172,8 +169,8 @@ impl<'r> Feed<'r> {
         }
     }
 
-    /// `_parsegen`'s multipart: no boundary, and all of it is text; else a preamble, the parts between delimiters,
-    /// and an epilogue after the close.
+    /// A multipart: no boundary, and all of it is text; else a preamble, the parts between delimiters, and an epilogue
+    /// after the close.
     fn parse_multipart(&mut self, at: usize, depth: usize) {
         let Some(boundary) = self.boundary(at) else {
             self.parts[at].payload = Payload::Text(self.rest());
@@ -242,9 +239,8 @@ impl<'r> Feed<'r> {
         }
     }
 
-    /// `_parse_headers`: each header with its continuation lines, as `header_source_parse` stores it. A first line
-    /// that is a continuation, or a name that is empty, is dropped; so is a `From ` line, which is the body's first
-    /// line where it ends the headers.
+    /// Each header with its continuation lines, as `source_parse` keeps it. A first line that is a continuation, or a
+    /// name that is empty, is dropped; so is a `From ` line, which is the body's first line where it ends the headers.
     fn parse_headers(&mut self, at: usize, lines: &[&'r [u8]]) {
         let mut pending: Vec<&[u8]> = Vec::new();
         for (number, &line) in lines.iter().enumerate() {
@@ -273,17 +269,17 @@ impl<'r> Feed<'r> {
             self.parts[at].headers.push(source_parse(&pending));
         }
         let default_type = std::mem::take(&mut self.parts[at].content_type);
-        self.parts[at].content_type = python_type(&self.parts[at].headers, default_type);
+        self.parts[at].content_type = type_of(&self.parts[at].headers, default_type);
     }
 
-    /// `get_boundary()`.
+    /// A multipart's boundary: its Content-Type's `boundary`, the space at its end dropped.
     fn boundary(&self, at: usize) -> Option<String> {
         let boundary = param(&self.parts[at].headers, "content-type", "boundary")?;
         Some(boundary.trim_end_matches(is_space).to_owned())
     }
 }
 
-/// `headerRE`: a header's first line (a name and a colon), a continuation line, or a `From ` line.
+/// Whether a line is a header's first line (a name and a colon), a continuation line, or a `From ` line.
 fn header_line(line: &[u8]) -> bool {
     if line.starts_with(b"From ") || matches!(line[0], b' ' | b'\t') {
         return true;
@@ -292,7 +288,7 @@ fn header_line(line: &[u8]) -> bool {
     line.get(name) == Some(&b':')
 }
 
-/// `policy.default.header_source_parse` of a header's lines.
+/// A header from its lines.
 fn source_parse(lines: &[&[u8]]) -> Header {
     let first = lines[0];
     let colon = first.iter().position(|&byte| byte == b':').unwrap_or(first.len());
@@ -305,7 +301,7 @@ fn source_parse(lines: &[&[u8]]) -> Header {
     (first[..colon].to_vec(), value[start..end].to_vec())
 }
 
-/// The lines of a message, each with its end (`StringIO(newline='')`).
+/// The lines of a message, each with its end.
 fn lines_of(raw: &[u8]) -> VecDeque<&[u8]> {
     let mut lines = VecDeque::new();
     let (mut start, mut at) = (0, 0);
@@ -341,23 +337,23 @@ fn delimiter(line: &[u8], separator: &[u8]) -> Option<bool> {
     rest.iter().all(|&byte| byte == b' ' || byte == b'\t').then_some(closes)
 }
 
-/// `get_content_maintype()` of a type.
+/// A type's main type: what comes before its `/`.
 fn main_type(content_type: &str) -> &str {
     content_type.split('/').next().unwrap_or_default()
 }
 
-/// What a header's text says before its first `;`, stripped and lowercase (`_splitparam(value)[0].lower()`).
+/// What a header's text says before its first `;`, stripped and lowercase.
 fn kind_of(value: &str) -> String {
     strip(value.split(';').next().unwrap_or_default()).to_lowercase()
 }
 
-/// A header's first value as the header registry writes it out (`str(msg.get(name))`), read as an unstructured one.
+/// A header's first value, read as an unstructured one.
 fn first_value(headers: &[Header], name: &str) -> Option<String> {
     headers::raw_values(headers, name).first().map(|value| headers::unstructured(&headers::fetched(value)))
 }
 
-/// `get_content_type()`: text/plain where the type isn't type/subtype, and the part's default where it has none.
-fn python_type(headers: &[Header], default_type: String) -> String {
+/// A part's type: text/plain where the type isn't type/subtype, and the part's default where it has none.
+fn type_of(headers: &[Header], default_type: String) -> String {
     match first_value(headers, "content-type") {
         Some(value) => {
             let kind = kind_of(&value);
@@ -367,15 +363,14 @@ fn python_type(headers: &[Header], default_type: String) -> String {
     }
 }
 
-/// A parameter's value as `get_param` gives it.
+/// A parameter's value.
 enum Param {
     Plain(String),
     /// RFC 2231's charset and text (its language is read past: nothing asks for it).
     Encoded(Option<String>, String),
 }
 
-/// `get_param(name, header=...)` and `collapse_rfc2231_value`: a parameter of a header's first value, its quotes
-/// gone and its RFC 2231 parts joined and decoded.
+/// A parameter of a header's first value, its quotes gone and its RFC 2231 parts joined and decoded.
 fn param(headers: &[Header], header: &str, name: &str) -> Option<String> {
     let value = first_value(headers, header)?;
     let name = name.to_lowercase();
@@ -390,7 +385,7 @@ fn param(headers: &[Header], header: &str, name: &str) -> Option<String> {
     })
 }
 
-/// `_parseparam` and `_get_params_preserve`: a header's text split at each `;` outside quotes, as (name, value).
+/// A header's text split at each `;` outside quotes, as (name, value).
 fn split_params(value: &str) -> Vec<(String, String)> {
     let s = format!(";{value}");
     let find = |sub: u8, from: isize| -> isize {
@@ -448,8 +443,8 @@ fn split_params(value: &str) -> Vec<(String, String)> {
 /// An RFC 2231 parameter's sections: each one's number, if it has one, its text, and whether it is encoded.
 type Sections = Vec<(Option<u64>, String, bool)>;
 
-/// `email.utils.decode_params`: the first (the type itself) as it is, the others unquoted and quoted again, and RFC
-/// 2231's numbered and encoded parts joined, after the others, in the order their names came.
+/// The parameters decoded: the first (the type itself) as it is, the others unquoted and quoted again, and RFC 2231's
+/// numbered and encoded parts joined, after the others, in the order their names came.
 fn decode_params(params: Vec<(String, String)>) -> Vec<(String, Param)> {
     static CONTINUATION: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"\A([A-Za-z0-9_]+)\*(?:([0-9]+)\*?)?\z").expect("a pattern written here compiles")
@@ -500,7 +495,7 @@ fn decode_params(params: Vec<(String, String)>) -> Vec<(String, Param)> {
     out
 }
 
-/// `email.utils.unquote`.
+/// The text without the double quotes around it, its quoted pairs read, or without the angle brackets around it.
 fn unquote(text: &str) -> String {
     if text.chars().count() > 1 {
         if let Some(inner) = text.strip_prefix('"').and_then(|text| text.strip_suffix('"')) {
@@ -513,12 +508,12 @@ fn unquote(text: &str) -> String {
     text.to_owned()
 }
 
-/// `email.utils.quote`.
+/// The text with each backslash and double quote behind a backslash.
 fn quote(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// `urllib.parse.unquote(text, encoding="latin-1")`: each `%` and two hex digits the character of that byte.
+/// The text percent-decoded as Latin-1: each `%` and two hex digits the character of that byte.
 fn percent_decoded(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.char_indices();
@@ -535,7 +530,7 @@ fn percent_decoded(text: &str) -> String {
     out
 }
 
-/// `text.encode('raw-unicode-escape')`: a character under 256 as its byte, any other as a `\u` escape.
+/// The text as bytes: a character under 256 as its byte, any other as a `\u` escape.
 fn raw_unicode_escape(text: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     for c in text.chars() {
@@ -549,7 +544,7 @@ fn raw_unicode_escape(text: &str) -> Vec<u8> {
 }
 
 impl Tree {
-    /// `email.message_from_bytes(raw, policy=email.policy.default)`, or None where Python raised.
+    /// The parts of a message's bytes, or None where the reading failed.
     pub(super) fn parse(raw: &[u8]) -> Option<Tree> {
         let mut feed = Feed {
             lines: lines_of(raw),
@@ -583,7 +578,7 @@ impl Tree {
         matches!(self.parts[at].payload, Payload::Parts(_))
     }
 
-    /// `mime.walk`: a part and every part in it, depth first, an attached email one part.
+    /// A part and every part in it, depth first, an attached email one part.
     pub(super) fn walk(&self, at: usize) -> Vec<usize> {
         let mut out = Vec::new();
         let mut next = vec![at];
@@ -596,7 +591,7 @@ impl Tree {
         out
     }
 
-    /// `get_filename()`: the Content-Disposition's `filename`, else the Content-Type's `name`, stripped.
+    /// A part's file name: the Content-Disposition's `filename`, else the Content-Type's `name`, stripped.
     pub(super) fn filename(&self, at: usize) -> Option<String> {
         let headers = &self.parts[at].headers;
         let name =
@@ -604,12 +599,12 @@ impl Tree {
         Some(strip(&name).to_owned())
     }
 
-    /// `get_content_disposition()`.
+    /// A part's disposition, lowercase, without its parameters.
     pub(super) fn disposition(&self, at: usize) -> Option<String> {
         first_value(&self.parts[at].headers, "content-disposition").map(|value| kind_of(&value))
     }
 
-    /// Whether a part's text holds more than blanks (`str(p.get_payload()).strip()`).
+    /// Whether a part's text holds more than blanks.
     pub(super) fn holds_text(&self, at: usize) -> bool {
         match &self.parts[at].payload {
             Payload::Text(body) => body.iter().any(|&byte| !(byte.is_ascii() && is_space(char::from(byte)))),
@@ -617,7 +612,7 @@ impl Tree {
         }
     }
 
-    /// `mime.decoded`: the body with its transfer encoding undone, or None for a part that holds parts.
+    /// The body with its transfer encoding undone, or None for a part that holds parts.
     pub(super) fn decoded(&self, at: usize) -> Option<Vec<u8>> {
         let Payload::Text(body) = &self.parts[at].payload else { return None };
         let encoding = headers::raw_values(&self.parts[at].headers, "content-transfer-encoding")
@@ -635,7 +630,7 @@ impl Tree {
     }
 }
 
-/// `binascii.a2b_qp`: `=` and two hex digits a byte, `=` at a line's end joining it to the next.
+/// Quoted-printable read: `=` and two hex digits a byte, `=` at a line's end joining it to the next.
 fn a2b_qp(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len());
     let mut at = 0;
@@ -671,8 +666,8 @@ fn a2b_qp(data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// `email.message._decode_uu`: the lines after a `begin` line with an octal mode, up to `end`; None where Python
-/// raised, and the body stands as written.
+/// A uuencoded body read: the lines after a `begin` line with an octal mode, up to `end`; None where it doesn't read as
+/// one, and the body stands as written.
 fn decode_uu(encoded: &[u8]) -> Option<Vec<u8>> {
     let mut lines = byte_lines(encoded).into_iter();
     loop {
@@ -707,7 +702,7 @@ fn decode_uu(encoded: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// `bytes.splitlines()`: lines split at CRLF, CR or LF, without their ends.
+/// Lines split at CRLF, CR or LF, without their ends.
 fn byte_lines(data: &[u8]) -> Vec<&[u8]> {
     lines_of(data)
         .into_iter()
@@ -718,7 +713,7 @@ fn byte_lines(data: &[u8]) -> Vec<&[u8]> {
         .collect()
 }
 
-/// Whether `int(text, base=8)` reads the text: blanks around, a sign, a `0o`, octal digits with single underscores
+/// Whether the text reads as an octal number: blanks around, a sign, a `0o`, octal digits with single underscores
 /// between them.
 fn octal(text: &[u8]) -> bool {
     let Ok(text) = std::str::from_utf8(text) else { return false };
@@ -735,7 +730,7 @@ fn octal(text: &[u8]) -> bool {
         && digits.chars().all(|c| matches!(c, '0'..='7' | '_'))
 }
 
-/// `binascii.a2b_uu` of one line: its first character says how many bytes it holds. None where Python raised.
+/// One uuencoded line read: its first character says how many bytes it holds. None where it doesn't read as one.
 fn a2b_uu(line: &[u8]) -> Option<Vec<u8>> {
     let (&first, mut rest) = line.split_first()?;
     let mut wanted = usize::from(first.wrapping_sub(b' ') & 0o77);

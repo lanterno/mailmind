@@ -1,6 +1,6 @@
 //! A send's rules and a draft's, as values: the outbox row a send is written as, what a try leaves on it and what a
-//! delivered one owes; a draft's saves and which copy is ours to remove; the journal's timing; the composer's files
-//! and the time it asks a send to go at. Each as the Python app has it.
+//! delivered one owes; a draft's saves and which copy is ours to remove; the journal's timing; the composer's files and
+//! the time it asks a send to go at.
 
 #![allow(clippy::unwrap_used)]
 
@@ -43,11 +43,8 @@ fn a_send_is_written_as_json_dumps_writes_its_lists() {
     );
     assert_eq!((row.next_attempt_at, row.wait_kind), (110, outbox_item::GRACE));
     assert_eq!((row.orig_account, row.orig_message_id, row.original_key), (None, None, None));
-    // What json.dumps escapes: past ASCII as UTF-16, DEL and controls as \u, the rest by their short names.
-    assert_eq!(
-        outbox_item::python_list(&["\u{1f600}\u{7f}\u{1}\t\\".to_owned()]),
-        r#"["\ud83d\ude00\u007f\u0001\t\\"]"#
-    );
+    // What a list escapes: past ASCII as UTF-16, DEL and controls as \u, the rest by their short names.
+    assert_eq!(outbox_item::json_list(&["\u{1f600}\u{7f}\u{1}\t\\".to_owned()]), r#"["\ud83d\ude00\u007f\u0001\t\\"]"#);
 }
 
 #[test]
@@ -241,7 +238,7 @@ fn a_discard_waits_on_a_copy_a_try_may_have_left() {
 }
 
 #[test]
-fn a_composers_files_are_decoded_strictly_and_judged_in_pythons_words() {
+fn a_composers_files_are_decoded_strictly_and_refused_in_words() {
     let files = [json!({"filename": "", "b64": "aGk=", "content_type": "multipart/related"})];
     let [file] = attachments::decode(Some(&files)).unwrap().try_into().unwrap();
     assert_eq!(

@@ -1,6 +1,5 @@
-//! A draft (`compose.application.drafts`): saving it, local first and on its server after (decision D5), removing
-//! it, and opening it back into the composer from its own bytes. The reader's side, a draft's id as a message opens,
-//! is `drafts`.
+//! A draft: saving it, local first and on its server after (decision D5), removing it, and opening it back into the
+//! composer from its own bytes. The reader's side, a draft's id as a message opens, is `drafts`.
 
 use std::fmt;
 use std::sync::Arc;
@@ -19,7 +18,7 @@ use crate::delivery::Delivery;
 use crate::draft;
 use crate::draft_journal;
 use crate::markdown;
-use crate::outbox_item::python_list;
+use crate::outbox_item::json_list;
 use crate::ports::{Row, Tracked};
 use crate::resume::{self as reopening, ResumedFile, TrackedCopy};
 use crate::sending::Mint;
@@ -83,14 +82,14 @@ fn number(row: &Row, name: &str) -> Option<i64> {
     row.get(name).and_then(Value::as_i64)
 }
 
-/// The gate a push holds: its account's, or every account's where the old copy is in another (`_scope_of`).
+/// The gate a push holds: its account's, or every account's where the old copy is in another.
 fn scope_of(row: &DraftRow, waiting: &Waiting) -> String {
     if draft::spans_accounts(row, &waiting.account) { EVERY_ACCOUNT.to_owned() } else { waiting.account.clone() }
 }
 
-/// What a save records of what the composer held (`draft_journal.record_of`): Bcc is written nowhere in the bytes,
-/// so this is all that keeps it: each address as a chip, and after them what was typed that isn't one yet, on one
-/// line, as a draft keeps it (`builder::recipients`).
+/// What a save records of what the composer held: Bcc is written nowhere in the bytes, so this is all that keeps it:
+/// each address as a chip, and after them what was typed that isn't one yet, on one line, as a draft keeps it
+/// (`builder::recipients`).
 pub fn record_of(composed: &Composed, built: &Built) -> Record {
     let (pairs, typed) = recipients("Bcc", &composed.spec.bcc, true).unwrap_or_default();
     let bcc: Vec<String> = pairs.iter().map(|(name, addr)| reopening::addr_chip(name, addr)).chain(typed).collect();
@@ -99,11 +98,11 @@ pub fn record_of(composed: &Composed, built: &Built) -> Record {
         own_text: reopening::lf(&composed.own),
         tail_text: composed.tail_text.as_deref().filter(|t| !t.is_empty()).map(reopening::lf),
         tail_html: composed.tail_html.clone(),
-        bcc: if bcc.is_empty() { None } else { Some(python_list(&bcc)) },
+        bcc: if bcc.is_empty() { None } else { Some(json_list(&bcc)) },
     }
 }
 
-/// What a first save tells the composer, so it needs no original from here on (`draft.handed_over`).
+/// What a first save tells the composer, so it needs no original from here on.
 fn handed_over(composed: &Composed) -> (Value, Value) {
     let resume = json!({
         "in_reply_to": composed.spec.in_reply_to.clone().unwrap_or_default(),
@@ -169,9 +168,8 @@ impl Drafting {
             || self.parts.screen.plays_drafts(&d.account, d.folder.as_deref().unwrap_or_default())
     }
 
-    /// Save a draft, or discard it (`Drafts.save`). Either is local and durable the moment it answers: the journal
-    /// holds it, and the server's copy follows. An autosave leaves that to the push job; any other save tries now,
-    /// for a moment.
+    /// Save a draft, or discard it. Either is local and durable the moment it answers: the journal holds it, and the
+    /// server's copy follows. An autosave leaves that to the push job; any other save tries now, for a moment.
     pub fn save(&self, asked: &Composition) -> Result<Value, Failure> {
         if asked.delete == Some(true)
             && let Some(id) = asked.draft_id.filter(|id| *id != 0)
@@ -203,8 +201,8 @@ impl Drafting {
         Ok(answer)
     }
 
-    /// Write the save to the journal, in one transaction with the draft's row (`_accept`): its id and version. A
-    /// save that may not go in is refused, with nothing written.
+    /// Write the save to the journal, in one transaction with the draft's row: its id and version. A save that may not
+    /// go in is refused, with nothing written.
     fn accept(
         &self,
         asked: &Composition,
@@ -292,8 +290,8 @@ impl Drafting {
         Ok(accepted?)
     }
 
-    /// Discard a draft (`_discard`). A copy on the server goes first and the row after it, so a server that's away
-    /// leaves the journal asking until it's back; with no copy there's nothing to wait for.
+    /// Discard a draft. A copy on the server goes first and the row after it, so a server that's away leaves the
+    /// journal asking until it's back; with no copy there's nothing to wait for.
     fn discard(&self, id: i64) -> Result<Value, Fault> {
         let (now, stamp) = (self.now(), self.stamp());
         let there = self.write(|book| {
@@ -320,8 +318,8 @@ impl Drafting {
         Ok(json!({"ok": true, "deleted": true}))
     }
 
-    /// Do what the journal asks for this draft, as a job on its gate (`_try_push`): the new copy's UID (None if the
-    /// server didn't say), or None when it has to wait: for the gate, for a server, or because nothing is asked.
+    /// Do what the journal asks for this draft, as a job on its gate: the new copy's UID (None if the server didn't
+    /// say), or None when it has to wait: for the gate, for a server, or because nothing is asked.
     fn try_push(&self, id: i64, priority: Priority, wait: GateWait) -> Option<Option<i64>> {
         match self.push_on_gate(id, priority, wait) {
             Ok(OnGate::Pushed(uid)) => Some(uid),
@@ -379,7 +377,7 @@ impl Drafting {
         self.push(&row, &waiting)
     }
 
-    /// APPEND the save, drop the copy it replaces, and move the row with them (`_push`).
+    /// APPEND the save, drop the copy it replaces, and move the row with them.
     fn push(&self, prev: &DraftRow, j: &Waiting) -> Result<OnGate, CopyFailed> {
         let message_id = j.message_id.clone().unwrap_or_default();
         let going =
@@ -454,8 +452,8 @@ impl Drafting {
         Ok(OnGate::Pushed(appended.uid))
     }
 
-    /// A discard's copy goes, and then the row (`_remove`). A connection that fails is a failure, and the journal
-    /// asks again; an account that has gone has nothing left to ask.
+    /// A discard's copy goes, and then the row. A connection that fails is a failure, and the journal asks again; an
+    /// account that has gone has nothing left to ask.
     fn remove(&self, row: &DraftRow, j: &Waiting) -> Result<(), CopyFailed> {
         let mut removed = false;
         let reach = |email: &str| matches!(self.parts.accounts.sending(email), Ok(Some(_)));
@@ -498,7 +496,7 @@ impl Drafting {
         Ok(draft_journal::next_round_in(now, at))
     }
 
-    /// Is this exact copy still on its server (`_live`)? None when that can't be told.
+    /// Is this exact copy still on its server? None when that can't be told.
     fn live(&self, account: &str, folder: &str, uid: Option<i64>) -> Option<bool> {
         let uid = uid?;
         let (current, there) = self.parts.copies.probe(account, folder, uid, LIVE_TIMEOUT)?;
@@ -506,8 +504,8 @@ impl Drafting {
         Some(reopening::copy_is_there(current, known, there))
     }
 
-    /// Open a saved draft back into the composer from its own stored bytes (`Drafts.resume`): by its id where the
-    /// request named no copy, else the copy `pk`.
+    /// Open a saved draft back into the composer from its own stored bytes: by its id where the request named no copy,
+    /// else the copy `pk`.
     pub fn resume(&self, draft_id: Option<i64>, pk: Option<i64>) -> Result<Value, Failure> {
         if let Some(id) = draft_id.filter(|id| *id != 0)
             && pk.is_none()
@@ -626,7 +624,7 @@ impl Drafting {
         Ok(Ok(self.parts.copies.fetch_body(pk)?.unwrap_or_default()))
     }
 
-    /// The id of the draft row tracking this message, tracked now if it is another app's (`Drafts.info`).
+    /// The id of the draft row tracking this message, tracked now if it is another app's.
     fn tracked_id(&self, row: &Row) -> Result<i64, Fault> {
         let account = text(row, "account").unwrap_or_default();
         let message_id = text(row, "message_id");
@@ -650,7 +648,7 @@ impl Drafting {
         })
     }
 
-    /// Open a draft by its journal, for one that may not be on the server yet (`_resume_saved`).
+    /// Open a draft by its journal, for one that may not be on the server yet.
     fn resume_saved(&self, id: i64) -> Result<Value, Failure> {
         let (d, j, queued) = self.read(|book| {
             let d = book.draft_get(id)?;
@@ -669,9 +667,9 @@ impl Drafting {
         self.opened(&j.raw.clone().unwrap_or_default(), &d, &record, true, &j.account, d.subject.as_deref(), None)
     }
 
-    /// A draft whose save has reached its server, opened from its copy there (`_resume_reached`). The copy listed in its
-    /// folder opens as any draft does; one not listed yet (saved since the folder was last caught up) is listed first,
-    /// as opening the folder would. One that has gone answers no message any more, so Reply starts afresh.
+    /// A draft whose save has reached its server, opened from its copy there. The copy listed in its folder opens as
+    /// any draft does; one not listed yet (saved since the folder was last caught up) is listed first, as opening the
+    /// folder would. One that has gone answers no message any more, so Reply starts afresh.
     fn resume_reached(&self, d: &DraftRow) -> Result<Value, Failure> {
         let Some(folder) = d.folder.as_deref().filter(|f| !f.is_empty()) else {
             return Err(Problem::new(Kind::Conflict, draft::REACHED).into());
@@ -707,7 +705,7 @@ impl Drafting {
         self.resume(None, Some(pk))
     }
 
-    /// The pk of the copy a draft's row names, as its folder lists it now (`_listed`).
+    /// The pk of the copy a draft's row names, as its folder lists it now.
     fn listed(&self, d: &DraftRow) -> Result<Option<i64>, Fault> {
         let Some(row) = self.read(|book| book.message_by_msgid(&d.account, d.message_id.as_deref()))? else {
             return Ok(None);
@@ -718,7 +716,7 @@ impl Drafting {
         Ok(if moved { None } else { number(&row, "pk") })
     }
 
-    /// Another app changed the copy while a save waited here (`_keep_apart`): the save goes on as a draft of its own.
+    /// Another app changed the copy while a save waited here: the save goes on as a draft of its own.
     fn keep_apart(&self, d: &DraftRow, j: &Waiting) -> Result<(), Fault> {
         let stamp = self.stamp();
         self.write(|book| {
@@ -745,8 +743,8 @@ impl Drafting {
         })
     }
 
-    /// A draft's bytes, in the composer's terms (`_opened`). `record` is what MailMind knows of those very bytes:
-    /// (own text, quote, Bcc).
+    /// A draft's bytes, in the composer's terms. `record` is what MailMind knows of those very bytes: (own text, quote,
+    /// Bcc).
     #[allow(clippy::too_many_arguments)]
     fn opened(
         &self,

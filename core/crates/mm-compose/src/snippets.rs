@@ -1,7 +1,6 @@
-//! Snippets: your own words kept under a short name, which `;name` in the composer's text brings in
-//! (`mailmind.compose.domain.snippets` and `application.snippets`). What makes one, what is read back of those saved,
-//! and the use cases /api/snippets lists and changes them through. {{A placeholder}} in the text is only words here:
-//! going through them is the page's.
+//! Snippets: your own words kept under a short name, which `;name` in the composer's text brings in. What makes one,
+//! what is read back of those saved, and the use cases /api/snippets lists and changes them through. {{A placeholder}}
+//! in the text is only words here: going through them is the page's.
 
 use std::sync::Arc;
 
@@ -27,7 +26,7 @@ impl Snippet {
     }
 }
 
-/// Text with LF line ends only (`compose.domain.resume.lf`).
+/// Text with LF line ends only.
 fn lf(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }

@@ -1,6 +1,6 @@
-//! A draft's rules (`compose.domain.draft`), which the Drafts and the Outbox use cases go by: what makes a save,
-//! whether one may go in, which copy is ours to remove. Values in and values out; where a fact comes from a port it
-//! is asked for through the function given, and only if the rule gets that far.
+//! A draft's rules, which the Drafts and the Outbox use cases go by: what makes a save, whether one may go in, which
+//! copy is ours to remove. Values in and values out; where a fact comes from a port it is asked for through the
+//! function given, and only if the rule gets that far.
 
 use serde_json::{Value, json};
 

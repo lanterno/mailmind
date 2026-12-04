@@ -1,33 +1,32 @@
-//! A header's value as Python's `email._header_value_parser` holds it, a tree of tokens, and the tree folded into
-//! lines as `email.policy.SMTP` folds it: 78 columns, CRLF, and no UTF-8 in a header, so what isn't ASCII goes out as
-//! RFC 2047 encoded words, or as RFC 2231 in a MIME parameter (`_refold_parse_tree`, `_fold_as_ew`,
-//! `_fold_mime_parameters`).
+//! A header's value as a tree of tokens, by RFC 5322's grammar, and the tree folded into lines: 78 columns, CRLF, and
+//! no UTF-8 in a header, so what isn't ASCII goes out as RFC 2047 encoded words, or as RFC 2231 in a MIME parameter
+//! (`refold`, `fold_as_ew`, `fold_mime_parameters`).
 
 use std::collections::VecDeque;
 
 use super::parse;
 
-/// `policy.max_line_length`.
+/// How many columns a line may be.
 pub(super) const MAX_LINE: usize = 78;
-/// `policy.linesep`.
+/// What ends a line.
 pub(super) const LINESEP: &str = "\r\n";
 
-/// `SPECIALS`: what ends an atom, beside whitespace.
+/// RFC 5322's specials: what ends an atom, beside whitespace.
 pub(super) const SPECIALS: &str = "()<>@,:;.\"[]\\";
 const WSP: [char; 2] = [' ', '\t'];
 
-/// Which of the parser's classes a token is. A terminal holds text; the rest hold tokens.
+/// What a token is. A terminal holds text; the rest hold tokens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
-    /// `ValueTerminal`.
+    /// A terminal that holds a value.
     Value,
-    /// `WhiteSpaceTerminal`.
+    /// A terminal that holds blanks.
     Space,
-    /// `EWWhiteSpaceTerminal`: the space between two encoded words, which reads as nothing.
+    /// The space between two encoded words, which reads as nothing.
     EwSpace,
-    /// The `ListSeparator` terminal, a comma that is never encoded and never a place to break.
+    /// A list's separator: a comma that is never encoded and never a place to break.
     ListSeparator,
-    /// A `TokenList` with nothing of its own.
+    /// A list of tokens with nothing of its own.
     List,
     Unstructured,
     Phrase,
@@ -64,35 +63,35 @@ pub(super) enum Kind {
     Header,
 }
 
-/// A token of a parse tree: a terminal's text and `token_type`, or a list's tokens.
+/// A token of a parse tree: a terminal's text and type, or a list's tokens.
 #[derive(Clone, Debug)]
 pub(super) struct Tok {
     pub kind: Kind,
-    /// A terminal's `token_type` (`ptext`, `vtext`, `fws`, `dot`, ...); a list's is its kind's.
+    /// A terminal's type (`ptext`, `vtext`, `fws`, `dot`, ...); a list's is its kind's.
     pub ty: &'static str,
     pub text: String,
     pub parts: Vec<Tok>,
-    /// The decoded parameters of `MimeParameters`, in the order first seen.
+    /// The decoded parameters of a `Kind::MimeParameters`, in the order first seen.
     pub params: Vec<(String, String)>,
 }
 
 impl Tok {
-    /// `ValueTerminal(text, ty)`.
+    /// A terminal holding a value, of this type.
     pub fn value(text: impl Into<String>, ty: &'static str) -> Tok {
         Tok { kind: Kind::Value, ty, text: text.into(), parts: Vec::new(), params: Vec::new() }
     }
 
-    /// `WhiteSpaceTerminal(text, ty)`.
+    /// A terminal holding blanks, of this type.
     pub fn space(text: impl Into<String>, ty: &'static str) -> Tok {
         Tok { kind: Kind::Space, ty, text: text.into(), parts: Vec::new(), params: Vec::new() }
     }
 
-    /// `ListSeparator`.
+    /// A list's comma.
     pub fn list_separator() -> Tok {
         Tok { kind: Kind::ListSeparator, ty: "list-separator", text: ",".into(), parts: Vec::new(), params: Vec::new() }
     }
 
-    /// `DOT`.
+    /// A dot, as a dot-atom or a local part holds one.
     pub fn dot() -> Tok {
         Tok::value(".", "dot")
     }
@@ -101,7 +100,7 @@ impl Tok {
         Tok { kind, ty: "", text: String::new(), parts, params: Vec::new() }
     }
 
-    /// `MimeParameters`, by its decoded parameters.
+    /// A MIME header's parameters, by what they decode to.
     pub fn mime_parameters(params: Vec<(String, String)>) -> Tok {
         Tok { kind: Kind::MimeParameters, ty: "", text: String::new(), parts: Vec::new(), params }
     }
@@ -110,7 +109,7 @@ impl Tok {
         matches!(self.kind, Kind::Value | Kind::Space | Kind::EwSpace | Kind::ListSeparator)
     }
 
-    /// The token's `token_type`, for the checks the parser makes on one.
+    /// The token's type, for the checks the parser makes on one.
     pub fn token_type(&self) -> &'static str {
         match self.kind {
             Kind::Value | Kind::Space | Kind::EwSpace | Kind::ListSeparator => self.ty,
@@ -128,7 +127,7 @@ impl Tok {
         }
     }
 
-    /// `str(token)`.
+    /// The token's text, as it is written.
     pub fn render(&self) -> String {
         match self.kind {
             Kind::Value | Kind::Space | Kind::ListSeparator => self.text.clone(),
@@ -163,7 +162,7 @@ impl Tok {
         }
     }
 
-    /// `as_ew_allowed`: whether the token may go out as an encoded word.
+    /// Whether the token may go out as an encoded word.
     pub fn as_ew_allowed(&self) -> bool {
         match self.kind {
             Kind::ListSeparator => false,
@@ -184,12 +183,12 @@ impl Tok {
         }
     }
 
-    /// `syntactic_break`: whether the token is a place a line may break before.
+    /// Whether the token is a place a line may break before.
     fn syntactic_break(&self) -> bool {
         !matches!(self.kind, Kind::ListSeparator | Kind::MimeParameters | Kind::ContentType | Kind::ContentDisposition)
     }
 
-    /// `startswith_fws`.
+    /// Whether the token starts with a blank.
     fn startswith_fws(&self) -> bool {
         match self.kind {
             Kind::Space | Kind::EwSpace => self.text.starts_with(WSP),
@@ -198,7 +197,7 @@ impl Tok {
         }
     }
 
-    /// `token.fold(policy=policy)`.
+    /// The token folded on its own: a message id whole on a line, anything else as `refold` folds it.
     fn fold(&self) -> String {
         if self.kind == Kind::MsgId {
             return self.render() + LINESEP;
@@ -207,22 +206,22 @@ impl Tok {
     }
 }
 
-/// `quote_string`.
+/// `value` as a quoted string.
 pub(super) fn quote_string(value: &str) -> String {
     format!("\"{}\"", quoted_pairs(value))
 }
 
-/// `make_quoted_pairs`.
+/// `value` with each backslash and double quote behind a backslash.
 fn quoted_pairs(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// `make_parenthesis_pairs`.
+/// `value` with each backslash and parenthesis behind a backslash.
 fn parenthesis_pairs(value: &str) -> String {
     value.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)")
 }
 
-/// `len()` of a string, in characters.
+/// How long a string is, in characters.
 pub(super) fn clen(s: &str) -> usize {
     s.chars().count()
 }
@@ -242,7 +241,7 @@ fn last(lines: &mut [String]) -> &mut String {
     &mut lines[at]
 }
 
-/// `_steal_trailing_WSP_if_exists`.
+/// The blank the last line ends with, taken off it, or nothing. A line left empty goes too.
 fn steal_trailing_wsp(lines: &mut Vec<String>) -> String {
     let mut wsp = String::new();
     if let Some(line) = lines.last_mut()
@@ -260,11 +259,11 @@ fn steal_trailing_wsp(lines: &mut Vec<String>) -> String {
 
 enum Item {
     Tok(Tok),
-    /// `end_ew_not_allowed`: where the tokens of one that may not be encoded end.
+    /// Where the tokens of one that may not be encoded end.
     EndBlocked,
 }
 
-/// `_refold_parse_tree`: the tree's text in lines of at most 78 columns where it can, each line ending CRLF.
+/// The tree's text in lines of at most 78 columns where it can, each line ending CRLF.
 pub(super) fn refold(tree: &Tok) -> String {
     let maxlen = MAX_LINE as i64;
     let mut lines: Vec<String> = vec![String::new()];
@@ -390,8 +389,8 @@ pub(super) fn refold(tree: &Tok) -> String {
     lines.join(LINESEP) + LINESEP
 }
 
-/// `_fold_as_ew`: `to_encode` added to the lines as encoded words, combined with the encoded word already on the
-/// last line where it may be. Answers where the last line's encoded word now starts.
+/// `to_encode` added to the lines as encoded words, combined with the encoded word already on the last line where it
+/// may be. Answers where the last line's encoded word now starts.
 fn fold_as_ew(
     to_encode: &str,
     lines: &mut Vec<String>,
@@ -464,7 +463,7 @@ fn fold_as_ew(
     combine.then_some(new_last_ew)
 }
 
-/// `_ew.encode(string, charset='utf-8')`: Q or B, whichever is shorter, Q while it is fewer than 5 longer.
+/// The text as a UTF-8 encoded word: Q or B, whichever is shorter, Q while it is fewer than 5 longer.
 pub(super) fn ew_encode(text: &str) -> String {
     let bytes = text.as_bytes();
     let qlen: usize = bytes.iter().map(|b| if q_safe(*b) || *b == b' ' { 1 } else { 3 }).sum();
@@ -491,8 +490,7 @@ fn q_safe(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b"-!*+/".contains(&b)
 }
 
-/// `_fold_mime_parameters`: each parameter after a `;`, on the line if it fits, else on one of its own, else in
-/// RFC 2231 sections.
+/// Each parameter after a `;`, on the line if it fits, else on one of its own, else in RFC 2231 sections.
 fn fold_mime_parameters(params: &[(String, String)], lines: &mut Vec<String>) {
     for (name, value) in params {
         let mut maxlen = MAX_LINE as i64;
@@ -543,7 +541,7 @@ fn fold_mime_parameters(params: &[(String, String)], lines: &mut Vec<String>) {
     }
 }
 
-/// `urllib.parse.quote(value, safe='')`: UTF-8, each byte but the unreserved ones as `%XX`.
+/// `value` percent-encoded: UTF-8, each byte but the unreserved ones as `%XX`.
 pub(super) fn url_quote(value: &str) -> String {
     let mut out = String::new();
     for &b in value.as_bytes() {

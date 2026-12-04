@@ -1,6 +1,6 @@
-//! What a request to send or save comes to before it is a message (`compose.domain.composition`): its text and
-//! HTML, how much of that a person typed and how much is the quote, and its threading. Reading the original is the
-//! use case's, which hands over what it found.
+//! What a request to send or save comes to before it is a message: its text and HTML, how much of that a person typed
+//! and how much is the quote, and its threading. Reading the original is the use case's, which hands over what it
+//! found.
 
 use std::collections::BTreeSet;
 
@@ -11,7 +11,7 @@ use crate::replies::{Original, forward_bodies, reply_bodies};
 use crate::resume::lf;
 use crate::spec::{Attachment, MessageSpec};
 
-/// A body made (`composition.Body`).
+/// A body made.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Body {
     /// What a person typed, before any quote is added.
@@ -25,8 +25,8 @@ pub struct Body {
     pub references: Vec<String>,
 }
 
-/// A message to build, and what a save records of it (`builder.Composed`): what a person typed, the quote, and the
-/// files a forward took along.
+/// A message to build, and what a save records of it: what a person typed, the quote, and the files a forward took
+/// along.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Composed {
     pub spec: MessageSpec,
@@ -36,8 +36,8 @@ pub struct Composed {
     pub forwarded: Vec<Attachment>,
 }
 
-/// The HTML beside the text (`_html_with`): what a person typed in Markdown is its own HTML, then the quote's, or the
-/// quote's text where that has none. With no Markdown in it, a quote's HTML is what makes there be any at all.
+/// The HTML beside the text: what a person typed in Markdown is its own HTML, then the quote's, or the quote's text
+/// where that has none. With no Markdown in it, a quote's HTML is what makes there be any at all.
 fn html_with(
     own: &str,
     tail_text: Option<&str>,
@@ -105,7 +105,7 @@ pub fn as_drafted(
     }
 }
 
-/// The message a reply or forward answers, as its row and its parsed body give it (`_original`).
+/// The message a reply or forward answers, as its row and its parsed body give it.
 pub fn original(
     from_name: Option<String>,
     from_addr: Option<String>,

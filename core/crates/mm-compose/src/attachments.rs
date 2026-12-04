@@ -1,6 +1,5 @@
-//! A message's files (`compose.domain.attachments`): those a composer sends, decoded and capped, and those a forward
-//! takes along. And the time a person asks a send to go at (`compose.domain.schedule`), judged before the original is
-//! fetched, so a bad one costs nothing.
+//! A message's files: those a composer sends, decoded and capped, and those a forward takes along. And the time a
+//! person asks a send to go at, judged before the original is fetched, so a bad one costs nothing.
 
 use std::collections::BTreeSet;
 
@@ -42,8 +41,8 @@ pub fn decode(items: Option<&[Value]>) -> Result<Vec<Attachment>, &'static str> 
             None | Some(Value::Null) => "application/octet-stream".to_owned(),
             Some(Value::String(t)) if t.is_empty() => "application/octet-stream".to_owned(),
             Some(Value::String(t)) => t.clone(),
-            Some(other) if !python_truthy(other) => "application/octet-stream".to_owned(),
-            Some(other) => python_str(other),
+            Some(other) if !truthy(other) => "application/octet-stream".to_owned(),
+            Some(other) => as_text(other),
         };
         if content_type.to_lowercase().starts_with("multipart/") {
             // A browser types .mhtml multipart/related: written as one, it has no boundary and every reader skips it.
@@ -67,8 +66,8 @@ pub fn decode(items: Option<&[Value]>) -> Result<Vec<Attachment>, &'static str> 
     Ok(out)
 }
 
-/// Python's truth of a JSON value.
-fn python_truthy(v: &Value) -> bool {
+/// Whether a JSON value counts as set: not null, false, zero, or an empty text, list or object.
+fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
         Value::Bool(b) => *b,
@@ -79,8 +78,8 @@ fn python_truthy(v: &Value) -> bool {
     }
 }
 
-/// `str(value)` of a JSON value that isn't text, as Python writes it.
-fn python_str(v: &Value) -> String {
+/// A JSON value that isn't text, as text: `True` or `False` for a boolean, and any other as JSON writes it.
+fn as_text(v: &Value) -> String {
     match v {
         Value::Bool(true) => "True".to_owned(),
         Value::Bool(false) => "False".to_owned(),
@@ -88,7 +87,7 @@ fn python_str(v: &Value) -> String {
     }
 }
 
-/// `base64.b64decode(text, validate=True)`: the standard alphabet only, padded right, nothing after the padding.
+/// Base64 decoded strictly: the standard alphabet only, padded right, nothing after the padding.
 pub fn strict_base64(text: &str) -> Option<Vec<u8>> {
     let bytes = text.as_bytes();
     let data_len = bytes.iter().position(|b| *b == b'=').unwrap_or(bytes.len());
@@ -153,8 +152,8 @@ pub fn take_along(have: &[Attachment], found: Vec<Attachment>) -> Vec<Attachment
     taken
 }
 
-/// The files a stored message carries that a forward takes along (`extract`): those `travels` names, up to the
-/// budget, read with the core's own parse, whose parts the Python app's reader numbers the same way.
+/// The files a stored message carries that a forward takes along: those `travels` names, up to the budget, read with
+/// the core's own parse.
 pub fn extract(raw: Option<&[u8]>) -> Vec<Attachment> {
     let Some(raw) = raw.filter(|r| !r.is_empty()) else { return Vec::new() };
     let mut out = Vec::new();
@@ -165,7 +164,7 @@ pub fn extract(raw: Option<&[u8]>) -> Vec<Attachment> {
         if total > MAX_ATTACH_BYTES {
             break;
         }
-        // The parse names a nameless file by its place, where the Python app's forward names it "attachment".
+        // The parse names a nameless file by its place, and a forward names it "attachment".
         let made_up = format!("part-{}", part.part_id);
         out.push(Attachment {
             filename: if part.filename == made_up { "attachment".to_owned() } else { part.filename },
@@ -178,11 +177,11 @@ pub fn extract(raw: Option<&[u8]>) -> Vec<Attachment> {
     out
 }
 
-/// A send's time (`schedule.FURTHEST`): seconds ahead it may be scheduled.
+/// How many seconds ahead a send may be scheduled.
 pub const FURTHEST: i64 = 366 * 86_400;
 
-/// Epoch seconds, or 0 for now, after the grace window (`schedule.send_after`). A time that has passed is refused
-/// rather than quietly sent now. `now_micros` is the clock's.
+/// Epoch seconds, or 0 for now, after the grace window. A time that has passed is refused rather than quietly sent now.
+/// `now_micros` is the clock's.
 pub fn send_after(asked: Option<i64>, now_micros: i64) -> Result<i64, &'static str> {
     let at = asked.unwrap_or(0);
     let at_micros = i128::from(at) * 1_000_000;

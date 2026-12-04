@@ -1,47 +1,45 @@
-//! A message as `email.message.EmailMessage` holds one once built, part by part, and its bytes as
-//! `as_bytes(policy=email.policy.SMTP)` writes them: `email.generator.BytesGenerator`, with each multipart's boundary
-//! made as `_make_boundary` makes one when the part is written.
+//! A message once built, part by part, and its bytes as they are written, CRLF at each line's end, with each
+//! multipart's boundary made when the part is written (`make_boundary`).
 
 use super::fold::{self, Kind, Tok};
 use super::parse;
 use crate::spec::Draws;
 
-/// A header's value, as the header class Python's registry gives its name parses it.
+/// A header's value, by the kind of header it is.
 #[derive(Clone, Debug)]
 pub(super) enum Value {
-    /// `UnstructuredHeader` (and `DateHeader`, which folds as one).
+    /// Unstructured text, and a date, which folds as text does.
     Text(String),
-    /// `AddressHeader`, from (display name, addr-spec) pairs.
+    /// An address list, from (display name, addr-spec) pairs.
     Addresses(Vec<(String, String)>),
-    /// `AddressHeader`, from the list as it was written.
+    /// An address list, as it was written.
     AddressText(String),
-    /// `MessageIDHeader`.
+    /// One message id.
     MessageId(String),
-    /// `ReferencesHeader`: In-Reply-To and References.
+    /// A list of message ids: In-Reply-To and References.
     MessageIds(String),
-    /// `MIMEVersionHeader`, which says 1.0.
+    /// MIME-Version, which says 1.0.
     MimeVersion,
-    /// `ContentTypeHeader`.
+    /// Content-Type: a MIME type and its parameters.
     ContentType { main: String, sub: String, params: Vec<(String, String)> },
-    /// `ContentDispositionHeader`.
+    /// Content-Disposition: inline or attachment, and its parameters.
     Disposition { kind: String, params: Vec<(String, String)> },
-    /// `ContentTransferEncodingHeader`.
+    /// Content-Transfer-Encoding.
     Encoding(&'static str),
 }
 
 /// What a part holds below its headers.
 #[derive(Clone, Debug)]
 pub(super) enum Body {
-    /// Text whose line ends the generator writes as CRLF (`_handle_text`).
+    /// Text whose line ends are written as CRLF.
     Lines(String),
-    /// Text written as it is, line ends and all: what `_handle_message` and `_handle_multipart` write of a payload
-    /// that is a string.
+    /// Text written as it is, line ends and all.
     Raw(String),
     /// A multipart's parts.
     Parts(Vec<Part>),
-    /// An attached message's bytes, which the generator parses and writes again.
+    /// An attached message's bytes, which are parsed and written again (`rfc822::rewrite`).
     Message(Vec<u8>),
-    /// `message/delivery-status` over bytes, which Python's generator can't write.
+    /// `message/delivery-status` over bytes, which can't be written: the message is refused.
     Unwritable,
 }
 
@@ -52,7 +50,8 @@ pub(super) struct Part {
     pub body: Body,
 }
 
-/// `str(Address(display_name, username, domain))`, split from an addr-spec as `builder._addr` splits it.
+/// A person as an address list names one, `name <local@domain>`: the addr-spec split at its last `@`, and the name or
+/// the local part quoted where it holds a special character.
 fn address(name: &str, spec: &str) -> String {
     let (local, domain) = spec.rsplit_once('@').unwrap_or(("", spec));
     let local = if local.chars().any(|c| (fold::SPECIALS.contains(c) && c != '.') || c == ' ' || c == '\t') {
@@ -76,8 +75,7 @@ fn address(name: &str, spec: &str) -> String {
     format!("{name} <{addr_spec}>")
 }
 
-/// `get_token`'s tree of a MIME type or disposition: one `mime-ttext`, or, for text that isn't a single token,
-/// the text as one terminal.
+/// The tree of a MIME type or disposition: the text as one terminal.
 fn token(text: &str) -> Tok {
     Tok::list(Kind::Token, vec![Tok::value(text, "mime-ttext")])
 }
@@ -90,7 +88,7 @@ fn is_token(text: &str) -> bool {
         })
 }
 
-/// The tree Python's registry parses the value into.
+/// The tree a value parses into, by its kind.
 fn tree(value: &Value) -> Tok {
     match value {
         Value::Text(text) => parse::get_unstructured(text),
@@ -131,8 +129,7 @@ fn tree(value: &Value) -> Tok {
     }
 }
 
-/// `BaseHeader.fold`, then `policy.fold_binary`'s ASCII: the header's lines, or the words of the
-/// `UnicodeEncodeError` Python raises for text a header couldn't encode.
+/// A header folded: its lines, or the words a header whose text can't be ASCII, or that breaks a line, is refused in.
 pub(super) fn header(name: &str, value: &Value) -> Result<String, String> {
     let value = tree(value);
     let mut parts =
@@ -147,8 +144,7 @@ pub(super) fn header(name: &str, value: &Value) -> Result<String, String> {
     Ok(folded)
 }
 
-/// `verify_generated_headers`: a folded header whose line ends each start a continuation, or the words of the
-/// `HeaderWriteError` Python raises for one that doesn't.
+/// A folded header whose line ends each start a continuation, or the words one that doesn't is refused in.
 pub(super) fn verify(folded: &[u8]) -> Result<(), String> {
     let inner = folded.strip_suffix(fold::LINESEP.as_bytes()).unwrap_or(folded);
     let bad = inner.windows(2).enumerate().any(|(at, pair)| match pair {
@@ -162,7 +158,8 @@ pub(super) fn verify(folded: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// `repr(b)` of bytes.
+/// Bytes as a refusal shows them: `b` and quotes around them, a backslash, a tab and a line end escaped, and any other
+/// byte that isn't printable ASCII as `\x` and two hex digits.
 fn bytes_repr(bytes: &[u8]) -> String {
     let quote = if bytes.contains(&b'\'') && !bytes.contains(&b'"') { '"' } else { '\'' };
     let mut out = format!("b{quote}");
@@ -184,7 +181,7 @@ fn bytes_repr(bytes: &[u8]) -> String {
     out
 }
 
-/// `text.encode('ascii', 'surrogateescape')`, or the `UnicodeEncodeError`'s words.
+/// Whether `text` is all ASCII, or the words that say where it first isn't.
 pub(super) fn ascii(text: &str) -> Result<(), String> {
     let chars: Vec<char> = text.chars().collect();
     let Some(start) = chars.iter().position(|c| !c.is_ascii()) else {
@@ -207,7 +204,7 @@ pub(super) fn ascii(text: &str) -> Result<(), String> {
     Err(format!("'ascii' codec can't encode characters in position {start}-{}: ordinal not in range(128)", end - 1))
 }
 
-/// `base64.b64encode`.
+/// Base64, in the standard alphabet with its padding.
 pub(super) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -224,7 +221,7 @@ pub(super) fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// `contentmanager._encode_base64`: 57 bytes to a line of 76, each line ending `\n`.
+/// Base64 in lines: 57 bytes to a line of 76, each line ending `\n`.
 pub(super) fn base64_lines(bytes: &[u8]) -> String {
     let mut out = String::new();
     for chunk in bytes.chunks(fold::MAX_LINE / 4 * 3) {
@@ -234,8 +231,7 @@ pub(super) fn base64_lines(bytes: &[u8]) -> String {
     out
 }
 
-/// `contentmanager._encode_text(text, 'utf-8', 'quoted-printable', policy)`: each line of the text, `\n` after
-/// each, through `quoprimime.body_encode` at 78 columns.
+/// The text in quoted-printable: each line of it, `\n` after each, through `body_encode` at 78 columns.
 pub(super) fn quoted_printable(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut body: Vec<u8> = Vec::with_capacity(bytes.len() + 1);
@@ -258,7 +254,7 @@ pub(super) fn quoted_printable(text: &str) -> String {
     body_encode(&body, fold::MAX_LINE)
 }
 
-/// `quoprimime.body_encode(body, maxlinelen)`, over text whose lines end `\n`.
+/// Quoted-printable (RFC 2045) of text whose lines end `\n`, in lines of at most `maxlinelen`.
 pub(super) fn body_encode(body: &[u8], maxlinelen: usize) -> String {
     let mut translated = String::with_capacity(body.len());
     for &b in body {
@@ -310,7 +306,7 @@ pub(super) fn body_encode(body: &[u8], maxlinelen: usize) -> String {
     encoded.join("\n")
 }
 
-/// `Generator._write_lines`: each line ended CRLF, the last as it is.
+/// The text's lines, each ended CRLF, the last as it is.
 fn write_lines(text: &[u8], out: &mut Vec<u8>) {
     let mut at = 0;
     let mut line_start = 0;
@@ -331,8 +327,8 @@ fn write_lines(text: &[u8], out: &mut Vec<u8>) {
     out.extend_from_slice(&text[line_start..]);
 }
 
-/// `Generator._make_boundary(text)`: fifteen `=`, a 19-digit number drawn as `random.randrange(sys.maxsize)`, `==`,
-/// and `.0`, `.1`, ... after it while a line of the text is that boundary.
+/// A boundary no line of `text` is: fifteen `=`, a 19-digit number drawn below 2^63 - 1, `==`, and `.0`, `.1`, ...
+/// after it while a line of the text is that boundary.
 fn make_boundary(text: &[u8], draws: &dyn Draws) -> String {
     let token = loop {
         let drawn = draws.number() >> 1;
@@ -354,7 +350,7 @@ fn make_boundary(text: &[u8], draws: &dyn Draws) -> String {
     }
 }
 
-/// The part's bytes as `BytesGenerator` writes them: its body first, which draws the boundaries of the multiparts
+/// The part's bytes: its body first, which draws the boundaries of the multiparts
 /// inside it before its own, then its headers above it.
 pub(super) fn write(part: &Part, draws: &dyn Draws) -> Result<Vec<u8>, String> {
     let mut body: Vec<u8> = Vec::new();

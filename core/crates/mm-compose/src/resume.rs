@@ -1,10 +1,8 @@
-//! A saved draft, opened back up (`compose.domain.resume`): which copy may be believed, what you typed, the quote it
-//! carries and its files.
+//! A saved draft, opened back up: which copy may be believed, what you typed, the quote it carries and its files.
 //!
-//! A draft's bytes are read as the Python app read them: cut into parts as its `email` package cut them (`parts`),
-//! its headers as `email.policy.default` read them (`headers`), and its text, HTML and files by the core's
-//! `mime::parse` and `extract_part`, which the Python app called too. Every part must come back as the text or a
-//! file, as Python's parts checked against what `parse` lists say, or the draft is refused.
+//! A draft's bytes are read twice: cut into parts by this crate's own reader (`parts`), their headers read by RFC
+//! 5322's grammar (`headers`), and its text, HTML and files by the core's `mime::parse` and `extract_part`. Every part
+//! the first finds must come back as the text or a file of the second, or the draft is refused.
 
 mod headers;
 mod parts;
@@ -25,13 +23,13 @@ use crate::spec::{MAX_ATTACH_BYTES, MAX_SEND_POST, RESUME_HEADROOM};
 
 pub use headers::addr_chip;
 
-/// What every refusal to reopen a draft ends with (`resume.ELSEWHERE`).
+/// What every refusal to reopen a draft ends with.
 pub const ELSEWHERE: &str = " Edit it in the app that made it.";
-/// A draft whose bytes can't be read (`resume.UNREADABLE`).
+/// A draft whose bytes can't be read.
 pub const UNREADABLE: &str = "MailMind can’t read this draft. Edit it in the app that made it.";
-/// The modes a reply opens in (`resume.REPLIES`).
+/// The modes a reply opens in.
 pub const REPLIES: [&str; 2] = ["reply", "replyall"];
-/// What a composer is (`resume.MODES`).
+/// What a composer is.
 const MODES: [&str; 4] = ["new", "reply", "replyall", "forward"];
 
 const FORMATTED_ONLY: &str =
@@ -49,7 +47,8 @@ fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("a pattern written in this crate compiles")
 }
 
-/// `resume.PARTICIPANT`, Python's `\s` being `str.isspace`.
+/// An address a stored row names: around an `@`, a run on each side with no space, angle bracket, comma, semicolon or
+/// double quote. Space is Unicode's White_Space or one of U+001C to U+001F.
 static PARTICIPANT: LazyLock<Regex> = LazyLock::new(|| pattern(r#"[^\s\x1C-\x1F<>,;"]+@[^\s\x1C-\x1F<>,;"]+"#));
 /// A name the core made up for a picture with no name of its own.
 static MADE_UP_NAME: LazyLock<Regex> = LazyLock::new(|| pattern(r"\Ainline-\d+\z"));
@@ -58,17 +57,17 @@ fn unreadable(said: &str) -> Problem {
     Problem::new(Kind::Unreadable, said)
 }
 
-/// `resume.lf`: text with LF line ends only.
+/// Text with LF line ends only.
 pub fn lf(s: &str) -> String {
     s.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-/// `resume.sha_of`: the SHA-256 of a draft's bytes, in hex.
+/// The SHA-256 of a draft's bytes, in hex.
 pub fn sha_of(raw: &[u8]) -> String {
     Sha256::digest(raw).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// What a draft's record may be believed of, for the copy being reopened (`resume.Trust`).
+/// What a draft's record may be believed of, for the copy being reopened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Trust {
     /// The very copy the row tracks.
@@ -87,10 +86,10 @@ pub struct TrackedCopy {
     pub raw_sha: Option<String>,
 }
 
-/// `resume.trust`: `d` is the draft's row, the copy opened is in `row_folder` at `row_uid` with `raw` its bytes, and
-/// `uidvalidity` is its folder's epoch now. The same copy is the same folder and UID, in the same epoch where both are
-/// known. A server may rewrite the bytes of a copy it keeps, and another app may give the same bytes a new UID, so
-/// either vouches.
+/// How far the record is believed: `d` is the draft's row, the copy opened is in `row_folder` at `row_uid` with `raw`
+/// its bytes, and `uidvalidity` is its folder's epoch now. The same copy is the same folder and UID, in the same epoch
+/// where both are known. A server may rewrite the bytes of a copy it keeps, and another app may give the same bytes a
+/// new UID, so either vouches.
 pub fn trust(d: &TrackedCopy, row_folder: &str, row_uid: Option<i64>, uidvalidity: Option<i64>, raw: &[u8]) -> Trust {
     let same = d.uid.is_some()
         && d.uid == row_uid
@@ -100,14 +99,14 @@ pub fn trust(d: &TrackedCopy, row_folder: &str, row_uid: Option<i64>, uidvalidit
     Trust { same_copy: same, exact }
 }
 
-/// `resume.copy_moved`: did the draft's row move while this waited for the gate? Each is the row's (uid, message_id),
-/// None where there is no row. A save or a send that held it may have replaced or removed the copy the row tracked.
+/// Did the draft's row move while this waited for the gate? Each is the row's (uid, message_id), None where there is no
+/// row. A save or a send that held it may have replaced or removed the copy the row tracked.
 pub fn copy_moved(before: Option<(Option<i64>, Option<String>)>, now: Option<(Option<i64>, Option<String>)>) -> bool {
     before.is_some_and(|before| now.is_none_or(|now| now != before))
 }
 
-/// `resume.copy_is_there`: what a probe of a copy says, given the epoch it saw and the one held. Every UID held for a
-/// folder renumbered is void.
+/// What a probe of a copy says, given the epoch it saw and the one held. Every UID held for a folder renumbered is
+/// void.
 pub fn copy_is_there(uidvalidity: Option<i64>, known: Option<i64>, there: bool) -> bool {
     match (uidvalidity, known) {
         (Some(seen), Some(known)) if seen != known => false,
@@ -115,8 +114,8 @@ pub fn copy_is_there(uidvalidity: Option<i64>, known: Option<i64>, there: bool) 
     }
 }
 
-/// What reopening reads of a draft's bytes: its headers as `email.policy.default` read them (`header_text`,
-/// `header_chips`), and its text and HTML as `mime.parse` reads them.
+/// What reopening reads of a draft's bytes: its headers (`header_text`, `header_chips`), and its text and HTML as
+/// `mime::parse` reads them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Draft {
     /// The Subject, its encoded words decoded, its folds unfolded; None where there is none.
@@ -126,7 +125,7 @@ pub struct Draft {
     pub cc: Vec<String>,
     /// The Bcc another app kept in the draft itself.
     pub bcc: Vec<String>,
-    /// In-Reply-To as the header registry writes it out: what `thread_ids` takes each `<id>` from.
+    /// In-Reply-To as `headers::header_ids` writes it out: what `thread_ids` takes each `<id>` from.
     pub in_reply_to: Option<String>,
     /// References, likewise.
     pub references: Option<String>,
@@ -134,8 +133,7 @@ pub struct Draft {
     pub html: Option<String>,
 }
 
-/// `resume.read`, and the headers `_opened` reads of what it gives. Unreadable where Python's parser raised: parts
-/// nested deeper than its stack held.
+/// A draft read from its bytes. Unreadable where its parts nest deeper than `parts` reads.
 pub fn read(raw: &[u8]) -> Result<Draft, Problem> {
     let tree = parts::Tree::parse(raw).ok_or_else(|| unreadable(UNREADABLE))?;
     let headers = &tree.parts[0].headers;
@@ -152,7 +150,7 @@ pub fn read(raw: &[u8]) -> Result<Draft, Problem> {
     })
 }
 
-/// A file as the composer takes it back (`resume.ResumedFile`). `cid` is the token its mark in the text names it by.
+/// A file as the composer takes it back. `cid` is the token its mark in the text names it by.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResumedFile {
     pub filename: String,
@@ -162,9 +160,9 @@ pub struct ResumedFile {
     pub cid: Option<String>,
 }
 
-/// `resume.resume_files`: a draft's files as the composer takes them, and how many were pictures in the text. Every
-/// part must come back as the text or a file, or this refuses the draft (Unreadable). A file's bytes are what
-/// `extract_part` gives, so an attached email comes as it was sent, where Python wrote it out again.
+/// A draft's files as the composer takes them, and how many were pictures in the text. Every part must come back as the
+/// text or a file, or this refuses the draft (Unreadable). A file's bytes are what `extract_part` gives, so an attached
+/// email comes as it was sent.
 pub fn resume_files(raw: &[u8]) -> Result<(Vec<ResumedFile>, usize), Problem> {
     let tree = parts::Tree::parse(raw).ok_or_else(|| unreadable(UNREADABLE))?;
     let parsed = mime::parse(raw);
@@ -175,7 +173,7 @@ pub fn resume_files(raw: &[u8]) -> Result<(Vec<ResumedFile>, usize), Problem> {
     }
     let leaves: Vec<usize> = all.iter().copied().filter(|&p| tree.main_type(p) != "multipart").collect();
     let leaf = |a: &mime::Attachment| (a.part_id as usize).checked_sub(1).and_then(|at| leaves.get(at)).copied();
-    // The core read its parts otherwise than Python does here.
+    // The core read its parts otherwise than `parts` does here.
     if parsed.attachments.iter().any(|a| leaf(a).is_none_or(|p| tree.content_type(p) != a.content_type)) {
         return Err(unreadable(LOST));
     }
@@ -236,11 +234,11 @@ pub fn resume_files(raw: &[u8]) -> Result<(Vec<ResumedFile>, usize), Problem> {
     Ok((files, inline))
 }
 
-/// `resume.resume_split`: a saved draft's text/plain split into (own, tail, how), or None when that can't be done
-/// without losing something. `own_text` and `tail_text` are what MailMind's last save of this draft recorded the
-/// composer held, and `exact` says this is the very copy it saved, so the record is the truth even when the server
-/// rewrote the bytes. `how` is `exact` (the record), `tail` (the text still ends with the recorded quote, so only that
-/// is cut) or `whole` (none of it can be told apart, so all of it is yours to edit).
+/// A saved draft's text/plain split into (own, tail, how), or None when that can't be done without losing something.
+/// `own_text` and `tail_text` are what MailMind's last save of this draft recorded the composer held, and `exact` says
+/// this is the very copy it saved, so the record is the truth even when the server rewrote the bytes. `how` is `exact`
+/// (the record), `tail` (the text still ends with the recorded quote, so only that is cut) or `whole` (none of it can
+/// be told apart, so all of it is yours to edit).
 pub fn resume_split(
     text: Option<&str>,
     own_text: Option<&str>,
@@ -260,10 +258,10 @@ pub fn resume_split(
     Some((own.to_owned(), String::new(), "whole"))
 }
 
-/// `resume.split_to_fit`: `resume_split`'s answer, if the draft can come back at all. Unreadable with formatted text
-/// only, whose links and formatting would be lost, and past what a save can carry: every save and send of it carries
-/// the files as base64 and the text and quote as JSON, so past `MAX_SEND_POST` each would be refused, and edits made
-/// in the composer lost on close.
+/// `resume_split`'s answer, if the draft can come back at all. Unreadable with formatted text only, whose links and
+/// formatting would be lost, and past what a save can carry: every save and send of it carries the files as base64 and
+/// the text and quote as JSON, so past `MAX_SEND_POST` each would be refused, and edits made in the composer lost on
+/// close.
 pub fn split_to_fit(
     text: Option<&str>,
     own_text: Option<&str>,
@@ -279,8 +277,8 @@ pub fn split_to_fit(
     Ok(split)
 }
 
-/// How many bytes `json.dumps(text, ensure_ascii=False)` comes to in UTF-8: the quotes, a quote or backslash and the
-/// five controls with a short escape two each, any other control six (`\u00XX`), the rest as they are.
+/// How many bytes the text comes to as a JSON string in UTF-8: the quotes, a quote or backslash and the five controls
+/// with a short escape two each, any other control six (`\u00XX`), the rest as they are.
 fn json_len(text: &str) -> usize {
     2 + text
         .chars()
@@ -292,9 +290,8 @@ fn json_len(text: &str) -> usize {
         .sum::<usize>()
 }
 
-/// `resume.loses_formatting`: whether a draft comes back as bare text with formatting beside it that saving would
-/// lose. Not where that formatting is only what this text's Markdown comes to, which the next save writes again.
-/// `render` is `markdown.render`.
+/// Whether a draft comes back as bare text with formatting beside it that saving would lose. Not where that formatting
+/// is only what this text's Markdown comes to, which the next save writes again. `render` is `markdown::render`.
 pub fn loses_formatting(
     how: &str,
     own: &str,
@@ -310,15 +307,14 @@ pub fn loses_formatting(
     strip(&lf(html)) != strip(&render(own, &pictures).unwrap_or_default())
 }
 
-/// `resume.mode_of`: how a draft reopens. MailMind's own new drafts never carry an In-Reply-To, so one that does was
-/// written as a reply.
+/// How a draft reopens. MailMind's own new drafts never carry an In-Reply-To, so one that does was written as a reply.
 pub fn mode_of(stored: Option<&str>, in_reply_to: Option<&str>) -> &'static str {
     let mode = MODES.iter().find(|mode| Some(**mode) == stored).copied().unwrap_or("new");
     if mode == "new" && in_reply_to.is_some_and(|irt| !irt.is_empty()) { "reply" } else { mode }
 }
 
-/// `resume.participants_of`: who a reply-all drafted from this original could reach, each once, lowercase, as far as
-/// the stored row names them (its `from_addr` and `recipients`).
+/// Who a reply-all drafted from this original could reach, each once, lowercase, as far as the stored row names them
+/// (its `from_addr` and `recipients`).
 pub fn participants_of(from_addr: Option<&str>, recipients: Option<&str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let found = PARTICIPANT.find_iter(recipients.unwrap_or_default()).map(|found| found.as_str());
@@ -331,7 +327,7 @@ pub fn participants_of(from_addr: Option<&str>, recipients: Option<&str>) -> Vec
     out
 }
 
-/// `resume._address_of`: a chip's address, lowercase, or empty where it holds none.
+/// A chip's address, lowercase, or empty where it holds none.
 fn address_of(chip: &str) -> String {
     parse_addr_list(&[chip])
         .and_then(|pairs| pairs.into_iter().next())
@@ -339,16 +335,14 @@ fn address_of(chip: &str) -> String {
         .unwrap_or_default()
 }
 
-/// `resume._who`: whom a chip names, to tell two apart: its address, lowercase, or for one that isn't an address, it
-/// on one line.
+/// Whom a chip names, to tell two apart: its address, lowercase, or for one that isn't an address, it on one line.
 fn who(chip: &str) -> String {
     let addr = address_of(chip);
     if addr.is_empty() { one_line(chip).to_lowercase() } else { addr }
 }
 
-/// `resume.recipients`: To or Cc as composer chips: the header's addresses (`header_chips`), then what a draft
-/// MailMind saved kept there that isn't an address yet (`typed`, the header `builder::TYPED_TO` or `TYPED_CC`), as it
-/// was typed, each once.
+/// To or Cc as composer chips: the header's addresses (`header_chips`), then what a draft MailMind saved kept there
+/// that isn't an address yet (`typed`, the header `builder::TYPED_TO` or `TYPED_CC`), as it was typed, each once.
 fn recipients(headers: &[parts::Header], field: &str, typed: &str) -> Vec<String> {
     let mut out = headers::header_chips(headers, field);
     let mut had: HashSet<String> = out.iter().map(|chip| who(chip)).collect();
@@ -361,11 +355,10 @@ fn recipients(headers: &[parts::Header], field: &str, typed: &str) -> Vec<String
     out
 }
 
-/// `resume.bcc_of`: (the draft's Bcc as chips, how many were dropped). `header_bcc` is the Bcc another app may keep in
-/// the draft itself, and `recorded` what MailMind recorded (a JSON list of chips). That joins it only where the record
-/// is this copy's, and is otherwise counted, so the composer can say some went. What was typed that isn't an address
-/// yet goes as it was recorded, as an address does. A record that isn't a JSON list of text counts as none, where
-/// Python raised.
+/// (The draft's Bcc as chips, how many were dropped). `header_bcc` is the Bcc another app may keep in the draft itself,
+/// and `recorded` what MailMind recorded (a JSON list of chips). That joins it only where the record is this copy's,
+/// and is otherwise counted, so the composer can say some went. What was typed that isn't an address yet goes as it was
+/// recorded, as an address does. A record that isn't a JSON list of text counts as none.
 pub fn bcc_of(header_bcc: &[String], recorded: Option<&str>, exact: bool) -> (Vec<String>, usize) {
     let had: HashSet<String> = header_bcc.iter().map(|chip| who(chip)).collect();
     let kept: Vec<String> = recorded
@@ -385,7 +378,7 @@ pub fn bcc_of(header_bcc: &[String], recorded: Option<&str>, exact: bool) -> (Ve
     (header_bcc.to_vec(), missing.len())
 }
 
-/// `resume.subject_of`: as drafted. Failing that, what the row said.
+/// A draft's subject: as drafted. Failing that, what the row said.
 pub fn subject_of(subject: Option<&str>, then: Option<&str>) -> String {
     subject.or(then).unwrap_or_default().to_owned()
 }
@@ -407,8 +400,7 @@ fn base64(data: &[u8]) -> String {
     out
 }
 
-/// `mimetypes.guess_extension` of a media type, by the table Python carries (`mimetypes._types_map_default`), or
-/// nothing. Python read the machine's own `mime.types` files besides, which add types this table doesn't have.
+/// The file extension a media type goes by, from the table below, or nothing.
 fn guess_extension(content_type: &str) -> &'static str {
     match content_type.to_ascii_lowercase().as_str() {
         "application/epub+zip" => ".epub",

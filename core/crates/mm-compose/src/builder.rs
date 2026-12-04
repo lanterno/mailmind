@@ -1,16 +1,15 @@
-//! Building an outgoing message (`mailmind.compose.domain.builder`), byte for byte as the Python app builds it with
-//! `email.message.EmailMessage` and writes it with `as_bytes(policy=email.policy.SMTP)`: its headers in Python's order
-//! and folded as Python folds them, its parts and their encodings, its MIME boundaries and its Message-ID drawn as
-//! Python draws them. Every address is validated and IDNA-normalized first, and Bcc is never written into the bytes:
-//! it rides only in the envelope. A send is refused at the first recipient that isn't an address, in words naming it
-//! as it was typed. A draft keeps whatever was typed, as Mail does: what isn't an address goes on one line
-//! (`one_line`) into a header of MailMind's own for To and for Cc (`TYPED_TO`, `TYPED_CC`), one a chip, which
-//! reopening reads back after the addresses, and into nothing for Bcc, which a save records beside the bytes.
+//! Building an outgoing message, by RFC 5322 and MIME (RFC 2045 to 2047, RFC 2231), its bytes held to the cases
+//! recorded in `tests/fixtures/builder_oracle.json`: its headers in one order and folded at 78 columns, its parts and
+//! their encodings, its MIME boundaries and its Message-ID drawn from what `Minting` gives. Every address is validated
+//! and IDNA-normalized first, and Bcc is never written into the bytes: it rides only in the envelope. A send is refused
+//! at the first recipient that isn't an address, in words naming it as it was typed. A draft keeps whatever was typed,
+//! as Mail does: what isn't an address goes on one line (`one_line`) into a header of MailMind's own for To and for Cc
+//! (`TYPED_TO`, `TYPED_CC`), one a chip, which reopening reads back after the addresses, and into nothing for Bcc,
+//! which a save records beside the bytes.
 //!
-//! Where it stops matching Python: an RFC 2047 encoded word a person typed into a subject or a name is decoded only
-//! when its charset is UTF-8, ASCII or Latin-1, as Python decodes any it knows; a MIME type that isn't two tokens
-//! folds as one piece when it doesn't fit on its line; a reference that ends in a line feed is refused, where Python
-//! took it; and an attached message is written again as `rfc822` says.
+//! Its edges: an RFC 2047 encoded word a person typed into a subject or a name is decoded only when its charset is
+//! UTF-8, ASCII or Latin-1; a MIME type that isn't two tokens folds as one piece when it doesn't fit on its line; a
+//! reference that ends in a line feed is refused; and an attached message is written again as `rfc822` says.
 
 mod fold;
 mod mime;
@@ -31,27 +30,26 @@ use crate::markdown::{content_id, plain_pictures};
 use crate::spec::{Attachment, Built, MessageSpec, Minting};
 use mime::{Body, Part, Value};
 
-/// Where a draft keeps what was typed in To and in Cc that isn't an address yet (`builder.TYPED`). Another app shows
-/// none of it.
+/// Where a draft keeps what was typed in To and in Cc that isn't an address yet. Another app shows none of it.
 pub const TYPED_TO: &str = "X-MailMind-Draft-To";
 pub const TYPED_CC: &str = "X-MailMind-Draft-Cc";
 /// Characters of what was typed that a refusal names, past which it is cut short.
 pub const SHOWN_MOST: usize = 80;
 pub const NO_RECIPIENT: &str = "Add at least one recipient.";
 
-/// `builder.TOO_MANY`.
+/// What a message to more people than it may have is told.
 fn too_many() -> String {
     format!("A message may have at most {MAX_RECIPIENTS} recipients.")
 }
 
-/// What `one_line` leaves of `addresses._DANGER`, the characters that show as nothing (`builder._HIDDEN`).
+/// The characters that show as nothing, which `one_line` leaves in: the zero-width ones, the marks that turn a text's
+/// direction, and the byte order mark.
 fn is_hidden(c: char) -> bool {
     matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }
 
-/// `builder.one_line`: what was typed, on one line, as the Mac's `Addresses.oneLine` makes a name: each control
-/// character and each line or paragraph separator a space, a run of spaces one, and the ends trimmed. Nothing left in
-/// it can break a header.
+/// What was typed, on one line, as the Mac's `Addresses.oneLine` makes a name: each control character and each line or
+/// paragraph separator a space, a run of spaces one, and the ends trimmed. Nothing left in it can break a header.
 pub fn one_line(typed: &str) -> String {
     let spaced: String =
         typed.chars().map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect();
@@ -59,9 +57,8 @@ pub fn one_line(typed: &str) -> String {
     strip(&joined).to_owned()
 }
 
-/// `builder.not_an_address`: what a send is told of what was typed in `field` that isn't an address: it named as
-/// typed, on one line, cut short past `SHOWN_MOST` characters, a character that shows as nothing written as its
-/// escape.
+/// What a send is told of what was typed in `field` that isn't an address: it named as typed, on one line, cut short
+/// past `SHOWN_MOST` characters, a character that shows as nothing written as its escape.
 pub fn not_an_address(field: &str, typed: &str) -> String {
     let line = one_line(typed);
     let cut: String = if line.chars().count() <= SHOWN_MOST {
@@ -84,9 +81,9 @@ pub fn not_an_address(field: &str, typed: &str) -> String {
 /// typed in it that isn't one, each on one line.
 pub type Typed = (Vec<(String, String)>, Vec<String>);
 
-/// `builder.recipients`: what was typed in `field`, a token for each chip: each address in it, once whatever its case,
-/// and, for a draft, each chip that isn't one, on one line, each once. A send is refused at the first that isn't, in
-/// words naming it. A chip with nothing on it is no recipient.
+/// What was typed in `field`, a token for each chip: each address in it, once whatever its case, and, for a draft, each
+/// chip that isn't one, on one line, each once. A send is refused at the first that isn't, in words naming it. A chip
+/// with nothing on it is no recipient.
 pub fn recipients(field: &str, tokens: &[String], draft: bool) -> Result<Typed, String> {
     let mut pairs: Vec<(String, String)> = Vec::new();
     let mut typed: Vec<String> = Vec::new();
@@ -114,7 +111,7 @@ pub fn recipients(field: &str, tokens: &[String], draft: bool) -> Result<Typed, 
     Ok((pairs, typed))
 }
 
-/// `_MSGID.match(token)`: `<`, an id-left and an id-right around an `@`, `>`, nothing blank or angled inside.
+/// Whether `token` is a message id: `<`, an id-left and an id-right around an `@`, `>`, nothing blank or angled inside.
 fn is_msgid(token: &str) -> bool {
     let Some(inner) = token.strip_prefix('<').and_then(|t| t.strip_suffix('>')) else {
         return false;
@@ -126,7 +123,7 @@ fn is_msgid(token: &str) -> bool {
     chars.len() >= 3 && chars[1..chars.len() - 1].contains(&'@')
 }
 
-/// `re.findall(r"<[^<>\s]+>", text)`.
+/// Each `<...>` in `text` that holds something, and nothing blank or angled.
 fn angled(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -144,7 +141,7 @@ fn angled(text: &str) -> Vec<&str> {
     out
 }
 
-/// `reference_chain`: the References chain of a reply (RFC 5322 3.6.4), each once, the parent last.
+/// The References chain of a reply (RFC 5322 3.6.4), each once, the parent last.
 pub fn reference_chain(
     orig_message_id: Option<&str>,
     orig_refs: Option<&str>,
@@ -184,13 +181,13 @@ pub fn thread_ids(in_reply_to: Option<&str>, references: Option<&str>) -> (Optio
     (irt, refs)
 }
 
-/// `_each_once`: a person named in To and again in Cc or Bcc gets one RCPT TO, by their first spelling.
+/// A person named in To and again in Cc or Bcc gets one RCPT TO, by their first spelling.
 fn each_once<'a>(addrs: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut seen = HashSet::new();
     addrs.filter(|a| seen.insert(a.to_lowercase())).map(str::to_owned).collect()
 }
 
-/// `_kind`: a file's (maintype, subtype), its parameters dropped, `application/octet-stream` for no subtype.
+/// A file's (maintype, subtype), its parameters dropped, `application/octet-stream` for no subtype.
 fn kind(att: &Attachment) -> (String, String) {
     let ct = if att.content_type.is_empty() { "application/octet-stream" } else { att.content_type.as_str() };
     let ct = strip(ct.split(';').next().unwrap_or_default());
@@ -200,7 +197,8 @@ fn kind(att: &Attachment) -> (String, String) {
     }
 }
 
-/// `str.splitlines()` finds more than one line in `value`: what `header_store_parse` refuses in a header.
+/// Whether `value` holds a line end before its last, which a header's value is refused for: a line feed, a carriage
+/// return, a vertical tab, a form feed, U+001C to U+001E, U+0085, U+2028 or U+2029.
 fn breaks_lines(value: &str) -> bool {
     let is_break = |c: char| {
         matches!(c, '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}')
@@ -211,14 +209,13 @@ fn breaks_lines(value: &str) -> bool {
 
 const HEADER_BREAK: &str = "Header values may not contain linefeed or carriage return characters";
 
-/// `email.utils.format_datetime` of the moment in UTC: `Mon, 02 Nov 2026 12:00:00 +0000`.
+/// The moment in UTC as a Date header says it (RFC 5322): `Mon, 02 Nov 2026 12:00:00 +0000`.
 fn format_datetime(minting: &Minting<'_>) -> String {
     date_of(minting.now)
 }
 
-/// The message with its Date header saying `now`, as `builder.restamped` makes it: a message goes out with the moment
-/// it leaves, not the one it was written. Only the header block's own Date changes, folded lines and all; with none,
-/// the bytes are as they were.
+/// The message with its Date header saying `now`: a message goes out with the moment it leaves, not the one it was
+/// written. Only the header block's own Date changes, folded lines and all; with none, the bytes are as they were.
 pub fn restamped(raw: &[u8], now: Moment) -> Vec<u8> {
     let head_ends = raw.windows(4).position(|w| w == b"\r\n\r\n").map_or(raw.len(), |at| at + 2);
     let line_end =
@@ -241,7 +238,7 @@ pub fn restamped(raw: &[u8], now: Moment) -> Vec<u8> {
     raw.to_vec()
 }
 
-/// `email.utils.format_datetime` of `now` in UTC.
+/// `now` in UTC as a Date header says it.
 fn date_of(now: Moment) -> String {
     let seconds = now.whole_seconds();
     let days = seconds.div_euclid(86_400);
@@ -258,13 +255,13 @@ fn date_of(now: Moment) -> String {
     )
 }
 
-/// `email.utils.make_msgid(domain=domain)`: hundredths of a second, the process id and 64 random bits.
+/// A Message-ID at `domain`: the time in hundredths of a second, the process id and 64 random bits.
 fn make_msgid(minting: &Minting<'_>, domain: &str) -> String {
     let timeval = (minting.now.seconds() * 100.0) as i64;
     format!("<{timeval}.{}.{}@{domain}>", minting.pid, minting.draws.number())
 }
 
-/// A text part as `set_content(text, subtype=..., charset="utf-8", cte="quoted-printable")` makes it.
+/// A text part of this subtype: UTF-8, in quoted-printable.
 fn text_part(subtype: &str, text: &str) -> Part {
     Part {
         headers: vec![
@@ -282,7 +279,7 @@ fn text_part(subtype: &str, text: &str) -> Part {
     }
 }
 
-/// A file's base64 as the generator writes it for its type: its lines ended CRLF, or, for a `message/*` or
+/// A file's base64 as it is written for its type: its lines ended CRLF, or, for a `message/*` or
 /// `multipart/*` file, as they are.
 fn file_body(main: &str, sub: &str, data: &[u8]) -> Body {
     let ctype = format!("{main}/{sub}").to_lowercase();
@@ -295,8 +292,7 @@ fn file_body(main: &str, sub: &str, data: &[u8]) -> Body {
     }
 }
 
-/// `set_param(key, value)` of each parameter in turn on a value without them: a parameter of the same name, in
-/// any case, takes the place of the one before.
+/// The parameters, each set in turn: one of the same name, in any case, takes the place of the one before.
 fn with_params(params: &[(String, String)]) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for (key, value) in params {
@@ -308,15 +304,16 @@ fn with_params(params: &[(String, String)]) -> Vec<(String, String)> {
     out
 }
 
-/// What `_formatparam` writes of a parameter, as `header_store_parse` checks it: refused when it breaks a line.
+/// Whether a parameter breaks a line as it is written, which it is refused for: its name, or its value in quotes when
+/// that is ASCII.
 fn param_breaks(key: &str, value: &str) -> bool {
     breaks_lines(key) || (value.is_ascii() && breaks_lines(&format!("\"{value}\"")))
 }
 
-/// `build_message(spec, draft)`: the message's bytes, its Message-ID, its envelope and who it is to, or the words
-/// of the ValueError Python raises. `draft` lifts the rules a draft may be half-written past: it needs no recipient,
-/// may have any number, and keeps what was typed that isn't an address in `TYPED_TO` and `TYPED_CC`, one header a
-/// chip, where a send is refused it; and it keeps each picture's mark in the text.
+/// The message `spec` asks for: its bytes, its Message-ID, its envelope and who it is to, or the words of why it can't
+/// be built. `draft` lifts the rules a draft may be half-written past: it needs no recipient, may have any number, and
+/// keeps what was typed that isn't an address in `TYPED_TO` and `TYPED_CC`, one header a chip, where a send is refused
+/// it; and it keeps each picture's mark in the text.
 pub fn build_message(spec: &MessageSpec, draft: bool, minting: Minting<'_>) -> Result<Built, String> {
     let (from_name, from_spec) =
         validate_pair(&spec.account_name, &spec.account).ok_or_else(|| not_an_address("From", &spec.account))?;
@@ -493,12 +490,12 @@ pub fn build_message(spec: &MessageSpec, draft: bool, minting: Minting<'_>) -> R
     })
 }
 
-/// A multipart's Content-Type before its boundary, which the generator adds.
+/// A multipart's Content-Type before its boundary, which is added as the part is written.
 fn multipart(subtype: &str) -> Value {
     Value::ContentType { main: "multipart".to_owned(), sub: subtype.to_owned(), params: vec![] }
 }
 
-/// `_BCC_HEADER.search(head)`: a line of the headers starting `Bcc:`, in any case.
+/// Whether a line of the headers starts `Bcc:`, in any case.
 fn names_bcc(head: &[u8]) -> bool {
     head.split(|b| *b == b'\n').any(|line| {
         line.len() >= 3

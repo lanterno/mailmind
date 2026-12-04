@@ -1,12 +1,10 @@
-//! An attached email written again as Python writes one it parsed: `email.message_from_bytes(data,
-//! policy=email.policy.default)` read as `email.feedparser` reads it, then written by the `BytesGenerator` of the
-//! message it is attached to.
+//! An attached email written again: its bytes cut into headers and parts, and those written as a part of the message it
+//! is attached to.
 //!
-//! Its headers go out as they came, their line ends made CRLF, unless a line is longer than 78 columns, when the
-//! header is folded again as Python's registry parses its name: an address list, Message-IDs, a MIME type with
-//! parameters, or else unstructured text. A Date folded again keeps its words, where Python writes the date anew; a
-//! header with bytes that aren't ASCII and a long line goes out as it came, where Python encodes them as
-//! `unknown-8bit`; and a `message/delivery-status` part is written as text.
+//! Its headers go out as they came, their line ends made CRLF, unless a line is longer than 78 columns, when the header
+//! is folded again by what its name says it holds: an address list, Message-IDs, a MIME type with parameters, or else
+//! unstructured text. A Date folded again keeps its words; a header with bytes that aren't ASCII and a long line goes
+//! out as it came; and a `message/delivery-status` part is written as text.
 
 use std::collections::VecDeque;
 
@@ -20,7 +18,7 @@ struct Msg<'a> {
 }
 
 enum Body<'a> {
-    /// A part's text, whose line ends the generator makes CRLF.
+    /// A part's text, whose line ends are written as CRLF.
     Text(Vec<u8>),
     /// A multipart with no boundary, or with no first one: its text, written as it is.
     Raw(Vec<u8>),
@@ -34,7 +32,7 @@ enum Body<'a> {
     Message(Box<Msg<'a>>),
 }
 
-/// `BufferedSubFile`: the lines left, each with its line end, and the boundaries that end what a part may read.
+/// What is left to read: the lines, each with its line end, and the boundaries that end what a part may read.
 struct Input<'a> {
     lines: VecDeque<&'a [u8]>,
     ends: Vec<Vec<u8>>,
@@ -67,7 +65,7 @@ impl<'a> Input<'a> {
         Input { lines, ends: Vec::new() }
     }
 
-    /// `readline`: the next line, or None at the end of the text or at a line an enclosing boundary matches.
+    /// The next line, or None at the end of the text or at a line an enclosing boundary matches.
     fn readline(&mut self) -> Option<&'a [u8]> {
         let line = self.lines.pop_front()?;
         if line.is_empty() {
@@ -85,7 +83,7 @@ impl<'a> Input<'a> {
     }
 }
 
-/// `boundarymatch`: whether the line is `--boundary`, and (whether it closes, whether a line end follows).
+/// Whether the line is `--boundary`, and (whether it closes, whether a line end follows).
 fn boundary_match(line: &[u8], separator: &[u8]) -> Option<(bool, bool)> {
     let rest = line.strip_prefix(separator)?;
     let (end, rest) = match rest.strip_prefix(b"--") {
@@ -100,7 +98,7 @@ fn boundary_match(line: &[u8], separator: &[u8]) -> Option<(bool, bool)> {
     }
 }
 
-/// `NLCRE_eol`: the text without one line end at its end.
+/// The text without one line end at its end.
 fn without_eol(text: &mut Vec<u8>) {
     if text.ends_with(b"\r\n") {
         text.truncate(text.len() - 2);
@@ -109,7 +107,7 @@ fn without_eol(text: &mut Vec<u8>) {
     }
 }
 
-/// `headerRE`: a line that starts a header, continues one, or is a Unix From line.
+/// Whether a line starts a header, continues one, or is a Unix From line.
 fn is_header_line(line: &[u8]) -> bool {
     if line.starts_with(b"From ") || line.first().is_some_and(|b| *b == b' ' || *b == b'\t') {
         return true;
@@ -118,7 +116,7 @@ fn is_header_line(line: &[u8]) -> bool {
     line.get(name) == Some(&b':')
 }
 
-/// `policy.header_source_parse`: (the name, the value after its blanks, line ends inside it kept).
+/// A header from its lines: (the name, the value after its blanks, line ends inside it kept).
 fn source_parse<'a>(lines: &[&'a [u8]]) -> (&'a [u8], Vec<u8>) {
     let first = lines[0];
     let colon = first.iter().position(|b| *b == b':').unwrap_or(first.len());
@@ -135,7 +133,8 @@ fn source_parse<'a>(lines: &[&'a [u8]]) -> (&'a [u8], Vec<u8>) {
     (name, value)
 }
 
-/// `FeedParser._parse_headers`, after the lines that read as headers were gathered.
+/// The headers in the lines gathered as reading like some: each with its continuation lines, a Unix From line and a
+/// line with no name skipped.
 fn parse_headers<'a>(lines: &[&'a [u8]], input: &mut Input<'a>) -> Vec<(&'a [u8], Vec<u8>)> {
     let mut headers = Vec::new();
     let mut current: Vec<&'a [u8]> = Vec::new();
@@ -176,7 +175,7 @@ fn header_value(headers: &[(&[u8], Vec<u8>)], name: &str) -> Option<String> {
     })
 }
 
-/// `get_content_type`: lowercased, `text/plain` for one that isn't a type and a subtype, the default for none.
+/// The content type: lowercased, `text/plain` for one that isn't a type and a subtype, the default for none.
 fn content_type(headers: &[(&[u8], Vec<u8>)], default: &str) -> String {
     let Some(value) = header_value(headers, "content-type") else {
         return default.to_owned();
@@ -272,14 +271,14 @@ fn decode_2231(value: &str, first: bool) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// `get_boundary`: the boundary parameter, unquoted, blanks at its end dropped.
+/// A multipart's boundary: the boundary parameter, unquoted, blanks at its end dropped.
 fn boundary(headers: &[(&[u8], Vec<u8>)]) -> Option<Vec<u8>> {
     let value = header_value(headers, "content-type")?;
     let (_, boundary) = mime_params(&value).into_iter().find(|(n, _)| n.eq_ignore_ascii_case("boundary"))?;
     Some(boundary.trim_end().as_bytes().to_vec())
 }
 
-/// `FeedParser._parsegen` of one message or part.
+/// One message or part read from where the input stands: its headers, then its body by its type.
 fn parse_message<'a>(input: &mut Input<'a>, default: &str) -> Msg<'a> {
     let mut lines: Vec<&'a [u8]> = Vec::new();
     while let Some(line) = input.readline() {
@@ -316,7 +315,8 @@ fn parse_message<'a>(input: &mut Input<'a>, default: &str) -> Msg<'a> {
     Msg { headers, body: Body::Text(text) }
 }
 
-/// The message whose payload Python's parser last made, whose last line end belongs to the boundary after it.
+/// The innermost of the messages attached one inside another here, whose last line end belongs to the boundary after
+/// it.
 fn last_made<'m, 'a>(msg: &'m mut Msg<'a>) -> &'m mut Msg<'a> {
     match msg.body {
         Body::Message(ref mut inner) => last_made(inner),
@@ -324,7 +324,7 @@ fn last_made<'m, 'a>(msg: &'m mut Msg<'a>) -> &'m mut Msg<'a> {
     }
 }
 
-/// The multipart branch of `_parsegen`: the preamble, each part to the next boundary, the epilogue.
+/// A multipart's body: the preamble, each part to the next boundary, the epilogue.
 fn parse_parts<'a>(input: &mut Input<'a>, boundary: Vec<u8>, ctype: &str) -> Body<'a> {
     let mut separator = b"--".to_vec();
     separator.extend_from_slice(&boundary);
@@ -404,7 +404,7 @@ fn parse_parts<'a>(input: &mut Input<'a>, boundary: Vec<u8>, ctype: &str) -> Bod
     Body::Parts { boundary, preamble, parts, epilogue: Some(text) }
 }
 
-/// `str.splitlines()` of a header's value.
+/// The lines of a header's value, without their ends: a line ends at LF, CR, CRLF, VT, FF or 0x1C to 0x1E.
 fn splitlines(value: &[u8]) -> Vec<&[u8]> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -425,7 +425,8 @@ fn splitlines(value: &[u8]) -> Vec<&[u8]> {
     out
 }
 
-/// `policy.fold_binary(name, value)` of a header as parsed, and `verify_generated_headers` on what it gives.
+/// A header as parsed, written: as it came, or folded again where a line is too long and all of it is ASCII. One that
+/// would break a line is refused (`mime::verify`).
 fn write_header(name: &[u8], value: &[u8], out: &mut Vec<u8>) -> Result<(), String> {
     let lines = splitlines(value);
     let long = lines.first().is_some_and(|l| l.len() + name.len() + 2 > fold::MAX_LINE)
@@ -441,7 +442,7 @@ fn write_header(name: &[u8], value: &[u8], out: &mut Vec<u8>) -> Result<(), Stri
     Ok(())
 }
 
-/// `header_factory(name, value).fold(policy)`, as the registry parses the name.
+/// A header folded again, its value parsed by what its name says it holds.
 fn refold(name: &str, value: &str) -> String {
     let lower = name.to_lowercase();
     let tree = match lower.as_str() {
@@ -480,7 +481,7 @@ fn refold(name: &str, value: &str) -> String {
     fold::refold(&Tok::list(Kind::Header, parts))
 }
 
-/// `Generator._write_lines`.
+/// The text's lines, each ended CRLF, the last as it is.
 fn write_lines(text: &[u8], out: &mut Vec<u8>) {
     let lines = Input::new(text).lines;
     for line in lines {
@@ -495,7 +496,7 @@ fn write_lines(text: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-/// `BytesGenerator.flatten(msg)`: the body first, as `Generator._write` writes it, then the headers above it.
+/// A message or part written: the body first, then the headers above it.
 fn write(msg: &Msg<'_>, out: &mut Vec<u8>) -> Result<(), String> {
     let nl = fold::LINESEP.as_bytes();
     let mut body = Vec::new();
@@ -538,8 +539,7 @@ fn write(msg: &Msg<'_>, out: &mut Vec<u8>) -> Result<(), String> {
     Ok(())
 }
 
-/// The attached message's bytes as Python writes the message it parsed from them, or the words of what Python
-/// raises writing it.
+/// The attached message's bytes as it is written again, or the words it is refused in.
 pub(super) fn rewrite(data: &[u8]) -> Result<Vec<u8>, String> {
     let mut input = Input::new(data);
     let msg = parse_message(&mut input, "text/plain");

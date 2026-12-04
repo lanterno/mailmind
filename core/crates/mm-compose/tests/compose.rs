@@ -1,5 +1,4 @@
-//! What the outbox tray lists, and a draft as it opens, as the Python app's `outbox_item.listed`,
-//! `draft_journal` and `drafts.info` give them, with the reply already saved to a message that isn't one.
+//! What the outbox tray lists, and a draft as it opens, with the reply already saved to a message that isn't one.
 
 #![allow(clippy::unwrap_used)]
 

@@ -1,6 +1,6 @@
-//! A draft as it opens in the reader (`compose.drafts.info`): its `draft_id` and mode, so the page can open it back
-//! into the composer. A draft no row tracks yet, another app's found on its server, is tracked as it opens. Another
-//! message names the reply already saved to it, which Reply opens.
+//! A draft as it opens in the reader: its `draft_id` and mode, so the page can open it back into the composer. A draft
+//! no row tracks yet, another app's found on its server, is tracked as it opens. Another message names the reply
+//! already saved to it, which Reply opens.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -46,8 +46,8 @@ impl Drafts {
         Drafts { stored, folders, clock }
     }
 
-    /// Whether a message is a draft (`draft.is_draft`): its server flags it \Draft, or it sits in the account's
-    /// Drafts, never by what a folder is called.
+    /// Whether a message is a draft: its server flags it \Draft, or it sits in the account's Drafts, never by what a
+    /// folder is called.
     pub fn is_draft(&self, row: &Row) -> Result<bool, Fault> {
         if truthy(col(row, "draft")) {
             return Ok(true);
@@ -57,7 +57,7 @@ impl Drafts {
     }
 
     /// For a draft, its `draft_id`, `draft_mode` and `is_draft`. For another message, the reply already saved to it, if
-    /// there is one (`reply_draft`), so Reply opens that rather than a second, empty one.
+    /// there is one, so Reply opens that rather than a second, empty one.
     pub fn info(&self, row: &Row) -> Result<Row, Fault> {
         if !self.is_draft(row)? {
             let mut info = Row::new();

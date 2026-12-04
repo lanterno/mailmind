@@ -1,7 +1,7 @@
 //! Recipients as they were typed: a draft keeps one that isn't an address yet, on one line in a header of MailMind's
 //! own (To and Cc) or in its save's record only (Bcc), reopens it as typed, and a send is refused at it in words that
-//! name it. That the bytes are Python's, and reopen as Python reopened them, is the builder's and resume's oracles; the
-//! served round trip on both servers is tests/api/test_http_draft_addresses.py.
+//! name it. That the bytes are the ones recorded, and reopen as recorded, is the builder's and resume's oracles; the
+//! served round trip is tests/api/test_http_draft_addresses.py.
 #![allow(clippy::unwrap_used)]
 
 use std::sync::atomic::{AtomicU64, Ordering};

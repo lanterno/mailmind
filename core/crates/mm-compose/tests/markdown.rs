@@ -1,5 +1,5 @@
-//! What a person's Markdown comes to, and what stays plain text: the grammar case by case, and generated text
-//! compared whole with what the Python app answers for it.
+//! What a person's Markdown comes to, and what stays plain text: the grammar case by case, and generated text compared
+//! whole with the answer recorded for it (`fixtures/markdown_oracle.json`).
 #![allow(clippy::unwrap_used)]
 
 use std::collections::BTreeSet;
@@ -18,8 +18,6 @@ fn md(text: &str) -> Option<String> {
 fn strings(value: &Value) -> BTreeSet<String> {
     value.as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_owned()).collect()
 }
-
-// Each expected value below is what the Python app's `markdown.render` or `plain_pictures` gives.
 
 #[test]
 fn paragraphs_and_line_breaks() {
@@ -971,10 +969,9 @@ fn each_bound_counts_characters() {
     assert_eq!(render(&["![", &"\u{1f600}".repeat(301), "](cid:a1)"].concat(), &set(&["a1"])), None);
 }
 
-/// Generated text, and what the Python app's `markdown.render` and `plain_pictures` answered for it
-/// (`fixtures/markdown_oracle.json`).
+/// Generated text, and the answers recorded for it (`fixtures/markdown_oracle.json`).
 #[test]
-fn generated_text_renders_as_the_python_app_renders_it() {
+fn generated_text_renders_as_the_oracle_recorded_it() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/markdown_oracle.json");
     let oracle: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut wrong = Vec::new();
@@ -983,14 +980,14 @@ fn generated_text_renders_as_the_python_app_renders_it() {
         let text = case["text"].as_str().unwrap();
         let got = render(text, &strings(&case["pictures"]));
         if got.as_deref() != case["html"].as_str() {
-            wrong.push(format!("{text:?}\n  python: {:?}\n  rust:   {got:?}", case["html"].as_str()));
+            wrong.push(format!("{text:?}\n  recorded: {:?}\n  rendered: {got:?}", case["html"].as_str()));
         }
     }
     for case in oracle["plain_pictures"].as_array().unwrap() {
         let text = case["text"].as_str().unwrap();
         let got = plain_pictures(text, &strings(&case["shown"]));
         if got != case["plain"].as_str().unwrap() {
-            wrong.push(format!("plain {text:?}\n  python: {:?}\n  rust:   {got:?}", case["plain"]));
+            wrong.push(format!("plain {text:?}\n  recorded: {:?}\n  rendered: {got:?}", case["plain"]));
         }
     }
     assert!(cases.len() >= 300);
@@ -1018,8 +1015,7 @@ fn a_token_and_its_content_id() {
 #[test]
 fn nothing_past_the_cap_is_rendered() {
     assert_eq!(md(&"**bold** ".repeat(MAX_TEXT)), None);
-    // The cap counts characters, as Python's `len` does, not bytes. What is at it is rendered, as the Python app
-    // renders it.
+    // The cap counts characters, not bytes. What is at it is rendered.
     for c in ["x", "\u{e9}", "\u{1f600}"] {
         let words = c.repeat(MAX_TEXT - 4);
         assert_eq!(md(&format!("*a* {words}")), Some(format!("<p><em>a</em> {words}</p>")));

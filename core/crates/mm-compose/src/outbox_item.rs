@@ -12,8 +12,7 @@ pub const MAX_ATTEMPTS: i64 = 5;
 /// Seconds; doubles each attempt.
 pub const BACKOFF_BASE: i64 = 20;
 pub const BACKOFF_CAP: i64 = 900;
-/// The grace window before the wire send, so Undo Send can cancel it, unless a person has set another
-/// (`kernel.send_window.DEFAULT`).
+/// The grace window before the wire send, so Undo Send can cancel it, unless a person has set another.
 pub const SEND_DELAY: i64 = 10;
 
 /// What a queued send waits for (`outbox.wait_kind`).
@@ -62,12 +61,12 @@ pub fn new_row(built: &Built, meta: &SendMeta, orig: Option<&OriginalRow>, due: 
         },
         orig_thread_id: orig.and_then(|o| o.thread_id.clone()),
         original_key: orig.and_then(|o| o.message_key),
-        envelope: python_list(&built.envelope),
+        envelope: json_list(&built.envelope),
         recipients: format!(
             "{{\"to\": {}, \"cc\": {}, \"bcc\": {}}}",
-            python_list(&built.to_disp),
-            python_list(&built.cc_disp),
-            python_list(&built.bcc_disp)
+            json_list(&built.to_disp),
+            json_list(&built.cc_disp),
+            json_list(&built.bcc_disp)
         ),
         subject: meta.subject.clone(),
         raw: built.raw.clone(),
@@ -78,22 +77,23 @@ pub fn new_row(built: &Built, meta: &SendMeta, orig: Option<&OriginalRow>, due: 
     }
 }
 
-/// A list of text as Python's `json.dumps` writes it by default: `", "` between items, and every character past
-/// ASCII escaped.
-pub fn python_list(items: &[String]) -> String {
+/// A list of text as JSON, laid out as an outbox row holds one: `", "` between items, and every character past ASCII
+/// escaped.
+pub fn json_list(items: &[String]) -> String {
     let mut out = String::from("[");
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
         }
-        python_string(item, &mut out);
+        json_string(item, &mut out);
     }
     out.push(']');
     out
 }
 
-/// One string as `json.dumps` writes it.
-pub fn python_string(text: &str, out: &mut String) {
+/// One string of such a list: a quote, a backslash and a control escaped, and every character past ASCII as `\u` and
+/// its UTF-16 units.
+pub fn json_string(text: &str, out: &mut String) {
     out.push('"');
     for c in text.chars() {
         match c {
@@ -183,7 +183,7 @@ pub fn attempts_since_delivery(r: &OutboxRow) -> i64 {
     if r.delivered { r.attempts } else { 0 }
 }
 
-/// Seconds to wait after the `attempts`-th attempt failed (`DurableQueue.backoff`).
+/// Seconds to wait after the `attempts`-th attempt failed.
 pub fn backoff(attempts: i64) -> i64 {
     let shift = u32::try_from((attempts - 1).clamp(0, 30)).unwrap_or(30);
     BACKOFF_CAP.min(BACKOFF_BASE << shift)

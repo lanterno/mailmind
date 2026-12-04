@@ -1,5 +1,4 @@
-//! A reply's body and a forward's, the text an HTML original reads as, and the quote's helpers, each as the Python
-//! app writes it.
+//! A reply's body and a forward's, the text an HTML original reads as, and the quote's helpers.
 
 use mm_compose::quote::{html_escape, own_html, quote_tail, quoted_text_html};
 use mm_compose::replies::{Original, forward_bodies, plain_from_html, reply_bodies};
@@ -24,11 +23,8 @@ fn original(fields: &[(&str, &str)]) -> Original {
     orig
 }
 
-// Each expected value below is what the Python app's `reply_bodies`, `forward_bodies`, `plain_from_html` or
-// `content.quote` gives.
-
 #[test]
-fn replies_and_forwards_are_written_as_the_python_app_writes_them() {
+fn a_reply_and_a_forward_carry_what_was_typed_and_then_the_original() {
     // a text only original
     let orig = original(&[
         ("from_name", "Ada Lovelace"),

@@ -1,6 +1,6 @@
-//! What the outbox tray lists (`compose.outbox.list_recent` and `compose.drafts.waiting`): the recent sends, each as
-//! the page sees it (`outbox_item.listed`), and the saves that should have reached their server by now and haven't
-//! (`draft_journal.listed`); and, for `/api/debug/health`, the sends in each state and the saves waiting, counted.
+//! What the outbox tray lists: the recent sends, each as the page sees it (`listed`), and the saves that should have
+//! reached their server by now and haven't (`waiting`); and, for `/api/debug/health`, the sends in each state and the
+//! saves waiting, counted.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -12,14 +12,14 @@ use serde_json::{Value, json};
 
 use crate::ports::{Row, StoredOutbox};
 
-/// The tray names a save this many seconds overdue (`draft_journal.WAITING_AFTER`).
+/// The tray names a save this many seconds overdue.
 pub const WAITING_AFTER: i64 = 30;
 /// Said of a send that went out and whose copy in Sent is still to be saved.
 pub const SENT_COPY_PENDING: &str = "Delivered; its copy in Sent is still to be saved";
 /// Said of a send that went out and whose copy in Sent couldn't be saved.
 pub const SENT_COPY_FAILED: &str = "Delivered, but its copy couldn't be saved in Sent";
 
-/// A queued send waits for a time a person chose (`outbox_item.SCHEDULED`) or to try again (`BACKOFF`).
+/// A queued send waits for a time a person chose (`SCHEDULED`) or to try again (`BACKOFF`).
 const SCHEDULED: &str = "scheduled";
 const BACKOFF: &str = "backoff";
 
@@ -28,7 +28,7 @@ fn col<'a>(r: &'a Row, name: &str) -> &'a Value {
     r.get(name).unwrap_or(&Value::Null)
 }
 
-/// Python's truth of a stored value.
+/// Whether a stored value counts as set: not null, false, zero, or an empty text, list or object.
 fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
@@ -40,13 +40,13 @@ fn truthy(v: &Value) -> bool {
     }
 }
 
-/// `value or fallback`.
+/// The value where it is set, else `fallback`.
 fn or(v: &Value, fallback: Value) -> Value {
     if truthy(v) { v.clone() } else { fallback }
 }
 
-/// A send as the outbox lists it (`outbox_item.listed`): one that went out is sent, or in error when its copy in
-/// Sent couldn't be saved; a queued one says what it waits for.
+/// A send as the outbox lists it: one that went out is sent, or in error when its copy in Sent couldn't be saved; a
+/// queued one says what it waits for.
 pub fn listed(r: &Row) -> Value {
     let recipients = match col(r, "recipients") {
         Value::String(text) => serde_json::from_str::<Value>(text).ok(),
@@ -97,8 +97,8 @@ pub fn listed(r: &Row) -> Value {
     })
 }
 
-/// A save the tray names (`draft_journal.listed`): `kept` when a read-only process kept it on this Mac, where it stays
-/// until it is saved again in a full run.
+/// A save the tray names: `kept` when a read-only process kept it on this Mac, where it stays until it is saved again
+/// in a full run.
 pub fn waiting(r: &Row) -> Value {
     json!({
         "id": col(r, "draft_id"),
@@ -111,8 +111,7 @@ pub fn waiting(r: &Row) -> Value {
     })
 }
 
-/// Saves from before this should have reached their server (`draft_journal.overdue_since`): with no push job
-/// running (read-only), every one should.
+/// Saves from before this should have reached their server: with no push job running (read-only), every one should.
 pub fn overdue_since(now: i64, pushing: bool) -> i64 {
     now - if pushing { WAITING_AFTER } else { 0 }
 }
@@ -120,7 +119,7 @@ pub fn overdue_since(now: i64, pushing: bool) -> i64 {
 pub struct Outbox {
     stored: Arc<dyn StoredOutbox>,
     clock: Arc<dyn Clock>,
-    /// Whether this process writes to a mail server, and so pushes saves (`profile.writes_allowed`).
+    /// Whether this process writes to a mail server, and so pushes saves.
     pushing: bool,
 }
 
@@ -143,12 +142,12 @@ impl Outbox {
         Ok(json!({"ok": true, "items": items, "drafts": drafts}))
     }
 
-    /// How many sends stand in each state, sent ones too (`QUEUE.counts`): what `/api/debug/health` shows.
+    /// How many sends stand in each state, sent ones too: what `/api/debug/health` shows.
     pub fn counts(&self) -> Result<BTreeMap<String, i64>, Fault> {
         self.stored.counts()
     }
 
-    /// How many saves the tray names (`len(drafts.waiting())`): those that should have reached their server by now.
+    /// How many saves the tray names: those that should have reached their server by now.
     pub fn drafts_waiting(&self) -> Result<usize, Fault> {
         let before = overdue_since(self.clock.now().whole_seconds(), self.pushing);
         Ok(self.stored.overdue(before)?.len())

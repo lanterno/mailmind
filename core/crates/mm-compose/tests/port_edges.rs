@@ -1,5 +1,5 @@
-//! #33, stated as intended: where building a message for sending stopped matching the Python app's bytes, and why what
-//! it does is right for whoever gets the message.
+//! #33, stated as intended: where building a message for sending parts from the bytes its oracle holds, and why what it
+//! does is right for whoever gets the message.
 
 #![allow(clippy::unwrap_used)]
 
@@ -41,12 +41,12 @@ fn subject_line(raw: &str) -> &str {
     raw.split("\r\n").find(|line| line.starts_with("Subject:")).unwrap()
 }
 
-/// An attached email is written again, not copied: a `message/rfc822` part can't be base64 (RFC 2046), so its line
-/// ends must be CRLF and its lines short enough to travel. What is promised is that it arrives whole: every header
-/// with its words, in its order, and the body byte for byte, with only the line ends made CRLF and a header line
-/// longer than 78 columns folded again, which unfolding takes back. Matching the bytes Python's generator made of
-/// the same message, quirk for quirk, is not promised: a Date folded again keeps its own words, and bytes that
-/// aren't ASCII in a header stay as they came (`builder::rfc822`).
+/// An attached email is written again, not copied: a `message/rfc822` part can't be base64 (RFC 2046), so its line ends
+/// must be CRLF and its lines short enough to travel. What is promised is that it arrives whole: every header with its
+/// words, in its order, and the body byte for byte, with only the line ends made CRLF and a header line longer than 78
+/// columns folded again, which unfolding takes back. Matching the bytes the builder's oracle holds for such a message,
+/// quirk for quirk, is not promised: a Date folded again keeps its own words, and bytes that aren't ASCII in a header
+/// stay as they came (`builder::rfc822`).
 #[test]
 fn an_attached_email_goes_out_whole_its_line_ends_crlf_and_a_long_header_folded_again() {
     let long = "word ".repeat(30);

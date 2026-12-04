@@ -1,6 +1,6 @@
-//! What `/api/debug/health` counts of the outbox (`compose.outbox.QUEUE.counts` and `len(compose.drafts.waiting())`):
-//! the sends in each state as stored, and the saves the tray names, which are overdue half a minute after their push
-//! was due while a push job runs, and as soon as it was due when none does.
+//! What `/api/debug/health` counts of the outbox: the sends in each state as stored, and the saves the tray names,
+//! which are overdue half a minute after their push was due while a push job runs, and as soon as it was due when none
+//! does.
 
 #![allow(clippy::unwrap_used)]
 
