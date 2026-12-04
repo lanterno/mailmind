@@ -23,11 +23,6 @@ from fixtures import world as w
 
 # The event stream goes on until the server stops.
 GETS_LEFT_OUT = {"/api/events"}
-# Names a route reads that its use case never uses, so the document rightly leaves them out: a send and a save share
-# their reading (`composition` in core/crates/mm-server/src/routes/compose.rs), and a send has no use for a save's
-# `delete`, `autosave` and `base_version`, nor a save for a send's `send_after`. Each is still refused as the wrong kind.
-READ_FOR_NOTHING = {("POST", "/api/send", "body", "delete"), ("POST", "/api/send", "body", "autosave"),
-                    ("POST", "/api/send", "body", "base_version"), ("POST", "/api/draft", "body", "send_after")}
 # What a body gives, past test_http_declared_fields.py's, for the walk to reach the names read inside a field: a draft's
 # fields are read whatever it holds, and an empty one is tried at no server.
 INSIDE = {"/api/accounts/test": {"draft": {}}}
@@ -127,8 +122,7 @@ def walk(app, world):
 @pytest.mark.timeout(600)
 def test_every_name_a_route_reads_is_one_the_document_declares(app, world, ai):
     asked = walk(app, world)
-    found = [one for one in undeclared(asked) if one not in READ_FOR_NOTHING]
-    assert READ_FOR_NOTHING <= asked, "READ_FOR_NOTHING names what no route reads now"
+    found = undeclared(asked)
     assert {name for _, path, _, name in asked if path in INSIDE and "." in name}, "INSIDE reaches no field's own"
     assert found == [], "names read that api/openapi.json doesn't declare:\n" + "\n".join(map(str, found))
     # The walk reads what it holds: every POST but the few that take no body asks a name of it, and every GET that
