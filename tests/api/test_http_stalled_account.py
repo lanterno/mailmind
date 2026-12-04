@@ -1,0 +1,95 @@
+"""An account whose server never answers holds up no other account's work, over HTTP: with a gate for each account
+(`mm_mailbox::gates`, unless MAILMIND_WORKERS says one for all), Bea's server taking a command and saying nothing delays
+only what is asked of Bea.
+
+The server answers each request on a thread of its own, so a request that waits on Bea's server holds her gate while the
+test asks for Ada's mail, and nothing here is timed: Ada's work is done while Bea's request still waits, and what must
+not happen would take as long as a session waits for an answer, a minute (`fetching::TIMEOUT_SECONDS`, `server_ops`'
+`SESSION_TIMEOUT`). `app.work` runs a job's pass on the launcher's one protocol thread, so two passes never run side by
+side there; the pass of the change queue that is held up below is the app's own (`MailCommands::drain`), as its worker
+runs it. `core/crates/mm-server/tests/gates.rs` holds the gates alone: a held gate turns away its own account's job and
+lets another account's in.
+"""
+import threading
+from urllib.parse import urlencode
+
+import pytest
+
+import stored
+from fixtures import world as w
+from waiting import wait_until
+from world_helpers import server_boxes
+
+BEAS = "bea-inbox-01-client.eml"
+RECEIPT, NEWSLETTER, BUILD = "ada-inbox-05-receipt.eml", "ada-inbox-03-newsletter.eml", "ada-inbox-04-ci.eml"
+
+
+@pytest.fixture(autouse=True)
+def a_gate_for_each_account(monkeypatch):
+    """Named before `app`, so the server starts with it: the suite also runs whole under MAILMIND_WORKERS=one, where a
+    server that never answers holds up every account, as docs/concurrency.md says."""
+    monkeypatch.setenv("MAILMIND_WORKERS", "account")
+
+
+def body_of(world, name):
+    return "/api/message/body?" + urlencode(world.copy(name))
+
+
+def queued(account):
+    return [r["id"] for r in stored.q("SELECT id FROM mail_commands WHERE account=? AND state='queued' ORDER BY id",
+                                      account)]
+
+
+def test_a_server_that_never_answers_holds_up_no_other_accounts_clicks_syncs_or_queued_changes(app, world):
+    with app.stopped():
+        world.cut_off(world.pk(BEAS), world.pk(BUILD))         # each body to be asked of its server as it opens
+    world.server.stall("EXAMINE", user=w.BEA)                   # Bea's server takes the login, then says nothing
+    hung = threading.Thread(target=app.get, args=(body_of(world, BEAS),), name="opens-beas-message", daemon=True)
+    hung.start()
+    try:
+        assert wait_until(lambda: world.server.commands_for(w.BEA, "EXAMINE")), "Bea's open never reached her server"
+        # A click.
+        filed = app.post("/api/archive", world.copy(RECEIPT))
+        assert (filed.status, filed.json["msg"], server_boxes(world, RECEIPT)) == (200, "archived", [(w.ADA, "Archive")])
+        # A change that had to queue, and the pass of the worker that carries it.
+        world.server.drop("UID MOVE", user=w.ADA)
+        assert app.post("/api/trash", world.copy(NEWSLETTER)).json["status"] == "queued"
+        app.work("commands")
+        assert (server_boxes(world, NEWSLETTER), queued(w.ADA)) == ([(w.ADA, "Trash")], [])
+        # A sync of new mail.
+        late = w.variant(NEWSLETTER, Message_ID="<issue-219@loom.example.test>", Subject="This week: six new patterns")
+        uid = world.deliver(w.ADA, "INBOX", late)
+        assert stored.q("SELECT 1 FROM messages WHERE account=? AND folder='INBOX' AND uid=?", w.ADA, uid)
+        # A message opened, its body fetched on Ada's gate.
+        opened = app.get(body_of(world, BUILD))
+        assert (opened.status, opened.json["ok"]) == (200, True)
+        assert world.server.commands_for(w.ADA, "UID FETCH")
+        assert hung.is_alive(), "each came back while Bea's open still waits on her server"
+    finally:
+        world.server.release_stalls()
+        hung.join(60)
+    assert not hung.is_alive()
+
+
+@pytest.mark.xfail(strict=True, reason="the change queue's worker tries every account's due changes in one turn "
+                   "(MailCommands::drain), each for as long as its server takes to answer: a queued change of Ada's "
+                   "waits behind Bea's until her session gives up, a minute on (#95)")
+def test_a_queued_change_goes_while_an_older_one_waits_on_another_accounts_server_that_never_answers(app, world):
+    for account, name in ((w.BEA, BEAS), (w.ADA, RECEIPT)):       # Bea's first: the worker goes oldest first
+        world.server.drop("SELECT", user=account)
+        assert app.post("/api/archive", world.copy(name)).json["status"] == "queued"
+    since = world.mark()
+    world.server.stall("SELECT", user=w.BEA)                     # from here on Bea's server says nothing
+    worker = threading.Thread(target=app.work, args=("commands",), name="the-worker's-pass", daemon=True)
+    worker.start()
+    try:
+        assert wait_until(lambda: [c for c in world.server.commands[since:]
+                                   if (c["user"], c["command"]) == (w.BEA, "SELECT")]), "Bea's change was never tried"
+        # Ada's takes a moment, and must not wait the minute Bea's session waits for an answer.
+        went = wait_until(lambda: server_boxes(world, RECEIPT) == [(w.ADA, "Archive")], timeout=10)
+        assert went, "Ada's queued change waits on Bea's server"
+        assert worker.is_alive() or queued(w.BEA), "and Bea's still waits"
+    finally:
+        world.server.release_stalls()
+        worker.join(90)
+    assert not worker.is_alive()
