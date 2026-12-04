@@ -66,4 +66,6 @@ fn a_syncs_failure_is_called_by_its_class_alone() {
     assert_eq!(error_kind(SyncError::UnknownAccount), "UNKNOWN");
     // No password to send: nothing was sent, and only a password typed again helps.
     assert_eq!(error_kind(SyncError::Server(ServerError::Failed(Fault::new("NoCredential")))), "NO_PASSWORD");
+    // The only one is written in the config file, which is never used: the same kind, since the same thing helps.
+    assert_eq!(error_kind(SyncError::Server(ServerError::Failed(Fault::new("PlaintextSecret")))), "NO_PASSWORD");
 }
