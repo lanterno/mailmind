@@ -62,9 +62,6 @@ hyper = { version = "=1.12.0", default-features = false, features = ["server", "
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio", "service"] }
 # A message's MIME structure, with the legacy charsets mail still arrives in.
 mail-parser = { version = "1.0.0", features = ["full_encoding"] }
-# The Python app's bindings to the leaves the core shares with it (mm-py), until the Rust server replaces it.
-pyo3 = { version = "0.30.1", features = ["abi3-py314"] }
-pyo3-build-config = "0.30.1"
 regex = "1.13.1"
 rusqlite = { version = "0.42", features = ["bundled-sqlcipher"] }
 # TLS to a mail server (mm-imap), on ring, whose licences fit where aws-lc's OpenSSL licence does not.
