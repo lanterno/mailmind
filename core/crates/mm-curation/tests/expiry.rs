@@ -1,6 +1,7 @@
 //! Expiry, held to the Python app's answers (tests/unit/curation/test_expire.py and test_expiry_rounds.py): which
 //! rule covers a sender, which mail is past its age, what is read of a message, then one account's pass, its turn on
-//! the gate and the background round, on fakes behind Curation's ports.
+//! the gate and the background round, on fakes behind Curation's ports. Then a shelf life as a person gives one: set,
+//! changed and cleared, and the preview of what the next round would take under it.
 
 #![allow(clippy::unwrap_used)]
 
@@ -11,11 +12,13 @@ use mm_curation::cleanup_ports::{
     Audited, LiveError, LiveHeaders, LiveInboxes, LiveSession, NamedCopy, SweepTrail, SweptAccount, SweptRows,
 };
 use mm_curation::expiry::{
-    AGE_FIELDS, Aged, Expired, Expiry, ExpiryParts, aged_from_headers, audited, expiry_hours, select_expired,
+    AGE_FIELDS, Aged, Expired, Expiry, ExpiryParts, NOT_HOURS, SHOWN, aged_from_headers, audited, expiry_hours,
+    expiry_rule, select_expired,
 };
 use mm_curation::ports::{Filing, RuleBook};
 use mm_curation::rulebook::Rules;
-use mm_kernel::errors::{Failure, Fault};
+use mm_curation::screener::NOT_A_SENDER;
+use mm_kernel::errors::{Failure, Fault, Kind};
 use mm_kernel::seams::{Clock, Moment};
 use serde_json::{Value, json};
 
@@ -62,6 +65,16 @@ fn of_the_domains_that_cover_a_sender_the_shortest_life_wins() {
 }
 
 #[test]
+fn the_rule_that_decides_is_named_with_its_hours() {
+    let expire = rules(&[("example.test", 240), ("notify.example.test", 24), ("bot@notify.example.test", 72)]);
+    let rule = |addr: &str| expiry_rule(addr, &expire).map(|(token, hours)| (token.as_str(), *hours));
+    assert_eq!(rule("Bot@Notify.Example.TEST"), Some(("bot@notify.example.test", 72)));
+    assert_eq!(rule("other@mail.notify.example.test"), Some(("notify.example.test", 24)));
+    assert_eq!(rule("someone@example.test"), Some(("example.test", 240)));
+    assert_eq!(rule("someone@person.test"), None);
+}
+
+#[test]
 fn with_no_rule_nothing_expires() {
     for addr in ["someone@person.test", ""] {
         assert_eq!(expiry_hours(addr, &rules(&[("notify-example.test", 72)])), None, "{addr:?}");
@@ -104,6 +117,12 @@ fn mail_exactly_at_its_limit_is_kept() {
 fn mail_of_unknown_age_never_expires() {
     let expire = rules(&[("notify-example.test", 72)]);
     assert!(select_expired(vec![row("a@notify-example.test", None)], &expire, NOW as f64).is_empty());
+}
+
+#[test]
+fn a_life_too_long_to_count_is_one_nothing_outlives() {
+    let expire = rules(&[("notify-example.test", i64::MAX)]);
+    assert!(select_expired(vec![row("a@notify-example.test", Some(1_000_000))], &expire, NOW as f64).is_empty());
 }
 
 // -- what expiry reads and what the audit says ---------------------------------------------------------------------
@@ -210,6 +229,8 @@ struct World {
     folders_failing: Vec<&'static str>,
     /// The folder playing Trash on the server, where the account's own isn't listed.
     trash_listed: Option<&'static str>,
+    /// The shelf lives as a change left them, once there was one.
+    saved: Mutex<Option<Vec<(String, i64)>>>,
     said: Mutex<Vec<String>>,
 }
 
@@ -228,6 +249,7 @@ impl World {
             audit_fails: false,
             folders_failing: Vec::new(),
             trash_listed: None,
+            saved: Mutex::new(None),
             said: Mutex::new(Vec::new()),
         }
     }
@@ -354,9 +376,14 @@ impl LiveInboxes for Shared {
 
 impl RuleBook for Shared {
     fn load(&self) -> Result<Rules, Fault> {
-        Ok(Rules { expire_hours: self.0.rules.clone(), ..Rules::default() })
+        let expire_hours = self.0.saved.lock().unwrap().clone().unwrap_or_else(|| self.0.rules.clone());
+        Ok(Rules { expire_hours, ..Rules::default() })
     }
-    fn change(&self, _: &mut dyn FnMut(&mut Rules) -> Result<(), Failure>) -> Result<(), Failure> {
+    fn change(&self, apply: &mut dyn FnMut(&mut Rules) -> Result<(), Failure>) -> Result<(), Failure> {
+        let mut rules = self.load()?;
+        apply(&mut rules)?;
+        self.0.tell(format!("save {:?}", rules.expire_hours));
+        *self.0.saved.lock().unwrap() = Some(rules.expire_hours);
         Ok(())
     }
 }
@@ -596,4 +623,172 @@ fn a_round_goes_to_each_account_and_moves_only_its_own_mail() {
         world.asked(&["folders_changed"]),
         ["folders_changed ada@example.test 2", "folders_changed bea@example.test 3"]
     );
+}
+
+// -- a shelf life from the person ------------------------------------------------------------------------------------
+
+/// What a refusal says, for a request that was refused.
+fn refused(answer: Result<Value, Failure>) -> String {
+    match answer {
+        Err(Failure::Problem(problem)) if problem.kind == Kind::Refused => problem.said,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+#[test]
+fn a_shelf_life_is_kept_for_one_address_or_one_domain_and_nothing_else_changes() {
+    let (world, expiry) = expiry(World::new());
+    let out = expiry.set(Some("  Bot@Other.Example.TEST "), Some(48)).unwrap();
+    assert_eq!(
+        (&out["ok"], &out["token"], &out["placed_in"], &out["reclassified"], &out["trashed"]),
+        (&json!(true), &json!("bot@other.example.test"), &json!("expire_hours"), &json!(0), &json!(false))
+    );
+    assert_eq!(out["rules"]["expire_hours"], json!({"notify-example.test": 72, "bot@other.example.test": 48}));
+    // The rule book alone: no server is asked and no mail moves until a round.
+    assert_eq!(world.said(), [r#"save [("notify-example.test", 72), ("bot@other.example.test", 48)]"#]);
+}
+
+#[test]
+fn a_shelf_life_given_again_takes_the_place_of_the_one_before() {
+    let (world, expiry) = expiry(World::new());
+    let out = expiry.set(Some("notify-example.test"), Some(24)).unwrap();
+    assert_eq!(out["rules"]["expire_hours"], json!({"notify-example.test": 24}));
+    assert_eq!(world.said(), [r#"save [("notify-example.test", 24)]"#]);
+}
+
+#[test]
+fn a_shelf_life_of_none_clears_it_and_says_it_is_in_no_list() {
+    let (_world, expiry) = expiry(World::new());
+    let out = expiry.set(Some("notify-example.test"), Some(0)).unwrap();
+    assert_eq!((&out["placed_in"], &out["rules"]["expire_hours"]), (&json!(null), &json!({})));
+}
+
+#[test]
+fn clearing_takes_a_shelf_life_kept_before_that_names_no_one_sender() {
+    let (world, expiry) = expiry(World { rules: rules(&[("7 news@loom.example.test", 48)]), ..World::new() });
+    assert_eq!(refused(expiry.set(Some("7 news@loom.example.test"), Some(24))), NOT_A_SENDER);
+    assert_eq!(expiry.set(Some("7 news@loom.example.test"), Some(0)).unwrap()["rules"]["expire_hours"], json!({}));
+    assert_eq!(world.said(), ["save []"]);
+}
+
+#[test]
+fn what_names_no_sender_or_no_hours_is_refused_and_nothing_is_saved() {
+    let (world, expiry) = expiry(World::new());
+    for token in [None, Some(""), Some("loom"), Some("lin@example.test, bea@example.test")] {
+        assert_eq!(refused(expiry.set(token, Some(48))), NOT_A_SENDER, "{token:?}");
+        assert_eq!(refused(expiry.preview(token, Some(48))), NOT_A_SENDER, "{token:?}");
+    }
+    for hours in [None, Some(-1)] {
+        assert_eq!(refused(expiry.set(Some("notify-example.test"), hours)), NOT_HOURS, "{hours:?}");
+    }
+    for hours in [None, Some(-1), Some(0)] {
+        assert_eq!(refused(expiry.preview(Some("notify-example.test"), hours)), NOT_HOURS, "{hours:?}");
+    }
+    assert!(world.said().is_empty());
+}
+
+// -- what the next round would take under one ------------------------------------------------------------------------
+
+const NEW_YEAR_2020: &str = "2020-01-01T00:00:00+00:00";
+
+fn example(account: &str, from: &str, uid: u32) -> Value {
+    json!({"account": account, "from_addr": from, "subject": format!("note {uid}"), "arrived": NEW_YEAR_2020})
+}
+
+#[test]
+fn a_preview_says_what_the_next_round_would_take_and_takes_nothing() {
+    let (world, expiry) = expiry(World::new());
+    assert_eq!(
+        expiry.preview(Some("Notify-Example.test"), Some(72)).unwrap(),
+        json!({
+            "token": "notify-example.test",
+            "hours": 72,
+            "count": 2,
+            "examples": [example(ADA, "bot@notify-example.test", 1), example(ADA, "alerts@notify-example.test", 2)],
+            "results": [{"account": ADA, "count": 2, "error": null}],
+        })
+    );
+    assert_eq!(
+        world.said(),
+        ["accounts", "open ada@example.test", "examine INBOX", "search notify-example.test", "logout"]
+    );
+    assert_eq!(world.inbox(ADA, |inbox| inbox.len()), 3);
+    // The round takes what the preview said.
+    assert_eq!(expiry.account(&account(ADA), false).unwrap()["moved"], 2);
+}
+
+#[test]
+fn a_preview_is_of_the_hours_asked_about_and_saves_none_of_them() {
+    let (world, expiry) = expiry(World::new());
+    // An hour is no longer than the newest note has been here; half a year is longer than none of them.
+    assert_eq!(expiry.preview(Some("notify-example.test"), Some(1)).unwrap()["count"], 2);
+    world.inbox(ADA, |inbox| inbox.extend([note(4, "bot@notify-example.test", NOW - 3 * HOUR)]));
+    assert_eq!(expiry.preview(Some("notify-example.test"), Some(2)).unwrap()["count"], 3);
+    assert_eq!(expiry.preview(Some("notify-example.test"), Some(200_000)).unwrap()["count"], 0);
+    assert!(world.asked(&["save", "audit", "move", "forget"]).is_empty());
+}
+
+#[test]
+fn a_preview_asks_the_server_for_that_rules_senders_alone() {
+    let world = World { rules: rules(&[("notify-example.test", 72), ("news.example.test", 24)]), ..World::new() };
+    let (world, expiry) = expiry(world);
+    let out = expiry.preview(Some("alerts@notify-example.test"), Some(24)).unwrap();
+    assert_eq!((&out["count"], &out["examples"]), (&json!(1), &json!([example(ADA, "alerts@notify-example.test", 2)])));
+    assert_eq!(world.asked(&["search"]), ["search alerts@notify-example.test"]);
+}
+
+#[test]
+fn a_preview_leaves_to_another_rule_the_mail_that_rule_decides() {
+    // The sender's own rule decides its mail, whether it takes it sooner or keeps it longer than its domain's would.
+    for own in [24, 200_000] {
+        let world =
+            World { rules: rules(&[("notify-example.test", 72), ("alerts@notify-example.test", own)]), ..World::new() };
+        let (_world, expiry) = expiry(world);
+        let out = expiry.preview(Some("notify-example.test"), Some(72)).unwrap();
+        assert_eq!(out["examples"], json!([example(ADA, "bot@notify-example.test", 1)]), "{own}");
+    }
+}
+
+#[test]
+fn a_preview_names_the_newest_few_and_counts_them_all() {
+    let (world, expiry) = expiry(World { emails: vec![ADA, BEA], ..World::new() });
+    world.inbox(BEA, |inbox| {
+        inbox.clear();
+        inbox.extend((1..=6).map(|n| note(n, "bot@notify-example.test", OLD + i64::from(n) * HOUR)));
+    });
+    let out = expiry.preview(Some("notify-example.test"), Some(72)).unwrap();
+    assert_eq!(out["count"], 8);
+    assert_eq!(
+        out["results"],
+        json!([{"account": ADA, "count": 2, "error": null}, {"account": BEA, "count": 6, "error": null}])
+    );
+    let shown: Vec<(&str, &str)> = out["examples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (e["account"].as_str().unwrap(), e["subject"].as_str().unwrap()))
+        .collect();
+    assert_eq!(shown.len(), SHOWN);
+    assert_eq!(shown, [(BEA, "note 6"), (BEA, "note 5"), (BEA, "note 4"), (BEA, "note 3"), (BEA, "note 2")]);
+    assert_eq!(out["examples"][0]["arrived"], "2020-01-01T06:00:00+00:00");
+}
+
+#[test]
+fn an_account_whose_server_cant_say_is_named_by_its_class_and_the_others_still_count() {
+    let world = World { emails: vec![ADA, BEA], unreachable: vec![ADA], ..World::new() };
+    let (_world, expiry) = expiry(world);
+    let out = expiry.preview(Some("notify-example.test"), Some(72)).unwrap();
+    assert_eq!(out["count"], 2);
+    assert_eq!(
+        out["results"],
+        json!([{"account": ADA, "count": 0, "error": "OSError"}, {"account": BEA, "count": 2, "error": null}])
+    );
+}
+
+#[test]
+fn a_preview_the_connection_loses_hangs_up_and_says_so_by_its_class() {
+    let (world, expiry) = expiry(World { lost: vec!["notify-example.test"], ..World::new() });
+    let out = expiry.preview(Some("notify-example.test"), Some(72)).unwrap();
+    assert_eq!((&out["count"], &out["results"]), (&json!(0), &json!([{"account": ADA, "count": 0, "error": "abort"}])));
+    assert_eq!(world.asked(&["logout", "hangup"]), ["hangup"]);
 }

@@ -3,7 +3,7 @@
 
 use mm_curation::cleanup::{BUCKETS, LIMIT, MIN_COUNT, age_in_days, noise_score, ranked};
 use mm_curation::ports::NoisySender;
-use mm_curation::rulebook::{Rules, decided, is_token, names_a_sender, token_of};
+use mm_curation::rulebook::{Rules, decided, is_shelf_life, is_token, names_a_sender, token_of};
 use serde_json::json;
 
 const NOW: f64 = 1_800_000_000.0;
@@ -54,6 +54,28 @@ fn a_token_is_an_address_or_a_domain() {
     assert_eq!(token_of("  Lin@Example.test "), "lin@example.test");
     assert!(is_token("lin@example.test") && is_token("example.test"));
     assert!(!is_token("lin") && !is_token(""));
+}
+
+#[test]
+fn a_shelf_life_is_set_changed_and_cleared_and_keep_and_block_stay() {
+    let mut rules = Rules::default();
+    rules.add("news@loom.example.test", "keep");
+    rules.set_expiry("news@loom.example.test", 48);
+    rules.set_expiry("loom.example.test", 720);
+    rules.set_expiry("news@loom.example.test", 24);
+    assert_eq!(rules.expire_hours, [("news@loom.example.test".to_owned(), 24), ("loom.example.test".to_owned(), 720)]);
+    // Removing the keep leaves the shelf life, and clearing the shelf life leaves the keep.
+    rules.remove("news@loom.example.test");
+    assert_eq!(rules.expire_hours.len(), 2);
+    rules.add("news@loom.example.test", "keep");
+    for none in [0, -1] {
+        rules.set_expiry("news@loom.example.test", none);
+        assert_eq!(rules.expire_hours, [("loom.example.test".to_owned(), 720)]);
+    }
+    assert_eq!(rules.list("keep_senders"), ["news@loom.example.test"]);
+    // What is set is what is read back: the one check both make.
+    assert!(is_shelf_life(1) && !is_shelf_life(0) && !is_shelf_life(-1));
+    assert_eq!(Rules::normalized(&rules.for_saving()).expect("rules").expire_hours, rules.expire_hours);
 }
 
 /// A keep or block names one address or one domain, as `rulebook.names_a_sender` holds them: a number pasted before an
