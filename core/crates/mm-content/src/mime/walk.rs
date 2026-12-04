@@ -1,7 +1,8 @@
-//! The leaves of a message in the order the Python app numbered them, and what each says of itself.
+//! The leaves of a message in the order their part ids number them, and what each says of itself.
 //!
-//! The Python app walked a message depth first, an attached email as one leaf whatever it held, and counted every
-//! part that is not a multipart from 1. Stored part ids are those numbers, so this counts the same way.
+//! A message is walked depth first, an attached email as one leaf whatever it holds, and every part that is not a
+//! multipart counts from 1. The part ids in a database the Python app wrote are those numbers, so the count stays
+//! as it is.
 
 use mail_parser::{HeaderName, Message, MessagePart};
 
@@ -57,8 +58,8 @@ impl<'m> Iterator for Walk<'m> {
     }
 }
 
-/// A part with nothing in it at all, between two delimiters that follow each other: Python's parser read the second
-/// as repeating the first, and no part stood between them. Before the close delimiter it did find one, empty.
+/// A part with nothing in it at all, between two delimiters that follow each other: the second repeats the first, and
+/// no part stands between them. Before the close delimiter there is one, empty.
 fn between_delimiters(part: &MessagePart<'_>) -> bool {
     part.headers().is_empty() && part.raw().is_empty()
 }
@@ -68,7 +69,7 @@ fn maintype<'m>(part: &MessagePart<'m>) -> &'m str {
     part.content_type().map_or("", |content_type| content_type.ctype())
 }
 
-/// What a leaf says of itself in its headers, read as Python's `email` read them.
+/// What a leaf says of itself in its headers.
 pub(super) struct Facts {
     /// The media type, lowercase: `text/plain` for a type that won't read.
     pub content_type: String,
@@ -87,7 +88,7 @@ impl Facts {
         let disposition = disposition_header.map_or_else(String::new, |found| header::first_word(found.raw_value()));
         let named = |content_type: Option<mail_parser::ContentType<'_>>, name: &str| {
             let value = content_type.and_then(|content_type| content_type.attribute(name));
-            value.map(|value| header::py_strip(value).to_owned())
+            value.map(|value| header::stripped(value).to_owned())
         };
         let filename = match disposition_header.and_then(|found| found.value().as_content_type()) {
             Some(parsed) if parsed.has_attribute("filename") => {
@@ -145,8 +146,8 @@ fn content_type(part: &MessagePart<'_>) -> String {
     }
 }
 
-/// A Content-Type mail-parser couldn't read, as Python read it: what comes before its first semicolon, lowercase,
-/// when that holds one slash (a cut-off `application/`), else text/plain.
+/// A Content-Type mail-parser couldn't read: what comes before its first semicolon, lowercase, when that holds one
+/// slash (a cut-off `application/`), else text/plain.
 fn written_type(part: &MessagePart<'_>) -> String {
     let written = part.headers().all(HeaderName::ContentType).next().map(|found| header::first_word(found.raw_value()));
     written.filter(|kind| kind.matches('/').count() == 1).unwrap_or_else(|| "text/plain".to_owned())

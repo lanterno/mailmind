@@ -1,12 +1,11 @@
-//! A mail body as the document its frame loads, and an attachment's image as the document its preview loads
-//! (`mailmind.content.frame`).
+//! A mail body as the document its frame loads, and an attachment's image as the document its preview loads.
 //!
 //! The frame's look is its parent's to give, so this holds no style. `<base target="_blank">` is there for a click
 //! the parent hasn't caught yet: a sandbox with no popups stops a new tab, so the frame stays on the message.
 //!
 //! HTML given to `of_html` must have been through the sanitizer.
 
-/// `html.escape` with quotes: text as HTML shows it, and safe in an attribute.
+/// Text as HTML shows it, and safe in an attribute: `&`, `<`, `>` and both quotes escaped.
 pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -22,7 +21,7 @@ pub fn escape(text: &str) -> String {
     out
 }
 
-/// Standard base64, padded, as `base64.b64encode` writes it.
+/// Standard base64, padded (RFC 4648).
 pub fn base64(data: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);

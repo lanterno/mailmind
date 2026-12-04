@@ -10,9 +10,7 @@
 //! line break, no backslash, and every string and bracket closed by its own match. See `written`, where the rule
 //! stands for all of it.
 //!
-//! It is the Python app's sanitizer, answer for answer, but for the comment marks, which that one let through:
-//! tests/unit/content/test_sanitize_in_rust.py holds the two together. Where Python's `str` and `re` read text their
-//! own way, `super::text` reads it as they did.
+//! What white space is, what a character's lowercase is and what ignoring case matches are `super::text`'s to say.
 
 use std::borrow::Cow;
 use std::fmt::Write as _;
@@ -246,8 +244,8 @@ pub(crate) static DATA_IMAGE: LazyLock<Regex> =
 
 /// What drops a rule's selector, matched on `text::i_folded`.
 static BAD_SELECTOR: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)url\(|expression|javascript:|[<>{}\\]"));
-/// What an `@media`, `@supports` or `@layer` prelude may hold: Python's `\w` (a letter, a number or `_`) and a few
-/// marks. Python's `$` also stands before a final line break.
+/// What an `@media`, `@supports` or `@layer` prelude may hold: a letter, a number or `_`, and a few marks. One line
+/// break may end it.
 static PRELUDE: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A[\p{L}\p{N}_ \t()\[\]:,.%/*+\-]*\n?\z"));
 
 /// What the CSS sanitizer reads of the message it is part of, and tells it back.
@@ -481,8 +479,7 @@ fn decode_escapes(s: &str) -> Cow<'_, str> {
         return Cow::Borrowed(s);
     }
     let hex = HEX_ESCAPE.replace_all(s, |caps: &Captures<'_>| {
-        // NUL, a number past Unicode and a surrogate read as U+FFFD. Python wrote a surrogate as a lone one, which no
-        // Rust string holds, and nothing the sanitizer asks of a character tells the two apart.
+        // NUL, a number past Unicode and a surrogate read as U+FFFD: no string holds a lone surrogate.
         let decoded = u32::from_str_radix(&caps[1], 16).ok().filter(|cp| *cp != 0).and_then(char::from_u32);
         String::from(decoded.unwrap_or(char::REPLACEMENT_CHARACTER))
     });

@@ -17,7 +17,7 @@ Subject: the second one is never read\r\n\
 \r\n";
 
 #[test]
-fn the_fields_a_sync_stores_are_read_as_pythons_email_read_them() {
+fn the_fields_a_sync_stores_are_read_from_the_header_block() {
     let f = fields(HEADERS);
     assert_eq!(f.from_name, "Ad\u{e1} Lovelace");
     assert_eq!(f.from_addr, "ada@example.test");

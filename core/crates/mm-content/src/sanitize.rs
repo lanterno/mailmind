@@ -5,9 +5,8 @@
 //! an allowlist, and leaves out scripts, handlers, schemes it doesn't keep, embedded objects and, unless the person
 //! asks for them, remote images, which would tell a sender the message was opened.
 //!
-//! `html` is the HTML sanitizer and `css` the CSS one under it, for `style` attributes and `<style>` sheets. The
-//! Python app's sanitizer was the model: the core answers as it did, except where a browser reads the HTML otherwise,
-//! when the browser's reading wins.
+//! `html` is the HTML sanitizer and `css` the CSS one under it, for `style` attributes and `<style>` sheets. The HTML
+//! is read as a browser reads it, and where a rule here and a browser's reading part, the browser's reading wins.
 
 pub mod css;
 mod dropped;

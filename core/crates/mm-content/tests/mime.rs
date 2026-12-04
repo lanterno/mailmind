@@ -1,7 +1,5 @@
-//! Reading a raw message, as the Python app read it: every expected value here is what
-//! `mailmind.content.mime.parse`, `extract_part` and `inline_parts` returned for the same bytes before they called
-//! this crate, except where a test says the answer changed and why. The Python suite holds the two to the same
-//! answers over many more messages (tests/unit/content/test_mime_in_rust.py).
+//! Reading a raw message (`parse`, `extract_part` and `inline_parts`): its text and its HTML, the parts it offers by
+//! their numbers, and the headers the reader shows.
 
 use std::borrow::Cow;
 
@@ -186,7 +184,7 @@ fn an_unnamed_invite_is_listed_as_invite_ics() {
 
 #[test]
 fn an_attached_email_is_one_leaf_and_comes_as_it_was_sent() {
-    // Python wrote the email out again from what it had parsed, with LF line ends: 53 bytes, where it was sent in 56.
+    // Its size is as it was sent, CRLF line ends and all: 56 bytes.
     let inner = "From: Bo <bo@example.test>\r\nSubject: Inner\r\n\r\ninner text";
     let raw = message(&format!(
         "Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nfyi\r\n--b\r\n\
@@ -242,7 +240,7 @@ fn file_names_read_as_their_senders_wrote_them() {
 
 #[test]
 fn a_percent_sign_that_starts_no_escape_in_a_file_name_stays_as_written() {
-    // Python's unquote_to_bytes kept it, cut off at the value's end too.
+    // It stays, one cut off at the value's end too.
     let named = |headers: &str| {
         let raw = message(&format!("{headers}\r\n\r\n<b>x</b>\r\n"));
         parse(&raw).attachments.into_iter().map(|a| a.filename).collect::<Vec<_>>()
@@ -252,7 +250,7 @@ fn a_percent_sign_that_starts_no_escape_in_a_file_name_stays_as_written() {
     assert_eq!(named("Content-Type: text/html; name*=utf-8''r%C3%A9%ZZ"), ["r\u{e9}%ZZ"]);
     assert_eq!(named("Content-Type: text/html; name*0*=utf-8''a%; name*1*=%41"), ["a%A"]);
     assert_eq!(named("Content-Type: text/html\r\nContent-Disposition: attachment; filename*=a%"), ["a%"]);
-    // With one `'`, Python read no parameter, and the part is the body.
+    // With one `'`, the value is no parameter, and the part is the body.
     let raw = message("Content-Type: text/html; name*=utf-8'%\r\n\r\n<b>x</b>\r\n");
     assert_eq!(parse(&raw).html.as_deref(), Some("<b>x</b>\r\n"));
 }
@@ -260,10 +258,9 @@ fn a_percent_sign_that_starts_no_escape_in_a_file_name_stays_as_written() {
 // -- transfer encodings and charsets -------------------------------------------------------------------------------
 
 #[test]
-fn quoted_printable_decodes_as_python_decoded_it() {
+fn quoted_printable_keeps_what_is_no_escape_and_joins_at_soft_breaks() {
     // `=ZZ` and a lone `=` stay, `==` is one `=`, and white space at a line's end stays. An `=` that only blanks
-    // follow to the end of the line is a soft break: Python kept the `=` and the blanks, where RFC 2045 says a
-    // transport may have added them.
+    // follow to the end of the line is a soft break: RFC 2045 says a transport may have added them.
     let raw = message(
         "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n\
          caf=C3=A9 soft=\r\nbreak, 100=ZZ, =3d, ==, trailing  \r\nend=  \r\nnext\r\n",
@@ -273,8 +270,7 @@ fn quoted_printable_decodes_as_python_decoded_it() {
 
 #[test]
 fn base64_decodes_what_it_can() {
-    // Python gave back the encoded text whole when its length left one character over; what decodes is the better
-    // answer.
+    // A length that leaves one character over doesn't give the encoded text back whole: what decodes is the answer.
     let raw = message("Content-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\naGVsbG8gd");
     assert_eq!(text(&raw).as_deref(), Some("hello "));
 }
@@ -289,7 +285,7 @@ fn uuencode_decodes() {
 
 #[test]
 fn a_charset_reads_as_a_browser_reads_it() {
-    // Python read iso-8859-1's bytes 0x80 to 0x9F as control characters; every browser and mail client reads them as
+    // iso-8859-1's bytes 0x80 to 0x9F are control characters; every browser and mail client reads them as
     // windows-1252's euro sign and curly quotes, which is what a sender meant.
     let raw = message("Content-Type: text/plain; charset=iso-8859-1\r\n\r\ncaf\u{e9}\r\n");
     let raw = [&raw[..raw.len() - 7], b"caf\xe9 \x80\r\n"].concat();
@@ -300,7 +296,7 @@ fn a_charset_reads_as_a_browser_reads_it() {
 
 #[test]
 fn a_charset_no_one_knows_is_read_as_utf8() {
-    // Python gave an empty text: the message showed nothing at all.
+    // An empty text would show nothing of the message at all.
     let raw = message("Content-Type: text/plain; charset=x-unknown\r\n\r\ncaf\u{e9}\r\n");
     assert_eq!(text(&raw).as_deref(), Some("caf\u{e9}\r\n"));
 }
@@ -344,7 +340,7 @@ fn a_message_cut_off_keeps_the_part_it_was_cut_in() {
     let at_a_delimiter =
         message("Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b");
     assert_eq!(part(&at_a_delimiter, 2), Some((Vec::new(), "text/plain".to_owned())));
-    // Cut off after the CR of the delimiter's line break, which ended the line for Python as a lone CR does.
+    // Cut off after the CR of the delimiter's line break, which ends the line as a lone CR does.
     for cut in ["--b\r", "--b \r"] {
         let after_a_cr = message(&format!(
             "Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n{cut}"
@@ -369,8 +365,8 @@ fn delimiters_with_nothing_between_hold_no_part_but_one_before_the_close_does() 
 
 #[test]
 fn a_multipart_with_an_empty_boundary_splits_at_lines_of_two_dashes() {
-    // RFC 2046 has no empty boundary, but Python split at `--` lines, and mail-parser read no parts at all: the HTML
-    // in this one would have been lost.
+    // RFC 2046 has no empty boundary. One splits at `--` lines, where mail-parser reads no parts at all: the HTML in
+    // this one would be lost.
     let nested = message(
         "Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nfirst\r\n\
          --b\r\nContent-Type: multipart/alternative; boundary=\"\"\r\n\r\npre\r\n--\r\nContent-Type: text/html\r\n\r\n\
@@ -378,7 +374,7 @@ fn a_multipart_with_an_empty_boundary_splits_at_lines_of_two_dashes() {
     );
     assert_eq!(parse(&nested).html.as_deref(), Some("<b>x</b>"));
     assert_eq!(part(&nested, 3), Some((b"Bo\r\n---".to_vec(), "text/plain".to_owned())));
-    // An unquoted empty boundary is none, as Python read it: the body is the text.
+    // An unquoted empty boundary is none: the body is the text.
     let bare =
         message("Content-Type: multipart/mixed; boundary=\r\n\r\n--\r\nContent-Type: text/plain\r\n\r\nhi\r\n----\r\n");
     assert_eq!(text(&bare).as_deref(), Some("--\r\nContent-Type: text/plain\r\n\r\nhi\r\n----\r\n"));
@@ -386,7 +382,7 @@ fn a_multipart_with_an_empty_boundary_splits_at_lines_of_two_dashes() {
 
 #[test]
 fn a_bare_boundary_with_no_equals_is_an_empty_one() {
-    // Python read `boundary` alone as `boundary=""`, after any other parameter too, and split at `--` lines.
+    // `boundary` alone reads as `boundary=""`, after any other parameter too, and splits at `--` lines.
     for header in ["boundary", "boundary ", "charset=x; boundary"] {
         let raw = message(&format!(
             "Content-Type: multipart/mixed; {header}\r\n\r\npre\r\n--\r\nContent-Type: text/plain\r\n\r\nfirst\r\n--\r\n\r\nsecond\r\n"
@@ -397,9 +393,8 @@ fn a_bare_boundary_with_no_equals_is_an_empty_one() {
 }
 
 #[test]
-fn a_parameter_after_a_vertical_tab_reads_as_python_read_it() {
-    // Python took a vertical tab, a form feed or \x1c to \x1f for white space at a name's edges, and at a boundary's
-    // end.
+fn a_vertical_tab_at_a_parameter_names_edge_is_white_space() {
+    // A vertical tab, a form feed or \x1c to \x1f is white space at a name's edges, and at a boundary's end.
     let body = "\r\n\r\n--b1\r\nContent-Type: text/plain\r\n\r\nfirst\r\n--b1\r\nContent-Type: text/html\r\n\r\n\
                 <b>x</b>\r\n--b1--\r\n";
     for param in
@@ -416,7 +411,7 @@ fn a_parameter_after_a_vertical_tab_reads_as_python_read_it() {
         "Content-Type: text/plain; \x0bcharset=iso-8859-2\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n=B1\r\n",
     );
     assert_eq!(text(&charset).as_deref(), Some("\u{105}\r\n"));
-    // One inside a name, or at the start of a value, Python kept.
+    // One inside a name, or at the start of a value, stays.
     let inside = message(&format!("Content-Type: multipart/mixed; bound\x0bary=\"b1\"{body}"));
     assert_eq!(part(&inside, 2), None);
     let value_start = message(
@@ -427,8 +422,8 @@ fn a_parameter_after_a_vertical_tab_reads_as_python_read_it() {
 
 #[test]
 fn a_value_a_vertical_tab_and_a_quote_start_is_the_tab_alone() {
-    // Python's token ended at the quote, a blank or a special after the tab, so the value was the tab alone, no name
-    // once stripped, and the part was the body its type makes it.
+    // The value's token ends at the quote, a blank or a special after the tab, so the value is the tab alone, no name
+    // once stripped, and the part is the body its type makes it.
     let raw = message(
         "Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/html; charset=\"gbk\"; \
          name=\x0b\"a.pdf\"\r\n\r\n<b>x</b>\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b--\r\n",
@@ -442,14 +437,14 @@ fn a_value_a_vertical_tab_and_a_quote_start_is_the_tab_alone() {
         assert_eq!(parsed.html.as_deref(), Some("<b>x</b>\r\n"), "{value:?}");
         assert!(parsed.attachments.is_empty(), "{value:?}");
     }
-    // One a byte of a token follows Python read on, as a file name.
+    // One a byte of a token follows is read on, as a file name.
     let named = message("Content-Type: text/html; name=\x0ba.pdf\r\n\r\n<b>x</b>\r\n");
     assert_eq!(parse(&named).attachments, [file(1, "a.pdf", "text/html", 10)]);
 }
 
 #[test]
 fn a_name_a_vertical_tab_and_a_blank_start_is_no_parameter() {
-    // Python's token for the name was the tab alone, with no `=` after it: no name, and the part is its body.
+    // The name's token is the tab alone, with no `=` after it: no name, and the part is its body.
     for param in ["\x0b name=\"a.pdf\"", "\x0c\x1d\tname=a.pdf"] {
         let raw = message(&format!("Content-Type: text/html; charset=x;{param}\r\n\r\n<b>x</b>\r\n"));
         let parsed = parse(&raw);
@@ -459,14 +454,14 @@ fn a_name_a_vertical_tab_and_a_blank_start_is_no_parameter() {
     let body = "\r\n\r\n--b1\r\nContent-Type: text/plain\r\n\r\nfirst\r\n--b1--\r\n";
     let unread = message(&format!("Content-Type: multipart/mixed; charset=x;\x0b boundary=\"b1\"{body}"));
     assert_eq!(part(&unread, 1), None);
-    // After a blank, Python took the tab for white space too, and read the name.
+    // After a blank, the tab is white space too, and the name is read.
     let read = message(&format!("Content-Type: multipart/mixed; charset=x; \x0b boundary=\"b1\"{body}"));
     assert_eq!(part(&read, 1), Some((b"first".to_vec(), "text/plain".to_owned())));
 }
 
 #[test]
-fn a_disposition_after_a_vertical_tab_reads_as_python_read_it() {
-    // Python read Content-Disposition's parameters as it read Content-Type's.
+fn a_dispositions_parameters_read_as_a_content_types_do() {
+    // A vertical tab reads in a Content-Disposition's parameters as it does in a Content-Type's.
     for param in ["\x0bfilename=\"a.pdf\"", "filename\x1c=a.pdf", "charset=x;\x0cfilename=\"a.pdf\""] {
         let raw = message(&format!(
             "Content-Type: text/html\r\nContent-Disposition: attachment; {param}\r\n\r\n<b>x</b>\r\n"
@@ -484,7 +479,7 @@ fn a_disposition_after_a_vertical_tab_reads_as_python_read_it() {
 
 #[test]
 fn a_boundary_ends_at_its_last_byte_that_isnt_a_blank_inside_its_quotes_too() {
-    // Python's get_boundary stripped the boundary on the right once its quotes were off.
+    // The boundary is stripped on the right once its quotes are off.
     let body = "\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b--\r\n";
     for param in ["boundary=\"b\t\"", "boundary=\"b \x0b\"", "boundary= \"b \t \" ; charset=x"] {
         let raw = message(&format!("Content-Type: multipart/mixed; {param}{body}"));
@@ -501,7 +496,7 @@ fn a_boundary_ends_at_its_last_byte_that_isnt_a_blank_inside_its_quotes_too() {
 
 #[test]
 fn a_boundary_whose_quote_never_closed_is_an_empty_one() {
-    // Python read `boundary="` with only blanks after the quote as `boundary=""`, and split at `--` lines.
+    // `boundary="` with only blanks after the quote reads as `boundary=""`, and splits at `--` lines.
     for header in ["boundary=\"", "boundary = \" ", "charset=x; boundary=\""] {
         let raw = message(&format!(
             "Content-Type: multipart/mixed; {header}\r\n\r\npre\r\n--\r\nContent-Type: text/plain\r\n\r\nfirst\r\n--\r\n\r\nsecond\r\n"
@@ -540,7 +535,7 @@ fn a_header_block_ends_at_its_first_line_that_isnt_a_header() {
 
 #[test]
 fn a_first_header_line_of_blanks_alone_is_left_out_and_the_block_goes_on() {
-    // Python read it as a fold with nothing to fold into, and left it out; mail-parser ended the block there.
+    // It is a fold with nothing to fold into, and is left out, where mail-parser ends the block there.
     let message_first = b" \r\nFrom: a@example.test\r\nContent-Type: text/html\r\n\r\n<b>x</b>\r\n";
     assert_eq!(parse(message_first).html.as_deref(), Some("<b>x</b>\r\n"));
     for blanks in [" \r\n", "\t\t\n", " \r\n \r\n"] {
@@ -561,7 +556,7 @@ fn the_first_content_type_of_a_part_is_its_type() {
 
 #[test]
 fn lines_ending_in_cr_alone_read_as_lines() {
-    // Python kept the lone CRs in the text, which a page shows as spaces.
+    // Each line ends in CRLF: a lone CR left in the text would show as a space on a page.
     let raw = b"From: a@example.test\rTo: bo@example.test\rContent-Type: text/plain\r\rline one\rline two\r";
     let parsed = parse(raw);
     assert_eq!(parsed.text.as_deref(), Some("line one\r\nline two\r\n"));
@@ -570,8 +565,8 @@ fn lines_ending_in_cr_alone_read_as_lines() {
 
 #[test]
 fn a_lone_cr_ends_a_delimiter_line_and_the_line_before_one() {
-    // Python ended a body's lines at a lone CR too: the part after the delimiter keeps its Content-Type, and one
-    // after a lone CR is found.
+    // A body's lines end at a lone CR too: the part after the delimiter keeps its Content-Type, and one after a lone
+    // CR is found.
     for (before, after) in [("\r\n", "\r"), ("\r", "\r\n"), ("\r", "\r"), ("\r\n", " \r")] {
         let raw = message(&format!(
             "Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi{before}\
@@ -603,7 +598,7 @@ fn a_date_is_written_the_rfc_5322_way_when_it_reads_as_one() {
     assert_eq!(date("2 Nov 2026 12:00 GMT"), "Mon, 02 Nov 2026 12:00:00 +0000");
     assert_eq!(date("Mon, 2 Nov 26 12:00:00"), "Mon, 02 Nov 2026 12:00:00 -0000");
     assert_eq!(date("=?utf-8?q?not_a_date?="), "not a date");
-    // Python's parse failed whole on a year past 9999, and the message with it.
+    // A year past 9999 is no date: it stays as it came, and the message still reads.
     assert_eq!(
         date("Mon, 2 Nov 99999999999999999999 12:00:00 +0000"),
         "Mon, 2 Nov 99999999999999999999 12:00:00 +0000"
@@ -611,7 +606,7 @@ fn a_date_is_written_the_rfc_5322_way_when_it_reads_as_one() {
 }
 
 #[test]
-fn addresses_are_written_as_python_wrote_them() {
+fn addresses_are_written_out_on_one_line() {
     let to = parse(
         b"From: a@example.test\r\nTo: Bo  Lin <bo@example.test>, bo, Ann <>, \"quoted local\"@example.test, \
           <@relay.example.test:cy@example.test>, Di <di@ example.test>, =?utf-8?q?Caf=C3=A9?= <x@example.test>, \

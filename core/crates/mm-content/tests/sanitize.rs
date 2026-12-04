@@ -1,8 +1,6 @@
-//! The HTML sanitizer. Where Python's html.parser and a browser read the input alike, every expected value here is
-//! what `sanitize` in mailmind/content/sanitize/html.py gave for the same input, before it called this crate. Where
-//! they don't, the browser's reading wins, and the test says what a browser reads. Every output, hostile input's
-//! above all, is read back as a browser would read it and held to the allowlist. The Python suite holds the two
-//! sanitizers to the same answers over many more (tests/unit/content/test_sanitize_in_rust.py).
+//! The HTML sanitizer: every expected value here is what `sanitize` gives for an input. Where a browser's reading of
+//! the input decides the answer, the test says what a browser reads. Every output, hostile input's above all, is read
+//! back as a browser would read it and held to the allowlist.
 
 use mm_content::sanitize::{Blocked, FOLD_CLOSE, FOLD_OPEN, Read, read, sanitize, without_fold};
 
@@ -100,7 +98,7 @@ fn holds(cases: &[(&str, bool, bool, &str, [usize; 3])]) {
     }
 }
 
-/// tests/security/test_sanitize.py's attacks, a representative of each class a red team tried.
+/// The attacks: a representative of each class a red team tried.
 const ATTACKS: &[&str] = &[
     "<script>alert(1)</script>x",
     "<img src=x onerror=alert(1)>",
@@ -282,8 +280,8 @@ fn nothing_of_a_dropped_element_is_shown() {
     ]);
 }
 
-/// A message may leave its `</head>` out. Python dropped all after the `<head>` then; a browser ends the head at the
-/// first tag that can't be in one, or at text, and shows the rest. Chromium shows the text of each written here.
+/// A message may leave its `</head>` out. A browser ends the head at the first tag that can't be in one, or at text,
+/// and shows the rest. Chromium shows the text of each written here.
 #[test]
 fn a_head_ends_where_a_browser_ends_it() {
     holds(&[
@@ -315,7 +313,7 @@ fn a_head_ends_where_a_browser_ends_it() {
 }
 
 /// A head's style sheet applies as one in the body does, and Chromium applies one in a head's `<noscript>` too, with
-/// scripting off. Python dropped them with the head, so a newsletter styled from its head showed plainer than sent.
+/// scripting off. Dropped with the head, they would leave a newsletter styled from its head plainer than sent.
 #[test]
 fn a_heads_style_sheet_is_kept() {
     holds(&[
@@ -389,7 +387,7 @@ fn shows(cases: &[(&str, &str)]) {
 }
 
 /// A browser ends a form at the first `</form>` in it, ignoring a form nested in it, and a button or select at one of
-/// its own nested in it. Python skipped each to the end tag that balanced its count, losing the text between. Chromium
+/// its own nested in it. Skipping each to the end tag that balances its count would lose the text between. Chromium
 /// shows what each writes here once its forms, buttons, selects, svgs and templates are taken out.
 #[test]
 fn a_form_button_or_select_ends_where_a_browser_ends_it() {
@@ -442,7 +440,7 @@ fn a_form_ends_where_nothing_is_left_open_in_it() {
 
 /// Where a browser leaves something open in the form at its end tag, or forgets the form because the end tag doesn't
 /// reach it, where the rest ends turns on elements the sanitizer doesn't follow, the form's ancestors among them. It
-/// keeps to the end tag then, as Python did, though Chromium shows less: what it shows is in the comment.
+/// keeps to the end tag then, though Chromium shows less: what it shows is in the comment.
 #[test]
 fn a_form_keeps_to_its_end_tag_where_a_browser_leaves_something_open() {
     shows(&[
@@ -516,8 +514,7 @@ fn a_form_button_or_select_nests_behind_a_wall() {
     ]);
 }
 
-/// The frame runs no script, so a browser shows what a `<noscript>` holds, and the sanitizer unwraps it. Python
-/// dropped it with all it held.
+/// The frame runs no script, so a browser shows what a `<noscript>` holds, and the sanitizer unwraps it.
 #[test]
 fn a_noscript_shows_what_it_holds() {
     shows(&[
@@ -550,7 +547,7 @@ fn a_noscript_shows_what_it_holds() {
 }
 
 /// The frame's policy loads no object, so a browser shows an `<object>`'s fallback in its place, and the sanitizer
-/// unwraps it. Python dropped it with all it held. Chromium shows the fallback of each unwrapped here.
+/// unwraps it. Chromium shows the fallback of each unwrapped here.
 #[test]
 fn an_objects_fallback_shows_where_a_browser_shows_it() {
     shows(&[
@@ -594,9 +591,9 @@ fn an_objects_fallback_shows_where_a_browser_shows_it() {
     ]);
 }
 
-/// A browser shows what an `<xml>` holds, as any element's. Python dropped it with all it held, and the sanitizer
-/// still drops a closed one, an Office document's settings that show as stray words, but one left unclosed held the
-/// rest of the message, which now shows: what it holds is written as it comes, and taken back at its end tag.
+/// A browser shows what an `<xml>` holds, as any element's. The sanitizer drops a closed one, an Office document's
+/// settings that show as stray words, but one left unclosed holds the rest of the message, which shows: what it holds
+/// is written as it comes, and taken back at its end tag.
 #[test]
 fn an_xml_left_unclosed_shows_the_rest_of_the_message() {
     shows(&[
@@ -606,7 +603,7 @@ fn an_xml_left_unclosed_shows_the_rest_of_the_message() {
         ("<xml><blockquote>q</blockquote>", "<blockquote>q</blockquote>"),
         // Raw text holds the end tag.
         ("<xml>a<script>x</xml></script>b", "ab"),
-        // Closed, by Python's count of its tag, it is dropped with all it holds.
+        // Closed, by the count of its tag, it is dropped with all it holds.
         ("<xml>abc</xml>def", "def"),
         ("<xml><o:p>96</o:p></xml>def", "def"),
         ("<xml>a<xml>b</xml>c</xml>d", "d"),
@@ -637,8 +634,8 @@ fn an_xml_left_unclosed_shows_the_rest_of_the_message() {
 }
 
 /// A browser breaks out of an `<svg>` or `<math>` at a paragraph, a table, a line break, text in bold and the like,
-/// and shows that HTML and what follows it. Python dropped all to the `</svg>` or `</math>` that balanced its count.
-/// Chromium shows what each writes here once its svgs and maths are taken out.
+/// and shows that HTML and what follows it. Chromium shows what each writes here once its svgs and maths are taken
+/// out.
 #[test]
 fn html_breaks_out_of_an_svg_or_math() {
     shows(&[
@@ -673,7 +670,7 @@ fn html_breaks_out_of_an_svg_or_math() {
         ("<select><svg><p>p</p></select>after", "after"),
     ]);
     // In an integration point the HTML is the svg's or math's, which the sanitizer doesn't follow: it keeps to the end
-    // tag, as Python did. Chromium shows nothing of either here but what follows the end tag.
+    // tag. Chromium shows nothing of either here but what follows the end tag.
     shows(&[
         ("<svg><foreignObject><p>x</p></foreignObject></svg>after", "after"),
         ("<svg><title><p>x</p></title></svg>z", "z"),
@@ -1007,12 +1004,11 @@ fn without_fold_takes_the_fold_out_and_nothing_else() {
 }
 
 // -- as a browser reads a message ----------------------------------------------------------------------------------
-// Where Python's html.parser read one otherwise, the comment says what it made of it.
 
 #[test]
 fn a_slash_closes_nothing_but_a_void_tag_svg_and_math() {
-    // HTML ignores the slash on any other element, so what follows is inside it, as the browser shows it.
-    // html.parser closed each at once: `<div/>after` was `<div></div>after`, and `<script/>alert(1)` showed the text.
+    // HTML ignores the slash on any other element, so what follows is inside it, as the browser shows it. Closing
+    // each at once would make `<div/>after` `<div></div>after`, and show the text of `<script/>alert(1)`.
     holds(&[
         ("<br/>x", false, true, "<br/>x", [0, 0, 0]),
         ("<div/>after", false, true, "<div>after", [0, 0, 0]),
@@ -1044,11 +1040,11 @@ fn a_slash_closes_nothing_but_a_void_tag_svg_and_math() {
 #[test]
 fn raw_text_ends_where_a_browser_ends_it() {
     holds(&[
-        // A script's text that opens a comment holds a <script>...</script> of its own. html.parser ended the script
-        // at the first </script>, and showed the x.
+        // A script's text that opens a comment holds a <script>...</script> of its own: the script doesn't end at
+        // the first </script>, which would show the x.
         ("<script><!--<script></script>x</script>after", false, true, "after", [0, 0, 0]),
-        // Inside <svg> a <style> is SVG's, whose text is markup: </svg> ends it, and what follows is shown.
-        // html.parser read raw text to </style>, and dropped all the rest of the message with the <svg>.
+        // Inside <svg> a <style> is SVG's, whose text is markup: </svg> ends it, and what follows is shown. Read as
+        // raw text to </style>, all the rest of the message would go with the <svg>.
         ("<svg><style></svg>after</style>more", false, true, "aftermore", [0, 0, 0]),
         // A CDATA section is one only inside <svg> or <math>.
         ("<svg><![CDATA[</svg>]]>after</svg>more", false, true, "more", [0, 0, 0]),
@@ -1063,15 +1059,14 @@ fn raw_text_ends_where_a_browser_ends_it() {
 #[test]
 fn characters_are_read_as_a_browser_reads_them() {
     holds(&[
-        // A NUL in text is dropped; anywhere else it is U+FFFD. html.parser kept it, and read past it in a scheme.
+        // A NUL in text is dropped; anywhere else it is U+FFFD, so a scheme holding one is none that is kept.
         ("x\u{0}y", false, true, "xy", [0, 0, 0]),
         ("<p title='a\u{0}b'>c</p>", false, true, "<p title=\"a\u{fffd}b\">c</p>", [0, 0, 0]),
         ("<a href='https\u{0}://example.test'>c</a>", false, true, "<a>c</a>", [0, 1, 0]),
-        // Line breaks are made one. html.parser kept each \r.
+        // Line breaks are made one: no \r is kept.
         ("a\r\nb\rc", false, true, "a\nb\nc", [0, 0, 0]),
         ("<p title='a\r\nb'>c</p>", false, true, "<p title=\"a\nb\">c</p>", [0, 0, 0]),
         // A reference to a control character keeps it; one to NUL, a surrogate or past Unicode is U+FFFD.
-        // html.parser dropped the control character.
         ("&#0;&#x80;&#xD800;&#1;&#x110000;", false, true, "\u{fffd}\u{20ac}\u{fffd}\u{1}\u{fffd}", [0, 0, 0]),
         // In an attribute, a named reference with no semicolon before a letter, a digit or = is text.
         (
@@ -1089,7 +1084,7 @@ fn characters_are_read_as_a_browser_reads_them() {
 
 #[test]
 fn an_attribute_named_twice_is_the_first() {
-    // html.parser gave both, and the sanitizer kept whichever it could, counting the other.
+    // The second is never read: it is neither kept nor counted.
     holds(&[
         (
             "<a href='https://example.test/' href='javascript:x'>c</a>",

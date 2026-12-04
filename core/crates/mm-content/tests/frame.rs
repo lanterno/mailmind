@@ -1,12 +1,11 @@
-//! A body as the document its frame loads, and an image as the document its preview loads, as
-//! `mailmind.content.frame` writes them.
+//! A body as the document its frame loads, and an image as the document its preview loads.
 
 use mm_content::frame::{base64, escape, image_type, of_html, of_image, of_text};
 
 const HEAD: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><base target=\"_blank\"></head>";
 
 #[test]
-fn base64_is_padded_as_b64encode_writes_it() {
+fn base64_is_standard_and_padded() {
     assert_eq!(base64(b""), "");
     assert_eq!(base64(b"f"), "Zg==");
     assert_eq!(base64(b"fo"), "Zm8=");
@@ -16,7 +15,7 @@ fn base64_is_padded_as_b64encode_writes_it() {
 }
 
 #[test]
-fn escape_quotes_as_html_escape_does() {
+fn escape_takes_the_three_marks_and_both_quotes() {
     assert_eq!(escape(r#"<a href="x">Lin's & co</a>"#), "&lt;a href=&quot;x&quot;&gt;Lin&#x27;s &amp; co&lt;/a&gt;");
 }
 

@@ -1,9 +1,7 @@
-//! The CSS sanitizer, as the Python app ran it: every expected value here is what `sanitize_inline_style` or
-//! `sanitize_css_stylesheet` in mailmind/content/sanitize/html.py gave for the same input, before it called this
-//! crate, with how many declarations a remote url() dropped, but where Python wrote what a browser would read
-//! otherwise than it was checked: a comment mark, a line break, or a bracket a later piece closed. The core writes
-//! none (`nothing_written_opens_or_closes_a_comment`, `a_browser_reads_what_is_written_as_it_was_written`). The
-//! Python suite holds the two to the same answers over many more (tests/unit/content/test_sanitize_in_rust.py).
+//! The CSS sanitizer: every expected value here is what `sanitize_inline_style` or `sanitize_css_stylesheet` gives for
+//! an input, with how many declarations a remote url() dropped. Nothing written is what a browser would read otherwise
+//! than it was checked: a comment mark, a line break, or a bracket a later piece closes
+//! (`nothing_written_opens_or_closes_a_comment`, `a_browser_reads_what_is_written_as_it_was_written`).
 
 use mm_content::sanitize::css::{
     DECL_VALUE_MAX, INLINE_DECLS, INLINE_MAX, NEST_MAX, SELECTOR_MAX, SHEET_DECLS, SHEET_MAX, SHEET_RULES,
@@ -22,7 +20,7 @@ fn sheet(css: &str, load_images: bool) -> (String, usize) {
     (css, ctx.blocked_urls)
 }
 
-/// Each `(input, load_images, output, blocked)` as Python answered it.
+/// Each `(input, load_images, output, blocked)`: what the input sanitizes to, and how many url()s that blocked.
 fn holds(read: fn(&str, bool) -> (String, usize), cases: &[(&str, bool, &str, usize)]) {
     for (input, load_images, output, blocked) in cases {
         assert_eq!(read(input, *load_images), (output.to_string(), *blocked), "{input:?}, load_images={load_images}");
@@ -241,12 +239,12 @@ fn a_value_is_written_canonical() {
 
 #[test]
 fn a_surrogate_decodes_to_the_replacement_character() {
-    // Python wrote a lone surrogate, which no Rust string holds. Nothing the sanitizer decides tells the two apart.
+    // No string holds a lone surrogate.
     assert_eq!(inline("color:\\D800", false), ("color:\u{fffd}".to_string(), 0));
 }
 
 #[test]
-fn a_property_is_read_as_python_lower_cased_it() {
+fn a_property_is_read_decoded_and_lower_cased() {
     holds(
         inline,
         &[
@@ -259,7 +257,7 @@ fn a_property_is_read_as_python_lower_cased_it() {
 }
 
 #[test]
-fn case_is_ignored_where_python_ignored_it() {
+fn ignoring_case_matches_a_dotless_i_and_a_long_s_and_no_dotted_capital_i() {
     holds(
         inline,
         &[
@@ -345,7 +343,7 @@ fn the_sheet_reads_each_rule_whole() {
             ("@media 'x'{p{color:red}}", false, "", 0),
             ("@{p{color:red}}", false, "", 0),
             ("@ media{p{color:red}}q{color:blue}", false, "q{color:blue}", 0),
-            // Python kept the selector as it read it, comment and all. Nothing written marks a comment now.
+            // A selector holding a comment goes with its rule: nothing written marks a comment.
             ("a /* x */ b{color:red}", false, "", 0),
             ("p:hover{color:red}q::before{color:blue}", false, "p:hover{color:red}q::before{color:blue}", 0),
             ("x{expression:1}", false, "", 0),
@@ -357,10 +355,10 @@ fn the_sheet_reads_each_rule_whole() {
     );
 }
 
-/// Python wrote a comment mark wherever a value, a selector or a condition came to hold one. A browser then read what
-/// followed an opener as a comment, up to a closer a later value's string held, and the rest of that string as CSS:
-/// in Chromium each attack here made elements `position:fixed`. Nothing written holds either mark now, and the rest
-/// of what was written stays.
+/// Were a comment mark written wherever a value, a selector or a condition came to hold one, a browser would read
+/// what follows an opener as a comment, up to a closer a later value's string holds, and the rest of that string as
+/// CSS: in Chromium each attack here would make elements `position:fixed`. Nothing written holds either mark, and the
+/// rest of what is written stays.
 #[test]
 fn nothing_written_opens_or_closes_a_comment() {
     holds(
@@ -397,7 +395,7 @@ fn nothing_written_opens_or_closes_a_comment() {
             ("a/**/b{color:red}q{color:blue}", false, "q{color:blue}", 0),
             ("a[title=\"/*\"]{color:red}q{color:blue}", false, "q{color:blue}", 0),
             ("*{color:red}p *{color:blue}", false, "*{color:red}p *{color:blue}", 0),
-            // A comment in front of a rule is read past, and no part of its selector, which Python wrote it as.
+            // A comment in front of a rule is read past, and is no part of its selector.
             ("p{color:red}/* x */q{color:blue}", false, "p{color:red}q{color:blue}", 0),
             ("/* a */ /* b */\np{color:red}", false, "p{color:red}", 0),
         ],
@@ -405,7 +403,7 @@ fn nothing_written_opens_or_closes_a_comment() {
 }
 
 /// What is written reads whole, as a browser reads it, so a browser can't read what follows otherwise than it was
-/// checked. Python wrote each of these attacks as it read it, and in Chromium each made elements `position:fixed`.
+/// checked. Written as it was read, each of these attacks makes elements `position:fixed` in Chromium.
 #[test]
 fn a_browser_reads_what_is_written_as_it_was_written() {
     holds(

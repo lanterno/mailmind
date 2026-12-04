@@ -10,8 +10,8 @@
 //!
 //! The tokenizer reads a tag's name and attributes, character references and comments as a browser does, and the
 //! sink switches its state on a start tag as a browser's tree builder does with scripting off (the frame runs none):
-//! see `raw_state`. What it does with each token is the Python app's sanitizer's: keep, drop, unwrap (drop the tag,
-//! keep its text), drop with all it holds, fold the quoted reply, count what it blocked. Where a browser's tree
+//! see `raw_state`. What it does with each token is the sanitizer's own: keep, drop, unwrap (drop the tag, keep its
+//! text), drop with all it holds, fold the quoted reply, count what it blocked. Where a browser's tree
 //! builder would do more (close a `<p>`, move a table's text), the sanitizer doesn't: it leaves unclosed what the
 //! message left unclosed, for the browser to close. It follows the builder only to tell where a dropped element ends
 //! (`dropped`): at its end tag, or where a browser ends it when the text after it would otherwise be lost. A dropped
@@ -134,7 +134,7 @@ pub struct Sanitized {
 /// reply behind a toggle, which mail going out must not carry.
 pub fn sanitize(html: &str, load_images: bool, fold: bool) -> Sanitized {
     // html5ever asserts its own invariants as it reads. Were one ever to fail, the reader still gets the text, all of
-    // it escaped, as the Python app gave it when its parser raised.
+    // it escaped.
     panic::catch_unwind(|| {
         let sink = tokenize(html, Sink(RefCell::new(Sanitizer::new(load_images, fold))));
         sink.0.into_inner().finish()
@@ -322,16 +322,16 @@ struct Sanitizer {
     has_content: bool,
     /// The text of the `<style>` being read, which is written once its end tag comes.
     style: Option<String>,
-    /// The `<xml>` being read. Python dropped one with all it held, and its end tag still drops what it holds: an
-    /// Office document's settings, which show as stray words. One left unclosed holds the rest of the message, which
-    /// a browser shows, so what it holds is read as any other and taken back if its end tag comes.
+    /// The `<xml>` being read. Its end tag drops what it holds: an Office document's settings, which show as stray
+    /// words. One left unclosed holds the rest of the message, which a browser shows, so what it holds is read as any
+    /// other and taken back if its end tag comes.
     xml: Option<Xml>,
 }
 
 /// An `<xml>` being read, what it holds written as it comes.
 #[derive(Debug)]
 struct Xml {
-    /// How deep Python's count of `<xml>` and `</xml>` stands.
+    /// How deep the count of `<xml>` and `</xml>` stands.
     depth: usize,
     /// Where the sanitizer stood at its start tag, to go back to at its end tag.
     before: Before,
@@ -408,7 +408,7 @@ impl Sanitizer {
     fn start(&mut self, tag: &Tag) -> TokenSinkResult<()> {
         // A browser reads a tag by what is open before it: an <svg> element's <title> is foreign, what it holds isn't.
         let foreign = self.in_foreign_content();
-        // Python counted an <xml> in an <xml> as it counted any other dropped element's own tag.
+        // An <xml> in an <xml> counts, as any other dropped element's own tag does.
         if &*tag.name == "xml"
             && !(foreign && tag.self_closing)
             && let Some(xml) = &mut self.xml
@@ -600,8 +600,8 @@ impl Sanitizer {
             }
             return Some(value);
         }
-        // Python lower-cased the whole source to see how it starts. Lower-casing makes no space, and each character
-        // gives at least one, so the first four past the spaces say as much.
+        // How the source starts once it is lower-cased. Lower-casing makes no space, and each character gives at
+        // least one, so the first four past the spaces say as much as the whole.
         let start = text::lower(text::prefix(value.trim_start_matches(text::is_space), 4));
         let safe = if start.starts_with("http") || start.starts_with("cid") { safe_url(value) } else { None };
         if safe.is_some() && !self.css.load_images {

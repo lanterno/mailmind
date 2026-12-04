@@ -1,6 +1,6 @@
 //! The sanitizer against mutation XSS (test-strategy.md section 6, "The sanitizer removes everything active"): markup
 //! a browser's tree builder moves, closes or reopens, so that what was text or an attribute becomes an element. Three
-//! things the Python app's tests/security/test_sanitize_in_browsers.py held, which tests/sanitize.rs doesn't:
+//! things tests/sanitize.rs doesn't hold:
 //!
 //! - the mutation classics it has no case for: an `<isindex>`, a `<video>`'s `<source>`, a handler on `<html>`, a
 //!   `srcset` naming a script, HTML nested through `<math>` and `<svg>`, an empty comment, and a `<style>` in a
@@ -67,7 +67,7 @@ fn scheme_is_kept(url: &str, data_allowed: bool) -> bool {
     }
 }
 
-/// What CSS the sanitizer wrote would run or, with images blocked, load: the Python test's reading of a `style`.
+/// Whether CSS the sanitizer wrote would run or, with images blocked, load.
 fn css_acts(css: &str, load_images: bool) -> bool {
     let plain: String = css.chars().filter(|c| *c > ' ' && !('\u{7f}'..='\u{9f}').contains(c)).collect();
     let plain = plain.to_lowercase();
@@ -207,10 +207,9 @@ fn a_style_in_a_select_brings_no_image_out_of_it() {
     writes(&[("<select><style></select><img src=x onerror=alert(1)>", "")]);
 }
 
-// -- the fixed point, over what the Python tests named ---------------------------------------------------------------
+// -- the fixed point, over the attacks named -------------------------------------------------------------------------
 
-/// tests/security/test_sanitize.py's attacks, which tests/sanitize.rs holds to the allowlist, here for the fixed
-/// point; and test_sanitize_in_browsers.py's mutations.
+/// The attacks tests/sanitize.rs holds to the allowlist, here for the fixed point; and the mutations.
 const NAMED: &[&str] = &[
     "<script>alert(1)</script>x",
     "<img src=x onerror=alert(1)>",
@@ -292,7 +291,7 @@ fn a_fold_adds_nothing_but_itself() {
 
 // -- the seeded run --------------------------------------------------------------------------------------------------
 
-/// What the attacks are made of: test_sanitize_in_browsers.py's pieces, and a quote for the fold.
+/// What the attacks are made of, and a quote for the fold.
 #[rustfmt::skip]
 const PIECES: &[&str] = &[
     "<svg>", "</svg>", "<math>", "</math>", "<mtext>", "<mglyph>", "<mi>", "<style>", "</style>", "<table>", "</table>",
@@ -307,7 +306,7 @@ const PIECES: &[&str] = &[
     "<blockquote>", "</blockquote>",
 ];
 
-/// How many inputs are drawn: five times the Python run's 4,000, as each costs a browser nothing here.
+/// How many inputs are drawn: no browser reads them here, so each costs little.
 const DRAWN: usize = 20_000;
 
 /// xorshift64*: enough to spread inputs over `PIECES`, the same on every run.
@@ -325,7 +324,7 @@ impl Draw {
         (self.next() % n as u64) as usize
     }
 
-    /// One to seven pieces, as the Python run drew them.
+    /// One to seven pieces.
     fn input(&mut self) -> String {
         (0..=self.below(7)).map(|_| PIECES[self.below(PIECES.len())]).collect()
     }

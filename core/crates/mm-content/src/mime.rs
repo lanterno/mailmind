@@ -1,10 +1,9 @@
 //! A message's MIME structure: its text, its HTML, the parts a reader is offered, and the headers the reader shows.
 //!
-//! mail-parser reads the structure, the transfer encodings and the charsets. What is read off it is what the Python
-//! app's `mailmind.content.mime` read with Python's `email` package, as the app stored it: the same leaves numbered
-//! the same way, so a part id stored before still names the same part. Where the two read a message differently,
-//! this gives what a modern mail client shows, and `tests/mime.rs` and the Python app's `test_mime_in_rust.py` say
-//! where that is.
+//! mail-parser reads the structure, the transfer encodings and the charsets. What is read off it is the reading the
+//! Python app stored: the same leaves numbered the same way, so a part id in a database that app wrote still names the
+//! same part. Where that reading and a modern mail client's differ, this gives what the mail client shows, and
+//! `tests/mime.rs` says where that is.
 
 mod body;
 mod date;
@@ -237,7 +236,8 @@ fn inline_from<'r>(raw: &'r [u8], message: &Message<'r>) -> Vec<Inline<'r>> {
 }
 
 /// What mail-parser reads: the message as it came (None when it has no header block), or a copy mended where
-/// mail-parser would read its lines otherwise than Python's parser did, so that both find the same parts.
+/// mail-parser would read its lines otherwise than `reading` says, so that it finds the parts the stored part ids
+/// number.
 #[expect(clippy::large_enum_variant, reason = "one lives on the stack for a call, and is matched at once")]
 enum Reading<'r> {
     Raw(Option<Message<'r>>),
@@ -250,14 +250,14 @@ const MENDS: usize = 8;
 
 /// The message as mail-parser reads it, mended where it must be, which is seldom.
 ///
-/// Python's parser split a header block's lines at CR, LF or CRLF, where mail-parser splits them at LF: an LF goes
-/// in after a lone CR. A header block ends at its first line that isn't a header, which starts the body, where
-/// mail-parser reads past such a line to the blank one: a sender who left out the blank line would lose what came
-/// before the next one. A blank line goes in before that line. A part that names its Content-Type or
-/// Content-Transfer-Encoding twice is read by the first, as Python read it, where mail-parser reads the last: the
-/// later one is renamed, and so is a type `multipart` or `message` with no subtype, which Python read as text/plain.
-/// A multipart with an empty boundary gets one, and a `%` that starts no escape in an RFC 2231 value is escaped, as
-/// Python kept it. And a message whose lines all end in CR alone, as old Macs wrote them, has them end in CRLF.
+/// A header block's lines end at CR, LF or CRLF, where mail-parser splits them at LF: an LF goes in after a lone CR.
+/// A header block ends at its first line that isn't a header, which starts the body, where mail-parser reads past
+/// such a line to the blank one: a sender who left out the blank line would lose what came before the next one. A
+/// blank line goes in before that line. A part that names its Content-Type or Content-Transfer-Encoding twice is read
+/// by the first, where mail-parser reads the last: the later one is renamed, and so is a type `multipart` or `message`
+/// with no subtype, which reads as text/plain. A multipart with an empty boundary gets one, and a `%` that starts no
+/// escape in an RFC 2231 value is escaped, so it stays as written. And a message whose lines all end in CR alone, as
+/// old Macs wrote them, has them end in CRLF.
 fn reading(raw: &[u8]) -> Reading<'_> {
     let mut copy = match cr_lines(raw) {
         Some(lines) => lines,
@@ -276,8 +276,8 @@ fn reading(raw: &[u8]) -> Reading<'_> {
     Reading::Mended(copy)
 }
 
-/// One pass of mending: the header blocks' lines are split and ended as Python's were, or else, once they all are,
-/// bytes that read to mail-parser otherwise than to Python are replaced. None when there is nothing to mend.
+/// One pass of mending: the header blocks' lines are split and ended as `reading` says, or else, once they all are,
+/// bytes that mail-parser would read otherwise are replaced. None when there is nothing to mend.
 fn mend(raw: &[u8], message: &Message<'_>) -> Option<Vec<u8>> {
     // A lone CR at a delimiter moves where a part starts, and with it the header block mail-parser read for the part:
     // that block's mending waits for the next pass, or a line that ends it would go in twice.
@@ -313,14 +313,14 @@ fn mend(raw: &[u8], message: &Message<'_>) -> Option<Vec<u8>> {
 /// A byte of the message replaced in place, and what with.
 type Replacement = (usize, u8);
 
-/// The bytes in the message's own parts that read to mail-parser otherwise than they read to Python. A name or a type
+/// The bytes in the message's own parts that mail-parser would read otherwise than `reading` says. A name or a type
 /// is renamed, its first byte an X: a part that names its Content-Type or Content-Transfer-Encoding again, of which
-/// Python read the first, and a part mail-parser reads as a multipart or an attached email, whose type Python read as
-/// none, being without exactly one `/`: such a part is text/plain, as RFC 2045 has it. And white space Python took
-/// from a parameter of the first Content-Type or Content-Disposition, where mail-parser kept it, goes
-/// ([`header::param_replacements`]): a boundary or a charset after a vertical tab was lost, and so was a boundary with
-/// a blank before its closing quote, a file name after a vertical tab, and the body of a part whose name a vertical
-/// tab and a quote started.
+/// the first counts, and a part mail-parser reads as a multipart or an attached email, whose type is none, being
+/// without exactly one `/`: such a part is text/plain, as RFC 2045 has it. And white space at the edges of a
+/// parameter of the first Content-Type or Content-Disposition, which mail-parser keeps, goes
+/// ([`header::param_replacements`]): with it a boundary or a charset after a vertical tab is lost, and so is a
+/// boundary with a blank before its closing quote, a file name after a vertical tab, and the body of a part whose
+/// name a vertical tab and a quote start.
 fn replacements(raw: &[u8], message: &Message<'_>) -> Vec<Replacement> {
     let mut replaced = Vec::new();
     for part in message.root().parts() {
@@ -355,8 +355,8 @@ fn replacements(raw: &[u8], message: &Message<'_>) -> Vec<Replacement> {
 /// Bytes that go into a copy of the message, and where.
 type Insertion = (usize, &'static [u8]);
 
-/// What goes into each header block of the message's own parts for mail-parser to read its lines as Python did. Its
-/// attached emails are sent on as they came, and are left as they are.
+/// What goes into each header block of the message's own parts for mail-parser to read its lines as `header_block`
+/// splits them. Its attached emails are sent on as they came, and are left as they are.
 fn header_insertions(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
     let mut insertions: Vec<Insertion> = Vec::new();
     for part in message.root().parts() {
@@ -371,15 +371,15 @@ fn header_insertions(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
     insertions
 }
 
-/// Whether a header block's first line holds only blanks, then a line break. Python read it as a header line, a fold
-/// with no header to fold into, and left it out, where mail-parser ends the block there: a name goes in before it,
-/// for a header no one reads, and the lines after it stay the block's.
+/// Whether a header block's first line holds only blanks, then a line break. It is a header line, a fold with no
+/// header to fold into, and is left out, where mail-parser ends the block there: a name goes in before it, for a
+/// header no one reads, and the lines after it stay the block's.
 fn leads_with_a_blank_fold(block: &[u8]) -> bool {
     let blanks = block.iter().take_while(|&&byte| byte == b' ' || byte == b'\t').count();
     blanks > 0 && block.get(blanks).is_some_and(|&byte| byte == b'\r' || byte == b'\n')
 }
 
-/// A header block's lines as Python's parser read them. A lone CR ends a line, so an LF goes in after it; a lone CR
+/// A header block's lines, each ended by CR, LF or CRLF. A lone CR ends a line, so an LF goes in after it; a lone CR
 /// on a line of its own ends the block. The first line that isn't a header starts the body, so a blank line goes in
 /// before it.
 fn header_block(headers: &[u8], start: usize, insertions: &mut Vec<Insertion>) {
@@ -392,7 +392,7 @@ fn header_block(headers: &[u8], start: usize, insertions: &mut Vec<Insertion>) {
             None => (rest.len(), false),
         };
         let line = rest.get(..len).unwrap_or_default();
-        if matches!(line, b"\r\n" | b"\n" | b"\r") || !python_header(line) {
+        if matches!(line, b"\r\n" | b"\n" | b"\r") || !is_header_line(line) {
             if line == b"\r" {
                 insertions.push((start + at + 1, b"\n"));
             } else if !matches!(line, b"\r\n" | b"\n") {
@@ -408,11 +408,11 @@ fn header_block(headers: &[u8], start: usize, insertions: &mut Vec<Insertion>) {
     }
 }
 
-/// What follows the last delimiter of a multipart that never closed, where mail-parser reads no part and Python read
-/// one: when it doesn't start with a header line, or is cut off before a line break. A blank line after the
-/// delimiter makes it a part with no headers, as Python read it, and a line break at the end ends its last line;
-/// either goes again with the multipart that never closed. A delimiter cut off after the CR of its line break ended
-/// its line there for Python, as a lone CR does: an LF goes in after it.
+/// What follows the last delimiter of a multipart that never closed, which is a part where mail-parser reads none:
+/// when it doesn't start with a header line, or is cut off before a line break. A blank line after the delimiter
+/// makes it a part with no headers, and a line break at the end ends its last line; either goes again with the
+/// multipart that never closed. A delimiter cut off after the CR of its line break ends its line there, as a lone CR
+/// does: an LF goes in after it.
 fn unread_tails(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
     let mut insertions: Vec<Insertion> = Vec::new();
     for part in message.root().parts().filter(|part| part.flags().contains(PartFlags::UNTERMINATED)) {
@@ -444,7 +444,7 @@ fn unread_tails(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
             continue;
         }
         let first = raw.get(tail..).and_then(|rest| rest.split_inclusive(|&byte| byte == b'\n').next());
-        if !first.is_some_and(python_header) {
+        if !first.is_some_and(is_header_line) {
             insertions.push((tail, crlf));
         }
         if !raw.ends_with(b"\n") {
@@ -454,10 +454,10 @@ fn unread_tails(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
     insertions
 }
 
-/// The delimiter lines of the message's own multiparts that a lone CR ends, or comes just before. Python split a
-/// body's lines at CR, LF or CRLF, as it did a header block's, where mail-parser splits them at LF: a delimiter a lone
-/// CR ended took the line after it, and a part's headers with it, and one after a lone CR wasn't read at all, nor the
-/// part it opened. An LF goes in after each such CR. One cut off after its CR is [`unread_tails`]'s.
+/// The delimiter lines of the message's own multiparts that a lone CR ends, or comes just before. A body's lines end
+/// at CR, LF or CRLF, as a header block's do, where mail-parser splits them at LF: to it a delimiter a lone CR ends
+/// takes the line after it, and a part's headers with it, and one after a lone CR isn't read at all, nor the part it
+/// opens. An LF goes in after each such CR. One cut off after its CR is [`unread_tails`]'s.
 fn lone_cr_delimiters(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
     let mut insertions: Vec<Insertion> = Vec::new();
     for part in message.root().parts() {
@@ -471,7 +471,7 @@ fn lone_cr_delimiters(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
                 None => rest.len(),
             };
             let line = rest.get(..len).unwrap_or_default();
-            if python_delimiter(line, boundary.as_bytes()) {
+            if is_delimiter_line(line, boundary.as_bytes()) {
                 if at > 0 && body.get(at - 1) == Some(&b'\r') {
                     insertions.push((start + at, b"\n"));
                 }
@@ -486,9 +486,9 @@ fn lone_cr_delimiters(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
     insertions
 }
 
-/// Whether Python's parser read a line, with its line end, as a delimiter of this boundary, by its `boundaryendRE`:
-/// `--`, the boundary, `--` if it closes, then only blanks.
-fn python_delimiter(line: &[u8], boundary: &[u8]) -> bool {
+/// Whether a line, with its line end, is a delimiter of this boundary: `--`, the boundary, `--` if it closes, then
+/// only blanks.
+fn is_delimiter_line(line: &[u8], boundary: &[u8]) -> bool {
     let Some(rest) = line.strip_prefix(b"--").and_then(|rest| rest.strip_prefix(boundary)) else { return false };
     let rest = rest.strip_suffix(b"\n").unwrap_or(rest);
     let rest = rest.strip_suffix(b"\r").unwrap_or(rest);
@@ -504,8 +504,8 @@ const EMPTY_BOUNDARY_VALUE: &[u8] = b"=\"=_mailmind_empty_boundary_=\"";
 const EMPTY_BOUNDARY_CLOSED: &[u8] = b"=_mailmind_empty_boundary_=\"";
 
 /// A multipart whose boundary is empty (`boundary=""`, a `boundary="` never closed, or a bare `boundary` with no `=`),
-/// against RFC 2046. Python split it at every line that is `--` alone, then blanks, where mail-parser reads no parts
-/// in it and its parts would be lost: a boundary goes into the header and into each of those lines.
+/// against RFC 2046. It splits at every line that is `--` alone, then blanks, where mail-parser reads no parts in it
+/// and its parts would be lost: a boundary goes into the header and into each of those lines.
 fn empty_boundaries(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
     let mut insertions = Vec::new();
     for part in message.root().parts() {
@@ -542,8 +542,8 @@ fn empty_boundaries(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
 }
 
 /// A `%` that starts no escape in an RFC 2231 value, a file name among them, of the first Content-Type or
-/// Content-Disposition of each of the message's own parts ([`header::bare_percents`]): Python kept it as written,
-/// where mail-parser drops one cut off at the value's end, so `name*=utf-8''%` named no file. `25` goes in after it,
+/// Content-Disposition of each of the message's own parts ([`header::bare_percents`]): it stays as written, where
+/// mail-parser drops one cut off at the value's end, so `name*=utf-8''%` would name no file. `25` goes in after it,
 /// making it the escape of a `%`.
 fn bare_percents(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
     let mut insertions = Vec::new();
@@ -561,9 +561,8 @@ fn bare_percents(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
     insertions
 }
 
-/// Whether Python's parser read a line as a header, by its `headerRE`: a name in printable characters then a colon,
-/// a folded line, or an mbox `From ` line.
-fn python_header(line: &[u8]) -> bool {
+/// Whether a line is a header's: a name in printable characters then a colon, a folded line, or an mbox `From ` line.
+fn is_header_line(line: &[u8]) -> bool {
     line.starts_with(b"From ")
         || line.first().is_some_and(|&byte| byte == b' ' || byte == b'\t')
         || line.iter().position(|&byte| byte == b':').is_some_and(|colon| {
@@ -605,7 +604,7 @@ fn read(raw: &[u8]) -> Option<Message<'_>> {
 }
 
 /// Bytes or text read off `message` as borrowed from `raw` where they lie in it, so a body that needs no decoding
-/// crosses to Python without a copy on the way. What was decoded is owned already.
+/// reaches the caller without a copy on the way. What was decoded is owned already.
 fn owned_by<'r, T>(raw: &'r [u8], read: Cow<'_, T>) -> Cow<'r, T>
 where
     T: ?Sized + ToOwned + Within,

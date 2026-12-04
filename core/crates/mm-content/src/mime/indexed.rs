@@ -1,5 +1,5 @@
 //! What search indexes of a message once its body is fetched, and the snippet a list shows of it where its sync kept
-//! none (`content.text.body_text_of`, `strip_jsonld` and `snippet_of`).
+//! none.
 //!
 //! Entities are undone as `text_body` undoes them: the common named ones and every numbered one.
 
@@ -10,14 +10,14 @@ use regex::Regex;
 use super::Parsed;
 use super::fields::{COMMENT, TAG, unescape, visible};
 
-/// Of one body's text, what is indexed (`_FTS_CAP`).
+/// Of one body's text, what is indexed.
 const FTS_CAP: usize = 100_000;
 /// Of a snippet, the characters kept.
 const SNIPPET_CHARS: usize = 280;
 /// How many JSON-LD blocks one text loses at most.
 const JSONLD_BLOCKS: usize = 12;
 
-/// The elements whose contents are no text: an opening tag, its name captured (`_NOTEXT`'s first half).
+/// The elements whose contents are no text: an opening tag, its name captured.
 static NOTEXT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?is)<(script|style|head|title)\b[^>]*>").expect("a pattern written in this crate compiles")
 });
@@ -27,8 +27,8 @@ static NOTEXT_END: LazyLock<[Regex; 4]> = LazyLock::new(|| {
         .map(|name| Regex::new(&format!("(?i)</{name}>")).expect("a pattern written in this crate compiles"))
 });
 
-/// `_NOTEXT.sub(" ", html)`: each element that holds no text, its contents and its end tag, as one space. An element
-/// that is never closed stays, and the search goes on from the character after its `<`, as the pattern's would.
+/// `html` with each element that holds no text, its contents and its end tag, as one space. An element that is never
+/// closed stays, and the search goes on from the character after its `<`.
 fn without_notext(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let (mut kept, mut at) = (0, 0);
@@ -55,8 +55,8 @@ fn without_notext(html: &str) -> String {
     out
 }
 
-/// `strip_jsonld`: each JSON-LD block a sender put in its text (a balanced `[..]` or `{..}` holding an `@context`),
-/// with the openers that wrap it, as one space, so what the text says reads as prose.
+/// `text` with each JSON-LD block a sender put in it (a balanced `[..]` or `{..}` holding an `@context`), and the
+/// openers that wrap it, as one space, so what the text says reads as prose.
 fn strip_jsonld(text: &str) -> String {
     let mut out = text.to_owned();
     let mut guard = 0;
@@ -94,8 +94,8 @@ fn strip_jsonld(text: &str) -> String {
     out
 }
 
-/// A message's text for search (`body_text_of`): its plain text, or else its HTML's text, with what holds no text
-/// and its tags gone and its entities undone; JSON-LD blocks left out, and at most `FTS_CAP` characters.
+/// A message's text for search: its plain text, or else its HTML's text, with what holds no text and its tags gone
+/// and its entities undone; JSON-LD blocks left out, and at most `FTS_CAP` characters.
 pub fn body_text_of(parsed: &Parsed<'_>) -> String {
     let text = parsed.text.as_deref().filter(|t| !t.is_empty());
     let text = match (text, parsed.html.as_deref().filter(|h| !h.is_empty())) {
@@ -109,15 +109,15 @@ pub fn body_text_of(parsed: &Parsed<'_>) -> String {
     strip_jsonld(&text).chars().take(FTS_CAP).collect()
 }
 
-/// A clean one-paragraph preview for a list (`snippet_of`): entities undone, invisible padding gone, every run of
-/// whitespace one space, at most `SNIPPET_CHARS` characters.
+/// A clean one-paragraph preview for a list: entities undone, invisible padding gone, every run of whitespace one
+/// space, at most `SNIPPET_CHARS` characters.
 pub fn snippet_of(body_text: &str) -> String {
     let text: String = unescape(body_text).chars().filter(|c| visible(*c)).collect();
     let words: Vec<&str> = text.split(is_space).filter(|w| !w.is_empty()).collect();
     words.join(" ").chars().take(SNIPPET_CHARS).collect()
 }
 
-/// `str.isspace()`: Unicode's White_Space, and the four ASCII separators Python counts too.
+/// Whether `c` is white space: Unicode's White_Space, or one of the four information separators U+001C to U+001F.
 fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }

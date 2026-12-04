@@ -4,8 +4,8 @@ use std::borrow::Cow;
 
 use mail_parser::{Charset, Encoding, HeaderName, MessagePart, PartFlags};
 
-/// The body as written, still transfer-encoded, where Python's parser would have found it: the last part of a
-/// multipart that never closed ends before the line break its close delimiter would have taken.
+/// The body as written, still transfer-encoded: the last part of a multipart that never closed ends before the line
+/// break its close delimiter would have taken.
 fn body_of<'m>(part: &MessagePart<'m>) -> &'m [u8] {
     let body = part.raw_body();
     let at_end = part.offset_end() as usize == part.message().source_bytes().len();
@@ -26,7 +26,7 @@ fn without_line_break(bytes: &[u8]) -> &[u8] {
 }
 
 /// The body with its transfer encoding undone: base64 as mail-parser decodes it, leniently, and quoted-printable and
-/// uuencode as Python decoded them.
+/// uuencode as `quoted_printable` and `uudecode` decode them.
 fn transfer_decoded<'m>(part: &MessagePart<'m>) -> Cow<'m, [u8]> {
     let body = body_of(part);
     match part.encoding() {
@@ -39,8 +39,8 @@ fn transfer_decoded<'m>(part: &MessagePart<'m>) -> Cow<'m, [u8]> {
     }
 }
 
-/// What a part holds, transfer encoding undone. An attached email holds no body of its own here, as in Python's
-/// `decoded`: its bytes are `bytes`.
+/// What a part holds, transfer encoding undone. An attached email holds no body of its own here: its bytes are
+/// `bytes`.
 pub(super) fn decoded<'m>(part: &MessagePart<'m>) -> Cow<'m, [u8]> {
     if is_message(part) { Cow::Borrowed(&[]) } else { transfer_decoded(part) }
 }
@@ -72,8 +72,7 @@ pub(super) fn text<'m>(part: &MessagePart<'m>) -> Cow<'m, str> {
 }
 
 /// What a multipart holding no parts holds, as text. A multipart whose first delimiter closes it holds what came
-/// before that delimiter, with the line break before it, as Python kept it; one with no delimiter at all holds its
-/// whole body.
+/// before that delimiter, with the line break before it; one with no delimiter at all holds its whole body.
 pub(super) fn unparted_text<'m>(part: &MessagePart<'m>) -> Cow<'m, str> {
     let body = part.raw_body();
     let boundary = part.content_type().and_then(|content_type| content_type.attribute("boundary"));
@@ -89,7 +88,7 @@ pub(super) fn unparted_text<'m>(part: &MessagePart<'m>) -> Cow<'m, str> {
 }
 
 /// A body up to its first line that is a delimiter of `boundary`, kept whole when that line opens a part rather
-/// than closing the multipart: the preamble Python took for the text of a multipart its first delimiter closed.
+/// than closing the multipart: the preamble, which is the text of a multipart its first delimiter closes.
 fn before_close<'b>(body: &'b [u8], boundary: &str) -> &'b [u8] {
     let dashed = [b"--", boundary.as_bytes()].concat();
     let mut at = 0;
@@ -128,7 +127,8 @@ fn in_charset<'m>(part: &MessagePart<'m>, bytes: Cow<'m, [u8]>) -> Cow<'m, str> 
     text
 }
 
-/// The charset a label names, by its WHATWG or MIME name, or as Python spells it (`latin_1`, `utf_8`).
+/// The charset a label names, by its WHATWG or MIME name, or by another name mail gives it (`latin_1`, `utf_8`,
+/// `sjis`), a `_` or a space in it read as `-`.
 fn charset(label: &str) -> Option<Charset> {
     let label = label.trim();
     if !label.is_ascii() {
@@ -156,7 +156,7 @@ fn charset(label: &str) -> Option<Charset> {
     })
 }
 
-/// Whether the part is a message/* part: Python's parser read what it holds as an email, so it has no body of its own.
+/// Whether the part is a message/* part: what it holds is read as an email, so it has no body of its own.
 fn is_message(part: &MessagePart<'_>) -> bool {
     part.is_message()
         || part
@@ -164,10 +164,10 @@ fn is_message(part: &MessagePart<'_>) -> bool {
             .is_some_and(|content_type| content_type.ctype() == "message" && content_type.subtype().is_some())
 }
 
-/// Quoted-printable decoded as Python's `binascii.a2b_qp` decodes a body: `=` and two hex digits of either case is
-/// a byte, `=` at the end of a line joins it to the next, and an `=` that is neither stays. White space at the end of
-/// a line stays too, where RFC 2045 would drop it: a sender's flowed text ends its soft breaks in a space. An `=`
-/// that white space alone follows to the end of its line is a soft break with the transport's blanks after it.
+/// A quoted-printable body decoded: `=` and two hex digits of either case is a byte, `=` at the end of a line joins it
+/// to the next, and an `=` that is neither stays. White space at the end of a line stays too, where RFC 2045 would
+/// drop it: a sender's flowed text ends its soft breaks in a space. An `=` that white space alone follows to the end
+/// of its line is a soft break with the transport's blanks after it.
 pub(super) fn quoted_printable(body: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(body.len());
     let mut at = 0;
@@ -215,8 +215,8 @@ fn uuencoded(part: &MessagePart<'_>) -> bool {
     })
 }
 
-/// Python's `email.message._decode_uu`: the lines after a `begin` line with an octal mode, up to `end`. None when
-/// there is no such line, or a line is empty before `end`: the body then stays as it came.
+/// A uuencoded body decoded: the lines after a `begin` line with an octal mode, up to `end`. None when there is no
+/// such line, or a line is empty before `end`: the body then stays as it came.
 fn uudecode(body: &[u8]) -> Option<Vec<u8>> {
     let mut lines = body.split(|&byte| byte == b'\n').map(|line| line.strip_suffix(b"\r").unwrap_or(line));
     loop {

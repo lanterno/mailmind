@@ -1,7 +1,7 @@
-//! Header values as the reader shows them: address lists written out as Python's `email` wrote them, the address a
-//! reply goes to, the date, a part's Content-ID and the type of its Content-Disposition.
+//! Header values as the reader shows them: address lists written out on one line, the address a reply goes to, the
+//! date, a part's Content-ID and the type of its Content-Disposition.
 //!
-//! Python's `email` read the first of a header given twice, and so does everything here.
+//! Of a header given twice, everything here reads the first.
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -13,8 +13,8 @@ use super::date;
 /// Characters that make a display name need quotes (RFC 5322 specials).
 const SPECIALS: &[char] = &['(', ')', '<', '>', '@', ',', ':', ';', '.', '\\', '"', '[', ']'];
 
-/// Python's `str.strip()`: what Python counts as white space is Unicode's, and the four information separators too.
-pub(super) fn py_strip(text: &str) -> &str {
+/// Text without the white space at its ends: Unicode's, and the four information separators `\x1c` to `\x1f` too.
+pub(super) fn stripped(text: &str) -> &str {
     text.trim_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
 }
 
@@ -35,12 +35,11 @@ fn decoded_text(raw: &[u8]) -> String {
     } else {
         line
     };
-    py_strip(&text.replace(['\r', '\n'], " ")).to_owned()
+    stripped(&text.replace(['\r', '\n'], " ")).to_owned()
 }
 
-/// A parameter written as RFC 2047 encoded words, decoded: the blanks between two encoded words go, as RFC 2047 says
-/// and as Python's `decode_header` read a file name. None when the parameter isn't written so, and mail-parser's
-/// reading of it stands (RFC 2231 among it).
+/// A parameter written as RFC 2047 encoded words, decoded: the blanks between two encoded words go, as RFC 2047
+/// says. None when the parameter isn't written so, and mail-parser's reading of it stands (RFC 2231 among it).
 pub(super) fn encoded_param(raw: Option<&[u8]>, name: &str) -> Option<String> {
     let written = param(&unfolded(raw?), name)?;
     if !written.contains("=?") {
@@ -87,10 +86,10 @@ fn param(line: &str, name: &str) -> Option<String> {
     })
 }
 
-/// Where a parameter Python read as an empty value lies in a raw header value: `name=""`, at its closing quote
+/// Where a parameter whose value is empty lies in a raw header value: `name=""`, at its closing quote
 /// ([`EmptyParam::Quoted`]), `name="` with only blanks after its quote to the end of the parameter, just after the
 /// quote ([`EmptyParam::Unclosed`]), or a bare `name` with no `=` at all, just after the name ([`EmptyParam::Bare`]).
-/// Python read a bare `name=` as no value, so that is none of them, and an unclosed quote with more after it as that
+/// A bare `name=` has no value, so that is none of them, and an unclosed quote with more after it has that for its
 /// value.
 pub(super) fn empty_param(raw: &[u8], name: &str) -> Option<EmptyParam> {
     params(raw).find_map(|segment| {
@@ -116,24 +115,24 @@ pub(super) fn empty_param(raw: &[u8], name: &str) -> Option<EmptyParam> {
 }
 
 /// The bytes of a raw Content-Type or Content-Disposition value to replace, and what with, for mail-parser to read its
-/// parameters as Python did. Python took a vertical tab, a form feed or one of the separators `\x1c` to `\x1f` for
-/// white space, and mail-parser keeps them: one at either edge of a parameter's name, but for a name Python didn't
-/// read ([`unread_name`]), or after a boundary, which Python's `get_boundary` stripped on the right, becomes a space.
-/// That strip took blanks inside a boundary's quotes too, where mail-parser keeps them: the closing quote moves back
-/// over them. Python kept a blank at the start of a value, at the end of any other or inside either, and so does the
-/// core, but for a value of such blanks alone that a quote or a special cut short ([`cut_short`]).
+/// parameters by the rules here. A vertical tab, a form feed or one of the separators `\x1c` to `\x1f` is white space
+/// ([`is_blank`]), and mail-parser keeps them: one at either edge of a parameter's name, but for a name that names no
+/// parameter ([`unread_name`]), or after a boundary, which is stripped on the right, becomes a space. That strip takes
+/// blanks inside a boundary's quotes too, where mail-parser keeps them: the closing quote moves back over them. A
+/// blank at the start of a value, at the end of any other or inside either stays, but for a value of such blanks alone
+/// that a quote or a special cuts short ([`cut_short`]).
 pub(super) fn param_replacements(raw: &[u8]) -> Vec<(usize, u8)> {
     let mut replaced = Vec::new();
     for param in params(raw) {
         let Some(text) = raw.get(param.clone()) else { continue };
         let equals = text.iter().position(|&byte| byte == b'=').map_or(param.end, |equals| param.start + equals);
         let name = raw.get(param.start..equals).unwrap_or_default();
-        let lead = if unread_name(name) { 0 } else { name.iter().take_while(|&&byte| python_blank(byte)).count() };
-        let trail = name.iter().rev().take_while(|&&byte| python_blank(byte)).count().min(name.len() - lead);
+        let lead = if unread_name(name) { 0 } else { name.iter().take_while(|&&byte| is_blank(byte)).count() };
+        let trail = name.iter().rev().take_while(|&&byte| is_blank(byte)).count().min(name.len() - lead);
         let mut edges: Vec<usize> = (param.start..param.start + lead).chain(equals - trail..equals).collect();
         let bare_name = name.get(lead..name.len() - trail).unwrap_or_default();
         let value = raw.get(equals + 1..param.end).unwrap_or_default();
-        let blanks = value.iter().rev().take_while(|&&byte| python_blank(byte)).count();
+        let blanks = value.iter().rev().take_while(|&&byte| is_blank(byte)).count();
         let cut = cut_short(raw, equals + 1..param.end);
         if !cut.is_empty() {
             replaced.extend(cut);
@@ -147,24 +146,24 @@ pub(super) fn param_replacements(raw: &[u8]) -> Vec<(usize, u8)> {
     replaced
 }
 
-/// Whether Python read no parameter of this name: one that starts with blanks mail-parser keeps, no space or tab
-/// before them, then a space or a tab and the rest of the name, as `;\x0b name=`. Python's token for the name was
-/// those blanks alone, and no `=` came after it, so it dropped the parameter, as mail-parser does once the blanks
-/// stay. After a space or a tab, `; \x0bname=`, Python took them for white space with it, and read the name.
+/// Whether a name names no parameter: one that starts with blanks mail-parser keeps, no space or tab before them,
+/// then a space or a tab and the rest of the name, as `;\x0b name=`. The name's token is those blanks alone, and no
+/// `=` comes after it, so the parameter is dropped, as mail-parser drops it once the blanks stay. After a space or a
+/// tab, `; \x0bname=`, they are white space with it, and the name is read.
 fn unread_name(name: &[u8]) -> bool {
     let blanks = name.iter().take_while(|&&byte| kept_by_mail_parser(byte)).count();
     let rest = name.get(blanks..).unwrap_or_default();
     blanks > 0
         && rest.first().is_some_and(|&byte| byte == b' ' || byte == b'\t')
-        && rest.iter().any(|&byte| !python_blank(byte))
+        && rest.iter().any(|&byte| !is_blank(byte))
 }
 
-/// A value that starts with blanks Python took for white space and mail-parser keeps, right after its `=`, then a
-/// byte that ended Python's token and not mail-parser's ([`ends_a_token`]), as `name=\x0b"a.pdf"`: as replacements
-/// that make spaces of what follows those blanks to the parameter's end. Python's token ended at that byte, so the
-/// value was the blanks alone, which `get_filename` stripped to no name at all, and what came after was junk it
-/// dropped. mail-parser read on through the quote and named the part `"a.pdf`, a file, where Python showed it as the
-/// body its type makes it. A line break is left as it is. Empty when the value doesn't start so.
+/// A value that starts with blanks that are white space and that mail-parser keeps, right after its `=`, then a byte
+/// that ends the value's token and not mail-parser's ([`ends_a_token`]), as `name=\x0b"a.pdf"`: as replacements that
+/// make spaces of what follows those blanks to the parameter's end. The token ends at that byte, so the value is the
+/// blanks alone, which strip to no name at all, and what comes after is dropped. mail-parser reads on through the
+/// quote and names the part `"a.pdf`, a file, where the part is the body its type makes it. A line break is left as
+/// it is. Empty when the value doesn't start so.
 fn cut_short(raw: &[u8], value: Range<usize>) -> Vec<(usize, u8)> {
     let bytes = raw.get(value.clone()).unwrap_or_default();
     let blanks = bytes.iter().take_while(|&&byte| kept_by_mail_parser(byte)).count();
@@ -177,10 +176,9 @@ fn cut_short(raw: &[u8], value: Range<usize>) -> Vec<(usize, u8)> {
         .collect()
 }
 
-/// Whether a byte ended the token Python read as a parameter's value where mail-parser reads on: a quote, a space, a
-/// tab, one of RFC 2045's other tspecials or a `*`, at which Python's `get_extended_attribute` stopped. A `;` ends the
-/// parameter for both and a `(` opens a comment for both, and Python read on past a `'` as the end of an RFC 2231
-/// charset.
+/// Whether a byte ends the token that is a parameter's value where mail-parser reads on: a quote, a space, a tab, one
+/// of RFC 2045's other tspecials or a `*`. A `;` ends the parameter for both and a `(` opens a comment for both, and a
+/// `'` ends no token, being the end of an RFC 2231 charset.
 fn ends_a_token(byte: u8) -> bool {
     matches!(
         byte,
@@ -194,7 +192,7 @@ fn ends_a_token(byte: u8) -> bool {
 fn closing_quote_moved(raw: &[u8], value: Range<usize>) -> Vec<(usize, u8)> {
     let bytes = raw.get(value.clone()).unwrap_or_default();
     let (Some(open), Some(close)) =
-        (bytes.iter().position(|&byte| !python_blank(byte)), bytes.iter().rposition(|&byte| !python_blank(byte)))
+        (bytes.iter().position(|&byte| !is_blank(byte)), bytes.iter().rposition(|&byte| !is_blank(byte)))
     else {
         return Vec::new();
     };
@@ -202,7 +200,7 @@ fn closing_quote_moved(raw: &[u8], value: Range<usize>) -> Vec<(usize, u8)> {
         return Vec::new();
     }
     let inside = bytes.get(open + 1..close).unwrap_or_default();
-    let blanks = inside.iter().rev().take_while(|&&byte| python_blank(byte)).count();
+    let blanks = inside.iter().rev().take_while(|&&byte| is_blank(byte)).count();
     let trailing = inside.get(inside.len() - blanks..).unwrap_or_default();
     if blanks == 0 || trailing.iter().any(|&byte| matches!(byte, b'\r' | b'\n')) {
         return Vec::new();
@@ -213,17 +211,17 @@ fn closing_quote_moved(raw: &[u8], value: Range<usize>) -> Vec<(usize, u8)> {
 
 /// Where a `%` that starts no escape lies in the RFC 2231 values of a raw Content-Type or Content-Disposition value,
 /// those of a parameter whose name ends in `*`: one not followed by two hex digits, after the charset and language a
-/// value's first two `'` close, or anywhere in a value with no `'`. Python's `unquote_to_bytes` kept such a `%` as
-/// written, so `name*=utf-8''%` named a file `%`. mail-parser drops one cut off at a value's end, so the part had no
-/// name and was read as the body its type makes it, and one before the end left the whole value undecoded. A value
-/// with one `'` Python read as no parameter, and mail-parser as no name: it is left as it is.
+/// value's first two `'` close, or anywhere in a value with no `'`. Such a `%` stays as written, so `name*=utf-8''%`
+/// names a file `%`. mail-parser drops one cut off at a value's end, so the part would have no name and read as the
+/// body its type makes it, and one before the end would leave the whole value undecoded. A value with one `'` is no
+/// parameter, and to mail-parser no name: it is left as it is.
 pub(super) fn bare_percents(raw: &[u8]) -> Vec<usize> {
     let mut found = Vec::new();
     for param in params(raw) {
         let Some(text) = raw.get(param.clone()) else { continue };
         let Some(equals) = text.iter().position(|&byte| byte == b'=') else { continue };
         let name = text.get(..equals).unwrap_or_default();
-        let blanks = name.iter().rev().take_while(|&&byte| python_blank(byte)).count();
+        let blanks = name.iter().rev().take_while(|&&byte| is_blank(byte)).count();
         if !name.get(..name.len() - blanks).is_some_and(|name| name.ends_with(b"*")) {
             continue;
         }
@@ -243,19 +241,19 @@ pub(super) fn bare_percents(raw: &[u8]) -> Vec<usize> {
     found
 }
 
-/// Whether Python's `str.strip` took a byte of a header for white space: an ASCII blank, a line end, a vertical tab, a
-/// form feed or a separator from `\x1c` to `\x1f`.
-fn python_blank(byte: u8) -> bool {
+/// Whether a byte of a header is white space: an ASCII blank, a line end, a vertical tab, a form feed or a separator
+/// from `\x1c` to `\x1f`.
+fn is_blank(byte: u8) -> bool {
     byte.is_ascii_whitespace() || matches!(byte, 0x0b | 0x1c..=0x1f)
 }
 
-/// Whether mail-parser keeps a byte Python's `str.strip` took for white space at a parameter's edge.
+/// Whether mail-parser keeps a byte that is white space ([`is_blank`]) at a parameter's edge.
 fn kept_by_mail_parser(byte: u8) -> bool {
     matches!(byte, 0x0b | 0x0c | 0x1c..=0x1f)
 }
 
-/// Where each parameter of a raw header value lies, as Python's parser split them: at each `;` outside quotes, the
-/// value before the first left out.
+/// Where each parameter of a raw header value lies, split at each `;` outside quotes, the value before the first left
+/// out.
 fn params(raw: &[u8]) -> impl Iterator<Item = Range<usize>> {
     let (mut start, mut quoted) = (0, false);
     let mut segments = Vec::new();
@@ -273,7 +271,7 @@ fn params(raw: &[u8]) -> impl Iterator<Item = Range<usize>> {
     segments.into_iter().skip(1)
 }
 
-/// How a parameter Python read as empty is written, and where: see [`empty_param`].
+/// How a parameter whose value is empty is written, and where: see [`empty_param`].
 pub(super) enum EmptyParam {
     /// `name=""`: where its closing quote lies.
     Quoted(usize),
@@ -293,7 +291,7 @@ fn first<'m>(headers: &Headers<'m>, name: HeaderName<'static>) -> Option<mail_pa
 pub(super) fn first_word(raw: &[u8]) -> String {
     let line = unfolded(raw);
     let kind = line.split(';').next().unwrap_or_default();
-    py_strip(kind).to_lowercase()
+    stripped(kind).to_lowercase()
 }
 
 /// The first Content-ID, without the angle brackets around it. None when there is no Content-ID.
@@ -333,8 +331,7 @@ pub(super) fn reply_to(headers: &Headers<'_>) -> String {
         .unwrap_or_default()
 }
 
-/// The first word of a header line that holds an `@`, as Python's lenient address reading found one where the
-/// header's syntax broke.
+/// The first word of a header line that holds an `@`: an address found where the header's syntax broke.
 fn written_address(line: &str) -> Option<String> {
     line.split(|c: char| c.is_whitespace() || "<>,;:()\"".contains(c))
         .find(|word| word.contains('@'))
@@ -365,7 +362,7 @@ pub(super) fn addresses(headers: &Headers<'_>, name: HeaderName<'static>) -> Str
         })
         .collect();
     let text = written.join(", ");
-    py_strip(&text.replace(['\r', '\n'], " ")).to_owned()
+    stripped(&text.replace(['\r', '\n'], " ")).to_owned()
 }
 
 /// A display name, in quotes when it holds a special, with its quotes and backslashes escaped.
@@ -373,12 +370,12 @@ fn quoted(name: &str) -> Cow<'_, str> {
     if name.contains(SPECIALS) { Cow::Owned(quoted_always(name)) } else { Cow::Borrowed(name) }
 }
 
-/// One mailbox as Python wrote it: `Name <address>`, the bare address, or a name with no address alone. `line` is
+/// One mailbox written out: `Name <address>`, the bare address, or a name with no address alone. `line` is
 /// the header as written, which says what mail-parser's reading can't: whether a name was quoted.
 fn mailbox_text(mailbox: &Mailbox<'_>, line: &str) -> String {
     let name = mailbox.name().map(str::trim).filter(|name| !name.is_empty());
     let Some(address) = mailbox.address() else {
-        // `Bo <>` names an empty address, which Python kept; a lone word `bo` is a name and no address.
+        // `Bo <>` names an empty address, which is kept; a lone word `bo` is a name and no address.
         let empty_named = |name: &str| {
             line.match_indices(name).any(|(at, _)| {
                 let after = line.get(at + name.len()..).unwrap_or_default();
@@ -391,7 +388,7 @@ fn mailbox_text(mailbox: &Mailbox<'_>, line: &str) -> String {
             None => "<>".to_owned(),
         };
     };
-    // Python wrote no source route (`<@relay:local@domain>`, obsolete since RFC 2822), and no blanks around the `@`.
+    // A source route (`<@relay:local@domain>`, obsolete since RFC 2822) isn't written, nor are blanks around the `@`.
     let mut address = address.trim();
     if address.starts_with('@')
         && let Some((_, rest)) = address.rsplit_once(':')
@@ -406,7 +403,7 @@ fn mailbox_text(mailbox: &Mailbox<'_>, line: &str) -> String {
     if address.starts_with('@') && line.contains(&format!("\"{name}\"@")) {
         return format!("{}{address}", quoted_always(name));
     }
-    // Python made one blank of the blanks between a name's words, unless the name was quoted.
+    // The blanks between a name's words become one, unless the name was quoted.
     let name = if line.contains(name) && !line.contains(&format!("\"{name}\"")) {
         Cow::Owned(name.split_whitespace().collect::<Vec<_>>().join(" "))
     } else {
@@ -415,7 +412,7 @@ fn mailbox_text(mailbox: &Mailbox<'_>, line: &str) -> String {
     format!("{} <{address}>", quoted(&name))
 }
 
-/// An address as Python wrote it: the domain without blanks, a local part with blanks inside it in quotes, one blank
+/// An address written out: the domain without blanks, a local part with blanks inside it in quotes, one blank
 /// between its words. `Bo Lin bo@example.test` is `"Bo Lin bo"@example.test`, not an address no one wrote.
 fn bare(address: &str) -> String {
     let (local, domain) = match address.rsplit_once('@') {

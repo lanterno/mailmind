@@ -1,9 +1,6 @@
-//! What a sync stores of a message from its header fields (`mailbox.application.sync`'s reading of them, with
-//! `content.mime`'s `dec`, `sender_of`, `recipient_addrs` and `list_unsub`, and `mailbox.domain.ingested`), and the
-//! text a list shows of its body (`content.text.text_body`).
+//! What a sync stores of a message from its header fields, and the text a list shows of its body.
 //!
-//! The fields are read as Python's `email` read them under compat32: the first of a header given twice, its value as
-//! it came, folds and all, until something decodes it.
+//! Of a header given twice the first is read, its value as it came, folds and all, until something decodes it.
 
 use mail_parser::HeaderForm;
 use regex::Regex;
@@ -11,11 +8,11 @@ use std::sync::LazyLock;
 
 use super::date;
 
-/// Of the To and Cc text kept for search: a long list, not a forged one's whole length (`RECIPIENTS_CHARS`).
+/// Of the To and Cc text kept for search: a long list, not a forged one's whole length.
 const RECIPIENTS_CHARS: usize = 20_000;
-/// What `list_unsub` keeps of the headers it read (`_UNSUB_RAW_MAX`).
+/// What `list_unsub` keeps of the headers it read.
 const UNSUB_RAW_MAX: usize = 4000;
-/// Of a body's text, what a sync keeps (`BODY_CHARS`).
+/// Of a body's text, what a sync keeps.
 const BODY_CHARS: usize = 3000;
 
 /// What a sync stores of one message's header fields.
@@ -25,7 +22,8 @@ pub struct Fields {
     /// Lower-case.
     pub from_addr: String,
     pub subject: String,
-    /// `datetime.isoformat()` of the Date, a zone left out read as UTC; None when it doesn't read.
+    /// The Date as ISO 8601 with its zone (`2026-11-02T12:00:00+01:00`), a zone left out read as UTC; None when it
+    /// doesn't read.
     pub date_iso: Option<String>,
     /// Its Unix time, or 0.
     pub ts: i64,
@@ -45,8 +43,8 @@ pub struct Fields {
     pub recipients: String,
 }
 
-/// The header block as compat32 read it: each field's name lower-case, and its value after the colon with leading
-/// blanks gone and its folds kept.
+/// The header block's fields: each field's name lower-case, and its value after the colon with leading blanks gone
+/// and its folds kept.
 fn raw_fields(raw: &[u8]) -> Vec<(String, String)> {
     let text = String::from_utf8_lossy(raw);
     let mut out: Vec<(String, String)> = Vec::new();
@@ -82,17 +80,17 @@ fn all<'f>(fields: &'f [(String, String)], name: &'f str) -> impl Iterator<Item 
 static FOLD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\r?\n[ \t]+").expect("a pattern written in this crate compiles"));
 
-/// A value as one line: each fold a single space (`_unfold`).
+/// A value as one line: each fold a single space.
 fn unfold(value: &str) -> String {
     FOLD.replace_all(value, " ").into_owned()
 }
 
-/// Python's `str.strip()`.
+/// Text without the white space at its ends: Unicode's, and the four information separators `\x1c` to `\x1f` too.
 fn strip(text: &str) -> &str {
     text.trim_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
 }
 
-/// A header's text with its encoded words decoded, line breaks as spaces (`dec`).
+/// A header's text with its encoded words decoded, line breaks as spaces.
 fn dec(value: Option<&str>) -> String {
     let Some(value) = value.filter(|v| !v.is_empty()) else { return String::new() };
     let line = unfold(value);
@@ -119,7 +117,7 @@ fn addresses(value: &str) -> Vec<(String, String)> {
 static URI: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"<([^>]+)>").expect("a pattern written in this crate compiles"));
 
-/// The way out of a list the headers offer (`list_unsub`): its method, and the text it is read back from.
+/// The way out of a list the headers offer: its method, and the text it is read back from.
 fn list_unsub(lu: &str, post: &str) -> (&'static str, String) {
     let lu = strip(lu);
     let lup: String = post.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
@@ -238,7 +236,7 @@ pub(super) fn unescape(text: &str) -> String {
 }
 
 /// Invisible preheader padding: zero-width spaces and joiners, the word joiner, the BOM, the combining grapheme
-/// joiner, the soft hyphen and the bidi marks (`INVISIBLE`).
+/// joiner, the soft hyphen and the bidi marks.
 pub(super) fn visible(c: char) -> bool {
     !matches!(
         c,
@@ -246,8 +244,8 @@ pub(super) fn visible(c: char) -> bool {
     )
 }
 
-/// The text a list shows of a message and the AI reads (`text_body`): its first plain text, or its HTML's text,
-/// with invisible padding gone, blanks and blank lines collapsed, at most `BODY_CHARS`.
+/// The text a list shows of a message and the AI reads: its first plain text, or its HTML's text, with invisible
+/// padding gone, blanks and blank lines collapsed, at most `BODY_CHARS`.
 pub fn text_body(raw: &[u8]) -> String {
     let parsed = super::parse(raw);
     let body = match (parsed.text, parsed.html) {

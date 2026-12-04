@@ -1,5 +1,4 @@
-//! What search indexes of a body fetched, and the snippet a list shows of it (`content.text`'s `body_text_of` and
-//! `snippet_of`): each case's answer is the Python app's.
+//! What search indexes of a body fetched, and the snippet a list shows of it (`body_text_of` and `snippet_of`).
 
 #![allow(clippy::unwrap_used)]
 

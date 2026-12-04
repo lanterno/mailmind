@@ -1,13 +1,13 @@
 //! Where an element the sanitizer drops with all it holds ends.
 //!
-//! Python's sanitizer skipped each to its own end tag, counting the same tag nested in it, and most end there in a
-//! browser too: a raw text element can hold no other tag, and a `<template>` nests in itself. Where a browser's tree
-//! builder ends one elsewhere, the text after it would be lost, so the sanitizer follows the builder as far as that
-//! takes: a `<head>` ends at what a head can't hold, a `<form>`, `<button>` or `<select>` ends, or goes on, as a
-//! browser reads one of its own nested in it and its own end tag, and an `<svg>` or `<math>` ends where a browser
-//! breaks out of it to show HTML. It follows nothing outside the element, so an ancestor's end tag never ends one,
-//! and where what a browser does turns on what it doesn't follow, it keeps to the end tag, as Python did. Each
-//! reading here is Chromium's, with scripting off.
+//! The plain rule is the count: each is skipped to its own end tag, counting the same tag nested in it. Most end
+//! there in a browser too: a raw text element can hold no other tag, and a `<template>` nests in itself. Where a
+//! browser's tree builder ends one elsewhere, the text after it would be lost, so the sanitizer follows the builder as
+//! far as that takes: a `<head>` ends at what a head can't hold, a `<form>`, `<button>` or `<select>` ends, or goes
+//! on, as a browser reads one of its own nested in it and its own end tag, and an `<svg>` or `<math>` ends where a
+//! browser breaks out of it to show HTML. It follows nothing outside the element, so an ancestor's end tag never ends
+//! one, and where what a browser does turns on what it doesn't follow, it keeps to the end tag. Each reading here is
+//! Chromium's, with scripting off.
 
 use html5ever::Attribute;
 
@@ -78,7 +78,7 @@ const BREAKOUT: &[&str] = &[
 ];
 
 /// How many elements open in a form, button, select, svg or math the sanitizer keeps track of. Past that it keeps to
-/// the end tag, as Python did.
+/// the end tag.
 const OPEN_LIMIT: usize = 256;
 
 /// An element dropped with all it holds, and what of its content decides where it ends.
@@ -88,8 +88,8 @@ pub(super) enum Dropped {
     Counted { tag: &'static str, depth: usize },
     /// A `<head>`, which ends where a browser ends it (see `HEAD_HOLDS`), and how deep in `<template>`s it is.
     Head { templates: usize },
-    /// A `<button>` or `<select>`, what is open in it as far as that decides where it ends, and how deep Python's
-    /// count of its tag stands.
+    /// A `<button>` or `<select>`, what is open in it as far as that decides where it ends, and how deep the count
+    /// of its tag stands.
     Control { tag: &'static str, inside: Vec<Inside>, depth: usize },
     /// A `<form>`: see `Form`.
     Form(Form),
@@ -100,13 +100,12 @@ pub(super) enum Dropped {
 /// A dropped `<form>`. A browser ignores a form nested in a form but in a `<template>`, and at the form's end tag
 /// takes the form alone off what is open, or, where the end tag doesn't reach it, forgets it. Whatever is left open
 /// in the form then ends where an element the sanitizer doesn't follow ends, maybe one of the form's ancestors, so
-/// the sanitizer ends the form there only when nothing is left open, and otherwise keeps to the end tag, as Python
-/// did.
+/// the sanitizer ends the form there only when nothing is left open, and otherwise keeps to the end tag.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Form {
     /// What is open in the form, as far as that decides where it ends.
     inside: Vec<Inside>,
-    /// How deep Python's count of `<form>` and `</form>` stands.
+    /// How deep the count of `<form>` and `</form>` stands.
     depth: usize,
     /// Whether what is open in the form is past telling: an end tag a browser may read otherwise.
     lost: bool,
@@ -274,8 +273,8 @@ impl Dropped {
         }
     }
 
-    /// Where `next` leaves the element: past telling, it goes on to the end tag of `tag` that ends it in Python's
-    /// count, `depth` deep.
+    /// Where `next` leaves the element: past telling, it goes on to the end tag of `tag` that ends it by the count,
+    /// `depth` deep.
     fn next(&mut self, next: Next, tag: &'static str, depth: usize) -> Step {
         match next {
             Next::Step(step) => step,
@@ -292,21 +291,20 @@ impl Dropped {
 enum Next {
     /// The element goes on, or ends.
     Step(Step),
-    /// Where it ends is past telling: it ends at the end tag that ends it in Python's count.
+    /// Where it ends is past telling: it ends at the end tag that ends it by the count.
     Counted,
 }
 
 /// A dropped `<svg>` or `<math>`. A browser ends one at its end tag, and at the start of the HTML it breaks out of
 /// one to show: a paragraph, a table, a line break, text in bold, and the like (see `BREAKOUT`). In one of its
-/// integration points it reads HTML, which the sanitizer doesn't follow, so there it keeps to the end tag, as Python
-/// did.
+/// integration points it reads HTML, which the sanitizer doesn't follow, so there it keeps to the end tag.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Foreign {
     /// `svg` or `math`.
     root: &'static str,
     /// The elements open in it, the root first, all of them an `<svg>`'s or `<math>`'s.
     open: Vec<Element>,
-    /// How deep Python's count of the root's tag stands.
+    /// How deep the count of the root's tag stands.
     depth: usize,
 }
 

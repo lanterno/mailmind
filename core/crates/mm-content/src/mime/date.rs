@@ -1,6 +1,6 @@
-//! A Date header as the reader shows it: read as Python's `email.utils` read one, which is lenient in ways mail
-//! leans on (a missing weekday, two-digit years, US zone names, dots in the time), and written back the RFC 5322 way.
-//! Replies and forwards quote it, and a date that reads differently would quote a different day.
+//! A Date header as the reader shows it: read leniently in the ways mail leans on (a missing weekday, two-digit years,
+//! US zone names, dots in the time), and written back the RFC 5322 way. Replies and forwards quote it, and a date read
+//! otherwise would quote a different day.
 
 const MONTHS: [&str; 24] = [
     "jan",
@@ -66,7 +66,7 @@ pub(super) fn normalized(value: &str) -> Option<String> {
     valid(&stamp).then(|| written(&stamp))
 }
 
-/// Python's `int()` on a token: an optional sign, then digits, single underscores allowed between them.
+/// A token as a whole number: an optional sign, then digits, single underscores allowed between them.
 fn int(token: &str) -> Option<i64> {
     let digits = token.strip_prefix(['+', '-']).unwrap_or(token);
     if digits.is_empty()
@@ -81,7 +81,9 @@ fn int(token: &str) -> Option<i64> {
     Some(if token.starts_with('-') { -number } else { number })
 }
 
-/// Python's `email._parseaddr._parsedate_tz`, step for step.
+/// A date's parts read off its words: a weekday or none, the day and the month in either order or the date joined by
+/// hyphens, a year (two digits are 1969 to 2068), a time with colons or dots, with seconds or without, and a zone as
+/// an offset, apart or joined to the time, or one of `ZONES`' names. None when a part is missing or is no number.
 fn read(value: &str) -> Option<Stamp> {
     let mut data: Vec<String> = value.split_whitespace().map(str::to_owned).collect();
     let first = data.first()?;
@@ -183,7 +185,7 @@ fn read(value: &str) -> Option<Stamp> {
     Some(Stamp { year, month, day, hour, minute, second, zone: offset })
 }
 
-/// Whether Python's `datetime` takes the stamp: a real day and time, and a zone within a day of UTC.
+/// Whether the stamp is a real day and time, in a year from 1 to 9999, with a zone within a day of UTC.
 fn valid(stamp: &Stamp) -> bool {
     (1..=9999).contains(&stamp.year)
         && (1..=12).contains(&stamp.month)
@@ -217,7 +219,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + of_cycle - 719_468
 }
 
-/// Python's `email.utils.format_datetime`: the weekday of the date as written, and -0000 for no zone.
+/// The stamp the RFC 5322 way: the weekday of the date as written, and -0000 for no zone.
 fn written(stamp: &Stamp) -> String {
     // 1970-01-01 was a Thursday, Monday counting as 0.
     let weekday = (days_from_civil(stamp.year, stamp.month, stamp.day) + 3).rem_euclid(7) as usize;
@@ -242,8 +244,8 @@ fn written(stamp: &Stamp) -> String {
     )
 }
 
-/// A Date header as (ISO time, Unix time), as `mailbox.domain.ingested.dated` reads one: `datetime.isoformat()`
-/// with the zone it gave, -0000 or no zone read as UTC; None when it doesn't read as a date.
+/// A Date header as (ISO time, Unix time): ISO 8601 with the zone it gave (`2026-11-02T12:00:00+01:00`), -0000 or no
+/// zone read as UTC; None when it doesn't read as a date.
 pub(super) fn dated(value: &str) -> Option<(String, i64)> {
     let stamp = read(value).filter(valid)?;
     let zone = stamp.zone.unwrap_or(0);
