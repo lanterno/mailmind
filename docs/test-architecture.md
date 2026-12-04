@@ -556,8 +556,9 @@ Each step is useful on its own, and the first ones pay off before the Mac driver
    what moves on it: a toast's life, the reply box let go, Undo Send's countdown, a link and a paste.
 3. **The core's test clock and jobs in process.** `mm-host` takes a test clock and pauses and pumps jobs, from a crate
    shared with `mm-served`. *Built:* `mm-testworld`, and `CoreHost`'s `test_` controls (section 7's "In the Mac's
-   core"). The test world is in the shipped library too, behind the home's check; `release-check` keeping it out of
-   Release waits for the Dev build.
+   core"). The test world is built in only with `mm-host`'s `test-world` feature, which `just apple xcframework` turns
+   on for MailMind Dev and the tests: the release's library holds none of it, its `test_` controls each saying
+   `NotATestWorld`, and `release-check` refuses a release whose binary names `TestClock` (#72).
 4. **The driver, lane A.** `MailMindTestKit` around `RealKeys` and `MailFrameTests.press`; the driver's link,
    input, `find`, `shown`, `settle`, `core`; `mm up mac`. The first scenarios are the review's findings in the list,
    triage, the composer and the reader. *Built:* sections 5.2, 6, 7 and 10 say how. `just e2e --client mac` and
