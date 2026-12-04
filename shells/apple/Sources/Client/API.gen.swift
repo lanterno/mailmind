@@ -25,21 +25,30 @@ extension API {
     /// `disabled`, which the use case still reads, and `trash` only as a preset names it.
     public struct AccountBody: Codable, Hashable, Sendable {
         public var alias: String?
-        public var credential: JSONValue?
+        /// How the account logs in (`credential.credential_from`): an add needs one, and an edit replaces the saved one
+        /// only with one that says something. Anything but an object is refused.
+        public var credential: CredentialAsked?
         public var disabled: Bool?
         public var email: String?
-        public var host: JSONValue?
-        public var port: JSONValue?
+        /// The IMAP server's host name, which a generic IMAP account must have; anything but text is refused
+        /// (`account.refuse_bad_endpoints`).
+        public var host: String?
+        /// 1 to 65535, or text that reads as one; anything else is refused in the use case's own words.
+        public var port: Int?
         public var signature: String?
-        public var smtpHost: JSONValue?
-        public var smtpPort: JSONValue?
+        /// The SMTP server's host name; left out, the IMAP server's. Anything but text is refused.
+        public var smtpHost: String?
+        /// 1 to 65535, or text that reads as one; anything else is refused in the use case's own words.
+        public var smtpPort: Int?
         public var smtpStarttls: Bool?
         public var starttls: Bool?
         public var stripSpaces: Bool?
         public var trash: String?
-        public var type: JSONValue?
+        /// `gmail`, `imap`, `proton` or `gentlemail`; left out, `imap`. Another is refused in the use case's own words
+        /// (`account.validate_new`), as is anything but text.
+        public var type: String?
 
-        public init(alias: String? = nil, credential: JSONValue? = nil, disabled: Bool? = nil, email: String? = nil, host: JSONValue? = nil, port: JSONValue? = nil, signature: String? = nil, smtpHost: JSONValue? = nil, smtpPort: JSONValue? = nil, smtpStarttls: Bool? = nil, starttls: Bool? = nil, stripSpaces: Bool? = nil, trash: String? = nil, type: JSONValue? = nil) {
+        public init(alias: String? = nil, credential: CredentialAsked? = nil, disabled: Bool? = nil, email: String? = nil, host: String? = nil, port: Int? = nil, signature: String? = nil, smtpHost: String? = nil, smtpPort: Int? = nil, smtpStarttls: Bool? = nil, starttls: Bool? = nil, stripSpaces: Bool? = nil, trash: String? = nil, type: String? = nil) {
             self.alias = alias
             self.credential = credential
             self.disabled = disabled
@@ -1164,6 +1173,29 @@ extension API {
         /// The keys it names, and those it requires, which a union's decoding goes by.
         static let named: Set<String> = ["connect", "email", "error", "link", "ok", "says"]
         static let required: Set<String> = ["connect", "email", "error", "link", "ok", "says"]
+    }
+
+    /// A credential as a person chose it in Settings (`credential.credential_from`): a password to keep in the login
+    /// Keychain (`keychain`, the password as `value`), a 1Password reference (`op`, as `ref`), an environment variable's name
+    /// (`env`, as `var`), or the Proton Bridge's password (`proton_bridge`). A style it doesn't know is no credential; one
+    /// missing what its style needs is refused in the use case's own words.
+    public struct CredentialAsked: Codable, Hashable, Sendable {
+        public var ref: CredentialAskedRef?
+        /// `keychain`, `op`, `env` or `proton_bridge`; another, or none, is no credential.
+        public var style: String?
+        public var value: String?
+        public var `var`: String?
+
+        public init(ref: CredentialAskedRef? = nil, style: String? = nil, value: String? = nil, `var`: String? = nil) {
+            self.ref = ref
+            self.style = style
+            self.value = value
+            self.`var` = `var`
+        }
+
+        /// The keys it names, and those it requires, which a union's decoding goes by.
+        static let named: Set<String> = ["ref", "style", "value", "var"]
+        static let required: Set<String> = []
     }
 
     /// `CredentialRef.masked`: its style, whether it's set, and at most a pointer to it, a Keychain item's name, an op reference
@@ -6374,8 +6406,10 @@ extension API {
         public var ok: Bool
         public var remaining: Int
         public var reversed: Int?
+        /// Of a group's members that didn't go back, how many a read-only process kept on the stack for a full run, as they would have asked a server: an Undo here would only be refused again.
+        public var waitingForFullRun: Int?
 
-        public init(account: String? = nil, failed: Int? = nil, folder: String? = nil, label: String? = nil, ok: Bool, remaining: Int, reversed: Int? = nil) {
+        public init(account: String? = nil, failed: Int? = nil, folder: String? = nil, label: String? = nil, ok: Bool, remaining: Int, reversed: Int? = nil, waitingForFullRun: Int? = nil) {
             self.account = account
             self.failed = failed
             self.folder = folder
@@ -6383,6 +6417,18 @@ extension API {
             self.ok = ok
             self.remaining = remaining
             self.reversed = reversed
+            self.waitingForFullRun = waitingForFullRun
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case account
+            case failed
+            case folder
+            case label
+            case ok
+            case remaining
+            case reversed
+            case waitingForFullRun = "waiting_for_full_run"
         }
     }
 
@@ -6683,6 +6729,30 @@ extension API {
             case httpsHost = "https_host"
             case mailtoTo = "mailto_to"
             case method
+        }
+    }
+
+    public enum CredentialAskedRef: Codable, Hashable, Sendable {
+        case string(String)
+        case strings([String])
+
+        public init(from decoder: any Decoder) throws {
+            if let value = try? String(from: decoder) {
+                self = .string(value)
+                return
+            }
+            if let value = try? [String](from: decoder) {
+                self = .strings(value)
+                return
+            }
+            throw Union.noMember(CredentialAskedRef.self, decoder)
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            switch self {
+            case .string(let value): try value.encode(to: encoder)
+            case .strings(let value): try value.encode(to: encoder)
+            }
         }
     }
 
