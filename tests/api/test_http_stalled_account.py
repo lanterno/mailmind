@@ -71,9 +71,6 @@ def test_a_server_that_never_answers_holds_up_no_other_accounts_clicks_syncs_or_
     assert not hung.is_alive()
 
 
-@pytest.mark.xfail(strict=True, reason="the change queue's worker tries every account's due changes in one turn "
-                   "(MailCommands::drain), each for as long as its server takes to answer: a queued change of Ada's "
-                   "waits behind Bea's until her session gives up, a minute on (#95)")
 def test_a_queued_change_goes_while_an_older_one_waits_on_another_accounts_server_that_never_answers(app, world):
     for account, name in ((w.BEA, BEAS), (w.ADA, RECEIPT)):       # Bea's first: the worker goes oldest first
         world.server.drop("SELECT", user=account)
