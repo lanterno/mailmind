@@ -137,6 +137,10 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 
 ## The clients
 
+- **The clients workflow fails in two jobs** · medium value · effort S · [#91](https://github.com/lanterno/mailmind/issues/91) — `core` fails `cargo deny` on a
+  yanked crate (`pin-project-lite` in `core/Cargo.lock`), and `apple` ends in a crash of the Swift compiler on the runner
+  that the same build doesn't meet on a Mac here or in lane-b. Bump the crate, and find the closure or build setting the
+  compiler trips on.
 - **Measure the desktop app on Windows and Linux** · high value · effort S · [#12](https://github.com/lanterno/mailmind/issues/12) — CI shows only that their lists open and
   scroll (`just desktop smoke`). Measure launch, idle memory and frame times on the runners, add budgets for each to
   `budgets.toml`, and decide each platform's shell from them (see The desktop app).
