@@ -236,25 +236,28 @@ impl Allowed {
 struct Writer(String);
 
 impl Writer {
-    /// Text, its `&`, `<` and `>` escaped.
+    /// Text, its `&`, `<` and `>` escaped, and a carriage return written as the reference that named it: one written
+    /// as itself reads back as a line feed, as every line break does.
     fn text(&mut self, text: &str) {
         for c in text.chars() {
             match c {
                 '&' => self.0.push_str("&amp;"),
                 '<' => self.0.push_str("&lt;"),
                 '>' => self.0.push_str("&gt;"),
+                '\r' => self.0.push_str("&#13;"),
                 _ => self.0.push(c),
             }
         }
     }
 
-    /// An attribute's value, its `&`, `<`, `>` and both quotes escaped.
+    /// An attribute's value, its `&`, `<`, `>` and both quotes escaped, and a carriage return as in text.
     fn value(&mut self, value: &str) {
         for c in value.chars() {
             match c {
                 '&' => self.0.push_str("&amp;"),
                 '<' => self.0.push_str("&lt;"),
                 '>' => self.0.push_str("&gt;"),
+                '\r' => self.0.push_str("&#13;"),
                 '"' => self.0.push_str("&quot;"),
                 '\'' => self.0.push_str("&#x27;"),
                 _ => self.0.push(c),
