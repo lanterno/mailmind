@@ -11,7 +11,7 @@ credentials. The server says each refusal as "Tripwire: ..." as it stops, though
 finds no model server on this Mac, as the Mac app's demo finds none: the server is told there are none to ask. What a
 send sends lands in the fake SMTP server, and what a filing moves moves on the fake IMAP server.
 
-    python tests/support/demo.py [port]     # Ctrl-C ends it
+    python tests/support/demo.py [port [dist]]     # Ctrl-C ends it; `dist` is a build of the page other than web/dist
 """
 import email.utils
 import os
@@ -64,7 +64,8 @@ def interrupted(*_):
 
 def main():
     port = sys.argv[1] if len(sys.argv) > 1 else "8721"
-    for built, how in ((SERVER, "cargo build --manifest-path core/Cargo.toml -p mm-served"), (DIST, "just build-web")):
+    dist = sys.argv[2] if len(sys.argv) > 2 else DIST
+    for built, how in ((SERVER, "cargo build --manifest-path core/Cargo.toml -p mm-served"), (dist, "just build-web")):
         if not os.path.exists(built):
             sys.exit(f"{os.path.relpath(built, ROOT)} isn't built: run `just demo`, or {how}")
     signal.signal(signal.SIGTERM, interrupted)
@@ -76,7 +77,7 @@ def main():
         w.write_config(imap, home, smtp)
         env = {**os.environ, "MAILMIND_HOME": home, "ANTHROPIC_API_KEY": FakeAnthropic.KEY, "ANTHROPIC_BASE_URL": claude.url,
                "MAILMIND_DB_KEY": secrets.token_hex(32),    # a key of its own: no Keychain
-               "MAILMIND_TEST_LIVE": "1", "MAILMIND_TEST_DIST": DIST, "MAILMIND_TEST_PORT": port,
+               "MAILMIND_TEST_LIVE": "1", "MAILMIND_TEST_DIST": dist, "MAILMIND_TEST_PORT": port,
                "MAILMIND_TEST_LOCAL_AI": ""}                # no model server on this Mac is asked
         print("Fictional mail only: a temp data directory, fake servers on loopback and the fake Claude API.", flush=True)
         # In a process group of its own, so Ctrl-C reaches this program alone: the server stops when its input ends,
