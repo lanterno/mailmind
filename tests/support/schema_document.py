@@ -5,6 +5,10 @@ going wrong: each JSON answer of a route the served suites ask must fit the sche
 status, with no field the schema doesn't name. `Served` looks at every answer it gets (`note`), what doesn't fit goes
 in `violations`, and the fixture that started the server fails the test as it ends (`verify`).
 
+With SCHEMA_DOCUMENT_ANSWERED naming a folder, each JSON answer is also written down there as `METHOD route status`, a
+file for each process, so a run of the suites can say which of the document's answers no test receives (`answered`).
+It isn't a MAILMIND_ variable, which tests/conftest.py clears before any test runs.
+
 The document's schemas use a small set of JSON Schema's words (`WORDS`), which `faults` reads itself; one that uses
 another fails loudly, so a word is never quietly ignored.
 """
@@ -155,8 +159,29 @@ def fault_in(method, path, status, content_type, body):
     return None
 
 
+def _write_down(method, path, status, content_type):
+    folder = os.environ.get("SCHEMA_DOCUMENT_ANSWERED")
+    if not folder or content_type.split(";")[0].strip().lower() not in JSON_TYPES:
+        return
+    found = operation_for(method, path)
+    if found is not None:
+        with open(os.path.join(folder, f"answered-{os.getpid()}.txt"), "a", encoding="utf-8") as f:
+            f.write(f"{method} {found[0]} {status}\n")
+
+
+def answered(folder):
+    """What a run that wrote its answers down in `folder` received: {(METHOD, route, status)}."""
+    seen = set()
+    for name in os.listdir(folder):
+        if name.startswith("answered-"):
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                seen |= {(m, r, int(s)) for m, r, s in (line.split() for line in f if line.strip())}
+    return seen
+
+
 def note(method, path, status, content_type, body):
     """Look at one answer the server gave."""
+    _write_down(method, path, status, content_type or "")
     if not HOLDING:
         return
     fault = fault_in(method, path, status, content_type or "", body)
