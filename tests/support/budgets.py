@@ -97,13 +97,11 @@ def problems(budgets):
                 found.append(f"{at}: `by` is \"hand\" or left out")
             if entry.get("by") == "hand" and not entry.get("how"):
                 found.append(f"{at} is measured by hand, so says `how`")
-            measured = entry.get("measured")
-            readings = measured.values() if isinstance(measured, dict) else [measured]
-            for reading in readings:
-                if not isinstance(reading, (int, float)) or isinstance(reading, bool):
-                    found.append(f"{at}: `measured` is the number last recorded")
-                elif judge(name, entry, reading) == OVER:
-                    found.append(f"{at}: last measured {reading}, over its limit of {limit}")
+            reading = entry.get("measured")
+            if not isinstance(reading, (int, float)) or isinstance(reading, bool):
+                found.append(f"{at}: `measured` is the number last recorded")
+            elif judge(name, entry, reading) == OVER:
+                found.append(f"{at}: last measured {reading}, over its limit of {limit}")
     return found
 
 
