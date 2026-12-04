@@ -1,7 +1,7 @@
 //! The one-click unsubscribe POST (`OneClick::post`), the one request MailMind makes to a host a message names, held
-//! to the guards of tests/unit/curation/test_unsub_post.py: anything but https refused, a host refused if any address
-//! it resolves to is private, loopback, link-local or otherwise internal, the connection pinned to the address vetted,
-//! at most one redirect, vetted too, and each wait and the whole request limited.
+//! to its guards: anything but https refused, a host refused if any address it resolves to is private, loopback,
+//! link-local or otherwise internal, the connection pinned to the address vetted, at most one redirect, vetted too, and
+//! each wait and the whole request limited.
 //!
 //! Names resolve through a table here, never DNS, and connections go through the test's network: the list's server
 //! has a public address in the table, and only a connection to that address reaches the local HTTPS server standing

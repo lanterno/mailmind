@@ -1,6 +1,5 @@
-//! Which addresses a one-click POST may never reach (`address::forbidden`), as the Python app's
-//! `safe_http.ip_is_forbidden` says on Python 3.14: the addresses of tests/unit/curation/test_unsub_post.py's
-//! `test_which_addresses_count_as_internal`, and each edge of every block, each verdict Python's.
+//! Which addresses a one-click POST may never reach (`address::forbidden`): addresses of each internal kind, and each
+//! edge of every block.
 
 use std::net::IpAddr;
 

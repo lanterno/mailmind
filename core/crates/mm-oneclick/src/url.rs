@@ -1,17 +1,17 @@
-//! A URL as the Python app's `urllib.parse` (3.14) reads one for the one-click POST: `urlsplit`'s parts, the host and
-//! port its netloc names, and `urljoin` for a redirect's `Location`.
+//! A URL as it is read for the one-click POST: its parts (`split`), the host and port its netloc names, and where a
+//! redirect's `Location` points (`join`).
 //!
-//! Python reads a URL leniently: leading control characters and spaces go, tabs and line breaks anywhere go, and the
-//! scheme is any run of letters, digits, `+`, `-` and `.` before the first colon. What Python refuses with a ValueError
-//! (unbalanced or unreadable brackets, a port that isn't a number in range) is `Unreadable` here.
+//! A URL is read leniently: leading control characters and spaces go, tabs and line breaks anywhere go, and the scheme
+//! is any run of letters, digits, `+`, `-` and `.` that begins with a letter, before the first colon. Unbalanced or
+//! unreadable brackets, and a port that isn't a number in range, make it `Unreadable`.
 
 use std::net::Ipv6Addr;
 
-/// A URL Python's `urllib.parse` raises a ValueError on.
+/// A URL that can't be read: its brackets are unbalanced or hold no address, or its port isn't a number in range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unreadable;
 
-/// `_urlsplit`'s parts, each None where the URL has none (`netloc` without `//`, `query` without `?`).
+/// A URL's parts, each None where the URL has none (`netloc` without `//`, `query` without `?`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Parts {
     pub scheme: Option<String>,
@@ -21,12 +21,12 @@ pub struct Parts {
     pub fragment: Option<String>,
 }
 
-/// What `_WHATWG_C0_CONTROL_OR_SPACE` holds.
+/// Whether `c` is a C0 control character or a space, as the WHATWG URL standard names them.
 fn c0_or_space(c: char) -> bool {
     c <= ' '
 }
 
-/// `urlsplit(url)`.
+/// `url`'s parts.
 pub fn split(url: &str) -> Result<Parts, Unreadable> {
     let cleaned: String =
         url.trim_start_matches(c0_or_space).chars().filter(|c| !matches!(c, '\t' | '\r' | '\n')).collect();
@@ -68,8 +68,8 @@ pub fn split(url: &str) -> Result<Parts, Unreadable> {
     Ok(Parts { scheme, netloc, path: rest.to_owned(), query, fragment })
 }
 
-/// `_check_bracketed_netloc`: nothing before a bracket, nothing between it and the port, and an IPv6 address or an
-/// IPvFuture inside.
+/// Whether a netloc with brackets can be read: nothing before a bracket, nothing between it and the port, and an IPv6
+/// address or an IPvFuture inside.
 fn check_bracketed_netloc(netloc: &str) -> Result<(), Unreadable> {
     let host_and_port = netloc.rsplit_once('@').map_or(netloc, |(_, after)| after);
     let host = match host_and_port.split_once('[') {
@@ -88,7 +88,8 @@ fn check_bracketed_netloc(netloc: &str) -> Result<(), Unreadable> {
     check_bracketed_host(host)
 }
 
-/// `_check_bracketed_host`: `v`, hex digits, a dot and something after it; else an IPv6 address, a zone allowed.
+/// Whether what brackets hold can be read: `v`, hex digits, a dot and something after it; else an IPv6 address, a zone
+/// allowed.
 fn check_bracketed_host(host: &str) -> Result<(), Unreadable> {
     if let Some(future) = host.strip_prefix('v') {
         let (version, after) = future.split_once('.').ok_or(Unreadable)?;
@@ -104,7 +105,7 @@ fn check_bracketed_host(host: &str) -> Result<(), Unreadable> {
 }
 
 impl Parts {
-    /// `_hostinfo`: the host and port of the netloc, past any login.
+    /// The host and port of the netloc, past any login.
     fn host_info(&self) -> (&str, Option<&str>) {
         let netloc = self.netloc.as_deref().unwrap_or_default();
         let info = netloc.rsplit_once('@').map_or(netloc, |(_, after)| after);
@@ -118,7 +119,7 @@ impl Parts {
         (host, Some(port).filter(|p| !p.is_empty()))
     }
 
-    /// `.hostname`: lower-case but for an IPv6 zone, None where the netloc names none.
+    /// The host: lower-case but for an IPv6 zone, None where the netloc names none.
     pub fn hostname(&self) -> Option<String> {
         let (host, _) = self.host_info();
         if host.is_empty() {
@@ -130,7 +131,7 @@ impl Parts {
         })
     }
 
-    /// `.port`: None where the netloc names none, and Unreadable where what it names isn't a port.
+    /// The port: None where the netloc names none, and Unreadable where what it names isn't a port.
     pub fn port(&self) -> Result<Option<u16>, Unreadable> {
         match self.host_info().1 {
             None => Ok(None),
@@ -146,7 +147,7 @@ impl Parts {
     }
 }
 
-/// `_urlunsplit`.
+/// The URL these parts make.
 fn unsplit(
     scheme: Option<&str>,
     netloc: Option<&str>,
@@ -182,9 +183,9 @@ fn unsplit(
     url
 }
 
-/// `urljoin(base, reference)`: where a redirect's `Location` points, read against the URL that answered it. The base
-/// is an https URL, and https is a scheme `urljoin` resolves against and whose URLs have a netloc; a reference of
-/// another scheme is itself.
+/// Where a redirect's `Location` points, read against the URL that answered it: a reference that names a host keeps
+/// the base's scheme alone, a path replaces the base's or joins it with `.` and `..` resolved, and a reference with no
+/// path keeps the base's. The base is an https URL, whose URLs have a netloc; a reference of another scheme is itself.
 pub fn join(base: &str, reference: &str) -> Result<String, Unreadable> {
     if base.is_empty() {
         return Ok(reference.to_owned());

@@ -1,8 +1,7 @@
-//! Which addresses a one-click POST may never reach (`safe_http.ip_is_forbidden`): anything that could be the local
-//! network, this machine or a cloud's metadata endpoint. It is Python's `ipaddress` as the Python app reads it (3.14):
-//! an address that is private (not globally reachable, IANA's special registries), loopback, link-local, multicast,
-//! reserved or unspecified, or in the carrier-grade NAT block, and an IPv4-mapped IPv6 address as the IPv4 address it
-//! carries.
+//! Which addresses a one-click POST may never reach: anything that could be the local network, this machine or a
+//! cloud's metadata endpoint. That is an address that is private (not globally reachable, IANA's special registries),
+//! loopback, link-local, multicast, reserved or unspecified, or in the carrier-grade NAT block, and an IPv4-mapped IPv6
+//! address as the IPv4 address it carries.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -31,7 +30,7 @@ const V4_LOOPBACK: Block<[u8; 4]> = ([127, 0, 0, 0], 8);
 const V4_LINK_LOCAL: Block<[u8; 4]> = ([169, 254, 0, 0], 16);
 const V4_MULTICAST: Block<[u8; 4]> = ([224, 0, 0, 0], 4);
 const V4_RESERVED: Block<[u8; 4]> = ([240, 0, 0, 0], 4);
-/// Carrier-grade NAT, shared address space that Python's `is_private` leaves out.
+/// Carrier-grade NAT, shared address space that the private blocks leave out.
 const V4_SHARED: Block<[u8; 4]> = ([100, 64, 0, 0], 10);
 
 const V6_PRIVATE: [Block<u128>; 11] = [
@@ -99,7 +98,7 @@ fn v4_forbidden(address: Ipv4Addr) -> bool {
 }
 
 fn v6_forbidden(address: Ipv6Addr) -> bool {
-    // An IPv4-mapped address is what it carries, in each of Python's tests of it.
+    // An IPv4-mapped address is what it carries, in every test of it.
     if let Some(carried) = address.to_ipv4_mapped() {
         return v4_forbidden(carried);
     }

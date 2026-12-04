@@ -1,9 +1,9 @@
-//! A URL as the Python app's `urllib.parse` reads one for the one-click POST: each answer here is what Python 3.14's
-//! `urlsplit`, `.hostname`, `.port` and `urljoin` said of the same URL.
+//! A URL as it is read for the one-click POST: its parts, the host and port its netloc names, and where a redirect's
+//! `Location` points.
 
 use mm_oneclick::url::{Parts, Unreadable, join, split};
 
-/// (scheme, netloc, path, query, fragment), each "" where Python's `urlsplit` has none.
+/// (scheme, netloc, path, query, fragment), each "" where the URL has none.
 type Said<'a> = (&'a str, &'a str, &'a str, &'a str, &'a str);
 
 fn said(parts: &Parts) -> (String, String, String, String, String) {
@@ -20,11 +20,11 @@ fn owned((scheme, netloc, path, query, fragment): Said<'_>) -> (String, String, 
     (scheme.into(), netloc.into(), path.into(), query.into(), fragment.into())
 }
 
-/// `Err(())` where Python's `.port` raises.
+/// `Err(())` where what the netloc names isn't a port.
 type Port = Result<Option<u16>, ()>;
 
 #[test]
-fn a_url_splits_as_pythons_urlsplit_splits_it() {
+fn a_url_splits_into_its_parts_its_host_and_its_port() {
     let cases: [(&str, Said<'_>, Option<&str>, Port); 30] = [
         (
             "https://unsub.example.test:8443/u/ada-218?list=weekly",
@@ -103,7 +103,7 @@ fn brackets_that_dont_hold_an_ipv6_address_are_unreadable() {
 }
 
 #[test]
-fn a_redirect_is_read_against_the_url_that_answered_it_as_urljoin_reads_it() {
+fn a_redirect_is_read_against_the_url_that_answered_it() {
     let base = "https://unsub.example.test:8443/a/b/c?q=1#f";
     for (reference, joined) in [
         ("/hop", "https://unsub.example.test:8443/hop"),

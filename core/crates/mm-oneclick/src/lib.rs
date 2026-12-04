@@ -1,6 +1,5 @@
-//! RFC 8058's one-click unsubscribe (`curation.adapters.safe_http`): the one request MailMind makes to an address a
-//! message named. Whoever wrote the message chose the URL, so it is vetted as hostile, guard for guard as the Python
-//! app's `one_click_post`:
+//! RFC 8058's one-click unsubscribe: the one request MailMind makes to an address a message named. Whoever wrote the
+//! message chose the URL, so it is vetted as hostile:
 //!
 //! - **https only**, to a host the URL names (`bad_scheme`), a login in the URL never sent;
 //! - **every address the host resolves to is vetted** (`address::forbidden`) before anything connects: one that is
@@ -8,12 +7,12 @@
 //! - **the name is asked once**, and the connection goes to the address vetted, the certificate checked for the name
 //!   on the roots the system trusts, so a DNS answer that changes can't send it elsewhere;
 //! - **at most one redirect**, vetted again from the start;
-//! - **each wait limited** (`TIMEOUT`), and so is the whole of each request (`WHOLE`), which Python's isn't; the
-//!   response's head read up to a limit, its body not at all;
+//! - **each wait limited** (`TIMEOUT`), and so is the whole of each request (`WHOLE`); the response's head read up to
+//!   a limit, its body not at all;
 //! - **nothing of the response kept but its status**, and no cookie or credential sent.
 //!
-//! Where Python's `urllib` raises on a URL (brackets that hold no IPv6 address, a port that isn't one), this refuses it
-//! (`bad_url`), and a path's `;params` are sent as written, which Python's `urlparse` drops.
+//! A URL that can't be read (brackets that hold no IPv6 address, a port that isn't one) is refused (`bad_url`), and a
+//! path's `;params` are sent as written.
 //!
 //! What it needs of the world is a `Network`: the system's resolver and sockets in real use. A test gives it one that
 //! answers names from a table and dials its own server, and TLS that trusts a root of its own; the vetting is the same.
@@ -40,7 +39,7 @@ pub const BODY: &[u8] = b"List-Unsubscribe=One-Click";
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest one request may take, its connection made to its response read.
 pub const WHOLE: Duration = Duration::from_secs(30);
-/// The longest line of a response's head, and the most header lines it may have (`http.client`'s limits).
+/// The longest line of a response's head, and the most header lines it may have.
 pub const HEAD_LINE: usize = 65_536;
 pub const HEADERS: usize = 100;
 /// Where no port is named.
@@ -111,7 +110,7 @@ fn target(url: &str) -> Result<Target, Posted> {
         return Err(Posted::failed(0, "bad_scheme"));
     };
     let port = parts.port().map_err(|_| Posted::failed(0, "bad_url"))?;
-    // Python's `p.port or 443`: a port of 0 is no port.
+    // A port of 0 is no port.
     let port = port.filter(|p| *p != 0).unwrap_or(HTTPS_PORT);
     let mut path = if parts.path.is_empty() { "/".to_owned() } else { parts.path.clone() };
     if let Some(query) = parts.query.as_deref().filter(|q| !q.is_empty()) {
@@ -121,8 +120,8 @@ fn target(url: &str) -> Result<Target, Posted> {
     Ok(Target { host, port, path })
 }
 
-/// The request's bytes, as `http.client` writes them; None where the path would break its request line, a control
-/// character, a space or anything not ASCII in it.
+/// The request's bytes; None where the path would break its request line, a control character, a space or anything
+/// not ASCII in it.
 fn request(target: &Target) -> Option<Vec<u8>> {
     if target.path.bytes().any(|b| b <= b' ' || b >= 0x7f) {
         return None;
@@ -191,7 +190,7 @@ fn header_lines(reader: &mut impl BufRead) -> io::Result<Vec<String>> {
     Err(io::ErrorKind::InvalidData.into())
 }
 
-/// The status a status line names (`http.client`'s `_read_status`): HTTP/1.x or 0.9, a number from 100 to 999.
+/// The status a status line names: HTTP/1.x or 0.9, a number from 100 to 999.
 fn status_of(raw: &[u8]) -> io::Result<u16> {
     let text: String = raw.iter().map(|b| char::from(*b)).collect();
     let mut words = text.split_whitespace();
@@ -206,8 +205,8 @@ fn status_of(raw: &[u8]) -> io::Result<u16> {
     }
 }
 
-/// A response's status and where it sends the request on: its `Location`, every one of them joined as Python joins
-/// them, for a redirect.
+/// A response's status and where it sends the request on: its `Location`, every one of them joined with `, `, for a
+/// redirect.
 fn response(reader: &mut impl BufRead) -> io::Result<(u16, Option<String>)> {
     let status = loop {
         let raw = line(reader)?;
@@ -270,7 +269,7 @@ impl OneClick {
         if found.iter().any(|a| address::forbidden(a.ip())) {
             return Posted::failed(0, "ssrf_blocked");
         }
-        // The last, as Python's loop leaves it.
+        // The last address the name has is the one connected to.
         let Some(vetted) = found.last().map(SocketAddr::ip) else { return Posted::failed(0, "dns") };
         let Some(request) = request(&target) else { return Posted::failed(0, "timeout") };
         let (status, location) = match self.exchange(vetted, &target, &request) {
