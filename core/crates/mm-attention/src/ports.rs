@@ -1,5 +1,5 @@
 //! What Attention's use cases need of the world: its own tables, the rows of the messages it names, the accounts and
-//! the undo stack. Each `AttentionBook` call is one block of the database.
+//! the undo stack, written in the block of the change it takes back. Each `AttentionBook` call is one block of the database.
 
 use std::fmt;
 
@@ -109,8 +109,11 @@ pub trait AttentionBook: Send + Sync + fmt::Debug {
     fn restore_snoozes(&self, restored: &[Restoration]) -> Result<(), Fault>;
 
     /// Mute the thread, unless it is muted already (None). Its unread members are marked read, here and on their
-    /// server, as flag changes queued in the same block (`mute:<pk>:<when>`).
-    fn mute(&self, account: &str, thread_id: &str, when: &str) -> Result<Option<MuteFound>, Fault>;
+    /// server, as flag changes queued in the same block (`mute:<pk>:<when>`), and the entry `undo` makes of what it
+    /// found goes on the undo stack in that block too (`MuteUndo`): a mute never stands without the entry that takes
+    /// it back, nor an entry without its mute.
+    fn mute(&self, account: &str, thread_id: &str, when: &str, undo: &MuteUndo<'_>)
+    -> Result<Option<MuteFound>, Fault>;
     fn unmute(&self, account: &str, thread_id: &str) -> Result<(), Fault>;
     /// Undo of a mute, in one block: the thread unmuted, and the one its `member` is in now, a merge having moved
     /// the mute there; and each of `marked` still there unread again, here and on its server (`unmute:<pk>:<when>`).
@@ -167,25 +170,34 @@ pub trait Accounts: Send + Sync + fmt::Debug {
 /// A message a snooze named: its pk, with its row as it was before, None where it has none.
 pub type Snoozed = (i64, Option<Message>);
 
-/// What a snooze puts on the undo stack, in the block that hides its mail: the entry `entry` makes of each pk and
-/// its row as it was, gathered under `group` where one is named, at `now`.
-#[derive(Clone, Copy)]
-pub struct SnoozeUndo<'a> {
-    pub entry: &'a dyn Fn(&[Snoozed]) -> Value,
+/// What a change puts on the undo stack, in the block that makes the change: the entry `entry` makes of what the
+/// change did, gathered under `group` where one is named, at `now`.
+pub struct UndoWith<'a, T: ?Sized> {
+    pub entry: &'a dyn Fn(&T) -> Value,
     pub group: Option<&'a str>,
     pub now: Moment,
 }
 
-impl fmt::Debug for SnoozeUndo<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SnoozeUndo").field("group", &self.group).field("now", &self.now).finish_non_exhaustive()
+impl<T: ?Sized> Clone for UndoWith<'_, T> {
+    fn clone(&self) -> Self {
+        *self
     }
 }
 
-/// The undo stack.
-pub trait Undo: Send + Sync + fmt::Debug {
-    fn push(&self, entry: &Value, group: Option<&str>) -> Result<(), Fault>;
+impl<T: ?Sized> std::marker::Copy for UndoWith<'_, T> {}
+
+impl<T: ?Sized> fmt::Debug for UndoWith<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UndoWith").field("group", &self.group).field("now", &self.now).finish_non_exhaustive()
+    }
 }
+
+/// What a snooze puts on the undo stack, in the block that hides its mail: the entry made of each pk and its row as
+/// it was.
+pub type SnoozeUndo<'a> = UndoWith<'a, [Snoozed]>;
+
+/// What a mute puts on the undo stack, in the block that mutes its thread: the entry made of what it found.
+pub type MuteUndo<'a> = UndoWith<'a, MuteFound>;
 
 /// The Mailbox's queue, which carries a flag change to its mail server (`Messages.flags_queued`). The change itself
 /// is queued in the block that decided it (`AttentionBook`).

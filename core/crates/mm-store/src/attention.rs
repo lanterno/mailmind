@@ -1,6 +1,6 @@
 //! Attention's tables: `snoozes`, `muted`, `followups` and `tasks`, and the undo stack its use cases push on. Each
 //! call is one block. A mute marking its thread read, and a snooze waking read mail unread, queue that flag change for
-//! the server in their own block. A snooze puts its undo entry on the stack in its own block too.
+//! the server in their own block. A snooze and a mute each put their undo entry on the stack in their own block too.
 //!
 //! The minute's round of follow-ups runs as SQL over every thread at once. Each statement is built condition by
 //! condition.
@@ -11,13 +11,12 @@ use std::sync::Arc;
 
 use mm_attention::followups::FollowUp;
 use mm_attention::ports::{
-    AttentionBook, Copy, FollowUpChange, Message, MuteFound, SnoozeUndo, TaskRow, Undo, WaitingRow,
+    AttentionBook, Copy, FollowUpChange, Message, MuteFound, MuteUndo, SnoozeUndo, TaskRow, WaitingRow,
 };
 use mm_attention::snoozing::Restoration;
 use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Moment};
 use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
-use serde_json::Value;
 
 use crate::blocks;
 use crate::db::Database;
@@ -328,7 +327,14 @@ impl AttentionBook for AttentionStore {
         })
     }
 
-    fn mute(&self, account: &str, thread_id: &str, when: &str) -> Result<Option<MuteFound>, Fault> {
+    fn mute(
+        &self,
+        account: &str,
+        thread_id: &str,
+        when: &str,
+        undo: &MuteUndo<'_>,
+    ) -> Result<Option<MuteFound>, Fault> {
+        let (seconds, iso) = stack_times(undo.now);
         self.db.write(|c| {
             let muted = c
                 .prepare_cached("SELECT 1 FROM muted WHERE account=? AND thread_id=?")?
@@ -355,7 +361,10 @@ impl AttentionBook for AttentionStore {
                 .optional()?;
             c.prepare_cached("INSERT OR IGNORE INTO muted(account, thread_id, muted_at) VALUES(?,?,?)")?
                 .execute([account, thread_id, when])?;
-            Ok(Some(MuteFound { unread, member }))
+            let found = MuteFound { unread, member };
+            // In this block: the mute and the entry that takes it back land together, or neither does.
+            blocks::push_undo(c, &(undo.entry)(&found), undo.group, seconds, &iso)?;
+            Ok(Some(found))
         })
     }
 
@@ -546,7 +555,7 @@ impl AttentionBook for AttentionStore {
     }
 }
 
-/// The undo stack, as a use case pushes on it.
+/// The undo stack, as Tidy's strip reads it (`undo`).
 pub struct UndoStack {
     pub(crate) db: Arc<Database>,
     pub(crate) clock: Arc<dyn Clock>,
@@ -569,11 +578,4 @@ impl UndoStack {
 fn stack_times(now: Moment) -> (i64, impl Fn(i64) -> String) {
     let seconds = now.whole_seconds();
     (seconds, move |s: i64| mm_kernel::when::iso(Moment::from_micros(now.micros() + (s - seconds) * 1_000_000)))
-}
-
-impl Undo for UndoStack {
-    fn push(&self, entry: &Value, group: Option<&str>) -> Result<(), Fault> {
-        let (seconds, iso) = stack_times(self.clock.now());
-        self.db.write(|c| blocks::push_undo(c, entry, group, seconds, &iso))
-    }
 }

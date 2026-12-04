@@ -8,7 +8,7 @@ use mm_kernel::seams::Clock;
 use serde_json::{Value, json};
 
 use crate::events::AttentionEvent;
-use crate::ports::{Accounts, AttentionBook, Copy, Events, Flags, Undo};
+use crate::ports::{Accounts, AttentionBook, Copy, Events, Flags, MuteFound, MuteUndo};
 use crate::snoozing::copy_named;
 use crate::threads::{Named, Threads};
 
@@ -31,7 +31,6 @@ pub fn undo_entry(account: &str, thread_id: &str, marked: &[Copy], member: Optio
 pub struct MutingParts {
     pub book: Arc<dyn AttentionBook>,
     pub accounts: Arc<dyn Accounts>,
-    pub undo: Arc<dyn Undo>,
     pub flags: Arc<dyn Flags>,
     pub events: Arc<dyn Events>,
     pub clock: Arc<dyn Clock>,
@@ -44,7 +43,6 @@ pub struct MutingParts {
 pub struct Muting {
     book: Arc<dyn AttentionBook>,
     threads: Threads,
-    undo: Arc<dyn Undo>,
     flags: Arc<dyn Flags>,
     events: Arc<dyn Events>,
     clock: Arc<dyn Clock>,
@@ -53,13 +51,14 @@ pub struct Muting {
 
 impl Muting {
     pub fn new(parts: MutingParts) -> Muting {
-        let MutingParts { book, accounts, undo, flags, events, clock, read_only } = parts;
-        Muting { threads: Threads::new(book.clone(), accounts), book, undo, flags, events, clock, read_only }
+        let MutingParts { book, accounts, flags, events, clock, read_only } = parts;
+        Muting { threads: Threads::new(book.clone(), accounts), book, flags, events, clock, read_only }
     }
 
     /// `POST /api/mute`: the thread silenced, and its unread mail marked read, here and on its server. A thread muted
     /// already is left as it is: by then its mail reads as all seen, and an Undo that remembered that would mark
-    /// nothing unread. A read-only process refuses it (`READ_ONLY`), and the thread stays as it was.
+    /// nothing unread. A read-only process refuses it (`READ_ONLY`), and the thread stays as it was. The mute and the
+    /// undo entry that takes it back are one block of the database (`AttentionBook::mute`): both land, or neither.
     pub fn mute(&self, named: &Named, undo_group: Option<&str>) -> Result<Value, Failure> {
         let Some((account, thread_id)) = self.threads.target(named)? else {
             return Err(Problem::refused("bad mute target").into());
@@ -67,11 +66,13 @@ impl Muting {
         if self.read_only {
             return Err(READ_ONLY.into());
         }
-        let when = mm_kernel::when::iso(self.clock.now());
-        let Some(found) = self.book.mute(&account, &thread_id, &when)? else {
+        let now = self.clock.now();
+        let when = mm_kernel::when::iso(now);
+        let entry = |found: &MuteFound| undo_entry(&account, &thread_id, &found.unread, found.member.as_ref());
+        let undo = MuteUndo { entry: &entry, group: undo_group, now };
+        let Some(found) = self.book.mute(&account, &thread_id, &when, &undo)? else {
             return Ok(json!({"ok": true, "thread_id": thread_id}));
         };
-        self.undo.push(&undo_entry(&account, &thread_id, &found.unread, found.member.as_ref()), undo_group)?;
         self.events.publish(AttentionEvent::ThreadMuted { account, thread_id: thread_id.clone() });
         if !found.unread.is_empty() {
             self.flags.flags_queued();

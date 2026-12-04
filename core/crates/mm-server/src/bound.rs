@@ -238,7 +238,6 @@ impl Attention {
     ) -> Attention {
         let book = Arc::new(AttentionStore::new(database.clone()));
         let accounts = Arc::new(Enabled(directory.clone()));
-        let undo = Arc::new(UndoStack::new(database.clone(), clock.clone()));
         Attention {
             snoozing: Arc::new(Snoozing::new(SnoozingParts {
                 book: book.clone(),
@@ -251,7 +250,6 @@ impl Attention {
             muting: Arc::new(Muting::new(MutingParts {
                 book: book.clone(),
                 accounts: accounts.clone(),
-                undo,
                 flags,
                 events: events.clone(),
                 clock: clock.clone(),
