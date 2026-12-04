@@ -321,27 +321,68 @@ fn a_connection_lost_once_shows_nothing_and_keeps_no_error_until_the_next_sync_f
     assert_eq!(world.recorded.load(Ordering::SeqCst), 1);
 }
 
-/// The log's lines, as level, tag, message and class: the process's sink, so every test here writes to it.
+/// The log's lines, as level, tag, message, each field's value and class: the process's sink, so every test here
+/// writes to it.
 #[derive(Debug)]
 struct Kept(Arc<Mutex<Vec<String>>>);
 
 impl mm_kernel::log::Sink for Kept {
     fn write(&self, line: &mm_kernel::log::Line<'_>) {
-        let said = format!("{} [{}] {} ({:?})", line.level.name(), line.tag, line.message, line.error);
+        let fields: Vec<&str> = line.fields.iter().map(|(_, value)| *value).collect();
+        let said = format!("{} [{}] {} {fields:?} ({:?})", line.level.name(), line.tag, line.message, line.error);
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(said);
     }
 }
 
+/// What this process has logged so far: a process keeps the first sink it installs, so every test that reads the
+/// log reads this one.
+fn logged() -> Arc<Mutex<Vec<String>>> {
+    static LINES: std::sync::OnceLock<Arc<Mutex<Vec<String>>>> = std::sync::OnceLock::new();
+    let lines = LINES.get_or_init(|| {
+        let kept = Arc::new(Mutex::new(Vec::new()));
+        mm_kernel::log::install(Box::new(Kept(kept.clone())));
+        kept
+    });
+    lines.clone()
+}
+
 #[test]
 fn a_failure_held_back_still_logs_its_class() {
-    let kept = Arc::new(Mutex::new(Vec::new()));
-    mm_kernel::log::install(Box::new(Kept(kept.clone())));
+    let kept = logged();
     let world = World::with(&[ADA]);
     // A class no other test here fails by, as every test logs to the one sink.
     fail(&world, ADA, ServerError::Unreachable("ConnectTimeout"));
     syncing(&world).sync_guarded(None);
-    let said = r#"INFO [sync] an account's sync failed; it shows if the next fails too (Some("ConnectTimeout"))"#;
+    let said = r#"INFO [sync] an account's sync failed; it shows if the next fails too [] (Some("ConnectTimeout"))"#;
     assert!(kept.lock().unwrap().iter().any(|line| line == said), "{:?}", kept.lock().unwrap());
+}
+
+/// #33, stated as intended: a failed sync's log line names no account, and keeps the class of its trouble as the
+/// Rust server names it (`Timeout`, `ConnectionRefused`).
+///
+/// A log is personal data, and an account is known here only by its address, which no line may hold: a field's value
+/// is never a person's (`mm_kernel::log`), and the sink withholds anything that looks like an address, so the Python
+/// app's line showed `<withheld>` where it named one. Nothing else names an account safely: its place in the config
+/// file moves as accounts are added, disabled and removed, so a number would name another account in an older line.
+/// Which account failed is said where a person looks for it: the account's status, and the record of its syncs
+/// (`record_sync_result`), which Settings shows by its address with the same class and when.
+#[test]
+fn a_failed_syncs_log_lines_name_no_account_and_its_status_and_record_do() {
+    let kept = logged();
+    let world = World::with(&[ADA]);
+    fail(&world, ADA, ServerError::Unreachable("ConnectTimeoutNamingNone"));
+    let syncing = syncing(&world);
+    // Held back once, then shown: both lines a failing account's sync writes.
+    syncing.sync_guarded(None);
+    syncing.sync_guarded(None);
+    let said = kept.lock().unwrap().clone();
+    let held_back =
+        r#"INFO [sync] an account's sync failed; it shows if the next fails too [] (Some("ConnectTimeoutNamingNone"))"#;
+    assert!(said.iter().any(|line| line == held_back), "{said:?}");
+    // No line of any sync here, in its message, a field or its class, holds an address.
+    assert!(said.iter().all(|line| !line.contains('@') && !line.contains("example.test")), "{said:?}");
+    assert_eq!(standing(&syncing, ADA), error("ConnectTimeoutNamingNone"));
+    assert_eq!(world.recorded.load(Ordering::SeqCst), 1, "the record names the account, with its class");
 }
 
 #[test]
