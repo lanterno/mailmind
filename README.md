@@ -274,8 +274,12 @@ and the AI provider you chose (Claude by default).
   outbox, so a server that's away only makes it wait, and it's filed in Sent. A preview stands for ten minutes and
   for the way out it showed: after that, or if the list changed it, the block and sweep go ahead and nothing is sent.
 - **Expiry rules.** A sender or domain with a shelf life has its INBOX mail moved to Trash once it is
-  older than that. The server checks hourly, and `GET /api/rules` lists each shelf life beside the keep and
-  block lists. Expiry is independent of keep/block, so a kept sender can still age out.
+  older than that, read or not, starred or not. Curate's rules list each shelf life, in the page and in the Mac app:
+  **New shelf life** gives one to an address or a domain in hours or days, **Change** and **Clear** are on its row,
+  and before one is kept the dialog shows what the next check would take, how many and the newest few, read off
+  each Inbox as the check reads it. The server checks hourly. Expiry is independent of keep/block, so a kept
+  sender can still age out. (`POST /api/rules` with `expire` and its `hours`, 0 to clear; `GET /api/rules/expiry`
+  is the preview; `GET /api/rules` lists them.)
 - **Lists that heal.** A row leaves the list the moment you file it, a folder pages with
   **Load 200 more** and a search with **Load more results**, capped counts read honestly as
   `N+`, and switching accounts renders the folder rail from cache instead of blanking on a
@@ -1004,6 +1008,7 @@ Either way, everything is done in the app, across every account:
 | See what AI cost | Settings' Spending card: the last 7 days and this month, by feature (`GET /api/ai/spending`) |
 | Sweep an inbox's junk to Trash | Curate's **Sweep**, which shows what would go first (`POST /api/sweep`) |
 | Always keep, or always block, a sender or a domain | The Screener and Curate (`POST /api/rules`; `GET /api/rules` shows the learned lists) |
+| Give a sender's or a domain's mail a shelf life | Curate's **New shelf life**, which shows what would go first (`GET /api/rules/expiry`, then `POST /api/rules`) |
 | Back up or export your mail | Settings (`GET /api/export`, `GET /api/export/archive`) |
 
 Syncing, summaries, the expiry rules and the reconcile run by themselves while the server does.
@@ -1079,7 +1084,7 @@ cd core                                                # the crates' own tests a
 cargo test -p mm-curation --test classifier            # behavioral classifier suite
 cargo test -p mm-content --test sanitize               # HTML sanitizer: hostile mail read back as a browser reads it
 cargo test -p mm-content --test css                    # CSS sanitizer
-cargo test -p mm-curation --test expiry                # expiry rules: matching, age selection, the background round
+cargo test -p mm-curation --test expiry                # expiry rules: matching, age selection, the background round, a shelf life set and previewed
 cargo test -p mm-calendar --test agenda                # Today & next: stored invites, repeats, updates, cancellations
 cargo test -p mm-calendar --test invite_text           # what an invite's text comes to: who a reply goes to, its dates
 cargo test -p mm-calendar --test reader_contract       # reading an invite: nothing panics, nothing costs much
