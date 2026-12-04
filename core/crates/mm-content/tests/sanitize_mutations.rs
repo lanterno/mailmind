@@ -346,19 +346,17 @@ fn what_a_drawn_input_sanitizes_to_is_safe_and_its_own_sanitizing() {
     assert!(longest > 100, "the longest input drawn was {longest} bytes");
 }
 
-// -- what the sanitizer doesn't hold ----------------------------------------------------------------------------------
+// -- a line break a reference named -----------------------------------------------------------------------------------
 
 /// A browser reads `&#13;` as a carriage return, and reads a carriage return written as itself as a line feed, as it
-/// reads every line break. The sanitizer writes the one the reference named as itself, in text and in a value, so its
-/// output reads back with a line feed there: `a&#13;b` is written `a\rb`, and that is sanitized to `a\nb`. None of the
-/// pieces above names one.
+/// reads every line break. So the sanitizer writes the one a reference named as that reference, in text and in a
+/// value, and its output reads back as written.
 #[test]
-#[ignore = "a carriage return that a character reference named should be written so that it reads back as written \
-            (as &#13;, or as the line feed it becomes): it is written as itself, and the output is no fixed point"]
 fn a_carriage_return_a_reference_named_is_written_as_it_reads_back() {
     for html in ["a&#13;b", "<p title='a&#13;b'>c</p>"] {
         if let Err(said) = held(html) {
             panic!("{html:?}: {said}");
         }
     }
+    assert_eq!(sanitize("a&#13;b", false, false).html, "a&#13;b");
 }
