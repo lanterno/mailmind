@@ -30,9 +30,11 @@ find-generic-password)
     read -r line
     set -- $line
     while [ $# -gt 0 ]; do
-        case "$1" in -a) name=$2; shift ;; -X) hex=$2; shift ;; esac
+        case "$1" in -a) name=$2; shift ;; -X) hex=$2; shift ;; -U) update=1 ;; esac
         shift
     done
+    # Without -U an item already there is a duplicate, which the Keychain refuses (45).
+    [ -z "$update" ] && [ -f "$here/items/$name" ] && exit 45
     printf '%s\n' "$hex" > "$here/items/$name"
     ;;
 delete-generic-password)
@@ -135,6 +137,23 @@ fn a_secret_kept_again_takes_the_place_of_the_last() {
     keychain.put("account:bea@example.test", &Secret::new("first-password".into())).unwrap();
     keychain.put("account:bea@example.test", &Secret::new("second-password".into())).unwrap();
     assert_eq!(keychain.find("account:bea@example.test").unwrap().unwrap().expose(), "second-password");
+}
+
+#[test]
+fn a_secret_kept_only_where_there_is_none_never_takes_the_place_of_one() {
+    let keychain = through("security", Arc::new(Open));
+    // None there: it is kept, on standard input as any keep is.
+    keychain.put_new("database-key-0", &Secret::new("first-key".into())).unwrap();
+    assert_eq!(keychain.find("database-key-0").unwrap().unwrap().expose(), "first-key");
+    // One there, another process's as it may be: it stays, and that is no problem, since the item is there.
+    keychain.put_new("database-key-0", &Secret::new("second-key".into())).unwrap();
+    assert_eq!(keychain.find("database-key-0").unwrap().unwrap().expose(), "first-key");
+    let lines = said();
+    assert!(!lines.contains("first-key") && !lines.contains(&hex("first-key")), "the secret went on a command line");
+    // A Keychain that keeps nothing holds no item after, which is one.
+    assert!(through("forgetful", Arc::new(Open)).put_new("database-key-0", &Secret::new("a-key".into())).is_err());
+    assert!(through("locked", Arc::new(Open)).put_new("database-key-0", &Secret::new("a-key".into())).is_err());
+    assert!(keychain.put_new("no spaces", &Secret::new("a-key".into())).is_err());
 }
 
 #[test]

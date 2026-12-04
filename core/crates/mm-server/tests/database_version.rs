@@ -136,6 +136,65 @@ fn with_no_key_and_no_database_it_makes_both_the_key_kept_in_the_keychain_first(
     assert_eq!(keychain.holding("database-key"), Some(kept));
 }
 
+/// The login Keychain as two servers starting at once over a fresh Mac meet it: this one found no key, and before it
+/// keeps the one it made, the other server keeps its own. As the login Keychain does, it keeps a key over one that
+/// is there only when told to (`put`), never for a keep where there is none (`put_new`).
+#[derive(Debug)]
+struct Raced {
+    held: Held,
+    others: String,
+    raced: std::sync::atomic::AtomicBool,
+}
+
+impl Raced {
+    fn the_other_keeps_its_key(&self, item: &str) {
+        if !self.raced.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            self.held.items.lock().unwrap().insert(item.to_owned(), self.others.clone());
+        }
+    }
+}
+
+impl Keychain for Raced {
+    fn find(&self, item: &str) -> Result<Option<Secret>, KeychainProblem> {
+        self.held.find(item)
+    }
+
+    fn put(&self, item: &str, secret: &Secret) -> Result<(), KeychainProblem> {
+        self.the_other_keeps_its_key(item);
+        self.held.put(item, secret)
+    }
+
+    fn put_new(&self, item: &str, secret: &Secret) -> Result<(), KeychainProblem> {
+        self.the_other_keeps_its_key(item);
+        if self.held.holding(item).is_none() { self.held.put(item, secret) } else { Ok(()) }
+    }
+}
+
+#[test]
+fn of_two_servers_starting_at_once_the_second_takes_the_firsts_key_and_never_replaces_it() {
+    // #33: a key the second kept over the first's would leave the database the first made with no key anywhere.
+    let home = tempfile::tempdir().unwrap();
+    let others = "a7".repeat(32);
+    let raced = Raced { held: Held::default(), others: others.clone(), raced: false.into() };
+    let keychain: Arc<dyn Keychain> = Arc::new(raced);
+    std::fs::write(home.path().join("mailmind.config.json"), r#"{"accounts": []}"#).unwrap();
+    let seams = Seams {
+        clock: Arc::new(Frozen),
+        outside: Arc::new(Open),
+        keychain: keychain.clone(),
+        sanitizer: Arc::new(Sanitizing),
+        mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
+        local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+    };
+    let settings = Settings { home: home.path().to_path_buf() };
+    let started = App::assemble(&Environment::default(), &settings, home.path().join("dist"), 8721, &seams);
+    assert!(started.is_ok(), "{:?}", started.err());
+    drop(started);
+    // The Keychain holds the first server's key still, and the database this one made opens with it.
+    assert_eq!(keychain.find("database-key").unwrap().unwrap().expose(), others);
+    assert_eq!(version_with(home.path(), &others), Some(VERSION));
+}
+
 #[test]
 fn a_database_with_no_key_gets_none_made_for_it() {
     let home = tempfile::tempdir().unwrap();
