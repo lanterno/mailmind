@@ -1,8 +1,6 @@
-//! Text as the classifier reads it. The buckets in a database the Python app wrote came of its reading of a word, of
-//! whitespace and of case, so what's here answers as it did, character for character, by Unicode 16.0.
-//!
-//! The `regex` crate's tables are Unicode 16.0's, and answer every question here about what a character is. Rust's own
-//! `char::to_lowercase` knows a later Unicode, so a character Unicode 16.0 doesn't assign keeps its case.
+//! Text as the classifier reads it: what a word is, what whitespace is and what lower case makes of a sender or a
+//! rule. The `regex` crate's tables answer what a character is; case is Rust's own (`str::to_lowercase`), the same
+//! for a message and for the rules it is matched against, which are lowered as they are read.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -57,42 +55,15 @@ pub(crate) fn strip(s: &str) -> &str {
     s.trim_matches(is_space)
 }
 
-/// `s` in lower case: each character's full lowercase mapping, and a capital sigma by where it stands
-/// (`final_sigma`). A character Unicode 16.0 doesn't assign stays as it is.
+/// `s` in lower case: each character's full lowercase mapping, and a capital sigma that ends a word as a final
+/// sigma, as Rust's `str::to_lowercase` makes them. Text with no capital in it is borrowed as it is.
 pub(crate) fn lower(s: &str) -> Cow<'_, str> {
-    if s.is_ascii() {
-        return if s.bytes().any(|b| b.is_ascii_uppercase()) {
-            Cow::Owned(s.to_ascii_lowercase())
-        } else {
-            Cow::Borrowed(s)
-        };
+    if s.is_ascii() && !s.bytes().any(|b| b.is_ascii_uppercase()) {
+        Cow::Borrowed(s)
+    } else {
+        Cow::Owned(s.to_lowercase())
     }
-    let mut out = String::with_capacity(s.len());
-    for (at, c) in s.char_indices() {
-        if c == 'Σ' {
-            out.push(if final_sigma(s, at) { 'ς' } else { 'σ' });
-        } else if c.to_lowercase().eq([c]) || !IN_UNICODE_16.is_match(c.encode_utf8(&mut [0; 4])) {
-            out.push(c);
-        } else {
-            out.extend(c.to_lowercase());
-        }
-    }
-    Cow::Owned(out)
 }
-
-/// Whether the capital sigma at byte `at` ends a word, by Unicode's Final_Sigma: a cased letter comes before it, past
-/// any case-ignorable characters, and none comes after it.
-fn final_sigma(s: &str, at: usize) -> bool {
-    CASED_BEFORE.is_match(&s[..at]) && !CASED_AFTER.is_match(&s[at + 'Σ'.len_utf8()..])
-}
-
-static CASED_BEFORE: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"[\p{Cased}--\p{Case_Ignorable}]\p{Case_Ignorable}*\z"));
-static CASED_AFTER: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"\A\p{Case_Ignorable}*[\p{Cased}--\p{Case_Ignorable}]"));
-
-/// A character assigned by Unicode 16.0.
-static IN_UNICODE_16: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A\p{Age=16.0}"));
 
 /// How many characters of `s` are digits: a decimal digit (Nd), or one Unicode gives a digit value without making it
 /// decimal, as `²` and `①` are. The list is Unicode 16.0's Numeric_Type=Digit, which no `regex` class names.
