@@ -6,6 +6,7 @@ import { entries } from "../../lib/entries";
 import { prefs, setPrefs } from "../../lib/prefs";
 import { THEME_LABEL } from "../../lib/theme";
 import { Check } from "./Check";
+import { ImageSendersForm } from "./ImageSenders";
 import { Seg } from "./Seg";
 import { useStepBack } from "./useStepBack";
 
@@ -53,6 +54,7 @@ export function PreferencesForm() {
         </NumberField>
         <div className="set-help">How long a message waits before it goes, so you can take it back ({LIMITS.undo_send_shortest}–{LIMITS.undo_send_longest} seconds).</div>
       </div>
+      <ImageSendersForm />
       <div className="set-form">
         <div className="lbl">Notifications</div>
         <Check checked={p.notify_new_mail} onChange={(notify_new_mail) => setPrefs({ notify_new_mail })}>New mail</Check>
