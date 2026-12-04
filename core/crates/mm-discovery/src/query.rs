@@ -11,17 +11,17 @@
 //! has:attachment                                  -> has one
 //! in:FOLDER  account:EMAIL                        -> exact
 //! label:NAME                                      -> a Gmail label the message carries, in any case
-//! before:YYYY-MM-DD  after:YYYY-MM-DD             -> a time, at the person's own midnight
+//! before:YYYY-MM-DD  after:YYYY-MM-DD             -> a day, from the person's own midnight
 //! -TOKEN                                          -> negation
 //! ```
 //!
 //! The parser is total: no text fails to parse, and text past [`MAX_CHARS`] is cut. A [`QuerySpec`] is what search,
-//! saved views and a bulk command's plan all read a query as. A saved search or a filter the Python app wrote reads
-//! here as it read there, down to which characters are space and how a word is lowercased (`text`).
+//! saved views and a bulk command's plan all read a query as. Space is Unicode's White_Space and a word is lowercased
+//! by Rust's own full mapping (`str::to_lowercase`), and a date is only ever a day, YYYY-MM-DD, as the page, the Mac
+//! app and the AI write one.
 
-pub use crate::text::is_space;
-use crate::{text, words};
-pub use mm_kernel::isoformat::{Wall, seconds};
+use crate::words;
+pub use mm_kernel::isoformat::Wall;
 
 /// The most characters of a query the parser reads, after the space around it.
 pub const MAX_CHARS: usize = 512;
@@ -164,21 +164,20 @@ pub struct QuerySpec {
 }
 
 impl QuerySpec {
-    /// Reads `text`. A date or time written with no zone is in the person's own, which `zone` places: it gives the
-    /// seconds since the epoch at a wall-clock time, or None where it can't, and the clause is then left out.
+    /// Reads `text`. A date is a day in the person's own zone, which `zone` places: it gives the seconds since the
+    /// epoch at a wall-clock time, or None where it can't, and the clause is then left out.
     pub fn parse(text: &str, zone: impl Fn(Wall) -> Option<i64>) -> QuerySpec {
-        QuerySpec::parse_with(text, |written| seconds(written, &zone))
+        QuerySpec::parse_with(text, |written| day(written, &zone))
     }
 
     /// Reads `text`, with `dates` reading what follows `before:` and `after:` into seconds since the epoch, or None
     /// where it reads as no time, which leaves the clause out: it says nothing, and is no word to search for either.
     pub fn parse_with(text: &str, dates: impl Fn(&str) -> Option<i64>) -> QuerySpec {
-        let text = text.trim_matches(is_space);
+        let text = text.trim();
         let text = text.char_indices().nth(MAX_CHARS).map_or(text, |(end, _)| &text[..end]);
         // A quote left open, or a backslash at the end, and the words can't be told by the quoting: they are then
         // what's between the spaces.
-        let tokens = words::split(text)
-            .unwrap_or_else(|| text.split(is_space).filter(|w| !w.is_empty()).map(str::to_owned).collect());
+        let tokens = words::split(text).unwrap_or_else(|| text.split_whitespace().map(str::to_owned).collect());
         QuerySpec { clauses: tokens.iter().filter_map(|token| clause(token, &dates)).collect() }
     }
 
@@ -202,10 +201,10 @@ fn clause(token: &str, dates: impl Fn(&str) -> Option<i64>) -> Option<Clause> {
     let token = if negated { &token[1..] } else { token };
     // An operator is what comes before the first colon, in any case.
     let (name, value) = token.split_once(':').unzip();
-    let name = name.map(text::lower);
+    let name = name.map(str::to_lowercase);
     let named = |operator: &str| name.as_deref() == Some(operator);
     let value = value.unwrap_or("");
-    let lower = text::lower(value);
+    let lower = value.to_lowercase();
     let alias = BUCKET_ALIAS.iter().find(|(word, _)| *word == lower).map(|&(_, bucket)| bucket);
     let narrow_is = NARROW_IS.contains(&lower.as_str());
     let field = FIELDS.into_iter().find(|&f| named(f));
@@ -254,5 +253,30 @@ fn clause(token: &str, dates: impl Fn(&str) -> Option<i64>) -> Option<Clause> {
             }
         }
     }
-    (!token.trim_matches(is_space).is_empty()).then(|| Clause::text(Kind::Text, token, negated, true))
+    (!token.trim().is_empty()).then(|| Clause::text(Kind::Text, token, negated, true))
+}
+
+/// `written` as a day, YYYY-MM-DD, from its first second in the person's own zone, which `zone` places; None for any
+/// other text, a day the calendar doesn't have among them.
+pub fn day(written: &str, zone: impl Fn(Wall) -> Option<i64>) -> Option<i64> {
+    let bytes = written.as_bytes();
+    let digits = |range: std::ops::Range<usize>| -> Option<u32> {
+        bytes[range].iter().try_fold(0, |n, &b| b.is_ascii_digit().then(|| n * 10 + u32::from(b - b'0')))
+    };
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let (year, month, day) = (digits(0..4)?, digits(5..7)?, digits(8..10)?);
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    if year == 0 || !(1..=days).contains(&day) {
+        return None;
+    }
+    zone(Wall { year: i32::try_from(year).ok()?, month, day, hour: 0, minute: 0, second: 0 })
 }

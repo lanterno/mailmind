@@ -72,7 +72,8 @@ enum After {
     Quoted(char),
 }
 
-/// The space that parts words, which is narrower than `text::is_space`.
+/// The space that parts words: narrower than Unicode's White_Space, which trims a query and parts its words when
+/// the quoting can't tell them.
 fn parts_words(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\r' | '\n')
 }

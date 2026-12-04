@@ -13,7 +13,6 @@ use serde_json::{Map, Value, json};
 
 use crate::ports::{AccountNames, ContactMail, Facts, FolderRoles, KeptSenders, Recipient};
 use crate::search::cut;
-use crate::text::lower;
 
 /// Fewer non-junk messages than this is too little history to call anyone new.
 pub const MIN_HISTORY: i64 = 50;
@@ -102,7 +101,7 @@ pub fn normal(raw: &Value) -> Option<String> {
     let given = cut(&written(raw), 320);
     let pairs = addresses::parse_addr_list(&[&given])?;
     let [(_, spec)] = pairs.as_slice() else { return None };
-    let a = lower(spec);
+    let a = spec.to_lowercase();
     (a.chars().count() <= 254).then_some(a)
 }
 
@@ -116,12 +115,12 @@ pub fn forms(a: &str) -> Vec<String> {
         }
     };
     if let Some(ascii) = addresses::idna_domain(Some(domain)) {
-        add(format!("{local}@{}", lower(&ascii)));
+        add(format!("{local}@{}", ascii.to_lowercase()));
     }
     if domain.contains("xn--")
         && let Some(decoded) = addresses::idna_decode(domain)
     {
-        add(format!("{local}@{}", lower(&decoded)));
+        add(format!("{local}@{}", decoded.to_lowercase()));
     }
     out
 }
@@ -151,7 +150,7 @@ pub fn asked(addrs: Option<&[Value]>) -> Result<Asked, Problem> {
     }
     let mut question = Asked::default();
     for raw in addrs {
-        let key = cut(&lower(strip(&written(raw))), 320);
+        let key = cut(&strip(&written(raw)).to_lowercase(), 320);
         let Some(a) = normal(raw) else {
             question.bad.push(cut(&key, 200));
             continue;
@@ -184,7 +183,7 @@ pub fn own_addresses<'a>(groups: impl IntoIterator<Item = &'a String>) -> HashSe
     groups
         .into_iter()
         .flat_map(|e| {
-            let lowered = lower(e);
+            let lowered = e.to_lowercase();
             let plain = untagged(&lowered);
             [lowered, plain]
         })
@@ -216,7 +215,7 @@ fn written_by_you(
     // Spam forging your From: vouches for no one.
     let yours = is_own(r.sender.as_deref().unwrap_or_default(), own)
         && !r.is_junk
-        && !lower(&r.folder).contains("draft")
+        && !r.folder.to_lowercase().contains("draft")
         && roles.role(&r.account, &r.folder) != "junk";
     yours || sent.contains(&(r.account.clone(), r.folder.clone()))
 }
@@ -226,9 +225,9 @@ fn written_by_you(
 fn envelope(env: Option<&str>) -> Option<Vec<String>> {
     let text = env.filter(|e| !e.is_empty()).unwrap_or("[]");
     match serde_json::from_str::<Value>(text).ok()? {
-        Value::Array(items) => Some(items.iter().map(|x| lower(&as_text(x))).collect()),
-        Value::Object(map) => Some(map.keys().map(|k| lower(k)).collect()),
-        Value::String(s) => Some(s.chars().map(|c| lower(&c.to_string())).collect()),
+        Value::Array(items) => Some(items.iter().map(|x| as_text(x).to_lowercase()).collect()),
+        Value::Object(map) => Some(map.keys().map(|k| k.to_lowercase()).collect()),
+        Value::String(s) => Some(s.chars().map(|c| c.to_lowercase().collect()).collect()),
         _ => None,
     }
 }

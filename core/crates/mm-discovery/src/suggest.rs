@@ -7,9 +7,8 @@ use mm_kernel::errors::Failure;
 use serde_json::{Value, json};
 
 use crate::ports::ContactMail;
-use crate::query::{HAS_OFFERED, IS_OFFERED, MAX_CHARS, OPERATORS, is_space};
+use crate::query::{HAS_OFFERED, IS_OFFERED, MAX_CHARS, OPERATORS};
 use crate::search::cut;
-use crate::text::lower;
 
 const PEOPLE: [&str; 3] = ["from", "to", "cc"];
 /// Characters of a bare word before who has written is worth reading through.
@@ -35,10 +34,10 @@ pub struct Typing {
 /// The word still being typed, or None with nothing to finish: an empty box, a space just typed, a question or a
 /// command, an open quote, or a word with a colon the grammar doesn't read.
 pub fn typing(q: Option<&str>) -> Option<Typing> {
-    let text = q.unwrap_or_default().trim_start_matches(is_space);
+    let text = q.unwrap_or_default().trim_start();
     let chars: Vec<char> = text.chars().collect();
     let (first, last) = (*chars.first()?, *chars.last()?);
-    if chars.len() > MAX_CHARS || first == '?' || first == '!' || is_space(last) {
+    if chars.len() > MAX_CHARS || first == '?' || first == '!' || last.is_whitespace() {
         return None;
     }
     let mut start = 0;
@@ -46,7 +45,7 @@ pub fn typing(q: Option<&str>) -> Option<Typing> {
     for (i, &c) in chars.iter().enumerate() {
         if c == '"' {
             quoted = !quoted;
-        } else if is_space(c) && !quoted {
+        } else if c.is_whitespace() && !quoted {
             start = i + 1;
         }
     }
@@ -59,7 +58,7 @@ pub fn typing(q: Option<&str>) -> Option<Typing> {
     let settled: String = chars[..start].iter().collect();
     match rest.split_once(':') {
         Some((name, value)) => {
-            let name = lower(name);
+            let name = name.to_lowercase();
             OPERATORS.contains(&name.as_str()).then(|| Typing {
                 settled,
                 minus,
@@ -75,7 +74,7 @@ pub fn typing(q: Option<&str>) -> Option<Typing> {
 pub fn needle(t: &Typing) -> Option<String> {
     let person = t.name.as_deref().is_some_and(|n| PEOPLE.contains(&n));
     (person || (t.name.is_none() && t.value.chars().count() >= NOT_YET))
-        .then(|| cut(&lower(mm_kernel::text::strip(&t.value)), NEEDLE))
+        .then(|| cut(&mm_kernel::text::strip(&t.value).to_lowercase(), NEEDLE))
 }
 
 fn offer(t: &Typing, finished: &str, label: &str, detail: &str, complete: bool) -> Value {
@@ -84,7 +83,7 @@ fn offer(t: &Typing, finished: &str, label: &str, detail: &str, complete: bool) 
 }
 
 fn values(t: &Typing, name: &str, values: &[&str]) -> Vec<Value> {
-    let typed = lower(&t.value);
+    let typed = t.value.to_lowercase();
     values
         .iter()
         .filter(|v| v.starts_with(typed.as_str()))
@@ -97,7 +96,7 @@ fn values(t: &Typing, name: &str, values: &[&str]) -> Vec<Value> {
 
 /// What a query can hold without quoting it: a sender's address is a stranger's text.
 fn unquoted(text: &str) -> bool {
-    !text.is_empty() && !text.chars().any(|c| is_space(c) || c == '"' || c == '\'')
+    !text.is_empty() && !text.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'')
 }
 
 /// The suggestions for this word, each with `value`, the whole box as it reads with this one taken, and `complete`,
@@ -110,7 +109,7 @@ pub fn offers(t: &Typing, senders: &[(Option<String>, Option<String>)], domains:
     }
     let mut out = Vec::new();
     if t.name.is_none() {
-        let typed = lower(&t.value);
+        let typed = t.value.to_lowercase();
         out.extend(OPERATORS.iter().filter(|n| n.starts_with(typed.as_str())).map(|n| {
             let said = format!("{n}:");
             offer(t, &said, &said, "", false)

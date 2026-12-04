@@ -12,16 +12,15 @@ use serde_json::{Value, json};
 
 use crate::ports::ContactMail;
 use crate::search::{NO_SUBJECT, cut};
-use crate::text::lower;
 
 /// What autocomplete looks for: the start of what was typed is plenty.
 pub fn needle(q: Option<&str>) -> String {
-    cut(&lower(strip(q.unwrap_or_default())), 64)
+    cut(&strip(q.unwrap_or_default()).to_lowercase(), 64)
 }
 
 /// The address a card is for, or None for what couldn't be one.
 pub fn address(addr: Option<&str>) -> Option<String> {
-    let a = lower(strip(addr.unwrap_or_default()));
+    let a = strip(addr.unwrap_or_default()).to_lowercase();
     a.contains('@').then_some(a)
 }
 

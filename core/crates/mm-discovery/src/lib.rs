@@ -16,6 +16,5 @@ pub mod query;
 pub mod search;
 pub mod senders;
 pub mod suggest;
-mod text;
 pub mod views;
 mod words;
