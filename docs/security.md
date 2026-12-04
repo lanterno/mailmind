@@ -52,10 +52,14 @@ A secret MailMind is given, a password typed into Settings on the page or in the
 `mailmind.config.json` names the item and a version, never the secret: `{"keychain": "account:<address>", "version": n}`,
 `<provider>-api-key` for an AI provider's key (`anthropic-api-key` for Claude's). A new version has the item read again
 (`keychain_reads`), and an account that changed has IDLE log in afresh. Removing an account, or moving it to another
-style, removes its item. A config that holds a secret itself, `{"plain": …}` or a bare string, names no credential
-(`CredentialRef::parse`): it is never read as a password or a key and never sent, so the account logs in with nothing
-(`NoCredential`, which Health calls `NO_PASSWORD`) until a password is typed again. No credential may name the
-database's key.
+style, removes its item. A config that holds a secret itself, `{"plain": …}`, a bare string, or a password under a
+key of the entry's own (`credential::PASSWORD_KEYS`), names no credential (`CredentialRef::parse`): it is never read as
+a password or a key and never sent. The server starts all the same and the other accounts log in; the account whose
+only password is written there says so (`PlaintextSecret`, which Health calls `NO_PASSWORD`; a test of its login says
+where the password goes instead, `login_words::PASSWORD_IN_FILE`), the log says once at the start how many accounts'
+passwords the file holds, and nothing shows what was written: `Account` leaves it out, and `/api/accounts` shows the
+style `plain`, not set. A password typed in Settings is kept in the Keychain and takes the written one out of the
+file. No credential may name the database's key.
 
 Settings keep each AI provider's key and the Proton Bridge's password the same way: `POST /api/ai/key`
 (`{provider, key}`) keeps the key in `<provider>-api-key` and names it in the config's
@@ -136,7 +140,9 @@ write-ahead log with AES-256, each page with an HMAC, so a page changed on disk 
 wrong. Backups, the upgrade check's copy and a database export are encrypted with the same key.
 
 The key (`mm_store::DbKey`) is 32 random bytes, one for the computer, kept in the login Keychain as a generic password
-(service `mailmind`, account `database-key`). The first start that makes a database makes it. A connection takes it raw
+(service `mailmind`, account `database-key`). The first start that makes a database makes it, kept only where the
+Keychain holds none (`Keychain::put_new`, `security add-generic-password` with no `-U`) and then read back, so of two
+servers starting at once the second uses the first's and never replaces it. A connection takes it raw
 (`PRAGMA key = "x'…'"`), so no passphrase is stretched: the key is random, and opening one costs nothing. Every
 Keychain access goes through `login_keychain` and `/usr/bin/security`: a secret goes in on standard input, in hex,
 never on a command line another program can read, and each write is read back, since `security -i` doesn't say when one

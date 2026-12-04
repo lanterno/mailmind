@@ -51,8 +51,10 @@ See [Architecture](architecture.md) for the layers around them.
   the login Keychain or takes one out (`keep`, `discard`), forgetting what was read of the item before and after.
   `credential::CredentialRef` is the one reader of the styles the file allows (`keychain`, `op`, `env`, the Bridge
   password). The file never holds a secret itself: a `{"plain": ...}` or a bare string reads as `Style::Plain` only to
-  be refused. No login reads it (`Directory::password` answers `NoCredential`), so the account says it has no password
-  (`NO_PASSWORD`) and a test of it says to type the password again; an API key held that way reads as no key; and no
+  be refused, and so does a password under a key of the entry's own (`credential::PASSWORD_KEYS`). No login reads it
+  (`Directory::password` answers `PlaintextSecret`), so the account says it has no password (`NO_PASSWORD`) and a test
+  of it says a password written in the file is never used and to type it in Settings, which keeps it in the Keychain
+  and takes it out of the file; an API key held that way reads as no key; and no
   request can write one (`credential::credential_from`). A password typed into Settings is `credential::Asked::Typed`,
   which no file can hold, until `Directory` keeps it in the account's own item, `account:<address>`
   (`credential::account_item`), and writes `{"keychain": item, "version": n}`: a new one replaces what the item held and
@@ -243,8 +245,9 @@ See [Architecture](architecture.md) for the layers around them.
   `mm-store/src/mailbox_sync.rs`). `Discovery` in `mm-server/src/bound.rs` binds the use cases, and it's how the
   routes in `mm-server/src/routes/discovery.rs` reach them (`app.discovery.search.answer(&asked)`,
   `app.discovery.known.ask(...)`); the Document Hub and the sender's facts are bound in `mm-server/src/reading.rs`
-  (`app.reading.documents.page(&want)`). A folder's role goes through the `FolderRoles` port, which `NamedRoles`
-  answers from the Mailbox's `mm_mailbox::roles::role_by_name`, and the account list through `AccountNames`, which
+  (`app.reading.documents.page(&want)`). A folder's role goes through the `FolderRoles` port, which `ListedRoles`
+  answers from what the account's last LIST said (the Mailbox's `Folders::role_as_listed`, its SPECIAL-USE attribute
+  first, else `mm_mailbox::roles::role_by_name`), and the account list through `AccountNames`, which
   `Names` answers from Accounts' `Directory`. What Curation's filters ask of Discovery is bound there too
   (`ArrivalConditions`, and `StoredConditions` in `mm-server/src/arrival_wiring.rs`). The crate depends on `mm-kernel`
   and `serde_json` alone.
@@ -302,8 +305,9 @@ See [Architecture](architecture.md) for the layers around them.
   `mm-server/src/bound.rs` binds them, and it's how the routes in `mm-server/src/routes/attention.rs` reach Attention
   (`app.attention.muting.mute(...)`, `app.attention.follow_ups.waiting_on_others()`). A message's row is read, and a
   flag change queued for its server, in the `AttentionBook` block that decided it, and the `Flags` port (`FilingFlags`
-  in `mm-server/src/filing_wiring.rs`) tells the Mailbox's filing. An entry goes on the undo stack through the `Undo`
-  port (`mm_store::attention::UndoStack`), and the Mailbox's `mm_mailbox::undo::Undo` is handed `SnoozeReverser` and
+  in `mm-server/src/filing_wiring.rs`) tells the Mailbox's filing. A snooze's undo entry goes on the stack in the
+  block that hides its mail (`AttentionBook::snooze`'s `SnoozeUndo`), so both land or neither; a mute's goes through
+  the `Undo` port (`mm_store::attention::UndoStack`), and the Mailbox's `mm_mailbox::undo::Undo` is handed `SnoozeReverser` and
   `MuteReverser`, which call `Snoozing::reverse` and `Muting::reverse`. `mm_kernel::verdict` is a different module,
   what a verdict asks of you. The crate depends on `mm-kernel` and `serde_json` alone.
 - `mm-calendar` is the sixth: invites, recurring series, Today & next and RSVP replies. Its rules are `invite` (what the
