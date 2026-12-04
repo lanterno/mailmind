@@ -1,6 +1,6 @@
-//! A brief and a delta, with no I/O (`domain.brief`): what is taken from a model's answer, what stands in when the
-//! answer won't do, and how far back a delta may look. A model's answer is its own words, so each is held to its caps
-//! here, and a brief's ids to what it was shown.
+//! A brief and a delta, with no I/O: what is taken from a model's answer, what stands in when the answer won't do, and
+//! how far back a delta may look. A model's answer is its own words, so each is held to its caps here, and a brief's
+//! ids to what it was shown.
 
 use std::collections::HashSet;
 
@@ -8,7 +8,7 @@ use mm_kernel::text::is_space;
 use serde_json::{Map, Value, json};
 
 use crate::ports::Glance;
-use crate::text::{cut, length, python_int, python_str, strip, truthy};
+use crate::text::{as_text, cut, length, strip, truthy, whole_number};
 
 pub const GROUPS_MAX: usize = 6;
 /// Messages one of a brief's groups may hold.
@@ -32,12 +32,12 @@ pub fn who(r: &Glance) -> &str {
     [&r.from_name, &r.from_addr].into_iter().flatten().map(String::as_str).find(|s| !s.is_empty()).unwrap_or("someone")
 }
 
-/// A text that says something, else `instead`: Python's `or`.
+/// A text that says something, else `instead`: one that is missing or empty says nothing.
 pub fn or<'a>(text: &'a Option<String>, instead: &'a str) -> &'a str {
     text.as_deref().filter(|t| !t.is_empty()).unwrap_or(instead)
 }
 
-/// A number as Python's f-string writes it, None as "None".
+/// A number as a prompt shows it, "None" where there is none.
 pub fn number(n: Option<i64>) -> String {
     n.map_or_else(|| "None".to_owned(), |n| n.to_string())
 }
@@ -116,7 +116,7 @@ pub fn trim_label(text: &str, cap: usize) -> String {
     format!("{}\u{2026}", kept.trim_end_matches([' ', ',', ';', ':', '-', '\u{2013}', '\u{2014}', '(', '&', '/']))
 }
 
-/// A list a model's JSON gave, or nothing: Python's `x or []` where only a list is iterated.
+/// A list a model's JSON gave, or nothing where it gave anything else.
 fn listed(value: Option<&Value>) -> &[Value] {
     match value {
         Some(Value::Array(items)) => items,
@@ -138,9 +138,9 @@ pub fn in_group(named: &[Value], shown: &HashSet<i64>) -> Vec<i64> {
         .collect()
 }
 
-/// What the model said `name` was, as Python's `str(obj.get(name) or "")`.
+/// What the model said `name` was, as text: "" where it said nothing (`truthy`).
 fn said(answer: &Map<String, Value>, name: &str) -> String {
-    answer.get(name).filter(|v| truthy(v)).map(python_str).unwrap_or_default()
+    answer.get(name).filter(|v| truthy(v)).map(as_text).unwrap_or_default()
 }
 
 /// The model's brief held to its caps, its ids to those it was shown.
@@ -164,7 +164,7 @@ pub fn clean_delta(answer: &Map<String, Value>) -> (String, Vec<Value>) {
     let mut items = Vec::new();
     for it in listed(answer.get("items")).iter().take(DELTA_TOP_N as usize) {
         let Value::Object(it) = it else { continue };
-        let importance = it.get("importance").filter(|v| truthy(v)).map_or(Some(2), python_int).unwrap_or(2);
+        let importance = it.get("importance").filter(|v| truthy(v)).map_or(Some(2), whole_number).unwrap_or(2);
         items.push(json!({"who": cut(&said(it, "who"), 60), "gist": cut(&said(it, "gist"), 120),
                           "importance": importance}));
     }

@@ -1,5 +1,4 @@
-//! The AI features, by the kind of call each makes, which decides how the cost governor treats it
-//! (`mailmind.assistant.domain.features`).
+//! The AI features, by the kind of call each makes, which decides how the cost governor treats it.
 //!
 //! - Interactive: someone asked for it, and is waiting. Everything not named below.
 //! - Background: triage, which keeps summaries up with new mail, triage-batch, the same for a backlog, and delta, the

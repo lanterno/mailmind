@@ -1,10 +1,10 @@
-//! A weekly review, with no I/O (`domain.review`): what is taken from a model's answer, what stands in when the answer
-//! won't do, what makes one stale, the week's meetings, and when one is written ahead and read.
+//! A weekly review, with no I/O: what is taken from a model's answer, what stands in when the answer won't do, what
+//! makes one stale, the week's meetings, and when one is written ahead and read.
 
 use serde_json::{Map, Value, json};
 
 use crate::digest::fingerprint;
-use crate::text::{cut, length, python_str, truthy};
+use crate::text::{as_text, cut, length, truthy};
 
 /// Of each list asked of the calendar.
 pub const EVENTS_READ: usize = 40;
@@ -62,7 +62,7 @@ pub fn meetings_of(gone: &[Value], coming: &[Value], since: &str, now: &str, unt
     let chosen = past[past.len().saturating_sub(EVENTS_EACH_WAY)..].iter().copied().chain(next);
     chosen
         .map(|e| {
-            let summary = e.get("summary").filter(|s| truthy(s)).map_or_else(|| "(no title)".to_owned(), python_str);
+            let summary = e.get("summary").filter(|s| truthy(s)).map_or_else(|| "(no title)".to_owned(), as_text);
             json!({"key": e.get("key"), "folder": e.get("folder"), "uid": e.get("uid"), "account": e.get("account"),
                    "thread_id": e.get("thread_id"), "summary": cut(&summary, EVENT_SUMMARY_MAX),
                    "start": text(e, "start"), "all_day": e.get("all_day").is_some_and(truthy),
@@ -93,7 +93,7 @@ fn count(stats: &Map<String, Value>, name: &str) -> i64 {
 
 /// An item's thread, as a fingerprint names it: `account|thread_id`.
 fn thread_of(item: &Value) -> String {
-    let part = |name| item.get(name).map_or_else(|| "None".to_owned(), python_str);
+    let part = |name| item.get(name).map_or_else(|| "None".to_owned(), as_text);
     format!("{}|{}", part("account"), part("thread_id"))
 }
 
@@ -138,12 +138,12 @@ pub fn fallback(stats: &Map<String, Value>, needs: &[Value]) -> (String, Vec<Str
 
 /// The model's review held to its caps: its prose, and at most three picks.
 pub fn clean(answer: &Map<String, Value>) -> (String, Vec<String>) {
-    let narrative = answer.get("narrative").filter(|v| truthy(v)).map(python_str).unwrap_or_default();
+    let narrative = answer.get("narrative").filter(|v| truthy(v)).map(as_text).unwrap_or_default();
     let next: Vec<String> = match answer.get("next").filter(|v| truthy(v)) {
         Some(Value::Array(told)) => {
             told.iter().filter_map(Value::as_str).map(|x| cut(x, 160).to_owned()).take(3).collect()
         }
-        // Python iterated a string's characters.
+        // Text where a list was asked for is read a character a pick.
         Some(Value::String(told)) => told.chars().take(3).map(String::from).collect(),
         _ => Vec::new(),
     };

@@ -1,5 +1,5 @@
-//! What one sender has been writing about (`domain.sender_digest` and `application.sender_digest`): a call over their
-//! recent threads, on a person's click, from what is stored of them. No body is fetched and nothing is kept.
+//! What one sender has been writing about: a call over their recent threads, on a person's click, from what is stored
+//! of them. No body is fetched and nothing is kept.
 
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use crate::calls::Calls;
 use crate::ports::{SenderRecent, Senders};
 use crate::prompts;
 use crate::refusals::{AiFailure, answered};
-use crate::text::{cut, length, python_str, strip, truthy};
+use crate::text::{as_text, cut, length, strip, truthy};
 
 /// How many of a sender's newest messages are read.
 pub const RECENT: i64 = 24;
@@ -102,9 +102,10 @@ pub fn prompt_lines(threads: &[Thread]) -> String {
     out.join("\n")
 }
 
-/// `str(obj.get(name) or "").strip()[:most]`.
+/// What the answer says for `name`, as text, stripped and cut to `most` characters: "" where it says nothing
+/// (`truthy`).
 fn text_of(answer: &Map<String, Value>, name: &str, most: usize) -> String {
-    let said = answer.get(name).filter(|v| truthy(v)).map(python_str).unwrap_or_default();
+    let said = answer.get(name).filter(|v| truthy(v)).map(as_text).unwrap_or_default();
     cut(strip(&said), most).to_owned()
 }
 

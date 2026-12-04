@@ -1,6 +1,5 @@
-//! Drafting ahead (`application.prepared_replies`): an editable reply made ready for mail that wants one, while the
-//! person reads it (the kick), in the background for the best few, and banked from replies asked for. Never sent: every
-//! path ends in the composer.
+//! Drafting ahead: an editable reply made ready for mail that wants one, while the person reads it (the kick), in the
+//! background for the best few, and banked from replies asked for. Never sent: every path ends in the composer.
 //!
 //! `draft_ahead` is the only cache, keyed on (account, `t:<thread>` or `m:<Message-ID>`), never a pk, and every serve
 //! checks the fingerprint, the age, whether the mail still wants a reply and the thread's anchor again, so a stale

@@ -1,6 +1,6 @@
-//! The AI providers MailMind can ask, as the Assistant reaches them (`mailmind.assistant.domain.providers`, #49): how
-//! each is spoken to and where by default, the model it asks unless a person picks one, its small model, why AI is
-//! off, and which of the models a provider lists a person may pick.
+//! The AI providers MailMind can ask, as the Assistant reaches them (#49): how each is spoken to and where by default,
+//! the model it asks unless a person picks one, its small model, why AI is off, and which of the models a provider
+//! lists a person may pick.
 //!
 //! Background summaries run on every new message, so they ask the provider's small model, its cheapest; everything a
 //! person asks for goes to the model chosen.

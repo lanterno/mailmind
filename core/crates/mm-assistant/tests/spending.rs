@@ -1,5 +1,4 @@
-//! What AI cost over the last week and this month, by what a person calls each feature: the Spending card's
-//! (`tests/unit/assistant/test_spending.py`).
+//! What AI cost over the last week and this month, by what a person calls each feature: what the Spending card shows.
 
 use mm_assistant::spending::{OTHER, label, period, report};
 use serde_json::{Value, json};

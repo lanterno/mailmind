@@ -1,8 +1,7 @@
-//! The "Today" card and "since you last looked" (`application.brief`). A brief is made from the mail the AI already
-//! summarized (no body, no IMAP), in one call under a schema, and kept by the accounts and the person's day, so its cost
-//! is paid once a day. A delta is the same over only the mail newer than a tab's watermark, kept by the watermark and
-//! the messages it was made from. The rows' text goes to the model as untrusted data, and the ids it names are only
-//! those it was shown.
+//! The "Today" card and "since you last looked". A brief is made from the mail the AI already summarized (no body, no
+//! IMAP), in one call under a schema, and kept by the accounts and the person's day, so its cost is paid once a day. A
+//! delta is the same over only the mail newer than a tab's watermark, kept by the watermark and the messages it was
+//! made from. The rows' text goes to the model as untrusted data, and the ids it names are only those it was shown.
 
 use std::collections::HashSet;
 use std::sync::Arc;

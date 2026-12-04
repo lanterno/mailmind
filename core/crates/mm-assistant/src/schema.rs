@@ -1,5 +1,4 @@
-//! A JSON Schema in the form structured output accepts, and the JSON object a reply holds
-//! (`mailmind.assistant.domain.schema`).
+//! A JSON Schema in the form structured output accepts, and the JSON object a reply holds.
 
 use serde_json::{Map, Value};
 
@@ -35,7 +34,7 @@ pub fn structured(schema: &Value) -> Value {
     }
 }
 
-/// What `re.search(r"\{.*\}", text, re.S)` finds: from the first `{` to the last `}` after it.
+/// The braces `text` holds and all between them: from the first `{` to the last `}` after it.
 pub fn braced(text: &str) -> Option<&str> {
     let start = text.find('{')?;
     let end = text.rfind('}')?;

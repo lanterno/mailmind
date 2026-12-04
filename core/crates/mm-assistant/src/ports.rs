@@ -1,6 +1,5 @@
-//! What the Assistant's use cases need of the world (`mailmind.assistant.application.ports`): a language model for the
-//! provider and key in force, the settings that bound what it spends, the ledger of what calls cost, and a provider's
-//! list of models.
+//! What the Assistant's use cases need of the world: a language model for the provider and key in force, the settings
+//! that bound what it spends, the ledger of what calls cost, and a provider's list of models.
 //!
 //! A `LanguageModel` sends a `Prompt` as one user turn and gives back the `Reply`. When no reply comes it fails with a
 //! `ModelError`: the API rejected the call (`status` says how), or nothing answered (`status` is None).
@@ -101,8 +100,7 @@ impl ModelError {
         self.no_credit.is_some() || self.status.is_some_and(|s| (400..500).contains(&s) && !RETRIED.contains(&s))
     }
 
-    /// The failure in words the setup card can show (`status._plain`), never what the API said: it can quote the
-    /// request back.
+    /// The failure in words the setup card can show, never what the API said: it can quote the request back.
     pub fn plain(&self) -> String {
         if let Some(account) = self.no_credit {
             return crate::providers::no_credit(account);
@@ -311,7 +309,7 @@ pub struct FeatureDay {
     pub cost_micros: i64,
 }
 
-/// What the usage ledger says of the days gone (`UsageLedger.days`).
+/// What the usage ledger says of the days gone.
 pub trait UsageDays: Send + Sync + fmt::Debug {
     /// Each day from `since` (`YYYY-MM-DD`) on and each feature that made calls on it, the newest day first and its
     /// features in order of name.

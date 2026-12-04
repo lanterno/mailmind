@@ -1,5 +1,4 @@
-//! How much MailMind may spend on AI, and when (`application.governor`). The gateway asks the governor before every
-//! call.
+//! How much MailMind may spend on AI, and when. The gateway asks the governor before every call.
 //!
 //! - Slots. Two interactive calls at a time and, apart from those, two background or speculative ones, so a backlog
 //!   never makes a click wait.
@@ -111,8 +110,7 @@ impl Scope {
     }
 }
 
-/// Seconds to a tenth, as Python's `round(seconds, 1)` gives them: the nearest tenth to the float's exact value, a
-/// tie to the even one.
+/// Seconds to a tenth: the nearest tenth to the float's exact value, a tie to the even one.
 fn tenths(seconds: f64) -> f64 {
     format!("{seconds:.1}").parse().unwrap_or(seconds)
 }

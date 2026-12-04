@@ -1,4 +1,4 @@
-//! A bulk command in words: plan, preview, confirm (`application.bulk` and `application.plans`).
+//! A bulk command in words: plan, preview, confirm.
 //!
 //! An untrusted command maps to a constrained {verb, filter} through Claude. The filter is read again through the
 //! search's own grammar, and what it reaches is frozen, capped, as a plan. Planning changes nothing: the page shows a

@@ -1,5 +1,5 @@
-//! What the debug routes report of AI (`tests/integration/assistant/test_ai_ledger.py`'s and `test_governor.py`'s): each
-//! local day's calls and cost from the usage ledger (`Gateway.usage`), and the cost governor's snapshot.
+//! What the debug routes report of AI: each local day's calls and cost from the usage ledger, and the cost governor's
+//! snapshot.
 
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -189,7 +189,7 @@ fn a_ledger_that_cant_be_read_shows_as_no_spending_known() {
 }
 
 #[test]
-fn the_seconds_since_a_click_and_since_someone_was_here_are_to_a_tenth_as_python_rounds_them() {
+fn the_seconds_since_a_click_and_since_someone_was_here_are_to_the_nearest_tenth_a_tie_to_the_even_one() {
     let (governor, clock) = governor(Day { spent: Ok(0), reserved: Ok(0) });
     let model: Arc<dyn LanguageModel> = Arc::new(Silent);
     let during = governor

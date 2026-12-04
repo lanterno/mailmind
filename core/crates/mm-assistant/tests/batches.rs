@@ -1,6 +1,5 @@
-//! A backlog of triage through the Message Batches API (`tests/unit/assistant/test_ai_batches.py`): what a batch costs
-//! and how that counts against the daily limit, and the job that sends one and brings its answers in, on mail and a
-//! model of its own.
+//! A backlog of triage through the Message Batches API: what a batch costs and how that counts against the daily
+//! limit, and the job that sends one and brings its answers in, on mail and a model of its own.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};

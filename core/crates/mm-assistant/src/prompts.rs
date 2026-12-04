@@ -1,8 +1,8 @@
-//! The PromptBook (`mailmind.assistant.domain.prompts`): every word MailMind tells the model, a template and a version
-//! for each kind of call, and the one system prompt every call goes under, which says what the model may do with the mail.
+//! The PromptBook: every word MailMind tells the model, a template and a version for each kind of call, and the one
+//! system prompt every call goes under, which says what the model may do with the mail.
 //!
-//! Words changing is a behaviour change, so a template's version goes up with its own. The texts are the Python app's,
-//! byte for byte: a served test's golden holds each prompt as it was sent.
+//! Words changing is a behaviour change, so a template's version goes up with its own. A served test's golden holds
+//! each prompt as it was sent.
 
 /// The one statement of the policy. A template says what to do; this says what the mail is.
 pub const SYSTEM: &str = r##"You work for the person who owns this mailbox, inside their private email client. Each request gives you one task, and then the mail or text the task is about.

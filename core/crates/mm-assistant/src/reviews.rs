@@ -1,8 +1,8 @@
-//! The Weekly Review (`application.review`): a retrospective beside the daily brief. The last 7 days are counted from
-//! the stored mail (no body, no IMAP): what was sent, what came in, who waits on the person and whom they wait on, the
-//! reply-later stack and what was cleaned up. One call turns the numbers and the open threads into a short
-//! retrospective and up to three picks for the next week. It is kept by the accounts and the person's day, so its cost
-//! is paid once a day, and only the prose and the picks are the model's.
+//! The Weekly Review: a retrospective beside the daily brief. The last 7 days are counted from the stored mail (no
+//! body, no IMAP): what was sent, what came in, who waits on the person and whom they wait on, the reply-later stack
+//! and what was cleaned up. One call turns the numbers and the open threads into a short retrospective and up to three
+//! picks for the next week. It is kept by the accounts and the person's day, so its cost is paid once a day, and only
+//! the prose and the picks are the model's.
 //!
 //! For someone who turned it on, the week's review is written ahead on Monday morning and read all week: a read then
 //! takes the newest kept since Monday, not only today's.

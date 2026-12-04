@@ -1,5 +1,5 @@
-//! A brief, a delta and a review with no I/O (`tests/unit/assistant/test_brief.py` and `test_review.py`'s): the values
-//! here are what the Python app's `domain.brief` and `domain.review` give for the same input.
+//! A brief, a delta and a review with no I/O (`brief` and `review`): what is taken from a model's answer, and what
+//! stands in when the answer won't do.
 
 use std::collections::HashSet;
 
@@ -182,7 +182,7 @@ fn the_weeks_meetings_are_the_latest_gone_and_the_soonest_coming_each_once() {
 }
 
 #[test]
-fn a_reviews_fingerprint_fallback_and_answer_read_as_the_python_apps() {
+fn a_reviews_fingerprint_names_its_counts_and_threads_and_its_fallback_puts_the_numbers_in_words() {
     let stats = object(json!({"sent": 1, "received": 4, "by_bucket": {}, "needs_you": 2, "waiting_on": 0,
                               "reply_later": 0, "cleaned": 0, "handled": 3}));
     let needs = [

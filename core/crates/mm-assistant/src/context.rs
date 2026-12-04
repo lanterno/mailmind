@@ -1,6 +1,6 @@
-//! What the model reads of a conversation (`application.context`): the first message and the last 19, each trimmed of
-//! its quotes and within the caps. A message whose body hasn't come down yet is asked of the Mail port, which speaks to
-//! the server; nothing here does. Thread summaries, replies and extraction all read through this.
+//! What the model reads of a conversation: the first message and the last 19, each trimmed of its quotes and within
+//! the caps. A message whose body hasn't come down yet is asked of the Mail port, which speaks to the server; nothing
+//! here does. Thread summaries, replies and extraction all read through this.
 
 use std::sync::Arc;
 

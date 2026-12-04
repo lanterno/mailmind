@@ -1,14 +1,15 @@
-//! Text as Python's `str` cuts and shows it, where a prompt or an answer depends on it: lines, a cut by characters, and
-//! `str()` of what a model's JSON held.
+//! Text where a prompt or an answer depends on how it is cut and shown: lines, a cut by characters, and what a model's
+//! JSON held as text.
 
 use serde_json::Value;
 
-/// Whether `c` ends a line for `str.splitlines()`.
+/// Whether `c` ends a line: a line feed, a carriage return, a vertical tab, a form feed, a file, group or record
+/// separator, a next line (U+0085), or a line or paragraph separator (U+2028, U+2029).
 fn ends_line(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 
-/// `str.splitlines()`: the lines, without their ends; `\r\n` is one end.
+/// The lines of `s`, without their ends; `\r\n` is one end.
 pub fn lines(s: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -33,7 +34,7 @@ pub fn lines(s: &str) -> Vec<&str> {
     out
 }
 
-/// `s[:n]`: the first `n` characters.
+/// The first `n` characters of `s`.
 pub fn cut(s: &str, n: usize) -> &str {
     match s.char_indices().nth(n) {
         Some((at, _)) => &s[..at],
@@ -41,17 +42,17 @@ pub fn cut(s: &str, n: usize) -> &str {
     }
 }
 
-/// How many characters `s` holds: `len(s)`.
+/// How many characters `s` holds.
 pub fn length(s: &str) -> usize {
     s.chars().count()
 }
 
-/// `str.strip()`.
+/// `s` without the whitespace at its ends.
 pub fn strip(s: &str) -> &str {
     mm_kernel::text::strip(s)
 }
 
-/// Whether Python counts `value` true.
+/// Whether `value` says something: null, false, 0 and an empty string, list or object don't.
 pub fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -63,16 +64,17 @@ pub fn truthy(value: &Value) -> bool {
     }
 }
 
-/// `str(value)` of what JSON parsed: a string as it is, anything else as Python writes it.
-pub fn python_str(value: &Value) -> String {
+/// What JSON parsed, as text: a string as it is, anything else as `repr` writes it.
+pub fn as_text(value: &Value) -> String {
     match value {
         Value::String(s) => s.clone(),
         other => repr(other),
     }
 }
 
-/// `int(value)` of what JSON parsed, None where Python's would raise.
-pub fn python_int(value: &Value) -> Option<i64> {
+/// What JSON parsed, as a whole number: true is 1 and false 0, a number loses its fraction, and a string is read as
+/// digits after a sign or none, the whitespace around them and every `_` dropped. None for anything else.
+pub fn whole_number(value: &Value) -> Option<i64> {
     match value {
         Value::Bool(b) => Some(i64::from(*b)),
         Value::Number(n) => n.as_i64().or_else(|| n.as_f64().filter(|f| f.is_finite()).map(|f| f.trunc() as i64)),
@@ -81,7 +83,9 @@ pub fn python_int(value: &Value) -> Option<i64> {
     }
 }
 
-/// `repr(value)` of what JSON parsed.
+/// What JSON parsed, written out as a prompt shows it: null as `None`, true and false as `True` and `False`, a whole
+/// number in digits, any other in the shortest digits that read back to it (IEEE 754 shortest round-trip), a string in
+/// quotes (`string_repr`), and a list in `[]` or an object in `{}` with `, ` between its items.
 pub fn repr(value: &Value) -> String {
     match value {
         Value::Null => "None".into(),
@@ -117,7 +121,8 @@ fn float_repr(f: f64) -> String {
     }
 }
 
-/// `repr(s)`: single quotes unless it holds one and no double quote.
+/// `s` in quotes, single ones unless it holds one and no double quote: a backslash, the quote, a line feed, a carriage
+/// return and a tab escaped with a backslash, and a character that doesn't print by its code (`\x`, `\u` or `\U`).
 fn string_repr(s: &str) -> String {
     let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
     let mut out = String::with_capacity(s.len() + 2);

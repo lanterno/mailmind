@@ -1,5 +1,5 @@
-//! What a request for a card asks (`application.asking`): the accounts it covers, checked, and which use case answers.
-//! A GET only reads what is kept; a POST writes the one missing, and a refresh writes it again.
+//! What a request for a card asks: the accounts it covers, checked, and which use case answers. A GET only reads what
+//! is kept; a POST writes the one missing, and a refresh writes it again.
 
 use std::sync::Arc;
 
@@ -11,9 +11,10 @@ use crate::briefs::Briefs;
 use crate::ports::{AccountList, Around};
 use crate::refusals::AiFailure;
 use crate::reviews::Reviews;
-use crate::text::{python_str, strip, truthy};
+use crate::text::{as_text, strip, truthy};
 
-/// `int(float(value or 0))`, or 0 where Python's raised: a tab's watermark, in seconds.
+/// A tab's watermark, in whole seconds: a number, or text that reads as one, cut to its whole part, and 0 for anything
+/// else.
 pub fn seconds_of(value: Option<&Value>) -> i64 {
     let Some(value) = value.filter(|v| truthy(v)) else { return 0 };
     let float = match value {
@@ -61,7 +62,7 @@ impl Asking {
     /// to a day back so a stale watermark never scans all history.
     pub fn delta(&self, account: Option<&Value>, since: Option<&Value>, generate: bool) -> Result<Value, AiFailure> {
         let enabled = self.accounts.emails()?;
-        let named = account.filter(|a| truthy(a)).map(python_str);
+        let named = account.filter(|a| truthy(a)).map(as_text);
         let accounts = match named {
             Some(one) if enabled.contains(&one) => vec![one],
             _ => enabled,

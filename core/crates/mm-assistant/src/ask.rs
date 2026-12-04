@@ -1,8 +1,7 @@
-//! Ask your inbox (`application.ask` and `domain.citations`): a question about the person's own mail, answered from
-//! what full-text search finds. A bounded slice of each message's text (its body, else the triage's summary, else its
-//! snippet) goes to Claude under a schema, and the model answers in prose with the pks it used. Its citations are kept
-//! only where it was shown that message, so it can never cite one outside the account it was asked about. Read-only:
-//! no IMAP, nothing changed.
+//! Ask your inbox: a question about the person's own mail, answered from what full-text search finds. A bounded slice
+//! of each message's text (its body, else the triage's summary, else its snippet) goes to Claude under a schema, and
+//! the model answers in prose with the pks it used. Its citations are kept only where it was shown that message, so it
+//! can never cite one outside the account it was asked about. Read-only: no IMAP, nothing changed.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -16,7 +15,7 @@ use crate::context::Context;
 use crate::ports::{AskIndex, AskRow};
 use crate::prompts;
 use crate::refusals::{AiFailure, answered, unreachable};
-use crate::text::{cut, length, python_int, python_str, strip, truthy};
+use crate::text::{as_text, cut, length, strip, truthy, whole_number};
 
 pub const MAX_QUESTION: usize = 8000;
 /// Rows full-text search gives before the texts are chosen.
@@ -40,7 +39,7 @@ pub fn schema() -> Value {
            "cited_pks": {"type": "array", "items": {"type": "integer"}}}, "required": ["answer"]})
 }
 
-/// Python's `\w`, and the two more a term keeps at its ends.
+/// What a term keeps at its ends: a letter, a digit, `_`, `@` and `.`.
 fn kept(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '@' || c == '.'
 }
@@ -63,7 +62,7 @@ pub fn fts_match(question: &str) -> String {
 pub fn cited(told: Option<&Value>, shown: &HashSet<i64>) -> Vec<i64> {
     let Some(Value::Array(named)) = told else { return Vec::new() };
     let mut out = Vec::new();
-    for pk in named.iter().filter_map(python_int) {
+    for pk in named.iter().filter_map(whole_number) {
         if shown.contains(&pk) && !out.contains(&pk) {
             out.push(pk);
         }
@@ -150,7 +149,7 @@ impl Asker {
         let prompt = prompts::ASK.fill(&[("question", &question), ("blocks", &blocks.join("\n\n"))]);
         let got =
             answered(self.calls.call_claude_json(&prompt, &schema(), None, "ask"), "ask failed", "ask unavailable")?;
-        let said = got.get("answer").filter(|v| truthy(v)).map(python_str).unwrap_or_default();
+        let said = got.get("answer").filter(|v| truthy(v)).map(as_text).unwrap_or_default();
         let said = cut(strip(&said), 4000).to_owned();
         if said.is_empty() {
             return Err(unreachable("ask unavailable").into());

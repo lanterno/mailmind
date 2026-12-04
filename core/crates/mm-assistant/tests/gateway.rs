@@ -1,5 +1,5 @@
-//! The gateway and the cost governor (`tests/unit/assistant/test_governor.py` and `test_ai_ledger.py`'s): what a call
-//! sends, what the ledger counts, the daily limit, yielding, presence and the breaker, and what the status says.
+//! The gateway and the cost governor: what a call sends, what the ledger counts, the daily limit, yielding, presence
+//! and the breaker, and what the status says.
 
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};

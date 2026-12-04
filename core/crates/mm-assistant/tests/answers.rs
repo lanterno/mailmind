@@ -1,6 +1,4 @@
-//! What the Assistant answers a person who asks (`tests/characterization/assistant/test_thread_summary.py`,
-//! `test_reply_drafting.py` and the domain's tests): what is sent, what is kept, and what comes back. The expected
-//! texts are what the Python app gives for the same input.
+//! What the Assistant answers a person who asks: what is sent, what is kept, and what comes back.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -285,7 +283,7 @@ fn what_the_model_reads_of_a_message_stops_at_its_quoted_history() {
 }
 
 #[test]
-fn a_fingerprint_and_a_loose_summary_read_as_the_python_app_reads_them() {
+fn a_fingerprint_counts_a_message_with_no_id_and_a_loose_summarys_values_are_read_as_text() {
     let ids = [Some("<b@example.test>"), None, Some("<a@example.test>")];
     assert_eq!(fingerprint(ids, NOW), "t2:3:1793620800:513ecf42");
     let parsed =

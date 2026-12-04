@@ -1,5 +1,5 @@
-//! What AI cost each local day, in all and by feature (`Gateway.usage`), from the usage ledger: what
-//! `/api/debug/ai` lists, and what `/api/debug/health` says of today.
+//! What AI cost each local day, in all and by feature, from the usage ledger: what `/api/debug/ai` lists, and what
+//! `/api/debug/health` says of today.
 
 use std::sync::Arc;
 

@@ -1,7 +1,7 @@
-//! What the model's reading of a message comes to (`domain.extraction`): the meetings and the dated tasks its text
-//! proposes, as suggestions a person looks over. Nothing here creates anything. The answer is read with care, within
-//! the caps, and an invalid date is dropped, as `mm_kernel::proposed` says. An event needs a day; a task can stand
-//! without one. Nothing here fails.
+//! What the model's reading of a message comes to: the meetings and the dated tasks its text proposes, as suggestions
+//! a person looks over. Nothing here creates anything. The answer is read with care, within the caps, and an invalid
+//! date is dropped, as `mm_kernel::proposed` says. An event needs a day; a task can stand without one. Nothing here
+//! fails.
 
 use mm_kernel::proposed::{self, Day};
 use serde_json::{Map, Value, json};

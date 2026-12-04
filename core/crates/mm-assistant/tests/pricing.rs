@@ -123,7 +123,7 @@ fn an_absurd_count_of_tokens_costs_the_most_a_cost_holds_and_never_wraps_round()
 #[test]
 fn a_cache_write_costs_a_quarter_more_than_input_and_only_anthropic_reports_one() {
     assert_eq!(cost_micros("claude-opus-5-5", "", 0, 0, 1_000_000, 0), 5_000_000);
-    // A quarter more that isn't whole rounds a half to even, as Python's `round` does.
+    // A quarter more that isn't whole rounds a half to even.
     assert_eq!(cost_micros("gpt-5-nano", "", 0, 0, 1_000_000, 0), 62_000);
     assert_eq!(cost_micros("gpt-4o-mini", "", 0, 0, 1_000_000, 0), 188_000);
 }

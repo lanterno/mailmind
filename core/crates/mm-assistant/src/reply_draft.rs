@@ -1,6 +1,6 @@
-//! A reply drafted by Claude (`application.reply_draft`): a thread or a single message gathered as summaries gather
-//! them, and one schema-constrained call answering `{"body": ...}`. An editable draft, never sent. The mail goes to
-//! the model as untrusted data.
+//! A reply drafted by Claude: a thread or a single message gathered as summaries gather them, and one
+//! schema-constrained call answering `{"body": ...}`. An editable draft, never sent. The mail goes to the model as
+//! untrusted data.
 
 use std::sync::Arc;
 

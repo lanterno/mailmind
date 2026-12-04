@@ -1,7 +1,6 @@
-//! A thread's or a message's summary, asked of Claude on a person's click (`application.thread_digest`), and kept in
-//! `thread_summaries` under a fingerprint of the thread, so a new reply makes it stale. One run at a time for each
-//! (account, thread, scope), so a double click never pays twice. The mail goes to the model as untrusted data, within
-//! the caps.
+//! A thread's or a message's summary, asked of Claude on a person's click, and kept in `thread_summaries` under a
+//! fingerprint of the thread, so a new reply makes it stale. One run at a time for each (account, thread, scope), so a
+//! double click never pays twice. The mail goes to the model as untrusted data, within the caps.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -77,8 +76,8 @@ impl ThreadDigest {
         ThreadDigest { calls, answers, context, clock, flights: SingleFlight::default() }
     }
 
-    /// `Asking.summarize`: the summary a request asks for, or None while another request is still writing it. A
-    /// message names its own account and thread; an account the app doesn't use, or no thread, is refused.
+    /// The summary a request asks for, or None while another request is still writing it. A message names its own
+    /// account and thread; an account the app doesn't use, or no thread, is refused.
     pub fn asked(&self, asked: &Asked) -> Result<Option<Value>, AiFailure> {
         let mut account = asked.account.clone();
         let mut thread_id = asked.thread_id.clone();
@@ -192,9 +191,9 @@ impl ThreadDigest {
             scope: scope.to_owned(),
             fingerprint: Some(fp.to_owned()),
             tldr: Some(parsed.tldr.clone()),
-            points: Some(python_json(&json!(parsed.points))),
+            points: Some(ascii_json(&json!(parsed.points))),
             action: Some(parsed.action.clone()),
-            participants: Some(python_json(&json!(parsed.participants))),
+            participants: Some(ascii_json(&json!(parsed.participants))),
             message_count: i64::try_from(rows.len()).ok(),
             model: Some(model.clone()),
             created_at: Some(created_at),
@@ -212,10 +211,11 @@ impl ThreadDigest {
     }
 }
 
-/// A list of text as Python's `json.dumps` writes it: `, ` between items, everything past ASCII escaped.
-pub fn python_json(value: &Value) -> String {
+/// A list of text as `thread_summaries` keeps it, the form of the rows the Python app wrote: JSON with `, ` between
+/// items, and everything past ASCII escaped as `\u` and its UTF-16 code units.
+pub fn ascii_json(value: &Value) -> String {
     match value {
-        Value::Array(items) => format!("[{}]", items.iter().map(python_json).collect::<Vec<_>>().join(", ")),
+        Value::Array(items) => format!("[{}]", items.iter().map(ascii_json).collect::<Vec<_>>().join(", ")),
         Value::String(s) => {
             let mut out = String::from("\"");
             for c in s.chars() {

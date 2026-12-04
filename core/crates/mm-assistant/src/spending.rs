@@ -1,6 +1,5 @@
-//! What AI cost over the last week and this month, by what a person would call each feature
-//! (`mailmind.assistant.domain.spending`): what the Spending card in Settings shows. The provider's own console holds the
-//! bill; this is what MailMind counted from each call it made.
+//! What AI cost over the last week and this month, by what a person would call each feature: what the Spending card in
+//! Settings shows. The provider's own console holds the bill; this is what MailMind counted from each call it made.
 //!
 //! A feature's calls are counted under the name the call gave the usage ledger; the ones a person sees as one thing (a
 //! summary made one at a time or in a batch, a brief asked for or written ahead) are summed under one label. A name not

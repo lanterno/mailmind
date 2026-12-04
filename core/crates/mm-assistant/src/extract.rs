@@ -1,5 +1,5 @@
-//! What a message proposes, read by Claude on a person's click (`application.extract`): the meetings and dated tasks in
-//! its text, as suggestions they confirm or edit. One schema-constrained call, and nothing is created by it.
+//! What a message proposes, read by Claude on a person's click: the meetings and dated tasks in its text, as
+//! suggestions they confirm or edit. One schema-constrained call, and nothing is created by it.
 
 use std::sync::Arc;
 

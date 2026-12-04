@@ -1,6 +1,5 @@
-//! A backlog of triage through the Claude API's Message Batches, at half the price (`application.assessment`'s
-//! `batch_submit`, `batch_collect` and `batch_status`), and the Assistant's part of the forget round
-//! (`answers.batch_forget_finished`).
+//! A backlog of triage through the Claude API's Message Batches, at half the price, and the Assistant's part of the
+//! forget round.
 //!
 //! A backlog (a first import, or after an outage) goes as one batch, one at a time, and new mail stays synchronous: the
 //! newest of a backlog are left to triage now, so the brief has something to say meanwhile. A batch takes what fits in
@@ -44,8 +43,7 @@ pub const SEND_GIVE_UP: i64 = 900;
 /// How long a finished batch is kept: thirty days.
 pub const KEPT_FOR: i64 = 30 * 86_400;
 
-/// Let go of the batches that finished more than `KEPT_FOR` ago, timed in the clock's whole seconds as Python's
-/// `int(time.time())` is: how many went.
+/// Let go of the batches that finished more than `KEPT_FOR` ago, timed in the clock's whole seconds: how many went.
 pub fn forget_finished(store: &dyn FinishedBatches, clock: &dyn Clock) -> Result<usize, Fault> {
     store.forget_finished(clock.now().whole_seconds() - KEPT_FOR)
 }
@@ -61,7 +59,7 @@ pub struct BatchStatus {
     pub estimate_micros: i64,
 }
 
-/// The message key a request's custom id names: its digits, as `str.isdigit` and `int` read them for ASCII.
+/// The message key a request's custom id names: ASCII digits and nothing else, read as a number.
 fn key_of(custom_id: &str) -> Option<i64> {
     if custom_id.is_empty() || !custom_id.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -69,7 +67,7 @@ fn key_of(custom_id: &str) -> Option<i64> {
     custom_id.parse().ok()
 }
 
-/// Characters, as Python's `len` counts a string.
+/// How many characters `text` holds.
 fn chars(text: &str) -> i64 {
     i64::try_from(text.chars().count()).unwrap_or(i64::MAX)
 }

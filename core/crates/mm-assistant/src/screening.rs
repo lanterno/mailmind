@@ -1,7 +1,7 @@
-//! The AI's suggestions for the Screener (`domain.screening` and `application.screening`): a pass over the senders
-//! waiting there, on a person's click, which says Allow or Screen out only of those it is sure of. The answer is its own
-//! words on a stranger's mail, so a verdict names a sender only by a number it was shown, and only one said surely
-//! enough stands. It suggests and nothing else: a person's click on a row writes a rule, through Curation.
+//! The AI's suggestions for the Screener: a pass over the senders waiting there, on a person's click, which says Allow
+//! or Screen out only of those it is sure of. The answer is its own words on a stranger's mail, so a verdict names a
+//! sender only by a number it was shown, and only one said surely enough stands. It suggests and nothing else: a
+//! person's click on a row writes a rule, through Curation.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use crate::calls::Calls;
 use crate::ports::{SenderRecent, Senders};
 use crate::prompts;
 use crate::refusals::{AiFailure, answered};
-use crate::text::{cut, python_str, truthy};
+use crate::text::{as_text, cut, truthy};
 
 /// How many senders one pass reads: the Screener's newest.
 pub const MAX_SENDERS: usize = 40;
@@ -34,9 +34,9 @@ pub fn schema() -> Value {
            "required": ["id", "verdict", "confidence", "why"]}}}, "required": ["verdicts"]})
 }
 
-/// A field of a Screener row as Python's f-string writes it.
+/// A field of a Screener row as the prompt shows it, "None" where the row has none.
 fn shown(sender: &Value, name: &str) -> String {
-    python_str(sender.get(name).unwrap_or(&Value::Null))
+    as_text(sender.get(name).unwrap_or(&Value::Null))
 }
 
 /// One sender as the model is told of them, under number `n`: `sender` is a row of the Screener's queue.
@@ -63,7 +63,7 @@ pub fn confidence(told: Option<&Value>) -> f64 {
     }
 }
 
-/// `round(x, 2)`.
+/// `x` to two decimal places.
 fn round2(x: f64) -> f64 {
     format!("{x:.2}").parse().unwrap_or(x)
 }
@@ -91,7 +91,7 @@ pub fn clean(answer: &Map<String, Value>, shown: &[String]) -> Vec<Value> {
             continue;
         }
         taken.insert(n);
-        let why = item.get("why").filter(|w| truthy(w)).map(python_str).unwrap_or_default();
+        let why = item.get("why").filter(|w| truthy(w)).map(as_text).unwrap_or_default();
         out.push(json!({"from_addr": addr, "verdict": verdict, "confidence": round2(sure),
                         "why": cut(&why, WHY_MAX)}));
     }

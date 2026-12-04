@@ -1,5 +1,5 @@
-//! A reply made ready ahead of time (`domain.prepared_reply`): which one it is, which mail may have one, when a stored
-//! one may be served, and how drafting ahead backs off. The rules alone, with no I/O.
+//! A reply made ready ahead of time: which one it is, which mail may have one, when a stored one may be served, and how
+//! drafting ahead backs off. The rules alone, with no I/O.
 //!
 //! A stored row is served only for the thread as it is now and while it is young. Its fingerprint is the correctness
 //! gate, and it is taken before the generation, so a thread that changes meanwhile costs another generation and never

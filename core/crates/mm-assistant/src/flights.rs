@@ -1,4 +1,4 @@
-//! One run at a time for each key, and none for what is already stored (`platform.workers.singleflight`).
+//! One run at a time for each key, and none for what is already stored.
 //!
 //! The AI reads that cost money are each made by the first caller that asks, then stored. A caller that asks while that
 //! run is going waits for it and reads what it stored. The caller that takes the lead reads once more before it makes:

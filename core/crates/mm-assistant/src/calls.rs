@@ -1,7 +1,7 @@
-//! Every AI call in the app goes through `call_claude_json` or `call_claude` here (`application.calls`), which ask
-//! the AI in force (Claude, or the provider a person chose) through the gateway, each call's outcome noted for the
-//! status. With AI off (turned off, or no key, URL or model) those calls are `AiOff` before anything is sent. The cost
-//! governor may hold a call back instead.
+//! Every AI call in the app goes through `call_claude_json` or `call_claude` here, which ask the AI in force (Claude,
+//! or the provider a person chose) through the gateway, each call's outcome noted for the status. With AI off (turned
+//! off, or no key, URL or model) those calls are `AiOff` before anything is sent. The cost governor may hold a call
+//! back instead.
 
 use std::sync::Arc;
 

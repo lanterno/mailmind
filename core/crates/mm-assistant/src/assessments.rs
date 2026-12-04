@@ -1,5 +1,5 @@
-//! Summarizing and scoring mail that isn't junk (`application.assessment`): a few calls in parallel for what's new,
-//! each its message's triage under a schema, and what it said kept under the message's key.
+//! Summarizing and scoring mail that isn't junk: a few calls in parallel for what's new, each its message's triage
+//! under a schema, and what it said kept under the message's key.
 //!
 //! A backlog goes as a batch at half price (`batches`), from the same round: what a batch holds, and while one is out
 //! everything older than the newest it took, is left to it.
@@ -23,7 +23,7 @@ use crate::calls::Calls;
 use crate::ports::Reply;
 use crate::prompts;
 use crate::schema::object_in;
-use crate::text::{cut, python_int, python_str, strip, truthy};
+use crate::text::{as_text, cut, strip, truthy, whole_number};
 
 const TAG: &str = "assess";
 /// Calls at a time.
@@ -66,14 +66,14 @@ pub fn triage_schema() -> Value {
     })
 }
 
-/// An importance as 1 to 5, whatever it was told as (`kernel.assessment.importance_of`): `int()` of it held to that
-/// range, and 2 where `int()` would raise.
+/// An importance as 1 to 5, whatever it was told as: read as a whole number (`whole_number`) and held to that range,
+/// and 2 where it reads as none.
 pub fn importance_of(told: Option<&Value>) -> i64 {
     let Some(told) = told else { return IMPORTANCE_UNREADABLE };
-    if let Some(n) = python_int(told) {
+    if let Some(n) = whole_number(told) {
         return n.clamp(1, 5);
     }
-    // A whole number too long for 64 bits is still one to Python.
+    // A whole number too long for 64 bits is still one, past the range on its sign's side.
     if let Value::String(s) = told {
         let s = strip(s);
         let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
@@ -101,9 +101,9 @@ pub fn triage_prompt(row: &Pending) -> String {
     ])
 }
 
-/// `str(value)` of a member of the reply's object, or `default` where it has none.
+/// A member of the reply's object as text (`as_text`), or `default` where it has none.
 fn member(obj: &Map<String, Value>, name: &str, default: &str) -> String {
-    obj.get(name).map_or_else(|| default.to_owned(), python_str)
+    obj.get(name).map_or_else(|| default.to_owned(), as_text)
 }
 
 /// What to keep for a message from what triage answered. A reply with no usable summary keeps a stand-in, so the

@@ -1,5 +1,4 @@
-//! The Assistant's background work (`tests/unit/assistant/test_assessment_record.py`, `test_ai_draft_ahead.py` and
-//! `bootstrap.background`'s rounds): triage of what is new and what it keeps, a reply drafted ahead for the best mail
+//! The Assistant's background work: triage of what is new and what it keeps, a reply drafted ahead for the best mail
 //! that wants one, and the morning's brief and the week's review written before anyone opens them. Every call goes
 //! through the gateway, so the ledger names the feature it went under.
 
@@ -241,7 +240,7 @@ fn reply(text: &str, stop: &str) -> Reply {
 }
 
 #[test]
-fn a_message_is_shown_to_triage_as_the_python_app_shows_it() {
+fn a_message_is_shown_to_triage_by_its_sender_subject_date_and_the_start_of_its_snippet() {
     let prompt = triage_prompt(&pending(1, "Lunch", NOW));
     assert!(prompt.starts_with("You are triaging ONE email for a personal dashboard."));
     assert!(prompt.ends_with(

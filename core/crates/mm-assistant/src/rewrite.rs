@@ -1,5 +1,5 @@
-//! The composer's text rewritten, its tone changed or translated (`application.rewrite`): one schema-constrained call
-//! answering `{"text": ...}`. The text is untrusted data, and what comes back is plain text.
+//! The composer's text rewritten, its tone changed or translated: one schema-constrained call answering
+//! `{"text": ...}`. The text is untrusted data, and what comes back is plain text.
 
 use mm_kernel::errors::{Fault, Problem};
 use serde_json::{Value, json};
@@ -13,8 +13,8 @@ pub fn schema() -> Value {
     json!({"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]})
 }
 
-/// What a JSON object says for `name` as text, `(obj.get(name) or "")`: "" for what Python counts false, and a fault
-/// for anything else that isn't text, as `.strip()` on it would raise.
+/// What a JSON object says for `name` as text: "" where it says nothing (`truthy`), and a fault for anything else that
+/// isn't text.
 pub fn text_of(answer: &serde_json::Map<String, Value>, name: &str) -> Result<String, Fault> {
     match answer.get(name) {
         Some(Value::String(s)) => Ok(s.clone()),

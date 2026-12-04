@@ -1,7 +1,7 @@
-//! The gateway every AI call goes through (`application.gateway`): it builds the request for the model in use, asks
-//! the cost governor whether it may go now, sends it through the language model in force (the provider chosen, with
-//! its key), and adds each call to the usage ledger: what it cost, under the feature that made it. A model on this
-//! machine that the price table doesn't know costs nothing.
+//! The gateway every AI call goes through: it builds the request for the model in use, asks the cost governor whether
+//! it may go now, sends it through the language model in force (the provider chosen, with its key), and adds each call
+//! to the usage ledger: what it cost, under the feature that made it. A model on this machine that the price table
+//! doesn't know costs nothing.
 
 use std::fmt;
 use std::sync::Arc;

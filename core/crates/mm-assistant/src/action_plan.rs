@@ -1,5 +1,5 @@
-//! What a bulk command may do (`domain.action_plan`): its verbs, how far one may reach, what is taken from a model's
-//! plan, and the plan a preview freezes.
+//! What a bulk command may do: its verbs, how far one may reach, what is taken from a model's plan, and the plan a
+//! preview freezes.
 //!
 //! Nothing here touches mail. `bulk` holds the plans open and makes them, and the mail's own contexts carry them out.
 //! Whether a filter narrows, and whether what it reaches is most of the mailbox, are Discovery's word.
@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
-use crate::text::{cut, python_str, strip, truthy};
+use crate::text::{as_text, cut, strip, truthy};
 
 /// Seconds a preview stays good for.
 pub const TTL: i64 = 600;
@@ -16,7 +16,7 @@ pub const TTL: i64 = 600;
 pub const KEPT: usize = 16;
 /// What a command may do, the allowlist: the plan's schema offers the model these and no others.
 pub const VERBS: [&str; 7] = ["archive", "trash", "junk", "read", "unread", "star", "snooze"];
-/// What a snooze may wait for (`kernel.snoozed`).
+/// What a snooze may wait for.
 pub const SNOOZE_PRESETS: [&str; 4] = ["later_today", "tomorrow", "weekend", "next_week"];
 /// The most messages one command may touch.
 pub const CAP: i64 = 500;
@@ -42,9 +42,9 @@ pub struct ActionPlan {
     pub expires: i64,
 }
 
-/// `str(text or "")`: Python's words for what a request or a model gave.
+/// What a request or a model gave, as text: "" where it gave nothing (`truthy`).
 fn said(value: Option<&Value>) -> String {
-    value.filter(|v| truthy(v)).map(python_str).unwrap_or_default()
+    value.filter(|v| truthy(v)).map(as_text).unwrap_or_default()
 }
 
 pub fn command_of(text: Option<&Value>) -> String {

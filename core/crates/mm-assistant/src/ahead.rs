@@ -1,5 +1,4 @@
-//! The morning's brief and the week's review, written before anyone opens them (`Briefs.write_ahead` and
-//! `Reviews.write_ahead`, as `bootstrap.background`'s opt-in rounds run them): in the person's morning, with none
+//! The morning's brief and the week's review, written before anyone opens them: in the person's morning, with none
 //! stored yet, and once triage has read the last day's mail, which is what each is made from. What is held back, or
 //! fails to come back, waits for the next round.
 

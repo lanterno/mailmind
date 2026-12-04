@@ -1,7 +1,7 @@
-//! Why a sender is worth cleaning up (`domain.rationale` and `application.rationale`): one call over the stored numbers
-//! of the senders a person marked, for the preview a batch cleanup shows. The numbers are the stored mail's, so the
-//! model puts them in words and invents none, and a sender it says nothing of gets the same numbers in plain words. It
-//! says why and does nothing: what a person confirms goes through Curation.
+//! Why a sender is worth cleaning up: one call over the stored numbers of the senders a person marked, for the preview
+//! a batch cleanup shows. The numbers are the stored mail's, so the model puts them in words and invents none, and a
+//! sender it says nothing of gets the same numbers in plain words. It says why and does nothing: what a person confirms
+//! goes through Curation.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -59,7 +59,7 @@ pub fn span(seconds: f64) -> String {
     }
 }
 
-/// A count as Python writes it, `None` where the store had none.
+/// A count in digits, `None` where the store had none.
 fn count(n: Option<i64>) -> String {
     n.map_or_else(|| "None".into(), |n| n.to_string())
 }

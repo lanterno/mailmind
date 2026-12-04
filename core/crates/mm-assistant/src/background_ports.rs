@@ -1,6 +1,5 @@
-//! What the Assistant's background work needs of the world beyond the use cases' ports (`application.ports`' `Answers`
-//! and `Mail`, as triage and drafting ahead read them): the mail triage hasn't summarized, where what it says is kept,
-//! and the mail a reply may be drafted ahead for.
+//! What the Assistant's background work needs of the world beyond the use cases' ports: the mail triage hasn't
+//! summarized, where what it says is kept, and the mail a reply may be drafted ahead for.
 
 use std::fmt;
 
@@ -21,7 +20,7 @@ pub struct Pending {
     pub ts: Option<i64>,
 }
 
-/// What came of triage asking about a message (`kernel.assessment.Outcome`).
+/// What came of triage asking about a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// A reply with a usable summary.
@@ -42,8 +41,8 @@ impl Outcome {
     }
 }
 
-/// What the AI said of one message, and how it came to say it (`kernel.assessment.Assessment`). `model` is the label
-/// shown beside the summary, or `parse-error` for what stood in; `served_by` the model that served the reply.
+/// What the AI said of one message, and how it came to say it. `model` is the label shown beside the summary, or
+/// `parse-error` for what stood in; `served_by` the model that served the reply.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assessment {
     pub summary: String,
@@ -57,8 +56,7 @@ pub struct Assessment {
     pub outcome: Option<Outcome>,
 }
 
-/// Where triage finds what it hasn't summarized and keeps what it says (`Answers`' `needs_summary`, `batch_open` and
-/// `save_summary`).
+/// Where triage finds what it hasn't summarized and keeps what it says.
 pub trait Triage: Send + Sync + fmt::Debug {
     /// Where the batch that is out cuts off, when one is and says so: while it is out, what came before waits for the
     /// next batch rather than going at full price.
@@ -71,14 +69,14 @@ pub trait Triage: Send + Sync + fmt::Debug {
     fn save_summary(&self, pk: i64, said: &Assessment, when: &str) -> Result<(), Fault>;
 }
 
-/// How much triage has left (`Answers.summaries_waiting`), as the status says it.
+/// How much triage has left, as the status says it.
 pub trait Backlog: Send + Sync + fmt::Debug {
     /// How many Inbox messages newer than `newer_than` wait for a summary: not junk, with a key, none on its way out,
     /// one count for each, and those a batch holds among them, since they have none yet.
     fn summaries_waiting(&self, newer_than: i64) -> Result<i64, Fault>;
 }
 
-/// The mail drafting ahead may pick from (`Mail.draft_candidates`).
+/// The mail drafting ahead may pick from.
 pub trait DraftCandidates: Send + Sync + fmt::Debug {
     /// Reply-worthy Inbox mail since `since_ts`, unanswered, not junk, snoozed, muted or on its way out, each thread by
     /// its latest message, the most important first.

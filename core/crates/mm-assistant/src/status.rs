@@ -1,6 +1,6 @@
-//! How AI stands, with no call made (`application.status`): what the page says of it, and how the most recent call
-//! went. With AI off (turned off in Settings, or no key, URL or model) the engine is "none", which is no failure, and
-//! `off` says why. A call that was never made (AI off, or held back by the cost governor) isn't one either.
+//! How AI stands, with no call made: what the page says of it, and how the most recent call went. With AI off (turned
+//! off in Settings, or no key, URL or model) the engine is "none", which is no failure, and `off` says why. A call that
+//! was never made (AI off, or held back by the cost governor) isn't one either.
 
 use std::sync::{Arc, Mutex};
 

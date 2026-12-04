@@ -1,5 +1,5 @@
-//! A thread summary, with no I/O (`domain.digest` and `domain.fingerprint`): what is taken from a model's answer, each
-//! part held to its cap, and what an answer was made from.
+//! A thread summary, with no I/O: what is taken from a model's answer, each part held to its cap, and what an answer
+//! was made from.
 //!
 //! A fingerprint names messages by their Message-IDs, never by their pks: reconcile can renumber a folder's rows, and
 //! that changes nothing an answer says. A message with no Message-ID counts as "". The forms are the ones drafting
@@ -8,7 +8,7 @@
 use serde_json::Value;
 
 use crate::schema::braced;
-use crate::text::{cut, python_str, truthy};
+use crate::text::{as_text, cut, truthy};
 
 /// What a summary says.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,14 +19,14 @@ pub struct Digest {
     pub participants: Vec<String>,
 }
 
-/// `str(d.get(name) or "")`.
+/// What a summary says for `name`, as text: "" where it says nothing (`truthy`).
 fn said(d: &serde_json::Map<String, Value>, name: &str) -> String {
-    d.get(name).filter(|v| truthy(v)).map(python_str).unwrap_or_default()
+    d.get(name).filter(|v| truthy(v)).map(as_text).unwrap_or_default()
 }
 
 fn listed(d: &serde_json::Map<String, Value>, name: &str, each: usize, most: usize) -> Vec<String> {
     match d.get(name) {
-        Some(Value::Array(items)) => items.iter().take(most).map(|x| cut(&python_str(x), each).to_owned()).collect(),
+        Some(Value::Array(items)) => items.iter().take(most).map(|x| cut(&as_text(x), each).to_owned()).collect(),
         _ => Vec::new(),
     }
 }
@@ -65,7 +65,7 @@ pub fn fingerprint<'a>(keys: impl IntoIterator<Item = Option<&'a str>>, newest_t
 
 /// One message, by itself: its Message-ID, and whether its body has been fetched, since a fetched body makes for a
 /// better answer.
-/// A `body_fetched` that is NULL is written as Python writes None.
+/// A `body_fetched` that is NULL is written as `None`.
 pub fn message_fingerprint(message_id: Option<&str>, body_fetched: Option<i64>) -> String {
     let fetched = body_fetched.map_or_else(|| "None".to_owned(), |n| n.to_string());
     format!("m2:{}:{fetched}", message_id.unwrap_or_default())

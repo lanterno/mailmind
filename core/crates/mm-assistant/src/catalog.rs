@@ -1,7 +1,7 @@
-//! The models a provider offers, for a person choosing one in Settings (`application.catalog`, #49): asked of the
-//! provider with the key kept for it, at the URL a person chose for it while it is the provider chosen, else its own.
-//! It sends no mail and spends nothing, so it goes with AI turned off too: the person is setting AI up. What can't be
-//! asked is refused in words, and a provider that didn't answer is unreachable.
+//! The models a provider offers, for a person choosing one in Settings (#49): asked of the provider with the key kept
+//! for it, at the URL a person chose for it while it is the provider chosen, else its own. It sends no mail and spends
+//! nothing, so it goes with AI turned off too: the person is setting AI up. What can't be asked is refused in words,
+//! and a provider that didn't answer is unreachable.
 
 use std::sync::Arc;
 

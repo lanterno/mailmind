@@ -1,5 +1,5 @@
-//! How a call can fail to be an answer (`application.ports`' `NotSent`, `ModelError`), and what an AI request can
-//! answer instead of one (`AiFailure`).
+//! How a call can fail to be an answer (`NotSent`, `ModelError`), and what an AI request can answer instead of one
+//! (`AiFailure`).
 //!
 //! A call that was never sent is `NotSent`: AI is off, the provider in force takes no batch, or the cost governor held
 //! it back. It isn't a failure, the ledger counts nothing for it, and every caller lets it through ahead of its own

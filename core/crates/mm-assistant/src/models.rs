@@ -1,5 +1,4 @@
-//! What each Claude model takes (`mailmind.assistant.domain.models`): an effort setting, and the server-side refusal
-//! fallback.
+//! What each Claude model takes: an effort setting, and the server-side refusal fallback.
 
 /// Every feature's model unless MAILMIND_MODEL names another.
 pub const DEFAULT: &str = "claude-opus-5-5";

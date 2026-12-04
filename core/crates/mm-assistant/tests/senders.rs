@@ -1,7 +1,5 @@
-//! Why a sender is worth cleaning up, the AI's pass over the Screener, with no I/O,
-//! and what one sender has been writing about (`tests/unit/assistant/test_rationale.py`, `test_screening.py` and
-//! `test_sender_digest.py`'s): the values here are what the Python app's `domain.rationale`, `domain.screening` and
-//! `domain.sender_digest` give for the same input.
+//! Why a sender is worth cleaning up, the AI's pass over the Screener, with no I/O, and what one sender has been
+//! writing about (`rationale`, `screening` and `sender_digest`).
 
 use mm_assistant::ports::{SenderRecent, SenderStats};
 use mm_assistant::sender_digest::{self as sd, Said, Thread};

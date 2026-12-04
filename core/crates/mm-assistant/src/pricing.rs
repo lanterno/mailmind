@@ -1,14 +1,13 @@
-//! What a call cost, in micro-dollars (US dollars × 1,000,000): integers, so a day's total never drifts
-//! (`mailmind.assistant.domain.pricing`). Prices are the providers' list prices in US dollars per million tokens,
-//! which is micro-dollars per token, in one table across Anthropic, OpenAI and Google (#49): their models' names
-//! don't collide. Where a price is set to rise soon, the table holds the higher one. A cache write costs 1.25 times
-//! the input price; only Anthropic reports any.
+//! What a call cost, in micro-dollars (US dollars × 1,000,000): integers, so a day's total never drifts. Prices are the
+//! providers' list prices in US dollars per million tokens, which is micro-dollars per token, in one table across
+//! Anthropic, OpenAI and Google (#49): their models' names don't collide. Where a price is set to rise soon, the table
+//! holds the higher one. A cache write costs 1.25 times the input price; only Anthropic reports any.
 //!
 //! A model the table doesn't know is looked up by what follows the last `/` of its name (OpenRouter's
 //! `openai/gpt-6.1-sol`, Gemini's `models/gemini-…`). Still unknown, it costs nothing on this machine (a model on
 //! this Mac, or any provider at a loopback address); anywhere else it is priced as the dearest of its family
 //! (`claude-`, `gpt-` or `o<digit>`, `gemini-`), or of the whole table for a name of no known family, so a spending
-//! limit errs toward stopping early. Every price is the Python app's, to the nano-dollar.
+//! limit errs toward stopping early.
 
 /// Nano-dollars per token (thousandths of a dollar per million tokens): input, output and cache read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,8 +18,8 @@ pub struct Price {
 }
 
 impl Price {
-    /// Nano-dollars per token: input, output, cache write (1.25 × input, a half rounded to even as Python's `round`
-    /// does, which only prices no provider reports cache writes for need) and cache read.
+    /// Nano-dollars per token: input, output, cache write (1.25 × input, a half rounded to even, which only prices no
+    /// provider reports cache writes for need) and cache read.
     fn nanos(self) -> (i64, i64, i64, i64) {
         let (whole, quarters) = ((self.input * 5).div_euclid(4), (self.input * 5).rem_euclid(4));
         let write = match quarters {
@@ -130,8 +129,8 @@ fn family(name: &str) -> Option<Family> {
     }
 }
 
-/// The dearest price of the models of `of` (every model, for None), as the Python app picks it: the highest output
-/// price, then input, and the first in the table of those alike.
+/// The dearest price of the models of `of` (every model, for None): the highest output price, then input, and the
+/// first in the table of those alike.
 fn dearest(of: Option<Family>) -> Price {
     let ours = PRICES.iter().filter(|(name, _)| of.is_none() || family(name) == of).map(|(_, p)| *p);
     ours.fold(None, |dearest: Option<Price>, p| match dearest {
@@ -184,8 +183,8 @@ pub fn cost_micros(asked: &str, served: &str, input: i64, output: i64, cache_wri
 
 /// What the tokens (input, output, cache write, cache read) cost, in micro-dollars, rounded up, at the dearer of the
 /// model asked and the one that served the reply; on this machine (`local`) a model the table doesn't know is free.
-/// Worked out whole, as Python's integers are, and held at the most an `i64` holds: an absurd count of tokens a
-/// service reports never wraps round to a cost that is small, or less than nothing.
+/// Worked out whole in 128 bits, and held at the most an `i64` holds: an absurd count of tokens a service reports
+/// never wraps round to a cost that is small, or less than nothing.
 pub fn cost_micros_on(local: bool, asked: &str, served: &str, tokens: (i64, i64, i64, i64)) -> i64 {
     let (input, output, cache_write, cache_read) = tokens;
     let prompt = input.saturating_add(cache_write).saturating_add(cache_read);
