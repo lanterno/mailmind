@@ -52,7 +52,8 @@ uv run pytest tests/api/test_http_queue_walk.py             # seeded random walk
 uv run pytest tests/api/test_http_stalled_account.py        # an account whose server never answers delays no other's clicks and syncs (1, and 1 known bug)
 uv run pytest tests/security/test_guard.py                 # the tripwire: what it refuses and what a test may still do (40)
 uv run pytest --browser tests/e2e/browser/test_mail_frame.py   # a mail body in its frame, under its own policy, with the sanitizer and without (35)
-uv run pytest --browser tests/e2e/browser/test_sanitize_in_chromium.py   # the sanitizer's output as Chromium parses it and parses it again: 4,000 seeded inputs (7)
+uv run pytest --browser tests/e2e/browser/test_sanitize_in_browsers.py   # the sanitizer's output as Chromium, Firefox and WebKit each parse it and parse it again: 4,000 seeded inputs (19)
+just test-engines                                                        # the same, installing Firefox and WebKit first: an engine not installed is skipped
 ```
 
 A pytest test that starts the server needs `core/target/debug/mm-served`, which `just test` builds first and
@@ -96,7 +97,7 @@ Each test sees only fictional data (`example.test` addresses) in a temp director
 before any test runs:
 
 - It takes every `MAILMIND_*` variable a developer exported out of the environment, and any Claude key, and sets
-  `TZ=UTC`. The modes the whole suite passes under either way stay (`MAILMIND_WORKERS`, `MAILMIND_POOL`,
+  `TZ=UTC`. The modes the whole suite passes under either way stay (`MAILMIND_POOL`,
   `MAILMIND_WARM_FOLDERS`). It sets `MAILMIND_DB_KEY` to the test key (`TEST_DB_KEY`), so every database a test or a
   server it starts makes is encrypted, and none asks the Keychain. A test reads and seeds a database through
   `tests/support/stored.py` (`stored.read()`, `stored.write()`, `stored.keyed(path)`), which opens it with SQLCipher's
@@ -238,7 +239,9 @@ A test passes or fails on what happened, never on how long it took. Other suites
   make.
 - A sleep that is the behaviour under test (a stream left silent, a page that must stop growing) may stay. It needs a
   comment and must not lead to an assertion about wall time.
-- In the browser, wait with Playwright's `expect` and `wait_for`. Move the page's timers with `page.clock.run_for`.
+- In the browser, wait with Playwright's `expect` and `wait_for`. Move the page's timers with `page.clock.run_for`, after
+  `page.hold()` where a timer the page runs could run out between two of the test's steps (a send's countdown, the second
+  key of `g` then a letter): its clock then moves only as the test moves it.
   `page.heard_all_asked()` comes before saying that a request wasn't made.
 
 `tests/e2e/browser/` drives the app in Chromium (Playwright), serving the real build, made once for the session into a folder of
@@ -257,7 +260,8 @@ These tests are marked `browser` and skipped unless pytest runs with `--browser`
 `just test-full` runs what `just test` does and the browser tests, and `just verify` runs it. `just test-browser` runs the
 browser tests alone. Both run four processes at a time (`-n 4`), each with a Chromium and a build of
 its own: a Chromium keeps cores of its own busy, and with a process for each core the tests' waits for the page run out.
-`just setup` installs Chromium.
+`just setup` installs Chromium. A test that takes `every_engine` runs in Firefox and WebKit too, which `just test-engines`
+installs before it runs them; where one isn't installed its runs are skipped.
 
 The tests are Python with no build step. `pyproject.toml` declares their tools in its dev group
 (pytest, ruff, Playwright and the like), locked with hashes in
