@@ -7,7 +7,7 @@ import type { FilingVerb, GetAnswers, PostAnswers, SnoozePreset } from "../../li
 import { currentRoute, go, type Route } from "../../app/route";
 import { createStore } from "../../lib/store";
 import { copyId, copyOf, type Copy } from "../../lib/copy";
-import { READ_ONLY_REFUSED, readOnlyOr, refusedReadOnly } from "../../lib/readOnly";
+import { READ_ONLY_REFUSED, readOnlyOr, refusedReadOnly, undoWaits } from "../../lib/readOnly";
 import { createFloat, OFFERS_MS, toast } from "../../lib/toast";
 import type { ListData } from "./data";
 import { filedWords, type Row } from "./rows";
@@ -311,7 +311,8 @@ export async function undo(qc: QueryClient) {
     readAgain(qc);
     return;
   }
-  if (d.failed) toast(`${d.failed} couldn’t be restored — press z to try again`);
+  if (d.failed && d.waiting_for_full_run) toast(undoWaits(d.failed, d.waiting_for_full_run));
+  else if (d.failed) toast(`${d.failed} couldn’t be restored — press z to try again`);
   else toast(`${d.label || "Action"} undone`);
   // A move's Undo gives each copy a new uid, so a conversation held from before names copies that are gone.
   qc.removeQueries({ queryKey: ["thread"] });
