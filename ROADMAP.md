@@ -59,7 +59,21 @@ L = a week-plus.
   keyed at once, since the app opens several as it starts.
 - **Log the kept connections out on Ctrl-C or SIGTERM** · low value · effort S ·
   [#56](https://github.com/lanterno/mailmind/issues/56) — `mailmind-server` logs them out as it stops serving, but has
-  no signal handler, so a Ctrl-C or a SIGTERM ends it without the LOGOUTs. The Mac app's `Host::close` sends them.
+  no signal handler, so a Ctrl-C or a SIGTERM ends it where it stands, without the LOGOUTs and with the signal as its
+  status (the database is left sound: `mm-server/tests/stopping.rs`, whose ignored test states the right end). The Mac
+  app's `Host::close` sends them.
+- **Undo of a move that reached the server leaves the message there** · high value · effort M · [#93](https://github.com/lanterno/mailmind/issues/93) — A queued
+  move whose try reached the server and whose answer was lost is `begun`, not `applied`. An Undo or a Discard gives its
+  row back and asks no server (`Reversals::settled_with_command`, `MailCommands::discard`): the message stays where the
+  move put it, or `\Deleted` in the Inbox with its copy filed, and the Inbox lists it as back. Reverse it on the server,
+  or reconcile first. Four strict xfails in `tests/api/test_http_queue_walk.py`.
+- **An Undo hides a second copy in the folder its move went to** · medium value · effort S · [#94](https://github.com/lanterno/mailmind/issues/94) —
+  `Reversals::forget_left` drops every row of the Message-ID there, and the folder's next sync reads only what is new, so
+  a copy still on the server is never listed again. Forget only the copy the move made, or mark the folder for a full
+  read.
+- **One account's unanswering server delays another's queued changes** · medium value · effort S · [#95](https://github.com/lanterno/mailmind/issues/95) —
+  `MailCommands::drain` tries every account's due changes in one turn, each for as long as its server takes (a 60 s
+  session), where syncs and clicks have a gate for each account. Drain each account on its own.
 - **Let the last jobs that wait for every account's gate take only their own** · medium value · effort S · [#3](https://github.com/lanterno/mailmind/issues/3) —
   A gate for each account is the Rust server's default (`environment::gate_per_account`), but two jobs still pass
   `EVERY_ACCOUNT`, which waits for every gate: a draft save whose old copy is in another account (`mm_compose::drafting`;
@@ -101,9 +115,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   sanitizer's output and parses it again over 4,000 seeded inputs (`tests/e2e/browser/test_sanitize_in_chromium.py`).
   The other two parsers, which mutate markup differently, read none of it: run that file in each, as
   `just test-browser` runs the page.
-- **Reliability tests that went with the Python suites** · low value · effort M · [#85](https://github.com/lanterno/mailmind/issues/85) — The generative state
-  machine over the change queue and Undo, an account whose server never answers not delaying another, and
-  `mailmind-server` stopping cleanly on Ctrl-C.
 - **Maintenance the command line did** · low value · effort S · [#87](https://github.com/lanterno/mailmind/issues/87) — Nothing moves every account's
   password into the Keychain at once, says whether each credential resolves without a sync, or shows AI spending by
   day as a table. Decide which are wanted, as subcommands of `mailmind-server` (as `db compact` and `db rethread`
@@ -244,5 +255,8 @@ implementation.
 
 ## Next up
 
-1. **Developer ID signing** (medium) — the Mac app signed and notarized
+1. **Undo of a move that reached the server** (medium) — the one place found where the page can show a message as back
+   in the Inbox while the server holds it elsewhere ([#93](https://github.com/lanterno/mailmind/issues/93)), with the copy an Undo hides
+   ([#94](https://github.com/lanterno/mailmind/issues/94)).
+2. **Developer ID signing** (medium) — the Mac app signed and notarized
    ([#42](https://github.com/lanterno/mailmind/issues/42)), which waits on the owner's Apple account.
