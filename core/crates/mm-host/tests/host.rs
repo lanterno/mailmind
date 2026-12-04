@@ -151,7 +151,7 @@ fn a_refusal_is_the_problem_document_the_page_gets() {
     let folder = tempfile::tempdir().expect("a home");
     let host = opened(folder.path());
     let served = Served::over(folder.path());
-    // No route: 404 and 501, as `_no_route` answers them.
+    // No route: 404 and 501, as `no_route` answers them.
     for (method, target) in [("GET", "/api/nowhere"), ("PUT", "/api/accounts")] {
         let answer = host.request(method, target, &[]);
         let (status, content_type, body) = served.ask(method, target, &[], Some(&served.csrf));

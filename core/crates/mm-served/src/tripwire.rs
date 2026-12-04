@@ -45,7 +45,7 @@ pub struct Tripwire {
     refused: Mutex<Vec<String>>,
 }
 
-/// `os.path.abspath`: from the current directory, `.` and `..` worked out from the text alone.
+/// A path made absolute: from the current directory, `.` and `..` worked out from the text alone.
 fn absolute(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()).components() {
@@ -60,7 +60,7 @@ fn absolute(path: &Path) -> PathBuf {
     out
 }
 
-/// `os.path.realpath(os.path.abspath(path))`: links followed as far as the path exists.
+/// A path made absolute and real: links followed as far as the path exists.
 fn real(path: &Path) -> PathBuf {
     let path = absolute(path);
     if let Ok(found) = std::fs::canonicalize(&path) {
@@ -72,7 +72,7 @@ fn real(path: &Path) -> PathBuf {
     }
 }
 
-/// `fnmatch.fnmatchcase` for the patterns above: `*` is any run of characters, and nothing else is special.
+/// Whether a name matches one of the patterns above: `*` is any run of characters, and nothing else is special.
 fn matches(pattern: &str, name: &str) -> bool {
     match pattern.split_once('*') {
         None => pattern == name,

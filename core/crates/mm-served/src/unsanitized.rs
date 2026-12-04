@@ -9,8 +9,7 @@ use mm_content::sanitize::{Blocked, Sanitized, sanitize};
 use mm_mailbox::ports::Sanitizer;
 
 /// The sanitizer, until `unsanitized on`. From then on a body comes back as it was given, as if the sanitizer had
-/// missed everything, and says it held back an image, so the reader offers to load them (the Python launcher's
-/// stand-in says the same).
+/// missed everything, and says it held back an image, so the reader offers to load them.
 #[derive(Debug, Default)]
 pub struct Switch {
     off: AtomicBool,

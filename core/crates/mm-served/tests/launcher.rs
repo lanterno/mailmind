@@ -17,7 +17,7 @@ use mm_testworld::clock::{TestClock, parse_iso};
 const NOW: i64 = 1_793_620_800;
 
 #[test]
-fn the_clock_reads_the_times_pythons_isoformat_writes() {
+fn the_clock_reads_the_iso_times_the_suites_write() {
     let at = |text| parse_iso(text).map(Moment::micros);
     assert_eq!(at("2026-11-02T12:00:00+00:00"), Some(NOW * 1_000_000));
     assert_eq!(at("2026-11-02T12:00:00"), Some(NOW * 1_000_000), "one without an offset is UTC");

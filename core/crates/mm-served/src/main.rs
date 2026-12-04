@@ -162,7 +162,7 @@ fn run() -> Result<(), String> {
     }
     let _ = stop.send(true);
     let _ = runtime.block_on(serving);
-    // A request still waiting on a mail server is cut off, as uvicorn cancels one past its grace.
+    // A request still waiting on a mail server is cut off past a second's grace.
     runtime.shutdown_timeout(Duration::from_secs(1));
     Ok(())
 }

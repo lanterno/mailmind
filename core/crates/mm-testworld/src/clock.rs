@@ -36,9 +36,8 @@ impl Clock for TestClock {
     }
 }
 
-/// A time as Python's `datetime.isoformat()` writes one, and `fromisoformat` reads: `YYYY-MM-DD`, `T` or a space,
-/// `HH:MM[:SS[.ffffff]]`, and an offset (`+HH:MM[:SS]` or `Z`). One without an offset is UTC, as the suite's clock
-/// is (`TZ=UTC`).
+/// A time as the suites write one, in ISO 8601: `YYYY-MM-DD`, `T` or a space, `HH:MM[:SS[.ffffff]]`, and an offset
+/// (`+HH:MM[:SS]` or `Z`). One without an offset is UTC, as the suite's clock is (`TZ=UTC`).
 pub fn parse_iso(text: &str) -> Option<Moment> {
     let (date, time) = text.split_at_checked(10)?;
     let mut date_parts = date.split('-');
