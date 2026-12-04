@@ -282,6 +282,11 @@ pub trait MailServer: MailSession {
     }
     /// From now on wait at most `seconds` for each answer: a connection kept between jobs waits as each one asks.
     fn set_timeout(&mut self, _seconds: u64) {}
+    /// Leave the selected folder without expunging anything (RFC 3691's UNSELECT, never CLOSE), where the server
+    /// offers it: whether the server now holds no folder selected. A connection kept between jobs is given back so.
+    fn unselect(&mut self) -> Result<bool, ServerError> {
+        Ok(false)
+    }
 }
 
 /// Where servers' sessions come from.
@@ -477,5 +482,9 @@ impl MailServer for ReadOnly {
 
     fn set_timeout(&mut self, seconds: u64) {
         self.0.set_timeout(seconds);
+    }
+
+    fn unselect(&mut self) -> Result<bool, ServerError> {
+        self.0.unselect()
     }
 }

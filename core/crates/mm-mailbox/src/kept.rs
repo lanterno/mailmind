@@ -9,8 +9,13 @@
 //!   doesn't answer a NOOP within `CHECK_SECONDS`, is closed and a new one opened: a server's idle timeout, which
 //!   RFC 3501 puts at 30 minutes at least, never meets a borrower.
 //! - A lending starts with no folder selected: a command that needs one before the borrower selects one is refused,
-//!   as a new connection's would be, so no job acts on the folder the one before it left selected. CONDSTORE is
-//!   enabled as the connection opens, where the server offers it, since ENABLE can't follow a SELECT.
+//!   as a new connection's would be, so no job acts on the folder the one before it left selected. A lending that
+//!   selected one ends with UNSELECT where the server offers it (RFC 3691; never CLOSE, which expunges), so the server
+//!   holds no folder open between jobs.
+//! - CONDSTORE is enabled for the first job that asks for it (one that reads by MODSEQ), not as the connection opens,
+//!   so a connection no such job borrows never has the server add MODSEQ to its answers. ENABLE can't follow a SELECT,
+//!   so a server that offers no UNSELECT, where a job's folder stays selected after it, is asked as the connection
+//!   opens, as before.
 //! - A folder a person makes, renames or deletes goes on it too. One renamed or deleted that the connection has
 //!   selected on the server, whichever lending selected it, or a folder inside that one, leaves a session servers treat
 //!   differently (some end it): nothing more is asked of that folder in the lending, and the connection is logged out
@@ -83,8 +88,8 @@ struct Kept {
     /// When it was opened, in the clock's microseconds.
     born: i64,
     lendings: u32,
-    /// What ENABLE CONDSTORE answered as it opened.
-    condstore: bool,
+    /// What ENABLE CONDSTORE answered; None until a job asks for it.
+    condstore: Option<bool>,
     /// The wake it was opened after: one opened before the latest is closed.
     generation: u64,
     /// The folder selected on it, by whichever lending, as the server holds it until the next SELECT; None for none.
@@ -229,12 +234,17 @@ impl KeptServers {
             }
         }
         let mut server = self.opener.open(account, timeout)?;
-        // ENABLE goes before any folder is selected, so a job that asks for CONDSTORE later finds it already.
-        let condstore = match server.enable_condstore() {
-            Ok(on) => on,
-            Err(e) => {
-                server.shutdown();
-                return Err(e);
+        // ENABLE goes only before any folder is selected. Where UNSELECT gives each job a connection with none, it waits
+        // for a job that asks; where it doesn't, it goes now, so a job that asks for CONDSTORE later finds it already.
+        let condstore = if offers_unselect(&server.capabilities()) {
+            None
+        } else {
+            match server.enable_condstore() {
+                Ok(on) => Some(on),
+                Err(e) => {
+                    server.shutdown();
+                    return Err(e);
+                }
             }
         };
         self.shared.count(|c| c.created += 1);
@@ -373,6 +383,11 @@ struct Lent {
     retire: bool,
 }
 
+/// Whether a server's capabilities offer UNSELECT (RFC 3691).
+fn offers_unselect(capabilities: &[String]) -> bool {
+    capabilities.iter().any(|c| c.eq_ignore_ascii_case("UNSELECT"))
+}
+
 /// What a lending's end does when nothing is left to lend.
 const GONE: ServerError = ServerError::Unreachable("ConnectionLost");
 
@@ -413,8 +428,12 @@ impl Lent {
         }
     }
 
-    /// Give it back: kept for the next job if it may be, else closed.
+    /// Give it back: kept for the next job if it may be, else closed. One kept with a folder selected is first given
+    /// UNSELECT, where the server offers it, so the server holds none open until the next job selects its own.
     fn give_back(&mut self) {
+        if !(self.dirty || self.retire || std::thread::panicking()) {
+            self.unselect();
+        }
         let Some(kept) = self.kept.take() else { return };
         if self.dirty || std::thread::panicking() {
             self.shared.count(|c| c.discard_dirty += 1);
@@ -423,6 +442,27 @@ impl Lent {
             kept.close(politely);
         }
         self.slot.lent.store(false, Ordering::SeqCst);
+    }
+
+    /// Leave the folder the connection holds selected, where the server offers UNSELECT: a connection lost meanwhile
+    /// is closed rather than kept, and one refused still holds its folder.
+    fn unselect(&mut self) {
+        let Some(kept) = self.kept.as_mut() else { return };
+        // Not on one about to close: a quit's or a removal's is logged out, and one from before a wake may have no
+        // server left to answer.
+        let shared = &self.shared;
+        let closing = shared.closed.load(Ordering::SeqCst)
+            || kept.generation != shared.generation.load(Ordering::SeqCst)
+            || !locked(&shared.slots).get(&self.account).is_some_and(|now| Arc::ptr_eq(now, &self.slot));
+        if kept.folder.is_none() || closing {
+            return;
+        }
+        let answer = kept.server.unselect();
+        if answer == Ok(true) {
+            kept.folder = None;
+        }
+        self.selected = false;
+        let _ = self.watch(answer);
     }
 
     /// Keep `kept` for the next job where it may be kept; else hand it back, with whether to log it out (one opened
@@ -494,8 +534,21 @@ impl MailServer for Lent {
         self.in_folder(|s| s.flags(uids))
     }
 
+    /// Asked of the server once, by the first job that wants it, while no folder is selected on the connection; told
+    /// to each job after.
     fn enable_condstore(&mut self) -> Result<bool, ServerError> {
-        self.kept.as_ref().map(|kept| kept.condstore).ok_or(GONE)
+        let kept = self.kept.as_mut().ok_or(GONE)?;
+        if let Some(on) = kept.condstore {
+            return Ok(on);
+        }
+        let answer = kept.server.enable_condstore();
+        // After a SELECT the server refuses ENABLE: that says nothing of what it offers, so it isn't kept.
+        if kept.folder.is_none()
+            && let Ok(on) = answer
+        {
+            kept.condstore = Some(on);
+        }
+        self.watch(answer)
     }
 
     fn headers(&mut self, uids: &[u32], fields: &[&str], gmail: bool) -> Result<Vec<Headers>, ServerError> {

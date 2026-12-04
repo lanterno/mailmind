@@ -384,6 +384,18 @@ impl MailServer for Session {
         let _ = self.connection.wire.stream.set_read_timeout(limit);
         let _ = self.connection.wire.stream.set_write_timeout(limit);
     }
+
+    /// UNSELECT (RFC 3691) where offered; never CLOSE, which would expunge what is marked deleted.
+    fn unselect(&mut self) -> Result<bool, ServerError> {
+        if !self.connection.capabilities.iter().any(|c| c == "UNSELECT") {
+            return Ok(false);
+        }
+        match self.connection.command(b"UNSELECT") {
+            Ok(answer) => Ok(answer.status == "OK"),
+            Err(Error::Unreachable(class)) => Err(ServerError::Unreachable(class)),
+            Err(Error::Refused(_)) => Ok(false),
+        }
+    }
 }
 
 #[cfg(test)]
