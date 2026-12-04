@@ -1,6 +1,6 @@
 //! The search grammar: what a query reads as, on a machine whose zone is UTC.
 
-use mm_discovery::query::{Kind, MAX_CHARS, QuerySpec, Value, Wall, is_space};
+use mm_discovery::query::{Kind, MAX_CHARS, QuerySpec, Value, Wall};
 
 type Read = (Kind, Option<Value>, Option<&'static str>, bool, bool);
 
@@ -110,19 +110,19 @@ fn words_part_only_at_a_space_a_tab_cr_and_lf() {
 #[test]
 fn an_open_quote_or_a_last_backslash_leaves_the_words_between_any_space() {
     assert_eq!(parsed("\"lunch plans"), vec![text("\"lunch"), text("plans")]);
-    assert_eq!(parsed("'open \u{1c} split\u{3000}here"), vec![text("'open"), text("split"), text("here")]);
+    assert_eq!(parsed("'open \u{85} split\u{3000}here"), vec![text("'open"), text("split"), text("here")]);
     assert_eq!(parsed("a\\"), vec![text("a\\")]);
     assert_eq!(parsed("\"a\\"), vec![text("\"a\\")]);
 }
 
 #[test]
-fn space_is_unicodes_white_space_and_the_information_separators_too() {
-    assert_eq!(parsed("\u{1c}\u{3000}from:lin\u{1f} "), vec![(Kind::Field, words("lin"), Some("from"), false, true)]);
-    let spaces = "\t\n\u{b}\u{c}\r\u{1c}\u{1d}\u{1e}\u{1f} \u{85}\u{a0}\u{1680}\u{2000}\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}";
-    assert!(spaces.chars().all(is_space));
-    // A zero-width space is not space.
-    assert!(!is_space('\u{200b}'));
+fn space_is_unicodes_white_space() {
+    assert_eq!(parsed("\u{85}\u{3000}from:lin\u{2003} "), vec![(Kind::Field, words("lin"), Some("from"), false, true)]);
+    let spaces = "\t\n\u{b}\u{c}\r \u{85}\u{a0}\u{1680}\u{2000}\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}";
     assert_eq!(QuerySpec::parse(spaces, utc), QuerySpec::default());
+    // A zero-width space is not space, and nor are the information separators.
+    assert_eq!(parsed("\u{200b}"), vec![text("\u{200b}")]);
+    assert_eq!(parsed("\u{1c}from:lin"), vec![text("\u{1c}from:lin")]);
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn a_query_is_cut_at_max_chars_after_the_space_around_it() {
 }
 
 #[test]
-fn a_word_is_lowercased_by_unicode_16s_full_mapping() {
+fn a_word_is_lowercased_by_its_full_mapping() {
     // A Kelvin sign lowercases to k, so it names an operator and a bucket.
     assert_eq!(parsed("BUC\u{212a}ET:x"), vec![(Kind::Bucket, words("x"), None, false, true)]);
     assert_eq!(parsed("is:mar\u{212a}eting"), vec![(Kind::Bucket, words("newsletters/marketing"), None, false, true)]);
@@ -152,100 +152,50 @@ fn a_word_is_lowercased_by_unicode_16s_full_mapping() {
         parsed("bucket:\u{3a3}\u{391}\u{345}\u{3a3}\u{345}"),
         vec![(Kind::Bucket, words("\u{3c3}\u{3b1}\u{345}\u{3c2}\u{345}"), None, false, true)]
     );
-    // Unicode 16, where U+0295 is a lowercase letter and Unicode 17's additions have no case.
-    assert_eq!(parsed("category:\u{295}\u{3a3}"), category("\u{295}\u{3c2}"));
-    assert_eq!(parsed("category:\u{a7ce}\u{3a3}"), category("\u{a7ce}\u{3c3}"));
-    assert_eq!(parsed("category:A\u{1acf}\u{3a3}"), category("a\u{1acf}\u{3c3}"));
+    // A sigma after a letter with no case is no final one.
+    assert_eq!(parsed("category:\u{5d0}\u{3a3}"), category("\u{5d0}\u{3c3}"));
 }
 
 #[test]
-fn the_unicode_tables_are_for_unicode_17() {
-    // text.rs tells Unicode 17 from Unicode 16. A toolchain on another version needs those tables made again: what
-    // its Unicode added to 16 with a lowercase mapping, or as Cased or Case_Ignorable.
-    assert_eq!(char::UNICODE_VERSION, (17, 0, 0));
-}
-
-#[test]
-fn a_time_with_an_offset_is_counted_from_it() {
-    assert_eq!(parsed("before:2026-11-02T09:00:00+00:00"), at(Kind::Before, 1_793_610_000));
-    assert_eq!(parsed("before:2026-11-02T09:00:00-05:00"), at(Kind::Before, 1_793_628_000));
-    assert_eq!(parsed("after:2026-11-02T12:00+05:30"), at(Kind::After, 1_793_601_000));
-    assert_eq!(parsed("after:2026-11-02T12:00:00,5+01:00"), at(Kind::After, 1_793_617_200));
-    assert_eq!(parsed("after:2026-11-02T12:00+23:59:59.999999"), at(Kind::After, 1_793_534_400));
-    // A zero offset is UTC, and the microseconds written after it go.
-    assert_eq!(parsed("after:2026-11-02T12:00+00:00:00.5"), at(Kind::After, 1_793_620_800));
-    assert_eq!(parsed("before:1970-01-02T00:00:00+00:00"), at(Kind::Before, 86_400));
-}
-
-#[test]
-fn a_time_with_no_offset_is_where_the_zone_places_it() {
+fn a_day_is_from_the_midnight_the_zone_places() {
     assert_eq!(parsed("after:2026-11-02"), at(Kind::After, 1_793_577_600));
-    assert_eq!(parsed("after:2026-11-02T09:30"), at(Kind::After, 1_793_611_800));
+    assert_eq!(parsed("before:1970-01-02"), at(Kind::Before, 86_400));
+    assert_eq!(parsed("after:2024-02-29"), at(Kind::After, 1_709_164_800));
+    assert_eq!(parsed("before:0001-01-01"), at(Kind::Before, -62_135_596_800));
     let an_hour_ahead = |wall| utc(wall).map(|seconds| seconds - 3600);
     let spec = QuerySpec::parse("after:2026-11-02", an_hour_ahead);
     assert_eq!(spec.clauses[0].value, Some(Value::Seconds(1_793_577_600 - 3600)));
-    // A time the zone can't place says nothing.
+    // A day the zone can't place says nothing.
     assert_eq!(QuerySpec::parse("after:2026-11-02 lunch", |_| None).clauses.len(), 1);
 }
 
 #[test]
-fn seconds_round_to_the_nearest_float_then_lose_their_fraction() {
-    // Far from 1970 the float can't hold x.99999, and the nearest is the next second.
-    assert_eq!(parsed("before:9999-12-31T23:59:59.99999+00:00"), at(Kind::Before, 253_402_300_800));
-    assert_eq!(parsed("before:9999-12-31T23:59:59.99998+00:00"), at(Kind::Before, 253_402_300_799));
-    assert_eq!(parsed("after:0001-01-01T00:00:00.999999+00:00"), at(Kind::After, -62_135_596_799));
-    // The fraction is cut toward zero, so half a second before 1970 is 0.
-    assert_eq!(parsed("after:1969-12-31T23:59:59.5+00:00"), at(Kind::After, 0));
-    assert_eq!(parsed("after:1969-12-31T23:59:59.5"), at(Kind::After, 0));
-}
-
-#[test]
-fn midnight_at_24_00_is_the_next_day_even_from_a_day_or_a_month_0() {
-    assert_eq!(parsed("before:2026-11-02T24:00"), at(Kind::Before, 1_793_664_000));
-    assert_eq!(parsed("before:2026-11-00T24:00"), at(Kind::Before, 1_793_491_200));
-    assert_eq!(parsed("before:2026-00-00T24:00"), at(Kind::Before, 1_767_225_600));
-    assert_eq!(parsed("before:2026-11-02T24:01"), vec![]);
-    assert_eq!(parsed("before:2026-02-30T24:00"), vec![]);
-}
-
-#[test]
-fn a_date_reads_in_forms_beyond_iso_8601() {
-    let cases = [
-        ("after:2026-11-02T12:30:Z", 1_793_622_600),
-        ("after:2026-11-02T12:Z", 1_793_620_800),
-        ("after:2026-11-02T12:30:45.+05:00", 1_793_604_645),
-        // Anything between six digits of a fraction and an offset, and anything after a NUL.
-        ("after:2026-11-02T12:30:45.123456garbage+05:00", 1_793_604_645),
-        ("after:2026-11-02T12:30:45.123456\u{0}junk", 1_793_622_645),
-        ("after:2026-11-02T12:00Z\u{0}junk", 1_793_620_800),
-        // Two more digits after the seconds are a fraction.
-        ("after:2026-11-02T12304567", 1_793_622_645),
-        // Any one character between the date and the time.
-        ("after:2026-11-02\u{e9}12:00", 1_793_620_800),
-        ("after:20261102", 1_793_577_600),
-        // Week dates, one of them with a digit between the date and the time.
-        ("after:2026-W45", 1_793_577_600),
-        ("after:2026W451", 1_793_577_600),
-        ("after:2026-W45-1T10", 1_793_613_600),
-        ("after:2026W45112", 1_793_620_800),
-        ("after:2026-W53", 1_798_416_000),
-        ("after:2020-W53-7", 1_609_632_000),
-    ];
-    for (query, seconds) in cases {
-        assert_eq!(parsed(query), at(Kind::After, seconds), "{query:?}");
-    }
-}
-
-#[test]
-fn what_reads_as_no_time_is_left_out() {
+fn only_a_day_written_yyyy_mm_dd_is_a_date_and_anything_else_is_left_out() {
     for query in [
         "before:someday",
-        "after:202611",
+        // A time, with an offset or without, and the other forms ISO 8601 has.
+        "before:2026-11-02T09:00:00+00:00",
+        "after:2026-11-02T09:30",
+        "after:2026-11-02T12:00Z",
+        "after:20261102",
+        "after:2026-W45",
+        "after:2026-W45-1",
+        "after:2026-306",
+        // Not quite the form.
+        "after:2026-1-2",
+        "after:26-11-02",
+        "after:2026/11/02",
+        "after:+2026-11-02",
+        "after:2026-11-02T",
+        "after:\u{ff12}026-11-02",
+        // A day the calendar doesn't have.
         "after:2026-13-01",
-        "after:2026-11-02T12:30:45.12garbage+05:00",
-        "after:2026-11-02T12:00Zjunk",
-        "after:2026-11-02T12:00-24:00",
-        "after:2027-W53",
+        "after:2026-00-10",
+        "after:2026-11-00",
+        "after:2026-11-31",
+        "after:2026-02-29",
+        "after:2100-02-29",
+        "after:0000-01-01",
     ] {
         assert_eq!(parsed(query), vec![], "{query:?}");
     }

@@ -38,9 +38,9 @@ static ADDRESSES: LazyLock<RuleSets> = LazyLock::new(|| {
             "\u{3c3}@example.test",
             "\u{3b1}\u{301}\u{3c2}@example.test",
             "\u{3b1}'\u{3c2}@example.test",
-            "\u{3b1}\u{3c2}\u{a7ce}@example.test",
+            "\u{3b1}\u{3c3}\u{a7cf}@example.test",
             "\u{3b1}\u{3c3}\u{345}\u{3b1}@example.test",
-            "\u{a7ce}@example.test",
+            "\u{a7cf}@example.test",
             "i\u{307}nfo@example.test",
             "ki\u{307}i@example.test",
             "\u{df}@example.test",
@@ -457,7 +457,7 @@ fn a_sender_rule_names_the_address_lower_cased() {
         said("\u{391}'\u{3a3}@example.test", "hi", "", false, &ADDRESSES),
         ["personal/protected", "high", "kept by rule (sender)"]
     );
-    // U+A7CE came after Unicode 16, so it is neither lowered nor counted as a letter.
+    // U+A7CE is a capital letter (Unicode 17): it lowers to U+A7CF, and the sigma before it doesn't end the word.
     assert_eq!(
         said("\u{391}\u{3a3}\u{a7ce}@example.test", "hi", "", false, &ADDRESSES),
         ["personal/protected", "high", "kept by rule (sender)"]
