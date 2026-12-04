@@ -289,7 +289,10 @@ private struct MobileRules: View {
                 Section(asked.preview.fromAddr) {
                     Text("Block this sender and sweep \(asked.preview.sweepCount) messages.")
                     if asked.method != "none" {
-                        Toggle("Also unsubscribe", isOn: Binding(get: { asked.unsubscribe }, set: model.chooseUnsubscribe))
+                        // A closure, as the Mac's sheet has it: the method itself handed to `set:` crashes
+                        // Swift 6.3.3's compiler in a Release build (#91).
+                        Toggle("Also unsubscribe",
+                               isOn: Binding(get: { asked.unsubscribe }, set: { model.chooseUnsubscribe($0) }))
                     }
                     if asked.sendsUnsubscribe { Text("Unsubscribing can’t be undone.").font(.footnote) }
                     Button(asked.armed ? "Confirm cleanup" : "Clean up sender", role: .destructive) {
