@@ -234,7 +234,7 @@ impl App {
         crate::gentlemail::import_old_ids(&directory, &database);
         // Discovery's, Curation's and Attention's, in the person's own zone.
         let zone = mm_store::zone_file::person_zone(environment.zone(), &*seams.outside);
-        let gates: Arc<dyn Gates> = Arc::new(AccountGates::new(environment.gate_per_account()));
+        let gates: Arc<dyn Gates> = Arc::new(AccountGates::new());
         // Every session on a mail server but the sync's, IDLE's and the folder rail's: each account's connection is kept
         // for the jobs that hold its gate, and every other session logs in and out as it always did.
         let kept = Arc::new(mm_mailbox::kept::KeptServers::new(mm_mailbox::kept::KeptParts {

@@ -498,13 +498,19 @@ pub enum GateWait {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Busy;
 
-/// What passes for every account at once: no gate is held, and it holds them all.
-pub const EVERY_ACCOUNT: &str = "*";
-
 /// The gate each account's IMAP work passes.
 pub trait Gate: Send + Sync + fmt::Debug {
     /// Run `job` with `account`'s gate held.
     fn run(&self, account: &str, priority: Priority, wait: GateWait, job: &mut dyn FnMut()) -> Result<(), Busy>;
+    /// Run `job` with the gate of each of `accounts` held, taken together, so two jobs that each want the same two
+    /// never wait on each other: a draft whose old copy is in another account works on both servers.
+    fn run_each(
+        &self,
+        accounts: &[&str],
+        priority: Priority,
+        wait: GateWait,
+        job: &mut dyn FnMut(),
+    ) -> Result<(), Busy>;
 }
 
 /// Run `job` on `account`'s gate, and what it answered.
@@ -518,6 +524,24 @@ pub fn on_gate<T>(
     let mut job = Some(job);
     let mut answer = None;
     gate.run(account, priority, wait, &mut || {
+        if let Some(job) = job.take() {
+            answer = Some(job());
+        }
+    })?;
+    answer.ok_or(Busy)
+}
+
+/// Run `job` on the gates of `accounts` (`Gate::run_each`), and what it answered.
+pub fn on_gates<T>(
+    gate: &dyn Gate,
+    accounts: &[&str],
+    priority: Priority,
+    wait: GateWait,
+    job: impl FnOnce() -> T,
+) -> Result<T, Busy> {
+    let mut job = Some(job);
+    let mut answer = None;
+    gate.run_each(accounts, priority, wait, &mut || {
         if let Some(job) = job.take() {
             answer = Some(job());
         }

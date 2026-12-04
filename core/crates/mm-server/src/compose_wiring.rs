@@ -495,16 +495,32 @@ pub(crate) struct ComposeGate(pub(crate) Arc<dyn Gates>);
 
 impl Gate for ComposeGate {
     fn run(&self, account: &str, priority: Priority, wait: GateWait, job: &mut dyn FnMut()) -> Result<(), Busy> {
-        let priority = match priority {
-            Priority::Interactive => mm_mailbox::gates::Priority::Interactive,
-            Priority::AfterUser => mm_mailbox::gates::Priority::AfterUser,
-        };
-        let wait = match wait {
-            GateWait::Not => Wait::Not,
-            GateWait::For(at_most) => Wait::For(at_most),
-            GateWait::Ever => Wait::Ever,
-        };
-        self.0.run(account, priority, wait, job).map_err(|_| Busy)
+        self.0.run(account, gate_priority(priority), gate_wait(wait), job).map_err(|_| Busy)
+    }
+
+    fn run_each(
+        &self,
+        accounts: &[&str],
+        priority: Priority,
+        wait: GateWait,
+        job: &mut dyn FnMut(),
+    ) -> Result<(), Busy> {
+        self.0.run_each(accounts, gate_priority(priority), gate_wait(wait), job).map_err(|_| Busy)
+    }
+}
+
+fn gate_priority(priority: Priority) -> mm_mailbox::gates::Priority {
+    match priority {
+        Priority::Interactive => mm_mailbox::gates::Priority::Interactive,
+        Priority::AfterUser => mm_mailbox::gates::Priority::AfterUser,
+    }
+}
+
+fn gate_wait(wait: GateWait) -> Wait {
+    match wait {
+        GateWait::Not => Wait::Not,
+        GateWait::For(at_most) => Wait::For(at_most),
+        GateWait::Ever => Wait::Ever,
     }
 }
 

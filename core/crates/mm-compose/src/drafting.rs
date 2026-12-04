@@ -23,8 +23,8 @@ use crate::ports::{Row, Tracked};
 use crate::resume::{self as reopening, ResumedFile, TrackedCopy};
 use crate::sending::Mint;
 use crate::sending_ports::{
-    self, Accounts, Book, ComposeStore, Copies, CopyFailed, DraftRow, EVERY_ACCOUNT, Gate, GateWait, Priority, Record,
-    Save, Screen, Waiting, on_gate,
+    self, Accounts, Book, ComposeStore, Copies, CopyFailed, DraftRow, Gate, GateWait, Priority, Record, Save, Screen,
+    Waiting, on_gate, on_gates,
 };
 use crate::spec::Built;
 
@@ -70,7 +70,7 @@ enum OnGate {
     Pushed(Option<i64>),
     /// Nothing went: it has to wait, or nothing is asked any more.
     Waits,
-    /// The row now needs a wider gate than the job held.
+    /// The row now needs another account's gate than the job held.
     Wider,
 }
 
@@ -82,9 +82,14 @@ fn number(row: &Row, name: &str) -> Option<i64> {
     row.get(name).and_then(Value::as_i64)
 }
 
-/// The gate a push holds: its account's, or every account's where the old copy is in another.
-fn scope_of(row: &DraftRow, waiting: &Waiting) -> String {
-    if draft::spans_accounts(row, &waiting.account) { EVERY_ACCOUNT.to_owned() } else { waiting.account.clone() }
+/// The gates a push holds: its account's, and the old copy's account's too where that is another.
+fn scope_of(row: &DraftRow, waiting: &Waiting) -> Vec<String> {
+    let mut scope = vec![waiting.account.clone()];
+    if draft::spans_accounts(row, &waiting.account) {
+        scope.push(row.account.clone());
+    }
+    scope.sort_unstable();
+    scope
 }
 
 /// What a save records of what the composer held: Bcc is written nowhere in the bytes, so this is all that keeps it:
@@ -348,26 +353,36 @@ impl Drafting {
         let (waiting, row) = self.read(|book| Ok((book.journal_get(id)?, book.draft_get(id)?)))?;
         let (Some(waiting), Some(row)) = (waiting, row) else { return Ok(OnGate::Waits) };
         let scope = scope_of(&row, &waiting);
-        let Ok(done) = on_gate(&*self.parts.gate, &scope, priority, wait, || self.on_gate(id, &scope)) else {
-            return Ok(OnGate::Waits);
-        };
-        match done? {
+        match self.on_scope(id, &scope, priority, wait)? {
+            // The row moved to another account meanwhile: once more, on the gates it names now. Should it move again
+            // in between, the next round has it.
             OnGate::Wider => {
-                let Ok(done) =
-                    on_gate(&*self.parts.gate, EVERY_ACCOUNT, priority, wait, || self.on_gate(id, EVERY_ACCOUNT))
-                else {
-                    return Ok(OnGate::Waits);
-                };
-                done
+                let (waiting, row) = self.read(|book| Ok((book.journal_get(id)?, book.draft_get(id)?)))?;
+                let (Some(waiting), Some(row)) = (waiting, row) else { return Ok(OnGate::Waits) };
+                match self.on_scope(id, &scope_of(&row, &waiting), priority, wait)? {
+                    OnGate::Wider => Ok(OnGate::Waits),
+                    done => Ok(done),
+                }
             }
             done => Ok(done),
         }
     }
 
-    fn on_gate(&self, id: i64, scope: &str) -> Result<OnGate, CopyFailed> {
+    /// The try on the gates of `scope`, the gates busy being a wait like any other.
+    fn on_scope(&self, id: i64, scope: &[String], priority: Priority, wait: GateWait) -> Result<OnGate, CopyFailed> {
+        let accounts: Vec<&str> = scope.iter().map(String::as_str).collect();
+        let job = || self.on_gate(id, scope);
+        let done = match accounts.as_slice() {
+            [one] => on_gate(&*self.parts.gate, one, priority, wait, job),
+            many => on_gates(&*self.parts.gate, many, priority, wait, job),
+        };
+        done.unwrap_or(Ok(OnGate::Waits))
+    }
+
+    fn on_gate(&self, id: i64, scope: &[String]) -> Result<OnGate, CopyFailed> {
         let (waiting, row) = self.read(|book| Ok((book.journal_get(id)?, book.draft_get(id)?)))?;
         let (Some(waiting), Some(row)) = (waiting, row) else { return Ok(OnGate::Waits) };
-        if scope != EVERY_ACCOUNT && scope_of(&row, &waiting) != scope {
+        if !scope_of(&row, &waiting).iter().all(|account| scope.contains(account)) {
             return Ok(OnGate::Wider);
         }
         if draft_journal::asks_removal(Some(&waiting)) {

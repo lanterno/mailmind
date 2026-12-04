@@ -1,15 +1,12 @@
 //! The gate each account's live-IMAP work passes, as the use cases ask for it: a job runs with its account's gate held,
-//! so no two jobs talk to one account's server at once. The program keeps the gates (one for every account, or one for
-//! each, as MAILMIND_WORKERS says) and implements `Gates`.
+//! so no two jobs talk to one account's server at once, and one account's slow server holds up no other's jobs. The
+//! program keeps a gate for each account and implements `Gates`.
 //!
 //! A job runs on its caller's own thread. A job never waits on a gate itself: one that would is refused, rather than
 //! wait forever on its own thread.
 
 use std::fmt;
 use std::time::Duration;
-
-/// What passes EVERY_ACCOUNT waits until no gate is held, and holds them all.
-pub const EVERY_ACCOUNT: &str = "*";
 
 /// Which job runs first when several wait for one gate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -49,12 +46,39 @@ pub trait Gates: Send + Sync + fmt::Debug {
     /// Run `job` with `account`'s gate held; the gate comes free when it returns.
     fn run(&self, account: &str, priority: Priority, wait: Wait, job: &mut dyn FnMut()) -> Result<(), Refused>;
 
-    /// Whether `account`'s gate is held now, by any job; for EVERY_ACCOUNT, whether any is.
+    /// Run `job` with the gate of each of `accounts` held: a job that works on two accounts' servers, as a draft
+    /// moved from one account to another does. It waits until every one of them is free and takes them together,
+    /// so two such jobs never each hold one the other waits for. The default takes them one inside another, in
+    /// their sorted order, which only gates that never refuse a job waiting inside a job may use.
+    fn run_each(
+        &self,
+        accounts: &[&str],
+        priority: Priority,
+        wait: Wait,
+        job: &mut dyn FnMut(),
+    ) -> Result<(), Refused> {
+        let mut sorted = accounts.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        match sorted.split_first() {
+            None => {
+                job();
+                Ok(())
+            }
+            Some((first, [])) => self.run(first, priority, wait, job),
+            Some((first, rest)) => {
+                let mut inner = Ok(());
+                self.run(first, priority, wait, &mut || inner = self.run_each(rest, priority, wait, job))?;
+                inner
+            }
+        }
+    }
+
+    /// Whether `account`'s gate is held now, by any job.
     fn held(&self, account: &str) -> bool;
 
-    /// Whether the job running on this thread holds the gate `account`'s work passes: its own, or the one every
-    /// account shares, or all of them. No other job talks to that account's server meanwhile, so it may be lent the
-    /// connection kept for it (`kept`). Gates that keep no such record say no.
+    /// Whether the job running on this thread holds `account`'s gate. No other job talks to that account's server
+    /// meanwhile, so it may be lent the connection kept for it (`kept`). Gates that keep no such record say no.
     fn holds(&self, _account: &str) -> bool {
         false
     }
@@ -71,6 +95,24 @@ pub fn on_gate<T>(
     let mut job = Some(job);
     let mut answer = None;
     gates.run(account, priority, wait, &mut || {
+        if let Some(job) = job.take() {
+            answer = Some(job());
+        }
+    })?;
+    answer.ok_or(Refused::Busy)
+}
+
+/// Run `job` with the gate of each of `accounts` held (`Gates::run_each`), and what it answered.
+pub fn on_gates<T>(
+    gates: &dyn Gates,
+    accounts: &[&str],
+    priority: Priority,
+    wait: Wait,
+    job: impl FnOnce() -> T,
+) -> Result<T, Refused> {
+    let mut job = Some(job);
+    let mut answer = None;
+    gates.run_each(accounts, priority, wait, &mut || {
         if let Some(job) = job.take() {
             answer = Some(job());
         }

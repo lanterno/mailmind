@@ -19,14 +19,10 @@ pub const HOME: &str = "MAILMIND_HOME";
 pub const DB_KEY: &str = "MAILMIND_DB_KEY";
 
 /// Every variable the app reads, and what it is for.
-pub const VARIABLES: [(&str, &str); 18] = [
+pub const VARIABLES: [(&str, &str); 17] = [
     (HOME, "The data directory (settings). Unset, the repo root. It must exist."),
     ("MAILMIND_PROFILE", "How the process runs (profile): full, or read-only, which writes nothing outside."),
     ("MAILMIND_NOSYNC", "The older switch for the read-only profile, which wins over MAILMIND_PROFILE."),
-    (
-        "MAILMIND_WORKERS",
-        "A gate for each account's IMAP work, unless one (or global): one gate for every account (gates).",
-    ),
     (
         "MAILMIND_POOL",
         "Keep an IMAP connection for each account named, for reads (mailbox.pool); this server keeps every account's.",
@@ -237,14 +233,6 @@ impl Environment {
     pub fn expire_secs(&self) -> i64 {
         let given = self.raw("MAILMIND_EXPIRE_SECS").map(str::trim).filter(|v| !v.is_empty());
         given.and_then(|v| v.parse().ok()).unwrap_or(3600)
-    }
-
-    /// Whether each account's IMAP work passes a gate of its own, so one slow server holds up no other account: unless
-    /// MAILMIND_WORKERS is `one` or `global` (in any case, with spaces around), which keeps one gate for every
-    /// account.
-    pub fn gate_per_account(&self) -> bool {
-        let said = self.raw("MAILMIND_WORKERS").unwrap_or_default().trim().to_ascii_lowercase();
-        !matches!(said.as_str(), "one" | "global")
     }
 
     // The Assistant's.

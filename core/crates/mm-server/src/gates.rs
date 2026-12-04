@@ -1,19 +1,19 @@
-//! The IMAP gates: a gate for each account when MAILMIND_WORKERS is `account`, so one account's slow server holds up
-//! only its own jobs, and otherwise one gate that every account's jobs share.
+//! The IMAP gates: a gate for each account, so one account's slow server holds up only its own jobs.
 //!
-//! Jobs waiting for a gate go in priority order, then in the order they came. A job that passes EVERY_ACCOUNT waits
-//! until no gate is held, and holds them all; while it waits, a job that would come after it waits too, so it is
-//! never starved. A job runs on its caller's own thread, and a thread already holding a gate may not wait for one.
+//! Jobs waiting for a gate go in priority order, then in the order they came. A job that passes several accounts
+//! (`run_each`) waits until every one of their gates is free and takes them together, so two such jobs can't each
+//! hold a gate the other waits for; while it waits, a job that would come after it for any of them waits too, so it
+//! is never starved. A job runs on its caller's own thread, and a thread already holding a gate may not wait for one.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Instant;
 
-use mm_mailbox::gates::{EVERY_ACCOUNT, Gates, Priority, Refused, Wait};
+use mm_mailbox::gates::{Gates, Priority, Refused, Wait};
 
 thread_local! {
-    /// How many gates this thread holds: a job may not wait inside a job.
+    /// How many jobs this thread runs inside one another: a job may not wait inside a job.
     static HOLDING: Cell<usize> = const { Cell::new(0) };
     /// Which gates this thread's jobs hold, innermost last: what `holds` asks.
     static HELD_HERE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -23,67 +23,57 @@ thread_local! {
 struct State {
     /// The gates held now.
     held: HashMap<String, usize>,
-    /// ((priority, arrival), gate) of each job waiting for one.
-    waiting: Vec<((Priority, u64), String)>,
+    /// ((priority, arrival), gates) of each job waiting.
+    waiting: Vec<((Priority, u64), Vec<String>)>,
     arrival: u64,
 }
 
 impl State {
-    fn free(&self, gate: &str) -> bool {
-        if gate == EVERY_ACCOUNT {
-            return self.held.is_empty();
-        }
-        !self.held.contains_key(gate) && !self.held.contains_key(EVERY_ACCOUNT)
+    fn free(&self, gates: &[String]) -> bool {
+        gates.iter().all(|gate| !self.held.contains_key(gate))
     }
 
-    /// Whether a job waiting before `key` must go first: one for the same gate or for every account, and for an
-    /// EVERY_ACCOUNT job, any.
-    fn ahead(&self, key: (Priority, u64), gate: &str) -> bool {
-        self.waiting.iter().any(|(k, g)| *k < key && (g == gate || g == EVERY_ACCOUNT || gate == EVERY_ACCOUNT))
+    /// Whether a job waiting before `key` for any of the same gates must go first.
+    fn ahead(&self, key: (Priority, u64), gates: &[String]) -> bool {
+        self.waiting.iter().any(|(k, theirs)| *k < key && theirs.iter().any(|gate| gates.contains(gate)))
     }
 
-    fn admissible(&self, key: (Priority, u64), gate: &str) -> bool {
-        self.free(gate) && !self.ahead(key, gate)
+    fn admissible(&self, key: (Priority, u64), gates: &[String]) -> bool {
+        self.free(gates) && !self.ahead(key, gates)
     }
 }
 
 /// The gates of one process.
 #[derive(Debug, Default)]
 pub struct AccountGates {
-    per_account: bool,
     state: Mutex<State>,
     changed: Condvar,
 }
 
 impl AccountGates {
-    /// A gate for each account, or one for them all.
-    pub fn new(per_account: bool) -> AccountGates {
-        AccountGates { per_account, ..AccountGates::default() }
-    }
-
-    /// The gate a job for `account` passes.
-    fn gate_of<'a>(&self, account: &'a str) -> &'a str {
-        if self.per_account { account } else { EVERY_ACCOUNT }
+    /// A gate for each account.
+    pub fn new() -> AccountGates {
+        AccountGates::default()
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Take `gate`, waiting as `wait` says: false when it didn't come free in time.
-    fn take(&self, gate: &str, priority: Priority, wait: Wait) -> bool {
+    /// Take every one of `gates` at once, waiting as `wait` says: false when they didn't come free in time.
+    fn take(&self, gates: &[String], priority: Priority, wait: Wait) -> bool {
         let mut state = self.state();
         state.arrival += 1;
         let key = (priority, state.arrival);
-        if !state.admissible(key, gate) {
+        if !state.admissible(key, gates) {
             let ends = match wait {
                 Wait::Not => return false,
                 Wait::For(d) => Some(Instant::now() + d),
                 Wait::Ever => None,
             };
-            state.waiting.push((key, gate.to_owned()));
+            state.waiting.push((key, gates.to_vec()));
             let mut had = true;
-            while !state.admissible(key, gate) {
+            while !state.admissible(key, gates) {
                 match ends {
                     None => state = self.changed.wait(state).unwrap_or_else(|poisoned| poisoned.into_inner()),
                     Some(ends) => {
@@ -107,64 +97,85 @@ impl AccountGates {
                 return false;
             }
         }
-        *state.held.entry(gate.to_owned()).or_default() += 1;
+        for gate in gates {
+            *state.held.entry(gate.clone()).or_default() += 1;
+        }
         true
     }
 
-    fn give_back(&self, gate: &str) {
+    fn give_back(&self, gates: &[String]) {
         let mut state = self.state();
-        if let Some(n) = state.held.get_mut(gate) {
-            *n -= 1;
-            if *n == 0 {
-                state.held.remove(gate);
+        for gate in gates {
+            if let Some(n) = state.held.get_mut(gate) {
+                *n -= 1;
+                if *n == 0 {
+                    state.held.remove(gate);
+                }
             }
         }
         self.changed.notify_all();
     }
+
+    /// Run `job` with every one of `gates` held, taken together.
+    fn run_on(&self, gates: Vec<String>, priority: Priority, wait: Wait, job: &mut dyn FnMut()) -> Result<(), Refused> {
+        if wait != Wait::Not && HOLDING.with(Cell::get) > 0 {
+            return Err(Refused::Nested);
+        }
+        if !self.take(&gates, priority, wait) {
+            return Err(Refused::Busy);
+        }
+        HOLDING.with(|h| h.set(h.get() + 1));
+        HELD_HERE.with(|held| held.borrow_mut().extend(gates.iter().cloned()));
+        let _held = Held { gates: self, held: gates };
+        job();
+        Ok(())
+    }
 }
 
-/// Gives a gate back when the job ends, however it ends.
+/// Gives a job's gates back when it ends, however it ends.
 struct Held<'a> {
     gates: &'a AccountGates,
-    gate: &'a str,
+    held: Vec<String>,
 }
 
 impl Drop for Held<'_> {
     fn drop(&mut self) {
         HOLDING.with(|h| h.set(h.get().saturating_sub(1)));
-        HELD_HERE.with(|held| {
-            let mut held = held.borrow_mut();
-            if let Some(at) = held.iter().rposition(|gate| gate == self.gate) {
-                held.remove(at);
+        HELD_HERE.with(|here| {
+            let mut here = here.borrow_mut();
+            for gate in &self.held {
+                if let Some(at) = here.iter().rposition(|g| g == gate) {
+                    here.remove(at);
+                }
             }
         });
-        self.gates.give_back(self.gate);
+        self.gates.give_back(&self.held);
     }
 }
 
 impl Gates for AccountGates {
     fn run(&self, account: &str, priority: Priority, wait: Wait, job: &mut dyn FnMut()) -> Result<(), Refused> {
-        if wait != Wait::Not && HOLDING.with(Cell::get) > 0 {
-            return Err(Refused::Nested);
-        }
-        let gate = self.gate_of(account);
-        if !self.take(gate, priority, wait) {
-            return Err(Refused::Busy);
-        }
-        HOLDING.with(|h| h.set(h.get() + 1));
-        HELD_HERE.with(|held| held.borrow_mut().push(gate.to_owned()));
-        let _held = Held { gates: self, gate };
-        job();
-        Ok(())
+        self.run_on(vec![account.to_owned()], priority, wait, job)
+    }
+
+    fn run_each(
+        &self,
+        accounts: &[&str],
+        priority: Priority,
+        wait: Wait,
+        job: &mut dyn FnMut(),
+    ) -> Result<(), Refused> {
+        let mut gates: Vec<String> = accounts.iter().map(|a| (*a).to_owned()).collect();
+        gates.sort_unstable();
+        gates.dedup();
+        self.run_on(gates, priority, wait, job)
     }
 
     fn held(&self, account: &str) -> bool {
-        let state = self.state();
-        if account == EVERY_ACCOUNT || !self.per_account { !state.held.is_empty() } else { !state.free(account) }
+        self.state().held.contains_key(account)
     }
 
     fn holds(&self, account: &str) -> bool {
-        let gate = self.gate_of(account);
-        HELD_HERE.with(|held| held.borrow().iter().any(|g| g == gate || g == EVERY_ACCOUNT))
+        HELD_HERE.with(|held| held.borrow().iter().any(|g| g == account))
     }
 }

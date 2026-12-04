@@ -16,7 +16,7 @@ use mm_kernel::when;
 use serde_json::{Value, json};
 
 use crate::command_ports::{self, CommandStore, Tx};
-use crate::gates::{EVERY_ACCOUNT, Gates, Priority, Refused, Wait, on_gate};
+use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
 use crate::sync_ports::{Events, MailboxEvent};
 
 const TAG: &str = "undo";
@@ -62,9 +62,10 @@ fn kind_of(entry: &Value) -> &str {
     entry.get("kind").and_then(Value::as_str).unwrap_or_default()
 }
 
-/// The gate an entry's reversal runs on: its account's, or every account's when it names none.
-fn gate_of(entry: &Value) -> &str {
-    entry.get("account").and_then(Value::as_str).filter(|a| !a.is_empty()).unwrap_or(EVERY_ACCOUNT)
+/// The gate an entry's reversal runs on: its account's, or none when it names none, as a snooze's doesn't, whose
+/// reversal asks no server anything.
+fn gate_of(entry: &Value) -> Option<&str> {
+    entry.get("account").and_then(Value::as_str).filter(|a| !a.is_empty())
 }
 
 /// Put `entry` on top of the stack, or, when the top gathers `group`, add it to that group's children. Then keep
@@ -177,8 +178,9 @@ impl Undo {
         self.reversers.iter().find(|r| r.reverses(kind))
     }
 
-    /// `work` on `account`'s gate, as a person waits.
-    fn on_gate<T>(&self, account: &str, work: impl FnOnce() -> Result<T, Fault>) -> Result<T, Fault> {
+    /// `work` on `account`'s gate, as a person waits; with no account, at once, on no gate.
+    fn on_gate<T>(&self, account: Option<&str>, work: impl FnOnce() -> Result<T, Fault>) -> Result<T, Fault> {
+        let Some(account) = account else { return work() };
         match on_gate(&*self.gates, account, Priority::Interactive, Wait::Ever, work) {
             Ok(done) => done,
             Err(Refused::Busy) => Err(Fault::new("Busy")),
