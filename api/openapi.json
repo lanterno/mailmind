@@ -46,6 +46,15 @@
       "title": "Alias"
      },
      "credential": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/CredentialAsked"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How the account logs in (`credential.credential_from`): an add needs one, and an edit replaces the saved one\nonly with one that says something. Anything but an object is refused.",
       "title": "Credential"
      },
      "disabled": {
@@ -71,9 +80,27 @@
       "title": "Email"
      },
      "host": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The IMAP server's host name, which a generic IMAP account must have; anything but text is refused\n(`account.refuse_bad_endpoints`).",
       "title": "Host"
      },
      "port": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "1 to 65535, or text that reads as one; anything else is refused in the use case's own words.",
       "title": "Port"
      },
      "signature": {
@@ -88,9 +115,27 @@
       "title": "Signature"
      },
      "smtp_host": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The SMTP server's host name; left out, the IMAP server's. Anything but text is refused.",
       "title": "Smtp Host"
      },
      "smtp_port": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "1 to 65535, or text that reads as one; anything else is refused in the use case's own words.",
       "title": "Smtp Port"
      },
      "smtp_starttls": {
@@ -138,6 +183,15 @@
       "title": "Trash"
      },
      "type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "`gmail`, `imap`, `proton` or `gentlemail`; left out, `imap`. Another is refused in the use case's own words\n(`account.validate_new`), as is anything but text.",
       "title": "Type"
      }
     },
@@ -2558,6 +2612,40 @@
      "link"
     ],
     "title": "CouldntLogIn",
+    "type": "object"
+   },
+   "CredentialAsked": {
+    "description": "A credential as a person chose it in Settings (`credential.credential_from`): a password to keep in the login\nKeychain (`keychain`, the password as `value`), a 1Password reference (`op`, as `ref`), an environment variable's name\n(`env`, as `var`), or the Proton Bridge's password (`proton_bridge`). A style it doesn't know is no credential; one\nmissing what its style needs is refused in the use case's own words.",
+    "properties": {
+     "ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      ],
+      "title": "Ref"
+     },
+     "style": {
+      "description": "`keychain`, `op`, `env` or `proton_bridge`; another, or none, is no credential.",
+      "title": "Style",
+      "type": "string"
+     },
+     "value": {
+      "title": "Value",
+      "type": "string"
+     },
+     "var": {
+      "title": "Var",
+      "type": "string"
+     }
+    },
+    "title": "CredentialAsked",
     "type": "object"
    },
    "CredentialShown": {
