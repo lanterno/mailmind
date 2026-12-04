@@ -1,5 +1,5 @@
-//! The Rust server as the API suite (tests/api) and the browser suite run it: mm-server, behind the line protocol
-//! tests/support/serve_python.py documents, with a frozen clock, a tripwire and the fake Keychain. Never shipped.
+//! The server as the API suite (tests/api) and the browser suite run it: mm-server, behind the line protocol
+//! tests/support/served.py documents, with a frozen clock, a tripwire and the fake Keychain. Never shipped.
 //!
 //! It reads, beside MAILMIND_HOME and MAILMIND_DB_KEY: MAILMIND_TEST_NOW (where the clock stands), MAILMIND_TEST_DIST
 //! (the build it serves), MAILMIND_TEST_PORT (the port, when the suite restarts it), MAILMIND_TEST_GUARDED (folders
@@ -13,6 +13,11 @@
 //! `events <id>`, the id of the last event the app published (`Hub::high_water`), so a test can wait until the page has
 //! applied it; at the end of its input it stops. `clock`, `work`, `settle` and `events` are `mm_testworld`'s, which the
 //! Mac app's host answers for a test's home too. Standard output is the protocol's alone: the server's log goes to standard error, which the suite keeps.
+//!
+//! With MAILMIND_TEST_LIVE set it is `just demo`'s server instead (tests/support/demo.py): the system's clock in place
+//! of the frozen one (MAILMIND_TEST_NOW isn't read) and the background work started, as `mailmind-server` starts it,
+//! behind the same tripwire and fake Keychain. It writes `ready <port>`, answers no command, stops at the end of its
+//! input, and says each thing the tripwire refused on standard error as `Tripwire: ...`.
 
 use std::io::{BufRead, Write};
 use std::net::SocketAddr;
@@ -21,10 +26,12 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use mm_kernel::seams::Clock;
 use mm_server::environment::{Environment, repo_root};
 use mm_server::local_ai::LocalModelServers;
 use mm_server::mail_hosts::SystemMailHosts;
-use mm_server::real::StandardError;
+use mm_server::real::{StandardError, SystemClock};
+use mm_server::workers::Workers;
 use mm_server::{App, Seams, Server};
 use serde_json::Value;
 
@@ -54,7 +61,19 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     let environment = Environment::of_process();
     let settings = environment.settings()?;
-    let now = environment.raw("MAILMIND_TEST_NOW").and_then(parse_iso).ok_or("MAILMIND_TEST_NOW isn't a time")?;
+    let live = environment.raw("MAILMIND_TEST_LIVE").is_some_and(|set| !set.is_empty());
+    let test_clock = match live {
+        true => None,
+        false => {
+            let now =
+                environment.raw("MAILMIND_TEST_NOW").and_then(parse_iso).ok_or("MAILMIND_TEST_NOW isn't a time")?;
+            Some(Arc::new(TestClock::at(now)))
+        }
+    };
+    let clock: Arc<dyn Clock> = match &test_clock {
+        Some(frozen) => frozen.clone(),
+        None => Arc::new(SystemClock),
+    };
     let dist = PathBuf::from(environment.raw("MAILMIND_TEST_DIST").ok_or("MAILMIND_TEST_DIST isn't set")?);
     let port = match environment.raw("MAILMIND_TEST_PORT").filter(|p| !p.is_empty()) {
         Some(port) => port.parse::<u16>().map_err(|_| "MAILMIND_TEST_PORT isn't a port")?,
@@ -68,7 +87,6 @@ fn run() -> Result<(), String> {
         .map(PathBuf::from)
         .collect();
     let tripwire = Arc::new(Tripwire::new(&repo_root(), &guarded, &[settings.home.clone(), dist.clone()]));
-    let clock = Arc::new(TestClock::at(now));
     let keychain = FakeKeychain::new(environment.raw("MAILMIND_TEST_KEYCHAIN").map(PathBuf::from), tripwire.clone());
     let sanitizer = Arc::new(Switch::default());
     let nameserver = match environment.raw("MAILMIND_TEST_DNS").filter(|n| !n.is_empty()) {
@@ -83,7 +101,7 @@ fn run() -> Result<(), String> {
         None => LocalModelServers::known(tripwire.clone()),
     };
     let seams = Seams {
-        clock: clock.clone(),
+        clock,
         outside: tripwire.clone(),
         keychain: Arc::new(keychain),
         sanitizer: sanitizer.clone(),
@@ -97,7 +115,27 @@ fn run() -> Result<(), String> {
     let app = Arc::new(App::assemble(&environment, &settings, dist, port, &seams)?);
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let serving = runtime.spawn(server.run(app.clone(), stopped, Duration::from_secs(3)));
-    let controls = Controls::new(clock, app);
+    let Some(test_clock) = test_clock else {
+        // The demo: the work a real start begins, and nothing asked of it until its input ends.
+        let workers =
+            Workers::start(&app, environment.read_only(), environment.reconcile_secs(), environment.expire_secs());
+        say(&format!("ready {port}"));
+        for line in std::io::stdin().lock().lines() {
+            if line.is_err() {
+                break;
+            }
+        }
+        let _ = stop.send(true);
+        let _ = runtime.block_on(serving);
+        workers.stop();
+        app.kept.close();
+        runtime.shutdown_timeout(Duration::from_secs(1));
+        for refused in tripwire.take() {
+            eprintln!("Tripwire: {refused}");
+        }
+        return Ok(());
+    };
+    let controls = Controls::new(test_clock, app);
     say(&format!("ready {port}"));
 
     for line in std::io::stdin().lock().lines() {
