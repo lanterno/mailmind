@@ -1,0 +1,182 @@
+"""What a confirm can't be talked into: a bulk command's plan (POST /api/ai/do-plan, then /api/ai/do-confirm) and a cleanup's
+token (GET /api/cleanup/sender, then POST /api/cleanup/execute), sent twice at once, or kept across a restart of the server.
+
+A plan is carried out once: of confirms that arrive together, one takes it and each other hears it has gone (the 410). No
+plan is durable, so a restart ends every one. A cleanup's token is signed with a secret each run draws afresh, so one from
+before a restart sends nothing, and its unsubscribe goes out once however many confirms carry the token.
+
+core/crates/mm-assistant/tests/answers.rs holds a plan taken once and its ten minutes, core/crates/mm-curation/tests/cleanup.rs
+a token's form and a repeat that fires nothing, and test_http_cleanup.py what a cleanup does. The unsubscribe here is by
+mail, the one way out a served app can take in a test, so that what it sent can be counted in the outbox.
+"""
+import threading
+from urllib.parse import urlencode
+
+import stored
+from fakes import anthropic_api as fa
+from fixtures import world as w
+
+FROM_LIN = "from:lin@example.test in:INBOX"
+LUNCH_END = "ada-inbox-02-lunch-confirm.eml"
+LOOM = "news@loom.example.test"
+NEWSLETTER = "ada-inbox-03-newsletter.eml"
+TOGETHER = 4
+
+
+def preview(app, ai, verb="archive", flt=FROM_LIN):
+    ai.queue(fa.answer({"intent": "act", "verb": verb, "filter": flt}))
+    answer = app.post("/api/ai/do-plan", {"cmd": f"{verb} that"}).json
+    assert answer["intent"] == "act" and answer["count"] > 0, answer
+    return answer
+
+
+def at_once(post):
+    """`post` called by TOGETHER threads let go together: what each answered."""
+    answers, start = [], threading.Barrier(TOGETHER)
+
+    def one():
+        start.wait(10)
+        answers.append(post())
+    threads = [threading.Thread(target=one) for _ in range(TOGETHER)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(60)
+    assert len(answers) == TOGETHER
+    return answers
+
+
+def moves(world, since):
+    return [x for x in world.writes(since) if " UID MOVE " in x or " UID COPY " in x]
+
+
+def folders_of(world, name):
+    return [box for _, box, _, _ in world.where(name)["server"]]
+
+
+def queued():
+    with stored.read() as c:
+        return [dict(r) for r in c.execute("SELECT kind, state FROM mail_commands ORDER BY id")]
+
+
+# ── a plan ───────────────────────────────────────────────────────────────────────────────────────
+
+def test_confirms_sent_together_carry_a_plan_out_once(app, world, ai):
+    """A double click, or a page sending it again: the one that takes the plan files, and each other hears it has gone."""
+    plan = preview(app, ai)
+    since = world.mark()
+    answers = at_once(lambda: app.post("/api/ai/do-confirm", {"plan": plan["plan"]}))
+    assert sorted(r.status for r in answers) == [200] + [410] * (TOGETHER - 1)
+    [done] = [r.json for r in answers if r.status == 200]
+    assert done["count"] == plan["count"]
+    app.settle()
+    app.work("commands")                                       # whatever it queued rather than carried out at once
+    assert folders_of(world, LUNCH_END) == ["Archive"]
+    # Each message the plan named left its inbox once: none was filed twice, and none was left.
+    assert len(moves(world, since)) == plan["count"]
+
+
+def test_a_plan_confirmed_is_gone_for_good(app, world, ai):
+    plan = preview(app, ai)
+    assert app.post("/api/ai/do-confirm", {"plan": plan["plan"]}).status == 200
+    app.settle()
+    app.work("commands")
+    since = world.mark()
+    for _ in range(2):
+        assert app.post("/api/ai/do-confirm", {"plan": plan["plan"]}).status == 410
+    app.settle()
+    app.work("commands")
+    assert world.writes(since) == []
+
+
+def test_a_restart_ends_every_plan(app, world, ai):
+    archive, trash = preview(app, ai), preview(app, ai, "trash")
+    app.restart()
+    since = world.mark()
+    for plan in (archive, trash):
+        assert app.post("/api/ai/do-confirm", {"plan": plan["plan"]}).status == 410
+    app.settle()
+    app.work("commands")
+    assert world.writes(since) == [] and queued() == []
+    assert folders_of(world, LUNCH_END) == ["INBOX"]
+
+
+def test_a_plan_made_after_a_restart_is_not_one_made_before_it(app, world, ai):
+    """A plan's id is drawn, never counted up from the start, so the id a page kept names no plan of the next run's."""
+    before = preview(app, ai)
+    app.restart()
+    after = preview(app, ai, "trash")
+    assert after["plan"] != before["plan"]
+    assert app.post("/api/ai/do-confirm", {"plan": before["plan"]}).status == 410
+    app.settle()
+    app.work("commands")
+    assert folders_of(world, LUNCH_END) == ["INBOX"]          # and the plan made since stands, not carried out by it
+    assert app.post("/api/ai/do-confirm", {"plan": after["plan"]}).status == 200
+
+
+# ── a cleanup's token ────────────────────────────────────────────────────────────────────────────
+
+MAILTO = {"List_Unsubscribe": "<mailto:unsubscribe@loom.example.test?subject=unsubscribe%20ada>"}
+
+
+def archived_issue(world, app):
+    """A newer Loom issue offering a way out by mail, in Ada's Archive where a sweep leaves it, opened so its body is
+    stored."""
+    mid = "<issue-219@loom.example.test>"
+    world.deliver(w.ADA, "Archive", w.variant(NEWSLETTER, Message_ID=mid, Date="Mon, 02 Nov 2026 07:00:00 +0000",
+                                              Subject="Issue 219: the archived issue", **MAILTO), (w.SEEN,))
+    with stored.read() as c:
+        pk = c.execute("SELECT pk FROM messages WHERE message_id=?", (mid,)).fetchone()["pk"]
+    assert app.get("/api/message/body?" + urlencode(w.copy_of(pk))).status == 200
+
+
+def token_of(app, addr=LOOM):
+    return app.get(f"/api/cleanup/sender?addr={addr}").json["confirm_token"]
+
+
+def execute(app, token, addr=LOOM):
+    return app.post("/api/cleanup/execute", {"from_addr": addr, "do_unsubscribe": True, "confirm_token": token})
+
+
+def unsubscribes(app):
+    """The unsubscribe mail the outbox holds, by who each goes to."""
+    return [i["to"] for i in app.get("/api/outbox").json["items"]]
+
+
+def test_a_token_sent_together_unsubscribes_once(app, world):
+    archived_issue(world, app)
+    token = token_of(app)
+    answers = at_once(lambda: execute(app, token))
+    assert all(r.status == 200 and r.json["ok"] for r in answers), [r.json for r in answers]
+    assert unsubscribes(app) == [["unsubscribe@loom.example.test"]]
+
+
+def test_a_token_replayed_unsubscribes_once(app, world):
+    archived_issue(world, app)
+    token = token_of(app)
+    assert execute(app, token).json["status"] == "mailto_sent"
+    for _ in range(2):
+        assert execute(app, token).json["ok"]
+    assert unsubscribes(app) == [["unsubscribe@loom.example.test"]]
+
+
+def test_a_token_from_before_a_restart_sends_nothing(app, world):
+    """It's signed with a secret each run draws afresh."""
+    archived_issue(world, app)
+    token = token_of(app)
+    app.restart()
+    r = execute(app, token).json
+    assert (r["ok"], r["status"]) == (True, "no_token")
+    assert unsubscribes(app) == [] and world.smtp.messages == []
+    # The same request with the token this run made goes: it was the token, and nothing else, that stopped it.
+    assert execute(app, token_of(app)).json["status"] == "mailto_sent"
+    assert unsubscribes(app) == [["unsubscribe@loom.example.test"]]
+
+
+def test_each_run_signs_a_token_of_its_own(app, world):
+    archived_issue(world, app)
+    before = token_of(app)
+    app.restart()
+    after = token_of(app)
+    assert before.partition(".")[0] == after.partition(".")[0]     # the same frozen time, so only the secret differs
+    assert before != after
