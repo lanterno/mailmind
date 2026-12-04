@@ -669,6 +669,9 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   backs it up beside it (the newest three kept, encrypted and readable only by you), and each step of the change
   lands whole or not at all. `just db-check-upgrade` (`mailmind-server db check-upgrade`) tries the next upgrade
   on a copy first and reports only row counts and integrity checks, never a message.
+- **Upkeep by hand, when you want it.** `mailmind-server db compact` gives the disk back the room deleted mail left
+  in the database file, and `mailmind-server db rethread` regroups all stored mail into conversations from what each
+  message names. Each says what it did in sizes and counts only.
 - **The page asks no other host for anything** until you load a message's images. Its fonts are served from the
   app, so opening your mail tells no font service you did.
 - **Only your own MailMind page can talk to the local server.** It answers just its
