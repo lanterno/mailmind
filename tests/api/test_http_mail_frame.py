@@ -43,9 +43,11 @@ RECEIPT = "ada-inbox-05-receipt.eml"
 NO_IMAGES = ("sandbox allow-same-origin; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; "
              "base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
 WITH_IMAGES = NO_IMAGES.replace("img-src data:", "img-src data: https:")
-# mm-mailbox, bodies.rs: GONE and FAILED, what a frame says of a copy that has gone and of a document that failed.
+# mm-mailbox, bodies.rs: GONE, FAILED and NOT_REACHED, what a frame says of a copy that has gone, of a document that
+# failed, and of a body whose server didn't answer in time.
 GONE = "This message isn’t here any more."
 FAILED = "Couldn’t load this message."
+NOT_REACHED = "Couldn’t load this message: its mail server didn’t answer in time. Try again in a moment."
 
 
 def arrived(world, raw):
@@ -314,15 +316,35 @@ def test_no_message_at_all_is_a_document_too(app, world):
     assert names_no_copy(document(app, 999999))
 
 
-def test_a_failure_is_a_document_and_says_nothing_of_why(app, world):
+def test_a_server_that_doesnt_answer_is_a_502_document_that_says_nothing_of_why(app, world):
+    """A body whose server dropped the connection (or didn't answer in time) is the server's trouble, not this one's:
+    a 502 that asking again may help, as the reader's JSON says too, and the message shows once the server answers."""
     _, key = unread_body(app, world, PLAIN)
     world.server.drop("UID FETCH", user=w.ADA, times=None)
     r = document(app, key, images="1")
-    assert r.status == 500 and carries_a_frames_headers(r, WITH_IMAGES)
+    assert r.status == 502 and carries_a_frames_headers(r, WITH_IMAGES)
     body = r.body.decode()
-    assert FAILED in body and "pwned" not in body
+    assert NOT_REACHED in body and "pwned" not in body
     for why in ("abort", "EOF", "Connection", "reset", "UID FETCH", w.ADA):
         assert why not in body, why
+    r = opened(app, key)
+    assert (r.status, r.json["type"], r.json["detail"]) == (502, "/problems/unreachable", NOT_REACHED), r.json
+    world.server.clear_faults()
+    assert b"&amp; more" in document(app, key).body
+
+
+def test_a_failure_of_this_servers_own_is_a_500_document_that_says_nothing_of_why(app, world):
+    """The server reached, and the body it sent not kept here: this server's own failure, the fixed 500."""
+    pk, key = unread_body(app, world, PLAIN)
+    with app.stopped():
+        with stored.write() as c:
+            c.execute("CREATE TRIGGER keeps_no_body BEFORE INSERT ON bodies BEGIN SELECT RAISE(ABORT, 'pwned'); END")
+    r = document(app, key)
+    assert r.status == 500 and carries_a_frames_headers(r)
+    body = r.body.decode()
+    assert FAILED in body and "pwned" not in body and NOT_REACHED not in body
+    assert opened(app, key).status == 500
+    assert stored.q("SELECT body_fetched FROM messages WHERE pk=?", pk) == [{"body_fetched": 0}]
 
 
 def test_a_body_the_server_refuses_to_send_shows_as_empty_in_no_words_of_the_servers_and_is_asked_for_again(app, world):
