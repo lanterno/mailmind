@@ -60,6 +60,47 @@ final class ReaderDocumentTests: XCTestCase {
         XCTAssertEqual(prefs.measure(for: nil), 840)
     }
 
+    /// Settings lists the senders the server keeps (#76), and Remove lets one go: the list and the messages already
+    /// open follow at once, and one said to always show joins the list. What the card says follows the list, and a
+    /// refusal is said in the server's words, or read only's.
+    func testSettingsListsTheKeptSendersAndRemoveLetsOneGo() async throws {
+        let routes = DeskRoutes()
+        let senders = ImageSenders()
+        XCTAssertNil(senders.kept, "nothing until the server is asked")
+        routes.answer("GET", API.Get.SenderImages.path, json: #"{"senders": ["news@example.test", "shop@example.test"]}"#)
+        try await senders.read(routes: routes)
+        XCTAssertEqual(senders.kept, ["news@example.test", "shop@example.test"])
+
+        routes.answer("POST", API.Post.SenderImages.path,
+                      json: #"{"ok": true, "address": "shop@example.test", "allow": false}"#)
+        routes.answer("POST", API.Post.SenderImages.path,
+                      json: #"{"ok": true, "address": "deals@example.test", "allow": true}"#)
+        try await senders.set("shop@example.test", allow: false, routes: routes)
+        XCTAssertEqual(routes.sent("POST", API.Post.SenderImages.path).map(\.body),
+                       [.object(["address": .string("shop@example.test"), "allow": .bool(false)])])
+        XCTAssertEqual(senders.kept, ["news@example.test"])
+        var mail = Self.mail(html: "<p>Your receipt</p>")
+        mail.fromAddr = "shop@example.test"
+        mail.imagesAllowed = true
+        XCTAssertFalse(senders.always(mail), "a message already open follows")
+        try await senders.set("deals@example.test", allow: true, routes: routes)
+        XCTAssertEqual(senders.kept, ["news@example.test", "deals@example.test"])
+
+        XCTAssertNil(ImageSendersSection.help(kept: nil, unread: false), "nothing said before the server has")
+        XCTAssertEqual(ImageSendersSection.help(kept: nil, unread: true),
+                       "Couldn’t read the senders whose images always show.")
+        XCTAssertEqual(ImageSendersSection.help(kept: [], unread: false), """
+            No sender’s images always show. In a message, “Always for this sender” shows them from then on.
+            """)
+        XCTAssertEqual(ImageSendersSection.help(kept: ["news@example.test"], unread: false), """
+            Their images load as each message opens. Removed, a sender’s wait until you ask, one message at a time.
+            """)
+        let refused = Problem(CoreAnswer(status: 400, contentType: "application/problem+json", headers: [], body: Data(
+            #"{"type": "/problems/refused", "title": "Bad Request", "status": 400, "detail": "No such sender."}"#.utf8)))
+        XCTAssertEqual(ImageSendersSection.couldnt(refused), "Couldn’t remove: No such sender.")
+        XCTAssertEqual(ImageSendersSection.couldnt(CancellationError()), "Couldn’t remove")
+    }
+
     /// A sender whose images a person said always show: the server is asked to keep them, the messages already
     /// open follow at once whatever case their address is in, another sender's stay held back, and Stop undoes it,
     /// over what the server said as it opened the message. A refusal changes nothing.
