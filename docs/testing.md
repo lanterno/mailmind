@@ -41,6 +41,7 @@ uv run pytest tests/api/test_http_events.py                # the live event stre
 uv run pytest tests/api/test_http_send.py                  # a send end to end: the outbox, the bytes over SMTP, the Sent copy, the draft cleaned up (20)
 uv run pytest tests/api/test_http_export.py                # the archive as it downloads (3)
 uv run pytest tests/api/test_http_declared_fields.py        # every field the schema document says a POST takes is read as the kind it says (1 walk, 276 fields)
+uv run pytest tests/api/test_http_asked_names.py            # every name a route reads of a body or a query string is one the schema document declares, and each query parameter it declares is read (3)
 uv run pytest tests/api/test_http_error_scrubbing.py        # every route with a secret planted in what fails: no answer and no log line shows it (22)
 uv run pytest tests/api/test_http_imap_wire.py              # no line break or NUL reaches an IMAP server, from the routes in (25)
 uv run pytest tests/api/test_http_tls_pin.py                # no login to a server whose certificate isn't the pinned one, IMAP and SMTP (11)
@@ -177,6 +178,9 @@ reaches it over HTTP, with the CSRF token its page carries, and over a line prot
   sanitizer had missed everything, so a test shows the frame's sandbox and policy hold alone; `off` sanitizes them again.
   `mm-served` hands the server a sanitizer it can switch off, through its seams.
 - `events` says the id of the last event published on the live stream (`app.high_water()`).
+- `asked` says each name a route read of a request's body or query string since the last `asked` (`app.asked()`):
+  `mm-served` builds the server with `mm-server`'s `asked` feature, which records them (`mm_server::asked`), and
+  `mailmind-server` is never built with it.
 - The end of its input stops it; `app.restart()` starts it again on the same port, over what it stored.
 
 A test there may read the database file, whose schema the golden `schema_v<N>.sql` pins, and change it only while the server is
@@ -196,7 +200,10 @@ says the last of it.
 The API's schema document is `api/openapi.json`, kept by hand, and the page's types and the Mac app's are written from
 it. Each JSON answer a served test gets is held to the schema the document gives its route and status
 (`tests/support/schema_document.py`), and the test fails as it ends if one doesn't fit. `tests/support/route_tables.py`
-reads the same document for the suites that walk every route.
+reads the same document for the suites that walk every route: each field a POST declares is read as its kind
+(`test_http_declared_fields.py`), and each name a route reads is one the document declares (`test_http_asked_names.py`).
+With `SCHEMA_DOCUMENT_ANSWERED` naming a folder, a run writes down each JSON answer's method, route and status there,
+and `schema_document.answered` reads them back, to say which of the document's answers no test receives.
 
 The IMAP a common action costs (a move, marking read, a sync, a first sync's bytes, a reply filed in Sent) is held to the
 `[counts]` in `budgets.toml` by `tests/api/test_budget_counts.py`, from what the fake IMAP server recorded.
