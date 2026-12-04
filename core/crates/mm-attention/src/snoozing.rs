@@ -1,6 +1,5 @@
-//! A snooze: a message hidden until it wakes (`mailmind.attention.domain.snooze`), and the use cases that set one,
-//! lift one, wake what is due and undo one (`application.snoozing`). A preset reads in the person's own zone: the
-//! server is their machine.
+//! A snooze: a message hidden until it wakes, and the use cases that set one, lift one, wake what is due and undo
+//! one. A preset reads in the person's own zone: the server is their machine.
 
 use std::sync::Arc;
 
@@ -18,7 +17,7 @@ use crate::ports::{AttentionBook, Copy, Events, Flags, Message, SnoozeUndo};
 pub const BULK_CAP: usize = 500;
 /// How far ahead a time someone picks may lie.
 pub const MAX_AHEAD_DAYS: i64 = 366;
-/// The presets the page offers (`kernel.snoozed.SnoozePreset`).
+/// The presets the page offers.
 pub const PRESETS: [&str; 4] = ["later_today", "tomorrow", "weekend", "next_week"];
 
 const DAY: i64 = 86_400;
@@ -46,9 +45,9 @@ fn wall_seconds(wall: Wall) -> i64 {
     days * DAY + i64::from(wall.hour * 3600 + wall.minute * 60 + wall.second)
 }
 
-/// `int(text)` as Python reads a string: blanks around it, a sign, and digits with single underscores between. None
-/// where it doesn't read, or is past what a moment holds (which no window takes).
-fn python_int(text: &str) -> Option<Result<i64, ()>> {
+/// The whole number a text writes: blanks around it, a sign, and digits with single underscores between. None where
+/// it doesn't read as one, and an error where it is past what a moment holds (which no window takes).
+fn whole_number(text: &str) -> Option<Result<i64, ()>> {
     let s = mm_kernel::text::strip(text);
     let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
     if digits.is_empty()
@@ -66,15 +65,14 @@ fn python_int(text: &str) -> Option<Result<i64, ()>> {
 /// The wake time a preset or `until` gives, in seconds since the epoch, or None where it gives none that will do.
 ///
 /// A preset's day and hour are the person's wall clock: tomorrow at eight is eight o'clock tomorrow whatever the
-/// clocks did overnight. (The Python app read them at the offset in force now, so across a change of the clocks it
-/// woke an hour off.)
+/// clocks did overnight.
 pub fn wake_time(preset: Option<&str>, until: Option<&Until>, now: Moment, zone: &dyn Zone) -> Option<i64> {
     let now_s = now.whole_seconds();
     let local_now = zone::local(zone, now_s);
     let today = local_now.div_euclid(DAY);
     let at_eight = |days_on: i64| placed(zone, (today + days_on) * DAY + 8 * 3600);
     if let Some(preset) = preset.filter(|p| !p.is_empty()) {
-        // 1970-01-01 was a Thursday; Monday is 0, as `weekday()` counts.
+        // 1970-01-01 was a Thursday; Monday is 0.
         let weekday = (today + 3).rem_euclid(7);
         return match preset {
             "later_today" => {
@@ -100,7 +98,7 @@ pub fn wake_time(preset: Option<&str>, until: Option<&Until>, now: Moment, zone:
     }
     let u = match until? {
         Until::Seconds(u) => *u,
-        Until::Text(text) => match python_int(text) {
+        Until::Text(text) => match whole_number(text) {
             Some(Ok(u)) => u,
             Some(Err(())) => return None,
             None => isoformat::seconds(text, |wall| Some(placed(zone, wall_seconds(wall))))?,

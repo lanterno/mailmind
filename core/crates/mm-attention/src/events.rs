@@ -1,5 +1,5 @@
-//! What happens to a snooze, a mute, a follow-up or a task (`mailmind.attention.domain.events`), said once it has
-//! committed. The program hears each through the `Events` port: it tells the open tabs and moves the counts it keeps.
+//! What happens to a snooze, a mute, a follow-up or a task, said once it has committed. The program hears each
+//! through the `Events` port: it tells the open tabs and moves the counts it keeps.
 
 /// What Attention says happened.
 #[derive(Clone, Debug, PartialEq, Eq)]

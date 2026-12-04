@@ -1,5 +1,5 @@
-//! A mute: a thread silenced, here and on its server (`mailmind.attention.domain.mute`, `application.muting`). What
-//! it marks read, Undo marks unread again, and no more than that.
+//! A mute: a thread silenced, here and on its server. What it marks read, Undo marks unread again, and no more than
+//! that.
 
 use std::sync::Arc;
 

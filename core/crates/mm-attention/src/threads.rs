@@ -1,4 +1,4 @@
-//! Which thread a request names (`mailmind.attention.application.threads`).
+//! Which thread a request names.
 
 use std::sync::Arc;
 

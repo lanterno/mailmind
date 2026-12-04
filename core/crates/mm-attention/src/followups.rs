@@ -1,5 +1,5 @@
-//! A follow-up: a thread that waits on someone, and how long it may (`mailmind.attention.domain.followups`), and the
-//! use cases over them (`application.followups`): the minute's round, a dismissal, Reply Later and who you wait on.
+//! A follow-up: a thread that waits on someone, and how long it may, and the use cases over them: the minute's
+//! round, a dismissal, Reply Later and who you wait on.
 //!
 //! A thread has at most one, kept by account and thread id, live or not. Its kind says who owes what: `sent` (you
 //! wrote and they haven't answered), `received` (they wrote and you haven't) or `replylater` (you pinned it to
@@ -81,8 +81,7 @@ pub fn unpinning_ends(current: Option<&FollowUp>) -> bool {
     current.is_some_and(|f| f.kind == REPLY_LATER)
 }
 
-/// A thread waiting on someone: on the other side if it was sent (who is the first address it went to), else on you
-/// (`mailbox.domain.listing.waiting_item`).
+/// A thread waiting on someone: on the other side if it was sent (who is the first address it went to), else on you.
 pub fn waiting_item(r: &WaitingRow, now: mm_kernel::seams::Moment, zone: &dyn Zone) -> Value {
     let when = rel_time(r.date_iso.as_deref(), now, zone);
     let label = if r.kind == SENT {

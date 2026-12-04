@@ -1,6 +1,5 @@
-//! What Attention's use cases need of the world (`mailmind.attention.application.ports`): its own tables, the rows of
-//! the messages it names, the accounts and the undo stack. Each `AttentionBook` call is one block of the database, as
-//! each `with uow.write()` of the Python use cases is.
+//! What Attention's use cases need of the world: its own tables, the rows of the messages it names, the accounts and
+//! the undo stack. Each `AttentionBook` call is one block of the database.
 
 use std::fmt;
 
@@ -82,7 +81,7 @@ pub struct WaitingRow {
     pub recipients: Option<String>,
 }
 
-/// Snoozes, mutes, follow-ups and tasks (`adapters.sqlite`).
+/// Snoozes, mutes, follow-ups and tasks.
 pub trait AttentionBook: Send + Sync + fmt::Debug {
     /// Message `pk`'s row, or None.
     fn message(&self, pk: i64) -> Result<Option<Message>, Fault>;
@@ -189,13 +188,13 @@ pub trait Undo: Send + Sync + fmt::Debug {
 }
 
 /// The Mailbox's queue, which carries a flag change to its mail server (`Messages.flags_queued`). The change itself
-/// is queued in the block that decided it (`AttentionBook`), as the Python app's `queue_flags` is.
+/// is queued in the block that decided it (`AttentionBook`).
 pub trait Flags: Send + Sync + fmt::Debug {
     /// Flag changes were queued: the queue's worker starts on them now, and the tray shows them.
     fn flags_queued(&self);
 }
 
-/// Who hears what Attention did, once it has committed (`mailmind.platform.bus`).
+/// Who hears what Attention did, once it has committed.
 pub trait Events: Send + Sync + fmt::Debug {
     fn publish(&self, event: AttentionEvent);
 }

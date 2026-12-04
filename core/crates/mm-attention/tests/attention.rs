@@ -68,7 +68,7 @@ fn a_time_picked_lies_ahead_and_within_a_year() {
 }
 
 #[test]
-fn a_time_reads_as_python_reads_it() {
+fn a_time_in_text_reads_as_a_number_or_an_iso_time() {
     let now = at(2026, 11, 2, 12, 0);
     let wake = |text: &str| wake_time(None, Some(&Until::Text(text.to_owned())), moment(now), &Utc);
     assert_eq!(wake("2026-11-03T09:30:00+00:00"), Some(at(2026, 11, 3, 9, 30)));

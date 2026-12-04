@@ -1,6 +1,5 @@
-//! The tasks a person has confirmed from their mail (`mailmind.attention.domain.tasks`, `application.tasks`): kept,
-//! listed where Commitments are, marked done and removed. What a person confirmed is read as their input
-//! (`kernel.proposed`), so a date that won't do is refused and said so.
+//! The tasks a person has confirmed from their mail: kept, listed where Commitments are, marked done and removed.
+//! What a person confirmed is read as their input, so a date that won't do is refused and said so.
 
 use std::sync::Arc;
 
@@ -26,7 +25,7 @@ fn breaks(c: char) -> bool {
     matches!(c, '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}')
 }
 
-/// Text as one line, within `cap` characters (`proposed.one_line`).
+/// Text as one line, within `cap` characters.
 pub fn one_line(value: Option<&str>, cap: usize) -> String {
     let Some(value) = value else { return String::new() };
     let spaced: String = value.chars().map(|c| if breaks(c) { ' ' } else { c }).collect();
@@ -39,7 +38,7 @@ fn is_day(b: &[u8]) -> bool {
     b.len() == 10 && b.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() })
 }
 
-/// Whether `s` is a time as `proposed._TIME` has one, whole:
+/// Whether `s` is a time, whole:
 /// `\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?`.
 fn is_time(s: &str) -> bool {
     let b = s.as_bytes();
@@ -80,8 +79,7 @@ fn day_of(year: i64, month: u32, day: u32) -> Option<i64> {
     (civil(days) == (year, month, day)).then_some(days)
 }
 
-/// A day as ISO text, or None, within the window around `today` (days since 1970-01-01). A time reads as its day
-/// (`proposed.read_date`).
+/// A day as ISO text, or None, within the window around `today` (days since 1970-01-01). A time reads as its day.
 pub fn read_date(text: Option<&str>, today: i64) -> Option<String> {
     let s = mm_kernel::text::strip(text?);
     let days = if is_day(s.as_bytes()) {
