@@ -152,6 +152,9 @@ impl MailServer for Session {
                 Said::Search(uids) => uids,
                 _ => Vec::new(),
             })
+            Search::UndeletedAbove(uid) => format!("UNDELETED UID {}:*", u64::from(uid) + 1),
+            Search::UndeletedBelow(uid) if uid <= 1 => return Ok(Vec::new()),
+            Search::UndeletedBelow(uid) => format!("UNDELETED UID 1:{}", uid - 1),
             .collect();
         found.sort_unstable();
         Ok(found)

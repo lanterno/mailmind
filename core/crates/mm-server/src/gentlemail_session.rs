@@ -139,8 +139,8 @@ impl MailServer for Session {
         for (uid, received) in candidates {
             let included = match criteria {
                 Search::All | Search::Undeleted | Search::ChangedSince(_) => true,
-                Search::Above(low) => uid > low,
-                Search::Below(high) => uid < high,
+                Search::Above(low) | Search::UndeletedAbove(low) => uid > low,
+                Search::Below(high) | Search::UndeletedBelow(high) => uid < high,
                 Search::Uid(wanted) => uid == wanted,
                 Search::Since(day) => received.div_euclid(86400) >= day,
                 Search::MessageId(wanted) | Search::UndeletedMessageId(wanted) => {

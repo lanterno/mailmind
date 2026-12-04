@@ -146,9 +146,10 @@ impl FolderPlan {
         !self.whole && reads_bodies(folder)
     }
 
-    /// The UID SEARCH that names the mail to fetch.
+    /// The UID SEARCH that names the mail to fetch: none flagged \Deleted, which is on its way out, as a move by
+    /// COPY whose EXPUNGE was refused leaves its original beside the copy an Undo brings back.
     pub fn search(&self) -> Search<'static> {
-        if self.whole { Search::All } else { Search::Above(self.above) }
+        if self.whole { Search::Undeleted } else { Search::UndeletedAbove(self.above) }
     }
 
     /// Of the UIDs `search` found: which to fetch, and the scan_state fetching them leaves, or None to leave it be.

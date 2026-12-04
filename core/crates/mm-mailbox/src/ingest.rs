@@ -350,7 +350,7 @@ impl Ingest {
             // The next sync reads it afresh.
             return Ok(None);
         }
-        let below = s.0.search(Search::Below(floor))?;
+        let below = s.0.search(Search::UndeletedBelow(floor))?;
         let total = usize::try_from(selected.exists).unwrap_or(usize::MAX).max(below.len());
         let mut left = below.len();
         let pass =

@@ -122,6 +122,11 @@ pub enum Search<'a> {
     Above(u32),
     /// Every UID below this one (`UID 1:n-1`); none below 1.
     Below(u32),
+    /// `Above`, leaving out a message flagged \Deleted: what a sync stores, since such a one is on its way out (a move
+    /// by COPY whose EXPUNGE the server refused leaves its original so) and a mail client hides it.
+    UndeletedAbove(u32),
+    /// `Below`, leaving out a message flagged \Deleted, as the older-mail lane reads.
+    UndeletedBelow(u32),
     /// This UID, if the folder still holds it.
     Uid(u32),
     /// What arrived on or after this day, in days since 1970-01-01 (`SINCE 1-Jan-1970`).
