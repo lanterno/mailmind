@@ -39,7 +39,7 @@ use mm_kernel::seams::Clock;
 use crate::gates::Gates;
 use crate::ports::{MailSession, SessionError};
 use crate::roles::Folder;
-use crate::session::{Headers, MailServer, MailServers, Opening, Search, Selected, ServerError};
+use crate::session::{Headers, Landed, MailServer, MailServers, Opening, Search, Selected, ServerError};
 
 /// What a kept connection waits for its NOOP before it is given up for a new one.
 pub const CHECK_SECONDS: u64 = 10;
@@ -583,11 +583,11 @@ impl MailServer for Lent {
         self.in_folder(|s| s.store_labels(uids, add, labels))
     }
 
-    fn copy(&mut self, uids: &[u32], dest: &str) -> Result<(), ServerError> {
+    fn copy(&mut self, uids: &[u32], dest: &str) -> Result<Landed, ServerError> {
         self.in_folder(|s| s.copy(uids, dest))
     }
 
-    fn uid_move(&mut self, uids: &[u32], dest: &str) -> Result<(), ServerError> {
+    fn uid_move(&mut self, uids: &[u32], dest: &str) -> Result<Landed, ServerError> {
         self.in_folder(|s| s.uid_move(uids, dest))
     }
 

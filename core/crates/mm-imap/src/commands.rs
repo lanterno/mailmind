@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use mm_kernel::when::civil;
 use mm_mailbox::session::{
-    HEAD_BATCH, HEADER_BATCH, Headers, MailServer, NO_SUCH_FOLDER, Opening, Search, Selected, ServerError,
+    HEAD_BATCH, HEADER_BATCH, Headers, Landed, MailServer, NO_SUCH_FOLDER, Opening, Search, Selected, ServerError,
 };
 
 use crate::codec::{Code, Fetched, Said};
@@ -104,6 +104,21 @@ fn fetches(answer: &Answer) -> Vec<Fetched> {
         .collect()
 }
 
+/// Where a COPY or MOVE put each message, as its COPYUID said: in its tagged OK for a COPY, in an untagged OK before
+/// the expunges for a MOVE (RFC 6851). Nothing where the server said none.
+fn landed(answer: &Answer) -> Landed {
+    Landed(
+        answer
+            .said()
+            .into_iter()
+            .find_map(|said| match said {
+                Said::Code(Code::CopyUid(pairs)) => Some(pairs),
+                _ => None,
+            })
+            .unwrap_or_default(),
+    )
+}
+
 impl MailServer for Session {
     fn capabilities(&self) -> Vec<String> {
         self.connection.capabilities.clone()
@@ -137,6 +152,9 @@ impl MailServer for Session {
             Search::Above(uid) => format!("UID {}:*", u64::from(uid) + 1),
             Search::Below(uid) if uid <= 1 => return Ok(Vec::new()),
             Search::Below(uid) => format!("UID 1:{}", uid - 1),
+            Search::UndeletedAbove(uid) => format!("UNDELETED UID {}:*", u64::from(uid) + 1),
+            Search::UndeletedBelow(uid) if uid <= 1 => return Ok(Vec::new()),
+            Search::UndeletedBelow(uid) => format!("UNDELETED UID 1:{}", uid - 1),
             Search::Uid(uid) => format!("UID {uid}"),
             Search::Since(days) => format!("SINCE {}", imap_day(days)),
             Search::MessageId(id) => format!("HEADER Message-ID {}", quoted(id)?),
@@ -152,9 +170,6 @@ impl MailServer for Session {
                 Said::Search(uids) => uids,
                 _ => Vec::new(),
             })
-            Search::UndeletedAbove(uid) => format!("UNDELETED UID {}:*", u64::from(uid) + 1),
-            Search::UndeletedBelow(uid) if uid <= 1 => return Ok(Vec::new()),
-            Search::UndeletedBelow(uid) => format!("UNDELETED UID 1:{}", uid - 1),
             .collect();
         found.sort_unstable();
         Ok(found)
@@ -315,14 +330,12 @@ impl MailServer for Session {
         Ok(())
     }
 
-    fn copy(&mut self, uids: &[u32], dest: &str) -> Result<(), ServerError> {
-        self.send(&format!("UID COPY {} {}", uid_set(uids), folder(dest)?))?;
-        Ok(())
+    fn copy(&mut self, uids: &[u32], dest: &str) -> Result<Landed, ServerError> {
+        Ok(landed(&self.send(&format!("UID COPY {} {}", uid_set(uids), folder(dest)?))?))
     }
 
-    fn uid_move(&mut self, uids: &[u32], dest: &str) -> Result<(), ServerError> {
-        self.send(&format!("UID MOVE {} {}", uid_set(uids), folder(dest)?))?;
-        Ok(())
+    fn uid_move(&mut self, uids: &[u32], dest: &str) -> Result<Landed, ServerError> {
+        Ok(landed(&self.send(&format!("UID MOVE {} {}", uid_set(uids), folder(dest)?))?))
     }
 
     fn expunge(&mut self, uids: &[u32]) -> Result<(), ServerError> {

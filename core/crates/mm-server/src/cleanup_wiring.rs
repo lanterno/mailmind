@@ -238,7 +238,7 @@ impl LiveSession for ServerSession {
     }
 
     fn move_to(&mut self, uids: &[u32], dest: &str) -> Result<(), LiveError> {
-        session::move_to(&mut *self.0, uids, dest).map_err(live)
+        session::move_to(&mut *self.0, uids, dest).map(drop).map_err(live)
     }
 
     fn trash(&mut self, named: &str) -> Result<String, LiveError> {

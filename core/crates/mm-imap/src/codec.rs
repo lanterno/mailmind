@@ -31,6 +31,8 @@ pub(crate) enum Code {
     UidNext(u32),
     HighestModSeq(u64),
     AppendUid(u32),
+    /// COPYUID's pairs: each UID copied, and its copy's UID where it went.
+    CopyUid(Vec<(u32, u32)>),
     Capabilities(Vec<String>),
 }
 
@@ -79,9 +81,40 @@ fn code(code: &ResponseCode<'_>) -> Option<Code> {
             Some(UidSetMember::UidRange(range)) => Code::AppendUid(*range.start()),
             None => return None,
         },
+        ResponseCode::CopyUid(_, from, to) => Code::CopyUid(copied(from, to)?),
         ResponseCode::Capabilities(list) => Code::Capabilities(list.iter().map(capability).collect()),
         _ => return None,
     })
+}
+
+/// The most UIDs one COPYUID is read for: a set named as a range larger than any MOVE MailMind asks is not read.
+const COPIED_MOST: usize = 10_000;
+
+/// A UID set's members, in order, ranges spelled out: None past `COPIED_MOST`.
+fn uids_of(set: &[UidSetMember]) -> Option<Vec<u32>> {
+    let mut out = Vec::new();
+    for member in set {
+        match member {
+            UidSetMember::Uid(uid) => out.push(*uid),
+            UidSetMember::UidRange(range) => {
+                let (low, high) = ((*range.start()).min(*range.end()), (*range.start()).max(*range.end()));
+                if usize::try_from(high - low).ok()? >= COPIED_MOST.saturating_sub(out.len()) {
+                    return None;
+                }
+                out.extend(low..=high);
+            }
+        }
+        if out.len() > COPIED_MOST {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+/// COPYUID's two sets paired, the nth UID copied with the nth copy (RFC 4315): None where they don't pair.
+fn copied(from: &[UidSetMember], to: &[UidSetMember]) -> Option<Vec<(u32, u32)>> {
+    let (from, to) = (uids_of(from)?, uids_of(to)?);
+    (from.len() == to.len()).then(|| from.into_iter().zip(to).collect())
 }
 
 fn fetched(attributes: &[AttributeValue<'_>]) -> Fetched {

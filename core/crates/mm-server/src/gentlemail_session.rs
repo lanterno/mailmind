@@ -3,7 +3,7 @@ use mm_accounts::{Account, Directory};
 use mm_kernel::seams::Outside;
 use mm_mailbox::ports::{MailSession, SessionError};
 use mm_mailbox::roles::Folder;
-use mm_mailbox::session::{Headers, MailServer, NO_SUCH_FOLDER, Search, Selected, ServerError};
+use mm_mailbox::session::{Headers, Landed, MailServer, NO_SUCH_FOLDER, Search, Selected, ServerError};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -195,11 +195,11 @@ impl MailServer for Session {
     fn store_labels(&mut self, _: &[u32], _: bool, _: &[&str]) -> Result<(), ServerError> {
         Err(UNSUPPORTED)
     }
-    fn copy(&mut self, _: &[u32], _: &str) -> Result<(), ServerError> {
+    fn copy(&mut self, _: &[u32], _: &str) -> Result<Landed, ServerError> {
         Err(UNSUPPORTED)
     }
 
-    fn uid_move(&mut self, _: &[u32], _: &str) -> Result<(), ServerError> {
+    fn uid_move(&mut self, _: &[u32], _: &str) -> Result<Landed, ServerError> {
         Err(UNSUPPORTED)
     }
     fn expunge(&mut self, _: &[u32]) -> Result<(), ServerError> {

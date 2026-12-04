@@ -13,7 +13,8 @@ use crate::command::{self, Command, Outcome, ServerAnswer};
 use crate::command_ports::MoveAccount;
 use crate::destination::{self, Destination, Way};
 use crate::session::{
-    MailServer, MailServers, Search, ServerError, by_message_id, find_role, find_trash, found_by_message_id, move_to,
+    Landed, MailServer, MailServers, Search, ServerError, by_message_id, find_role, find_trash, found_by_message_id,
+    move_to,
 };
 use crate::sync_plan::{COLUMNS, IMAP_NAMES};
 
@@ -31,13 +32,24 @@ pub struct ServerOps {
     read_only: bool,
 }
 
-/// The selected folder's message `uid` carries \Seen, as the server says now; `otherwise` when it won't say.
-fn seen_on_server(s: &mut dyn MailServer, uid: u32, otherwise: bool) -> Result<bool, ServerError> {
+/// The flags the selected folder's message `uid` carries, as the server says now: None when it won't say, or names
+/// no such message.
+fn flags_on_server(s: &mut dyn MailServer, uid: u32) -> Result<Option<Vec<String>>, ServerError> {
     match s.flags(&[uid]) {
-        Ok(flags) => Ok(flags.get(&uid).map_or(otherwise, |f| f.iter().any(|f| f.eq_ignore_ascii_case("\\Seen")))),
-        Err(ServerError::Refused(_)) => Ok(otherwise),
+        Ok(mut flags) => Ok(flags.remove(&uid)),
+        Err(ServerError::Refused(_)) => Ok(None),
         Err(other) => Err(other),
     }
+}
+
+/// Whether `flags` holds `flag`, in whatever case the server wrote it.
+fn carries(flags: &[String], flag: &str) -> bool {
+    flags.iter().any(|f| f.eq_ignore_ascii_case(flag))
+}
+
+/// Whether the server says, with UIDPLUS, where a COPY or MOVE puts each copy (COPYUID).
+fn says_where_copies_land(capabilities: &[String]) -> bool {
+    capabilities.iter().any(|c| c.eq_ignore_ascii_case("UIDPLUS"))
 }
 
 /// Where the move of a message flagged \Deleted put its copy, at `uid` in `folder`: the mark goes, as the server
@@ -239,15 +251,25 @@ impl ServerOps {
                 return Ok(ServerAnswer::wont(Outcome::NoFolder));
             };
             let seen = row.param("seen").is_none_or(command::truthy);
-            let unseen = way.read_seen_first && !seen_on_server(s, uid, seen)?;
+            // Its flags, asked once before it moves: whether \Seen is on, where a server marks what it trashes read
+            // (`read_seen_first`), and whether \Deleted is, which a plain server carries over to the copy. Where the
+            // server says where the copy lands (COPYUID), that is all the folder need be asked of it after.
+            let copyuid = says_where_copies_land(&s.capabilities());
+            let flags = if way.read_seen_first || copyuid { flags_on_server(s, uid)? } else { None };
+            let unseen = way.read_seen_first && !flags.as_deref().map_or(seen, |f| carries(f, "\\Seen"));
+            let mut moved = Landed::default();
             if !first_try && already_in(s, &folder, mid, src)? {
                 // An earlier try's COPY landed, then its connection dropped: only the original is left to remove.
                 s.store_flags(&[uid], true, &["\\Deleted"])?;
                 s.expunge(&[uid])?;
             } else {
-                move_to(s, &[uid], &folder)?;
+                moved = move_to(s, &[uid], &folder)?;
             }
-            let landed = landed_in(s, &folder, mid)?;
+            let landed = match (moved.of(uid), flags) {
+                (Some(copy), Some(flags)) => Some((copy, carries(&flags, "\\Deleted"))),
+                // The server didn't say: the folder is asked by Message-ID.
+                _ => landed_in(s, &folder, mid)?,
+            };
             if let Some((copy, true)) = landed {
                 // The original was flagged \Deleted, and the server carried the mark over.
                 undelete_copy(s, &folder, copy)?;
@@ -330,13 +352,18 @@ impl ServerOps {
         self.on_server(account, None, |s| {
             s.select(search_folder, false)?;
             let Some(uid) = found_live(s, message_id)? else { return Ok(None) };
-            match move_to(s, &[uid], dest_folder) {
+            let landed = match move_to(s, &[uid], dest_folder) {
                 Err(ServerError::Refused(_)) => return Ok(None),
                 other => other?,
-            }
+            };
             if unseen {
                 s.select(dest_folder, false)?;
-                if let Some(back) = found_by_message_id(s, message_id)? {
+                // The copy COPYUID named, else the newest by its Message-ID.
+                let back = match landed.of(uid) {
+                    Some(back) => Some(back),
+                    None => found_by_message_id(s, message_id)?,
+                };
+                if let Some(back) = back {
                     match s.store_flags(&[back], false, &["\\Seen"]) {
                         Err(ServerError::Refused(_)) | Ok(()) => {}
                         Err(other) => return Err(other),
@@ -370,11 +397,11 @@ impl ServerOps {
             for chunk in at.chunks(BACK_BATCH) {
                 let uids: Vec<u32> = chunk.iter().map(|(_, uid)| *uid).collect();
                 match move_to(s, &uids, dest_folder) {
-                    Ok(()) => chunk.iter().for_each(|(k, _)| back[*k] = true),
+                    Ok(_) => chunk.iter().for_each(|(k, _)| back[*k] = true),
                     Err(ServerError::Refused(_)) => {
                         for (k, uid) in chunk {
                             match move_to(s, &[*uid], dest_folder) {
-                                Ok(()) => back[*k] = true,
+                                Ok(_) => back[*k] = true,
                                 Err(ServerError::Refused(_)) => {}
                                 Err(other) => return Err(other),
                             }

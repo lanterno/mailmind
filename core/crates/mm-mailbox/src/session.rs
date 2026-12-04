@@ -252,9 +252,11 @@ pub trait MailServer: MailSession {
     fn store_flags(&mut self, uids: &[u32], add: bool, flags: &[&str]) -> Result<(), ServerError>;
     /// Gmail's X-GM-LABELS.
     fn store_labels(&mut self, uids: &[u32], add: bool, labels: &[&str]) -> Result<(), ServerError>;
-    fn copy(&mut self, uids: &[u32], dest: &str) -> Result<(), ServerError>;
-    /// One UID MOVE for them all, as the server offers it: `move_to` is what a use case calls.
-    fn uid_move(&mut self, uids: &[u32], dest: &str) -> Result<(), ServerError>;
+    /// UID COPY: where each copy landed, as UIDPLUS's COPYUID says (`Landed`).
+    fn copy(&mut self, uids: &[u32], dest: &str) -> Result<Landed, ServerError>;
+    /// One UID MOVE for them all, as the server offers it: `move_to` is what a use case calls. Where each landed, as
+    /// UIDPLUS's COPYUID says.
+    fn uid_move(&mut self, uids: &[u32], dest: &str) -> Result<Landed, ServerError>;
     /// UID EXPUNGE of these alone, never a bulk one.
     fn expunge(&mut self, uids: &[u32]) -> Result<(), ServerError>;
     /// Its UID, when the server says.
@@ -317,11 +319,24 @@ pub fn found_by_message_id(server: &mut dyn MailServer, message_id: &str) -> Res
     }
 }
 
+/// Where a COPY or a MOVE put each message, as UIDPLUS's COPYUID says (RFC 4315): each UID it was given and the UID
+/// its copy has in the folder it went to. Empty where the server said nothing of it (no UIDPLUS), and then a caller
+/// that needs the copy's UID asks the folder for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Landed(pub Vec<(u32, u32)>);
+
+impl Landed {
+    /// The UID the copy of `uid` has where it went, where the server said.
+    pub fn of(&self, uid: u32) -> Option<u32> {
+        self.0.iter().find(|(from, _)| *from == uid).map(|(_, to)| *to)
+    }
+}
+
 /// MOVE on a server without it: COPY, checked, then \Deleted and a UID EXPUNGE of each UID alone, never a bulk
 /// EXPUNGE. A refused COPY fails before an original is touched. A server without UIDPLUS refuses the UID EXPUNGE and
 /// leaves the original flagged \Deleted, as any client without UIDPLUS deletes; the next expunge finishes it.
-pub fn move_by_copy(server: &mut dyn MailServer, uids: &[u32], dest: &str) -> Result<(), ServerError> {
-    server.copy(uids, dest)?;
+pub fn move_by_copy(server: &mut dyn MailServer, uids: &[u32], dest: &str) -> Result<Landed, ServerError> {
+    let landed = server.copy(uids, dest)?;
     server.store_flags(uids, true, &["\\Deleted"])?;
     for uid in uids {
         match server.expunge(&[*uid]) {
@@ -329,7 +344,7 @@ pub fn move_by_copy(server: &mut dyn MailServer, uids: &[u32], dest: &str) -> Re
             _ => continue,
         }
     }
-    Ok(())
+    Ok(landed)
 }
 
 /// Whether a server with these capabilities takes a UID MOVE.
@@ -337,11 +352,12 @@ pub fn offers_move(capabilities: &[String]) -> bool {
     capabilities.iter().any(|c| c == "MOVE")
 }
 
-/// Move the UIDs to `dest`: one MOVE where the server offers it, by copy where it doesn't or refuses it.
-pub fn move_to(server: &mut dyn MailServer, uids: &[u32], dest: &str) -> Result<(), ServerError> {
+/// Move the UIDs to `dest`: one MOVE where the server offers it, by copy where it doesn't or refuses it. Where each
+/// landed, as the server's COPYUID says.
+pub fn move_to(server: &mut dyn MailServer, uids: &[u32], dest: &str) -> Result<Landed, ServerError> {
     if offers_move(&server.capabilities()) {
         match server.uid_move(uids, dest) {
-            Ok(()) => return Ok(()),
+            Ok(landed) => return Ok(landed),
             Err(ServerError::Refused(_)) => {}
             Err(other) => return Err(other),
         }
@@ -449,11 +465,11 @@ impl MailServer for ReadOnly {
         Err(READ_ONLY)
     }
 
-    fn copy(&mut self, _: &[u32], _: &str) -> Result<(), ServerError> {
+    fn copy(&mut self, _: &[u32], _: &str) -> Result<Landed, ServerError> {
         Err(READ_ONLY)
     }
 
-    fn uid_move(&mut self, _: &[u32], _: &str) -> Result<(), ServerError> {
+    fn uid_move(&mut self, _: &[u32], _: &str) -> Result<Landed, ServerError> {
         Err(READ_ONLY)
     }
 
