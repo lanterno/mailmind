@@ -3,15 +3,13 @@
 Every job that talks to an account's IMAP server runs through
 `on_gate(gates, account, priority, wait, job)` (`mm_mailbox::gates`, over `mm_server::gates::AccountGates`): the
 requests that open and file mail, undo, reconcile, a sweep, expiry, the body backfill, the outbox, a draft's push
-and the command path. `MAILMIND_WORKERS` picks the gate (`environment::gate_per_account`):
+and the command path. Each account has a gate of its own, so one account's slow or black-holed server holds up only
+its own jobs. Waiting jobs go by priority, then in turn. A job that passes several accounts (a draft moved to another
+account, which deletes its copy on one server and saves it on the other) runs through `on_gates(gates, accounts, ...)`
+and takes only those accounts' gates, all together once every one is free, so two such jobs never each hold a gate
+the other waits for; while it waits, a later job for any of its accounts waits behind it.
 
-- Unset, each account has a gate of its own. Waiting jobs go by priority, then in turn. An
-  `EVERY_ACCOUNT` job waits until no gate is held and holds them all, and a job that would come
-  after it waits behind it.
-- `one` (or `global`), one process-wide gate is every account's, so all live-IMAP work is
-  serialized and a black-holed account holds up the rest until its connection times out.
-
-A job runs on its caller's thread either way. An account's kept connection is lent *inside* the gate. The 300 s
+A job runs on its caller's thread. An account's kept connection is lent *inside* the gate. The 300 s
 sync and IDLE's syncs don't take it. `Syncing::sync_guarded` (`mm_mailbox::syncing`) is
 their single-flight: a sync asked for while one runs is recorded, and the running one goes round
 again for it as it ends.
@@ -29,8 +27,7 @@ opened there is read to its oldest message. Opening an Inbox whose first scan ha
 
 - A job is a function, not a block: it returns what its caller needs instead of setting the
   caller's variables.
-- Each names its account, or `gates::EVERY_ACCOUNT`
-  for work across accounts, and a `gates::Priority`: `Interactive`, `AfterUser`, `Sync` or
+- Each names its account, or the accounts it passes (`on_gates`), and a `gates::Priority`: `Interactive`, `AfterUser`, `Sync` or
   `Maintenance`. A run over every account is not work across accounts: `/api/sweep` goes
   one job per account on its own gate, in turn (`mm_curation::sweeping`). Reconcile
   (`Reconciler::reconcile_account` in `mm_mailbox::reconcile`) goes further: one job per folder a sync has stored
@@ -39,7 +36,8 @@ opened there is read to its oldest message. Opening an Inbox whose first scan ha
   the user. The draft push job is the exception: it waits `PUSH_WAIT` (`mm_compose::drafting`) at `AfterUser`, so a draft closed reaches its server
   in seconds while the account is busy, and a person's own change still goes first. `Wait::For` refuses with `Busy` a job not let in by then, and it never runs.
   A job that waits on a gate from inside a job is refused (`Refused::Nested`) instead of hanging; one that
-  takes another account's gate with `Wait::Not` may.
+  takes another account's gate with `Wait::Not` may. An Undo entry that names no account (a snooze) asks no
+  server and takes no gate.
 - Tests ask `Gates::held(account)`, and hold the gate on a thread of their own, which runs a job like any caller
   (`mm-server/tests/gates.rs`). A `Fault` with `stall` set black-holes a command of the fake IMAP server
   (`tests/fakes/imap_server.py`).
