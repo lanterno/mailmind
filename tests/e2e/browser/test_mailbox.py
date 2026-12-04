@@ -42,6 +42,18 @@ def mailbox(world, name):
     return world.where(name)["server"][0][1]
 
 
+def go_to(page, letter, hint=False):
+    """g then a letter, as a person types them, inside the 1.8 s the chord waits for its letter. The page's clock is held
+    while the test moves from one key to the next, so a busy machine's pause between two presses (and a check of the hint
+    between them) isn't taken for a person who stopped at g."""
+    page.hold()
+    page.keyboard.press("g")
+    if hint:
+        expect(page.locator("#toast")).to_contain_text("Go to folder")
+    page.keyboard.press(letter)
+    page.clock.resume()
+
+
 def test_a_link_from_when_the_app_lived_at_next_opens_the_same_place(page, world):
     key, uid = world.key(RECEIPT), world.uid(RECEIPT)
     page.goto(f"/next/m/{w.ADA.replace('@', '%40')}/INBOX?key={key}&folder=INBOX&uid={uid}")
@@ -195,6 +207,25 @@ def test_archive_files_it_opens_the_next_and_undo_brings_it_back(page, world):
     clean(page)
 
 
+def test_a_body_still_on_its_way_when_its_message_is_filed_is_asked_for_no_more(page, world):
+    """Archived as its body loads, the message's copy is gone by the time the server answers, which would be a 404 nobody
+    reads: the reader, on the next message now, stops asking (#50). Its answer is held here until the server has filed it."""
+    opened(page)
+    copy = world.copy(RECEIPT)
+    asked = f"/api/message/body?key={copy['key']}&folder={copy['folder']}&uid={copy['uid']}"
+    held = []
+    page.pw.route("**/api/message/body?*", lambda route: held.append(route) if route.request.url.endswith(asked) else route.fallback())
+    row(page, world, RECEIPT).click()
+    until(page, lambda: held, "the reader never asked for the body")
+    page.keyboard.press("e")
+    until(page, lambda: mailbox(world, RECEIPT) == "Archive", "the server never filed it")
+    expect(page.locator("#rows .row.sel")).to_have_count(1)            # the next is open
+    until(page, lambda: held[0].request.failure is not None, "the reader still asks for the body of a message filed")
+    held[0].fallback()
+    page.heard_all_asked()
+    clean(page)
+
+
 def test_a_message_undo_brought_back_opens_though_its_uid_changed(page, world):
     opened(page)
     subject = world.row(RECEIPT)["subject"]
@@ -247,7 +278,7 @@ def test_a_refused_archive_puts_the_row_back_and_says_so(page, world):
 def test_star_and_unread_reach_the_server(page, world, dwelt):
     opened(page)
     r = row(page, world, RECEIPT)
-    page.clock.pause_at(page.evaluate("Date.now()") + 1_000)     # held: the dwell is over only when the test says
+    page.hold()                                                  # held: the dwell is over only when the test says
     r.click()
     expect(page.locator(".rd-subj")).to_be_visible()
     page.keyboard.press("s")
@@ -305,7 +336,7 @@ def test_opening_a_conversation_warms_its_closed_members_once_each(page, world):
     r = page.locator("#rows .row[data-key]").filter(has=page.locator(".thr-count")).filter(has_text="unch").first
     # Held while the click lands: a pointer resting on a row for a moment warms that row's body, and a click a busy
     # machine is slow to deliver would be one.
-    page.clock.pause_at(page.evaluate("Date.now()") + 1_000)
+    page.hold()
     r.click()
     page.clock.resume()
     members = page.locator("#thread .tmsg")
@@ -323,7 +354,7 @@ def test_resting_on_a_row_warms_its_body_and_crossing_it_asks_for_nothing(page, 
     opened(page)
     rows = page.locator("#rows .row.cmsg")
     first, second = rows.nth(1), rows.nth(2)
-    page.clock.pause_at(page.evaluate("Date.now()") + 1_000)
+    page.hold()
     second.hover()
     page.mouse.move(1, 1)                              # gone before a moment's rest
     page.clock.run_for(1_000)
@@ -485,8 +516,7 @@ def test_all_inboxes_shows_the_views_that_arent_folders_over_every_account(page,
     page.locator('#folderrail .frow:has-text("Inbox")').first.click()
     expect(page.locator("#listTitle")).to_have_text("Inbox")
     assert page.where() == "/all"
-    page.keyboard.press("g")
-    page.keyboard.press("z")
+    go_to(page, "z")
     expect(page.locator("#listTitle")).to_have_text("Snoozed")
     assert "/all/__snoozed__" in page.where()
     clean(page)
@@ -791,12 +821,9 @@ def test_the_palette_finds_and_runs_a_command_and_escape_closes_it(page, world):
 def test_g_then_a_letter_goes_to_that_folder_by_its_role(page, world):
     opened(page)
     expect(page.locator('#folderrail .frow[data-folder="Trash"]')).to_be_visible()   # the roles come with the folders
-    page.keyboard.press("g")
-    expect(page.locator("#toast")).to_contain_text("Go to folder")
-    page.keyboard.press("t")
+    go_to(page, "t", hint=True)
     expect(page.locator("#listTitle")).to_have_text("Trash")
-    page.keyboard.press("g")
-    page.keyboard.press("z")
+    go_to(page, "z")
     expect(page.locator("#listTitle")).to_have_text("Snoozed")
     clean(page)
 

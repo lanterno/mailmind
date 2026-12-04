@@ -82,6 +82,7 @@ def test_the_offer_of_undo_shows_its_time_running_out_and_a_new_offer_starts_it_
 def test_a_sends_countdown_drains_once_over_the_window_and_doesnt_start_over_each_second(page, world):
     opened(page)
     writing(page, LIN, "Fabric order", "Hi Lin, the linen came in.")
+    page.hold()                                                # the countdown moves only as the test moves it
     send(page)
     float_ = page.locator("#sendFloat")
     expect(float_).to_contain_text("Sending in 10s")
@@ -115,6 +116,7 @@ def test_the_send_and_undo_floats_are_read_out_and_the_ticking_number_is_not(pag
     expect(offer.locator("#ufUndo")).to_contain_text("Undo")
 
     writing(page, LIN, "Fabric order", "Hi Lin, the linen came in.")
+    page.hold()                                                # the countdown moves only as the test moves it
     send(page)
     float_ = page.locator("#sendFloat")
     expect(float_).to_contain_text("Sending in 10s")
@@ -179,7 +181,7 @@ def test_axe_finds_nothing_on_a_rows_states_or_the_floats(page, world, every_the
     expect(float_).to_contain_text("Sending in")
     # Held from here, so the countdown waits for each check: "Sent" stays up for 2.4 s of the page's clock, and a busy
     # machine can spend longer than that on axe.
-    page.clock.pause_at(page.evaluate("Date.now()") + 1_000)
+    page.hold()
     assert axe_says_held(page) == {}
     page.clock.run_for(int(re.search(r"Sending in (\d+)s", float_.inner_text())[1]) * 1_000)
     expect(float_).to_contain_text("Sent")
