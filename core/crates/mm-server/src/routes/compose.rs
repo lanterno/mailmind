@@ -119,8 +119,19 @@ fn recipients(fields: &Fields, name: &str) -> Result<Vec<String>, Problem> {
     }
 }
 
-/// `Composition`, and a send's and a save's own fields, as the request gave them once its schema let it through.
-fn composition(fields: &Fields) -> Result<(Composition, Option<i64>), Problem> {
+/// Which of the two routes a composition came to: each reads only its own fields besides what they share.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// `/api/send`, which reads `send_after`.
+    Send,
+    /// `/api/draft`, which reads `delete`, `autosave` and `base_version`.
+    Save,
+}
+
+/// `Composition`, and a send's or a save's own fields (`asked`'s), as the request gave them once its schema let it
+/// through. A field the other route's alone is left unread, as None.
+fn composition(fields: &Fields, asked: Asked) -> Result<(Composition, Option<i64>), Problem> {
+    let saved = asked == Asked::Save;
     let attachments = match fields.given("attachments") {
         None | Some(Value::Null) => None,
         Some(Value::Array(items)) => Some(items.clone()),
@@ -138,7 +149,7 @@ fn composition(fields: &Fields) -> Result<(Composition, Option<i64>), Problem> {
         Some(Value::Null) => Some(false),
         Some(_) => fields.flag("forward_attachments")?,
     };
-    let asked = Composition {
+    let composed = Composition {
         account: fields.text("account")?.map(str::to_owned),
         mode,
         to: recipients(fields, "to")?,
@@ -152,19 +163,19 @@ fn composition(fields: &Fields) -> Result<(Composition, Option<i64>), Problem> {
         forward_attachments,
         draft_id: fields.number("draft_id")?,
         idempotency_key: fields.text("idempotency_key")?.map(str::to_owned),
-        send_after: fields.number("send_after")?,
-        delete: fields.flag("delete")?,
-        autosave: fields.flag("autosave")?,
-        base_version: fields.number("base_version")?,
+        send_after: if saved { None } else { fields.number("send_after")? },
+        delete: if saved { fields.flag("delete")? } else { None },
+        autosave: if saved { fields.flag("autosave")? } else { None },
+        base_version: if saved { fields.number("base_version")? } else { None },
     };
-    Ok((asked, fields.number("original_key")?))
+    Ok((composed, fields.number("original_key")?))
 }
 
 /// A send's or a save's fields, with `in_reply_to_pk` for a copy of the original its `original_key` names (`composed`).
 /// One that has gone stops a reply or forward from being written, but not a reopened draft's save or send, which
 /// carries its own quote and threading.
-fn composed(app: &App, fields: &Fields) -> Result<Composition, Failure> {
-    let (mut asked, original_key) = composition(fields)?;
+fn composed(app: &App, fields: &Fields, route: Asked) -> Result<Composition, Failure> {
+    let (mut asked, original_key) = composition(fields, route)?;
     if let Some(key) = original_key {
         let pk = app.compose.message_pk(key)?;
         if pk.is_none() && asked.resume.is_none() && matches!(asked.mode, Some("reply" | "replyall" | "forward")) {
@@ -179,7 +190,7 @@ fn composed(app: &App, fields: &Fields) -> Result<Composition, Failure> {
 async fn send(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
     posted(app, request, Some((TAG, "send failed")), |app, fields| {
         // The schema's refusals first: `send_after` and the rest are judged before anything is looked up.
-        let asked = composed(app, &fields)?;
+        let asked = composed(app, &fields, Asked::Send)?;
         app.compose.sending.send(&asked)
     })
     .await
@@ -188,7 +199,7 @@ async fn send(State(app): State<Arc<App>>, request: Request<Body>) -> Response<B
 /// A draft saved, locally first and on its server after; or, `delete`, discarded.
 async fn draft(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
     posted(app, request, None, |app, fields| {
-        let asked = composed(app, &fields)?;
+        let asked = composed(app, &fields, Asked::Save)?;
         app.compose.drafting.save(&asked)
     })
     .await
