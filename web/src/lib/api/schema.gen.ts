@@ -6755,6 +6755,11 @@ export interface components {
             remaining: number;
             /** Reversed */
             reversed?: number | null;
+            /**
+             * Waiting For Full Run
+             * @description Of a group's members that didn't go back, how many a read-only process kept on the stack for a full run, as they would have asked a server: an Undo here would only be refused again.
+             */
+            waiting_for_full_run?: number | null;
         };
         /** Unsnoozed */
         Unsnoozed: {
