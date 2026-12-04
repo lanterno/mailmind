@@ -10,11 +10,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mm_accounts::connections::Connections;
+use mm_accounts::credential::key_written_in;
 use mm_accounts::directory::PLAINTEXT;
 use mm_accounts::draft::Draft;
 use mm_accounts::login_words::PASSWORD_IN_FILE;
 use mm_accounts::ports::{AccountChange, AccountEvents, ConfigFile, LoginProbe, LoginTrouble};
 use mm_accounts::{Account, Directory};
+use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Keychain, KeychainProblem, Moment, Secret};
 use serde_json::{Map, Value, json};
@@ -142,7 +144,12 @@ fn a_password_written_in_the_file_is_never_read_and_the_account_says_so_while_th
         // Nothing the account is carried as, or shown as, holds what was written.
         assert!(!format!("{accounts:?}").contains(WRITTEN), "{with}");
         let listed = directory.listed().unwrap();
-        assert_eq!(listed["accounts"][0]["credential"], json!({"style": "plain", "set": false}), "{with}");
+        // Shown as written in the file, which the page and the Mac app say, not as no password at all.
+        assert_eq!(
+            listed["accounts"][0]["credential"],
+            json!({"style": "plain", "set": false, "in_file": true}),
+            "{with}"
+        );
         assert_eq!(listed["accounts"][1]["credential"]["style"], "keychain");
         assert!(!listed.to_string().contains(WRITTEN), "{with}");
     }
@@ -215,5 +222,50 @@ fn an_empty_one_is_no_password_at_all() {
         let account = directory.get(ADA).unwrap().unwrap();
         assert_eq!(directory.password(&account).unwrap_err(), Fault::new("NoCredential"), "{with}");
         assert_eq!(directory.passwords_in_file().unwrap(), 0, "{with}");
+        // None is written in the file, so none is said to be.
+        assert_eq!(directory.listed().unwrap()["accounts"][0]["credential"].get("in_file"), None, "{with}");
     }
+}
+
+// -- an AI provider's key written at the top of the file -----------------------------------------------------------
+
+#[test]
+fn an_api_key_written_in_the_file_is_counted_and_isnt_kept() {
+    for written in [json!(WRITTEN), json!({"plain": WRITTEN})] {
+        let (directory, file, _) = directory(json!([bea()]));
+        let mut raw = file.read().unwrap();
+        raw.insert("anthropic_api_key".into(), written.clone());
+        raw.insert("gemini_api_key".into(), written.clone());
+        raw.insert("openai_api_key".into(), json!({"keychain": "openai-api-key", "version": 1}));
+        file.write(&raw).unwrap();
+        // A start warns of the two written in the file, by their count; Settings shows only the one kept.
+        assert_eq!(directory.api_keys_in_file().unwrap(), 2, "{written}");
+        assert_eq!(directory.api_keys_kept().unwrap(), [AiProvider::OpenAi], "{written}");
+        assert!(key_written_in(&written));
+    }
+}
+
+#[test]
+fn an_api_key_named_where_it_belongs_or_empty_isnt_written_in_the_file() {
+    let (directory, file, _) = directory(json!([bea()]));
+    let mut raw = file.read().unwrap();
+    raw.insert("anthropic_api_key".into(), json!({"keychain": "anthropic-api-key", "version": 1}));
+    raw.insert("openai_api_key".into(), json!({"env": "FICTIONAL_KEY"}));
+    raw.insert("gemini_api_key".into(), json!(""));
+    raw.insert("compatible_api_key".into(), json!({"plain": ""}));
+    file.write(&raw).unwrap();
+    assert_eq!(directory.api_keys_in_file().unwrap(), 0);
+}
+
+#[test]
+fn typed_in_settings_an_api_key_goes_from_the_file() {
+    let (directory, file, keychain) = directory(json!([bea()]));
+    let mut raw = file.read().unwrap();
+    raw.insert("anthropic_api_key".into(), json!(WRITTEN));
+    file.write(&raw).unwrap();
+    directory.set_api_key(AiProvider::Anthropic, Secret::new("sk-ant-typed".to_owned())).unwrap();
+    assert_eq!(directory.api_keys_in_file().unwrap(), 0);
+    assert_eq!(directory.api_keys_kept().unwrap(), [AiProvider::Anthropic]);
+    assert!(!Value::Object(file.read().unwrap()).to_string().contains(WRITTEN));
+    assert_eq!(keychain.find("anthropic-api-key").unwrap().unwrap().expose(), "sk-ant-typed");
 }

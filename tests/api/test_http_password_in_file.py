@@ -61,7 +61,8 @@ def test_a_password_written_in_the_file_is_never_used_and_the_account_says_so(ap
     status = app.get("/api/digest").json["status"]
     assert (status[w.ADA]["health"], status[w.ADA]["msg"]) == ("error", "PlaintextSecret")
     assert status[w.BEA]["health"] == "ok"
-    assert listed(app)["credential"] == {"style": "plain", "set": False}
+    # Said to be written in the file, which the page and the Mac app say, not that no password is set.
+    assert listed(app)["credential"] == {"style": "plain", "set": False, "in_file": True}
     assert listed(app, w.BEA)["credential"]["style"] == "keychain"
 
     tested = app.post("/api/accounts/test", {"email": w.ADA}).json

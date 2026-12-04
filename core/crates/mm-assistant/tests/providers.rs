@@ -51,13 +51,20 @@ fn ai_is_off_turned_off_first_then_for_a_key_a_url_and_a_model() {
 
 #[test]
 fn each_reason_has_its_id_and_its_words() {
-    let said: Vec<(&str, &str)> =
-        [Off::TurnedOff, Off::NoKey, Off::NoUrl, Off::NoModel].iter().map(|o| (o.id(), o.words())).collect();
+    let said: Vec<(&str, &str)> = [Off::TurnedOff, Off::NoKey, Off::KeyInFile, Off::NoUrl, Off::NoModel]
+        .iter()
+        .map(|o| (o.id(), o.words()))
+        .collect();
     assert_eq!(
         said,
         [
             ("turned-off", "AI is off: it is turned off in Settings"),
             ("no-key", "AI is off: there is no API key"),
+            (
+                "key-in-file",
+                "AI is off: the API key is written in mailmind.config.json, and MailMind never uses a key written there. \
+                 Keep it in Settings, which keeps it in the Keychain and takes it out of the file"
+            ),
             ("no-url", "AI is off: the service has no URL"),
             ("no-model", "AI is off: no model is chosen"),
         ]
@@ -137,6 +144,11 @@ fn the_startup_line_names_the_provider_the_model_and_the_key_or_why_ai_is_off_an
     assert_eq!(
         line(OpenAi, "gpt-6.1-sol", Some(Off::NoKey), config, false),
         "OpenAI · gpt-6.1-sol · no key, so AI is off: the openai_api_key in mailmind.config.json can't be read"
+    );
+    assert_eq!(
+        line(OpenAi, "gpt-6.1-sol", Some(Off::KeyInFile), config, false),
+        "OpenAI · gpt-6.1-sol · no key, so AI is off: the openai_api_key in mailmind.config.json is a key written there, \
+         which MailMind never uses: keep it in Settings, which keeps it in the Keychain"
     );
     assert_eq!(
         line(Gemini, "gemini-4-hydrogen", Some(Off::NoKey), "", false),
