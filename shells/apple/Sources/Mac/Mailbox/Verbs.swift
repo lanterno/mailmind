@@ -309,7 +309,11 @@ extension Mailbox {
         do {
             let done = try await calls.post(API.Post.Undo.self, .init())
             answer = done
-            if let failed = done.failed, failed > 0 {
+            if let failed = done.failed, failed > 0, let waiting = done.waitingForFullRun, waiting > 0 {
+                // Read only kept them for a full run: ⌘Z again would only be refused.
+                say(ReadOnlyWords.undoWaits(failed: failed, waiting: waiting))
+                undone = (done.reversed ?? 0) > 0
+            } else if let failed = done.failed, failed > 0 {
                 say("\(failed) couldn’t be restored — press ⌘Z to try again")
                 undone = (done.reversed ?? 0) > 0
             } else {

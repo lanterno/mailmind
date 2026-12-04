@@ -424,7 +424,9 @@ final class Desk {
         do {
             let undone = try await routes.post(API.Post.Undo.self, .init())
             answer = undone
-            if let failed = undone.failed, failed > 0 {
+            if let failed = undone.failed, failed > 0, let waiting = undone.waitingForFullRun, waiting > 0 {
+                notices.say(ReadOnlyWords.undoWaits(failed: failed, waiting: waiting))
+            } else if let failed = undone.failed, failed > 0 {
                 notices.say(String(localized: "\(failed) couldn’t be restored — Undo again to try again"))
             } else {
                 notices.say(String(localized: "\(undone.label.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Action")) undone"))

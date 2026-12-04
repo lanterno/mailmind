@@ -35,6 +35,17 @@ enum ReadOnlyWords {
         return switchable ? refused + " " + turnOff : refused
     }
 
+    /// What an Undo says of a group that only partly went back, where read only kept `waiting` of the `failed` members
+    /// on the stack: they would have asked a server, so pressing ⌘Z again here only meets the same refusal.
+    static func undoWaits(failed: Int, waiting: Int) -> String { undoWaits(failed: failed, waiting: waiting, switchable: switchable) }
+
+    static func undoWaits(failed: Int, waiting: Int, switchable: Bool) -> String {
+        let waits = waiting >= failed
+            ? String(localized: "\(failed) couldn’t be restored while read only is on — undo again once it’s off")
+            : String(localized: "\(failed) couldn’t be restored — \(waiting) of them wait until read only is off")
+        return switchable ? waits + ". " + turnOff : waits
+    }
+
     /// Where it is turned off: Settings › General's switch, which only a person's own run has
     /// (`ReadOnlyRun.switchable`). A demo or a test run is read only as it was started, and has no switch to name.
     private static let turnOff = String(localized: "Turn it off in Settings › General.")
