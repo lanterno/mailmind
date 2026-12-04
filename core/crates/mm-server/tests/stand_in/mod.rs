@@ -106,6 +106,8 @@ pub struct State {
     pub selects_refused: usize,
     /// LIST is refused.
     pub lists_refused: bool,
+    /// What the login answer lists beside IMAP4rev1: UNSELECT, ENABLE and CONDSTORE, say.
+    pub offers: Vec<&'static str>,
 }
 
 impl State {
@@ -338,7 +340,8 @@ impl Connection {
             self.held().heard.push(Heard { user: user.to_owned(), connection: self.id, command: "LOGIN".to_owned() });
             if self.held().passwords.get(user).is_some_and(|p| p == password) {
                 self.user = user.to_owned();
-                self.say(format!("{tag} OK [CAPABILITY IMAP4rev1] logged in\r\n").as_bytes())?;
+                let offers: String = self.held().offers.iter().map(|o| format!(" {o}")).collect();
+                self.say(format!("{tag} OK [CAPABILITY IMAP4rev1{offers}] logged in\r\n").as_bytes())?;
             } else {
                 self.say(format!("{tag} NO [AUTHENTICATIONFAILED] invalid credentials\r\n").as_bytes())?;
             }
@@ -406,6 +409,18 @@ impl Connection {
             "LOGOUT" => {
                 self.say(format!("* BYE\r\n{tag} OK\r\n").as_bytes())?;
                 return Ok(false);
+            }
+            "UNSELECT" if self.held().offers.contains(&"UNSELECT") => {
+                let had = self.folder.take();
+                let said = if had.is_some() { "OK done" } else { "BAD no mailbox selected" };
+                self.say(format!("{tag} {said}\r\n").as_bytes())?;
+            }
+            "UNSELECT" => self.say(format!("{tag} BAD unknown command\r\n").as_bytes())?,
+            "ENABLE" if self.folder.is_some() => {
+                self.say(format!("{tag} BAD ENABLE is only for the authenticated state\r\n").as_bytes())?;
+            }
+            "ENABLE" if self.held().offers.contains(&"CONDSTORE") => {
+                self.say(format!("* ENABLED CONDSTORE\r\n{tag} OK\r\n").as_bytes())?;
             }
             "LIST" if self.held().lists_refused => {
                 self.say(format!("{tag} NO can't list now\r\n").as_bytes())?;

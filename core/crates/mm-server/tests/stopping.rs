@@ -1,10 +1,10 @@
-//! `mailmind-server` as a signal ends it (#85): the program itself, on an empty data directory of its own, with a key
-//! of its own in MAILMIND_DB_KEY and no account, so it asks no Keychain and no mail server, sent Ctrl-C's SIGINT or a
-//! SIGTERM. It ends at once, by the signal or by stopping, never by a panic or a refusal; the database it made opens
-//! afterwards and passes SQLite's integrity check and the program's own `db check-upgrade`, whatever write-ahead log
-//! the end left beside it; and it wrote only in its data directory. It has no signal handler yet (#56), so stopping
-//! by itself, which is what logs the kept connections out (`Host::close` does for the Mac app, and `kept.rs` holds
-//! that a quit logs them out), is the ignored test's to hold.
+//! `mailmind-server` as a signal ends it (#85, #56): the program itself, on an empty data directory of its own, with a
+//! key of its own in MAILMIND_DB_KEY, sent Ctrl-C's SIGINT or a SIGTERM. With no account it asks no Keychain and no
+//! mail server: it ends at once, by stopping, never by a panic or a refusal; the database it made opens afterwards and
+//! passes SQLite's integrity check and the program's own `db check-upgrade`, whatever write-ahead log the end left
+//! beside it; and it wrote only in its data directory. With an account on a server on loopback, whose password a
+//! variable holds, it stops as a quit does: it stops serving, logs out the connection it kept for the account's jobs,
+//! and exits 0.
 
 #![cfg(unix)]
 #![allow(clippy::unwrap_used)]
@@ -12,7 +12,6 @@
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader};
 use std::net::TcpStream;
-use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
@@ -20,6 +19,9 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use mm_kernel::seams::{Outside, Tripped};
+use stand_in::{ADA, Imap, PASSWORD, with_pdf};
+
+mod stand_in;
 
 /// A key of this file's own, as MAILMIND_DB_KEY gives one: 64 hex digits.
 const KEY: &str = "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c";
@@ -79,12 +81,20 @@ fn program(sandbox: &Path) -> Command {
 }
 
 fn serving() -> Running {
+    serving_with(|_| {}, &[])
+}
+
+/// The program serving, once `prepare` has written what it wants in the data directory, with `more` of the
+/// environment.
+fn serving_with(prepare: impl FnOnce(&Path), more: &[(&str, &str)]) -> Running {
     let sandbox = tempfile::tempdir().unwrap();
     for folder in ["home", "user", "tmp"] {
         std::fs::create_dir(sandbox.path().join(folder)).unwrap();
     }
+    prepare(&sandbox.path().join("home"));
     // Port 0: whichever is free, which it says as it starts.
     let mut child = program(sandbox.path())
+        .envs(more.iter().copied())
         .arg("0")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -156,8 +166,8 @@ fn it_ends_and_leaves_its_data_whole(signal: i32) {
     assert!(TcpStream::connect(("127.0.0.1", running.port)).is_ok(), "it was serving");
     send(&running.child, signal);
     let status = ended(&mut running.child);
-    // By the signal while it has no handler (#56), with 0 once it stops by itself: never a panic's 101 or a refusal's 1.
-    assert!(status.code() == Some(0) || status.signal() == Some(signal), "{status:?}");
+    // By stopping: never a panic's 101, a refusal's 1, or the signal's own sudden end.
+    assert_eq!(status.code(), Some(0), "{status:?}");
     assert!(TcpStream::connect(("127.0.0.1", running.port)).is_err(), "nothing serves there any more");
 
     // Only in its data directory: the database, what SQLite keeps beside one, and the log.
@@ -172,8 +182,7 @@ fn it_ends_and_leaves_its_data_whole(signal: i32) {
     assert_eq!(at_the_repo_root(), before);
 
     // The database opens with its key, whatever log the end left hot beside it, whole and at the newest schema.
-    let database =
-        mm_store::Database::new(home.join("mailmind.db"), mm_store::DbKey::from_bytes(KEY_BYTES), Arc::new(Open));
+    let database = its_database(&home);
     let whole: String = database.read(|c| c.query_row("PRAGMA integrity_check", [], |r| r.get(0))).unwrap();
     assert_eq!(whole, "ok");
     assert_eq!(database.version().unwrap(), Some(mm_store::schema::VERSION));
@@ -192,16 +201,77 @@ fn a_sigterm_ends_it_and_leaves_its_data_whole() {
     it_ends_and_leaves_its_data_whole(SIGTERM);
 }
 
+/// The variable that holds Ada's password, as an account's `{"env": ...}` credential names it.
+const PASSWORD_VARIABLE: &str = "MAILMIND_TEST_ADA_PASSWORD";
+
+/// The database the program made in `home`.
+fn its_database(home: &Path) -> mm_store::Database {
+    mm_store::Database::new(home.join("mailmind.db"), mm_store::DbKey::from_bytes(KEY_BYTES), Arc::new(Open))
+}
+
+/// A GET of `path` from the server on `port`, as the page sends one: its status line.
+fn get(port: u16, path: &str) -> String {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nSec-Fetch-Site: same-origin\r\nConnection: close\r\n\r\n"
+    );
+    std::io::Write::write_all(&mut stream, request.as_bytes()).unwrap();
+    let mut said = String::new();
+    BufReader::new(stream).read_line(&mut said).unwrap();
+    said.trim_end().to_owned()
+}
+
 #[test]
-#[ignore = "known bug (#56): mailmind-server has no signal handler, so a SIGINT or a SIGTERM ends the process where it \
-            stands: it never stops serving, logs no kept IMAP connection out, and ends by the signal instead of \
-            exiting with 0"]
 fn a_signal_stops_it_serving_and_it_exits_as_a_quit_does() {
     for signal in [SIGINT, SIGTERM] {
-        let mut running = serving();
+        // A message too large for the opening a sync reads to hold it whole, so opening it is a job on Ada's gate,
+        // on the connection kept for her.
+        let imap = Imap::start();
+        imap.add(ADA, "INBOX", [(1, with_pdf(1, "The plans, attached.", 100))]);
+        let config = serde_json::json!({"accounts": [{
+            "email": ADA, "type": "imap", "host": "127.0.0.1", "port": imap.port, "starttls": false,
+            "credential": {"env": PASSWORD_VARIABLE},
+        }]});
+        let write_config = |home: &Path| std::fs::write(home.join("mailmind.config.json"), config.to_string()).unwrap();
+        let mut running = serving_with(write_config, &[(PASSWORD_VARIABLE, PASSWORD)]);
+        let home = running.sandbox.path().join("home");
+
+        // Its first sync stores the message; then it is opened, as the page opens one.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let key: i64 = loop {
+            let stored = its_database(&home).read(|c| {
+                c.query_row(
+                    "SELECT message_key FROM messages WHERE account=? AND folder='INBOX' AND uid=1",
+                    [ADA],
+                    |r| r.get(0),
+                )
+            });
+            if let Ok(key) = stored {
+                break key;
+            }
+            assert!(Instant::now() < deadline, "the first sync never stored the message");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let opened = get(running.port, &format!("/api/message/body?key={key}&folder=INBOX&uid=1"));
+        assert_eq!(opened, "HTTP/1.1 200 OK");
+        // The connection it came on: kept, still open.
+        let whole_bodies: Vec<usize> = imap
+            .sent_on(ADA, "UID FETCH")
+            .into_iter()
+            .filter(|(_, command)| command.contains("BODY.PEEK[]") && !command.contains("BODY.PEEK[]<"))
+            .map(|(connection, _)| connection)
+            .collect();
+        let kept = *whole_bodies.last().expect("the message was fetched whole as it opened");
+        assert!(!imap.held().ended.contains(&kept), "the connection is kept between jobs");
+        assert!(!imap.sent_on(ADA, "LOGOUT").iter().any(|(on, _)| *on == kept));
+
         send(&running.child, signal);
         let status = ended(&mut running.child);
-        // `serve` came back: the workers stopped and `app.kept.close()` logged the kept connections out.
+        // `serve` came back: it stopped serving, its workers stopped and `app.kept.close()` logged the kept
+        // connection out.
         assert_eq!(status.code(), Some(0), "signal {signal}: {status:?}");
+        assert!(TcpStream::connect(("127.0.0.1", running.port)).is_err(), "nothing serves there any more");
+        assert!(imap.sent_on(ADA, "LOGOUT").iter().any(|(on, _)| *on == kept), "signal {signal}: no LOGOUT on it");
     }
 }
