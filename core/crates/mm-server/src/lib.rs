@@ -1,4 +1,4 @@
-//! The Rust server: the Python app's HTTP API and its page, on the core's use cases.
+//! The server: MailMind's HTTP API and its page, on the core's use cases.
 //!
 //! A request passes the perimeter (`perimeter`) before any route runs, and every answer carries its headers. A route
 //! (`routes`) decodes the request, calls one use case of a context crate, and encodes what it answers: it holds no

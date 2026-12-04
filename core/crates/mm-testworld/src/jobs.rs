@@ -1,5 +1,5 @@
 //! `work <job> <JSON>`: one pass of a background job, as a worker would run it, given the arguments in the JSON list
-//! (`serve_python.py` says what each does). Those this server has yet: a folder's sync, waking what is snoozed, the
+//! (`tests/support/served.py` says what each does). Those this server has yet: a folder's sync, waking what is snoozed, the
 //! minute's round of follow-ups, a pass of the change queue, an account's reconcile, a pass of the outbox and a round
 //! of the drafts' pushes; the forget round; a round of the body backfill and one of warming folders beyond the Inbox;
 //! a try of the accounts whose servers didn't answer; and the assistant's triage, a reply drafted ahead and a run of

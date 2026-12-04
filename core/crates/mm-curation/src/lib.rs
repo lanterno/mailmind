@@ -1,10 +1,9 @@
 //! What stays in the inbox: the classifier, which reads a sender and a subject into a bucket, the person's keep and
-//! block rules, which it asks first, and the use cases over them (`mailmind.curation`): the rule book, the
-//! Screener, filters and the audit trail.
+//! block rules, which it asks first, and the use cases over them: the rule book, the Screener, filters and the
+//! audit trail.
 //!
 //! Nothing here reads the disk, the network or the clock: the use cases reach the world through `ports`, which the
-//! store and the program implement. The Python app calls the classifier through `mm-py` while it is still the
-//! server, and its tests hold each to the answers it gave.
+//! store and the program implement.
 
 pub mod classifier;
 pub mod cleaning;

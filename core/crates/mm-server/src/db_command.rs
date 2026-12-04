@@ -1,5 +1,5 @@
 //! `mailmind-server db check-upgrade [--db PATH]`: what the next start's migrations would do to the database, tried
-//! on a copy (`mm_store::upgrade_check`), as `python -m mailmind db check-upgrade` does. The database is the data
+//! on a copy (`mm_store::upgrade_check`). The database is the data
 //! directory's (MAILMIND_HOME), unless `--db` names another, and its key MAILMIND_DB_KEY's, or the Keychain's, as the
 //! server reads it; none is ever made. It prints only table names, row counts and verdicts, and exits 0 when every
 //! check passed, 1 when one didn't, and 2 when there was nothing it could check.

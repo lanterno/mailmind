@@ -1,8 +1,7 @@
-//! The mail on each server (`mailmind.mailbox`), as far as the Rust core has come: how its copies thread into
-//! conversations, which folder plays which part, the folder rail, and the sync.
+//! The mail on each server: how its copies thread into conversations, which folder plays which part, the folder
+//! rail, and the sync.
 //!
-//! The domain is `threading`, which the Python app also calls through `mm-py`, `roles`, `sync_plan` and
-//! `sync_health`. The use cases are `folders`' and `ingest`'s. What they need of the world is in `ports` and
+//! The domain is `threading`, `roles`, `sync_plan` and `sync_health`. The use cases are `folders`' and `ingest`'s. What they need of the world is in `ports` and
 //! `sync_ports`, and what they ask of a mail server in `session`, which the store, the network and the program
 //! implement; nothing here reads the disk, the network or the clock.
 
