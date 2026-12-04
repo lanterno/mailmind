@@ -57,9 +57,8 @@ own device, select your development team and a bundle identifier it can sign in 
 
 ## Accounts and setup
 
-- **Little to install.** Python, [Node](https://nodejs.org) to build the app, and eight packages
-  (FastAPI, uvicorn, the Anthropic SDK and its httpx2, IMAPClient, icalendar, recurring-ical-events and sqlcipher3) that
-  [uv](https://docs.astral.sh/uv/) fetches on first run.
+- **Little to install.** The Mac app needs nothing else. From a source checkout, [Rust](https://rustup.rs) builds
+  the server and [Node](https://nodejs.org) the page.
 - **Your data stays local.** Mail is stored in an encrypted SQLite file on your machine; the only thing that leaves it
   is the mail the AI works on, sent to the provider you chose (Claude by default), and nothing at all with AI mode off,
   as a fresh install starts unless a key for AI is already there. With AI mode on, the sender, subject and opening
@@ -75,7 +74,7 @@ own device, select your development team and a bundle identifier it can sign in 
 - **It learns.** A keep/block rules layer remembers your decisions so the same
   sender is never re-triaged.
 
-> **Heads-up:** summaries and the other AI features need a Claude API key, kept in your login Keychain with `uv run python -m mailmind ai key`, or in `ANTHROPIC_API_KEY`, unless you choose another provider in Settings; calls are billed per token to that key's organization. With no key in `ANTHROPIC_API_KEY` and none for any provider named in `mailmind.config.json`, AI mode starts off: MailMind still ingests and curates mail, sends nothing to any AI provider and offers nothing only AI can do, until AI mode is turned on in Settings. On without a key, the brief says AI is off and how to set it up.
+> **Heads-up:** summaries and the other AI features need a Claude API key, kept in your login Keychain from Settings › AI, or in `ANTHROPIC_API_KEY`, unless you choose another provider in Settings; calls are billed per token to that key's organization. With no key in `ANTHROPIC_API_KEY` and none for any provider named in `mailmind.config.json`, AI mode starts off: MailMind still ingests and curates mail, sends nothing to any AI provider and offers nothing only AI can do, until AI mode is turned on in Settings. On without a key, the brief says AI is off and how to set it up.
 
 ---
 
@@ -84,25 +83,25 @@ own device, select your development team and a bundle identifier it can sign in 
 ```
 mailmind.config.json          (your accounts + how to read their passwords)
         │
-   mailmind/accounts/          resolve credentials, open IMAP connections
+   mm-accounts, mm-imap        resolve credentials, open IMAP connections
         │
-   mailmind/mailbox/           pull INBOX headers + bodies, skip obvious junk
+   mm-mailbox                  pull INBOX headers + bodies, skip obvious junk
         │
-   mailmind/curation/          classify each message (spam / marketing /
+   mm-curation                 classify each message (spam / marketing /
         │                      notifications / receipts / personal / protected)
-   mailmind/mailbox/ store  →  SQLite (mailmind.db)
+   mm-store                 →  SQLite (mailmind.db)
         │
-   mailmind/assistant/         summarize + score importance 1–5 with the AI chosen
+   mm-assistant                summarize + score importance 1–5 with the AI chosen
         │
-   mailmind/http/  +  web/ (the React app)   the app on http://127.0.0.1:8721, served by
-                                       `uv run python -m mailmind serve` (FastAPI on uvicorn)
+   mm-server  +  web/ (the React app)   the app on http://127.0.0.1:8721, served by
+                                       `mailmind-server` (axum on tokio)
 ```
 
-Around that spine sit the client modules: `mailmind/mailbox/` (IMAP writes, IMAP IDLE),
-`mailmind/compose/` (send), `mailmind/discovery/` (FTS + operator
-grammar), `mailmind/attention/` (snooze, mute, reply later, follow-ups),
-`mailmind/content/` (reading a message, and the reader's whitelist sanitizer),
-`mailmind/calendar/` (invites), and `mailmind/assistant/` (everything asked of the AI).
+Each of those is a crate in `core/crates`. Around that spine sit the others: `mm-mailbox` (IMAP writes, IMAP IDLE),
+`mm-compose` and `mm-smtp` (send), `mm-discovery` (FTS + operator
+grammar), `mm-attention` (snooze, mute, reply later, follow-ups),
+`mm-content` (reading a message, and the reader's whitelist sanitizer),
+`mm-calendar` (invites), and `mm-assistant` with `mm-claude` and `mm-openai` (everything asked of the AI).
 
 The app is one view: a real folder-and-account client whose Inbox opens on
 today's AI brief. Curation tools (sweep junk, keep/block rules, audit) live in a
@@ -155,9 +154,8 @@ and the AI provider you chose (Claude by default).
 - **A big folder opens at once.** The first time you open a folder, MailMind reads it in
   the background. The list waits a few seconds for it, then says "Reading this folder for
   the first time…" and fills in as it reads; a folder it couldn't read says so, with a
-  Retry. In the Mac app (the Rust server) the first read stores the folder's newest 500
-  messages, which show then, and reads the rest newest first in the background; the older
-  Python server reads it whole, and fills in when the scan ends.
+  Retry. The first read stores the folder's newest 500
+  messages, which show then, and reads the rest newest first in the background.
 - **Folders stay current, not only the Inbox.** Opening a folder read before catches it
   up — mail another client filed there, a draft just saved, flags changed elsewhere — at
   most once a minute, and the list fills in if that takes more than a moment.
@@ -188,7 +186,7 @@ and the AI provider you chose (Claude by default).
   and attendees, with `＋ Add to calendar` for your OS — and **Accept / Maybe /
   Decline** mails a standards-compliant iMIP reply to the organizer through the
   outbox, so it lands inside the Undo-Send window like any other message.
-  An invite is read through `icalendar` and `recurring-ical-events`: every recurrence rule down
+  An invite is read by MailMind's own reader (`mm-calendar`): every recurrence rule down
   to a day, RDATE, and each event of an invite.
 - **An email attached to an email stays one file.** Its chip shows its real size, the download
   is the whole message as an `.eml`, and a forward carries it intact. Its text and its files
@@ -275,10 +273,9 @@ and the AI provider you chose (Claude by default).
   was never opened can still be left, and a second try after the sweep still knows it. A mailto goes through the
   outbox, so a server that's away only makes it wait, and it's filed in Sent. A preview stands for ten minutes and
   for the way out it showed: after that, or if the list changed it, the block and sweep go ahead and nothing is sent.
-- **Expiry rules.** Give a sender or domain a shelf life — `uv run python -m mailmind rules expire
-  github.com 72` — and its INBOX mail moves to Trash once it is older than that. The
-  server checks hourly; `uv run python -m mailmind expire --dry` previews. Expiry is independent of
-  keep/block, so a kept sender can still age out.
+- **Expiry rules.** A sender or domain with a shelf life has its INBOX mail moved to Trash once it is
+  older than that. The server checks hourly, and `GET /api/rules` lists each shelf life beside the keep and
+  block lists. Expiry is independent of keep/block, so a kept sender can still age out.
 - **Lists that heal.** A row leaves the list the moment you file it, a folder pages with
   **Load 200 more** and a search with **Load more results**, capped counts read honestly as
   `N+`, and switching accounts renders the folder rail from cache instead of blanking on a
@@ -297,7 +294,7 @@ and the AI provider you chose (Claude by default).
   before bodies were stored — yielding instantly to anything you're doing, and moving on past
   any the server won't give — so search covers what your mail says, not just its headers. A sync keeps
   each Inbox message of under 64 KB whole as it arrives, so search finds what it says and it opens with
-  no wait. On the Rust server and the Mac app the backfill asks for a folder's dozen at a time over the
+  no wait. The backfill asks for a folder's dozen at a time over the
   account's kept connection and reaches back twelve months: older mail is found by its sender, subject and
   the like until you open it, which fetches it. It keeps only the text of a message over 256 KB, whose
   attachments come when you open it, and asks for nothing you opened, moved or deleted while it waited its turn.
@@ -340,8 +337,8 @@ important mail** sends whole conversations, your own replies in them too, and **
 Monday** sends the subjects and recipients of the threads you are waiting on, with the names of the week's meetings
 from invites in any folder. Everything else waits for you to ask, or for one of those switches.
 
-- **The Claude API.** With an API key set, the server and every command call the Messages API
-  through the official Anthropic SDK (`claude-opus-5-5` unless you choose another in Settings or
+- **The Claude API.** With an API key set, the server calls the Messages API
+  (`mm-claude`; `claude-opus-5-5` unless you choose another in Settings or
   `MAILMIND_MODEL` names one, which wins;
   per-message triage runs at low effort, everything else at medium). Background summaries ask the
   provider's small model (`claude-haiku-5-5`, OpenAI's `gpt-6-luna`, Gemini's `gemini-3.5-flash-lite`;
@@ -349,8 +346,8 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   30 days: older mail, and mail filed anywhere else, is summarized when you ask for a summary. Settings' Spending card names both models and how many messages wait.
   Without a key, AI is off and nothing is sent. A safety-classifier decline on a mail body is
   re-run on another model server-side, and rate limits and overloads are retried.
-  `uv run python -m mailmind ai key` keeps the key in the login Keychain and points `"anthropic_api_key"` in
-  `mailmind.config.json` at it (`POST /api/ai/key` does the same from the Mac app, and `POST /api/ai/key/clear`
+  Settings keeps the key in the login Keychain and points `"anthropic_api_key"` in
+  `mailmind.config.json` at it (`POST /api/ai/key`, and `POST /api/ai/key/clear`
   takes it out; or name it there with `{"op": …}` / `{"env": …}`, like an account password), and
   that wins over `ANTHROPIC_API_KEY`, so a key your shell exports for other tools isn't used by
   accident. The server's startup line names the model and where the key came from.
@@ -361,8 +358,7 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   and with none running, links to Ollama with one model to start with and its context length to set;
   nothing leaves the machine, unless the model is one of Ollama's cloud models, which the AI status says) or any other OpenAI-compatible service at a URL you give, each with a
   model of your choosing from the list the provider offers. Each provider's key is kept in the login
-  Keychain like Claude's (`ai key --provider openai`; a model on this Mac needs none); `ai on` and
-  `ai off` turn AI mode on and off from the command line. A reasoning model's thinking is left out of
+  Keychain like Claude's (a model on this Mac needs none). A reasoning model's thinking is left out of
   what it answers, and a model on this Mac is given five minutes to load. Every provider goes through
   the same daily limit and usage ledger, priced from its own list (a model on this Mac costs nothing),
   and only Claude takes batches: choosing another drops a batch that is out (MailMind asks nothing more
@@ -377,7 +373,7 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   as Settings does, and the sync menu with AI on says it in short.
   Every call is counted by day and by feature (triage, thread summaries, the brief, drafts,
   …) at the provider's list prices. The sync menu shows what today cost so far against the
-  daily limit, and `uv run python -m mailmind ai usage --days 30` (`just ai-usage`) lists each day.
+  daily limit.
   Settings' Spending card shows the last 7 days and this month by feature, and says the provider's
   console holds the bill.
   A backlog (a first import, or after an outage) goes to the Message Batches API at half price,
@@ -561,7 +557,7 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   server refuses, or one the queue gives up on, puts it back where it is, and Undo of a move
   that hasn't gone out restores it without asking the server.
 - **A read-only mode that really is.** `just dev` runs MailMind read-only: it reads your
-  mail when you open it, but writes nothing to a mail server. Its connections can only read, and on either server
+  mail when you open it, but writes nothing to a mail server. Its connections can only read, and
   everything that would reach a mail server is refused at once, saying "MailMind is running read-only", before
   anything is queued or leaves the list: a send (new, a reply, Send later), the outbox's Retry and Send now, filing
   (move, trash, archive or junk; one message, a conversation or a selection), read marks and stars, a mute, a snooze,
@@ -572,7 +568,7 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   draft, which is kept on this Mac (the outbox panel says "Kept on this Mac") and goes to its server only when you save
   it again with read-only off: a normal run never pushes it by itself. No sync runs in the background and IDLE
   doesn't listen for new mail, though a sync you ask for still reads your mail, a folder you open for the first time
-  is still read, and snoozed mail still wakes, here alone. On the Rust server and in the Mac app, a first scan also
+  is still read, and snoozed mail still wakes, here alone. A first scan also
   goes on reading its older mail in the background. AI makes no summaries in the background and writes nothing ahead;
   the day's brief as the Inbox opens and the line on what came in since you looked still go, written from summaries
   already made. The sync pill says Read-only.
@@ -592,22 +588,21 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   per tick against the server, every folder MailMind has synced, yields instantly to anything
   you're doing, and pushes an event so open lists drop messages deleted in another client. It prunes only what it read
   before asking the server, so mail a sync stores while it runs is never taken for a ghost.
-- **Each account keeps its IMAP connection.** On the Rust server and the Mac app, opening a message or a folder,
+- **Each account keeps its IMAP connection.** Opening a message or a folder,
   filing, undo, making, renaming or deleting a folder, the outbox and the body backfill share one logged-in connection
   an account, never two jobs at once. It is checked before each use, replaced after ten minutes or 200 uses (90 seconds
   or 40 for Proton Bridge, with its low connection cap), dropped when the Mac wakes from sleep, and logged out when you
   change or remove the account, or rename or delete the folder it has open. Quitting logs them all out at once and
-  waits four seconds at most, so a Mac whose network has gone still quits promptly. The Python app keeps them only
-  with `MAILMIND_POOL=1` or an account's `"pool": true`.
+  waits four seconds at most, so a Mac whose network has gone still quits promptly.
 - **A hung server costs a click about twelve seconds, not two minutes,** and Undo is offered as soon as it answers;
   the worker keeps trying. Two processes changing your rules can't lose each other's change.
 - **A first read counts as it goes.** A folder read for the first time says how many messages have arrived so far.
-- **A new account's Inbox fills newest first.** On the Rust server and the Mac app, its first sync stores the newest
+- **A new account's Inbox fills newest first.** Its first sync stores the newest
   500 messages and shows them at once, then reads the rest in the background, 500 at a time and newest first, the
   list filling as they come; quit meanwhile and it goes on where it stopped, and a Mac waking from sleep goes on at
   once. The status says how far it has got ("Reading your inbox: 2,300 of 41,000"), a message opens while it reads,
   and one account's slow server holds up no other. It reads each message's first 64 KiB for its preview, keeping a
-  message that fits in them whole, and downloads no attachment. On either server, mail that was there before is no new mail: no notification, no badge,
+  message that fits in them whole, and downloads no attachment. Mail that was there before is no new mail: no notification, no badge,
   no "N new".
 - **Adding an account starts at its address.** MailMind knows Gmail, iCloud, Yahoo, AOL, Fastmail and Proton by an
   address's domain, or by the mail servers its domain names, and fills in their servers, with the page where the
@@ -640,7 +635,7 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   banner naming any accounts that couldn't connect. Trouble that may pass (a connection lost after sleep or a change
   of Wi-Fi, a timeout, a server busy for now) shows only once the next sync fails too, or three minutes on; a refused
   password or a changed certificate shows at once.
-- **One thing breaking stops nothing else.** On the Rust server and the Mac app, a sync, a send, a change or a read of
+- **One thing breaking stops nothing else.** A sync, a send, a change or a read of
   older mail whose code breaks part way ends as one that failed, is logged by where it broke, and is tried again as
   such, and the rest of the background work goes on.
 - **Optional multi-folder warming.** Set `MAILMIND_WARM_FOLDERS=1`, or an account's `"warm_folders": true`, to also pull each
@@ -663,18 +658,17 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   plaintext, and may sync it, so no URL names an account, a folder, a search or a topic: a view that holds one is a
   place, `/p/` and a random id, whose meaning stays in the encrypted database. Back, a reload and a link opened in a new
   tab still come back to it, and the browser's storage holds no address either.
-- **Your passwords are in the Keychain, never in a file.** A password you type in Settings, or give
-  `uv run python -m mailmind accounts password you@example.com`, and each AI provider's API key (`ai key`) go to your login
-  Keychain; `mailmind.config.json` only says where each one is. A config that holds a password itself is refused.
+- **Your passwords are in the Keychain, never in a file.** A password you type in Settings and each AI provider's
+  API key go to your login Keychain; `mailmind.config.json` only says where each one is. A password written in the
+  config itself is never used: the account reads as having none.
 - **One-click local backup** of your whole mailbox as a consistent `.db` snapshot, encrypted as the database is, from
   Settings, or a zip of lossless per-message `.eml` files or standard `mbox` archives, there
-  or from the command line (`uv run python -m mailmind export --format eml --out DIR`). Read-only — it never
+  too (`GET /api/export` and `GET /api/export/archive`). Read-only — it never
   touches IMAP. Settings (General, in the Mac app) also says how much room the database takes on this Mac.
 - **Upgrades can't cost you mail.** Before a new version changes the database's layout, MailMind
   backs it up beside it (the newest three kept, encrypted and readable only by you), and each step of the change
-  lands whole or not at all. `uv run python -m mailmind db check-upgrade` tries the next upgrade on a copy
-  first and reports only row counts and integrity checks, never a message. The Rust server makes and upgrades the
-  database the same way, and `mailmind-server db check-upgrade` is its check.
+  lands whole or not at all. `just db-check-upgrade` (`mailmind-server db check-upgrade`) tries the next upgrade
+  on a copy first and reports only row counts and integrity checks, never a message.
 - **The page asks no other host for anything** until you load a message's images. Its fonts are served from the
   app, so opening your mail tells no font service you did.
 - **Only your own MailMind page can talk to the local server.** It answers just its
@@ -859,24 +853,23 @@ How a release is made is in [docs/releasing.md](docs/releasing.md).
 
 ## Prerequisites
 
-- **Python 3.14+.** Live push uses `imaplib`'s IDLE support, new in 3.14.
 - **macOS**, whose login Keychain keeps the key the database is encrypted with, your account passwords and the Claude
   API key. Elsewhere, set `MAILMIND_DB_KEY` to 64 hex digits of your own (`openssl rand -hex 32`) and keep them safe:
   they are the only way into the database. Passwords can then come from 1Password or the environment.
-- **[uv](https://docs.astral.sh/uv/)** (`brew install uv`), which installs the eight packages the
-  server and every command run on, FastAPI, uvicorn, the Anthropic SDK and its httpx2, IMAPClient, icalendar,
-  recurring-ical-events and sqlcipher3, from `pyproject.toml` on first run. Every command is
-  `uv run python -m mailmind ...`.
-- **[Rust](https://rustup.rs)** (`rustup`), which builds the leaves the app shares with the Rust core
-  (`core/crates/mm-py`) when uv first installs the packages, and again when their Rust changes.
-  `core/rust-toolchain.toml` names the version, which rustup fetches by itself.
-- **[Node](https://nodejs.org)**, which builds the app and runs the frontend checks. `just run`
+- **[Rust](https://rustup.rs)** (`rustup`), which builds the server (`core/crates/mm-server`, over the other crates
+  of `core/crates`). `core/rust-toolchain.toml` names the version, which rustup fetches by itself.
+- **[Node](https://nodejs.org)**, which builds the page and runs the frontend checks. `just run`
   builds it first.
-- **A Claude API key**, for summaries and the other AI features, kept in the Keychain with
-  `uv run python -m mailmind ai key`, or in `ANTHROPIC_API_KEY`. Without one, and with no other provider's key named in
+- **[`just`](https://just.systems)**, which wraps the commands below. Without it, build the page with
+  `cd web && npm ci && npx vite build` and the server with
+  `cargo build --release --manifest-path core/Cargo.toml -p mm-server`, then run
+  `core/target/release/mailmind-server`.
+- **A Claude API key**, for summaries and the other AI features, kept in the Keychain from Settings › AI, or in
+  `ANTHROPIC_API_KEY`. Without one, and with no other provider's key named in
   `mailmind.config.json`, AI mode starts off. Set `MAILMIND_MODEL` to pick a cheaper/faster Claude model.
-- **Optional:** [`just`](https://just.systems), which wraps the commands below. Without it, build
-  the app with `cd web && npm ci && npx vite build`, then run `uv run python -m mailmind serve`.
+- **Only for the tests and `just demo`:** [uv](https://docs.astral.sh/uv/) (`brew install uv`) and Python 3.14+.
+  pytest drives the server as a program, and uv installs it and the other test tools from `pyproject.toml` on first
+  use. Running MailMind needs neither.
 - **Optional:** the [`op`](https://developer.1password.com/docs/cli/) (1Password)
   CLI — only if you want to keep passwords in 1Password instead of the Keychain.
 - **Optional:** [Proton Mail Bridge](https://proton.me/mail/bridge) — only if you
@@ -889,25 +882,21 @@ git clone https://github.com/<you>/mailmind.git && cd mailmind
 
 # To look around first: the whole app on fictional mail, fake servers and a temp data directory.
 # Nothing of yours is read or changed, it finds no model server on this Mac, and Ctrl-C ends it.
-# (Needs uv, just and Node.)
+# (Needs uv, just, Rust and Node.)
 just demo                         # http://127.0.0.1:8721   (custom port: just demo 9000)
 
-# 1. Configure ONE account to start (delete the others in the example), and keep its password in the Keychain
+# 1. Build the page and the server, then run it on your own mail
+just run                          # http://127.0.0.1:8721   (custom port: just run 9000)
+
+# 2. In the page, open ⚙ Settings and add ONE account to start: its password goes to your login Keychain,
+#    and its first sync starts at once. Or write the file yourself before you run (see Configuring accounts):
 cp mailmind.config.example.json mailmind.config.json
 $EDITOR mailmind.config.json
-uv run python -m mailmind accounts password you@example.com   # asks for it; or add the account in Settings
-uv run python -m mailmind ai key                                # the Claude API key, the same way
 
-# 2. Verify the credentials resolve (prints ok/fail per account and for the API key, no secrets)
-uv run python -m mailmind check
+# 3. For summaries and the other AI features, turn AI mode on in Settings › AI and give it the provider's key.
 
-# 3. Pull recent mail, then summarize it
-uv run python -m mailmind sync all 90   # last 90 days (use a big number like 3650 for all-time)
-uv run python -m mailmind assess 2000 3  # summarize up to 2000 of the last 30 days, 3 workers
-
-# 4. Run the dashboard
-just run                          # builds the app, then http://127.0.0.1:8721   (custom port: just run 9000)
-just run-rust                     # the same on the Rust server, which is taking over from the Python one
+# To read your mail with nothing changed on its servers:
+just dev                          # the same, read-only
 ```
 
 ## Configuring accounts
@@ -918,12 +907,13 @@ connection — a password you type goes to your login Keychain, and is never sen
 `mailmind.config.json` directly as below.
 
 Each account has a `type` and a `credential`, which says where its password is. The file never holds a password
-itself: one that does is refused, and MailMind won't start until it is in the Keychain.
+itself: one written there (`{"plain": ...}`, or a bare string) is never used, and the account reads as having no
+password.
 
 ```jsonc
 {
   "accounts": [
-    // In your login Keychain: `uv run python -m mailmind accounts password you@gmail.com` puts it there and writes this.
+    // In your login Keychain: Settings puts it there and writes this.
     { "email": "you@gmail.com", "type": "gmail", "credential": { "keychain": "account:you@gmail.com", "version": 1 } },
 
     // Generic hosted IMAP (set host/port; port 143 + "starttls": true for STARTTLS), its password in 1Password.
@@ -936,26 +926,19 @@ itself: one that does is refused, and MailMind won't start until it is in the Ke
 }
 ```
 
-Credential styles: `{"keychain": "account:you@x"}` (the login Keychain, which Settings and `accounts password` write)
+Credential styles: `{"keychain": "account:you@x"}` (the login Keychain, which Settings writes)
 · `{"op": "op://Vault/Item/Field"}` (1Password) · `{"env": "VAR_NAME"}` (environment variable) ·
-`{"proton_bridge": true}`. `uv run python -m mailmind accounts materialize` moves what an `op` or `env` credential
-names into the Keychain.
+`{"proton_bridge": true}`.
 
 Top-level keys beside `"accounts"` are for the AI. `"anthropic_api_key"` says where the Claude API key is
-(`ai key` keeps it in the Keychain as `anthropic-api-key`), and `"openai_api_key"`, `"gemini_api_key"`,
+(Settings keeps it in the Keychain as `anthropic-api-key`), and `"openai_api_key"`, `"gemini_api_key"`,
 `"local_api_key"` (for a model server on this Mac that asks for one) and `"compatible_api_key"` where another
-provider's is (`ai key --provider openai`, and so on), each in any of those styles but `{"proton_bridge": true}`,
+provider's is, each in any of those styles but `{"proton_bridge": true}`,
 which there means no key: Claude's then doesn't turn to `ANTHROPIC_API_KEY` either. `"ai_daily_limit_usd"` is the
 most MailMind spends on it in a day, in US dollars: `15` unless you set another positive number.
 
-An account may say `"pool": true` to keep a connection open between reads on the Python app (the Rust server and the
-Mac app keep every account's), and `"warm_folders": true` to sync its Drafts, Archive and Sent beside the Inbox. A
-set `MAILMIND_POOL` or `MAILMIND_WARM_FOLDERS` decides over either.
-
-An account may also say `"imap_adapter": "imapclient"`. `uv run python -m mailmind serve` then reaches
-it through the IMAPClient library instead of Python's own imaplib: the new IMAP code, tried on
-real mail before it becomes the default. The command line stays on imaplib, removing the key goes
-back, and the startup line `[imap] …` says how many accounts asked.
+An account may say `"warm_folders": true` to sync its Drafts, Archive and Sent beside the Inbox. A
+set `MAILMIND_WARM_FOLDERS` decides over it.
 
 **Per-type notes**
 - **Gmail / Workspace** — you need an **App Password**, *not* your Google password: turn on
@@ -975,8 +958,7 @@ back, and the startup line `[imap] …` says how many accounts asked.
   `"port": 143, "starttls": true` for STARTTLS. Either way the server's certificate
   is verified, so a self-signed one won't connect. An outgoing (SMTP) server left out is the IMAP host, on
   `smtp_port` 587 with STARTTLS unless `smtp_starttls` is false. Trash is the folder named `trash` when the server lists
-  it, else the one the server marks as Trash, else one named like one (`INBOX.Trash`, "Deleted Messages"). Run
-  `uv run python -m mailmind inventory you@company.com` to see the real names.
+  it, else the one the server marks as Trash, else one named like one (`INBOX.Trash`, "Deleted Messages").
 - **iCloud, Yahoo, AOL and Fastmail** — Settings fills in their servers from the address, and Trash for iCloud, and
   offers Fastmail's for a Fastmail custom domain, by the mail servers the domain names. Each takes an app password, not
   the account's own: Settings links the provider's page for one beside the password. An iCloud+ custom domain isn't
@@ -987,10 +969,8 @@ back, and the startup line `[imap] …` says how many accounts asked.
   ([#47](https://github.com/lanterno/mailmind/issues/47)), and Settings says so before any password is asked.
 - **Proton** — install and run Proton Mail Bridge, then supply the Bridge
   password via `MAILMIND_PROTON_BRIDGE_PASS`, a 1Password item
-  (`MAILMIND_PROTON_OP_ITEM`), the login Keychain (`proton-bridge-password`, which the
-  Mac app's Settings keep through `POST /api/accounts/bridge-password`), or
-  `~/.config/mailmind/proton_bridge_pass` (chmod 600), first found first; the Rust
-  server reads no file. Only a server on this machine (`127.0.0.1`, `localhost`, `::1`) skips
+  (`MAILMIND_PROTON_OP_ITEM`), or the login Keychain (`proton-bridge-password`, which the
+  Mac app's Settings keep through `POST /api/accounts/bridge-password`), first found first. Only a server on this machine (`127.0.0.1`, `localhost`, `::1`) skips
   certificate verification, because Bridge's certificate is self-signed. Instead MailMind
   pins the certificate it meets first, in the account's `tls_pins`, and from then on sends no
   password to a server that shows another. If you reinstall or reset Bridge, Settings says the
@@ -998,7 +978,8 @@ back, and the startup line `[imap] …` says how many accounts asked.
 
 ## Two ways to use it
 
-**Web dashboard / daemon** — `uv run python -m mailmind serve [port]` (`just run`). Auto-syncs
+**The page, on the server** — `just run [port]` builds the page and the server, then runs
+`core/target/release/mailmind-server [port]`. Auto-syncs
 every 5 minutes and at once when IDLE hears new mail, and triages what arrived on a schedule of
 its own, so a slow model never holds up a sync. With `MAILMIND_PROFILE=read-only` it serves
 read-only: it writes nothing to a mail server, so it refuses a send, a move or a flag change, and every other change a
@@ -1007,27 +988,25 @@ mail server would see, rather than queue it for a full run, and it syncs nothing
 The app, at `/`, exists once built (`just build-web`, which needs Node and which `just run` does
 first). With nothing built, the server says so.
 
-**CLI curation** (`uv run python -m mailmind`, or `just`) — works across every account:
+**The Mac app** — [the native app](#the-mac-app) runs the same Rust code in its own process, with no port open, and
+needs nothing built or installed beside it. It sends and syncs only while it is open.
 
-```bash
-uv run python -m mailmind status              # INBOX + Trash counts
-uv run python -m mailmind inventory all       # every folder + message/unseen counts
-uv run python -m mailmind plan all            # classify the live inbox, show what would be trashed
-uv run python -m mailmind sweep you@x.com --dry   # preview a junk sweep (ALWAYS dry-run first)
-uv run python -m mailmind sweep you@x.com         # move junk → Trash (verified)
-uv run python -m mailmind rules keep example.com  # learned rule: always keep this sender/domain
-uv run python -m mailmind rules block spammer.com # always trash (writes a rule)
-uv run python -m mailmind rules                  # show the learned lists
-uv run python -m mailmind rules expire github.com 72  # trash this domain's INBOX mail after 72h (0 clears)
-uv run python -m mailmind expire all --dry       # preview what the expiry rules would trash now
-uv run python -m mailmind accounts password you@x.com  # keep an account's password in the login Keychain
-uv run python -m mailmind ai key                  # keep the Claude API key there (--provider openai|gemini|local|compatible for another's)
-uv run python -m mailmind ai off                  # turn AI mode off: nothing goes to any AI provider (`ai on` turns it back on)
-uv run python -m mailmind assess --batch         # the last 30 days' with no summary yet, as a batch at half price, within today's limit; again for the answers
-```
+Either way, everything is done in the app, across every account:
 
-> ⚠️ **`sweep`, `sweep-stored`, `expire` and `empty-trash` mutate real mailboxes** (move to Trash / purge).
-> Always `--dry` first. Every sweep and reconcile is recorded in the audit trail, in the database.
+| To | Where |
+|---|---|
+| Add an account, or change its password or server | Settings (`POST /api/accounts/add`, `POST /api/accounts/edit`) |
+| Keep an AI provider's key in the login Keychain | Settings › AI (`POST /api/ai/key`) |
+| Turn AI mode on or off | Settings › AI (`POST /api/preferences`, `ai_enabled`) |
+| See what AI cost | Settings' Spending card: the last 7 days and this month, by feature (`GET /api/ai/spending`) |
+| Sweep an inbox's junk to Trash | Curate's **Sweep**, which shows what would go first (`POST /api/sweep`) |
+| Always keep, or always block, a sender or a domain | The Screener and Curate (`POST /api/rules`; `GET /api/rules` shows the learned lists) |
+| Back up or export your mail | Settings (`GET /api/export`, `GET /api/export/archive`) |
+
+Syncing, summaries, the expiry rules and the reconcile run by themselves while the server does.
+
+> ⚠️ **A sweep, a cleanup and the expiry rules change real mailboxes** (move to Trash).
+> Look at a sweep's plan first. Every sweep and reconcile is recorded in the audit trail, in the database.
 > Moves go to Trash and are recoverable; Gmail purges
 > its Trash after 30 days.
 
@@ -1035,16 +1014,16 @@ uv run python -m mailmind assess --batch         # the last 30 days' with no sum
 
 | Variable | Effect |
 |---|---|
-| `MAILMIND_HOME` | The data directory: everything under [Where your data lives](#where-your-data-lives-all-local-all-git-ignored). Unset, the repo folder, where it has always lived. It must already exist; MailMind never creates it. The server and every `uv run python -m mailmind` command read it. |
-| `MAILMIND_PROFILE` | `full` (the default) or `read-only`. Read-only writes nothing to a mail server: every change one would see (a send, a move, a flag change, a snooze or mute, an RSVP, a cleanup, a sweep, a folder made, renamed or deleted, a draft's discard from the server, and an Undo that would ask a server) is refused before anything is queued. A draft saved read-only is kept on this Mac and reaches its server only once it is saved again in a full run, which never pushes it by itself. No sync or IDLE runs in the background, though a folder you open for the first time is still read to its oldest message (on the Rust server and the Mac app, a first scan's older mail goes on being read in the background), and snoozed mail still wakes, on this Mac alone. Any other name stops the server from starting. |
-| `MAILMIND_WORKERS` | On the Rust server and the Mac app, each account has its own lane to its mail server, so one that hangs (Bridge stuck, a host that stops answering) holds up no other; `one` makes every account share one lane. The Python app shares one unless this is `account`. |
+| `MAILMIND_HOME` | The data directory: everything under [Where your data lives](#where-your-data-lives-all-local-all-git-ignored). Unset, the repo folder. It must already exist; MailMind never creates it. The server and `mailmind-server db check-upgrade` read it. |
+| `MAILMIND_PROFILE` | `full` (the default) or `read-only`. Read-only writes nothing to a mail server: every change one would see (a send, a move, a flag change, a snooze or mute, an RSVP, a cleanup, a sweep, a folder made, renamed or deleted, a draft's discard from the server, and an Undo that would ask a server) is refused before anything is queued. A draft saved read-only is kept on this Mac and reaches its server only once it is saved again in a full run, which never pushes it by itself. No sync or IDLE runs in the background, though a folder you open for the first time is still read to its oldest message, a first scan's older mail goes on being read in the background, and snoozed mail still wakes, on this Mac alone. Any other name reads as `read-only`. |
+| `MAILMIND_WORKERS` | Each account has its own lane to its mail server, so one that hangs (Bridge stuck, a host that stops answering) holds up no other; `one` (or `global`) makes every account share one lane. |
+| `MAILMIND_POOL` | Read and ignored: the server keeps a connection to every account's mail server for its reads, whatever this says. |
 | `MAILMIND_NOSYNC=1` | The older switch for `MAILMIND_PROFILE=read-only`, which it wins over. |
-| `ANTHROPIC_API_KEY` | Call the Claude API for every AI feature while Claude is the provider, billed to that key's organization. A key `"anthropic_api_key"` in `mailmind.config.json` names (`ai key` keeps one in the Keychain) wins over it. AI mode starts on where it is set or `mailmind.config.json` names a key for any provider (`"anthropic_api_key"`, `"openai_api_key"` and the rest), and off otherwise. |
-| `MAILMIND_LOG_LEVEL=DEBUG` | Show debug lines and each error's text and traceback on the terminal, for chasing a fault. They can hold addresses and subjects. `mailmind.log` never does. |
+| `ANTHROPIC_API_KEY` | Call the Claude API for every AI feature while Claude is the provider, billed to that key's organization. A key `"anthropic_api_key"` in `mailmind.config.json` names (Settings keeps one in the Keychain) wins over it. AI mode starts on where it is set or `mailmind.config.json` names a key for any provider (`"anthropic_api_key"`, `"openai_api_key"` and the rest), and off otherwise. |
+| `MAILMIND_LOG_LEVEL=DEBUG` | Show debug lines and each error's text on the terminal, for chasing a fault. They can hold addresses and subjects. `mailmind.log` never does. |
 | `MAILMIND_MODEL` | Override the Claude model (default `claude-opus-5-5`), e.g. `claude-haiku-5-5`, over the one chosen in Settings. Ignored while another AI provider is chosen. |
 | `ANTHROPIC_BASE_URL` | Send API calls somewhere other than `https://api.anthropic.com` (a proxy). It is held to the rules a URL chosen in Settings is: https, or plain http only to 127.0.0.1, ::1 or localhost; a port from 1 to 65535 where it names one, never an empty one (`https://proxy.example.test:/`); no user, password, query or fragment; and no IPvFuture or zone in brackets (`https://[fe80::1%25en0]/`). One that breaks them sends nothing: Claude is unreachable. |
-| `MAILMIND_POOL=1` | On the Python app, reuse persistent per-account IMAP connections instead of connecting per op — **much** faster repeated reads. Off by default; set to `1` for all accounts, or a comma-separated list of emails. Proton Bridge is excluded from the `1` catch-all and must be listed explicitly. The Rust server and the Mac app keep every account's connection and don't read it. |
-| `MAILMIND_WARM_FOLDERS=1` | Also sync each account's Drafts / Archive / Sent alongside INBOX, so search and threading cover more than the inbox. Off by default; same `1`-or-list form. |
+| `MAILMIND_WARM_FOLDERS=1` | Also sync each account's Drafts / Archive / Sent alongside INBOX, so search and threading cover more than the inbox. Off by default; set to `1` (or `all`) for every account, or a comma-separated list of addresses. |
 | `MAILMIND_RECONCILE_SECS` | Target seconds for one full ghost-prune cycle across all accounts (default `1800`; `0` disables). |
 | `MAILMIND_EXPIRE_SECS` | Seconds between expiry-rule passes (default `3600`; `0` disables). Never runs read-only. |
 | `MAILMIND_NO_DRAFT_TICK=1` | Disable the background reply pre-drafter (also implied by read-only). |
@@ -1054,19 +1033,18 @@ uv run python -m mailmind assess --batch         # the last 30 days' with no sum
 | `MAILMIND_PROTON_OP_ITEM` | 1Password item id holding the Bridge password |
 | `MAILMIND_DB_KEY` | The key the database is encrypted with, as 64 hex digits, in place of the one in the Keychain. For the tests, the demo and a computer with no Keychain; set, the Keychain is never asked. Anyone who has it can read your database, so keep it out of shell profiles and history. |
 
-A switch (`MAILMIND_NOSYNC`, the `MAILMIND_NO_*` ones, and `MAILMIND_POOL` and `MAILMIND_WARM_FOLDERS` when
-they list no addresses) is on for `1`, `true`, `yes` or `on` and off for `0`, `false`, `no`, `off` or nothing,
-in any case. A value a variable doesn't take is named in the log, the variable and never the value, and reads
+A switch (`MAILMIND_NOSYNC`, the `MAILMIND_NO_*` ones, and `MAILMIND_WARM_FOLDERS` when
+it lists no addresses) is on for `1`, `true`, `yes` or `on` and off for `0`, `false`, `no`, `off` or nothing,
+in any case. A value a variable doesn't take reads
 as the side that writes, sends or spends less: `MAILMIND_NOSYNC` turns read-only on, `MAILMIND_NO_DRAFT_TICK`
 turns drafting ahead off, an address list's entry that is no address names no account, and the rest read as
-if unset, but for `MAILMIND_PROFILE` (above). `mailmind/platform/environment.py` declares each variable.
+if unset, but for `MAILMIND_PROFILE` (above). `core/crates/mm-server/src/environment.rs` declares each variable.
 
-The server's port is the first argument to `serve` (default `8721`).
+The server's port is the first argument to `mailmind-server`, which `just run 9000` gives it (default `8721`).
 
-`MAILMIND_POOL` and `MAILMIND_WARM_FOLDERS` are both **off by default**, so a plain
-run of the Python app connects fresh for every operation and syncs INBOX only. `just run-fast` sets
-both for that run. To keep them on, give an account `"pool": true` or `"warm_folders": true`
-in `mailmind.config.json`; a variable that is set decides over the file.
+`MAILMIND_WARM_FOLDERS` is **off by default**, so a plain
+run syncs INBOX only. To keep it on, give an account `"warm_folders": true`
+in `mailmind.config.json`; the variable, when set, decides over the file.
 
 ## Where your data lives (all local, all git-ignored)
 
@@ -1078,9 +1056,8 @@ own, `~/Library/Application Support/io.github.lanterno.mailmind`:
   somewhere safe, such as 1Password: without it neither the database nor its backups can be read on another computer.
   `security find-generic-password -s mailmind -a database-key -w` prints it.
 - `mailmind.log` (and `.1` to `.3`, older) — what the app said of its own running, one JSON object a
-  line, readable by you only. It holds ids, counts and the kinds of error, never an address or a subject. The Mac app
-  and the Rust server write it too, and when something in them breaks it says which part and which line of the code,
-  never what it was working on.
+  line, readable by you only. It holds ids, counts and the kinds of error, never an address or a subject. When
+  something breaks it says which part and which line of the code, never what it was working on.
 - `backups/` — the database as it stood before each upgrade (the newest three, encrypted and readable by you only).
 - `mailmind.config.json` — your accounts, your preferences, and where each password is (never a password itself),
   readable by you only.
@@ -1095,37 +1072,43 @@ it altogether. **Nothing personal is committed.**
 ## Testing
 
 ```bash
-uv run pytest tests/unit/curation/test_classifier.py        # behavioral classifier suite
-uv run pytest tests/security/test_sanitize.py               # HTML sanitizer: 24 attack classes, expects 0 leaks
-uv run pytest tests/unit/content/test_css_sanitizer.py      # CSS sanitizer unit tests
-uv run pytest tests/unit/curation/test_expire.py            # expiry rules: storage, matching, age selection
-uv run pytest tests/unit/calendar/test_upcoming.py          # Today & next: stored invites, repeats, updates, cancellations
-uv run pytest tests/unit/calendar/test_invite_text.py       # what an invite's text comes to: who a reply goes to, its dates
-uv run pytest tests/contract/test_ics_reader_contract.py    # reading an invite: nothing raises, nothing costs much
-uv run pytest tests/{unit,integration}/discovery/test_contacts_known.py   # "new" recipients lookup: matching, drafts, thin history, CSRF
-uv run pytest tests/unit/compose/test_send_after.py         # send-later times: passed or far-off ones are refused
-uv run pytest tests/{unit,integration}/compose/test_draft_resume.py   # reopened drafts: text and quote, files, Bcc, threading, refusals
-uv run pytest tests/security/test_hardening.py              # security and data-loss fixes: TLS, other sites, folder names, filing
-uv run pytest tests/security/test_mail_frame.py             # a mail body's own document: its policy, who may frame it, what it holds
+cd core                                                # the crates' own tests are cargo's
+cargo test -p mm-curation --test classifier            # behavioral classifier suite
+cargo test -p mm-content --test sanitize               # HTML sanitizer: hostile mail read back as a browser reads it
+cargo test -p mm-content --test css                    # CSS sanitizer
+cargo test -p mm-curation --test expiry                # expiry rules: matching, age selection, the background round
+cargo test -p mm-calendar --test agenda                # Today & next: stored invites, repeats, updates, cancellations
+cargo test -p mm-calendar --test invite_text           # what an invite's text comes to: who a reply goes to, its dates
+cargo test -p mm-calendar --test reader_contract       # reading an invite: nothing panics, nothing costs much
+cargo test -p mm-compose --test sending                # send-later times: passed or far-off ones are refused
+cargo test -p mm-compose --test resume                 # reopened drafts: text and quote, files, Bcc, threading
+cargo test -p mm-server --test perimeter               # the perimeter's checks, each on its own
+cd ..
+just test tests/api/test_http_perimeter_matrix.py      # every route against each way a request can be wrong
+just test tests/api/test_http_malformed_input.py       # a request that won't read gets the 400, never the 500
+just test-browser -k mail_frame                        # a mail body in its frame, in Chromium: what its policy lets it do
 ```
 
-These need [uv](https://docs.astral.sh/uv/). With [`just`](https://just.systems) installed too, `just test` runs all of them
-together with the rest of the pytest suite in `tests/`. That suite drives the app against fake IMAP,
-SMTP, Claude and OpenAI-compatible servers and a made-up mailbox, and compares the answers with recorded ones in
-`tests/golden/`. `just verify` adds lint (ruff, the import rules between the package's layers, and pyright), byte-compile, the
-frontend checks (the page's API types and limits against the server's, which `just gen-api` writes from the routes' OpenAPI
-document and the server's limits, then the TypeScript's types, lint and tests, which need Node) and a look for known
-vulnerabilities in what the lockfiles pin.
-`just test-full` also runs the browser tests (`just test-browser` runs only those), which click
-through the app in Chromium, and `just test-dovecot` holds MailMind's IMAP code to the same promises against a
-real Dovecot server in Docker. `just setup` installs all of it, and `just` on its own lists every recipe. uv installs those dev
-tools from `pyproject.toml` on first use, as it does the app's own packages.
+The crates' tests need only Rust, and `just core-verify` runs them all with the format check and clippy. The rest is the
+pytest suite in `tests/`, which needs [uv](https://docs.astral.sh/uv/) and [`just`](https://just.systems): `just test`
+builds the server as the tests start it (`core/crates/mm-served`) and runs every test but the browser's and the scenarios'.
+Most are in `tests/api`, which drives that program over HTTP against fake IMAP, SMTP, Claude and OpenAI-compatible servers
+and a made-up mailbox, and compares the answers with recorded ones in `tests/golden/`. `just test-full` also runs the browser tests in `tests/e2e/browser` (`just test-browser` runs only
+those), which click through the page in Chromium, and `just e2e` runs the end-to-end scenarios in `tests/scenarios`.
+`just check-web` holds the page's API types and limits against the server's (which `just gen-api` writes from the schema
+document `api/openapi.json` and `mailmind-server page-limits`), then runs the TypeScript's types, lint and Vitest suites,
+which need Node. `just apple test` runs the Mac app's.
+
+`just verify` is what to run before a commit: lint (ruff, over the tests and scripts), `just test-full`, the page's source
+checks, `just check-web`, `just core-verify`, a look for known vulnerabilities in what the lockfiles pin, and the Mac
+app's API types against the schema document. `just setup` installs what they need (the test tools, `node_modules` and
+Chromium), and `just` on its own lists every recipe. uv installs the test tools from `pyproject.toml` on first use.
 
 ## Privacy & contributing
 
 This is a personal-data app. **Never commit** `mailmind.config.json`, `mailmind.db`, its `backups/`, the log, or
-screenshots of real mail — the `.gitignore` covers them; don't `git add -f` around it. PRs welcome. A package the server needs is declared in
-`pyproject.toml`, and one the app needs in `web/package.json`.
+screenshots of real mail — the `.gitignore` covers them; don't `git add -f` around it. PRs welcome. A crate the server needs is declared in
+`core/Cargo.toml`, a package the page needs in `web/package.json`, and a test tool in `pyproject.toml`.
 
 ## License
 
