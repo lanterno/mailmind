@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api/client";
-import { READ_ONLY_NOTE, READ_ONLY_REFUSED, readOnlyOr, refusedReadOnly } from "./readOnly";
+import { READ_ONLY_NOTE, READ_ONLY_REFUSED, readOnlyOr, refusedReadOnly, undoWaits } from "./readOnly";
 
 const readOnly = new ApiError(409, { type: "/problems/read-only", title: "MailMind is running read-only", read_only: true });
 const busy = new ApiError(409, { type: "/problems/busy", busy: true });
@@ -21,6 +21,10 @@ describe("read only, in words", () => {
     expect(refusedReadOnly(new Error("MailMind is running read-only"))).toBe(false);
     expect(refusedReadOnly(undefined)).toBe(false);
     expect(refusedReadOnly(null)).toBe(false);
+  });
+  it("says of an Undo only partly done that what it kept waits for read only to be off", () => {
+    expect(undoWaits(2, 2)).toBe("2 couldn’t be restored while read only is on — undo again once it’s off");
+    expect(undoWaits(3, 1)).toBe("3 couldn’t be restored — 1 of them wait until read only is off");
   });
   it("says its own words for its refusal, and the caller's for anything else", () => {
     expect(readOnlyOr(readOnly, "It’s being tried now. Try again in a moment")).toBe(READ_ONLY_REFUSED);

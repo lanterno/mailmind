@@ -241,6 +241,19 @@ describe("a change read only refuses", () => {
     expect(toast).toHaveBeenCalledWith(WORDS);
     expect(qc.removeQueries).not.toHaveBeenCalled();
   });
+
+  it("says of a group only partly undone that what read only kept waits for it to be off, not to press z again", async () => {
+    const undone = { ok: true as const, label: "Archived", account: null, folder: null, remaining: 1, reversed: 1 };
+    vi.mocked(post).mockResolvedValueOnce({ ...undone, failed: 2, waiting_for_full_run: 2 });
+    await undo(qc);
+    expect(toast).toHaveBeenLastCalledWith("2 couldn’t be restored while read only is on — undo again once it’s off");
+    vi.mocked(post).mockResolvedValueOnce({ ...undone, failed: 3, waiting_for_full_run: 1 });
+    await undo(qc);
+    expect(toast).toHaveBeenLastCalledWith("3 couldn’t be restored — 1 of them wait until read only is off");
+    vi.mocked(post).mockResolvedValueOnce({ ...undone, failed: 2, waiting_for_full_run: 0 });
+    await undo(qc);
+    expect(toast).toHaveBeenLastCalledWith("2 couldn’t be restored — press z to try again");
+  });
 });
 
 describe("opening a message", () => {
