@@ -124,9 +124,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   JSON answer the served suites get to its schema. Not held: a field the server reads that the document doesn't
   declare (`Posted` could say which names a handler asked for), the six fields of an account the document gives no
   kind, a query string's parameters, and an answer no served test asks for.
-- **Comments and test names that still describe the Python app** · low value · effort M · [#89](https://github.com/lanterno/mailmind/issues/89) — About 900
-  comment lines in `core/crates` name a Python module or say what Python did, and helpers are named for it
-  (`python_str`, `python_float`). Reword them to say what the code does, a crate at a time.
 - **Step 5: the page on the core's views** · high value · effort L · [#90](https://github.com/lanterno/mailmind/issues/90) — The page moves from routes to the core's views and
   commands (`mm-app`), screen by screen, starting with the message list.
 
