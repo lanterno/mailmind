@@ -112,6 +112,12 @@ CREATE TABLE drafts ( id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NUL
 -- table followups
 CREATE TABLE followups ( -- commitment tracking; keyed on (account,thread_id), NEVER pk account TEXT NOT NULL, thread_id TEXT NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', first_sent_ts INTEGER, last_msg_ts INTEGER, due_ts INTEGER, created_at TEXT, resolved_at TEXT, PRIMARY KEY(account, thread_id) );
 
+-- table gentlemail_replies
+CREATE TABLE gentlemail_replies ( account TEXT NOT NULL, header_digest BLOB NOT NULL, remote_id TEXT NOT NULL, PRIMARY KEY (account, header_digest) );
+
+-- table gentlemail_uids
+CREATE TABLE gentlemail_uids ( account TEXT NOT NULL, uid INTEGER NOT NULL, message TEXT NOT NULL, PRIMARY KEY (account, uid), UNIQUE (account, message) );
+
 -- table mail_commands
 CREATE TABLE mail_commands( -- keyed on message_id, never pk id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, idempotency_key TEXT NOT NULL UNIQUE, -- one per request, so a resubmit dedupes kind TEXT NOT NULL, -- trash | archive | junk | move | flag message_id TEXT, -- RFC822 Message-ID: what outlasts a renumber src_folder TEXT NOT NULL, -- where the message was when it was accepted dest TEXT, -- where it goes, once that is known params TEXT NOT NULL, -- JSON: the copy as accepted, flags, what they replaced state TEXT NOT NULL DEFAULT 'queued', -- queued | running | done | error attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER NOT NULL DEFAULT 0, applied INTEGER NOT NULL DEFAULT 0, -- done once: the server holds the change begun INTEGER NOT NULL DEFAULT 0, -- a try may have reached the server: ask before repeating outcome TEXT, -- JSON: what a reversal needs from the server's answer last_error TEXT, -- a fixed code or a class name, nothing more created_at TEXT NOT NULL, done_at TEXT);
 
@@ -178,4 +184,4 @@ CREATE TABLE undo_entries ( id INTEGER PRIMARY KEY AUTOINCREMENT, grp TEXT, -- t
 -- table unsub_log
 CREATE TABLE unsub_log( id INTEGER PRIMARY KEY, from_addr TEXT, method TEXT, status TEXT, http_status INTEGER, ts TEXT, idempotency_key TEXT UNIQUE, accounts TEXT);
 
-PRAGMA user_version=52;
+PRAGMA user_version=53;

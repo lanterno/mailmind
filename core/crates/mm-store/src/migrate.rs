@@ -67,12 +67,33 @@ impl Migration {
 
 /// The core's migrations after the base, in order. Only ever grows at the end. The Python app's migration 52 is this
 /// list's first.
-pub const MIGRATIONS: &[Migration] = &[Migration::new(52, m52_draft_answers)];
+pub const MIGRATIONS: &[Migration] = &[Migration::new(52, m52_draft_answers), Migration::new(53, m53_gentlemail_ids)];
 
 /// Migration 52: a draft row remembers the message it answers, the Message-ID its save names in In-Reply-To. Reply
 /// then finds a reply saved to a message after its copy has left this Mac, before Drafts is listed again.
 fn m52_draft_answers(c: &Connection) -> rusqlite::Result<()> {
     add_column(c, "drafts", "in_reply_to TEXT")
+}
+
+/// Migration 53: what a GentleMail account's connection keeps, under the account's address, in the database rather
+/// than a plain file of its own beside it (`crate::gentlemail`): the number each message of the service's is given,
+/// and the message each Message-ID belongs to. The start carries an old file over (`gentlemail::import`).
+fn m53_gentlemail_ids(c: &Connection) -> rusqlite::Result<()> {
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS gentlemail_uids (
+            account TEXT NOT NULL,
+            uid INTEGER NOT NULL,
+            message TEXT NOT NULL,
+            PRIMARY KEY (account, uid),
+            UNIQUE (account, message)
+        );
+        CREATE TABLE IF NOT EXISTS gentlemail_replies (
+            account TEXT NOT NULL,
+            header_digest BLOB NOT NULL,
+            remote_id TEXT NOT NULL,
+            PRIMARY KEY (account, header_digest)
+        );",
+    )
 }
 
 /// A column added to `table` unless it has one of that name already, so a migration that adds it leaves the same when
