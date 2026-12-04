@@ -1,4 +1,4 @@
-// `just build-web`: the app and its files, named by their content, in mailmind/http/dist. theme.js stays a classic script,
+// `just build-web`: the app and its files, named by their content, in web/dist. theme.js stays a classic script,
 // so it runs before the first paint, and is copied as it is, not bundled.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -33,7 +33,7 @@ export default defineConfig({
   root: import.meta.dirname,
   logLevel: "warn",
   build: {
-    outDir: "../mailmind/http/dist",
+    outDir: "dist",
     emptyOutDir: true,
     assetsInlineLimit: 0,
     cssMinify: false,
