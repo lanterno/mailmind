@@ -918,7 +918,8 @@ final class FirstAccountSheetTests: XCTestCase {
 /// backups keep their copies: an upgrade's until newer ones replace them, Start Fresh's until it is deleted.
 @MainActor
 final class RemoveAccountTests: XCTestCase {
-    /// The outbox tray as the core lists it: Ada's sends in each state, and drafts waiting for their server.
+    /// The outbox tray as the core lists it: Ada's sends in each state, and drafts waiting for their server, those
+    /// overdue and every one not there yet, which holds one saved a moment ago (10) whose push isn't due (#62).
     private let tray = StatusFixtures.decode(API.Outbox.self, """
         {"ok": true, "items": [
           \(RemoveAccountTests.send(1, "queued")), \(RemoveAccountTests.send(2, "sending")),
@@ -926,6 +927,12 @@ final class RemoveAccountTests: XCTestCase {
           \(RemoveAccountTests.send(5, "cancelled")), \(RemoveAccountTests.send(6, "queued", account: "bo@example.test"))
          ],
          "drafts": [
+          {"id": 7, "account": "ADA@example.test", "subject": "Plans", "saved_at": 1, "attempts": 0, "discarding": false, "kept": true},
+          {"id": 8, "account": "ada@example.test", "subject": "Old", "saved_at": 1, "attempts": 0, "discarding": true, "kept": false},
+          {"id": 9, "account": "bo@example.test", "subject": "Bo's", "saved_at": 1, "attempts": 0, "discarding": false, "kept": false}
+         ],
+         "unpushed_drafts": [
+          {"id": 10, "account": "ada@example.test", "subject": "Just now", "saved_at": 2, "attempts": 0, "discarding": false, "kept": false},
           {"id": 7, "account": "ADA@example.test", "subject": "Plans", "saved_at": 1, "attempts": 0, "discarding": false, "kept": true},
           {"id": 8, "account": "ada@example.test", "subject": "Old", "saved_at": 1, "attempts": 0, "discarding": true, "kept": false},
           {"id": 9, "account": "bo@example.test", "subject": "Bo's", "saved_at": 1, "attempts": 0, "discarding": false, "kept": false}
@@ -941,8 +948,9 @@ final class RemoveAccountTests: XCTestCase {
     }
 
     func testWhatOnlyThisMacHoldsIsCountedForTheAccountAlone() {
-        XCTAssertEqual(Unsent.of(tray, account: "ada@example.test"), Unsent(sends: 3, drafts: 1),
-                       "waiting, going and failed sends, and a draft not on the server; not one leaving it")
+        XCTAssertEqual(Unsent.of(tray, account: "ada@example.test"), Unsent(sends: 3, drafts: 2),
+                       "waiting, going and failed sends, and the drafts not on the server, the one saved a moment ago "
+                       + "too; not one leaving it")
         XCTAssertEqual(Unsent.of(tray, account: "bo@example.test"), Unsent(sends: 1, drafts: 1))
         XCTAssertEqual(Unsent.of(tray, account: "eve@example.test"), Unsent())
     }
