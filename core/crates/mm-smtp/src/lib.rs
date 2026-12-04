@@ -1,10 +1,10 @@
-//! The network: an account's SMTP server, as the outbox delivers through it (`mailmind.compose.adapters.smtp`).
+//! The network: an account's SMTP server, as the outbox delivers through it.
 //!
 //! `Server::connect` opens a connection through `Outside` and starts TLS on it (STARTTLS, or TLS from the first byte),
 //! both `mm-net`'s, and hands back the server's certificate before anything names the account, so the caller can
-//! check its pin; `login` then gives a `Session`, which sends a message as `smtplib.SMTP.sendmail` does and tells a
-//! message that went out unanswered from one that never went. What goes wrong is an `Error`: `smtplib`'s exception
-//! as its codes, never its words, with the Python app's `permanent` and `sanitize_error` on it. The conversation is
+//! check its pin; `login` then gives a `Session`, which sends a message and tells a message that went out unanswered
+//! from one that never went. What goes wrong is an `Error`: the step that failed and the server's codes, never its
+//! words, with whether it refuses for good (`permanent`) and fixed words for it (`said`) on it. The conversation is
 //! `Client`, over any stream, so it can be tested over a script. A server off this machine is verified on the roots
 //! the system trusts; a loopback one's certificate, as Proton Bridge's must be, is pinned, and checked by the caller.
 

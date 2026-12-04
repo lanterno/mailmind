@@ -1,13 +1,13 @@
-//! SMTP on the wire, as `smtplib.SMTP.send` and `getreply` have it: a command goes in one write, and a reply is read
-//! as its lines, each begun by its code, up to one whose code isn't followed by `-`.
+//! SMTP on the wire: a command goes in one write, and a reply is read as its lines, each begun by its code, up to one
+//! whose code isn't followed by `-`.
 
 use std::io::{self, Read, Write};
 
-/// The longest reply line `smtplib` reads, its line end included (`_MAXLINE`).
+/// The longest reply line read, its line end included.
 const MAXLINE: usize = 8192;
 
-/// A server's reply: its last line's code, -1 when a line began with no number (as `getreply` has it), and each line's
-/// text after the code, Latin-1 read. It never leaves the crate: an error keeps only the code.
+/// A server's reply: its last line's code, -1 when a line began with no number, and each line's text after the code,
+/// Latin-1 read. It never leaves the crate: an error keeps only the code.
 pub(crate) struct Reply {
     pub(crate) code: i32,
     pub(crate) lines: Vec<String>,
@@ -15,9 +15,9 @@ pub(crate) struct Reply {
 
 /// Why no reply came.
 pub(crate) enum Broke {
-    /// The connection closed or failed (`SMTPServerDisconnected`).
+    /// The connection closed or failed.
     Lost,
-    /// A line longer than `MAXLINE` (`SMTPResponseException(500, "Line too long.")`).
+    /// A line longer than `MAXLINE`.
     TooLong,
 }
 
@@ -36,7 +36,7 @@ impl<S: Read + Write> Wire<S> {
         !self.buffer.is_empty()
     }
 
-    /// `bytes` sent whole, as `sendall` sends them.
+    /// `bytes` sent whole.
     pub(crate) fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.stream.write_all(bytes)?;
         self.stream.flush()
@@ -57,7 +57,7 @@ impl<S: Read + Write> Wire<S> {
         }
     }
 
-    /// One line, its `\n` included, as `readline` reads it: what came before the server closed is a line too.
+    /// One line, its `\n` included: what came before the server closed is a line too.
     fn line(&mut self) -> Result<Vec<u8>, Broke> {
         loop {
             if let Some(end) = self.buffer.iter().take(MAXLINE + 1).position(|&b| b == b'\n') {
@@ -82,7 +82,7 @@ impl<S: Read + Write> Wire<S> {
         loop {
             let line = self.line()?;
             lines.push(latin1(trim(line.get(4..).unwrap_or_default())));
-            let Some(code) = python_int(&line[..line.len().min(3)]) else {
+            let Some(code) = reply_code(&line[..line.len().min(3)]) else {
                 return Ok(Reply { code: -1, lines });
             };
             if line.get(3) != Some(&b'-') {
@@ -92,7 +92,7 @@ impl<S: Read + Write> Wire<S> {
     }
 }
 
-/// `bytes` with the spaces, tabs and line ends around them gone, as `getreply` strips a line's text.
+/// `bytes` with the spaces, tabs and line ends around them gone.
 fn trim(bytes: &[u8]) -> &[u8] {
     let edge = |b: &u8| matches!(b, b' ' | b'\t' | b'\r' | b'\n');
     let start = bytes.iter().position(|b| !edge(b)).unwrap_or(bytes.len());
@@ -104,9 +104,9 @@ fn latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| char::from(b)).collect()
 }
 
-/// Python's `int()` of a reply's first three bytes: ASCII whitespace around, a sign, and digits with single
-/// underscores between them. Anything else is no number.
-fn python_int(bytes: &[u8]) -> Option<i32> {
+/// The number a reply's first three bytes spell: ASCII whitespace around, a sign, and digits with single underscores
+/// between them. Anything else is no number.
+fn reply_code(bytes: &[u8]) -> Option<i32> {
     let space = |b: &u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
     let start = bytes.iter().position(|b| !space(b))?;
     let end = bytes.iter().rposition(|b| !space(b))? + 1;

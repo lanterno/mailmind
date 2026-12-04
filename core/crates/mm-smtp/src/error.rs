@@ -1,51 +1,48 @@
-//! Why a send didn't go, as the Python app tells it apart: `smtplib`'s exceptions, `Unanswered`, and what
-//! `SmtpTransport.permanent` and `sanitize_error` make of each. An error holds a server's codes, never its words, an
-//! address or a password.
+//! Why a send didn't go: the step of the conversation that failed, a message that went out unanswered (`Unanswered`),
+//! whether the server refuses for good (`permanent`) and the fixed words for each (`said`). An error holds a server's
+//! codes, never its words, an address or a password.
 
 use std::fmt;
 
 use mm_net::Lost;
 
-/// Why a send didn't go, by the exception the Python app would have caught.
+/// Why a send didn't go, by the step of the conversation that failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// The envelope named no one, so nothing was sent: the Python app's `ValueError("no envelope recipients")`.
+    /// The envelope named no one, so nothing was sent.
     NoRecipients,
     /// `Outside` refused the host, so it was never reached.
     Tripped,
     /// The TCP connection didn't go: the host's name didn't resolve, nothing listened, or it timed out.
     Connect(Lost),
-    /// TLS didn't start: none for this host, the handshake failed, or the server spoke before it began
-    /// (`ssl.SSLError`).
+    /// TLS didn't start: none for this host, the handshake failed, or the server spoke before it began.
     Tls(Lost),
-    /// The server greeted with a code other than 220 (`SMTPConnectError`).
+    /// The server greeted with a code other than 220.
     Greeting(i32),
-    /// The connection was lost or closed before the whole message went out, or no answer came to a command
-    /// (`SMTPServerDisconnected`).
+    /// The connection was lost or closed before the whole message went out, or no answer came to a command.
     Disconnected,
-    /// The whole message and its final dot went out and no answer came, so it may have been delivered
-    /// (`compose.domain.errors.Unanswered`).
+    /// The whole message and its final dot went out and no answer came, so it may have been delivered.
     Unanswered,
-    /// AUTH was refused, the last mechanism's code (`SMTPAuthenticationError`).
+    /// AUTH was refused, the last mechanism's code.
     Auth(i32),
-    /// MAIL FROM was refused (`SMTPSenderRefused`).
+    /// MAIL FROM was refused.
     Sender(i32),
-    /// Every recipient was refused, or one with 421: each refused one's code (`SMTPRecipientsRefused`).
+    /// Every recipient was refused, or one with 421: each refused one's code.
     Recipients(Vec<i32>),
-    /// DATA, or the message after its final dot, was refused (`SMTPDataError`).
+    /// DATA, or the message after its final dot, was refused.
     Data(i32),
-    /// Any other coded answer: STARTTLS refused, or a reply line too long, as 500 (`SMTPResponseException`).
+    /// Any other coded answer: STARTTLS refused, or a reply line too long, as 500.
     Response(i32),
-    /// What `smtplib` raises as a bare `SMTPException`: no STARTTLS or AUTH offered, no mechanism spoken here, or
-    /// AUTH's challenges never ending.
+    /// A failure with no code: no STARTTLS or AUTH offered, no mechanism spoken here, or AUTH's challenges never
+    /// ending.
     Failed,
-    /// A value that can't go in a command: a line break in it, or a character outside ASCII (`ValueError`).
+    /// A value that can't go in a command: a line break in it, or a character outside ASCII.
     Unsendable,
 }
 
 impl Error {
-    /// `SmtpTransport.permanent`: the server's answer refuses for good, every code it gave a 5xx. A dropped connection
-    /// or a timeout had no answer, and may pass.
+    /// Whether the server's answer refuses for good, every code it gave a 5xx. A dropped connection or a timeout had
+    /// no answer, and may pass.
     pub fn permanent(&self) -> bool {
         match self {
             Error::Recipients(codes) => refused_for_good(codes),
@@ -58,7 +55,7 @@ impl Error {
         }
     }
 
-    /// `SmtpTransport.sanitize_error`: fixed words that never echo a recipient, the banner or AUTH's state.
+    /// The error in fixed words, which never echo a recipient, the banner or AUTH's state.
     pub fn said(&self) -> &'static str {
         match self {
             Error::NoRecipients => "no envelope recipients",
@@ -79,8 +76,8 @@ impl Error {
         }
     }
 
-    /// `Unanswered`: the whole message went out and no answer came, so it may have been delivered, and sent again it
-    /// could reach its recipients twice.
+    /// Whether the whole message went out and no answer came, so it may have been delivered, and sent again it could
+    /// reach its recipients twice.
     pub fn unanswered(&self) -> bool {
         matches!(self, Error::Unanswered)
     }
@@ -104,8 +101,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// `outbox_item.refused_for_good`: whether a server's answer, one code or one for each recipient, refuses for good,
-/// every one of them a 5xx.
+/// Whether a server's answer, one code or one for each recipient, refuses for good, every one of them a 5xx.
 fn refused_for_good(codes: &[i32]) -> bool {
     !codes.is_empty() && codes.iter().all(|code| (500..600).contains(code))
 }

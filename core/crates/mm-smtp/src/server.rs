@@ -1,5 +1,4 @@
-//! A connection to an account's SMTP server: TLS, then a login, then the messages the outbox sends
-//! (`SmtpTransport.connect` and `send`).
+//! A connection to an account's SMTP server: TLS, then a login, then the messages the outbox sends.
 
 use std::time::Duration;
 
@@ -55,7 +54,7 @@ impl Server {
         &self.certificate
     }
 
-    /// Log in (`smtplib.SMTP.login`). A refusal is `Error::Auth`, which counts toward a lockout when sent again.
+    /// Log in. A refusal is `Error::Auth`, which counts toward a lockout when sent again.
     pub fn login(mut self, user: &str, password: &Secret) -> Result<Session, Error> {
         self.client.login(user, password)?;
         Ok(Session { client: self.client })
@@ -69,9 +68,8 @@ pub struct Session {
 }
 
 impl Session {
-    /// `smtplib.SMTP.sendmail(from, envelope, raw)`, as `SmtpTransport.send` watches it: `before_dot` is called once,
-    /// just before the write that carries the message and its final dot, and a connection lost after that write with
-    /// no answer is `Error::Unanswered`.
+    /// One message sent from `from` to `envelope`: `before_dot` is called once, just before the write that carries
+    /// the message and its final dot, and a connection lost after that write with no answer is `Error::Unanswered`.
     pub fn send(
         &mut self,
         from: &str,

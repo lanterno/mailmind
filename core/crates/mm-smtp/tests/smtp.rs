@@ -1,6 +1,5 @@
-//! The SMTP conversation against a scripted server, byte for byte as `smtplib` speaks it (each expected value is what
-//! Python's `smtplib` sent to the same script), what each failure is called, and what `Server::connect` refuses
-//! before any credential could go.
+//! The SMTP conversation against a scripted server, byte for byte, what each failure is called, and what
+//! `Server::connect` refuses before any credential could go.
 
 #![allow(clippy::unwrap_used)]
 
@@ -150,7 +149,7 @@ impl Write for Script {
 const LOCAL: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const ADA: &str = "ada@example.test";
 const EHLO: &str = "250-fake-smtp\r\n250-SIZE 52428800\r\n250-8BITMIME\r\n250 AUTH PLAIN LOGIN\r\n";
-/// `\0ada@example.test\0app-password` in base64, as `smtplib` sends it.
+/// `\0ada@example.test\0app-password` in base64, as AUTH PLAIN's initial response.
 const PLAIN: &str = "AUTH PLAIN AGFkYUBleGFtcGxlLnRlc3QAYXBwLXBhc3N3b3Jk\r\n";
 const RAW: &[u8] = b"From: Ada <ada@example.test>\r\nSubject: Dots\r\n\r\n.one\r\nline\n.two\r\n..three\rx.four";
 
@@ -187,7 +186,7 @@ fn sent(script: &Script, envelope: &[&str], raw: &[u8]) -> Result<(), Error> {
 }
 
 #[test]
-fn a_message_goes_as_smtplib_sends_it_dot_stuffed_with_its_final_dot_in_one_write() {
+fn a_message_goes_dot_stuffed_with_its_final_dot_in_one_write() {
     let stuffed: &[u8] =
         b"From: Ada <ada@example.test>\r\nSubject: Dots\r\n\r\n..one\r\nline\n..two\r\n...three\rx.four\r\n.\r\n";
     let script = scripted([
@@ -235,7 +234,7 @@ fn a_message_ends_in_a_line_end_before_its_dot() {
 }
 
 #[test]
-fn login_goes_with_the_user_first_and_answers_each_challenge_with_the_password_as_smtplib_does() {
+fn login_goes_with_the_user_first_and_answers_each_challenge_with_the_password() {
     let script = Script::new([
         say("220 ready\r\n"),
         hear("ehlo [127.0.0.1]\r\n"),
@@ -386,7 +385,7 @@ fn some_recipients_refused_is_still_a_send() {
 }
 
 #[test]
-fn a_recipient_named_twice_and_refused_counts_once_as_smtplib_counts_it() {
+fn a_recipient_named_twice_and_refused_counts_once() {
     // Two of two refused, but one address: on to DATA, whose refusal sends no RSET.
     let script = scripted([
         hear("mail from:<ada@example.test> size=4\r\n"),
