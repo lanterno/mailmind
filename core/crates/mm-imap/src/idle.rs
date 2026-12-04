@@ -25,7 +25,7 @@ pub const PROBE_AFTER: Duration = Duration::from_secs(60);
 pub const PROBE_EVERY: Duration = Duration::from_secs(15);
 pub const PROBES: u32 = 4;
 
-/// What a server says when the selected folder changed, as the Python app counts it (`_CHANGES`).
+/// What a server says when the selected folder changed.
 const CHANGES: [&str; 3] = ["EXISTS", "RECENT", "EXPUNGE"];
 
 /// Whether an untagged response says the folder changed: `* n EXISTS`, `* n RECENT` or `* n EXPUNGE`. A flag

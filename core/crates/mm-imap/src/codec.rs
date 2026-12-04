@@ -104,8 +104,8 @@ fn fetched(attributes: &[AttributeValue<'_>]) -> Fetched {
     out
 }
 
-/// An INTERNALDATE (`17-Jul-1996 02:44:25 -0700`, its day perhaps led by a space) in Unix seconds, as
-/// `imaplib.Internaldate2tuple` reads one: None where it doesn't read as one.
+/// An INTERNALDATE (`17-Jul-1996 02:44:25 -0700`, its day perhaps led by a space) in Unix seconds: None where it
+/// doesn't read as one.
 pub(crate) fn internal_date(text: &str) -> Option<i64> {
     const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
     let number = |part: &str, width: usize| -> Option<i64> {
@@ -127,7 +127,7 @@ pub(crate) fn internal_date(text: &str) -> Option<i64> {
         _ => return None,
     };
     let (zone_hours, zone_minutes) = (number(digits.get(..2)?, 2)?, number(digits.get(2..)?, 2)?);
-    // imaplib's pattern takes a day's first digit from ` 0123`, and a day past its month's end runs on.
+    // A day's first digit is one of ` 0123`, and a day past its month's end runs on.
     if parts.next().is_some() || clock.next().is_some() || day > 39 {
         return None;
     }

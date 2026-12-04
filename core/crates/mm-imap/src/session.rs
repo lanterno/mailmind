@@ -27,8 +27,8 @@ pub struct Endpoint<'a> {
 /// Why a connection or a command didn't go, by its class alone: never what a server said.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// The server couldn't be reached, the connection was lost, TLS failed or the login was refused: the Python app's
-    /// `UNREACHABLE`, where asking again later may help.
+    /// The server couldn't be reached, the connection was lost, TLS failed or the login was refused: asking again
+    /// later may help.
     Unreachable(&'static str),
     /// The server refused a command, or a value couldn't be sent: asking again won't help.
     Refused(&'static str),
@@ -233,10 +233,10 @@ impl Server {
         &self.certificate
     }
 
-    /// Log in. A login that didn't work is unreachable, as the Python app's `LoginUnreachable` is: `LoginRefused`
-    /// when the server said no, or one of Gmail's own refusals (`login_failed`), `LoginUnavailable` when it said it
-    /// can't for now; a connection lost during LOGIN is lost, as any is. A user or a password holding a line break or
-    /// NUL is never sent, since it would end LOGIN's line and start another.
+    /// Log in. A login that didn't work is unreachable: `LoginRefused` when the server said no, or one of Gmail's own
+    /// refusals (`login_failed`), `LoginUnavailable` when it said it can't for now; a connection lost during LOGIN is
+    /// lost, as any is. A user or a password holding a line break or NUL is never sent, since it would end LOGIN's
+    /// line and start another.
     pub fn login(mut self, user: &str, password: &Secret) -> Result<Session, Error> {
         let unsendable = |s: &str| s.contains(['\r', '\n', '\0']);
         if unsendable(user) || unsendable(password.expose()) {
@@ -260,10 +260,9 @@ impl Server {
     }
 }
 
-/// Gmail's refusals of a LOGIN, each by the words its answer says it in, and the class it comes to
-/// (`conn_error.refusal`): an App Password needed where a Google password was typed (which is all an account with
-/// Advanced Protection, or one whose Workspace admin switched App Passwords off, hears too), a sign-in Google wants
-/// made on the web first, and IMAP switched off.
+/// Gmail's refusals of a LOGIN, each by the words its answer says it in, and the class it comes to: an App Password
+/// needed where a Google password was typed (which is all an account with Advanced Protection, or one whose Workspace
+/// admin switched App Passwords off, hears too), a sign-in Google wants made on the web first, and IMAP switched off.
 const GOOGLE_SAYS: [(&str, &[&str]); 3] = [
     ("LoginNeedsAppPassword", &["application-specific password", "log in via your web browser"]),
     ("LoginNeedsWebSignIn", &["[webalert", "web login required"]),
@@ -271,8 +270,9 @@ const GOOGLE_SAYS: [(&str, &[&str]); 3] = [
 ];
 
 /// What a server's NO or BAD to LOGIN, with the rest of its line `said`, comes to: a refusal, unless the server says
-/// it can't for now ([UNAVAILABLE], RFC 5530), which is no word on the credential (`login_hold.refuses`). A refusal
-/// Gmail names is its own class, which says what to do (`mm_accounts::connections::quiet`), and holds nothing it said.
+/// it can't for now ([UNAVAILABLE], RFC 5530), which is no word on the credential
+/// (`mm_accounts::login_hold::refuses`). A refusal Gmail names is its own class, which says what to do
+/// (`mm_accounts::connections::quiet`), and holds nothing it said.
 fn login_failed(said: &str) -> Error {
     let low = said.to_ascii_lowercase();
     if low.contains("[unavailable]") {

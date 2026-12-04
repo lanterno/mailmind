@@ -1,5 +1,4 @@
-//! The network: an account's IMAP server, as the Mailbox's sessions reach it (`mailmind.mailbox.adapters.imap` and
-//! the connection `mailmind.accounts.adapters.imap_connection` makes).
+//! The network: an account's IMAP server, as the Mailbox's sessions reach it.
 //!
 //! `Server::connect` opens a connection through `Outside` and starts TLS on it (STARTTLS, or TLS from the first byte),
 //! both `mm-net`'s, and

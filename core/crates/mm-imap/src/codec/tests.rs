@@ -78,11 +78,11 @@ fn an_internaldate_is_when_the_message_arrived_in_unix_seconds() {
 }
 
 #[test]
-fn an_internaldate_reads_as_imaplib_reads_one_and_anything_else_is_none() {
-    // RFC 3501's example, which imaplib's own tests read as 837_596_665.
+fn an_internaldate_reads_in_unix_seconds_and_anything_else_is_none() {
+    // RFC 3501's example.
     assert_eq!(internal_date("17-Jul-1996 02:44:25 -0700"), Some(837_596_665));
     assert_eq!(internal_date("1-jan-2026 13:30:00 +0130"), Some(1_767_268_800));
-    // A day past its month's end runs on, and day 0 back, as calendar.timegm runs them.
+    // A day past its month's end runs on, and day 0 back.
     assert_eq!(internal_date("32-Dec-2025 12:00:00 +0000"), Some(1_767_268_800));
     assert_eq!(internal_date("00-Jan-2026 12:00:00 +0000"), Some(1_767_182_400));
     for text in [

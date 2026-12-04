@@ -1,6 +1,6 @@
-//! IDLE on the wire (tests/contract/test_mail_session_contract.py's "waiting for mail"): a change said ends it, its
-//! time up ends it, DONE goes before anything else and the session takes a command after, and a connection dropped
-//! or interrupted fails at once. The server is scripted on a plain connection, the session made straight over it.
+//! IDLE on the wire: a change said ends it, its time up ends it, DONE goes before anything else and the session takes
+//! a command after, and a connection dropped or interrupted fails at once. The server is scripted on a plain
+//! connection, the session made straight over it.
 
 #![allow(clippy::unwrap_used)]
 

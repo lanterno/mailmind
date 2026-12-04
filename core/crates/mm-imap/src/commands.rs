@@ -1,9 +1,9 @@
-//! The Mailbox's `MailServer` over a logged-in `Session` (`mailmind.mailbox.adapters.imap.imaplib_session`): the
-//! commands a sync, a filing and an undo send, each as the Python app sends it, and their answers read by imap-proto.
+//! The Mailbox's `MailServer` over a logged-in `Session`: the commands a sync, a filing and an undo send, and their
+//! answers read by imap-proto.
 //!
 //! A folder name goes only through `mailbox_arg`, and any other value through `imap_quote`; one that can't be sent is
 //! refused before it reaches the wire, as `BadMailbox` or `BadValue`. A server's NO or BAD is a refusal of the class
-//! `error`, as `imaplib.IMAP4.error` is. An expunge names its UIDs, never the whole folder.
+//! `error`. An expunge names its UIDs, never the whole folder.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -18,7 +18,7 @@ use crate::list::mailbox_arg;
 use crate::names::{gmail_labels, imap_quote};
 use crate::session::{Answer, Error, Session};
 
-/// What a server's NO or BAD to a command is, by its class: `imaplib.IMAP4.error`'s name.
+/// The class of a server's NO or BAD to a command.
 const REFUSED: &str = "error";
 
 fn uid_set(uids: &[u32]) -> String {
@@ -55,7 +55,7 @@ fn imap_day(days: i64) -> String {
     format!("{day:02}-{}-{year:04}", MONTHS[month as usize - 1])
 }
 
-/// A message as APPEND sends it: each line ending a CRLF, as imaplib makes it.
+/// A message as APPEND sends it: each line ending a CRLF, whether it ended a CR, an LF or both.
 fn crlf(raw: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(raw.len() + raw.len() / 32);
     let mut i = 0;
