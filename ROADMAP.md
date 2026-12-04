@@ -2,8 +2,9 @@
 
 Only outstanding work is listed, re-verified against the tree on 2026-11-14: shipped behaviour is
 described in the README and in the code itself, not here. The app is the React one in `web/src`, at `/`,
-served by `uv run python -m mailmind serve`. Each item says what is still missing there or on the server.
-The Rust core's items, the clients' and those on showing and sorting mail were added on 2026-11-13, from the tree.
+served by `mailmind-server` (`just run`), and the Mac app over the same core. Each item says what is still missing
+there or on the server. The Rust core's items, the clients' and those on showing and sorting mail were added on
+2026-11-13, from the tree; those the Python app's removal left were added on 2026-12-04.
 
 Each item links its GitHub issue, which closes when the item leaves this list, and says which items it waits on; the
 issues carry the same links. Items cite functions and symbols rather
@@ -14,8 +15,7 @@ L = a week-plus.
 
 - **PDF preview in the Document Hub** · low value · effort M · [#2](https://github.com/lanterno/mailmind/issues/2) — The Hub previews images in a frame whose sandbox allows nothing
   (`PREVIEW_POLICY` in `mm-server/src/routes/message.rs`). Chromium won't show a PDF in a sandboxed frame, and a same-origin one would break the
-  security model, so a PDF needs a renderer of its own (pdf.js, say), as a new dependency, running with no origin. Waits on the
-  flip (#11): its frame is a new route, and until then the Python app gets fixes only.
+  security model, so a PDF needs a renderer of its own (pdf.js, say), as a new dependency, running with no origin.
 - **Keep the sweep's stored preview true to marks changed elsewhere** · low value · effort S ·
   [#65](https://github.com/lanterno/mailmind/issues/65) — Once a first scan has read the Inbox whole, Sweep's preview
   and the Curate card count from the stored read and star marks (`ScannedInbox`, `StoredPlans`), which a sync reads
@@ -65,14 +65,12 @@ L = a week-plus.
   `EVERY_ACCOUNT`, which waits for every gate: a draft save whose old copy is in another account (`mm_compose::drafting`;
   it needs just the two accounts' gates, which the gates can't take yet), and an undo entry that names no account, as a
   snooze's does (`mm_mailbox::undo`), though undoing a snooze asks no server anything. #3 also asks that
-  `MAILMIND_WORKERS` go once the two weeks on the Rust server (Next up) have soaked a gate for each account.
+  `MAILMIND_WORKERS` go, now that a gate for each account is the only server's default.
 
-## The move to the Rust core
+## The Rust core
 
-Step 3 of the "MailMind client architecture" document is done ([docs/clients.md](docs/clients.md)): the Rust server
-(`core/crates/mm-server`) answers every route the Python app does, the debug routes last, and every served test passes
-on it against the same scripts, as `tests/support/rust_ledger.txt` and `just test-rust` hold. Until the flip, the
-Python app gets fixes only.
+The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the Python app it replaced was removed on
+2026-12-04, with its command line and the test suites that had it as their subject. What that left undone is here.
 
 - **One adapter for each port** · low value · effort S · [#32](https://github.com/lanterno/mailmind/issues/32) — The areas ported side by side left doubles: three
   readers of the rule book (`Database::rules_document`, `RulesDocument`, the Curation store's `RuleBook`), three ways of
@@ -80,43 +78,62 @@ Python app gets fixes only.
   `bound::Names`), two tallies of a sender (`StoredTally`, `ContactMail::card`), two writers of the undo stack
   (`blocks::push_undo`, `mailbox_commands`), and three integer readers beside `mm_kernel::parsed::as_int` (`query::as_int`,
   `body::as_int`, `schema::number`). Keep one of each.
-- **Where the Rust server still answers apart** · low value · effort S · [#33](https://github.com/lanterno/mailmind/issues/33) — Discovery reads a folder's part
+- **Rough edges the port left** · low value · effort S · [#33](https://github.com/lanterno/mailmind/issues/33) — Discovery reads a folder's part
   from its name only (`bound::NamedRoles`), not from what LIST said; a domain that isn't ASCII is lowered and punycoded with
-  no nameprep; a failed sync or reconcile keeps Rust's class name (`Timeout`, `ConnectionRefused`) where Python kept its
-  exception's, and its log line names no account, as a job's `last_error` does in `/api/debug/jobs`, which lists the
-  jobs in another order; a snooze commits twice, its undo entry in a block of its own;
-  a login reads its password from the Keychain each time where Python keeps it for the process. Compose: an attached message/rfc822 is
-  rewritten best-effort (about a third of 1,500 random cases differ from Python's bytes), encoded words a person typed
+  no nameprep; a failed sync or reconcile's log line names no account, as a job's `last_error` does in `/api/debug/jobs`;
+  a snooze commits twice, its undo entry in a block of its own;
+  a login reads its password from the Keychain each time, not once for the process. Compose: an attached message/rfc822 is
+  rewritten best-effort, encoded words a person typed
   are decoded only in UTF-8, ASCII or Latin-1, a few broken-MIME drafts reopen differently, and an original fetched to
-  reply to isn't stored. Expiry: with no INTERNALDATE, a Date of `-0000` is read as UTC, where Python read it as local time. Two Rust servers
-  starting at once on a fresh machine can each make a database key, the second's replacing the first's in the Keychain,
-  where Python's second finds the first's (`database_version::made`). AI (#49): a Claude call that runs out of time says
-  the SDK's longer words on Python ("Request timed out or interrupted…") where Rust says "Request timed out."; a batch's
-  results, at a gateway whose URL has a path, are asked where `results_url` names them on Python and under the URL's
-  path on Rust; and a count of tokens given as a digit string past 2^63−1, or as `true` on the Chat Completions wire,
-  reads as the most or 1 on Python and 0 on Rust.
+  reply to isn't stored. Expiry: with no INTERNALDATE, a Date of `-0000` is read as UTC, not as local time. Two servers
+  starting at once on a fresh machine can each make a database key, the second's replacing the first's in the Keychain
+  (`database_version::made`). A password written in `mailmind.config.json` itself reads as no password, and nothing
+  says the file holds a secret that should be moved out. A GentleMail account's connector keeps an unencrypted
+  file of ids under `~/Library/Application Support/MailMind/GentleMail`, beside the rule that a person's data goes in the
+  database. AI (#49): a batch's results, at a gateway whose URL has a path, are asked under the URL's path, not where
+  `results_url` names them.
 - **The rarer broken MIME parameters** · low value · effort M · [#48](https://github.com/lanterno/mailmind/issues/48) — A scan of the `name` and
-  `filename` parameters found broken mail the core reads apart from Python, which the property tests rarely draw: a stray
+  `filename` parameters found broken mail the core reads in ways worth a second look: a stray
   quote in an earlier parameter, a value or name starting with a tspecial, `*` or `\`, an apostrophe in an unquoted value,
   an unclosed comment in the type, and three two-byte boundary cases. Decide each by the RFCs and mail clients, and mend
-  the core where Python's reading is the sound one.
-- **Two mailbox browser tests that fail now and then on the Rust server** · low value · effort S · [#50](https://github.com/lanterno/mailmind/issues/50) — Under
-  `just test-rust`'s four browsers, archiving that opens the next message sometimes logs a 404, and `g` then a letter
-  sometimes hasn't changed the folder within 5 s; each passes alone. Find the request that 404s and what the folder
-  switch waits on, and have the page or the test wait on what it means, not on the clock.
-- **Python browser tests that fail now and then only on CI's served run** · low value · effort S · [#66](https://github.com/lanterno/mailmind/issues/66) —
-  Two autosave tests in `test_compose.py` count saves against the clock, `test_docs.py`'s server stops before its test,
-  `test_suggestions.py`'s renumber logs a 404, and three more (`test_details.py`, `test_guide.py`, the Hub's axe check)
-  look before the server has settled what it shows; all pass on a Mac. Have the page or the test wait on what it means.
-- **Backfill several messages a FETCH on the Python server** · low value · effort S ·
-  [#59](https://github.com/lanterno/mailmind/issues/59) — The Rust server's backfill asks for a folder's dozen in one
-  FETCH; the Python app's (`Syncing.backfill_round`) fetches one message at a time. Worth it only if the flip (#11)
-  waits long; otherwise it closes with the flip.
-- **The flip** · high value · effort M · [#11](https://github.com/lanterno/mailmind/issues/11) — Step 4: when the served suites pass against both servers and the owner has used
-  the Rust server daily for two weeks (`just run-rust`), the Python server goes. Step 3 is done, so it waits only on
-  those two weeks; `/api/debug/health`, `/api/debug/jobs` and `/api/debug/ai` say how the jobs, the queues and AI
-  spending stand meanwhile. Then step 5 moves the page from routes to the core's views and commands, screen by screen,
-  starting with the message list.
+  the core where its reading isn't the sound one.
+- **Browser tests that fail now and then** · low value · effort S · [#50](https://github.com/lanterno/mailmind/issues/50) — Under
+  `just test-browser`'s four browsers, archiving that opens the next message sometimes logs a 404, `g` then a letter
+  sometimes hasn't changed the folder within 5 s, and `test_floats.py`'s send countdown once ran ahead of its test; each
+  passes alone. Find the request that 404s and what each waits on, and have the page or the test wait on what it means,
+  not on the clock.
+- **The sanitizer's output in real browsers** · medium value · effort M · [#82](https://github.com/lanterno/mailmind/issues/82) — `mm-content/tests/sanitize.rs`
+  holds the sanitizer's own cases, but nothing parses its output in Chromium or Firefox and parses it again (the
+  mutation-XSS check), checks that sanitizing twice changes nothing, runs the 4,000 seeded inputs, or covers eight
+  mutation cases that had no Rust sibling. The frame's sandbox stays the boundary; this is the defence behind it.
+- **Hold `mm-imap` to a real IMAP server** · medium value · effort M · [#83](https://github.com/lanterno/mailmind/issues/83) — Nothing in `core/` runs `mm-imap`
+  against Dovecot, and the fake IMAP server every suite uses (`tests/fakes/imap_server.py`) is held to no real server
+  and to no tests of its own. Run both against Dovecot in Docker, on the same cases.
+- **Security tests that went with the Python suites** · medium value · effort M · [#84](https://github.com/lanterno/mailmind/issues/84) — No CR, LF or NUL in
+  what goes to IMAP, and a LOGIN whose password holds a line break; no LOGIN or AUTH past a pin that doesn't match, and
+  SMTP's own pin; every route walked with secrets planted in what fails; the cases on `/api/message/body.html` and the
+  attachment preview's refusals; Bcc on every path; a plan token under two confirms at once and across a restart. An
+  audit listed them: check each against `core/crates/*/tests` before writing it.
+- **Reliability tests that went with the Python suites** · low value · effort M · [#85](https://github.com/lanterno/mailmind/issues/85) — The generative state
+  machine over the change queue and Undo, an account whose server never answers not delaying another, and
+  `mailmind-server` stopping cleanly on Ctrl-C.
+- **Set an expiry rule from the page** · medium value · effort S · [#86](https://github.com/lanterno/mailmind/issues/86) — The hourly job applies each rule's
+  shelf life and `GET /api/rules` lists them, but only the command line set one or previewed a round. No route writes
+  `expire_hours` (`mm_curation::rulebook`): add the change to `POST /api/rules`, a preview, and the control in the
+  rules drawer and the Mac app.
+- **Maintenance the command line did** · low value · effort M · [#87](https://github.com/lanterno/mailmind/issues/87) — Nothing compacts the database file
+  (`db compact`), regroups stored copies into conversations (`Threader::regroup` has no caller), moves every account's
+  password into the Keychain at once, says whether each credential resolves without a sync, or shows AI spending by
+  day as a table. Decide which are wanted, as subcommands of `mailmind-server` or in Settings.
+- **What nothing holds the schema document to** · low value · effort M · [#88](https://github.com/lanterno/mailmind/issues/88) — `api/openapi.json` is kept by
+  hand. The served suites hold each JSON answer they get to it (`tests/support/schema_document.py`), but not a request
+  (the fields a POST's schema declares against those `mm-server/src/schema.rs` reads, a closed set beyond
+  `test_http_closed_sets.py`), nor that the document's paths are the router's.
+- **Comments and test names that still describe the Python app** · low value · effort M · [#89](https://github.com/lanterno/mailmind/issues/89) — About 900
+  comment lines in `core/crates` name a Python module or say what Python did, and helpers are named for it
+  (`python_str`, `python_float`). Reword them to say what the code does, a crate at a time.
+- **Step 5: the page on the core's views** · high value · effort L · [#90](https://github.com/lanterno/mailmind/issues/90) — The page moves from routes to the core's views and
+  commands (`mm-app`), screen by screen, starting with the message list.
 
 ## The clients
 
@@ -183,16 +200,15 @@ Python app gets fixes only.
 - **Reclassify mail sorted under the old patterns** · medium value · effort S · [#20](https://github.com/lanterno/mailmind/issues/20) — the core's classifier
   (`mm_curation::classifier`) no longer matches its patterns inside longer words, but mail sorted before keeps its bucket:
   only rows a rule covers are sorted again.
-- **A lone surrogate in a sender's name** · low value · effort S · [#21](https://github.com/lanterno/mailmind/issues/21) — the core reads one as U+FFFD where Python read it as
-  itself, so two addresses that differ only there match one rule (the strict xfail in
-  `tests/unit/curation/test_classifier_in_rust.py`). No Rust string holds one: the test goes with Python at the flip (#11),
-  and then the question is only whether the core should compare such addresses as the bytes the server sent.
+- **A lone surrogate in a sender's name** · low value · effort S · [#21](https://github.com/lanterno/mailmind/issues/21) — the core reads one as U+FFFD,
+  so two addresses that differ only there match one rule. No Rust string holds one: the question is whether the core
+  should compare such addresses as the bytes the server sent.
 - **Say when each snooze preset wakes** · low value · effort S · [#45](https://github.com/lanterno/mailmind/issues/45) — Meadow's snooze menu shows
   each preset's time beneath it. Only the server and the core work those times out (`wake_time`), and no route returns
   them, so the Mac app's chooser and the page's `SnoozeMenu` only name the presets: a route, or a field on one, that
   says each preset's time from the same function.
-- **Simplify the search grammar after the flip** · low value · effort S · [#22](https://github.com/lanterno/mailmind/issues/22) — `mm_discovery` copies Python's quirks (its
-  `fromisoformat`, a Unicode 16 case table) only so the two answer alike. Once Python goes (#11), keep strict `before:` and
+- **Simplify the search grammar** · low value · effort S · [#22](https://github.com/lanterno/mailmind/issues/22) — `mm_discovery` copies Python's quirks (its
+  `fromisoformat`, a Unicode 16 case table) from when the two had to answer alike. Keep strict `before:` and
   `after:` dates and Rust's own Unicode.
 
 ## The desktop app
@@ -238,10 +254,9 @@ implementation.
 
 ## Next up
 
-1. **The owner's two weeks on the Rust server** (high) — step 3 is done: every route the Python app answers is served
-   there, the debug routes too, and a message whose body isn't stored opens. `just run-rust` starts them, in place of
-   `just run`, and so does the Mac app, which runs only the Rust core; they end in the flip (#11), which waits on
-   nothing else. A gate for each account, the Rust server's default, soaks in them too.
+1. **What the Python app's removal left untested** (medium) — the sanitizer's output in real browsers
+   ([#82](https://github.com/lanterno/mailmind/issues/82)), `mm-imap` against a real server ([#83](https://github.com/lanterno/mailmind/issues/83)) and the security cases ([#84](https://github.com/lanterno/mailmind/issues/84)), then a way to
+   set an expiry rule ([#86](https://github.com/lanterno/mailmind/issues/86)).
 2. **Developer ID signing** (medium) — the Mac app signed and notarized
    ([#42](https://github.com/lanterno/mailmind/issues/42)), which waits on the owner's Apple account.
 3. **`just audit` fails on two new npm advisories** (small) — cross-spawn 7.0.6 and minimatch 10.2.6 in
