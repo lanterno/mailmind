@@ -57,12 +57,15 @@ final class ShownImages {
 
 /// The senders whose remote images always show, once a person has said so (`/api/sender/images`). The server keeps
 /// them, and says of each message it opens whether its sender is one (`images_allowed`). What a person says in this
-/// run is kept here beside it, since a message opened before they said it carries the older answer.
+/// run is kept here beside it, since a message opened before they said it carries the older answer. Settings lists
+/// them all (`kept`), each with a way to let it go.
 @MainActor
 @Observable
 final class ImageSenders {
     static let shared = ImageSenders()
     private var said: [String: Bool] = [:]
+    /// Every sender the server keeps, in its order, as last read (`read`) and changed since: nil until it has been.
+    private(set) var kept: [String]?
 
     /// An address as the list holds one, or nil for what isn't an address.
     static func key(_ address: String?) -> String? {
@@ -84,11 +87,22 @@ final class ImageSenders {
         return said[key] ?? opened.imagesAllowed
     }
 
-    /// Have the server keep `address` (or let it go), and hold its answer for the messages already open.
+    /// Have the server keep `address` (or let it go), and hold its answer for the messages already open and the list
+    /// Settings shows.
     func set(_ address: String, allow: Bool, routes: any OverLimitRoutes) async throws {
         let answer = try await routes.post(API.Post.SenderImages.self,
                                            API.SenderImagesBody(address: address, allow: allow))
         said[answer.address] = answer.allow
         if let key = Self.key(address) { said[key] = answer.allow }
+        if var list = kept {
+            list.removeAll { $0 == answer.address }
+            if answer.allow { list.append(answer.address) }
+            kept = list
+        }
+    }
+
+    /// Read the senders the server keeps, as Settings opens.
+    func read(routes: any RouteCaller) async throws {
+        kept = try await routes.get(API.Get.SenderImages.self, [:]).senders
     }
 }

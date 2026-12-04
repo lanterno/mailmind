@@ -89,6 +89,7 @@ struct GeneralPane: View {
                         Keys like e, r and j act on the mail without ⌘. Turn them off to use only ⌘ shortcuts.
                         """), isOn: status.preference(\.singleKeys) { .init(singleKeys: $0) })
                 }
+                ImageSendersSection(status: status)
                 OpenAtLoginCard()
                 ReadOnlySection(status: status)
                 BackupSection(status: status)
@@ -108,6 +109,69 @@ struct GeneralPane: View {
     /// No bounds of its own: the server holds the window to its limits and says them when it refuses one.
     private var undoSend: Binding<Int> {
         Preference(status: status, read: \.undoSendSeconds, change: { .init(undoSendSeconds: $0) }, fallback: 10).binding
+    }
+}
+
+/// Remote images: the senders whose images always show, as the server keeps them, each with a way to let it go, as
+/// the page's Preferences list them (`ImageSenders.tsx`). Saying one always shows is the reader's ("Always for this
+/// sender"); this is the only way out besides a message of theirs.
+struct ImageSendersSection: View {
+    let status: AppStatus
+    var senders = ImageSenders.shared
+    /// Whether the list couldn't be read.
+    @State private var unread = false
+    @Environment(\.meadow) private var meadow
+
+    var body: some View {
+        DeskSideCard(title: String(localized: "Remote images"), icon: .image) {
+            if let words = Self.help(kept: senders.kept, unread: unread) { SettingHelp(words) }
+            ForEach(senders.kept ?? [], id: \.self) { address in
+                SettingLine(address) {
+                    Button("Remove") { remove(address) }
+                        .meadowButton(small: true)
+                        .accessibilityLabel(String(localized: "Stop always showing images from \(address)"))
+                }
+            }
+        }
+        .task {
+            guard let core = status.core else { return }
+            do {
+                try await senders.read(routes: core)
+                unread = false
+            } catch {
+                unread = senders.kept == nil
+            }
+        }
+    }
+
+    /// What the card says above the list: why there is none, or what the list does.
+    static func help(kept: [String]?, unread: Bool) -> String? {
+        if unread { return String(localized: "Couldn’t read the senders whose images always show.") }
+        guard let kept else { return nil }
+        return kept.isEmpty
+            ? String(localized: "No sender’s images always show. In a message, “Always for this sender” shows them from then on.")
+            : String(localized: "Their images load as each message opens. Removed, a sender’s wait until you ask, one message at a time.")
+    }
+
+    /// Why a sender couldn't be let go, in the server's words where it has some, read only's where that was why.
+    static func couldnt(_ error: any Error) -> String {
+        let why = (error as? Problem)?.detail ?? ""
+        return ReadOnlyWords.said(error, else: why.isEmpty ? String(localized: "Couldn’t remove")
+                                                           : String(localized: "Couldn’t remove: \(why)"))
+    }
+
+    /// Let `address` go: the server forgets it, and its images wait to be asked for again.
+    private func remove(_ address: String) {
+        guard let core = status.core else { return }
+        let senders = senders
+        Task {
+            do {
+                try await senders.set(address, allow: false, routes: core)
+                status.say(String(localized: "Images from \(address) wait to be asked for again"))
+            } catch {
+                status.say(Self.couldnt(error), refused: true)
+            }
+        }
     }
 }
 
