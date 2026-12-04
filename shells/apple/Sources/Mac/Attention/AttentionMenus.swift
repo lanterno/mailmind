@@ -69,7 +69,8 @@ struct SnoozeMenu: View {
 }
 
 /// When to bring the mail back, as the mockup's snooze popover asks after `h` (`snoozeMenu()`): one of the presets
-/// (keys 1 to 4), or a day and an hour of a person's own, which the window asks in a dialog of its own; and in
+/// (keys 1 to 4), each with when it wakes under it once the server has said (asked as the chooser opens, as the
+/// page's menu asks), or a day and an hour of a person's own, which the window asks in a dialog of its own; and in
 /// Snoozed, bringing it back now. Its keys come through `menu`, as a popover's do.
 struct SnoozeChooser: View {
     let copies: [MailCopy]
@@ -77,10 +78,16 @@ struct SnoozeChooser: View {
     var canUnsnooze = false
     let menu: MeadowMenuModel
     let close: @MainActor () -> Void
+    /// When each preset wakes, as the server said as the chooser opened.
+    @State private var wakes: [API.SnoozePreset: Int] = [:]
 
     var body: some View {
-        MeadowMenu(parts: parts, width: 260, model: menu, close: close, label: Self.title(copies.count))
+        // A preset's second line wants room for the focus ring on the item above it.
+        MeadowMenu(parts: Self.parts(copies: copies, wakes: wakes, canUnsnooze: canUnsnooze, model: model,
+                                     pick: pick),
+                   width: 260, model: menu, close: close, label: Self.title(copies.count), ringRoom: !wakes.isEmpty)
             .onAppear { listen() }
+            .task { wakes = await model.wakes() }
     }
 
     /// What the chooser and the dialog for a time of one's own are headed.
@@ -88,10 +95,16 @@ struct SnoozeChooser: View {
         count == 1 ? String(localized: "Snooze until") : String(localized: "Snooze \(count) until")
     }
 
-    private var parts: [MeadowMenu.Part] {
+    /// The chooser's title, its presets (with when each wakes, where the server said), a time of one's own, and in
+    /// Snoozed, Unsnooze.
+    static func parts(copies: [MailCopy], wakes: [API.SnoozePreset: Int], canUnsnooze: Bool, model: AttentionModel,
+                      now: Date = AppSeams.clock.now,
+                      pick: @escaping @MainActor (Snoozing) -> Void) -> [MeadowMenu.Part]
+    {
         var parts: [MeadowMenu.Part] = [.title(Self.title(copies.count))]
         for (index, preset) in API.SnoozePreset.allCases.enumerated() {
-            parts.append(.item(MeadowMenuItem(id: preset.rawValue, title: Snoozing.words(preset),
+            parts.append(.item(MeadowMenuItem(id: preset.rawValue, title: Snoozing.words(preset, at: now),
+                                              detail: wakes[preset].map { Snoozing.wakeWords($0, now: now) },
                                               keys: ["\(index + 1)"]) { pick(.preset(preset)) }))
         }
         parts.append(.rule)

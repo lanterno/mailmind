@@ -26,6 +26,27 @@ enum Snoozing: Hashable, Sendable {
     static func laterTodayIsTomorrow(at now: Date, calendar: Calendar = .current) -> Bool {
         !calendar.isDate(now.addingTimeInterval(3 * 3600), inSameDayAs: now)
     }
+
+    /// When a preset wakes (`until`, seconds, as the server works it out), short and on this Mac's clock, as the
+    /// chooser says it under each, in the page's words (`presets.ts`' `wakeWords`): "Today, 3:00 PM", "Tomorrow,
+    /// 8:00 AM", a day of the coming week ("Sat, 8:00 AM"), and past that its date too ("Mon, Nov 9, 8:00 AM"), so a
+    /// week on from today isn't taken for today.
+    static func wakeWords(_ until: Int, now: Date = AppSeams.clock.now, calendar: Calendar = .current,
+                          locale: Locale = .current) -> String
+    {
+        let date = Date(timeIntervalSince1970: TimeInterval(until))
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar,
+                                                   timeZone: calendar.timeZone))
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
+                                           to: calendar.startOfDay(for: date)).day ?? 0
+        switch days {
+        case 0: return String(localized: "Today, \(time)")
+        case 1: return String(localized: "Tomorrow, \(time)")
+        case 2..<7: return "\(date.formatted(style.weekday(.abbreviated))), \(time)"
+        default: return "\(date.formatted(style.weekday(.abbreviated).month(.abbreviated).day())), \(time)"
+        }
+    }
 }
 
 /// A whole conversation, as a verb on it names it to the server: its account and thread.
@@ -110,6 +131,15 @@ final class AttentionModel {
             return (SnoozeWords.said(until: snoozed.until, count: copies.count, subject: subject),
                     String(localized: "Snooze"))
         }
+    }
+
+    /// When each preset would wake if chosen now, as the server works it out (`/api/snooze/presets`), asked each time
+    /// the chooser opens since Later today moves on; none where it didn't answer, and the chooser says only the
+    /// presets' names.
+    func wakes() async -> [API.SnoozePreset: Int] {
+        guard let routes = link.routes,
+              let answer = try? await routes.get(API.Get.SnoozePresets.self, [:]) else { return [:] }
+        return Dictionary(answer.presets.map { ($0.preset, $0.until) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Brought back now: off the Snoozed stack, the one place it is offered, so it leaves the list shown.
