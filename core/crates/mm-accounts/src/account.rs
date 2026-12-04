@@ -9,7 +9,7 @@ use mm_kernel::seams::Secret;
 use mm_kernel::{parsed, text};
 use serde_json::{Map, Value, json};
 
-use crate::credential::CredentialRef;
+use crate::credential::{self, CredentialRef, Style};
 
 /// What an account's type gives the keys its entry leaves out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,7 +159,7 @@ pub fn masked_row(entry: &Value) -> Result<Value, Malformed> {
     row.insert("smtp_starttls".into(), smtp.starttls);
     row.insert("disabled".into(), Value::Bool(entry.get("disabled").is_some_and(truthy)));
     row.insert("defaults_applied".into(), Value::Object(applied));
-    row.insert("credential".into(), CredentialRef::parse(entry.get("credential")).masked());
+    row.insert("credential".into(), credential::masked_of(entry));
     row.insert("signature".into(), or(entry.get("signature"), json!("")));
     Ok(Value::Object(row))
 }
@@ -172,7 +172,12 @@ pub struct Account {
     pub host: Value,
     pub port: Value,
     pub starttls: bool,
+    /// Where its secret is, as the entry names it. Never the secret: a password the file holds itself is left out
+    /// (`password_in_file` says there was one).
     pub credential: Value,
+    /// The only password the entry has is one the file holds itself (`credential::only_in_file`), which MailMind
+    /// never uses: the account has none to log in with.
+    pub password_in_file: bool,
     pub strip_spaces: bool,
     /// The name the page shows for it, when the entry gives one that isn't blank.
     pub alias: Option<String>,
@@ -214,7 +219,11 @@ impl Account {
             host: imap.host,
             port: imap.port,
             starttls: truthy(&imap.starttls),
-            credential: entry.get("credential").cloned().unwrap_or_else(|| json!({})),
+            credential: match entry.get("credential") {
+                Some(named) if CredentialRef::parse(Some(named)).style != Some(Style::Plain) => named.clone(),
+                _ => json!({}),
+            },
+            password_in_file: credential::only_in_file(entry),
             strip_spaces: strip_for(entry),
             alias: entry
                 .get("alias")

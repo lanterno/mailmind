@@ -8,7 +8,9 @@
 //! incoming one let MailMind in, says reading mail works.
 
 use crate::connections::{GMAIL_APP_PASSWORD, GMAIL_IMAP_OFF, GMAIL_REFUSED, GMAIL_WEB_SIGN_IN, NO_PASSWORD};
+use crate::directory::PLAINTEXT;
 use crate::draft::{BAD_PORT, BAD_SMTP_PORT};
+use crate::ports::LoginTrouble;
 use crate::presets::{self, Link, Provider};
 
 /// What the person is told, and where they may go next.
@@ -39,6 +41,18 @@ fn provider(whose: Whose<'_>) -> Option<&'static Provider> {
 
 fn said(says: impl Into<String>, link: Option<Link>) -> Said {
     Said { says: says.into(), link }
+}
+
+/// What an account whose only password is written in `mailmind.config.json` is told: that one is never used, and
+/// where it goes instead. It holds nothing of the file's.
+pub const PASSWORD_IN_FILE: &str = "mailmind.config.json holds this account's password itself, and MailMind never \
+                                    uses a password written there. Type the password in Settings: MailMind keeps it \
+                                    in this Mac's Keychain and takes it out of the file.";
+
+/// What a test's `trouble` says, `error` being `quiet`'s word for it (`said_of`). A password the file holds itself
+/// reads to `quiet` as no password, which it is to a server, and says here why there is none.
+pub fn said_for(trouble: LoginTrouble, error: &str, whose: Whose<'_>, outgoing: bool) -> Said {
+    if trouble.0 == PLAINTEXT.class { said(PASSWORD_IN_FILE, None) } else { said_of(error, whose, outgoing) }
 }
 
 /// What a test's trouble says: `error` is `quiet`'s word for it, at the incoming server, or at the outgoing one when

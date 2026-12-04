@@ -42,7 +42,8 @@ pub fn quiet(trouble: LoginTrouble) -> &'static str {
         "TLSPinMismatch" => "certificate changed",
         // A 1Password read that failed: Python's words say so of one whose reference names its `password` field.
         "LoginRefused" | "LoginUnavailable" | "Unsendable" | "OpReadFailed" => "AUTHENTICATIONFAILED",
-        "NoCredential" => NO_PASSWORD,
+        // A password the file holds itself is never used, so there is none; `login_words` says where to put it.
+        "NoCredential" | "PlaintextSecret" => NO_PASSWORD,
         "ConnectionRefused" => "connection refused",
         "Timeout" => "timeout",
         "NameNotResolved" => "host not found",
@@ -165,10 +166,11 @@ impl Connections {
                 let (error, said) = match trouble {
                     Tried::Login(trouble) => {
                         let error = quiet_for(trouble, kind.as_deref());
-                        (error.to_owned(), login_words::said_of(error, whose, false))
+                        (error.to_owned(), login_words::said_for(trouble, error, whose, false))
                     }
                     Tried::Outgoing(trouble) => {
-                        (format!("SMTP {}", quiet(trouble)), login_words::said_of(quiet(trouble), whose, true))
+                        let error = quiet(trouble);
+                        (format!("SMTP {error}"), login_words::said_for(trouble, error, whose, true))
                     }
                 };
                 json!({"ok": true, "connect": false, "email": email, "error": error, "says": said.says,

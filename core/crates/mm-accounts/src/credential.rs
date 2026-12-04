@@ -9,12 +9,16 @@
 //!
 //! An entry naming two gets the first of keychain, env, proton_bridge, op; one naming plain, or a bare string, reads
 //! as the style "plain" only so it can be refused. No credential may name the item the database's key is kept in.
+//!
+//! The file never holds a secret itself. A password a person wrote there, as a plain credential or under a key of
+//! the entry's own (`PASSWORD_KEYS`), is never used: the account says so (`only_in_file`), and Settings keeps one
+//! typed there in the Keychain.
 
 use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::errors::Problem;
 use mm_kernel::seams::Secret;
 use mm_kernel::{parsed, text};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::account::truthy;
 
@@ -52,6 +56,41 @@ pub fn api_key_who(provider: AiProvider) -> &'static str {
 /// The Keychain item MailMind keeps `email`'s password in.
 pub fn account_item(email: &str) -> String {
     format!("account:{email}")
+}
+
+/// The keys of an account's entry a person may write its password under by hand. MailMind reads none of them.
+pub const PASSWORD_KEYS: [&str; 3] = ["password", "pass", "app_password"];
+
+/// Whether `entry` holds a password under a key of its own (`PASSWORD_KEYS`).
+fn beside_the_credential(entry: &Map<String, Value>) -> bool {
+    PASSWORD_KEYS.iter().any(|key| entry.get(*key).is_some_and(truthy))
+}
+
+/// Whether the file holds a password in `entry` itself, as its credential or beside it: a secret in a file, which a
+/// start warns of, whether or not the account has a credential it logs in with.
+pub fn written_in(entry: &Map<String, Value>) -> bool {
+    CredentialRef::parse(entry.get("credential")).holds_secret() || beside_the_credential(entry)
+}
+
+/// Whether the only password `entry` has is one the file holds itself, which MailMind never uses: its credential is
+/// one, or names nothing to read while a key of the entry's own holds one. Such an account has no password to log in
+/// with, and says why.
+pub fn only_in_file(entry: &Map<String, Value>) -> bool {
+    let named = CredentialRef::parse(entry.get("credential"));
+    match named.style {
+        Some(Style::Plain) => named.holds_secret() || beside_the_credential(entry),
+        None | Some(Style::Unknown) => beside_the_credential(entry),
+        Some(_) => false,
+    }
+}
+
+/// An entry's credential as the API may show it (`CredentialRef::masked`): one whose only password is written in the
+/// file shows as the style "plain", not set, since MailMind has none it will use.
+pub fn masked_of(entry: &Map<String, Value>) -> Value {
+    if only_in_file(entry) {
+        return json!({"style": "plain", "set": false});
+    }
+    CredentialRef::parse(entry.get("credential")).masked()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +193,11 @@ impl CredentialRef {
         &self.version
     }
 
+    /// Whether this is a secret the file holds itself: `{"plain": ...}` or a bare string, and not an empty one.
+    pub fn holds_secret(&self) -> bool {
+        self.style == Some(Style::Plain) && truthy(&self.named)
+    }
+
     /// The credential as the API may show it: its style and whether it is set, and only ever a pointer. Never a value,
     /// a length, a prefix or a hash.
     pub fn masked(&self) -> Value {
@@ -166,6 +210,8 @@ impl CredentialRef {
             Some(Style::Op) => json!({"style": "op", "set": truthy(&self.named), "ref": self.named}),
             Some(Style::Env) => json!({"style": "env", "set": truthy(&self.named), "var": self.named}),
             Some(Style::Unknown) => json!({"style": "unknown", "set": false}),
+            // A secret the file holds itself is never used, so none is set.
+            Some(Style::Plain) => json!({"style": "plain", "set": false}),
             Some(style) => json!({"style": style.name(), "set": truthy(&self.named)}),
             None => json!({"style": null, "set": false}),
         }

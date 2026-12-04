@@ -175,6 +175,17 @@ impl App {
                 .reading_variables(Arc::new(environment.clone()))
                 .reading_bridge(environment.bridge()),
         );
+        // A password the file holds itself is never used (`mm_accounts::directory::PLAINTEXT`): the app starts all
+        // the same, each such account says so, and the log says it once, by their count alone.
+        if let Ok(written @ 1..) = directory.passwords_in_file() {
+            mm_kernel::log::warning(
+                "accounts",
+                "mailmind.config.json holds the password of %(count)s account(s) itself, which MailMind never uses: \
+                 type each in Settings, which keeps it in the Keychain and takes it out of the file",
+                &[(mm_kernel::log::Field::Count, &written.to_string())],
+                None,
+            );
+        }
         // Every session logs in through `login`, which holds back a login its server refused; a refusal, and an
         // account's change, are heard by its logins. This process's own key names each login.
         let mut login_key = [0u8; 32];

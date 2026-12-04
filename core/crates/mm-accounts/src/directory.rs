@@ -22,6 +22,9 @@ use crate::preferences;
 const MALFORMED: Fault = Fault::new("MalformedConfig");
 const TAG: &str = "accounts";
 const NO_CREDENTIAL: Fault = Fault::new("NoCredential");
+/// The only password an account has is one `mailmind.config.json` holds itself, which MailMind never uses: nothing
+/// was sent to a server, and the password is to be typed in Settings, which keeps it in the Keychain.
+pub const PLAINTEXT: Fault = Fault::new("PlaintextSecret");
 const KEYCHAIN: Fault = Fault::new("KeychainProblem");
 /// A credential kept where the Directory was given no way to read it: a variable, or 1Password.
 const NOT_YET: Fault = Fault::new("CredentialStyleNotOnTheRustServerYet");
@@ -215,8 +218,16 @@ impl Directory {
         Ok(faces)
     }
 
+    /// How many accounts' entries hold a password themselves (`credential::written_in`), disabled ones too: what a
+    /// start warns of. A count alone, so the warning names no account.
+    pub fn passwords_in_file(&self) -> Result<usize, Fault> {
+        let raw = self.file.read()?;
+        Ok(Directory::entries(&raw)?.iter().filter_map(Value::as_object).filter(|e| credential::written_in(e)).count())
+    }
+
     /// The password an account logs in with. A credential that names nothing to read, or a secret that isn't there,
-    /// is a fault, as it is in the Python app. A 1Password read is kept for the process, its spaces taken out for an
+    /// is a fault, as it is in the Python app; a password the file holds itself is never read, and is a fault of its
+    /// own (`PLAINTEXT`). A 1Password read is kept for the process, its spaces taken out for an
     /// account that asks for that (`strip_spaces`, a Gmail app password), and so is the Bridge's password (`bridge`).
     pub fn password(&self, account: &Account) -> Result<Secret, Fault> {
         let credential = CredentialRef::parse(Some(&account.credential));
@@ -239,6 +250,7 @@ impl Directory {
                 None => Err(NOT_YET),
             },
             Some(Style::ProtonBridge) => self.bridge.password(&*self.keychain, self.op.as_deref()),
+            _ if account.password_in_file => Err(PLAINTEXT),
             _ => Err(NO_CREDENTIAL),
         }
     }
@@ -485,6 +497,11 @@ impl Directory {
             let saved_as = email_of(entry)?;
             let own = credential::account_item(&saved_as);
             entry.insert("credential".into(), self.kept(&own, typed_for(entry, new), old)?);
+            // The account has a credential a person chose in Settings: a password written beside it goes from the
+            // file, which holds no secret.
+            for key in credential::PASSWORD_KEYS {
+                entry.shift_remove(key);
+            }
             if credential::names(old, &own) && !credential::names(entry.get("credential"), &own) {
                 self.let_go(&saved_as)?;
             }
