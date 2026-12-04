@@ -4,8 +4,8 @@ Nothing here, or in any test, imports the server: it is a program the suites sta
 behind its test launcher) and reach over HTTP. Before any test runs, this takes every MAILMIND_* variable a developer
 exported out of the environment, and any Claude key, sets the database key every test and every program it starts
 encrypts with (MAILMIND_DB_KEY, never the Keychain's), and installs the tripwire in support/guard.py, which makes the
-stand-in for the login Keychain. The three modes the suite passes under either way stay (MAILMIND_WORKERS, MAILMIND_POOL
-and MAILMIND_WARM_FOLDERS), so every test starts in the full profile and one that wants another sets it. With
+stand-in for the login Keychain. The two modes the suite passes under either way stay (MAILMIND_POOL and
+MAILMIND_WARM_FOLDERS), so every test starts in the full profile and one that wants another sets it. With
 MAILMIND_HOME gone, a test that forgets data_dir lands nowhere, and the tripwire guards the directory it named as it
 guards the repo root. Every test then fails if the tripwire refused anything during it. The API itself is a local fake
 (fakes/anthropic_api.py) for the whole session; it refuses every call that lacks its key, and the `ai` fixture supplies
@@ -27,9 +27,9 @@ import stored
 _home = os.environ.get("MAILMIND_HOME", "")
 # What a developer exported reaches no test, so each starts from the defaults: every variable of MailMind's, the ones the
 # harness hands a server it starts (MAILMIND_TEST_*, which a fixture sets for its test) among them, and the AI provider's.
-# The modes the whole suite is meant to pass under either way are the exception, so `MAILMIND_WORKERS=account` runs it
-# under a gate for each account.
-_MODES = {"MAILMIND_WORKERS", "MAILMIND_POOL", "MAILMIND_WARM_FOLDERS"}
+# The modes the whole suite is meant to pass under either way are the exception, so `MAILMIND_WARM_FOLDERS=1` runs it
+# with warm folders.
+_MODES = {"MAILMIND_POOL", "MAILMIND_WARM_FOLDERS"}
 _PROVIDER = ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")
 for _variable in [name for name in os.environ if name.startswith("MAILMIND_") or name in _PROVIDER]:
     if _variable not in _MODES:

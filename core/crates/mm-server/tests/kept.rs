@@ -230,8 +230,8 @@ fn a_folder_renamed_that_the_kept_connection_has_selected_logs_it_out_and_the_ne
 }
 
 #[test]
-fn with_one_gate_for_every_account_each_still_keeps_its_own() {
-    let w = world(inboxes(), &[ADA, BEA], &[("MAILMIND_WORKERS", "one")]);
+fn each_account_keeps_a_connection_of_its_own() {
+    let w = world(inboxes(), &[ADA, BEA], &[]);
     for uid in [1, 2] {
         job(&w, ADA, uid);
         job(&w, BEA, uid);

@@ -1,6 +1,6 @@
 """An account whose server never answers holds up no other account's work, over HTTP: with a gate for each account
-(`mm_mailbox::gates`, unless MAILMIND_WORKERS says one for all), Bea's server taking a command and saying nothing delays
-only what is asked of Bea.
+(`mm_mailbox::gates`), Bea's server taking a command and saying nothing delays
+only what is asked of Bea. A draft whose old copy is in another account waits only for those two accounts' gates.
 
 The server answers each request on a thread of its own, so a request that waits on Bea's server holds her gate while the
 test asks for Ada's mail, and nothing here is timed: Ada's work is done while Bea's request still waits, and what must
@@ -13,22 +13,14 @@ lets another account's in.
 import threading
 from urllib.parse import urlencode
 
-import pytest
-
 import stored
 from fixtures import world as w
 from waiting import wait_until
 from world_helpers import server_boxes
 
 BEAS = "bea-inbox-01-client.eml"
+CYS = "cy-inbox-03-unrelated.eml"
 RECEIPT, NEWSLETTER, BUILD = "ada-inbox-05-receipt.eml", "ada-inbox-03-newsletter.eml", "ada-inbox-04-ci.eml"
-
-
-@pytest.fixture(autouse=True)
-def a_gate_for_each_account(monkeypatch):
-    """Named before `app`, so the server starts with it: the suite also runs whole under MAILMIND_WORKERS=one, where a
-    server that never answers holds up every account, as docs/concurrency.md says."""
-    monkeypatch.setenv("MAILMIND_WORKERS", "account")
 
 
 def body_of(world, name):
@@ -90,3 +82,33 @@ def test_a_queued_change_goes_while_an_older_one_waits_on_another_accounts_serve
         world.server.release_stalls()
         worker.join(90)
     assert not worker.is_alive()
+
+
+def drafts_holding(world, account, words):
+    with world.server.lock:
+        return [m.raw for m in world.server.mailbox(account, "Drafts").messages.values()
+                if "\\Deleted" not in m.flags and words in m.raw]
+
+
+def test_a_draft_moved_to_another_account_waits_only_for_those_two_accounts_servers(app, world):
+    # Saved in Ada's account, then sent from Bea's: the push lands it in Bea's Drafts and takes Ada's copy away, so it
+    # holds both their gates, and only theirs, while Cy's server says nothing.
+    draft = {"mode": "new", "to": ["lin@example.test"], "subject": "Swatch order", "text": "Two of each."}
+    first = app.post("/api/draft", {**draft, "account": w.ADA}).json
+    assert first["pushed"] is True and drafts_holding(world, w.ADA, b"Two of each."), first
+    with app.stopped():
+        world.cut_off(world.pk(CYS))
+    world.server.stall("EXAMINE", user=w.CY)
+    hung = threading.Thread(target=app.get, args=(body_of(world, CYS),), name="opens-cys-message", daemon=True)
+    hung.start()
+    try:
+        assert wait_until(lambda: world.server.commands_for(w.CY, "EXAMINE")), "Cy's open never reached her server"
+        moved = app.post("/api/draft", {**draft, "account": w.BEA, "text": "Three of each.",
+                                        "draft_id": first["draft_id"], "base_version": first["version"]})
+        assert (moved.status, moved.json["pushed"]) == (200, True), moved.json
+        assert drafts_holding(world, w.BEA, b"Three of each.") and not drafts_holding(world, w.ADA, b"of each.")
+        assert hung.is_alive(), "the save came back while Cy's open still waits on her server"
+    finally:
+        world.server.release_stalls()
+        hung.join(60)
+    assert not hung.is_alive()

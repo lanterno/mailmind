@@ -499,6 +499,11 @@ impl Gate for Open {
         job();
         Ok(())
     }
+
+    fn run_each(&self, _: &[&str], _: Priority, _: GateWait, job: &mut dyn FnMut()) -> Result<(), Busy> {
+        job();
+        Ok(())
+    }
 }
 
 /// A clock a test moves on, in whole seconds.
