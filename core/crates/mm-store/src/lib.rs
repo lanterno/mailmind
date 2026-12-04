@@ -65,9 +65,10 @@ pub mod undo;
 // The person's zone, as the C library finds it.
 pub mod zone_file;
 
-// Making the database, and bringing it to the newest schema with a copy taken first; and what an upgrade would do,
-// tried on a copy.
+// Making the database, and bringing it to the newest schema with a copy taken first; what an upgrade would do,
+// tried on a copy; and what a person asks of it by hand.
 pub mod backup;
+pub mod maintenance;
 pub mod migrate;
 pub mod upgrade_check;
 

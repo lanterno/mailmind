@@ -1,7 +1,8 @@
 //! `mailmind-server [port]`: the Rust server on 127.0.0.1 (default port 8721), over the data MAILMIND_HOME names,
 //! serving the page `just build-web` built. It makes the database if there is none and upgrades it if its version is
-//! behind, then runs until it is stopped. `mailmind-server db check-upgrade` tries the upgrade on a copy first, and
-//! `mailmind-server page-limits` prints the limits the page holds a person to (`page_limits`).
+//! behind, then runs until it is stopped. `mailmind-server db check-upgrade` tries the upgrade on a copy first, `db
+//! compact` and `db rethread` are the database's upkeep (`db_command`), and `mailmind-server page-limits` prints the
+//! limits the page holds a person to (`page_limits`).
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -19,7 +20,7 @@ const DEFAULT_PORT: u16 = 8721;
 fn main() -> ExitCode {
     logging::to_terminal(Environment::of_process().log_debug());
     logging::log_panics();
-    // `mailmind-server db check-upgrade [--db PATH]`: what the next start's migrations would do, tried on a copy.
+    // `mailmind-server db check-upgrade|compact|rethread [--db PATH]`: what a person asks of the database by hand.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some((db, rest)) = args.split_first()
         && db == "db"
@@ -44,8 +45,8 @@ fn main() -> ExitCode {
         Some(Ok(port)) => port,
         Some(Err(_)) => {
             eprintln!(
-                "usage: mailmind-server [port], mailmind-server db check-upgrade [--db PATH], or mailmind-server \
-                 page-limits [--json]"
+                "usage: mailmind-server [port], mailmind-server db check-upgrade|compact|rethread [--db PATH], or \
+                 mailmind-server page-limits [--json]"
             );
             return ExitCode::from(2);
         }

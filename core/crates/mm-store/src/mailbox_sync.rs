@@ -283,6 +283,33 @@ fn thread_stored(c: &Connection, account: &str, pks: &[i64]) -> rusqlite::Result
     Ok(())
 }
 
+/// The repair (`mailmind-server db rethread`): every copy `account` holds, regrouped from what each names
+/// (`Threader::regroup`), and what each names written again. How many copies it read, and how many changed thread.
+/// No sync comes this way, and none has to: `thread_stored` places what arrives.
+pub(crate) fn regroup_account(c: &Connection, account: &str) -> rusqlite::Result<(usize, usize)> {
+    let sql = format!("SELECT {THREADING} FROM messages WHERE account=?");
+    let copies: Vec<StoredCopy> = c.prepare(&sql)?.query_map([account], copy_of)?.collect::<Result<_, _>>()?;
+    let placed = Threader::new(account).regroup(&copies);
+    let mut changed = 0;
+    for (pk, tid) in &placed.given {
+        changed += c
+            .prepare_cached("UPDATE messages SET thread_id=?1 WHERE pk=?2 AND (thread_id IS NULL OR thread_id<>?1)")?
+            .execute(params![tid, pk])?;
+    }
+    for m in &copies {
+        c.prepare_cached("DELETE FROM thread_links WHERE message_pk=?")?.execute([m.pk])?;
+        for name in m.names() {
+            c.prepare_cached("INSERT OR IGNORE INTO thread_links(name, message_pk) VALUES (?,?)")?
+                .execute(params![name.as_ref(), m.pk])?;
+        }
+    }
+    // No survivor is absorbed itself, so these go in any order.
+    for (absorbed, survivor) in &placed.merged {
+        rekey_thread(c, account, survivor, absorbed)?;
+    }
+    Ok((copies.len(), changed))
+}
+
 /// Thread `absorbed` merged into `survivor`: what Attention, the assistant and the outbox keep under it moves, and
 /// where `survivor` has its own, that one stays (`_conversations_merged`).
 fn rekey_thread(c: &Connection, account: &str, survivor: &str, absorbed: &str) -> rusqlite::Result<()> {
