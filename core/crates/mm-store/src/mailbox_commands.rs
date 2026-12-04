@@ -1,9 +1,8 @@
-//! What a change to the mail writes (`mm_mailbox::command_ports::CommandStore`): the Python app's command log
-//! (`mailbox.adapters.sqlite.command_log`) and the queue over it (`platform.workers.durable_queue`), the rows a move
-//! hides (`pending_removal`), the undo stack (`platform.undo`), a sync's record of each account (`sync_state`'s
-//! health columns) and what a reconcile prunes, with its audit trail (`platform.db.audit`).
+//! What a change to the mail writes (`mm_mailbox::command_ports::CommandStore`): the command log and the queue over
+//! it, the rows a move hides (`pending_removal`), the undo stack, a sync's record of each account (`sync_state`'s
+//! health columns) and what a reconcile prunes, with its audit trail.
 //!
-//! JSON goes in as Python's `json.dumps` writes it, so either app reads what the other wrote.
+//! JSON goes in laid out as the rows the Python app wrote hold it (`ascii_json`).
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -15,7 +14,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::db::Database;
-use crate::mailbox_sync::{delete_message, py_json};
+use crate::mailbox_sync::{ascii_json, delete_message};
 use crate::placeholders;
 
 const STORAGE: Fault = Fault::new("StorageError");
@@ -249,7 +248,7 @@ impl Tx for Block<'_> {
                         new.message_id,
                         new.src_folder,
                         new.dest,
-                        py_json(new.params),
+                        ascii_json(new.params),
                         new.created_at
                     ],
                     |r| r.get::<_, i64>(0),
@@ -280,13 +279,13 @@ impl Tx for Block<'_> {
     fn record(&self, id: i64, dest: Option<&str>, outcome: Option<&Value>) -> Result<(), Fault> {
         self.run(
             "UPDATE mail_commands SET dest=COALESCE(?, dest), outcome=? WHERE id=?",
-            params![dest, outcome.map(py_json), id],
+            params![dest, outcome.map(ascii_json), id],
         )
         .map(|_| ())
     }
 
     fn set_params(&self, id: i64, params: &Value) -> Result<(), Fault> {
-        self.run("UPDATE mail_commands SET params=? WHERE id=?", params![py_json(params), id]).map(|_| ())
+        self.run("UPDATE mail_commands SET params=? WHERE id=?", params![ascii_json(params), id]).map(|_| ())
     }
 
     fn mark_reversed(&self, id: i64) -> Result<(), Fault> {
@@ -404,12 +403,15 @@ impl Tx for Block<'_> {
     }
 
     fn undo_insert(&self, group: Option<&str>, entry: &Value, at: &str) -> Result<(), Fault> {
-        self.run("INSERT INTO undo_entries(grp, entry, created_at) VALUES(?,?,?)", params![group, py_json(entry), at])
-            .map(|_| ())
+        self.run(
+            "INSERT INTO undo_entries(grp, entry, created_at) VALUES(?,?,?)",
+            params![group, ascii_json(entry), at],
+        )
+        .map(|_| ())
     }
 
     fn undo_update(&self, id: i64, entry: &Value) -> Result<(), Fault> {
-        self.run("UPDATE undo_entries SET entry=? WHERE id=?", params![py_json(entry), id]).map(|_| ())
+        self.run("UPDATE undo_entries SET entry=? WHERE id=?", params![ascii_json(entry), id]).map(|_| ())
     }
 
     fn undo_delete(&self, id: i64) -> Result<(), Fault> {
@@ -519,7 +521,10 @@ impl Tx for Block<'_> {
     fn audit(&self, trail: &str, records: &[Value]) -> Result<(), Fault> {
         for record in records {
             let ts = record.get("ts").and_then(Value::as_str).unwrap_or_default();
-            self.run("INSERT INTO audit_events(trail, ts, body) VALUES(?,?,?)", params![trail, ts, py_json(record)])?;
+            self.run(
+                "INSERT INTO audit_events(trail, ts, body) VALUES(?,?,?)",
+                params![trail, ts, ascii_json(record)],
+            )?;
         }
         Ok(())
     }

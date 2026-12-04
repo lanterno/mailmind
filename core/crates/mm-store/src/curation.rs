@@ -1,7 +1,5 @@
-//! What Curation reads and writes of the database (`mailmind.curation.adapters`): the rule book, kept as the `rules`
-//! document (`rules_document`), stored mail by sender (`sqlite`), how stored mail is classified (the Mailbox's
-//! `classified_from_address`, `classified_from_domain` and `set_classification`) and the audit trails
-//! (`platform.db.audit`).
+//! What Curation reads and writes of the database: the rule book, kept as the `rules` document, stored mail by
+//! sender, how stored mail is classified (`classified_from` and `set_classifications`) and the audit trails.
 
 use std::collections::HashMap;
 use std::fmt;

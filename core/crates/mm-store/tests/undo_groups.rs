@@ -1,6 +1,6 @@
-//! Undo of a group on the store's stack (`platform.undo`'s group, as tests/unit/platform/test_undo_stack.py holds the
-//! Python one): a run of one kind and one account whose reverser takes them together goes back at one turn of the
-//! account's gate, the rest one at a time, and what didn't go back is on the stack again for another try.
+//! Undo of a group on the store's stack: a run of one kind and one account whose reverser takes them together goes
+//! back at one turn of the account's gate, the rest one at a time, and what didn't go back is on the stack again for
+//! another try.
 
 #![allow(clippy::unwrap_used)]
 

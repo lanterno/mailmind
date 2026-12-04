@@ -1,13 +1,11 @@
-//! The mail in a standard format (`export.export_eml`, `export.export_mbox`, packed as `export.archive` packs them):
-//! each message as its own .eml file under its account and folder, or each folder's messages as one mboxrd file. A
-//! message whose whole bytes are stored goes as they are; one whose aren't is written from what is stored of it, its
-//! headers and the start of its text, with `X-MailMind-*` headers that keep its thread, folder and bucket.
+//! The mail in a standard format: each message as its own .eml file under its account and folder, or each folder's
+//! messages as one mboxrd file. A message whose whole bytes are stored goes as they are; one whose aren't is written
+//! from what is stored of it, its headers and the start of its text, with `X-MailMind-*` headers that keep its thread,
+//! folder and bucket.
 //!
-//! Where it differs from the Python app, the Python app is wrong, and its tests say so (`xfail`): a written message
-//! keeps its date, which Python's loses; a sender's name with a comma or a colon in it names one sender, where
-//! Python's names two or a group; a header with a line separator in it is kept on one line, where Python's fails the
-//! whole archive; and two folders whose names are made the same for a path share one mbox file, where Python's
-//! writes both over each other.
+//! A written message keeps its date; a sender's name with a comma or a colon in it names one sender; a header with a
+//! line separator in it is kept on one line; and two folders whose names are made the same for a path share one mbox
+//! file.
 
 use std::collections::HashMap;
 use std::io::{self, BufWriter, Seek, Write};
@@ -114,14 +112,14 @@ impl Row {
     }
 }
 
-/// `_BAD`: what never goes in a file's name: a path's separators, the control characters, and what a shell reads.
+/// What never goes in a file's name: a path's separators, the control characters, and what a shell reads.
 fn is_bad(c: char) -> bool {
     c <= '\u{1f}' || "/\\:*?\"<>|".contains(c)
 }
 
-/// `_safe`: `name` fit to be part of a path: what can't be in one made `_`, the dots, underscores and spaces at its
-/// ends dropped, each run of blanks one space, and at most 120 bytes of it, a character cut in two dropped; or
-/// `fallback` when nothing is left.
+/// `name` fit to be part of a path: what can't be in one made `_`, the dots, underscores and spaces at its ends
+/// dropped, each run of blanks one space, and at most 120 bytes of it, a character cut in two dropped; or `fallback`
+/// when nothing is left.
 fn safe(name: &str, fallback: &str) -> String {
     let mut replaced = String::with_capacity(name.len());
     let mut bad = false;
@@ -154,13 +152,13 @@ fn safe(name: &str, fallback: &str) -> String {
     if end == 0 { fallback.to_owned() } else { spaced[..end].to_owned() }
 }
 
-/// `str.splitlines()` ends a line here.
+/// Whether a line ends at `c`: LF, CR, a vertical tab, a form feed, the separators U+001C to U+001E, NEL, and
+/// Unicode's line and paragraph separators.
 fn is_break(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 
-/// `_hdr`: a stored value on one line, each run of line ends a space, and trimmed. Python's runs only CR and LF
-/// together, so a value with another line end in it failed the whole archive.
+/// A stored value on one line, each run of line ends a space, and trimmed.
 fn one_line(value: Option<&str>) -> String {
     let value = value.unwrap_or_default();
     let mut out = String::with_capacity(value.len());
@@ -179,8 +177,8 @@ fn one_line(value: Option<&str>) -> String {
     strip(&out).to_owned()
 }
 
-/// `email.utils.format_datetime(datetime.fromisoformat(written))`: the Date a stored time is written as, in the
-/// offset it was stored with. None for one that doesn't read as a time.
+/// The Date a stored time is written as (RFC 5322), in the offset it was stored with, or `-0000` where it was stored
+/// with none. None for one that doesn't read as a time.
 fn date(written: &str) -> Option<String> {
     let time = isoformat::read(written)?;
     let wall = time.wall;
@@ -188,7 +186,7 @@ fn date(written: &str) -> Option<String> {
     let weekday = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][(days + 3).rem_euclid(7) as usize];
     let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
         .get(wall.month as usize - 1)?;
-    // `%z`: the offset as ±HHMM, its seconds and microseconds after when it has them.
+    // The offset as ±HHMM, its seconds and microseconds after when it has them.
     let zone = match time.offset {
         None => "-0000".to_owned(),
         Some(micros) => {
@@ -210,8 +208,8 @@ fn date(written: &str) -> Option<String> {
     ))
 }
 
-/// `_synth`: the message written from its row: who sent it, its subject, date and threading, where it was and how it
-/// was sorted, over the start of its text.
+/// The message written from its row: who sent it, its subject, date and threading, where it was and how it was
+/// sorted, over the start of its text.
 fn written(row: &Row) -> Result<Vec<u8>, Stop> {
     let mut headers: Vec<Header> = Vec::with_capacity(10);
     let (name, addr) = (one_line(row.from_name.as_deref()), one_line(row.from_addr.as_deref()));
@@ -235,7 +233,7 @@ fn written(row: &Row) -> Result<Vec<u8>, Stop> {
     plain_message(&headers, row.snippet.as_deref().unwrap_or_default()).map_err(|_| Stop::Refused)
 }
 
-/// `_raw_for`: the message's own bytes when they are stored, else the message written from its row.
+/// The message's own bytes when they are stored, else the message written from its row.
 fn raw_for(bodies: &mut CachedStatement<'_>, row: &Row) -> Result<Vec<u8>, Stop> {
     if row.body_fetched {
         let raw: Option<Option<Vec<u8>>> = bodies.query_row([row.pk], |r| r.get(0)).optional()?;
@@ -326,7 +324,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_name_is_made_fit_for_a_path_as_python_makes_it() {
+    fn a_name_is_made_fit_for_a_path() {
         assert_eq!(safe("ada@example.test", "acct"), "ada@example.test");
         assert_eq!(safe("Folders/Clients", "folder"), "Folders_Clients");
         assert_eq!(safe("[Gmail]/Sent Mail", "folder"), "[Gmail]_Sent Mail");

@@ -1,7 +1,7 @@
-//! What the Assistant's background work reads and keeps, on a database the core makes (`tests/unit/assistant`'s
-//! `test_assessment_record.py` and the Python adapters' `needs_summary`, `save_summary` and `draft_candidates`): one copy
-//! of each message triage hasn't summarized, newest first, none a batch holds; what it says kept under the message's
-//! key; and the mail a reply may be drafted ahead for. Beside them, what a brief, a delta and the week's review read.
+//! What the Assistant's background work reads and keeps, on a database the core makes (`needs_summary`,
+//! `save_summary` and `draft_candidates`): one copy of each message triage hasn't summarized, newest first, none a
+//! batch holds; what it says kept under the message's key; and the mail a reply may be drafted ahead for. Beside them,
+//! what a brief, a delta and the week's review read.
 
 #![allow(clippy::unwrap_used)]
 
@@ -352,8 +352,8 @@ fn drafting_ahead_reads_each_threads_newest_that_wants_a_reply_most_important_fi
     assert_eq!(database.draft_candidates(4600), Ok(vec![lunch]));
 }
 
-/// Four batches the Python app sent, by their ids: 1 done long ago, 2 done lately, 3 still running from long ago, 4
-/// done with no end written; each with one item.
+/// Four batches sent, by their ids: 1 done long ago, 2 done lately, 3 still running from long ago, 4 done with no end
+/// written; each with one item.
 const BATCHES: &str = "
 INSERT INTO message_identity (key, account, identity) VALUES
   (1, 'ada@example.test', 'm1'), (2, 'ada@example.test', 'm2'), (3, 'ada@example.test', 'm3'),

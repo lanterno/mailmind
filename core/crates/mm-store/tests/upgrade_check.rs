@@ -1,6 +1,6 @@
 //! `db check-upgrade` (`mm_store::upgrade_check`) on fictional databases in temp folders, with migrations that exist
-//! only in these tests: it reports what the pending migrations would do, on a copy, in row counts and verdicts only
-//! (as `tests/unit/platform/test_db_check.py` holds the Python app's to), and never writes the database it checks.
+//! only in these tests: it reports what the pending migrations would do, on a copy, in row counts and verdicts only,
+//! and never writes the database it checks.
 
 #![allow(clippy::unwrap_used)]
 
@@ -202,7 +202,7 @@ fn a_table_a_migration_makes_is_new() {
 }
 
 #[test]
-fn the_report_is_laid_out_as_the_python_apps_is() {
+fn the_report_is_a_heading_a_table_and_a_verdict() {
     let dir = tempfile::tempdir().unwrap();
     let path = database_at_base(dir.path());
     let (_, report) = run(&path, &[]);

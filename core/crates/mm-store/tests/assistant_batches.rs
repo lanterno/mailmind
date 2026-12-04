@@ -1,6 +1,6 @@
-//! The batches sent to the Claude API, on a database the core makes (`assistant.adapters.sqlite`'s `batch_*`): one out
-//! at a time, the messages each holds by key, its answers kept for each message's copies and any that comes later, and
-//! what a batch out books against the daily limit.
+//! The batches sent to the Claude API, on a database the core makes: one out at a time, the messages each holds by
+//! key, its answers kept for each message's copies and any that comes later, and what a batch out books against the
+//! daily limit.
 
 #![allow(clippy::unwrap_used)]
 

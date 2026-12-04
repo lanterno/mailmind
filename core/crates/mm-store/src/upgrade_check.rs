@@ -1,5 +1,5 @@
-//! What the next start's migrations would do to a database, tried on a copy (`mailmind.platform.db.check`), as
-//! `mailmind-server db check-upgrade` runs it.
+//! What the next start's migrations would do to a database, tried on a copy, as `mailmind-server db check-upgrade`
+//! runs it.
 //!
 //! It copies the database, read-only, to a folder of its own beside it (so the mail stays in the data directory),
 //! migrates the copy the way a start would, and runs SQLite's integrity, foreign-key and full-text-index checks on it.
@@ -37,7 +37,7 @@ pub enum Verdict {
 }
 
 impl Verdict {
-    /// The exit status a program says it with, as `check.OK`, `PROBLEM` and `CANNOT_RUN` are.
+    /// The exit status a program says it with.
     pub fn code(self) -> u8 {
         match self {
             Verdict::Passed => 0,
@@ -254,7 +254,7 @@ fn copy_read_only(path: &Path, dest: &Path, key: &DbKey, outside: &dyn Outside) 
     copied.map_err(|_| Copying::Failed)
 }
 
-/// A bare keyed connection to the copy, as `database.keyed` opens one.
+/// A bare keyed connection to the copy.
 fn keyed(path: &Path, key: &DbKey) -> rusqlite::Result<Connection> {
     let c = Connection::open(path)?;
     c.execute_batch(&key.pragma())?;

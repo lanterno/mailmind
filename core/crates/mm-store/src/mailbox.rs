@@ -1,5 +1,5 @@
-//! What the Mailbox reads of the database (`mm_mailbox::ports::StoredMail`): the Python app's
-//! `mailbox.adapters.sqlite.lists`, and Attention's counts (`attention.adapters.sqlite`) the rail shows beside them.
+//! What the Mailbox reads of the database (`mm_mailbox::ports::StoredMail`): its lists, and Attention's counts the
+//! rail shows beside them.
 
 use mm_kernel::errors::Fault;
 use mm_mailbox::ports::{StoredMail, ViewCounts};

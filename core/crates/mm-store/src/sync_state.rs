@@ -1,5 +1,5 @@
 //! What the Mailbox reads of each folder's syncs (`mm_mailbox::ports::StoredSyncs`): the health columns of
-//! `sync_state` (`mailbox.adapters.sqlite.sync_state.account_health`).
+//! `sync_state`.
 
 use mm_kernel::errors::Fault;
 use mm_mailbox::ports::{StoredSyncs, SyncHealth};

@@ -1,10 +1,9 @@
-//! Attention's tables (`mailmind.attention.adapters.sqlite`): `snoozes`, `muted`, `followups` and `tasks`, and the
-//! undo stack its use cases push on (`platform.undo`). Each call is one block. A mute marking its thread read, and a
-//! snooze waking read mail unread, queue that flag change for the server in their own block, as the Python app's
-//! `queue_flags` does in the use case's transaction. A snooze puts its undo entry on the stack in its own block too.
+//! Attention's tables: `snoozes`, `muted`, `followups` and `tasks`, and the undo stack its use cases push on. Each
+//! call is one block. A mute marking its thread read, and a snooze waking read mail unread, queue that flag change for
+//! the server in their own block. A snooze puts its undo entry on the stack in its own block too.
 //!
-//! The minute's round of follow-ups runs as SQL over every thread at once. Each statement is built, condition by
-//! condition, in the order `mailmind.attention.domain.followups` names them.
+//! The minute's round of follow-ups runs as SQL over every thread at once. Each statement is built condition by
+//! condition.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -100,8 +99,7 @@ fn copy_of(r: &Row) -> rusqlite::Result<Copy> {
     Ok(Copy { key: r.get("message_key")?, folder: r.get("folder")? })
 }
 
-/// The pk the message with this key has now in `folder`, the newest where there are two, or None
-/// (`messages.copy_in_folder`).
+/// The pk the message with this key has now in `folder`, the newest where there are two, or None.
 fn copy_in_folder(c: &Connection, copy: &Copy) -> rusqlite::Result<Option<i64>> {
     c.prepare_cached("SELECT pk FROM messages WHERE message_key=? AND folder=? ORDER BY pk DESC LIMIT 1")?
         .query_row(params![copy.key, copy.folder], |r| r.get(0))
@@ -201,7 +199,7 @@ fn due_keys(c: &Connection) -> rusqlite::Result<BTreeSet<(String, String)>> {
         .collect()
 }
 
-/// The messages of the conversation row `m` is in, as opening it shows them (`kernel.conversation.count_sql`).
+/// The messages of the conversation row `m` is in, as opening it shows them.
 const THREAD_COUNT: &str = "(SELECT COUNT(DISTINCT COALESCE(NULLIF(TRIM(tm.message_id), ''), 'pk:' || tm.pk)) \
                             FROM messages tm WHERE tm.account=m.account AND tm.thread_id=m.thread_id \
                             AND tm.pending_removal IS NULL)";
@@ -548,7 +546,7 @@ impl AttentionBook for AttentionStore {
     }
 }
 
-/// The undo stack, as a use case pushes on it (`platform.undo.Undo.push`).
+/// The undo stack, as a use case pushes on it.
 pub struct UndoStack {
     pub(crate) db: Arc<Database>,
     pub(crate) clock: Arc<dyn Clock>,

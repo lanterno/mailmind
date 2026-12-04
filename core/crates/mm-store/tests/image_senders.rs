@@ -146,9 +146,9 @@ fn the_use_case_keeps_a_sorted_list_of_addresses_in_lowercase_and_writes_only_wh
 }
 
 #[test]
-fn what_the_python_app_wrote_is_read_as_it_is() {
+fn a_list_written_indented_is_read_as_it_is() {
     let (_dir, document, database) = document();
-    // `json.dumps(indent=2, ensure_ascii=False)` of two addresses.
+    // Two addresses as the Python app wrote the document: indented by two spaces.
     put(&database, "[\n  \"lin@example.test\",\n  \"noor@studio.example.test\"\n]");
     assert_eq!(document.read().unwrap(), Some(json!([LIN, NOOR])));
     let senders = ImageSenders::new(Arc::new(document));

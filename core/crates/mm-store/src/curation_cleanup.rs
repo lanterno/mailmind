@@ -1,6 +1,6 @@
-//! What a sender's cleanup, its unsubscribe and a sweep read and write of the database (`mailmind.curation.adapters`'
-//! `sqlite` and `audit_events`): stored mail by sender, Curation's own `unsub_log` and `sender_unsub`, the sweep trail,
-//! and the rows a sweep forgets. The rows are the Mailbox's, and change only through its functions.
+//! What a sender's cleanup, its unsubscribe and a sweep read and write of the database: stored mail by sender,
+//! Curation's own `unsub_log` and `sender_unsub`, the sweep trail, and the rows a sweep forgets. The rows are the
+//! Mailbox's, and change only through its functions.
 
 use mm_curation::cleanup_ports::{Audited, CleanupMail, StoredWay, SweepTrail, SweptRows, Target, UnsubRow};
 use mm_curation::unsubscribe::{self, Attempt, Logged, UnsubWay};
@@ -11,9 +11,9 @@ use serde_json::{Value, json};
 
 use crate::blocks;
 use crate::curation::CurationStore;
-use crate::mailbox_sync::{delete_message, py_json};
+use crate::mailbox_sync::{ascii_json, delete_message};
 
-/// The trail a sweep, expiry and a sender's cleanup write to (`audit.SWEEP`).
+/// The trail a sweep, expiry and a sender's cleanup write to.
 const SWEEP: &str = "sweep";
 /// What a sweep record keeps of a subject, in characters.
 const SUBJECT_KEPT: usize = 140;
@@ -21,7 +21,7 @@ const SUBJECT_KEPT: usize = 140;
 fn append(c: &Connection, records: &[Value]) -> rusqlite::Result<()> {
     let mut insert = c.prepare_cached("INSERT INTO audit_events(trail, ts, body) VALUES(?,?,?)")?;
     for r in records {
-        insert.execute(params![SWEEP, r.get("ts").and_then(Value::as_str), py_json(r)])?;
+        insert.execute(params![SWEEP, r.get("ts").and_then(Value::as_str), ascii_json(r)])?;
     }
     Ok(())
 }
@@ -143,7 +143,7 @@ impl CleanupMail for CurationStore {
                 c.prepare_cached(
                     "INSERT OR REPLACE INTO sender_unsub(from_addr, raw, accounts, updated_at) VALUES(?,?,?,?)",
                 )?
-                .execute(params![addr, info.raw, py_json(&json!(accounts)), now])?;
+                .execute(params![addr, info.raw, ascii_json(&json!(accounts)), now])?;
             } else {
                 // The list has stopped offering a way.
                 c.prepare_cached("DELETE FROM sender_unsub WHERE from_addr=?")?.execute([addr])?;
@@ -187,7 +187,7 @@ impl CleanupMail for CurationStore {
                 tried.http_status,
                 now,
                 key,
-                py_json(&json!(accounts))
+                ascii_json(&json!(accounts))
             ])?;
             Ok(())
         })

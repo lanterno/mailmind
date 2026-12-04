@@ -1,4 +1,4 @@
-//! Copies of the database taken before its schema changes (`mailmind.platform.db.backup`).
+//! Copies of the database taken before its schema changes.
 //!
 //! Each is a consistent snapshot, taken online with SQLite's backup API, so a write-ahead log not yet checkpointed is
 //! in it, and encrypted with the database's key as the database is. It goes to `backups/` beside the database,

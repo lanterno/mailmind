@@ -1,5 +1,5 @@
-//! The person's zone, as the C library finds it for Python's `time.localtime`: the file `TZ` names, or the rule it
-//! writes out; with `TZ` unset, the system's own (`/etc/localtime`). A zone that can't be read is UTC's.
+//! The person's zone, as the C library finds it: the file `TZ` names, or the rule it writes out; with `TZ` unset, the
+//! system's own (`/etc/localtime`). A zone that can't be read is UTC's.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

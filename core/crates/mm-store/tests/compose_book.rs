@@ -1,6 +1,6 @@
 //! The outbox, the drafts and their journal as the store keeps them: a send submitted twice is one row, a claim is
 //! had once, a try that fails backs off or gives up, a crash's sends are sorted out at start, and a draft's saves come
-//! due and settle as the Python app's tables have them.
+//! due and settle.
 
 #![allow(clippy::unwrap_used)]
 

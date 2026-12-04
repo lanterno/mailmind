@@ -1,7 +1,7 @@
-//! Making the database and bringing it to the newest schema (`mailmind.platform.db.migrate`). Over a data directory
-//! with none, the core makes one at the version the Python app's last migration brought its own to (`BASE`), with the
-//! schema and the pragmas the Python app's `init` and `database.connect` give it: keyed as every database is, and
-//! readable by its owner only. Then it runs its own migrations, from 52 on (`MIGRATIONS`).
+//! Making the database and bringing it to the newest schema. Over a data directory with none, the core makes one at
+//! the version the Python app's last migration brought its own to (`BASE`), with the schema and the pragmas the
+//! Python app gave its own: keyed as every database is, and readable by its owner only. Then it runs its own
+//! migrations, from 52 on (`MIGRATIONS`).
 //!
 //! The base is the Python app's schema at 51 (`schema_v51.sql`), made in one write transaction that sets the version
 //! too. Each migration after it runs in a transaction of its own (BEGIN IMMEDIATE) that sets its version as well, so
@@ -9,9 +9,9 @@
 //! it again. Before it migrates a database it didn't just make, it backs it up (`backup`). A database older than the
 //! base is the Python app's to upgrade, and one newer than the core's newest migration is one the core is behind.
 //!
-//! Migrations are append-only, as the Python app's are: the version is the on-disk contract, so one is never
-//! renumbered or removed, and a retired feature leaves a migration that does nothing behind. Each is idempotent at its
-//! place in the history, since a start that stopped halfway runs it again.
+//! Migrations are append-only: the version is the on-disk contract, so one is never renumbered or removed, and a
+//! retired feature leaves a migration that does nothing behind. Each is idempotent at its place in the history, since
+//! a start that stopped halfway runs it again.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -29,16 +29,15 @@ pub const BASE: i64 = 51;
 /// The Python app's schema at `BASE`, each statement as its database stores it.
 const BASE_SCHEMA: &str = include_str!("schema_v51.sql");
 
-/// What the Python app's `init` leaves in a new database beside its schema: migration 39 carried an empty queue over
-/// into `mail_commands`, which started its sequence at 0.
+/// What the Python app left in a new database beside its schema: migration 39 carried an empty queue over into
+/// `mail_commands`, which started its sequence at 0.
 const BASE_SEEDS: &str = "INSERT INTO sqlite_sequence(name, seq) VALUES ('mail_commands', 0);";
 
 /// The oldest SQLite the schema runs on: the search index's `contentless_delete` (migration 38) came in 3.43.
 pub const SQLITE_NEEDED: (u32, u32) = (3, 43);
 
 /// One migration after the base: what it does to the schema, and what the upgrade check (`db check-upgrade`) is to
-/// make of what it does to the rows. Those are the Python app's `RETIRED`, `REBUILT`, `FILLED` and `TRIMMED`, each said
-/// here of the one migration.
+/// make of what it does to the rows.
 #[derive(Clone, Copy, Debug)]
 pub struct Migration {
     /// The version it brings a database to: one after the migration before it's.
@@ -66,19 +65,18 @@ impl Migration {
     }
 }
 
-/// The core's migrations after the base, in order. Only ever grows at the end, and keeps step with the Python app's
-/// until the Python app goes: its migration 52 is this list's first.
+/// The core's migrations after the base, in order. Only ever grows at the end. The Python app's migration 52 is this
+/// list's first.
 pub const MIGRATIONS: &[Migration] = &[Migration::new(52, m52_draft_answers)];
 
-/// Migration 52 (`m0052_draft_answers`): a draft row remembers the message it answers, the Message-ID its save names in
-/// In-Reply-To. Reply then finds a reply saved to a message after its copy has left this Mac, before Drafts is listed
-/// again.
+/// Migration 52: a draft row remembers the message it answers, the Message-ID its save names in In-Reply-To. Reply
+/// then finds a reply saved to a message after its copy has left this Mac, before Drafts is listed again.
 fn m52_draft_answers(c: &Connection) -> rusqlite::Result<()> {
     add_column(c, "drafts", "in_reply_to TEXT")
 }
 
-/// A column added to `table` unless it has one of that name already (the Python app's `_addcol`), so a migration that
-/// adds it leaves the same when it runs again.
+/// A column added to `table` unless it has one of that name already, so a migration that adds it leaves the same when
+/// it runs again.
 fn add_column(c: &Connection, table: &str, column: &str) -> rusqlite::Result<()> {
     let name = column.split_whitespace().next().unwrap_or_default();
     let has: i64 =
@@ -270,8 +268,8 @@ pub(crate) fn beside(path: &Path, suffix: &str) -> PathBuf {
 }
 
 /// The database holds every message, so only its owner may read it, nor its log and index, which SQLite makes with the
-/// database's own mode only when they are new (`database.keep_private`). One made before MailMind saw to it is taken
-/// back; what isn't there, or can't be changed, is left to SQLite to say.
+/// database's own mode only when they are new. One made before MailMind saw to it is taken back; what isn't there, or
+/// can't be changed, is left to SQLite to say.
 fn keep_private(path: &Path, outside: &dyn Outside) {
     for each in [path.to_path_buf(), beside(path, "-wal"), beside(path, "-shm")] {
         if outside.open(&each).is_ok() {

@@ -1,7 +1,6 @@
 //! What Curation reads of the database for a sweep's stored plan (`mm_curation::ports`): each account's stored
-//! inbox (`curation.adapters.sqlite.stored_inbox`), the same with where each message is once a first scan has read it
-//! whole (`ScannedInbox`, a sweep's preview), and the rule book, the `rules` row of `documents`
-//! (`curation.adapters.rules_document`).
+//! inbox, the same with where each message is once a first scan has read it whole (`ScannedInbox`, a sweep's preview),
+//! and the rule book, the `rules` row of `documents`.
 
 use mm_curation::cleanup_ports::{InboxCopy, ScannedInbox};
 use mm_curation::ports::{RulesDocument, Stored, StoredInbox};

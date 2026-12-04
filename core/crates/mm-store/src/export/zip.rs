@@ -1,6 +1,6 @@
-//! A zip file as Python's `zipfile` writes one with `ZIP_DEFLATED`: each entry deflated as it comes, its header
-//! written first and filled in once its size and CRC-32 are known, the central directory after the last, and the
-//! ZIP64 records where a size, an offset or the count of entries is past what the older fields hold.
+//! A zip file of deflated entries: each entry deflated as it comes, its header written first and filled in once its
+//! size and CRC-32 are known, the central directory after the last, and the ZIP64 records where a size, an offset or
+//! the count of entries is past what the older fields hold.
 //!
 //! Nothing here holds a whole entry: what an entry is given goes straight through the deflater into the file.
 
@@ -31,7 +31,7 @@ const VERSION: u8 = 20;
 const ZIP64_VERSION: u8 = 45;
 /// Made on Unix.
 const UNIX: u8 = 3;
-/// `_MASK_UTF_FILENAME`: the name is UTF-8.
+/// The flag that says the name is UTF-8.
 const UTF8_NAME: u16 = 0x800;
 /// A regular file its owner alone may read and write, as the high half of the external attributes.
 const OWNER_ONLY: u32 = 0o100_600 << 16;

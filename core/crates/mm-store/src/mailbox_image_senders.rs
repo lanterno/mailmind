@@ -1,7 +1,5 @@
-//! The senders whose images load without asking, as the `image_senders` document
-//! (`mailmind.mailbox.adapters.image_senders_store`): a row of `documents` (migration 48) as
-//! `mailmind.platform.db.documents` reads and writes one, holding the list of their addresses, in lowercase and in
-//! order.
+//! The senders whose images load without asking, as the `image_senders` document: a row of `documents` (migration 48)
+//! as `blocks` reads and writes one, holding the list of their addresses, in lowercase and in order.
 
 use std::sync::Arc;
 

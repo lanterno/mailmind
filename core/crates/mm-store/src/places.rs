@@ -1,6 +1,5 @@
-//! Where the page is, kept out of the browser (`mailmind.platform.db.places`): a place is one row of `places`
-//! (migration 49), a route the page would otherwise write into its URL, under a random id the URL names instead,
-//! `/p/<id>`.
+//! Where the page is, kept out of the browser: a place is one row of `places` (migration 49), a route the page would
+//! otherwise write into its URL, under a random id the URL names instead, `/p/<id>`.
 //!
 //! The page makes each id itself, so going somewhere waits for nothing, and sends the places it made here in a batch
 //! (`POST /api/places`). Opening `/p/<id>` reads the route back into the page. What a route holds is the page's to
@@ -28,8 +27,8 @@ pub fn is_id(place: &str) -> bool {
     (16..=32).contains(&place.len()) && place.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// A route's JSON as kept: compact, and a person's own words as they are (`json.dumps(route, ensure_ascii=False,
-/// separators=(",", ":"))`).
+/// A route's JSON as kept: compact, with no space after a comma or a colon, and a person's own words as they are,
+/// nothing past ASCII escaped.
 pub fn text_of(route: &Value) -> String {
     let mut out = String::new();
     write(&mut out, route);
@@ -70,7 +69,7 @@ fn write(out: &mut String, value: &Value) {
     }
 }
 
-/// Text as `json.dumps` writes it without `ensure_ascii`: only the quote, the backslash and the controls escaped.
+/// Text as JSON's string: only the quote, the backslash and the controls escaped.
 fn write_text(out: &mut String, text: &str) {
     out.push('"');
     for c in text.chars() {
@@ -90,7 +89,7 @@ fn write_text(out: &mut String, text: &str) {
 }
 
 /// The shortest text that reads back as `f`, an exponent past 1e16 or under 1e-4 written with its sign and two digits
-/// at least, as Python's `repr` writes it.
+/// at least.
 fn float_repr(f: f64) -> String {
     let debug = format!("{f:?}");
     let Some((mantissa, exponent)) = debug.split_once('e') else {

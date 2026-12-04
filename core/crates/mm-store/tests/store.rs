@@ -106,7 +106,7 @@ fn a_message_being_removed_is_not_listed() {
         .unwrap();
     let all = vec!["a@example.test".to_owned()];
     assert_eq!(store.list_order(&all, "INBOX").unwrap().len(), 2);
-    // Another connection marks one, as the Python app's undoable moves do.
+    // Another connection marks one, as an undoable move does.
     let other = rusqlite::Connection::open(&path).unwrap();
     other.execute_batch(&format!("PRAGMA key = \"x'{}'\";", "42".repeat(32))).unwrap();
     other.execute("UPDATE messages SET pending_removal = 1 WHERE uid = 2", []).unwrap();
@@ -156,8 +156,8 @@ fn a_list_is_read_in_its_order_and_never_sorted() {
 }
 
 #[test]
-fn the_list_tables_index_them_as_the_python_app_does() {
-    // Each index here is in the newest schema golden of the Python app, written the same way.
+fn the_list_tables_index_them_as_the_golden_schema_does() {
+    // Each index here is in the newest golden schema, written the same way.
     let golden_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/golden");
     let newest = std::fs::read_dir(&golden_dir)
         .unwrap()

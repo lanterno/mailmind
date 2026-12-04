@@ -1,6 +1,6 @@
-//! What the body backfill reads, as the Python app's `bodies_to_fetch` and `still_without_body` read it: an account's
-//! newest messages with no body text, none on its way out, but for those a round leaves out, as far back as it is
-//! asked, each with where it is; and which of some still have none.
+//! What the body backfill reads (`bodies_to_fetch` and `still_without_body`): an account's newest messages with no
+//! body text, none on its way out, but for those a round leaves out, as far back as it is asked, each with where it
+//! is; and which of some still have none.
 
 #![allow(clippy::unwrap_used)]
 

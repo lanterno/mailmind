@@ -5,8 +5,7 @@
 //! made and upgraded by `migrate`.
 
 /// The version of the schema this core is written for (`PRAGMA user_version`): its newest migration's, or the base's
-/// while there is none (`migrate`). The Python app's migrations bring its database to the same version, which
-/// `tests/golden/schema_v<N>.sql` names, and the Rust server opens no other.
+/// while there is none (`migrate`). `tests/golden/schema_v<N>.sql` names it, and the server opens no other.
 pub const VERSION: i64 = match crate::migrate::MIGRATIONS.last() {
     Some(newest) => newest.version,
     None => crate::migrate::BASE,

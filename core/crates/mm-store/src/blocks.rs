@@ -1,5 +1,5 @@
-//! What the contexts' adapters share: the documents a context keeps whole (`platform.db.documents`) and the undo stack
-//! (`platform.undo`). A write block is `Database::write`.
+//! What the contexts' adapters share: the documents a context keeps whole and the undo stack. A write block is
+//! `Database::write`.
 
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
@@ -14,8 +14,8 @@ pub fn document(c: &Connection, name: &str) -> rusqlite::Result<Value> {
     Ok(document_text(c, name)?.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null))
 }
 
-/// `value` as the whole document, a version on from the last, written as `json.dumps(indent=2,
-/// ensure_ascii=False)` wrote it.
+/// `value` as the whole document, a version on from the last, written indented by two spaces, nothing past ASCII
+/// escaped.
 pub fn write_document(c: &Connection, name: &str, value: &Value, now_iso: &str) -> rusqlite::Result<()> {
     let body = serde_json::to_string_pretty(value).unwrap_or_else(|_| "null".to_owned());
     c.execute(
@@ -32,8 +32,8 @@ pub const UNDO_MAX: i64 = 50;
 const KEEP_FOR: i64 = 24 * 3600;
 
 /// Put `entry` on top of the undo stack, or, when the top gathers `group`, add it to that group's children; then
-/// keep only the newest `UNDO_MAX`, none older than a day (`platform.undo.push`). `now` is in seconds since the
-/// epoch, and `iso` writes a moment as the stack's times are written.
+/// keep only the newest `UNDO_MAX`, none older than a day. `now` is in seconds since the epoch, and `iso` writes a
+/// moment as the stack's times are written.
 pub fn push_undo(
     c: &Connection,
     entry: &Value,
@@ -78,8 +78,8 @@ pub fn push_undo(
     Ok(())
 }
 
-/// Put `entries` on the undo stack as `group`'s children at one write (`platform.undo.push_many`): what `push_undo`
-/// of each in turn leaves, the group's entry written once rather than once a child.
+/// Put `entries` on the undo stack as `group`'s children at one write: what `push_undo` of each in turn leaves, the
+/// group's entry written once rather than once a child.
 pub fn push_undo_many(
     c: &Connection,
     entries: &[Value],
@@ -107,7 +107,7 @@ pub fn push_undo_many(
     Ok(())
 }
 
-/// The undo stack, oldest first, none older than a day (`platform.undo.entries`).
+/// The undo stack, oldest first, none older than a day.
 pub fn undo_entries(c: &Connection, oldest_kept_iso: &str) -> rusqlite::Result<Vec<Value>> {
     c.prepare_cached("SELECT entry FROM undo_entries WHERE created_at >= ? ORDER BY id")?
         .query_map([oldest_kept_iso], |r| r.get::<_, String>(0))?

@@ -1,5 +1,5 @@
 //! What `/api/debug/ai` lists of the usage ledger, on a database the core makes: each day's AI calls by feature, as
-//! `sqlite_ledger.days` adds them up.
+//! the ledger's `days` adds them up.
 
 #![allow(clippy::unwrap_used)]
 

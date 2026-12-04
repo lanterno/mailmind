@@ -1,8 +1,8 @@
-//! What an export would hold, and as a download a snapshot of the database or the mail in a standard format
-//! (`mailmind.platform.db.export`): read only, and no network. A download is a file in a folder of its own, made for
-//! it and readable by its owner only, which goes when the `Download` does, however its answer ends. The snapshot,
-//! encrypted as the database is, is made in the system's folder for temporary files; the archive, which holds the
-//! mail as it is, in the data directory, beside the database.
+//! What an export would hold, and as a download a snapshot of the database or the mail in a standard format: read
+//! only, and no network. A download is a file in a folder of its own, made for it and readable by its owner only,
+//! which goes when the `Download` does, however its answer ends. The snapshot, encrypted as the database is, is made
+//! in the system's folder for temporary files; the archive, which holds the mail as it is, in the data directory,
+//! beside the database.
 
 // The mail as .eml files or an mbox a folder.
 mod archive;
@@ -29,7 +29,7 @@ pub use archive::Form;
 const TRIPPED: Fault = Fault::new("Tripped");
 const UNWRITABLE: Fault = Fault::new("ExportUnwritable");
 const STORAGE: Fault = Fault::new("StorageError");
-/// A message whose headers Python would have refused to write.
+/// A message whose headers can't be written.
 const REFUSED: Fault = Fault::new("ExportRefused");
 /// How much of an archive is held before it goes to its file.
 const CHUNK: usize = 262_144;
@@ -195,7 +195,7 @@ impl Exports {
         copy.execute_batch(&self.database.key().pragma()).map_err(|_| UNWRITABLE)?;
         self.database.read(|c| {
             c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
-            // Every page in one step, as Python's does, trying again a quarter second after the database was busy.
+            // Every page in one step, trying again a quarter second after the database was busy.
             Backup::new(c, &mut copy)?.run_to_completion(i32::MAX, Duration::from_millis(250), None)
         })?;
         drop(copy);
@@ -203,9 +203,9 @@ impl Exports {
         Ok(download)
     }
 
-    /// Every stored message as a zip any other mail program reads (`export.archive`): a .eml file each, under its
-    /// account and folder, or an mbox file a folder. It is made in the data directory, beside the database, since
-    /// it holds the mail as it is, and read from the database in one block, so it is the mail as it stood then.
+    /// Every stored message as a zip any other mail program reads: a .eml file each, under its account and folder,
+    /// or an mbox file a folder. It is made in the data directory, beside the database, since it holds the mail as
+    /// it is, and read from the database in one block, so it is the mail as it stood then.
     pub fn archive(&self, form: Form) -> Result<Download, Fault> {
         let now = self.clock.now();
         let name = format!("mailmind-{}-{}.zip", form.name(), stamp(now));

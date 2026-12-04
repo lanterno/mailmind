@@ -1,6 +1,6 @@
-//! A database the core makes: the Python app's schema at the newest version, byte for byte as
-//! `tests/golden/schema_v<N>.sql` holds it, with what the Python app's `init` seeds, its pragmas, and readable by its
-//! owner only. Every database here is a new one in a temp directory.
+//! A database the core makes: the schema at the newest version, byte for byte as `tests/golden/schema_v<N>.sql` holds
+//! it, with the base's seeds, its pragmas, and readable by its owner only. Every database here is a new one in a temp
+//! directory.
 
 #![allow(clippy::unwrap_used)]
 
@@ -62,15 +62,15 @@ fn database(path: &Path) -> Database {
     Database::new(path.to_path_buf(), DbKey::from_bytes(KEY), Arc::new(Open))
 }
 
-/// A bare keyed connection, as the Python app's `database.keyed` opens one.
+/// A bare keyed connection.
 fn keyed(path: &Path) -> Connection {
     let c = Connection::open(path).unwrap();
     c.execute_batch(&format!("PRAGMA key = \"x'{}'\";", "5e".repeat(32))).unwrap();
     c
 }
 
-/// The schema as `tests/unit/platform/test_schema.py`'s `dump` writes it: every table, index, trigger and view in name
-/// order, each statement's whitespace collapsed, then the version.
+/// The schema as the golden holds it: every table, index, trigger and view in name order, each statement's whitespace
+/// collapsed, then the version.
 fn dump(path: &Path) -> String {
     let c = keyed(path);
     let mut statement = c
@@ -97,7 +97,7 @@ fn golden() -> String {
 }
 
 #[test]
-fn a_new_database_has_the_python_apps_schema_byte_for_byte() {
+fn a_new_database_has_the_golden_schema_byte_for_byte() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mailmind.db");
     assert_eq!(database(&path).ready(&Frozen), Ok(Ready::Made));
@@ -105,7 +105,7 @@ fn a_new_database_has_the_python_apps_schema_byte_for_byte() {
 }
 
 #[test]
-fn it_holds_what_the_python_apps_init_seeds_and_nothing_else() {
+fn it_holds_the_base_seeds_and_nothing_else() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mailmind.db");
     database(&path).ready(&Frozen).unwrap();
@@ -185,7 +185,7 @@ fn an_empty_file_is_a_new_database() {
 }
 
 #[test]
-fn one_older_than_the_base_is_the_python_apps_to_upgrade() {
+fn one_older_than_the_base_is_refused_and_left_at_its_version() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mailmind.db");
     Store::open(&path, &DbKey::from_bytes(KEY)).unwrap().set_version(BASE - 1).unwrap();

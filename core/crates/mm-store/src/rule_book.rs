@@ -1,5 +1,5 @@
-//! The rule book as the classifier reads it (`curation.adapters.rules_document`): the `rules` document, read only
-//! when its version moved since the last read.
+//! The rule book as the classifier reads it: the `rules` document, read only when its version moved since the last
+//! read.
 
 use mm_kernel::errors::Fault;
 use rusqlite::OptionalExtension;

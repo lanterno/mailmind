@@ -1,4 +1,4 @@
-//! The undo stack as Tidy's strip reads it (`platform.undo.entries`): each entry's group and what it gathers.
+//! The undo stack as Tidy's strip reads it: each entry's group and what it gathers.
 
 use mm_kernel::errors::Fault;
 use mm_kernel::seams::Moment;

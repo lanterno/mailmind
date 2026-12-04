@@ -1,6 +1,6 @@
-//! The page's build as files: `index.html` and what is under `assets/`, in the folder `just build-web` writes
-//! (`mailmind.platform.webroot`). This reads them, through `Outside`, and says when each last changed; what the
-//! server makes of them (the token in the page, an asset's type, its ETag) is the server's.
+//! The page's build as files: `index.html` and what is under `assets/`, in the folder `just build-web` writes. This
+//! reads them, through `Outside`, and says when each last changed; what the server makes of them (the token in the
+//! page, an asset's type, its ETag) is the server's.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -60,7 +60,7 @@ impl PageFiles {
         is_file(&self.index_path())
     }
 
-    /// The page's text, as Python reads a text file: UTF-8, its line ends made `\n`. None when nothing built it.
+    /// The page's text: UTF-8, its line ends (`\r\n` or `\r`) made `\n`. None when nothing built it.
     pub fn index(&self) -> Result<Option<String>, Fault> {
         let path = self.index_path();
         if !is_file(&path) {
@@ -76,8 +76,8 @@ impl PageFiles {
         fs::read(path).map_err(|_| UNREADABLE)
     }
 
-    /// The build's files whose names `served` takes (`index.html` always), in the order Python sorts their paths.
-    /// Links to folders aren't followed, as `os.walk` follows none.
+    /// The build's files whose names `served` takes (`index.html` always), their paths in order by code point.
+    /// Links to folders aren't followed.
     pub fn files(&self, served: &dyn Fn(&str) -> bool) -> Result<Vec<BuildFile>, Fault> {
         let mut found = vec![self.index_path()];
         walk(&self.dist.join("assets"), served, &mut found);

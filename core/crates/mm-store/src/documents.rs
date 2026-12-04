@@ -1,5 +1,5 @@
-//! What the Document Hub reads of the database (`discovery.adapters.sqlite`'s `attachments`): the attachments
-//! stored, with what the list shows of the message each is in.
+//! What the Document Hub reads of the database: the attachments stored, with what the list shows of the message each
+//! is in.
 
 use mm_discovery::ports::{Row, StoredDocuments};
 use mm_kernel::errors::Fault;

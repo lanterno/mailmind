@@ -1,6 +1,6 @@
-//! What the digest reads (`mailbox.adapters.sqlite.lists.digest`, `stats`): the Inbox's kept mail the AI found worth
-//! something, none on its way out, snoozed or muted, as the Inbox lists it, and what is stored all told. A copy filed
-//! elsewhere is no longer the brief's, and is never counted twice.
+//! What the digest reads: the Inbox's kept mail the AI found worth something, none on its way out, snoozed or muted,
+//! as the Inbox lists it, and what is stored all told. A copy filed elsewhere is no longer the brief's, and is never
+//! counted twice.
 
 use mm_kernel::errors::Fault;
 use mm_mailbox::ports::{DigestReads, StoredDigest};

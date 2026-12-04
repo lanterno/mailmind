@@ -1,6 +1,6 @@
-//! Calendar's view of the database (`mailmind.calendar.adapters.sqlite`). It writes nothing: invites live in stored
-//! bodies, the Mailbox's, and what was sent in the outbox, Compose's. Beside it, the zone database a TZID is looked
-//! up in: the system's zone files, each opened through `Outside`.
+//! Calendar's view of the database. It writes nothing: invites live in stored bodies, the Mailbox's, and what was
+//! sent in the outbox, Compose's. Beside it, the zone database a TZID is looked up in: the system's zone files, each
+//! opened through `Outside`.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -101,7 +101,8 @@ impl EventMessages for Database {
     }
 }
 
-/// Whether `name` is a key `ZoneInfo` would look up: a path under the zone files, as `os.path.normpath` leaves it.
+/// Whether `name` is a zone's key: a path under the zone files, relative, with no empty part and no `.` or `..` in
+/// it.
 fn is_key(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('/')
@@ -109,8 +110,8 @@ fn is_key(name: &str) -> bool {
         && name.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
-/// The zone database: what `ZoneInfo(name)` finds among the system's zone files. A zone once read is kept, as
-/// `ZoneInfo`'s cache keeps it; a name that names none is asked again, so a stranger's names fill nothing.
+/// The zone database: the zone a name finds among the system's zone files. A zone once read is kept; a name that
+/// names none is asked again, so a stranger's names fill nothing.
 pub struct SystemZones {
     outside: Arc<dyn Outside>,
     read: Mutex<HashMap<String, Arc<dyn Zone>>>,

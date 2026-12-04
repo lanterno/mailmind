@@ -1,6 +1,6 @@
-//! What a sync asks of the store as a person's filters judge new mail, as the Python app's `is_known`, `fits` and
-//! `queue_flags` answer: whether a message was seen before, whether a stored one is one a filter's search finds, and
-//! what a filter asks queued only where the row doesn't hold it already.
+//! What a sync asks of the store as a person's filters judge new mail (`is_known`, `fits` and `queue_flags`): whether
+//! a message was seen before, whether a stored one is one a filter's search finds, and what a filter asks queued only
+//! where the row doesn't hold it already.
 
 #![allow(clippy::unwrap_used)]
 

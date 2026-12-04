@@ -1,4 +1,4 @@
-//! What Discovery reads of one sender as a message opens (`discovery.adapters.sqlite`'s `tally`).
+//! What Discovery reads of one sender as a message opens.
 
 use mm_discovery::ports::{Row, StoredTally};
 use mm_kernel::errors::Fault;

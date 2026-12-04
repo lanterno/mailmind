@@ -1,6 +1,6 @@
-//! What the Assistant keeps in the database (`assistant.adapters.sqlite_ledger` and `assistant.adapters.sqlite`): the
-//! usage ledger, what each day's calls cost; what the Assistant reads of the mail (its `Mail`); and what it keeps of its
-//! answers: thread summaries, replies drafted ahead, and the briefs, deltas and reviews; and how a sender stands.
+//! What the Assistant keeps in the database: the usage ledger, what each day's calls cost; what the Assistant reads of
+//! the mail (its `Mail`); and what it keeps of its answers: thread summaries, replies drafted ahead, and the briefs,
+//! deltas and reviews; and how a sender stands.
 
 use mm_assistant::ports::{
     Answers, Awaiting, Cards, ConversationBy, CopyNow, FeatureDay, Glance, Mail, Message, Needing, NewDraft, Overview,
@@ -102,7 +102,7 @@ impl UsageDays for Database {
     }
 }
 
-// What the Assistant reads of the mail (`mailbox.adapters.sqlite.assistant_reads`), and what it keeps of its answers.
+// What the Assistant reads of the mail, and what it keeps of its answers.
 
 const SAID: &str = "SELECT pk, account, from_name, from_addr, date_iso, subject, snippet, body_text, message_id, \
                     COALESCE(body_fetched, 0) != 0, ts FROM messages";
@@ -123,7 +123,7 @@ fn said(r: &rusqlite::Row<'_>) -> rusqlite::Result<Said> {
     })
 }
 
-/// A column Python reads for its truth: NULL, 0 and "" are false.
+/// A column read for its truth: NULL, 0 and "" are false.
 fn truth(column: &str) -> String {
     format!("CASE WHEN {column} IS NULL OR {column} = 0 OR {column} = '' THEN 0 ELSE 1 END")
 }
@@ -371,8 +371,8 @@ impl Answers for Database {
     }
 }
 
-// The briefs, the deltas and the reviews: what each reads of the mail (`mailbox.adapters.sqlite.assistant_reads`,
-// with the follow-ups Attention keeps and the unsubscribes Curation logs), and how each is kept.
+// The briefs, the deltas and the reviews: what each reads of the mail (with the follow-ups Attention keeps and the
+// unsubscribes Curation logs), and how each is kept.
 
 /// A clause confining a query to `accounts` by `column`, and its parameters: nothing when none are named.
 fn among(accounts: &[String], column: &str) -> (String, Vec<Sql>) {
@@ -551,8 +551,8 @@ impl Overview for Database {
     fn brief_rows(&self, accounts: &[String], n: i64) -> Result<Vec<Glance>, Fault> {
         let (ac, ap) = among(accounts, "m.account");
         // The Inbox's mail alone: a brief is written with no one asking, and mail filed, sent or trashed isn't sent. What
-        // the AI said is worth a glance, and all that needs you whatever its importance, the digest's rows that say so
-        // (`kernel.attention.needs_you`): mail that needs you is never called quiet.
+        // the AI said is worth a glance, and all that needs you whatever its importance, the digest's rows that say so:
+        // mail that needs you is never called quiet.
         let sql = format!(
             "SELECT m.pk, m.message_key, m.uid, m.account, m.folder, m.from_name, m.from_addr, m.subject, m.message_id, \
              s.summary, s.importance, s.category, s.action \

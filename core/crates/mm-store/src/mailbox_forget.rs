@@ -1,6 +1,6 @@
-//! What the forget round lets go of (`mm_mailbox::forgetting::ForgetStore`): the Python app's
-//! `forget_gone_messages` (`mailbox.adapters.sqlite.messages`) and `command_forget_finished` (`command_log`), in one
-//! transaction. A key's assessment, snooze and batch item go with it, by the foreign keys' cascade.
+//! What the forget round lets go of (`mm_mailbox::forgetting::ForgetStore`): the message keys gone long enough and
+//! the commands done long enough, in one transaction. A key's assessment, snooze and batch item go with it, by the
+//! foreign keys' cascade.
 
 use mm_kernel::errors::Fault;
 use mm_mailbox::forgetting::{ForgetStore, Forgotten};

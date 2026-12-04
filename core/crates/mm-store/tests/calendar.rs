@@ -1,6 +1,6 @@
-//! What the calendar reads of the database, as the Python app read it (mailmind.calendar.adapters.sqlite): the
-//! calendar parts of stored mail, newest first, and only of mail whose body is stored, that came in since then and
-//! isn't on its way out; the outbox's keys under a prefix; and the zone a TZID names among the system's zone files.
+//! What the calendar reads of the database: the calendar parts of stored mail, newest first, and only of mail whose
+//! body is stored, that came in since then and isn't on its way out; the outbox's keys under a prefix; and the zone a
+//! TZID names among the system's zone files.
 
 #![allow(clippy::unwrap_used)]
 

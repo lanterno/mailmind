@@ -1,6 +1,5 @@
-//! What the body backfill reads (`mm_mailbox::backfill_ports::BodiesWanted`): the Python app's `bodies_to_fetch` and
-//! `still_without_body` (`mailbox.adapters.sqlite.contents`), the first reaching back only as far as it is asked and
-//! saying where each message is.
+//! What the body backfill reads (`mm_mailbox::backfill_ports::BodiesWanted`): `bodies_to_fetch` and
+//! `still_without_body`, the first reaching back only as far as it is asked and saying where each message is.
 
 use mm_kernel::errors::Fault;
 use mm_mailbox::backfill_ports::{BodiesWanted, Wanted};

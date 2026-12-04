@@ -1,4 +1,4 @@
-//! The database's version: what the Python app's migrations set, read back, and none before there is a database.
+//! The database's version: what a migration set, read back, and none before there is a database.
 
 #![allow(clippy::unwrap_used)]
 
@@ -82,7 +82,7 @@ fn a_tripwire_refuses_before_the_file_is_looked_at() {
 }
 
 #[test]
-fn the_version_is_the_python_apps_last_migration() {
+fn the_version_is_the_one_the_golden_schema_names() {
     // The golden schema is renamed in the commit that adds a migration (CLAUDE.md), so a new one fails here until
     // the core is brought to it.
     let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/golden");

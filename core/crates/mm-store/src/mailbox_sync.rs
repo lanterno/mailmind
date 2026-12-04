@@ -1,7 +1,7 @@
-//! What a sync writes (`mm_mailbox::sync_ports::SyncStore`): the Python app's `mailbox.adapters.sqlite` messages,
-//! flags, contents, sync_state and threads, the search index's row for each message (`discovery.adapters.fts`), and
-//! what a sync's end asks of Attention (`on_ingest`, `resolve_followups`) and of whoever keeps state under a thread id
-//! when two conversations merge (`rekey_thread`).
+//! What a sync writes (`mm_mailbox::sync_ports::SyncStore`): the messages, their flags and contents, each folder's
+//! sync state and the threads, the search index's row for each message, and what a sync's end asks of Attention
+//! (`on_ingest`, `resolve_followups`) and of whoever keeps state under a thread id when two conversations merge
+//! (`rekey_thread`).
 //!
 //! Each call is one write transaction, taken with BEGIN IMMEDIATE so what it reads decides what it writes.
 
@@ -26,7 +26,7 @@ const LABEL_ROWS_MAX: usize = 1000;
 const SLICE: usize = 500;
 const THREADING: &str = "pk, message_id, gmail_thread, in_reply_to, refs, thread_id, folder, ts";
 
-/// (Re)index one message for search from its columns (`fts.index_message`).
+/// (Re)index one message for search from its columns.
 pub(crate) fn index_message(c: &Connection, pk: i64) -> rusqlite::Result<()> {
     let row: Option<[Option<String>; 6]> = c
         .prepare_cached(
@@ -311,7 +311,7 @@ pub(crate) fn regroup_account(c: &Connection, account: &str) -> rusqlite::Result
 }
 
 /// Thread `absorbed` merged into `survivor`: what Attention, the assistant and the outbox keep under it moves, and
-/// where `survivor` has its own, that one stays (`_conversations_merged`).
+/// where `survivor` has its own, that one stays.
 fn rekey_thread(c: &Connection, account: &str, survivor: &str, absorbed: &str) -> rusqlite::Result<()> {
     let both = params![survivor, account, absorbed];
     c.execute("UPDATE OR IGNORE muted SET thread_id=? WHERE account=? AND thread_id=?", both)?;
@@ -330,8 +330,8 @@ fn rekey_thread(c: &Connection, account: &str, survivor: &str, absorbed: &str) -
 /// The row a flag change is queued for: its account, Message-ID, folder, UID and flags.
 type QueuedRow = (String, Option<String>, String, i64, [i64; 5]);
 
-/// A flag change for the server, shown on the row at once (`command_log.queue_flags`): the command keeps the flags
-/// it replaced, for a refusal to put back. False when that request was seen already.
+/// A flag change for the server, shown on the row at once: the command keeps the flags it replaced, for a refusal to
+/// put back. False when that request was seen already.
 pub(crate) fn queue_flags(
     c: &Connection,
     pk: i64,
@@ -377,7 +377,7 @@ pub(crate) fn queue_flags(
     c.execute(
         "INSERT INTO mail_commands(account, idempotency_key, kind, message_id, src_folder, dest, params, state, \
          next_attempt_at, created_at) VALUES(?,?,'flag',?,?,NULL,?,'queued',0,?)",
-        params![account, key, mid, folder, py_json(&params_json), when],
+        params![account, key, mid, folder, ascii_json(&params_json), when],
     )?;
     show_flags(c, pk, flags)?;
     Ok(true)
@@ -410,14 +410,15 @@ pub(crate) fn queue_or_show(
     Ok(false)
 }
 
-/// JSON as Python's `json.dumps` writes it: `, ` and `: ` between items, non-ASCII escaped.
-pub(crate) fn py_json(value: &serde_json::Value) -> String {
+/// JSON as the tables hold it: `, ` and `: ` between items, and anything past ASCII escaped as `\uXXXX`, a pair of
+/// them past U+FFFF. The rows the Python app wrote are laid out the same.
+pub(crate) fn ascii_json(value: &serde_json::Value) -> String {
     let mut out = String::new();
-    write_py(value, &mut out);
+    write_ascii_json(value, &mut out);
     out
 }
 
-fn write_py(value: &serde_json::Value, out: &mut String) {
+fn write_ascii_json(value: &serde_json::Value, out: &mut String) {
     use serde_json::Value;
     match value {
         Value::Array(items) => {
@@ -426,7 +427,7 @@ fn write_py(value: &serde_json::Value, out: &mut String) {
                 if i > 0 {
                     out.push_str(", ");
                 }
-                write_py(item, out);
+                write_ascii_json(item, out);
             }
             out.push(']');
         }
@@ -436,9 +437,9 @@ fn write_py(value: &serde_json::Value, out: &mut String) {
                 if i > 0 {
                     out.push_str(", ");
                 }
-                write_py(&Value::String(k.clone()), out);
+                write_ascii_json(&Value::String(k.clone()), out);
                 out.push_str(": ");
-                write_py(v, out);
+                write_ascii_json(v, out);
             }
             out.push('}');
         }

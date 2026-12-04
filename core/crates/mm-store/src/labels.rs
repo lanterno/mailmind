@@ -1,5 +1,4 @@
-//! The Mailbox's labels (`mm_mailbox::ports::StoredLabels`): what `message_labels` holds of an account's own labels
-//! (`mailbox.adapters.sqlite.contents.labels_of_account`).
+//! The Mailbox's labels (`mm_mailbox::ports::StoredLabels`): what `message_labels` holds of an account's own labels.
 
 use mm_kernel::errors::Fault;
 use mm_mailbox::ports::StoredLabels;

@@ -186,7 +186,7 @@ fn a_database_newer_than_the_migrations_is_one_the_core_is_behind() {
 }
 
 #[test]
-fn a_database_older_than_the_base_is_still_the_python_apps_to_upgrade() {
+fn a_database_older_than_the_base_is_refused_and_left_as_it_is() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mailmind.db");
     Store::open(&path, &DbKey::from_bytes(KEY)).unwrap().set_version(BASE - 1).unwrap();

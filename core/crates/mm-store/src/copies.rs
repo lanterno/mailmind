@@ -1,6 +1,6 @@
-//! What a request names a message by, as the row it is now (`mailmind.mailbox.adapters.sqlite.messages`'s `copy_pk`
-//! and `message_pk`, which `mailmind.http.named` asks). A pk is not stable, so the page never holds one: it names a
-//! copy by the message's key, its folder and its uid there, looked up as each request comes.
+//! What a request names a message by, as the row it is now (`copy_pk` and `message_pk`). A pk is not stable, so the
+//! page never holds one: it names a copy by the message's key, its folder and its uid there, looked up as each request
+//! comes.
 
 use rusqlite::{Connection, OptionalExtension};
 

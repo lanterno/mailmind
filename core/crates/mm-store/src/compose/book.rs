@@ -1,6 +1,5 @@
-//! What a send and a save write (`mm_compose::sending_ports::Book`): the outbox, the queue over it
-//! (`platform.workers.durable_queue`), the drafts MailMind tracks and their journal (`compose.adapters.sqlite`), and the
-//! Mailbox's rows Compose reads (`bootstrap.compose._Messages`).
+//! What a send and a save write (`mm_compose::sending_ports::Book`): the outbox, the queue over it, the drafts
+//! MailMind tracks and their journal, and the Mailbox's rows Compose reads.
 
 use mm_compose::ports::{Row, Tracked};
 use mm_compose::sending_ports::{Book, ComposeStore, DraftRow, Mark, NewSend, OutboxRow, Quote, Record, Save, Waiting};
@@ -136,7 +135,7 @@ impl Block<'_> {
     }
 }
 
-/// `_NOT_ABOUT_TO_GO`: a send about to go holds its draft, and one scheduled for later leaves its copy to catch up.
+/// A send about to go holds its draft, and one scheduled for later leaves its copy to catch up.
 const NOT_ABOUT_TO_GO: &str = "NOT EXISTS (SELECT 1 FROM outbox o WHERE o.draft_id=j.draft_id \
                                AND o.state IN ('queued','sending') AND o.next_attempt_at <= ?)";
 
@@ -230,7 +229,7 @@ impl Book for Block<'_> {
     }
 
     fn outbox_keys(&self, prefix: &str) -> Result<Vec<String>, Fault> {
-        // SQLite's substr counts characters, as Python's len does.
+        // SQLite's substr counts characters, so the prefix's length is in characters too.
         let length = i64::try_from(prefix.chars().count()).unwrap_or(i64::MAX);
         let sql = "SELECT idempotency_key FROM outbox WHERE substr(idempotency_key, 1, ?) = ? ORDER BY id DESC";
         self.many(sql, params![length, prefix], |r| r.get(0))

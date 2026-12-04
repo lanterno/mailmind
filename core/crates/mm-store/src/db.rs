@@ -1,5 +1,5 @@
-//! The Python app's database as the Rust server reads it: a file it doesn't make, opened through `Outside`, a keyed
-//! connection for each block of work (the Python app's `UnitOfWork`), so no connection outlives what it was for.
+//! The database as the server reads it: a file `Database` doesn't make, opened through `Outside`, a keyed connection
+//! for each block of work, so no connection outlives what it was for.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -46,8 +46,8 @@ impl Database {
         work(&store.conn).map_err(|_| STORAGE)
     }
 
-    /// The database's version (`PRAGMA user_version`, which the Python app's migrations set), or None when there is
-    /// no database yet.
+    /// The database's version (`PRAGMA user_version`, which each migration sets), or None when there is no database
+    /// yet.
     pub fn version(&self) -> Result<Option<i64>, Fault> {
         self.outside.open(&self.path).map_err(|_| TRIPPED)?;
         if !self.path.exists() {
@@ -75,9 +75,8 @@ impl Database {
         &*self.outside
     }
 
-    /// Run `work` holding the database's one write lock (`UnitOfWork.write`): BEGIN IMMEDIATE, committed when `work`
-    /// returns, rolled back when it fails. A refusal `work` decides on goes in its value, so what it read stays true
-    /// until it has decided.
+    /// Run `work` holding the database's one write lock: BEGIN IMMEDIATE, committed when `work` returns, rolled back
+    /// when it fails. A refusal `work` decides on goes in its value, so what it read stays true until it has decided.
     pub fn write<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, Fault> {
         self.read(|c| {
             c.execute_batch("BEGIN IMMEDIATE")?;

@@ -1,14 +1,15 @@
 //! The encrypted database, and the only place the core opens a file.
 //!
-//! A connection is keyed before anything reads it, with SQLCipher 4's defaults and the same raw 32-byte key the
-//! Python app uses, so each can open what the other wrote. One `Store` is one connection.
+//! A connection is keyed before anything reads it, with SQLCipher 4's defaults and a raw 32-byte key: what a database
+//! the Python app left is keyed with, and what the tests' own reader opens one with (`tests/support/stored.py`). One
+//! `Store` is one connection.
 //!
-//! Step 0 reads only what a message list shows. The tables it creates for fixtures are the Python app's own
+//! Step 0 reads only what a message list shows. The tables it creates for fixtures are the app's own
 //! (`schema::LIST_TABLES`, copied from a version-51 database), so what is measured here is the real table.
 //!
-//! For the Rust server, the store implements the context crates' ports: `Database` (`db`) is the Python app's
-//! database, the SQL each context reads is in a module of its name (`mailbox`), `config` is
-//! `mailmind.config.json` and `page` the page's build. Every file goes through `Outside` before it is opened.
+//! For the server, the store implements the context crates' ports: `Database` (`db`) is the app's database, the SQL
+//! each context reads is in a module of its name (`mailbox`), `config` is `mailmind.config.json` and `page` the page's
+//! build. Every file goes through `Outside` before it is opened.
 
 // What the Assistant reads: what calls cost.
 pub mod assistant;
@@ -165,7 +166,7 @@ impl Store {
         Ok(Store { conn })
     }
 
-    /// Say the database is at `version`, as the Python app's migrations do. For fixtures and tests.
+    /// Say the database is at `version`, as a migration does. For fixtures and tests.
     pub fn set_version(&self, version: i64) -> Result<(), Refusal> {
         self.conn.execute_batch(&format!("PRAGMA user_version = {version}")).map_err(storage)
     }
@@ -294,7 +295,7 @@ impl Store {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn journal(conn: &Connection) -> Result<(), Refusal> {
-    // As the Python app runs it: write-ahead logging, and each commit on the disk itself before it returns.
+    // Write-ahead logging, and each commit on the disk itself before it returns.
     let mode: String = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0)).map_err(storage)?;
     if !mode.eq_ignore_ascii_case("wal") {
         return Err(Refusal::storage("the database refused write-ahead logging"));

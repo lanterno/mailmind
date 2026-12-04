@@ -1,6 +1,5 @@
-//! What a sender's cleanup, its unsubscribe and a sweep keep in the database, as the Python app keeps it
-//! (mailmind.curation.adapters.sqlite and audit_events): stored mail by sender, the way out, the attempts, the sweep
-//! trail, a block's reversal and the rows a sweep forgets.
+//! What a sender's cleanup, its unsubscribe and a sweep keep in the database: stored mail by sender, the way out, the
+//! attempts, the sweep trail, a block's reversal and the rows a sweep forgets.
 
 #![allow(clippy::unwrap_used)]
 
@@ -166,7 +165,7 @@ fn trail(database: &Database) -> Vec<(String, String, Value)> {
 }
 
 #[test]
-fn the_sweep_trail_records_each_message_and_each_cleanup_as_python_writes_them() {
+fn the_sweep_trail_records_each_message_and_each_cleanup_as_spaced_ascii_json() {
     let (_dir, store, database) = store();
     let audited = Audited {
         uid: "12".into(),
@@ -198,8 +197,8 @@ fn the_sweep_trail_records_each_message_and_each_cleanup_as_python_writes_them()
     );
     let body: String =
         database.read(|c| c.query_row("SELECT body FROM audit_events LIMIT 1", [], |r| r.get(0))).unwrap();
-    assert!(body.starts_with("{\"kind\": \"sweep\", \"ts\": "), "json.dumps' spacing: {body}");
-    assert!(body.contains("\\u00e9"), "json.dumps escapes what isn't ASCII: {body}");
+    assert!(body.starts_with("{\"kind\": \"sweep\", \"ts\": "), "a space after each separator: {body}");
+    assert!(body.contains("\\u00e9"), "what isn't ASCII is escaped: {body}");
 }
 
 #[test]

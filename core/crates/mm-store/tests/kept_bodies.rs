@@ -1,5 +1,5 @@
-//! A body fetched as its message opens, kept as the Python app's `_keep_body` keeps it: its bytes, its parts in place
-//! of any kept before, who it went to, and its text, which search finds and a list without a snippet shows.
+//! A body fetched as its message opens, as the store keeps it: its bytes, its parts in place of any kept before, who
+//! it went to, and its text, which search finds and a list without a snippet shows.
 
 #![allow(clippy::unwrap_used)]
 

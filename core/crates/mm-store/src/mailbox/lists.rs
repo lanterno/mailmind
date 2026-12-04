@@ -1,5 +1,5 @@
-//! What the page lists (`mailbox.adapters.sqlite.lists`, and Attention's lists in `attention.adapters.sqlite`): none holds a row on its way out (`pending_removal`), and a folder's or the Inboxes'
-//! none snoozed or muted. Each read is one connection, its rows and its total read together.
+//! What the page lists, Attention's lists among them: none holds a row on its way out (`pending_removal`), and a
+//! folder's or the Inboxes' none snoozed or muted. Each read is one connection, its rows and its total read together.
 
 use mm_kernel::errors::Fault;
 use mm_mailbox::ports::{Page, Row, StoredLists};
@@ -41,13 +41,13 @@ fn one_number(c: &Connection, sql: &str, values: impl Params) -> rusqlite::Resul
     c.prepare_cached(sql)?.query_row(values, |r| r.get::<_, Option<i64>>(0)).map(Option::unwrap_or_default)
 }
 
-/// Not snoozed: one with no key isn't, where a NOT IN would leave it out of every list (`kernel.snoozed`).
+/// Not snoozed: one with no key isn't, where a NOT IN would leave it out of every list.
 const NOT_SNOOZED: &str =
     "NOT EXISTS (SELECT 1 FROM snoozes z WHERE z.message_key=m.message_key AND z.folder=m.folder)";
 const NOT_MUTED: &str = "NOT EXISTS (SELECT 1 FROM muted mu WHERE mu.account=m.account AND mu.thread_id=m.thread_id)";
 
 /// How many messages the conversation row `t` is in holds, as opening it shows them: in every folder of its account,
-/// each Message-ID once, a copy with none alone, none on its way out (`kernel.conversation.count_sql`).
+/// each Message-ID once, a copy with none alone, none on its way out.
 fn count_sql(t: &str) -> String {
     format!(
         "(SELECT COUNT(DISTINCT COALESCE(NULLIF(TRIM(tm.message_id), ''), 'pk:' || tm.pk)) FROM messages tm \

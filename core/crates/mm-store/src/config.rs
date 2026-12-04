@@ -1,11 +1,11 @@
 //! `mailmind.config.json` (`mm_accounts::ports::ConfigFile`), parsed only when it has changed since the last parse:
 //! another inode (a save replaces the file), another size or another modification time (an edit in place). Each
-//! read is a copy of the caller's own (`mailmind.accounts.adapters.config_file`).
+//! read is a copy of the caller's own.
 //!
 //! A write replaces the file atomically: the new text goes to a temporary file beside it, flushed to the disk and
 //! made readable by its owner only, then renamed over the old one, so a crash never leaves a partial or
-//! world-readable file. The text is what Python's `json.dumps(raw, indent=2, ensure_ascii=False)` writes, keys in
-//! the order they came.
+//! world-readable file. The text is JSON indented by two spaces, nothing past ASCII escaped, keys in the order they
+//! came.
 
 use std::fs;
 use std::io::Write;

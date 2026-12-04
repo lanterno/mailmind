@@ -1,6 +1,6 @@
-//! What the Assistant's background work reads and keeps (`assistant.adapters.sqlite`'s `needs_summary`, `batch_open`
-//! and `save_summary`, and `mailbox.adapters.sqlite.assistant_reads.draft_candidates`): the Inbox mail triage hasn't
-//! summarized, what it says kept under each message's key, and the mail a reply may be drafted ahead for.
+//! What the Assistant's background work reads and keeps (`needs_summary`, `save_summary` and `draft_candidates`): the
+//! Inbox mail triage hasn't summarized, what it says kept under each message's key, and the mail a reply may be
+//! drafted ahead for.
 
 use mm_assistant::background_ports::{Assessment, Backlog, DraftCandidates, FinishedBatches, Pending, Triage};
 use mm_assistant::ports::Message;
@@ -10,9 +10,8 @@ use rusqlite::{OptionalExtension, params};
 use crate::db::Database;
 use crate::discovery::not_snoozed_sql;
 
-/// One copy of each message in an Inbox, as the Python app reads it (`SELECT m.*`, grouped by the key), so the copy it
-/// picks is the same. Only the Inbox: what a person sent, drafted or deleted, and any other folder they opened, goes to
-/// no provider unasked.
+/// One copy of each message in an Inbox (`SELECT m.*`, grouped by the key). Only the Inbox: what a person sent,
+/// drafted or deleted, and any other folder they opened, goes to no provider unasked.
 const NEEDS_SUMMARY: &str = "SELECT m.* FROM messages m \
      LEFT JOIN assessments s ON s.message_key = m.message_key \
      WHERE m.folder = 'INBOX' AND m.is_junk = 0 AND s.message_key IS NULL AND m.pending_removal IS NULL \
@@ -150,7 +149,7 @@ impl DraftCandidates for Database {
     }
 }
 
-/// `answers.batch_forget_finished`: a batch done before then goes, and its items by the foreign key's cascade.
+/// A batch done before then goes, and its items by the foreign key's cascade.
 impl FinishedBatches for Database {
     fn forget_finished(&self, ended_before: i64) -> Result<usize, Fault> {
         self.write(|c| c.execute("DELETE FROM ai_batches WHERE state='done' AND ended_at < ?", [ended_before]))

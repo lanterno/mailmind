@@ -1,9 +1,8 @@
-//! The mail as an archive (`export.archive`): each message as a .eml file under its account and folder, or each
-//! folder as an mbox file, packed in a zip made in the data directory, its owner's alone, and gone with its download.
-//! A message whose whole bytes were never fetched is written from its row: with its Date, which the Python app loses;
-//! with its sender's name quoted, which Python's leaves to read as two senders; and on one line where a stored value
-//! broke one, where Python's fails the whole archive. Two folders whose names come to the same path share one mbox
-//! file, where Python's write over each other.
+//! The mail as an archive: each message as a .eml file under its account and folder, or each folder as an mbox file,
+//! packed in a zip made in the data directory, its owner's alone, and gone with its download. A message whose whole
+//! bytes were never fetched is written from its row: with its Date; with its sender's name quoted, so it reads as one
+//! sender; and on one line where a stored value broke one. Two folders whose names come to the same path share one
+//! mbox file.
 
 #![allow(clippy::unwrap_used)]
 

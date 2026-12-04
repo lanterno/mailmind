@@ -1,5 +1,4 @@
-//! A message as stored, to open (`mailbox.adapters.sqlite.messages` and `.contents`): the row of a copy, its raw
-//! bytes and what is kept of its parts.
+//! A message as stored, to open: the row of a copy, its raw bytes and what is kept of its parts.
 
 use mm_content::mime::Attachment;
 use mm_kernel::errors::Fault;
@@ -72,8 +71,8 @@ fn insert_parts(c: &Connection, pk: i64, parts: &[Attachment]) -> rusqlite::Resu
     Ok(())
 }
 
-/// Keep a message's body with what opening it records (`_keep_body`): `store_body`, its parts in place of any kept,
-/// `mark_has_attachments`, `set_recipients_text`, `set_recipients` and `fts_set_body`. The caller commits.
+/// Keep a message's body with what opening it records: its bytes, its parts in place of any kept, that it has
+/// attachments, who it was sent to as text and as rows, and its text, indexed. The caller commits.
 pub(crate) fn keep_body(c: &Connection, pk: i64, body: &KeptBody) -> rusqlite::Result<()> {
     c.prepare_cached("INSERT OR REPLACE INTO bodies(message_pk,raw,fetched_at) VALUES(?,?,?)")?
         .execute(params![pk, body.raw, body.when])?;

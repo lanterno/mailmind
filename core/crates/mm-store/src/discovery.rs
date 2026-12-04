@@ -1,6 +1,5 @@
-//! What Discovery reads of the database (`mailmind.discovery.adapters`): a query as SQLite's full-text search and
-//! SQL (`fts`), the stored mail as a search, a card and the composer's marks read it (`sqlite`), and the saved views
-//! (`views_store`). It writes nothing but the views document.
+//! What Discovery reads of the database: a query as SQLite's full-text search and SQL, the stored mail as a search, a
+//! card and the composer's marks read it, and the saved views. It writes nothing but the views document.
 //!
 //! Injection-safe: the full-text column specs are fixed literals, every value is quoted for FTS5 (an embedded `"`
 //! doubled) and the whole MATCH string is one bound parameter; every other value is a bound parameter too.
@@ -28,7 +27,7 @@ use crate::placeholders;
 /// How much a hit counts in each msg_fts column: subject, from_name, from_addr, recipients, snippet, body_text.
 pub const BM25: &str = "bm25(msg_fts,8.0,4.0,4.0,2.0,1.0,3.0)";
 
-/// A stored row of `messages` named `t` is snoozed (`kernel.snoozed`).
+/// A stored row of `messages` named `t` is snoozed.
 pub fn snoozed_sql(t: &str) -> String {
     format!("({t}.message_key, {t}.folder) IN (SELECT message_key, folder FROM snoozes)")
 }

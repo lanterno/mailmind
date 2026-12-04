@@ -1,5 +1,5 @@
-//! What a run of Tidy reads of the change queue's log (`mailbox.adapters.sqlite.command_log`'s `command_ran_under` and
-//! `archives_undone`): whether today's run has filed anything, and what a person took back.
+//! What a run of Tidy reads of the change queue's log: whether today's run has filed anything, and what a person took
+//! back.
 
 use mm_kernel::errors::Fault;
 use mm_mailbox::tidy::{TakenBack, TidyLog};

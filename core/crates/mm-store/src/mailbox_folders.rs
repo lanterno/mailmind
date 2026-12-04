@@ -1,5 +1,4 @@
-//! A folder renamed or deleted on the server, as the store follows it (`mm_mailbox::folder_changes::FolderStore`): the
-//! Python app's `rename_folders` and `forget_folder` (`mailbox.adapters.sqlite.sync_state`).
+//! A folder renamed or deleted on the server, as the store follows it (`mm_mailbox::folder_changes::FolderStore`).
 
 use mm_kernel::errors::Fault;
 use mm_mailbox::folder_change::moved;

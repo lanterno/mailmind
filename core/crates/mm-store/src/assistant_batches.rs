@@ -1,6 +1,6 @@
-//! The batches sent to the Claude API (`assistant.adapters.sqlite`'s `batch_*`, migration 36's `ai_batches` and
-//! `ai_batch_items`): one out at a time, and the messages each holds by key, so nothing triages those meanwhile. The
-//! Python app keeps the same rows, so a batch either sent is brought in by either.
+//! The batches sent to the Claude API (migration 36's `ai_batches` and `ai_batch_items`): one out at a time, and the
+//! messages each holds by key, so nothing triages those meanwhile. The Python app kept the same rows, so a batch it
+//! sent is brought in here.
 
 use std::collections::HashSet;
 

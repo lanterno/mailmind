@@ -1,10 +1,10 @@
 //! What this Mac keeps of an account's mail, let go as the account is removed and a person asks for it
-//! (`mm_accounts::ports::AccountMail`; the Python app's `bootstrap.mailbox.forget_account`): the search index's rows of
-//! it, each context's rows under its address, and its stored copies with what hangs on them (bodies, attachments,
-//! labels, recipients, thread links, by the foreign keys' cascade), and its message keys with what was said of them
-//! (assessments, snoozes, batch items, so too). What else names its mail goes too: Undo's entries for it, the audit
-//! trails' records of it, the AI's cards made for it (the brief, the review, what changed since you looked), and the
-//! ways out of a list its mail offered. One transaction. The server's mail is untouched.
+//! (`mm_accounts::ports::AccountMail`): the search index's rows of it, each context's rows under its address, and its
+//! stored copies with what hangs on them (bodies, attachments, labels, recipients, thread links, by the foreign keys'
+//! cascade), and its message keys with what was said of them (assessments, snoozes, batch items, so too). What else
+//! names its mail goes too: Undo's entries for it, the audit trails' records of it, the AI's cards made for it (the
+//! brief, the review, what changed since you looked), and the ways out of a list its mail offered. One transaction.
+//! The server's mail is untouched.
 
 use mm_accounts::ports::AccountMail;
 use mm_kernel::errors::Fault;
