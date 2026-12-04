@@ -228,6 +228,22 @@ private struct MobileRules: View {
             if let rules = model.rules {
                 rulesSection("Always keep", rules.keepSenders + rules.keepDomains)
                 rulesSection("Always block", rules.blockSenders + rules.blockDomains)
+                Section {
+                    ForEach(model.shelfLives, id: \.token) { life in
+                        Button {
+                            model.shelfForm = .changing(life.token, hours: life.hours)
+                        } label: {
+                            LabeledContent(life.token, value: CurateModel.lifeWords(life.hours))
+                        }
+                        .accessibilityHint("Change the shelf life for \(life.token)")
+                        .swipeActions(allowsFullSwipe: false) {
+                            Button("Clear", role: .destructive) { Task { await model.clearShelfLife(life.token) } }
+                        }
+                    }
+                    Button("New shelf life") { model.shelfForm = .new() }
+                } header: { Text("Shelf life") } footer: {
+                    Text("Mail from these senders leaves your Inbox for Trash once it has been there this long.")
+                }
                 Section("Mail filters") {
                     ForEach(rules.filters, id: \.id) { item in
                         Button {
@@ -255,6 +271,9 @@ private struct MobileRules: View {
                 return id
             }
             await model.load()
+        }
+        .sheet(item: $model.shelfForm) { form in
+            MobileShelfLife(ask: ShelfLifeAsk(form, model: model))
         }
         .sheet(isPresented: $editing) {
             NavigationStack {
@@ -347,6 +366,70 @@ private struct MobileRules: View {
                     Text(value).swipeActions(allowsFullSwipe: false) {
                         Button("Remove", role: .destructive) { Task { await model.rule(value, .remove) } }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// A sender's or a domain's shelf life, as the Mac's sheet asks it: how long its mail stays in the Inbox before it
+/// goes to Trash, with what the next round would take shown before anything is kept.
+private struct MobileShelfLife: View {
+    @State var ask: ShelfLifeAsk
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("name@host or domain.com", text: $ask.form.token)
+                        .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .disabled(ask.form.held || ask.busy)
+                        .accessibilityLabel("Mail from this sender or domain")
+                } header: { Text("Mail from this sender or domain") }
+                Section {
+                    TextField("7", text: $ask.form.amount)
+                        .keyboardType(.decimalPad)
+                        .accessibilityLabel("How long")
+                    Picker("Hours or days", selection: $ask.form.unit) {
+                        ForEach(CurateModel.ShelfForm.Unit.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                } header: { Text("leaves your Inbox for Trash once it has been there") } footer: {
+                    Text("It goes whether or not you have read it or starred it. MailMind checks about once an hour. Undo doesn’t bring it back: it stays in Trash until your mail server empties that.")
+                }
+                .disabled(ask.busy)
+                if ask.busy, ask.shown == nil {
+                    Section { ProgressView("Looking at your Inbox…") }
+                }
+                if let shown = ask.shown {
+                    Section {
+                        Text(CurateModel.goingWords(shown.count))
+                        ForEach(Array(shown.examples.enumerated()), id: \.offset) { _, message in
+                            LabeledContent(message.subject.isEmpty ? String(localized: "(no subject)") : message.subject,
+                                           value: ShelfLifeAsk.when(message.arrived))
+                                .font(.footnote)
+                        }
+                        if let more = CurateModel.moreWords(shown) { Text(more).font(.footnote).foregroundStyle(.secondary) }
+                        if let unread = CurateModel.unreadWords(shown, { $0 }) { Text(unread).font(.footnote).foregroundStyle(.red) }
+                    }
+                }
+                if !ask.why.isEmpty {
+                    Section { Text(ask.why).foregroundStyle(.red) }
+                }
+            }
+            .navigationTitle(ask.form.held ? "Change shelf life" : "New shelf life")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        ask.model.shelfForm = nil
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(ask.pressWords) { Task { if await ask.press() { dismiss() } } }
+                        .disabled(ask.busy)
                 }
             }
         }
