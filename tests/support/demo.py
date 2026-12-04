@@ -2,14 +2,14 @@
 
 The test suite's world runs for real: three made-up accounts on the fake IMAP and SMTP servers, on loopback, with the
 corpus in their folders (its dates moved up so its newest message is today), and the fake Claude API, which answers from
-each call's schema. `python -m mailmind serve` runs against them as it would against real servers, in a temp data
+each call's schema. The server runs against them as it would against real servers (core/target/debug/mm-served, the
+tests' launcher, with MAILMIND_TEST_LIVE: the system's clock and the background work started), in a temp data
 directory that goes when it stops, its database encrypted with a key made for the run (never the Keychain's), the
 accounts' passwords in the tests' stand-in for the Keychain (a file in that directory), and with the suite's tripwire
-on, here and in the server: it refuses the real data files, any host off this machine, the model servers that may run on
-it and the programs that hold your credentials. The server says each refusal as "Tripwire: ..." as it happens, though
-the app swallows the error. Settings finds no model server on this Mac, as the Mac app's demo finds none: a server that
-asked one would say so. What a send sends lands in the fake SMTP server, and what a filing moves moves on the fake IMAP
-server.
+on, here and in the server: it refuses the real data files, any host off this machine and the programs that hold your
+credentials. The server says each refusal as "Tripwire: ..." as it stops, though the app swallows the error. Settings
+finds no model server on this Mac, as the Mac app's demo finds none: the server is told there are none to ask. What a
+send sends lands in the fake SMTP server, and what a filing moves moves on the fake IMAP server.
 
     python tests/support/demo.py [port]     # Ctrl-C ends it
 """
@@ -39,9 +39,8 @@ from fixtures import world as w                    # noqa: E402
 
 CORPUS_NOW = datetime(2026, 11, 2, 12, 0, tzinfo=timezone.utc)     # conftest.NOW, which conftest can't lend without pytest
 DATE = re.compile(rb"^Date:[ \t]*([^\r\n]+)", re.I | re.M)
-SERVE = ("import sys; sys.path[:0] = [{support!r}, {root!r}]; import guard; guard.install(loud=True); "
-         "from mailmind.assistant.adapters import local_servers; local_servers.known = lambda: []; "     # none on this Mac
-         "import runpy; sys.argv = {argv!r}; runpy.run_module('mailmind', run_name='__main__')")
+SERVER = os.path.join(ROOT, "core", "target", "debug", "mm-served")     # `just demo` builds it and the page first
+DIST = os.path.join(ROOT, "web", "dist")
 
 
 def moved_up(raw):
@@ -59,8 +58,16 @@ def populate(server):
         server.deliver(account, folder, moved_up(w.raw(name)), flags=flags, thread_of=moved_up(w.raw(thread)) if thread else None)
 
 
+def interrupted(*_):
+    raise KeyboardInterrupt
+
+
 def main():
-    argv = ["mailmind", "serve", *sys.argv[1:2]]
+    port = sys.argv[1] if len(sys.argv) > 1 else "8721"
+    for built, how in ((SERVER, "cargo build --manifest-path core/Cargo.toml -p mm-served"), (DIST, "just build-web")):
+        if not os.path.exists(built):
+            sys.exit(f"{os.path.relpath(built, ROOT)} isn't built: run `just demo`, or {how}")
+    signal.signal(signal.SIGTERM, interrupted)
     with tempfile.TemporaryDirectory(prefix="mailmind-demo-") as home, FakeIMAPServer(keychain=guard.KEYCHAIN) as imap, FakeSMTPServer() as smtp, \
             FakeAnthropic() as claude:
         os.environ[fake_keychain.VARIABLE] = os.path.join(home, "keychain.json")   # shared with the server, which reads it
@@ -68,15 +75,28 @@ def main():
         w.connect_smtp(imap, smtp)
         w.write_config(imap, home, smtp)
         env = {**os.environ, "MAILMIND_HOME": home, "ANTHROPIC_API_KEY": FakeAnthropic.KEY, "ANTHROPIC_BASE_URL": claude.url,
-               "MAILMIND_DB_KEY": secrets.token_hex(32), "PYTHONUNBUFFERED": "1"}   # a key of its own: no Keychain
+               "MAILMIND_DB_KEY": secrets.token_hex(32),    # a key of its own: no Keychain
+               "MAILMIND_TEST_LIVE": "1", "MAILMIND_TEST_DIST": DIST, "MAILMIND_TEST_PORT": port,
+               "MAILMIND_TEST_LOCAL_AI": ""}                # no model server on this Mac is asked
         print("Fictional mail only: a temp data directory, fake servers on loopback and the fake Claude API.", flush=True)
-        code = SERVE.format(support=HERE, root=ROOT, argv=argv)
-        with subprocess.Popen([sys.executable, "-c", code], cwd=ROOT, env=env) as serving:
+        # In a process group of its own, so Ctrl-C reaches this program alone: the server stops when its input ends,
+        # having said what the tripwire refused.
+        with subprocess.Popen([SERVER], cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                              process_group=0) as serving:
             try:
+                ready = serving.stdout.readline().split()
+                if ready[:1] != ["ready"]:
+                    sys.exit("the server didn't start")
+                print(f"MailMind → http://127.0.0.1:{ready[1]}  (Ctrl-C ends it)", flush=True)
                 serving.wait()
             except KeyboardInterrupt:
-                serving.send_signal(signal.SIGINT)
-                serving.wait()
+                pass
+            finally:
+                serving.stdin.close()
+                try:
+                    serving.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    serving.kill()
 
 
 if __name__ == "__main__":
