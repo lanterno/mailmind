@@ -134,7 +134,7 @@ def test_no_remote_image_loads_until_asked_and_then_it_does(page, world):
     assert frame.evaluate("f => f.contentDocument.images[0].getAttribute('src')") is None
     page.get_by_role("button", name="Load images").click()
     until(page, lambda: page.blocked == [TRACKER], "the image was never asked for")
-    expect(page.locator(".rd-imgbar")).to_have_count(0)
+    expect(page.locator(".rd-imgbar")).to_have_attribute("data-images", "shown")     # its sender's always, a click away
     expect(page.locator(".rd-extbar")).to_contain_text("no active content")
     assert [u.rsplit("images=")[1] for u in documents] == ["0", "1"]
     assert len(answers) == read                     # only the frame went back for it
