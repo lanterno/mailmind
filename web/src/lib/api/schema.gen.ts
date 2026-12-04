@@ -1614,6 +1614,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/rules/expiry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rules Expiry */
+        get: operations["rules_expiry_api_rules_expiry_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/screener": {
         parameters: {
             query?: never;
@@ -2334,6 +2351,18 @@ export interface components {
             strip_spaces?: boolean | null;
             /** Type */
             type?: unknown;
+        };
+        /**
+         * AccountExpiring
+         * @description One account's part of a shelf life's preview: how many of its Inbox messages would go, or the class of why its server couldn't say.
+         */
+        AccountExpiring: {
+            /** Account */
+            account: string;
+            /** Count */
+            count: number;
+            /** Error */
+            error: string | null;
         };
         /** AccountReconciled */
         AccountReconciled: {
@@ -3646,6 +3675,36 @@ export interface components {
             title: string;
             /** Type */
             type: string;
+        };
+        /**
+         * ExpiringMessage
+         * @description One of the messages a shelf life would send to Trash, and when it arrived.
+         */
+        ExpiringMessage: {
+            /** Account */
+            account: string;
+            /** Arrived */
+            arrived: string;
+            /** From Addr */
+            from_addr: string;
+            /** Subject */
+            subject: string;
+        };
+        /**
+         * ExpiryPreview
+         * @description What the next round of the expiry rules would send to Trash under a shelf life of `hours` on `token`, were it set: how many, the newest few, and each account's part.
+         */
+        ExpiryPreview: {
+            /** Count */
+            count: number;
+            /** Examples */
+            examples: components["schemas"]["ExpiringMessage"][];
+            /** Hours */
+            hours: number;
+            /** Results */
+            results: components["schemas"]["AccountExpiring"][];
+            /** Token */
+            token: string;
         };
         /** ExportGroup */
         ExportGroup: {
@@ -5647,11 +5706,13 @@ export interface components {
         };
         /**
          * RuleBody
-         * @description A block trashes the copy `key` and `folder` name too, if it is still there.
+         * @description A block trashes the copy `key` and `folder` name too, if it is still there. `expire` gives the sender's or the domain's mail a shelf life of `hours`, in place of any it had, and 0 clears it.
          */
         RuleBody: {
             /** Folder */
             folder?: string | null;
+            /** Hours */
+            hours?: number | null;
             /** Key */
             key?: number | null;
             /** Token */
@@ -5664,7 +5725,7 @@ export interface components {
         RuleBook: {
             rules: components["schemas"]["Rules"];
         };
-        RuleChange: components["schemas"]["Verdict"] | "remove";
+        RuleChange: components["schemas"]["Verdict"] | "remove" | "expire";
         /** RuleChanged */
         RuleChanged: {
             /**
@@ -18029,6 +18090,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuleChanged"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Payment Required */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    rules_expiry_api_rules_expiry_get: {
+        parameters: {
+            query?: {
+                token?: string | null;
+                hours?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpiryPreview"];
                 };
             };
             /** @description Bad Request */

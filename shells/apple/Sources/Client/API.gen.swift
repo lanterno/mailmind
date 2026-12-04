@@ -119,6 +119,19 @@ extension API {
         static let required: Set<String> = []
     }
 
+    /// One account's part of a shelf life's preview: how many of its Inbox messages would go, or the class of why its server couldn't say.
+    public struct AccountExpiring: Codable, Hashable, Sendable {
+        public var account: String
+        public var count: Int
+        public var error: String?
+
+        public init(account: String, count: Int, error: String? = nil) {
+            self.account = account
+            self.count = count
+            self.error = error
+        }
+    }
+
     public struct AccountReconciled: Codable, Hashable, Sendable {
         public var account: String
         public var error: String?
@@ -2006,6 +2019,45 @@ extension API {
             case status
             case title
             case type
+        }
+    }
+
+    /// One of the messages a shelf life would send to Trash, and when it arrived.
+    public struct ExpiringMessage: Codable, Hashable, Sendable {
+        public var account: String
+        public var arrived: String
+        public var fromAddr: String
+        public var subject: String
+
+        public init(account: String, arrived: String, fromAddr: String, subject: String) {
+            self.account = account
+            self.arrived = arrived
+            self.fromAddr = fromAddr
+            self.subject = subject
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case account
+            case arrived
+            case fromAddr = "from_addr"
+            case subject
+        }
+    }
+
+    /// What the next round of the expiry rules would send to Trash under a shelf life of `hours` on `token`, were it set: how many, the newest few, and each account's part.
+    public struct ExpiryPreview: Codable, Hashable, Sendable {
+        public var count: Int
+        public var examples: [ExpiringMessage]
+        public var hours: Int
+        public var results: [AccountExpiring]
+        public var token: String
+
+        public init(count: Int, examples: [ExpiringMessage], hours: Int, results: [AccountExpiring], token: String) {
+            self.count = count
+            self.examples = examples
+            self.hours = hours
+            self.results = results
+            self.token = token
         }
     }
 
@@ -4913,16 +4965,18 @@ extension API {
         }
     }
 
-    /// A block trashes the copy `key` and `folder` name too, if it is still there.
+    /// A block trashes the copy `key` and `folder` name too, if it is still there. `expire` gives the sender's or the domain's mail a shelf life of `hours`, in place of any it had, and 0 clears it.
     public struct RuleBody: Codable, Hashable, Sendable {
         public var folder: String?
+        public var hours: Int?
         public var key: Int?
         public var token: String?
         public var uid: Int?
         public var verdict: RuleChange?
 
-        public init(folder: String? = nil, key: Int? = nil, token: String? = nil, uid: Int? = nil, verdict: RuleChange? = nil) {
+        public init(folder: String? = nil, hours: Int? = nil, key: Int? = nil, token: String? = nil, uid: Int? = nil, verdict: RuleChange? = nil) {
             self.folder = folder
+            self.hours = hours
             self.key = key
             self.token = token
             self.uid = uid
@@ -4942,6 +4996,7 @@ extension API {
         case keep
         case block
         case remove
+        case expire
     }
 
     public struct RuleChanged: Codable, Hashable, Sendable {
@@ -7289,6 +7344,8 @@ extension API {
         public enum Review {}
         /// GET /api/rules
         public enum Rules {}
+        /// GET /api/rules/expiry
+        public enum RulesExpiry {}
         /// GET /api/screener
         public enum Screener {}
         /// GET /api/search
@@ -7690,6 +7747,11 @@ extension API.Get.Review: GetRoute {
 extension API.Get.Rules: GetRoute {
     public static let path = "/api/rules"
     public typealias Answer = API.RuleBook
+}
+
+extension API.Get.RulesExpiry: GetRoute {
+    public static let path = "/api/rules/expiry"
+    public typealias Answer = API.ExpiryPreview
 }
 
 extension API.Get.Screener: GetRoute {
