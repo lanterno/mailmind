@@ -26,8 +26,9 @@ and every folder synced and reconciled: nothing is hidden, each message is in on
 each folder's list are that place, with the flags the server has.
 
 What the walk found is at the end of this file, each as its smallest case: a move that reached the server unheard is
-put back there by an Undo or a Discard, an Undo leaves listed a second copy of its message where its move went, and a
-flag change on its way stays on a copy Undo read back as that copy's folder syncs.
+put back there by an Undo or a Discard, an Undo leaves listed a second copy of its message where its move went, a
+flag change on its way stays on a copy Undo read back as that copy's folder syncs, and an original a refused EXPUNGE
+left flagged \\Deleted isn't listed beside the copy Undo brought back (seed 250, 60 steps).
 Reconcile leaves alone a folder the server says is empty, so each folder mail goes to holds a message that never moves.
 
 The machine this replaces (Hypothesis, on the Python app's own functions) also crashed the process at chosen points:
@@ -57,7 +58,7 @@ HALFWAY = ("UID STORE", "UID EXPUNGE")           # what a move by COPY does once
 PAST_ANY_BACKOFF = timedelta(minutes=16)         # MailCommands' BACKOFF_CAP is 15 minutes
 KEEP_FOR = timedelta(hours=24)                   # undo::KEEP_FOR
 
-SEEDS = [int(s) for s in os.environ.get("QUEUE_WALK_SEEDS", "1,2,3,21,48,53").split(",")]
+SEEDS = [int(s) for s in os.environ.get("QUEUE_WALK_SEEDS", "1,2,3,21,48,53,250").split(",")]
 STEPS = int(os.environ.get("QUEUE_WALK_STEPS", "40"))
 SETTLE_EVERY = 13
 
@@ -516,3 +517,23 @@ def test_a_flag_change_on_its_way_shows_on_a_copy_undo_read_back_as_its_folder_s
     assert app.post("/api/flag", {**copy, "flag": "flagged", "on": True}).json["status"] == "queued"
     app.work("sync", w.ADA, "INBOX")
     assert [r["flagged"] for r in world.where(RECEIPT)["db"]] == [1]
+
+
+def test_an_original_a_refused_expunge_left_flagged_deleted_isnt_listed_beside_the_copy_undo_brought_back(app, world):
+    """Seed 250, copy-and-expunge: a refused UID EXPUNGE leaves the archived original in the Inbox flagged \\Deleted, and
+    the Undo's copy lands beside it. A sync stores no copy flagged \\Deleted (`FolderPlan::search`), as a mail client
+    hides it, so the Inbox lists the one copy, and a flag change shows on the row it was asked on."""
+    world.server.without.add("MOVE")
+    world.server.fail("UID EXPUNGE", user=w.ADA)                  # copied, and flagged \Deleted where it was
+    assert app.post("/api/archive", world.copy(RECEIPT)).json["msg"] == "archived"
+    assert app.post("/api/undo", {}).json["ok"]
+    app.work("sync", w.ADA, "INBOX")
+    [(_, uid, flags)] = [(box, uid, flags) for _, box, uid, flags in world.where(RECEIPT)["server"]
+                         if box == "INBOX" and "\\Deleted" not in flags]
+    assert [(r["folder"], r["uid"]) for r in world.where(RECEIPT)["db"]] == [("INBOX", uid)]
+    listed = [i for i in app.get(f"/api/messages?account={w.ADA}&folder=INBOX").json["items"]
+              if i["key"] == world.key(RECEIPT)]
+    assert [i["uid"] for i in listed] == [uid]
+    copy = {"key": world.key(RECEIPT), "folder": "INBOX", "uid": uid}
+    assert app.post("/api/seen", {**copy, "seen": True}).status == 200
+    assert [r["seen"] for r in world.where(RECEIPT)["db"]] == [1]

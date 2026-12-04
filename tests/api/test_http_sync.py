@@ -91,9 +91,9 @@ CLIENTS = "Clients"
 
 
 def catch_ups(world, folder):
-    """The searches above a folder's watermark: the catch-ups its opening ran."""
+    """The searches above a folder's watermark (`UNDELETED UID n:*`): the catch-ups its opening ran."""
     return [c for c in world.server.commands_for(w.ADA, "UID SEARCH")
-            if c["mailbox"] == folder and c["args"][:1] == ["UID"]]
+            if c["mailbox"] == folder and "UID" in c["args"]]
 
 
 def opened(app, folder):
