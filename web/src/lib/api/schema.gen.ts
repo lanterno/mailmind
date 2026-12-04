@@ -2316,22 +2316,39 @@ export interface components {
         AccountBody: {
             /** Alias */
             alias?: string | null;
-            /** Credential */
-            credential?: unknown;
+            /**
+             * Credential
+             * @description How the account logs in (`credential.credential_from`): an add needs one, and an edit replaces the saved one
+             *     only with one that says something. Anything but an object is refused.
+             */
+            credential?: components["schemas"]["CredentialAsked"] | null;
             /** Disabled */
             disabled?: boolean | null;
             /** Email */
             email?: string | null;
-            /** Host */
-            host?: unknown;
-            /** Port */
-            port?: unknown;
+            /**
+             * Host
+             * @description The IMAP server's host name, which a generic IMAP account must have; anything but text is refused
+             *     (`account.refuse_bad_endpoints`).
+             */
+            host?: string | null;
+            /**
+             * Port
+             * @description 1 to 65535, or text that reads as one; anything else is refused in the use case's own words.
+             */
+            port?: number | null;
             /** Signature */
             signature?: string | null;
-            /** Smtp Host */
-            smtp_host?: unknown;
-            /** Smtp Port */
-            smtp_port?: unknown;
+            /**
+             * Smtp Host
+             * @description The SMTP server's host name; left out, the IMAP server's. Anything but text is refused.
+             */
+            smtp_host?: string | null;
+            /**
+             * Smtp Port
+             * @description 1 to 65535, or text that reads as one; anything else is refused in the use case's own words.
+             */
+            smtp_port?: number | null;
             /** Smtp Starttls */
             smtp_starttls?: boolean | null;
             /** Starttls */
@@ -2340,8 +2357,12 @@ export interface components {
             strip_spaces?: boolean | null;
             /** Trash */
             trash?: string | null;
-            /** Type */
-            type?: unknown;
+            /**
+             * Type
+             * @description `gmail`, `imap`, `proton` or `gentlemail`; left out, `imap`. Another is refused in the use case's own words
+             *     (`account.validate_new`), as is anything but text.
+             */
+            type?: string | null;
         };
         /**
          * AccountDraft
@@ -3076,6 +3097,26 @@ export interface components {
             ok: true;
             /** Says */
             says: string;
+        };
+        /**
+         * CredentialAsked
+         * @description A credential as a person chose it in Settings (`credential.credential_from`): a password to keep in the login
+         *     Keychain (`keychain`, the password as `value`), a 1Password reference (`op`, as `ref`), an environment variable's name
+         *     (`env`, as `var`), or the Proton Bridge's password (`proton_bridge`). A style it doesn't know is no credential; one
+         *     missing what its style needs is refused in the use case's own words.
+         */
+        CredentialAsked: {
+            /** Ref */
+            ref?: string | string[];
+            /**
+             * Style
+             * @description `keychain`, `op`, `env` or `proton_bridge`; another, or none, is no credential.
+             */
+            style?: string;
+            /** Value */
+            value?: string;
+            /** Var */
+            var?: string;
         };
         /**
          * CredentialShown
