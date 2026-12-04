@@ -78,20 +78,15 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   `bound::Names`), two tallies of a sender (`StoredTally`, `ContactMail::card`), two writers of the undo stack
   (`blocks::push_undo`, `mailbox_commands`), and three integer readers beside `mm_kernel::parsed::as_int` (`query::as_int`,
   `body::as_int`, `schema::number`). Keep one of each.
-- **Rough edges the port left** · low value · effort S · [#33](https://github.com/lanterno/mailmind/issues/33) — Discovery reads a folder's part
-  from its name only (`bound::NamedRoles`), not from what LIST said; a domain that isn't ASCII is lowered and punycoded with
-  no nameprep; a failed sync or reconcile's log line names no account, as a job's `last_error` does in `/api/debug/jobs`;
-  a snooze commits twice, its undo entry in a block of its own;
-  a login reads its password from the Keychain each time, not once for the process. Compose: an attached message/rfc822 is
-  rewritten best-effort, encoded words a person typed
-  are decoded only in UTF-8, ASCII or Latin-1, a few broken-MIME drafts reopen differently, and an original fetched to
-  reply to isn't stored. Expiry: with no INTERNALDATE, a Date of `-0000` is read as UTC, not as local time. Two servers
-  starting at once on a fresh machine can each make a database key, the second's replacing the first's in the Keychain
-  (`database_version::made`). A password written in `mailmind.config.json` itself reads as no password, and nothing
-  says the file holds a secret that should be moved out. A GentleMail account's connector keeps an unencrypted
-  file of ids under `~/Library/Application Support/MailMind/GentleMail`, beside the rule that a person's data goes in the
-  database. AI (#49): a batch's results, at a gateway whose URL has a path, are asked under the URL's path, not where
-  `results_url` names them.
+- **Rough edges the port left** · low value · effort S · [#33](https://github.com/lanterno/mailmind/issues/33) — A mute's undo entry goes in a
+  block of its own after the mute's, as a snooze's did. A copy or a move of a message already marked `\Deleted` lands a
+  copy marked the same (`mm-mailbox`; Dovecot keeps every flag). An AI key written at the top of `mailmind.config.json`
+  reads as no key, and nothing says so; an account whose password is written there says only "no password set" in the
+  page and the Mac app, where its login's refusal says why. A few broken-MIME drafts may reopen differently (no case
+  found yet). Expiry: with no INTERNALDATE, a Date of `-0000` is read as UTC, not as local time. A GentleMail account's
+  connector keeps an unencrypted file of ids under `~/Library/Application Support/MailMind/GentleMail`, beside the rule
+  that a person's data goes in the database. AI (#49): a batch's results, at a gateway whose URL has a path, are asked
+  under the URL's path, not where `results_url` names them.
 - **The rarer broken MIME parameters** · low value · effort M · [#48](https://github.com/lanterno/mailmind/issues/48) — A scan of the `name` and
   `filename` parameters found broken mail the core reads in ways worth a second look: a stray
   quote in an earlier parameter, a value or name starting with a tspecial, `*` or `\`, an apostrophe in an unquoted value,
@@ -102,25 +97,13 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   sometimes hasn't changed the folder within 5 s, and `test_floats.py`'s send countdown once ran ahead of its test; each
   passes alone. Find the request that 404s and what each waits on, and have the page or the test wait on what it means,
   not on the clock.
-- **The sanitizer's output in real browsers** · medium value · effort M · [#82](https://github.com/lanterno/mailmind/issues/82) — `mm-content/tests/sanitize.rs`
-  holds the sanitizer's own cases, but nothing parses its output in Chromium or Firefox and parses it again (the
-  mutation-XSS check), checks that sanitizing twice changes nothing, runs the 4,000 seeded inputs, or covers eight
-  mutation cases that had no Rust sibling. The frame's sandbox stays the boundary; this is the defence behind it.
-- **Hold `mm-imap` to a real IMAP server** · medium value · effort M · [#83](https://github.com/lanterno/mailmind/issues/83) — Nothing in `core/` runs `mm-imap`
-  against Dovecot, and the fake IMAP server every suite uses (`tests/fakes/imap_server.py`) is held to no real server
-  and to no tests of its own. Run both against Dovecot in Docker, on the same cases.
-- **Security tests that went with the Python suites** · medium value · effort M · [#84](https://github.com/lanterno/mailmind/issues/84) — No CR, LF or NUL in
-  what goes to IMAP, and a LOGIN whose password holds a line break; no LOGIN or AUTH past a pin that doesn't match, and
-  SMTP's own pin; every route walked with secrets planted in what fails; the cases on `/api/message/body.html` and the
-  attachment preview's refusals; Bcc on every path; a plan token under two confirms at once and across a restart. An
-  audit listed them: check each against `core/crates/*/tests` before writing it.
+- **The sanitizer's output in Firefox and WebKit** · low value · effort S · [#82](https://github.com/lanterno/mailmind/issues/82) — Chromium parses the
+  sanitizer's output and parses it again over 4,000 seeded inputs (`tests/e2e/browser/test_sanitize_in_chromium.py`).
+  The other two parsers, which mutate markup differently, read none of it: run that file in each, as
+  `just test-browser` runs the page.
 - **Reliability tests that went with the Python suites** · low value · effort M · [#85](https://github.com/lanterno/mailmind/issues/85) — The generative state
   machine over the change queue and Undo, an account whose server never answers not delaying another, and
   `mailmind-server` stopping cleanly on Ctrl-C.
-- **Set an expiry rule from the page** · medium value · effort S · [#86](https://github.com/lanterno/mailmind/issues/86) — The hourly job applies each rule's
-  shelf life and `GET /api/rules` lists them, but only the command line set one or previewed a round. No route writes
-  `expire_hours` (`mm_curation::rulebook`): add the change to `POST /api/rules`, a preview, and the control in the
-  rules drawer and the Mac app.
 - **Maintenance the command line did** · low value · effort S · [#87](https://github.com/lanterno/mailmind/issues/87) — Nothing moves every account's
   password into the Keychain at once, says whether each credential resolves without a sync, or shows AI spending by
   day as a table. Decide which are wanted, as subcommands of `mailmind-server` (as `db compact` and `db rethread`
@@ -157,6 +140,9 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 - **A laid-out mail's own look in the page and on iPhone and iPad** · medium value · effort M · [#77](https://github.com/lanterno/mailmind/issues/77) — the Mac reader shows a
   mail its sender laid out on a white sheet in its own colours and type, wider, and drawn smaller when wider than the
   pane (`MailLook.isDesigned`, `FrameFit`). The page (`mailDoc.ts`) and the mobile reader keep one look and one measure.
+- **Set a shelf life on iPhone and iPad** · low value · effort S · [#92](https://github.com/lanterno/mailmind/issues/92) — the page's Curate drawer and
+  the Mac app's rules set, change and clear a sender's shelf life with a preview; the mobile rules screen
+  (`MobileRules`) lists keep and block only.
 - **Run the iPhone smoke check once** · medium value · effort S · [#14](https://github.com/lanterno/mailmind/issues/14) — `just apple smoke` scrolls the list in an iPhone
   simulator on CI's Mac, and has yet to complete there.
 - **Real app identifiers** · medium value · effort S · [#15](https://github.com/lanterno/mailmind/issues/15) — `app.mailmind` is a placeholder on Android
@@ -258,8 +244,5 @@ implementation.
 
 ## Next up
 
-1. **What the Python app's removal left untested** (medium) — the sanitizer's output in real browsers
-   ([#82](https://github.com/lanterno/mailmind/issues/82)), `mm-imap` against a real server ([#83](https://github.com/lanterno/mailmind/issues/83)) and the security cases ([#84](https://github.com/lanterno/mailmind/issues/84)), then a way to
-   set an expiry rule ([#86](https://github.com/lanterno/mailmind/issues/86)).
-2. **Developer ID signing** (medium) — the Mac app signed and notarized
+1. **Developer ID signing** (medium) — the Mac app signed and notarized
    ([#42](https://github.com/lanterno/mailmind/issues/42)), which waits on the owner's Apple account.
