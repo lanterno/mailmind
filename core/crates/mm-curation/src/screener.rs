@@ -105,7 +105,7 @@ impl Screener {
                 })?;
                 Some(placed)
             }
-            _ => return Err(Problem::refused("verdict must be keep|block|remove").into()),
+            _ => return Err(Problem::refused("verdict must be keep|block|remove|expire").into()),
         };
         let trashed = match (verdict, pk) {
             // Block closes the loop: it trashes the message too, and isn't undone. However that goes, the rule stands.

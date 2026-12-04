@@ -16,6 +16,11 @@ pub const VERDICTS: [&str; 2] = ["keep", "block"];
 /// The most filters the rule book keeps: each is a query against every new message.
 pub const MOST_FILTERS: usize = 100;
 
+/// Whether `hours` is a shelf life: a whole number of hours, 1 or more. The rule book keeps no other, read or set.
+pub fn is_shelf_life(hours: i64) -> bool {
+    hours > 0
+}
+
 /// What to do with new mail that fits a search: star it, mark it read, or both.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Filter {
@@ -85,7 +90,7 @@ impl Rules {
         if truthy(raw.get("expire_hours")) {
             for (token, given) in raw.get("expire_hours")?.as_object()? {
                 let h = hours(given)?;
-                if h > 0 {
+                if is_shelf_life(h) {
                     let token = lower(token).into_owned();
                     match rules.expire_hours.iter_mut().find(|(t, _)| *t == token) {
                         Some(held) => held.1 = h,
@@ -166,6 +171,19 @@ impl Rules {
     pub fn remove(&mut self, token: &str) {
         for list in &mut self.lists {
             list.retain(|x| x != token);
+        }
+    }
+
+    /// Give mail from `token`, a sender or a domain, a shelf life of `hours`, in place of any it had; what is no shelf
+    /// life (`is_shelf_life`), 0 among it, clears it. Keep and block stay as they were.
+    pub fn set_expiry(&mut self, token: &str, hours: i64) {
+        if !is_shelf_life(hours) {
+            self.expire_hours.retain(|(t, _)| t != token);
+            return;
+        }
+        match self.expire_hours.iter_mut().find(|(t, _)| t == token) {
+            Some(held) => held.1 = hours,
+            None => self.expire_hours.push((token.to_owned(), hours)),
         }
     }
 }

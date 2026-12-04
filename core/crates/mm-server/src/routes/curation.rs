@@ -18,6 +18,7 @@ use crate::query::Query;
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/rules", get(rules).post(rule))
+        .route("/api/rules/expiry", get(rules_expiry))
         .route("/api/filters", post(filters))
         .route("/api/audit", get(audit))
         .route("/api/screener", get(screener))
@@ -37,22 +38,39 @@ async fn rules(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Respons
     super::run(&app, &method, &uri, |app| app.curation.screener.listed()).await
 }
 
-/// What a rule's request says: the token, the verdict, and the copy a block trashes too, as its key, folder and uid.
+/// What the next round of the expiry rules would take under a shelf life of `hours` on `token`, were it set: each
+/// account's Inbox read live. It reads only.
+async fn rules_expiry(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
+    let asked = query(&uri);
+    let token = asked.text("token").map(str::to_owned);
+    let hours = match asked.text("hours").map(|given| crate::query::as_int(given).ok_or_else(Problem::bad_request)) {
+        Some(Ok(hours)) => Some(hours),
+        Some(Err(problem)) => return refused(problem, &method, &uri),
+        None => None,
+    };
+    super::run(&app, &method, &uri, move |app| app.cleanups.expiry.preview(token.as_deref(), hours)).await
+}
+
+/// What a rule's request says: the token, the verdict, the hours a shelf life gives, and the copy a block trashes too,
+/// as its key, folder and uid.
 struct RuleAsked {
     token: Option<String>,
     verdict: Option<String>,
+    hours: Option<i64>,
     copy: Option<(i64, String, Option<i64>)>,
 }
 
 fn rule_asked(body: &Posted) -> Result<RuleAsked, Problem> {
     let (key, folder, uid) = (body.number("key")?, body.text("folder")?, body.number("uid")?);
     let token = body.text("token")?;
-    let verdict = body.one_of("verdict", &["keep", "block", "remove"])?;
-    Ok(RuleAsked { token, verdict, copy: key.map(|key| (key, folder.unwrap_or_default(), uid)) })
+    let verdict = body.one_of("verdict", &["keep", "block", "remove", "expire"])?;
+    let hours = body.number("hours")?;
+    Ok(RuleAsked { token, verdict, hours, copy: key.map(|key| (key, folder.unwrap_or_default(), uid)) })
 }
 
-/// A keep, block or remove on a sender or a domain. A block that names a copy trashes it too: that is a change on its
-/// mail server, so the rule is saved and the rest answered as not yet served.
+/// A keep, block or remove on a sender or a domain, or the shelf life `expire` gives its mail: `hours`, and 0 for
+/// none. A block that names a copy trashes it too: that is a change on its mail server, so the rule is saved and the
+/// rest answered as not yet served.
 async fn rule(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
     let (method, uri) = (request.method().clone(), request.uri().clone());
     let asked = match posted::read(request).await.map(|body| rule_asked(&body)) {
@@ -63,6 +81,9 @@ async fn rule(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
     let work = {
         let app = app.clone();
         move || -> Result<serde_json::Value, Failure> {
+            if asked.verdict.as_deref() == Some("expire") {
+                return app.cleanups.expiry.set(asked.token.as_deref(), asked.hours);
+            }
             let curation = &app.curation;
             // A copy that isn't there any more is no pk, and the rule still stands.
             let pk = match &asked.copy {

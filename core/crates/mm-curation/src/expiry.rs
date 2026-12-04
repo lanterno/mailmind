@@ -1,35 +1,49 @@
 //! Shelf life (`mailmind.curation.application.expiry` and `domain.expiry`): INBOX mail past its expiry rule's age
 //! moves to Trash. Ages come from the live server, so the answer is right whether or not the store is synced; the move
 //! is verified, and audited before it starts. Strictly past the age, and an unknown age never expires.
+//!
+//! A person gives a sender or a domain its shelf life, changes it or clears it (`Expiry::set`), having seen what the
+//! next round would take under it (`Expiry::preview`): the same live read the round makes, of that rule's mail alone.
 
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use mm_kernel::errors::Fault;
+use mm_kernel::errors::{Failure, Fault, Problem};
 use mm_kernel::log::{self, Field};
-use mm_kernel::seams::Clock;
+use mm_kernel::seams::{Clock, Moment};
 use serde_json::{Value, json};
 
 use crate::cleanup_ports::{Audited, LiveError, LiveInboxes, LiveSession, SweepTrail, SweptAccount, SweptRows};
 use crate::ports::{Filing, RuleBook};
-use crate::rulebook::is_domain;
+use crate::rulebook::{is_domain, is_shelf_life, is_token, names_a_sender, token_of};
 use crate::rules::domain_covers;
+use crate::screener::NOT_A_SENDER;
 use crate::sweeping::move_verified;
 
 const TAG: &str = "expire";
 /// What expiry asks the server for of each message.
 pub const AGE_FIELDS: [&str; 4] = ["FROM", "SUBJECT", "MESSAGE-ID", "DATE"];
+/// How many of the messages a shelf life would take its preview names, the newest first.
+pub const SHOWN: usize = 5;
+/// What hours that are no shelf life are refused with, which the page and the Mac app show as said.
+pub const NOT_HOURS: &str = "A shelf life is a whole number of hours, 1 or more.";
 
-/// Hours after which mail from `addr` expires under `expire`, or None. An exact sender's entry wins over a domain's,
-/// and a domain covers its sub-domains; of the domains that cover it, the shortest life wins.
-pub fn expiry_hours(addr: &str, expire: &[(String, i64)]) -> Option<i64> {
+/// The rule mail from `addr` expires under, its token and its hours, or None. An exact sender's entry wins over a
+/// domain's, and a domain covers its sub-domains; of the domains that cover it, the shortest life wins.
+pub fn expiry_rule<'a>(addr: &str, expire: &'a [(String, i64)]) -> Option<&'a (String, i64)> {
     let addr = addr.to_lowercase();
-    if let Some((_, hours)) = expire.iter().find(|(token, _)| *token == addr) {
-        return Some(*hours);
+    if let Some(rule) = expire.iter().find(|(token, _)| *token == addr) {
+        return Some(rule);
     }
     // What follows the first @, as `str.partition` gives it: none, with no @.
     let domain = addr.split_once('@').map_or("", |(_, domain)| domain);
-    expire.iter().filter(|(token, _)| is_domain(token) && domain_covers(domain, token)).map(|(_, hours)| *hours).min()
+    expire.iter().filter(|(token, _)| is_domain(token) && domain_covers(domain, token)).min_by_key(|(_, hours)| *hours)
+}
+
+/// Hours after which mail from `addr` expires under `expire`, or None: its rule's (`expiry_rule`).
+pub fn expiry_hours(addr: &str, expire: &[(String, i64)]) -> Option<i64> {
+    expiry_rule(addr, expire).map(|(_, hours)| *hours)
 }
 
 /// A message of the INBOX as expiry reads it: when it arrived in Unix seconds, None when that isn't known.
@@ -63,13 +77,14 @@ pub fn aged_from_headers(uid: u32, raw: &[u8], arrived: Option<i64>) -> Aged {
     }
 }
 
-/// The rows whose sender has an expiry rule and that arrived longer ago than it, `now` in seconds.
+/// The rows whose sender has an expiry rule and that arrived longer ago than it, `now` in seconds. A life too long to
+/// count in seconds is one nothing outlives.
 pub fn select_expired(rows: Vec<Aged>, expire: &[(String, i64)], now: f64) -> Vec<Expired> {
     rows.into_iter()
         .filter_map(|aged| {
             let hours = expiry_hours(&aged.from, expire).filter(|h| *h != 0)?;
             let ts = aged.ts?;
-            (now - ts as f64 > (hours * 3600) as f64).then_some(Expired { aged, hours })
+            (now - ts as f64 > hours.saturating_mul(3600) as f64).then_some(Expired { aged, hours })
         })
         .collect()
 }
@@ -109,11 +124,18 @@ pub struct Expiry {
     clock: Arc<dyn Clock>,
 }
 
-/// The INBOX's mail under a rule, read live and aged: what is past its rule's age at `now`, in seconds.
-fn expired(s: &mut dyn LiveSession, expire: &[(String, i64)], now: f64) -> Result<Vec<Expired>, LiveError> {
+/// The INBOX's mail under a rule, read live and aged: what is past its rule's age at `now`, in seconds. With `only`,
+/// what the rule on that token takes and no more: the server is asked for its senders alone, and mail another rule
+/// decides (a sender's own under its domain's, a shorter-lived domain's) is left to that rule.
+fn expired(
+    s: &mut dyn LiveSession,
+    expire: &[(String, i64)],
+    only: Option<&str>,
+    now: f64,
+) -> Result<Vec<Expired>, LiveError> {
     s.select("INBOX", true)?;
     let mut uids = BTreeSet::new();
-    for (token, _) in expire {
+    for (token, _) in expire.iter().filter(|(token, _)| only.is_none_or(|only| only == token)) {
         match s.uids_from(token) {
             Ok(found) => uids.extend(found),
             // A refused search finds nothing; the rule matches exactly what the others found.
@@ -128,7 +150,11 @@ fn expired(s: &mut dyn LiveSession, expire: &[(String, i64)], now: f64) -> Resul
     let arrivals = s.arrivals(&uids)?;
     let rows = s.headers(&uids, &AGE_FIELDS)?;
     let rows = rows.into_iter().map(|h| aged_from_headers(h.uid, &h.raw, arrivals.get(&h.uid).copied()));
-    Ok(select_expired(rows.collect(), expire, now))
+    let mut taken = select_expired(rows.collect(), expire, now);
+    if let Some(only) = only {
+        taken.retain(|t| expiry_rule(&t.aged.from, expire).is_some_and(|(token, _)| token == only));
+    }
+    Ok(taken)
 }
 
 /// What one account's pass answers: the class of what went wrong, never what a server said.
@@ -165,7 +191,7 @@ impl Expiry {
                 return Ok(answer(email, 0, 0, &[], Some(class)));
             }
         };
-        let targets = match expired(&mut *s, &expire, self.clock.now().seconds()) {
+        let targets = match expired(&mut *s, &expire, None, self.clock.now().seconds()) {
             Ok(targets) => targets,
             Err(e) => return Ok(failed(&mut *s, email, 0, e)),
         };
@@ -211,6 +237,88 @@ impl Expiry {
         self.filing.folders_changed(&account.email, moved)?;
         log::info(TAG, "moved %(count)s expired message(s) to Trash", &[(Field::Count, &moved.to_string())]);
         Ok(())
+    }
+
+    /// `POST /api/rules` with `expire`: a person gives mail from `token`, one address or one domain, a shelf life of
+    /// `hours`, in place of any it had, and 0 clears it. Clearing takes any shelf life kept before that was held to
+    /// less, as removing a keep or a block does. It changes the rule book alone: no mail moves until a round, and
+    /// keep and block stay as they were. `RuleChanged`, as a keep or a block answers.
+    pub fn set(&self, token: Option<&str>, hours: Option<i64>) -> Result<Value, Failure> {
+        let token = token_of(token.unwrap_or_default());
+        let clears = hours == Some(0);
+        let named = if clears { is_token(&token) } else { names_a_sender(&token) };
+        if !named {
+            return Err(Problem::refused(NOT_A_SENDER).into());
+        }
+        let Some(hours) = hours.filter(|h| clears || is_shelf_life(*h)) else {
+            return Err(Problem::refused(NOT_HOURS).into());
+        };
+        self.rules.change(&mut |rules| {
+            rules.set_expiry(&token, hours);
+            Ok(())
+        })?;
+        Ok(json!({
+            "ok": true,
+            "token": token,
+            "placed_in": (!clears).then_some("expire_hours"),
+            "reclassified": 0,
+            "trashed": false,
+            "rules": self.rules.load()?.to_json(),
+        }))
+    }
+
+    /// One account's part of a preview, on its gate: what the rule on `token` would take of its INBOX now, or the
+    /// class of why its server couldn't say.
+    fn would_take(&self, account: &str, expire: &[(String, i64)], token: &str) -> Result<Vec<Expired>, &'static str> {
+        let mut s = self.boxes.open(account)?;
+        let taken = expired(&mut *s, expire, Some(token), self.clock.now().seconds());
+        s.close(matches!(taken, Err(LiveError::Lost(_))));
+        taken.map_err(LiveError::class)
+    }
+
+    /// `GET /api/rules/expiry`: what the next round would take under a shelf life of `hours` on `token`, were it set,
+    /// with the other rules as they stand. Each account's INBOX is read live on its gate, as a round reads it, and
+    /// nothing is saved or moved: how many, the newest `SHOWN` of them, and each account's count, or the class of why
+    /// its server couldn't say.
+    pub fn preview(&self, token: Option<&str>, hours: Option<i64>) -> Result<Value, Failure> {
+        let token = token_of(token.unwrap_or_default());
+        if !names_a_sender(&token) {
+            return Err(Problem::refused(NOT_A_SENDER).into());
+        }
+        let Some(hours) = hours.filter(|h| is_shelf_life(*h)) else {
+            return Err(Problem::refused(NOT_HOURS).into());
+        };
+        let mut rules = self.rules.load()?;
+        rules.set_expiry(&token, hours);
+        let expire = rules.expire_hours;
+        let mut taken: Vec<(String, Expired)> = Vec::new();
+        let mut results = Vec::new();
+        for account in self.boxes.accounts()? {
+            let email = account.email.as_str();
+            let mut job = || match self.would_take(email, &expire, &token) {
+                Ok(found) => {
+                    let count = found.len();
+                    taken.extend(found.into_iter().map(|t| (email.to_owned(), t)));
+                    Ok(json!({"account": email, "count": count, "error": null}))
+                }
+                Err(class) => {
+                    log::warning(TAG, "an account failed", &[(Field::Why, class)], None);
+                    Ok(json!({"account": email, "count": 0, "error": class}))
+                }
+            };
+            results.push(self.boxes.on_gate(email, &mut job)?);
+        }
+        taken.sort_by_key(|(_, t)| Reverse(t.aged.ts));
+        let examples: Vec<Value> = taken
+            .iter()
+            .filter_map(|(account, t)| {
+                let arrived = mm_kernel::when::iso(Moment::from_micros(t.aged.ts?.saturating_mul(1_000_000)));
+                Some(json!({"account": account, "from_addr": t.aged.from, "subject": t.aged.subject,
+                            "arrived": arrived}))
+            })
+            .take(SHOWN)
+            .collect();
+        Ok(json!({"token": token, "hours": hours, "count": taken.len(), "examples": examples, "results": results}))
     }
 
     /// One pass of the expiry rules over every account, when there are any: one account failing stops none of the
