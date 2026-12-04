@@ -129,10 +129,10 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 
 ## The clients
 
-- **A keyboard-layout test fails on CI's Mac** · medium value · effort S · [#91](https://github.com/lanterno/mailmind/issues/91) —
-  `ListKeysTests.testUnderANonLatinLayoutEachKeyIsTheOneItStandsOn` has failed in the clients workflow's apple job since
-  29 November and passes on a Mac here, so that job stays red. The job's "What each failing test found" step prints
-  what the test found: read it off the next run, then fix the test or the key handling.
+- **A keyboard-layout test fails now and then on CI's Mac** · low value · effort S · [#91](https://github.com/lanterno/mailmind/issues/91) —
+  `ListKeysTests.testUnderANonLatinLayoutEachKeyIsTheOneItStandsOn` fails in some runs of the clients workflow's apple
+  job (first on 29 November, two of three runs on 4 December) and passes on a Mac here. The job's "What each failing
+  test found" step prints what the test found: read it off the next red run, then fix the test or the key handling.
 - **Measure the desktop app on Windows and Linux** · high value · effort S · [#12](https://github.com/lanterno/mailmind/issues/12) — CI shows only that their lists open and
   scroll (`just desktop smoke`). Measure launch, idle memory and frame times on the runners, add budgets for each to
   `budgets.toml`, and decide each platform's shell from them (see The desktop app).
