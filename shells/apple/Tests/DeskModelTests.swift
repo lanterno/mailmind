@@ -134,6 +134,48 @@ final class DeskModelTests: XCTestCase {
         XCTAssertEqual(routes.sent("POST", "/api/replylater").map { $0["on"] }, [.bool(true), .bool(false)])
     }
 
+    /// Snooze, Mute and Reply Later's Done take their mail off the place shown at the click, before the server has
+    /// answered (#79); the server's answer then settles it: taken, with whether Undo brings it back, or refused, and it
+    /// comes back. Reply later itself leaves nothing.
+    func testAVerbThatLeavesThePlaceShownLeavesAtTheClickAndHearsHowTheServerAnswered() async {
+        let model = AttentionModel(link: link, notices: notices)
+        var left: [[MailCopy]] = []
+        var settled: [ServerSaid] = []
+        model.leaving = { copies in
+            left.append(copies)
+            return { settled.append($0) }
+        }
+
+        routes.answer("POST", "/api/snooze", API.Snoozed(count: 1, ok: true, until: 1_763_200_000))
+        routes.hold("POST", "/api/snooze")
+        let snoozing = Task { await model.snooze([DeskFixture.ada], .preset(.tomorrow)) }
+        await deskEventually { !routes.sent("POST", "/api/snooze").isEmpty }
+        XCTAssertEqual(left, [[DeskFixture.ada]], "gone at the click")
+        XCTAssertTrue(settled.isEmpty, "the server hasn't answered")
+        routes.release("POST", "/api/snooze")
+        await snoozing.value
+        XCTAssertEqual(settled, [.took(undoable: true)])
+
+        routes.refuse("POST", "/api/mute", status: 502, detail: "The mail server said no")
+        await model.mute([DeskFixture.grace])
+        XCTAssertEqual(left.last, [DeskFixture.grace])
+        XCTAssertEqual(settled.last, .refused, "a no brings it back")
+        XCTAssertEqual(said, "Couldn’t mute: The mail server said no")
+
+        // Several, none of which the server took: they all come back.
+        await model.mute([DeskFixture.ada, DeskFixture.grace])
+        XCTAssertEqual(settled.last, .refused)
+        XCTAssertEqual(said, "Couldn’t mute")
+        XCTAssertFalse(undoable)
+
+        routes.answer("POST", "/api/replylater", API.RepliedLater(ok: true, on: false, threadId: "t-1"))
+        await model.replyLaterDone([DeskFixture.ada])
+        XCTAssertEqual(settled.last, .took(undoable: false), "Done can't be undone, so nothing opens again")
+        let before = left.count
+        await model.replyLater([DeskFixture.ada])
+        XCTAssertEqual(left.count, before, "Reply later keeps the message where it is")
+    }
+
     func testNothingIsSentWithoutACoreOrACopy() async {
         let model = AttentionModel(link: CoreLink(), notices: notices)
         await model.snooze([DeskFixture.ada], .preset(.tomorrow))

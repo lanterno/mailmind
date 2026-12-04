@@ -1092,6 +1092,67 @@ final class OpenedMessageVerbsTests: XCTestCase {
         XCTAssertEqual(world.app.selection.copy, MailCopy(other))
     }
 
+    /// Snooze, Mute and Reply Later's Done take their row off and move the reader on at the click, as File does,
+    /// while the server is still asked (#79): its answer brings the words and the Undo, which opens the message again.
+    /// A no brings the row back and the reader to it.
+    func testSnoozeMuteAndDoneLeaveAtTheClickAndComeBackOnANo() async throws {
+        let server = Self.server()
+        let answers = DispatchSemaphore(value: 0)
+        server.on("POST", API.Post.Snooze.path) { _ in
+            answers.wait()
+            return FakeServer.ok(API.Snoozed(count: 1, ok: true, until: 1_800_000_000))
+        }
+        server.on("POST", API.Post.Mute.path) { _ in
+            answers.wait()
+            return FakeServer.refused(502, "The mail server said no")
+        }
+        server.on("POST", API.Post.Replylater.path) { _ in
+            answers.wait()
+            return FakeServer.refused(502, "The mail server said no")
+        }
+        let world = await world(server)
+        await inbox(world.app)
+        let list = try XCTUnwrap(world.app.list)
+        world.mailbox.chose([try XCTUnwrap(list.copy(at: 0))])
+
+        let snoozing = Task { await world.desk.attention.snooze([MailCopy(Self.rows[0])], .preset(.tomorrow)) }
+        await waiting(for: "the server asked") { !server.asked(API.Post.Snooze.path).isEmpty }
+        XCTAssertEqual(list.total, 4, "off the list before the server has answered")
+        XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[1]), "and the reader on to the next")
+        XCTAssertNil(world.mailbox.toast?.undo, "nothing to undo is offered before the server says so")
+        answers.signal()
+        await snoozing.value
+        XCTAssertNotNil(world.mailbox.toast?.undo)
+        XCTAssertEqual(world.mailbox.reopens, MailCopy(Self.rows[0]), "its Undo opens it again")
+        // This test's server lists what it always did, so the row is back once the list is read again.
+        await waiting(for: "the list read again") { list.total == 5 }
+
+        world.mailbox.chose([try XCTUnwrap(list.copy(at: 2))])
+        let muting = Task { await world.desk.attention.mute([MailCopy(Self.rows[2])]) }
+        await waiting(for: "the server asked") { !server.asked(API.Post.Mute.path).isEmpty }
+        XCTAssertEqual(list.total, 4)
+        XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[3]))
+        answers.signal()
+        await muting.value
+        XCTAssertEqual(world.mailbox.toast?.text, "Couldn’t mute: The mail server said no")
+        await waiting(for: "the reader back on it") { world.app.selection.copy == MailCopy(Self.rows[2]) }
+        await waiting(for: "its row back") { list.total == 5 }
+        XCTAssertNil(world.mailbox.toast?.undo)
+
+        world.app.place = .virtual(.replyLater, account: Fixture.ada)
+        await waiting(for: "Reply Later's rows") { world.app.list?.copy(at: 1) != nil }
+        let later = try XCTUnwrap(world.app.list)
+        world.mailbox.chose([try XCTUnwrap(later.copy(at: 0))])
+        let doing = Task { await world.desk.attention.replyLaterDone([MailCopy(Self.rows[0])]) }
+        await waiting(for: "the server asked") { !server.asked(API.Post.Replylater.path).isEmpty }
+        XCTAssertEqual(later.total, 4, "Done takes it off Reply Later at the click")
+        XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[1]))
+        answers.signal()
+        await doing.value
+        await waiting(for: "the reader back on it") { world.app.selection.copy == MailCopy(Self.rows[0]) }
+        await waiting(for: "its row back") { later.total == 5 }
+    }
+
     /// A lane's hit leaves the same way: off the lane and the reader on at the click, back on a no.
     func testALanesHitLeavesAtTheClickAndComesBackOnANo() async throws {
         let server = Self.server()

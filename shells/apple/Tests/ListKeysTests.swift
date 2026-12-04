@@ -801,12 +801,12 @@ final class ListKeysTests: XCTestCase {
                         let moved = await app.mailbox.moveNow(to: "Receipts", label: "Receipts")
                         XCTAssertTrue(moved)
                     } else {
-                        // As a snooze runs it (`AttentionModel.leaving`): where to go worked out first, gone to once
-                        // the server has taken it, and the list read again.
+                        // As a snooze runs it (`AttentionModel.leaving`): gone at the click, settled once the
+                        // server has taken it, and the list read again.
                         guard let copy = app.selection.copy else { return XCTFail("nothing open") }
                         let then = app.mailbox.leaving([copy])
                         listed.take(first)
-                        then()
+                        then(.took(undoable: true))
                         app.mailbox.readAgain()
                     }
                 }
