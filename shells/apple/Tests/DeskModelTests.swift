@@ -1310,6 +1310,64 @@ final class DeskModelTests: XCTestCase {
         XCTAssertEqual(CurateModel.lifeWords(720), "30 days")
     }
 
+    /// The sheet's two presses, the Mac's and the iPhone's and iPad's: the first looks, the second keeps what was
+    /// shown. A change to what is typed after a look asks again before anything is kept, and a refusal is said on the
+    /// sheet in the server's words, which a press again clears.
+    func testAShelfLifeSheetLooksFirstThenKeepsWhatItShowed() async {
+        var kept = DeskFixture.rules
+        kept.expireHours = [Self.loom: 48]
+        routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, placedIn: "expire_hours", reclassified: 0,
+                                                            rules: kept, token: Self.loom, trashed: false))
+        routes.answer("GET", "/api/rules/expiry", Self.going(3))
+        let model = CurateModel(link: link, notices: notices)
+        var form = CurateModel.ShelfForm.new()
+        form.token = Self.loom
+        form.amount = "2"
+        model.shelfForm = form
+        let ask = ShelfLifeAsk(form, model: model)
+        XCTAssertEqual(ask.pressWords, "See What Goes")
+
+        var done = await ask.press()
+        XCTAssertFalse(done, "a look keeps nothing")
+        XCTAssertEqual(ask.shown, Self.going(3))
+        XCTAssertEqual(ask.pressWords, "Set Shelf Life")
+        XCTAssertTrue(routes.sent("POST", "/api/rules").isEmpty)
+
+        ask.form.amount = "3"
+        XCTAssertNil(ask.shown, "what was shown was of two days")
+        XCTAssertEqual(ask.pressWords, "See What Goes")
+        _ = await ask.press()
+        XCTAssertEqual(routes.sent("GET", "/api/rules/expiry").last?.query["hours"], "72")
+        ask.form = ask.form
+        XCTAssertNotNil(ask.shown, "nothing changed, so what was shown stands")
+
+        done = await ask.press()
+        XCTAssertTrue(done)
+        XCTAssertEqual(routes.sent("POST", "/api/rules").first?["hours"], .number(48), "the hours the server showed")
+        XCTAssertNil(model.shelfForm)
+        XCTAssertFalse(ask.busy)
+
+        let refusing = DeskRoutes()
+        refusing.refuse("GET", "/api/rules/expiry", status: 400, detail: "A shelf life is a whole number of hours, 1 or more.")
+        refusing.answer("GET", "/api/rules/expiry", Self.going(0))
+        let held = ShelfLifeAsk(.changing(Self.loom, hours: 48),
+                                model: CurateModel(link: CoreLink(refusing), notices: notices))
+        held.form.amount = "soon"
+        done = await held.press()
+        XCTAssertFalse(done)
+        XCTAssertEqual(held.why, "Say how long as a whole number of hours or days.")
+        XCTAssertTrue(refusing.sent.isEmpty, "what is no number never reaches the server")
+        held.form.amount = "0"
+        XCTAssertEqual(held.why, "", "a change clears what was said")
+        _ = await held.press()
+        XCTAssertEqual(held.why, "A shelf life is a whole number of hours, 1 or more.")
+        XCTAssertNil(held.shown)
+        held.form.amount = "1"
+        _ = await held.press()
+        XCTAssertEqual(held.why, "")
+        XCTAssertEqual(held.pressWords, "Save", "one a sender has is changed")
+    }
+
     func testAPreviewSaysHowMuchGoesWhatItDoesntNameAndWhatItCouldntLookAt() {
         XCTAssertEqual(CurateModel.goingWords(0), "Nothing in your Inbox is that old yet, so nothing goes for now.")
         XCTAssertEqual(CurateModel.goingWords(1),
