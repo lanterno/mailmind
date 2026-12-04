@@ -17,6 +17,9 @@ STARTTLS is required before LOGIN (the app must never send a password in the cle
 throwaway certificate from trustme. The app trusts any certificate on loopback, as it does for
 Bridge.
 
+`just test-dovecot` holds it to the cases a real server is held to: core/crates/mm-imap/tests/real_server.rs runs
+against Dovecot and then against this, so an answer here that a real server wouldn't give fails there.
+
 It imports nothing of MailMind: the server reaches it as it would any mail server. An account's
 password goes where `keychain` keeps it (the tests' stand-in for the login Keychain, `fake_keychain`), under the
 item MailMind names it by.
@@ -598,7 +601,8 @@ class Session:
             hay = msg.raw.lower() if K == "TEXT" else msg.raw[len(msg.header_block()):].lower()
             return val in hay, i + 2
         if K in ("SINCE", "BEFORE", "ON"):
-            d, day = _imap_date(keys[i + 1]), msg.internaldate.date()
+            # The day is the server's own, whatever zone the message arrived with: UTC, as Dovecot in its container keeps it.
+            d, day = _imap_date(keys[i + 1]), msg.internaldate.astimezone(timezone.utc).date()
             return {"SINCE": day >= d, "BEFORE": day < d, "ON": day == d}[K], i + 2
         if K in ("LARGER", "SMALLER"):
             n = int(keys[i + 1])
@@ -916,7 +920,8 @@ class FakeIMAPServer:
         cert = self.ca.issue_cert("127.0.0.1", "localhost")
         self.tls_context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
         cert.configure_cert(self.tls_context)
-        der = ssl.PEM_cert_to_DER_cert(cert.cert_chain_pems[0].bytes().decode())
+        self.cert_pem = cert.cert_chain_pems[0].bytes().decode()   # the certificate it presents
+        der = ssl.PEM_cert_to_DER_cert(self.cert_pem)
         self.cert_sha256 = hashlib.sha256(der).hexdigest()   # the certificate, as a pin names it
         self._tcp = None
         self.port = None
@@ -1153,7 +1158,8 @@ class FakeIMAPServer:
                           gm_msgid=msg.gm_msgid, gm_thrid=msg.gm_thrid, labels=set(msg.labels))
         else:
             new = Message(raw=msg.raw, flags=set(msg.flags), internaldate=msg.internaldate)
-        new.flags.discard("\\Deleted")
+        if acct.kind != "imap":
+            new.flags.discard("\\Deleted")               # a plain server's copy keeps every flag, this one too, as Dovecot's does
         if acct.kind == "proton" and dest.special == "\\Trash":
             new.flags.add("\\Seen")                        # Bridge marks mail read on its way to Trash
         uid = dest.add(new)
