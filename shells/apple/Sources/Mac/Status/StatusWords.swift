@@ -155,6 +155,7 @@ enum StatusWords {
             case .noUrl?: String(localized: "AI is off · no URL for the service")
             case .noModel?: String(localized: "AI is off · no model chosen")
             case .noKey?: String(localized: "AI is off · no \(ai.provider.name) API key")
+            case .keyInFile?: String(localized: "AI is off · key in mailmind.config.json, never used")
             case nil: String(localized: "AI is off · no API key")
             }
             return (off, false)

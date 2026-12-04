@@ -274,6 +274,10 @@ enum AIWords {
         switch ai.off {
         case .turnedOff?: String(localized: "AI mode is off in Settings")
         case .noKey?: String(localized: "there is no \(ai.provider.name) API key")
+        // Written in the config file, the key is never read: one is kept only in the login Keychain.
+        case .keyInFile?: String(localized: """
+            the \(ai.provider.name) API key is written in mailmind.config.json, which MailMind never uses
+            """)
         case .noUrl?: String(localized: "the service has no URL")
         case .noModel?: String(localized: "no model is chosen")
         case nil: ai.engine == "none" ? String(localized: "there is no API key") : nil
@@ -303,6 +307,7 @@ enum AIWords {
         let fix = switch ai.off {
         case .noUrl?: String(localized: "To turn it on, give the service’s URL in Settings › AI.")
         case .noModel?: String(localized: "To turn it on, choose a model in Settings › AI.")
+        case .keyInFile?: String(localized: "To turn it on, keep the key in Settings › AI, in your login Keychain.")
         default: String(localized: "To turn it on, keep a \(ai.provider.name) API key in Settings › AI.")
         }
         return (String(localized: "AI is off: \(why(ai) ?? "")."), fix)

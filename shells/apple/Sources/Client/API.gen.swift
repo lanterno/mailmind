@@ -375,6 +375,7 @@ extension API {
     public enum AiOff: String, Codable, Hashable, Sendable, CaseIterable {
         case turnedOff = "turned-off"
         case noKey = "no-key"
+        case keyInFile = "key-in-file"
         case noModel = "no-model"
         case noUrl = "no-url"
     }
@@ -1166,20 +1167,32 @@ extension API {
     }
 
     /// `CredentialRef.masked`: its style, whether it's set, and at most a pointer to it, a Keychain item's name, an op reference
-    /// or a variable's name.
+    /// or a variable's name. `in_file` is there, true, where the only password the account has is one mailmind.config.json
+    /// holds itself, which MailMind never uses (`credential::masked_of`): `set` is false.
     public struct CredentialShown: Codable, Hashable, Sendable {
+        public var inFile: Bool?
         public var item: String?
         public var ref: CredentialShownRef?
         public var set: Bool
         public var style: String?
         public var `var`: String?
 
-        public init(item: String? = nil, ref: CredentialShownRef? = nil, set: Bool, style: String? = nil, `var`: String? = nil) {
+        public init(inFile: Bool? = nil, item: String? = nil, ref: CredentialShownRef? = nil, set: Bool, style: String? = nil, `var`: String? = nil) {
+            self.inFile = inFile
             self.item = item
             self.ref = ref
             self.set = set
             self.style = style
             self.`var` = `var`
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case inFile = "in_file"
+            case item
+            case ref
+            case set
+            case style
+            case `var`
         }
     }
 
@@ -2618,6 +2631,15 @@ extension API {
         }
     }
 
+    /// The senders whose remote images always show, each address as it is kept (trimmed, in lowercase), in order.
+    public struct ImageSenders: Codable, Hashable, Sendable {
+        public var senders: [String]
+
+        public init(senders: [String]) {
+            self.senders = senders
+        }
+    }
+
     public struct InboxesListing: Codable, Hashable, Sendable {
         public var folder: String
         public var grouped: Bool
@@ -3591,15 +3613,27 @@ extension API {
         }
     }
 
+    /// `Outbox.tray`: the newest sends; the saves that should have reached their server by now (`drafts`); and every save
+    /// not on its server yet, due or not (`unpushed_drafts`), as removing an account warns of what only this Mac holds.
+    /// Neither names a draft whose send is queued or going.
     public struct Outbox: Codable, Hashable, Sendable {
         public var drafts: [WaitingDraft]
         public var items: [OutboxItem]
         public var ok: Bool
+        public var unpushedDrafts: [WaitingDraft]
 
-        public init(drafts: [WaitingDraft], items: [OutboxItem], ok: Bool) {
+        public init(drafts: [WaitingDraft], items: [OutboxItem], ok: Bool, unpushedDrafts: [WaitingDraft]) {
             self.drafts = drafts
             self.items = items
             self.ok = ok
+            self.unpushedDrafts = unpushedDrafts
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case drafts
+            case items
+            case ok
+            case unpushedDrafts = "unpushed_drafts"
         }
     }
 
@@ -4084,7 +4118,8 @@ extension API {
     /// one whose domain's mail servers are a provider's, offered (`sure` false); none for any other. `domain` is the
     /// address's, in lower case, or None when it names none a lookup could ask about. `name` is the provider's; `settings`
     /// what its account is saved as, None where MailMind can't log in to it yet (`supported` false); `note` what the form
-    /// says before the password, and `link` where that password is made.
+    /// says before the password, and `link` where that password is made. Asked with a `host` (`Presets.preset_at`), the
+    /// provider whose IMAP server it is comes first, `sure`, as a test's words find it; else the address's, as above.
     public struct PresetFound: Codable, Hashable, Sendable {
         public var domain: String?
         public var link: Link?
@@ -5576,6 +5611,26 @@ extension API {
         case tomorrow
         case weekend
         case nextWeek = "next_week"
+    }
+
+    /// When a snooze preset would wake if chosen now: seconds since the epoch, as a snooze with it answers `until`.
+    public struct SnoozePresetWake: Codable, Hashable, Sendable {
+        public var preset: SnoozePreset
+        public var until: Int
+
+        public init(preset: SnoozePreset, until: Int) {
+            self.preset = preset
+            self.until = until
+        }
+    }
+
+    /// Each snooze preset and when it would wake now, in the menu's order, worked out as a snooze does.
+    public struct SnoozePresetWakes: Codable, Hashable, Sendable {
+        public var presets: [SnoozePresetWake]
+
+        public init(presets: [SnoozePresetWake]) {
+            self.presets = presets
+        }
     }
 
     public struct Snoozed: Codable, Hashable, Sendable {
@@ -7350,8 +7405,12 @@ extension API {
         public enum Screener {}
         /// GET /api/search
         public enum Search {}
+        /// GET /api/sender/images
+        public enum SenderImages {}
         /// GET /api/snippets
         public enum Snippets {}
+        /// GET /api/snooze/presets
+        public enum SnoozePresets {}
         /// GET /api/stats
         public enum Stats {}
         /// GET /api/suggest
@@ -7764,9 +7823,19 @@ extension API.Get.Search: GetRoute {
     public typealias Answer = API.SearchAnswer
 }
 
+extension API.Get.SenderImages: GetRoute {
+    public static let path = "/api/sender/images"
+    public typealias Answer = API.ImageSenders
+}
+
 extension API.Get.Snippets: GetRoute {
     public static let path = "/api/snippets"
     public typealias Answer = API.Snippets
+}
+
+extension API.Get.SnoozePresets: GetRoute {
+    public static let path = "/api/snooze/presets"
+    public typealias Answer = API.SnoozePresetWakes
 }
 
 extension API.Get.Stats: GetRoute {

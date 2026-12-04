@@ -79,6 +79,13 @@ struct SecretStanding: Equatable, Sendable {
                                       : String(localized: "The service is asked with none. Keep one if it asks for one."),
                                   kept: false)
         }
+        if inForce?.off == .keyInFile {
+            return SecretStanding(summary: String(localized: "Written in mailmind.config.json: AI is off"),
+                                  note: String(localized: """
+                                      MailMind never uses a key written there. Keep it here, in your login Keychain.
+                                      """),
+                                  kept: false)
+        }
         return SecretStanding(summary: String(localized: "No key: AI is off"),
                               note: String(localized: "Without a key nothing is sent to \(provider.recipient ?? provider.name)."),
                               kept: false)
