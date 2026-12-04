@@ -77,7 +77,7 @@ final class MessageWindowTests: XCTestCase {
         XCTAssertTrue(core === app.core, "the mail window's core")
         await app.core?.close()
 
-        let failed = MailApp(home: { home }, open: { _ in throw HostProblem.NotOpened(why: "not today") })
+        let failed = MailApp(home: { home }, open: { _ in throw HostProblem.NotOpened(why: "not today", kind: .other) })
         await failed.start()
         XCTAssertNil(MessageWindow.core(of: failed), "none once the core didn't open")
     }

@@ -72,11 +72,13 @@ final class LaunchFailureTests: XCTestCase {
         let other = home(String(repeating: "2b", count: 32))
         let app = MailApp(home: { other }, open: { try await Core.open($0) })
         await app.start()
-        guard case .failed(let why) = app.stage else { return XCTFail("it opened: \(app.stage)") }
+        guard case .failed(let why, let kind) = app.stage else { return XCTFail("it opened: \(app.stage)") }
         XCTAssertEqual(why, """
             MailMind's key doesn't open this Mac's copy of your mail, so the copy can't be read. Start Fresh makes a \
             new copy from your mail's servers.
             """)
+        XCTAssertEqual(kind, .startFresh, "the core's kind came with its words")
+        XCTAssertTrue(LaunchFailure.startsFresh(kind))
         try StartFresh.move(in: try XCTUnwrap(app.folder))
         await app.startAgain()
         XCTAssertEqual(app.stage, .open, "a new database, under the key there is")
@@ -85,41 +87,35 @@ final class LaunchFailureTests: XCTestCase {
         XCTAssertTrue(kept.contains { $0.hasSuffix(".db") }, "the old one is kept: \(kept)")
     }
 
-    /// The core's words for each failure it can meet as it opens (mm-server's `database_version`), as it says them.
-    private static let said = (
-        notKept: "MailMind's key to this Mac's copy of your mail isn't in your Keychain, so the copy can't be read. Start Fresh makes a new copy from your mail's servers.",
-        notGiven: "Your Keychain didn't give MailMind the key to this Mac's copy of your mail. Unlock your login Keychain when macOS asks, then open MailMind again.",
-        notTaken: "Your Keychain wouldn't keep MailMind's key, so no copy of your mail was made on this Mac. Unlock your login Keychain when macOS asks, then open MailMind again.",
-        older: "This Mac's copy of your mail is at version 40, older than version 51, the oldest this MailMind can upgrade, so it was left as it is. Start Fresh makes a new copy from your mail's servers.",
-        newer: "This Mac's copy of your mail is at version 99, made by a newer MailMind than this one, which reads up to version 60: install the newest MailMind to open it.",
-        keyDoesNotFit: "MailMind's key doesn't open this Mac's copy of your mail, so the copy can't be read. Start Fresh makes a new copy from your mail's servers.",
-        storage: "MailMind can't make or read this Mac's copy of your mail. Check that your Mac's disk has room, then open MailMind again.",
-        failed: "The upgrade of this Mac's copy of your mail to version 60 failed, and the copy is as it was before. Open MailMind again to try it again."
-    )
-
-    func testStartFreshIsOfferedOnlyWhereANewCopyFixesWhatWentWrong() {
-        for fixed in [Self.said.notKept, Self.said.older, Self.said.keyDoesNotFit] {
-            XCTAssertTrue(LaunchFailure.startsFresh(fixed), fixed)
-            XCTAssertFalse(LaunchFailure.triesAgain(fixed), "opening again changes nothing: \(fixed)")
-        }
-        for keychain in [Self.said.notGiven, Self.said.notTaken] {
-            XCTAssertFalse(LaunchFailure.startsFresh(keychain), "a locked Keychain isn't fixed by a new copy: \(keychain)")
-            XCTAssertTrue(LaunchFailure.triesAgain(keychain), "unlocked, opening again works: \(keychain)")
-        }
-        XCTAssertFalse(LaunchFailure.startsFresh(Self.said.newer), "a newer MailMind's copy wants that MailMind")
-        XCTAssertFalse(LaunchFailure.triesAgain(Self.said.newer), "opening this MailMind again changes nothing")
-        for again in [Self.said.storage, Self.said.failed, MailApp.unexpected] {
-            XCTAssertTrue(LaunchFailure.triesAgain(again), again)
-        }
+    /// The core's kind chooses the buttons, each kind its own: Start Fresh where a new copy fixes it, Try Again where
+    /// opening again may work, and neither for a copy a newer MailMind made.
+    func testTheKindChoosesStartFreshTryAgainOrNeither() {
+        XCTAssertTrue(LaunchFailure.startsFresh(.startFresh))
+        XCTAssertFalse(LaunchFailure.triesAgain(.startFresh), "opening again changes nothing")
+        XCTAssertFalse(LaunchFailure.startsFresh(.tryAgain), "a locked Keychain isn't fixed by a new copy")
+        XCTAssertTrue(LaunchFailure.triesAgain(.tryAgain))
+        XCTAssertFalse(LaunchFailure.startsFresh(.other), "a newer MailMind's copy wants that MailMind")
+        XCTAssertFalse(LaunchFailure.triesAgain(.other), "opening this MailMind again changes nothing")
         XCTAssertFalse(LaunchFailure.safe(startsFresh: false).localizedCaseInsensitiveContains("start fresh"),
                        "where it fixes nothing, nothing invites it")
+    }
+
+    /// The words are only shown: a sentence that once chose the buttons chooses nothing now, so new words in the core
+    /// leave them as they were.
+    func testTheWordsChooseNoButton() {
+        let unlock = "Your Keychain didn't give MailMind the key. Unlock your login Keychain, then open MailMind again."
+        let error = HostProblem.NotOpened(why: unlock, kind: .startFresh)
+        XCTAssertEqual(MailApp.words(error), unlock, "the words are shown as the core said them")
+        XCTAssertEqual(MailApp.kind(error), .startFresh, "the kind, not the words, says what is offered")
+        XCTAssertEqual(MailApp.kind(HostProblem.NotOpened(why: "Something new.", kind: .tryAgain)), .tryAgain)
+        XCTAssertEqual(MailApp.kind(HostProblem.NotOpened(why: "Open MailMind again.", kind: .other)), .other)
+        XCTAssertEqual(MailApp.kind(NoHomeNamed(variable: "MAILMIND_MEASURE")), .other, "the shell's own words")
     }
 
     /// Where no new copy is offered the core may have said no copy was made (a Keychain that wouldn't keep the key),
     /// so the words below it don't speak of one.
     func testWhereNoNewCopyIsOfferedTheWordsNameNoCopyOnThisMac() {
-        XCTAssertTrue(Self.said.notTaken.contains("no copy of your mail was made"))
-        XCTAssertFalse(LaunchFailure.startsFresh(Self.said.notTaken))
+        XCTAssertFalse(LaunchFailure.startsFresh(.tryAgain))
         XCTAssertEqual(LaunchFailure.safe(startsFresh: false), """
             Your mail on its servers is untouched, and so is anything MailMind keeps on this Mac. Do what the words \
             above say; if that doesn’t help, copy the details and send them to whoever gave you MailMind.
@@ -136,10 +132,11 @@ final class LaunchFailureTests: XCTestCase {
                             standIn: standIn.path(percentEncoded: false))
         let app = MailApp(home: { home }, open: { try await Core.open($0) })
         await app.start()
-        guard case .failed(let why) = app.stage else { return XCTFail("it opened: \(app.stage)") }
+        guard case .failed(let why, let kind) = app.stage else { return XCTFail("it opened: \(app.stage)") }
         XCTAssertTrue(why.contains("Unlock your login Keychain"), why)
-        XCTAssertFalse(LaunchFailure.startsFresh(why), "no new copy is offered for a Keychain that didn't answer")
-        XCTAssertTrue(LaunchFailure.triesAgain(why))
+        XCTAssertEqual(kind, .tryAgain, "the core's kind came with its words")
+        XCTAssertFalse(LaunchFailure.startsFresh(kind), "no new copy is offered for a Keychain that didn't answer")
+        XCTAssertTrue(LaunchFailure.triesAgain(kind))
         // Unlocked, Try Again opens it.
         try manager.removeItem(at: standIn)
         await app.startAgain()
@@ -155,12 +152,12 @@ final class LaunchFailureTests: XCTestCase {
         let home = CoreHome(folder: folder.path(percentEncoded: false), variables: [:], standIn: nil)
         let app = MailApp(home: { home }, open: { _ in throw Panicked() })
         await app.start()
-        XCTAssertEqual(app.stage, .failed(MailApp.unexpected))
+        XCTAssertEqual(app.stage, .failed(MailApp.unexpected, .tryAgain))
         XCTAssertEqual(MailApp.words(Panicked()), MailApp.unexpected)
         for quoted in ["example.test", "char boundary", "Dear"] {
             XCTAssertFalse(MailApp.unexpected.contains(quoted))
         }
-        XCTAssertTrue(LaunchFailure.triesAgain(MailApp.unexpected), "it offers to open again")
+        XCTAssertEqual(MailApp.kind(Panicked()), .tryAgain, "it offers to open again")
     }
 
     func testTheWordsSayTheMailIsSafeInAPersonsWords() {

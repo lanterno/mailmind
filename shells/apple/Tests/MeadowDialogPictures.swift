@@ -349,7 +349,7 @@ final class MeadowDialogPictures: XCTestCase {
             LaunchFailure(why: """
                 MailMind's key doesn't open this Mac's copy of your mail, so the copy can't be read. Start Fresh \
                 makes a new copy from your mail's servers.
-                """,
+                """, kind: .startFresh,
                           folder: URL(filePath: "/private/tmp/mailmind-picture", directoryHint: .isDirectory)) {}
         }
     }
