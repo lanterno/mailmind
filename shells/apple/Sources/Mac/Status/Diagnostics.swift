@@ -172,7 +172,8 @@ enum Diagnostics {
             if let host = row.smtpHost, !host.isEmpty {
                 parts.append("out \(server(host)):\(row.smtpPort) \(row.smtpStarttls ? "STARTTLS" : "TLS")")
             }
-            parts.append(row.credential.set ? "password: \(row.credential.style ?? "?")" : "no password set")
+            parts.append(row.credential.inFile == true ? "password written in mailmind.config.json, never used"
+                         : row.credential.set ? "password: \(row.credential.style ?? "?")" : "no password set")
             if let record = row.email.flatMap({ email in health.first { $0.account == email } }) {
                 parts.append(standing(record, now: now))
             }

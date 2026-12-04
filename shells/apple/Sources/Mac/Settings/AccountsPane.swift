@@ -549,9 +549,18 @@ struct CredentialWords: View {
     let credential: API.CredentialShown
     @Environment(\.meadow) private var meadow
 
+    /// What stands in a password's place where none is in use: none at all, or one written in mailmind.config.json,
+    /// which MailMind never uses (`in_file`), and Edit is where it is typed, as the page says it. Nil for one in use.
+    static func missing(_ credential: API.CredentialShown) -> String? {
+        if credential.inFile == true {
+            return String(localized: "password written in mailmind.config.json, never used: Edit to type it")
+        }
+        return credential.set ? nil : String(localized: "no password set")
+    }
+
     var body: some View {
-        if !credential.set {
-            Text("no password set").foregroundStyle(meadow.ink3)
+        if let missing = Self.missing(credential) {
+            Text(missing).foregroundStyle(meadow.ink3).fixedSize(horizontal: false, vertical: true)
         } else {
             switch credential.style {
             case "keychain": labelled(.lock, String(localized: "In the Keychain"))
