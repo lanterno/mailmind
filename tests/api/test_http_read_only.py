@@ -207,6 +207,23 @@ def test_an_undo_that_would_reach_a_server_is_refused_and_waits_for_a_full_run(a
     assert rows("SELECT id FROM mail_commands WHERE applied=0") == []
 
 
+def test_a_group_only_partly_undone_says_how_many_wait_for_a_full_run(app, world):
+    """A group whose snooze goes back here, and whose archive a full run applied would ask its server: the answer says
+    one went back and one waits for a full run, which an Undo here would only be refused again for (#61)."""
+    assert app.post("/api/archive", {**world.copy(RECEIPT), "undo_group": "ug-61"}).json["msg"] == "archived"
+    snoozed = app.post("/api/snooze", {"copies": [world.copy(NEWSLETTER)], "preset": "tomorrow", "undo_group": "ug-61"})
+    assert snoozed.status == 200, snoozed.json
+    assert world.key(NEWSLETTER) not in [k for k, *_ in inbox(app)]
+    read_only(app)
+    since = world.mark()
+    r = app.post("/api/undo", {})
+    assert r.status == 200, r.json
+    assert (r.json["reversed"], r.json["failed"], r.json["waiting_for_full_run"]) == (1, 1, 1)
+    assert world.key(NEWSLETTER) in [k for k, *_ in inbox(app)] and world.writes(since) == []
+    again = app.post("/api/undo", {})
+    assert (again.status, again.json) == (409, REFUSED)
+
+
 def test_a_move_still_waiting_for_its_server_is_taken_back_here(app, world):
     world.queued_move(RECEIPT, "Archive")
     read_only(app)

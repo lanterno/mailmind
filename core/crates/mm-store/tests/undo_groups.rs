@@ -230,9 +230,38 @@ fn a_group_a_read_only_process_refuses_whole_says_so_and_waits_on_the_stack() {
 fn what_went_back_of_a_group_a_read_only_process_refused_in_part_is_said() {
     let dir = tempfile::tempdir().unwrap();
     let ada = "ada@example.test";
-    let children = [child("move", ada, "refused"), child("move", ada, "m2")];
+    let children = [
+        child("swept", ada, "m0"),
+        child("swept", ada, "refused"),
+        child("move", ada, "missing"),
+        child("move", ada, "refused"),
+        child("move", ada, "m2"),
+    ];
     let (undo, _) = stack(dir.path(), &children);
     let done = undo.undo_group("ug-1").unwrap();
-    assert_eq!((done["reversed"].clone(), done["failed"].clone()), (json!(1), json!(1)));
-    assert_eq!(mids(&undo.entries().unwrap()[0]), ["refused"]);
+    assert_eq!((done["reversed"].clone(), done["failed"].clone()), (json!(1), json!(4)));
+    // Of the four, three wait for a full run (the refused move, and the run of two swept it refused whole): pressing
+    // Undo again here would only meet the same refusal. The one that went missing is no read-only refusal.
+    assert_eq!(done["waiting_for_full_run"], json!(3));
+    assert_eq!(mids(&undo.entries().unwrap()[0]), ["m0", "refused", "missing", "refused"]);
+}
+
+#[test]
+fn a_group_that_went_back_whole_or_failed_for_no_read_only_refusal_says_none_waits_for_a_full_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let ada = "ada@example.test";
+    let (undo, _) = stack(dir.path(), &[child("move", ada, "missing"), child("move", ada, "m2")]);
+    let done = undo.undo_group("ug-1").unwrap();
+    assert_eq!((done["failed"].clone(), done["waiting_for_full_run"].clone()), (json!(1), json!(0)));
+}
+
+#[test]
+fn an_entry_that_names_no_account_goes_back_on_no_gate() {
+    // A snooze's names none, and asks no server anything to go back: it waits for no account's gate, let alone all.
+    let dir = tempfile::tempdir().unwrap();
+    let ada = "ada@example.test";
+    let alone = json!({"kind": "move", "message_id": "m1", "label": "Snoozed"});
+    let (undo, asked) = stack(dir.path(), &[alone, child("move", ada, "m2")]);
+    undo.undo_group("ug-1").unwrap();
+    assert_eq!(asked.all(), ["gate ada@example.test", "one m2", "one m1"]);
 }

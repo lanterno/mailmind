@@ -128,7 +128,8 @@
    "label": "Archived",
    "ok": true,
    "remaining": 0,
-   "reversed": 2
+   "reversed": 2,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -367,7 +368,8 @@
    "label": "Trashed",
    "ok": true,
    "remaining": 0,
-   "reversed": 2
+   "reversed": 2,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
