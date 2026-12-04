@@ -1,8 +1,9 @@
 # core/: the Rust library every MailMind client runs
 
 The design is the "MailMind client architecture" document. In short: everything two platforms would have to agree
-on lives here, and each shell (Apple, Android, web) only shows it. What is here now is step 0, the walking
-skeleton: one message list, read from an encrypted database and served to every shell, with the budgets measured.
+on lives here, and each shell (Apple, Android, web) only shows it: the contexts and the store, the server the page
+runs on (`mm-server`), the same app in the Mac app's own process (`mm-host`), and the first contract, one message
+list served to every shell (`mm-app`), with the budgets measured.
 
 ## Commands
 
@@ -19,7 +20,7 @@ just gen-bindings       # Swift and Kotlin bindings, into shells/apple/Generated
 | Crate | What it is |
 | --- | --- |
 | `mm-kernel` | Names, refusals, problems and a message's identity, and the seams a program meets the world through (`Clock`, `Outside`, `Keychain`, the log). Nothing in it reads the disk, the network or the clock; nor do the context crates (`mm-accounts`, `mm-mailbox`, `mm-discovery`, `mm-curation`, `mm-compose`, `mm-assistant`) or `mm-content`. |
-| `mm-store` | The encrypted database, and the only place the app opens a file: the database, `mailmind.config.json` and the page's build, each through `Outside`. It makes the database and upgrades it (`migrate`: the Python app's schema at 51, then the core's migrations from 52, each after a `backup`), and tries an upgrade on a copy (`upgrade_check`). It implements the context crates' ports, with each context's SQL in a module of its name. |
+| `mm-store` | The encrypted database, and the only place the app opens a file: the database, `mailmind.config.json` and the page's build, each through `Outside`. It makes the database and upgrades it (`migrate`: the schema at 51, which the Python app left, then the migrations from 52, each after a `backup`), and tries an upgrade on a copy (`upgrade_check`). It implements the context crates' ports, with each context's SQL in a module of its name. |
 | `mm-accounts` | The mail accounts and how MailMind reaches each: the config's entries, where a secret is, a loopback server's pinned certificate. |
 | `mm-mailbox` | The mail on each server: how its copies thread into conversations, which folder plays which part, the folder rail, and what is stored counted: each inbox by bucket, a Gmail account's labels, each account's syncs. |
 | `mm-net` | What every mail protocol shares: the TCP connection with its time limits, TLS on it (a certificate verified on the roots the system trusts off this machine, and pinned on it), the stream, and a domain's MX records asked of a nameserver (`dns`); and one HTTP exchange with an AI provider's API (`http`). |
@@ -27,18 +28,17 @@ just gen-bindings       # Swift and Kotlin bindings, into shells/apple/Generated
 | `mm-smtp` | An account's SMTP server, as the outbox delivers through it, on `mm-net`: the certificate handed back for the caller's pin check before the login. |
 | `mm-claude` | The Claude API, as the Assistant's language model, on `mm-net`: the Messages endpoint, its Message Batches, and the models a key may ask. |
 | `mm-openai` | Every other AI provider (#49), as the Assistant's language model, on `mm-net`: OpenAI's Chat Completions for OpenAI, Gemini, a model on this Mac and any compatible service, a reasoning model's leading thinking dropped, and the models one lists. A key goes in the clear only to this machine. |
-| `mm-server` | The Rust server: an HTTP adapter on axum that decodes a request, calls a context's use case and encodes the answer, behind the Python app's perimeter. `environment` is the only module that reads the environment; `app` binds the contexts. The binary is `mailmind-server`, which makes or upgrades the database as it starts; `mailmind-server db check-upgrade` tries the upgrade on a copy first. |
+| `mm-server` | The server: an HTTP adapter on axum that decodes a request, calls a context's use case and encodes the answer, behind the perimeter (`perimeter`). `environment` is the only module that reads the environment; `app` binds the contexts. The binary is `mailmind-server`, which makes or upgrades the database as it starts; `mailmind-server db check-upgrade` tries the upgrade on a copy first, and `mailmind-server page-limits` prints the limits the page holds a person to. |
 | `mm-host` | The app in a shell's own process (the Mac app's): it opens a data folder, assembles `mm-server`'s `App` and starts its background work, answers a route through the same perimeter as the served app with no port open (a request may carry a person's leave to go over the day's AI limit, `request_over_limit`, and no other header of the shell's), hands the event stream to a subscriber, drops each account's kept IMAP connection on a wake (`woke`), and on `close` waits for the work requests set going, then logs those connections out. A home with a keychain stand-in (a demo's, a test's) gets the file-backed keychain and an outside that reaches only loopback, and asks no nameserver (`NoLookups`) and finds no model server on this Mac (`NoLocalServers`). Such a home whose variables also say `MAILMIND_TEST_CLOCK=paused` runs in `mm-testworld`'s test world (`Home::test_clock`, `Host::test_world`); a home with no stand-in is never asked. |
-| `mm-served` | The Rust server as the served suites start it (`tests/support/served.py`'s line protocol): `mm-testworld`'s frozen clock and paused jobs, the tripwire `guard.py` is but for the model servers' ports (`Outside` is told no port), `fake_keychain`'s file, and the stand-in model servers `MAILMIND_TEST_LOCAL_AI` names in place of the ones on this Mac, through the server's seams. Never shipped. |
+| `mm-served` | The server as the tests start it (`tests/support/served.py`'s line protocol): `mm-testworld`'s frozen clock and paused jobs, the tripwire `guard.py` is but for the model servers' ports (`Outside` is told no port), `fake_keychain`'s file, and the stand-in model servers `MAILMIND_TEST_LOCAL_AI` names in place of the ones on this Mac, through the server's seams. With `MAILMIND_TEST_LIVE` it is `just demo`'s server: the system's clock and the background work started, behind the same tripwire. Never shipped. |
 | `mm-testworld` | A test world's time and jobs, shared by `mm-served` and `mm-host`: the test clock (`TestClock`, set and advanced), one pass of a paused job (`work`, as the served suites' `work` line names it), and `Controls`, which kicks and pumps jobs, settles, reads the events' high-water id and answers the `clock`, `work`, `settle` and `events` lines. An app run this way starts no workers. It is in the Mac app's library, behind `mm-host`'s check of the home. |
 | `mm-discovery` | Finding mail by what a person types: the search grammar, the Document Hub, what is said of a sender. |
-| `mm-compose` | Drafts, building a message, the outbox and delivery: a message built byte for byte as the Python app builds it, a send queued and delivered, a draft saved locally first and reopened from its own bytes, the outbox tray and the snippets. |
+| `mm-compose` | Drafts, building a message, the outbox and delivery: a message built, a send queued and delivered, a draft saved locally first and reopened from its own bytes, the outbox tray and the snippets. |
 | `mm-assistant` | Everything asked of the AI, Claude or the provider a person chose (#49): the gateway and the cost governor every call goes through, the AI in force or why it is off, one price table across the providers, how AI stands with no call made, the models a provider offers, and the model servers running on this Mac (`local_servers`). |
 | `mm-curation` | What stays in the inbox: the classifier, the rule sets it reads, and a sweep's plan from the stored inbox. |
 | `mm-content` | What a message holds: its MIME parts (on mail-parser), its HTML made safe to show (html5ever's tokenizer), and the document its frame loads. |
 | `mm-app` | The contract: `Session`, `ListView`, `ViewObserver`. `mm_app::wire` is the same contract as JSON lines. |
 | `mm-ffi` | The contract for Swift and Kotlin, through UniFFI, and `mm-host` for Swift as `CoreHost` (the `host` feature, on by default; Android's build and its Kotlin bindings leave it out). The only crate that knows UniFFI exists. |
-| `mm-py` | The leaves for the Python app, as the module `mailmind_leaves` (PyO3), until the Rust server replaces it. The only crate that knows Python exists. |
 | `mm-fixtures` | The fictional mailbox the tests, the budgets and the shells' demo modes use. |
 | `mm-daemon` | The core as a program: JSON lines over standard input and output, or a Unix socket. |
 | `mm-budgets` | Measures the core against `../budgets.toml` and fails when it is over. |
@@ -48,9 +48,9 @@ just gen-bindings       # Swift and Kotlin bindings, into shells/apple/Generated
 - **A shell never sees a row number.** Rows carry the message key (`message_identity.key`); `pk` stays in the store.
 - **Refusals are values,** and their words never hold a person's data. Never echo a request back in one.
 - **The database.** Open it only through `mm_store::Store`, which keys it before anything reads it: a raw 32-byte
-  key and SQLCipher 4's defaults, so the Python app and the core open the same files.
+  key and SQLCipher 4's defaults, as the tests' own reader of a database opens one (`tests/support/stored.py`).
 - **Migrations are append-only.** A schema change is a new `Migration` at the end of `mm_store::migrate::MIGRATIONS`,
-  of the same number as the Python app's migration that makes it, and idempotent at its place in the history. Never
+  idempotent at its place in the history. Never
   edit `schema_v51.sql` or a migration that shipped, never renumber or remove one ([docs/migrations.md](../docs/migrations.md)).
 - **Keys.** A key never prints (`DbKey`'s `Debug` says `DbKey(..)`) and never goes on a command line: programs read
   `MAILMIND_DB_KEY`. Key bytes that cross from a shell are wiped once the core holds them.
