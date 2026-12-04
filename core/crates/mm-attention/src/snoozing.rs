@@ -107,6 +107,12 @@ pub fn wake_time(preset: Option<&str>, until: Option<&Until>, now: Moment, zone:
     in_window(u, now.seconds()).then_some(u)
 }
 
+/// Each preset and when it would wake at `now`, in `PRESETS`' order, as the snooze menu says beneath each: from
+/// `wake_time`, so what the menu says is what a snooze does.
+pub fn preset_wakes(now: Moment, zone: &dyn Zone) -> Vec<(&'static str, i64)> {
+    PRESETS.into_iter().filter_map(|preset| Some((preset, wake_time(Some(preset), None, now, zone)?))).collect()
+}
+
 /// What undoing a snooze needs of each message, as its row had it before: when it was to wake, and where it is,
 /// since a pk isn't stable and the undo stack outlives it. A pk with no row has neither.
 pub fn undo_entry(snoozed: &[(i64, Option<Message>)]) -> Value {
@@ -238,6 +244,14 @@ impl Snoozing {
         let snoozed = self.book.snooze(target.thread(), &pks, until, &undo)?;
         self.events.publish(AttentionEvent::SnoozeSet { count: snoozed.len() });
         Ok(json!({"ok": true, "count": snoozed.len(), "until": until}))
+    }
+
+    /// `GET /api/snooze/presets`: when each preset would wake now, in the person's zone.
+    pub fn presets(&self) -> Result<Value, Failure> {
+        let wakes = preset_wakes(self.clock.now(), &*self.zone);
+        let presets: Vec<Value> =
+            wakes.into_iter().map(|(preset, until)| json!({"preset": preset, "until": until})).collect();
+        Ok(json!({"presets": presets}))
     }
 
     /// `POST /api/unsnooze`.

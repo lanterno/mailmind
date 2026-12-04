@@ -1,4 +1,4 @@
-//! Attention's routes: snooze, mute, follow-ups, Reply Later and tasks, and who you wait on (`GET
+//! Attention's routes: snooze and when its presets wake, mute, follow-ups, Reply Later and tasks, and who you wait on (`GET
 //! /api/waiting-on-others`, over Attention's table alone).
 
 use std::sync::Arc;
@@ -20,6 +20,7 @@ use crate::posted::{self, Posted, as_int};
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/snooze", post(snooze))
+        .route("/api/snooze/presets", get(snooze_presets))
         .route("/api/unsnooze", post(unsnooze))
         .route("/api/mute", post(mute))
         .route("/api/unmute", post(unmute))
@@ -158,6 +159,11 @@ async fn snooze(State(app): State<Arc<App>>, request: Request) -> Response<Body>
         app.attention.snoozing.snooze(&target, preset.as_deref(), until.as_ref(), group.as_deref())
     })
     .await
+}
+
+/// When each preset would wake, as the snooze menu says beneath each.
+async fn snooze_presets(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
+    super::run(&app, &method, &uri, |app| app.attention.snoozing.presets()).await
 }
 
 /// Wake them now.
