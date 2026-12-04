@@ -46,6 +46,10 @@ each with one line:
                         hold alone
     events              `events <id>`: the id of the last event published on the live stream, which a page that has
                         applied it has heard everything up to
+    asked               `asked <JSON list>`: each name a route read of a request's body or query string since the last
+                        `asked`, whether the request gave it or not, as [method, path, "body" or "query", name]; a name
+                        read inside another field's value is `outer.name` (core/crates/mm-server/src/asked.rs, which
+                        only this launcher's build records)
     (end of input)      it stops and exits
 
 The server runs without the workers that would sync and sweep on their own, so an answer depends only on what the suite
@@ -173,6 +177,13 @@ class Served(AppClient):
     def request(self, method, path, body=None, headers=None):
         # The token this server's page carries.
         return super().request(method, path, body, {"X-CSRF-Token": self.csrf, **(headers or {})})
+
+    def asked(self):
+        """Each name a route read of a request since the last call, as {(method, path, "body" or "query", name)}."""
+        said = self.answer("asked")
+        if not said.startswith("asked "):
+            raise AssertionError(f"asked: {said}")
+        return {tuple(one) for one in json.loads(said.split(" ", 1)[1])}
 
     def work(self, job, *args):
         """One pass of a background job, as a worker would run it: outbox, commands, drafts, snoozes, follow-ups,
