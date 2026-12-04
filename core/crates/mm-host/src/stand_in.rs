@@ -75,6 +75,20 @@ impl Keychain for FileKeychain {
         })
     }
 
+    fn put_new(&self, item: &str, secret: &Secret) -> Result<(), KeychainProblem> {
+        if !keepable_name(item) || !keepable_secret(secret.expose()) {
+            return Err(KeychainProblem);
+        }
+        // One look and one write under the lock: an item already there stays.
+        self.change(|held| {
+            let free = !held.contains_key(item);
+            if free {
+                held.insert(item.to_owned(), Value::String(secret.expose().to_owned()));
+            }
+            (free, ())
+        })
+    }
+
     fn delete(&self, item: &str) -> Result<bool, KeychainProblem> {
         if !keepable_name(item) {
             return Err(KeychainProblem);

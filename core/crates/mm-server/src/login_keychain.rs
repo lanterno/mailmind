@@ -104,11 +104,13 @@ impl LoginKeychain {
         }
     }
 
-    /// The line `security -i` reads to keep `secret` under `name`, the secret as hex. It is a secret itself.
-    fn keep_line(name: &str, secret: &Secret) -> Secret {
+    /// The line `security -i` reads to keep `secret` under `name`, the secret as hex: in place of an item of that
+    /// name (`-U`) when `replace`, else only where there is none, the Keychain refusing a second. It is a secret
+    /// itself.
+    fn keep_line(name: &str, secret: &Secret, replace: bool) -> Secret {
         const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut line = String::with_capacity(64 + name.len() + 2 * secret.expose().len());
-        line.push_str("add-generic-password -U -s ");
+        line.push_str(if replace { "add-generic-password -U -s " } else { "add-generic-password -s " });
         line.push_str(SERVICE);
         line.push_str(" -a ");
         line.push_str(name);
@@ -144,10 +146,25 @@ impl Keychain for LoginKeychain {
         }
         let _keeping = self.keeping.lock().map_err(|_| KeychainProblem)?;
         // What it says is let go: it can echo the line, and a keep is read back anyway.
-        self.ask(&["-i"], Some(&LoginKeychain::keep_line(item, secret)))?;
+        self.ask(&["-i"], Some(&LoginKeychain::keep_line(item, secret, true)))?;
         match self.find(item)? {
             Some(held) if held.expose() == secret.expose() => Ok(()),
             _ => Err(KeychainProblem),
+        }
+    }
+
+    fn put_new(&self, item: &str, secret: &Secret) -> Result<(), KeychainProblem> {
+        if !keepable_name(item) || !keepable_secret(secret.expose()) {
+            return Err(KeychainProblem);
+        }
+        let _keeping = self.keeping.lock().map_err(|_| KeychainProblem)?;
+        // The Keychain itself refuses a second item of a name, so of two processes keeping one at once only the
+        // first's is kept. What the program says is let go, as a keep's is: that an item is there is read back, and
+        // whose it is doesn't matter here.
+        self.ask(&["-i"], Some(&LoginKeychain::keep_line(item, secret, false)))?;
+        match self.find(item)? {
+            Some(_) => Ok(()),
+            None => Err(KeychainProblem),
         }
     }
 

@@ -106,6 +106,20 @@ pub trait Keychain: Send + Sync + fmt::Debug {
         Err(KeychainProblem)
     }
 
+    /// Keep `secret` under `item` only where nothing is kept there. An item already there stays as it is, whoever
+    /// kept it, and that is no problem: whoever asks reads back what the Keychain holds, and uses that. Done only
+    /// once the Keychain holds an item of that name.
+    ///
+    /// As given here it finds none and then keeps one, which is whole where one process holds the Keychain (a
+    /// device's own, a test's in memory). A Keychain that processes share has the Keychain itself refuse a second
+    /// item of a name, so of two keeping one at once only the first's is kept (`LoginKeychain`).
+    fn put_new(&self, item: &str, secret: &Secret) -> Result<(), KeychainProblem> {
+        match self.find(item)? {
+            Some(_) => Ok(()),
+            None => self.put(item, secret),
+        }
+    }
+
     /// Take `item` out: false when there was none.
     fn delete(&self, _item: &str) -> Result<bool, KeychainProblem> {
         Err(KeychainProblem)

@@ -70,11 +70,13 @@ fn no_database(path: &Path, outside: &dyn Outside) -> bool {
     outside.open(path).is_ok() && std::fs::metadata(path).map_or(true, |found| found.len() == 0)
 }
 
-/// A new key from the system's random source, kept in the Keychain. What the Keychain holds once it is kept is the
-/// key, whoever put it there.
+/// A new key from the system's random source, kept in the Keychain only where it holds none (`Keychain::put_new`),
+/// never in place of one. What the Keychain holds after is the key, whoever put it there: of two servers starting at
+/// once over a Mac with neither key nor database, the second finds the first's kept already, leaves it, and opens the
+/// database with it. A key that replaced the first's would leave the database the first made with no key anywhere.
 fn made(keychain: &dyn Keychain) -> Result<Secret, String> {
     let key = DbKey::filled(getrandom::fill).map_err(|_| "the system's random source failed")?;
-    keychain.put(DATABASE_KEY_ITEM, &key.hex()).map_err(|_| NOT_TAKEN)?;
+    keychain.put_new(DATABASE_KEY_ITEM, &key.hex()).map_err(|_| NOT_TAKEN)?;
     keychain.find(DATABASE_KEY_ITEM).ok().flatten().ok_or_else(|| NOT_TAKEN.into())
 }
 
