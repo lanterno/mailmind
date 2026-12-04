@@ -137,10 +137,9 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 
 ## The clients
 
-- **The clients workflow fails in two jobs** · medium value · effort S · [#91](https://github.com/lanterno/mailmind/issues/91) — `core` fails `cargo deny` on a
-  yanked crate (`pin-project-lite` in `core/Cargo.lock`), and `apple` ends in a crash of the Swift compiler on the runner
-  that the same build doesn't meet on a Mac here or in lane-b. Bump the crate, and find the closure or build setting the
-  compiler trips on.
+- **The clients workflow's apple job fails** · medium value · effort S · [#91](https://github.com/lanterno/mailmind/issues/91) — `just apple build` ends in a crash of
+  the Swift compiler on the runner that the same build doesn't meet on a Mac here or in lane-b. Find the closure or
+  build setting the compiler trips on.
 - **Measure the desktop app on Windows and Linux** · high value · effort S · [#12](https://github.com/lanterno/mailmind/issues/12) — CI shows only that their lists open and
   scroll (`just desktop smoke`). Measure launch, idle memory and frame times on the runners, add budgets for each to
   `budgets.toml`, and decide each platform's shell from them (see The desktop app).
@@ -263,6 +262,3 @@ implementation.
    set an expiry rule ([#86](https://github.com/lanterno/mailmind/issues/86)).
 2. **Developer ID signing** (medium) — the Mac app signed and notarized
    ([#42](https://github.com/lanterno/mailmind/issues/42)), which waits on the owner's Apple account.
-3. **`just audit` fails on two new npm advisories** (small) — cross-spawn 7.0.6 and minimatch 10.2.6 in
-   `web/package-lock.json`, both dev-only ([#78](https://github.com/lanterno/mailmind/issues/78)): bump cross-spawn, and
-   bump or filter minimatch with its reason (`web/osv-scanner.toml`), so `just verify` runs to its end again.
