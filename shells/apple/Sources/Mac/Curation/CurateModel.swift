@@ -634,3 +634,67 @@ final class CurateModel {
         await load()
     }
 }
+
+/// A shelf life's sheet as it stands, the Mac's and the iPhone's and iPad's alike: the sender and how long, as typed,
+/// and two presses. The first asks what the next round would take; the second, with that shown, keeps it. What was
+/// shown is of the sender and the hours it was asked about, so a change to either asks again before anything is kept.
+@MainActor
+@Observable
+final class ShelfLifeAsk {
+    private var typed: CurateModel.ShelfForm
+    /// What the next round would take, of the sender and the hours the form held when it was asked.
+    private(set) var shown: API.ExpiryPreview?
+    /// Why the last press didn't go through, in the sheet's words or the server's.
+    private(set) var why = ""
+    private(set) var busy = false
+    @ObservationIgnored let model: CurateModel
+
+    init(_ form: CurateModel.ShelfForm, model: CurateModel) {
+        typed = form
+        self.model = model
+    }
+
+    var form: CurateModel.ShelfForm {
+        get { typed }
+        set {
+            if newValue != typed {
+                shown = nil
+                why = ""
+            }
+            typed = newValue
+        }
+    }
+
+    /// What the press does next: look, else keep.
+    var pressWords: String {
+        shown == nil ? String(localized: "See What Goes")
+            : form.held ? String(localized: "Save") : String(localized: "Set Shelf Life")
+    }
+
+    /// The first press looks at what would go; the second, with that shown, keeps the shelf life. Whether it was
+    /// kept, and the sheet can go.
+    @discardableResult
+    func press() async -> Bool {
+        guard !busy else { return false }
+        busy = true
+        why = ""
+        defer { busy = false }
+        do {
+            if let shown {
+                try await model.keepShelfLife(shown)
+                return true
+            }
+            shown = try await model.previewShelfLife(form)
+        } catch {
+            why = CurateModel.shelfLifeFailed(error, else: shown == nil
+                ? String(localized: "Couldn’t look at your Inbox. Try again in a moment.")
+                : String(localized: "Couldn’t save the shelf life."))
+        }
+        return false
+    }
+
+    /// The day a message the preview names came, as its line says it.
+    static func when(_ arrived: String) -> String {
+        EventWhen.moment(arrived)?.formatted(.dateTime.month(.abbreviated).day()) ?? ""
+    }
+}

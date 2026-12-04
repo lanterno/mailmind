@@ -763,11 +763,7 @@ struct ShelfLifeSheet: View {
     let nameOf: (String) -> String
     @Environment(\.dismiss) private var dismiss
     @Environment(\.meadow) private var meadow
-    @State private var form: CurateModel.ShelfForm
-    /// What the next round would take, of the sender and the hours the form held when it was asked.
-    @State private var shown: API.ExpiryPreview?
-    @State private var why = ""
-    @State private var busy = false
+    @State private var ask: ShelfLifeAsk
     @FocusState private var typing: Field?
 
     private enum Field { case token, amount }
@@ -775,8 +771,11 @@ struct ShelfLifeSheet: View {
     init(form: CurateModel.ShelfForm, model: CurateModel, nameOf: @escaping (String) -> String) {
         self.model = model
         self.nameOf = nameOf
-        _form = State(initialValue: form)
+        _ask = State(initialValue: ShelfLifeAsk(form, model: model))
     }
+
+    private var form: CurateModel.ShelfForm { ask.form }
+    private var busy: Bool { ask.busy }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -787,7 +786,7 @@ struct ShelfLifeSheet: View {
                     .foregroundStyle(meadow.ink)
             }
             Text("Mail from this sender or domain").font(.meadow(.ui, 13.5)).foregroundStyle(meadow.ink2)
-            TextField("name@host or domain.com", text: $form.token)
+            TextField("name@host or domain.com", text: $ask.form.token)
                 .focused($typing, equals: .token)
                 .deskField(focused: typing == .token)
                 .autocorrectionDisabled()
@@ -797,12 +796,12 @@ struct ShelfLifeSheet: View {
                 .font(.meadow(.ui, 13.5))
                 .foregroundStyle(meadow.ink2)
             HStack(spacing: 8) {
-                TextField("7", text: $form.amount)
+                TextField("7", text: $ask.form.amount)
                     .focused($typing, equals: .amount)
                     .deskField(focused: typing == .amount)
                     .frame(width: 90)
                     .accessibilityLabel("How long")
-                MeadowSegmentedChoice(label: String(localized: "Hours or days"), selection: $form.unit,
+                MeadowSegmentedChoice(label: String(localized: "Hours or days"), selection: $ask.form.unit,
                                       options: CurateModel.ShelfForm.Unit.allCases.map { ($0, $0.title) }, fills: false)
                 Spacer()
             }
@@ -810,12 +809,12 @@ struct ShelfLifeSheet: View {
             Text("It goes whether or not you have read it or starred it. MailMind checks about once an hour. Undo doesn’t bring it back: it stays in Trash until your mail server empties that.")
                 .font(.meadow(.ui, 12.5))
                 .foregroundStyle(meadow.ink3)
-            if busy, shown == nil {
+            if busy, ask.shown == nil {
                 Text("Looking at your Inbox…").font(.meadow(.ui, 12.5)).foregroundStyle(meadow.ink3)
             }
-            if let shown { going(shown) }
-            if !why.isEmpty {
-                Text(why).font(.meadow(.ui, 13)).foregroundStyle(meadow.rust)
+            if let shown = ask.shown { going(shown) }
+            if !ask.why.isEmpty {
+                Text(ask.why).font(.meadow(.ui, 13)).foregroundStyle(meadow.rust)
             }
             HStack(spacing: 8) {
                 Spacer()
@@ -825,7 +824,7 @@ struct ShelfLifeSheet: View {
                 }
                 .meadowButton(.quiet)
                 .keyboardShortcut(.cancelAction)
-                Button(shown == nil ? "See What Goes" : form.held ? "Save" : "Set Shelf Life") { Task { await press() } }
+                Button(ask.pressWords) { Task { await press() } }
                     .meadowButton(.primary)
                     .keyboardShortcut(.defaultAction)
                     .disabled(busy)
@@ -834,12 +833,6 @@ struct ShelfLifeSheet: View {
         .padding(20)
         .frame(width: 460)
         .background(meadow.paper)
-        // What was shown is of the sender and the hours it was asked about: a change to either asks again before
-        // anything is kept.
-        .onChange(of: form) {
-            shown = nil
-            why = ""
-        }
     }
 
     /// What the next round would take, as the server read it off the Inbox just now.
@@ -847,7 +840,7 @@ struct ShelfLifeSheet: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(CurateModel.goingWords(shown.count)).font(.meadow(.ui, 13)).foregroundStyle(meadow.ink)
             ForEach(Array(shown.examples.enumerated()), id: \.offset) { _, message in
-                Text("· \(message.subject.isEmpty ? String(localized: "(no subject)") : message.subject) · \(Self.when(message.arrived))")
+                Text("· \(message.subject.isEmpty ? String(localized: "(no subject)") : message.subject) · \(ShelfLifeAsk.when(message.arrived))")
                     .font(.meadow(.ui, 12.5))
                     .foregroundStyle(meadow.ink2)
                     .lineLimit(1)
@@ -862,27 +855,9 @@ struct ShelfLifeSheet: View {
         .accessibilityElement(children: .combine)
     }
 
-    static func when(_ arrived: String) -> String {
-        EventWhen.moment(arrived)?.formatted(.dateTime.month(.abbreviated).day()) ?? ""
-    }
-
     /// The first press looks at what would go; the second, with that on the sheet, keeps the shelf life.
     private func press() async {
-        busy = true
-        why = ""
-        defer { busy = false }
-        do {
-            if let shown {
-                try await model.keepShelfLife(shown)
-                dismiss()
-            } else {
-                shown = try await model.previewShelfLife(form)
-            }
-        } catch {
-            why = CurateModel.shelfLifeFailed(error, else: shown == nil
-                ? String(localized: "Couldn’t look at your Inbox. Try again in a moment.")
-                : String(localized: "Couldn’t save the shelf life."))
-        }
+        if await ask.press() { dismiss() }
     }
 }
 
