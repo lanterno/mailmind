@@ -1,10 +1,12 @@
-//! Addresses as a person types them (`mailmind.kernel.addresses`): split as Python's `email.utils.getaddresses`
-//! splits them in its strict mode, validated, IDNA-normalized, and free of what must never reach a header.
+//! Addresses as a person types them: split into mailboxes by RFC 5322's address-list, its obsolete forms included
+//! (`Parser`), validated, IDNA-normalized, and free of what must never reach a header.
 //!
-//! The splitting is `email._parseaddr.AddrlistClass`, step for step, over the text's characters. A domain that is
-//! ASCII goes through IDNA's fast path exactly. One that isn't is lowered label by label and Punycode-encoded:
-//! Python ran nameprep first, whose Unicode tables (NFKC and the prohibited characters) aren't here, so a domain
-//! that needs more of nameprep than lowering reads differently, or is refused here where Python took it.
+//! The split guesses at nothing (`getaddresses`): a value whose parentheses don't balance or an address holding a
+//! bracket reads as an empty pair, and a split that gives another count of addresses than the commas outside quoted
+//! names say reads as one empty pair alone. A domain that is ASCII is taken as it is, each label under 64 bytes. One
+//! that isn't is lowered label by label and Punycode-encoded (RFC 3492). Nameprep (RFC 3491) is lowering alone here,
+//! without its Unicode tables (NFKC and the prohibited characters), so a domain that needs more of nameprep than
+//! lowering reads differently, or is refused.
 
 use crate::text::{is_space, strip};
 
@@ -29,7 +31,7 @@ pub fn clean(s: Option<&str>) -> String {
     strip(&kept).to_owned()
 }
 
-/// `idna_domain`: the domain's ASCII (IDNA) form, or None where Python raised ValueError.
+/// `idna_domain`: the domain's ASCII (IDNA) form, or None for what is no domain.
 pub fn idna_domain(domain: Option<&str>) -> Option<String> {
     let domain = strip(domain.unwrap_or_default()).trim_end_matches('.');
     if domain.is_empty() || (!domain.contains('.') && domain.to_lowercase() != "localhost") {
@@ -38,7 +40,7 @@ pub fn idna_domain(domain: Option<&str>) -> Option<String> {
     idna_encode(domain)
 }
 
-/// `str.encode("idna")`, as far as this module goes (see the module's note).
+/// A domain in ASCII, RFC 3490's ToASCII of each label, as far as this module goes (see the module's note).
 fn idna_encode(input: &str) -> Option<String> {
     if input.is_ascii() {
         let labels: Vec<&str> = input.split('.').collect();
@@ -67,7 +69,7 @@ fn idna_encode(input: &str) -> Option<String> {
     Some(out)
 }
 
-/// `encodings.idna.ToASCII` with nameprep as lowering alone.
+/// RFC 3490's ToASCII of one label, with nameprep as lowering alone.
 fn to_ascii(label: &str) -> Option<String> {
     if label.is_ascii() {
         return (!label.is_empty() && label.len() < 64).then(|| label.to_owned());
@@ -83,8 +85,8 @@ fn to_ascii(label: &str) -> Option<String> {
     (encoded.len() < 64).then_some(encoded)
 }
 
-/// `str.encode("ascii").decode("idna")` of a domain: each `xn--` label Punycode-decoded, the rest as they are. None
-/// where Python raised UnicodeError.
+/// A domain as Unicode writes it, lowered: each `xn--` label Punycode-decoded, the rest as they are. None where it
+/// isn't ASCII, or a label doesn't decode.
 pub fn idna_decode(domain: &str) -> Option<String> {
     if !domain.is_ascii() {
         return None;
@@ -213,7 +215,7 @@ fn punycode_decode(input: &str) -> Option<String> {
     Some(out.into_iter().collect())
 }
 
-/// `validate_pair`: (the display name made clean, the addr-spec as local@IDNA-domain), or None where Python raised.
+/// `validate_pair`: (the display name made clean, the addr-spec as local@IDNA-domain), or None for no address.
 pub fn validate_pair(name: &str, addr: &str) -> Option<(String, String)> {
     let addr = strip(addr);
     if addr.is_empty() || addr.matches('@').count() != 1 || addr.chars().any(is_danger) {
@@ -245,7 +247,9 @@ pub fn parse_addr_list(tokens: &[&str]) -> Option<Vec<(String, String)>> {
     Some(out)
 }
 
-/// `email.utils.getaddresses(fieldvalues, strict=True)`.
+/// Each mailbox the header values name, as (name, addr-spec), split strictly: a value whose parentheses don't balance
+/// or an address holding a bracket is an empty pair, and a split whose count isn't what the commas outside quoted
+/// names say is one empty pair alone.
 pub fn getaddresses(fieldvalues: &[&str]) -> Vec<(String, String)> {
     let values: Vec<String> =
         fieldvalues.iter().map(|v| if balanced(v) { (*v).to_owned() } else { "('', '')".to_owned() }).collect();
@@ -262,7 +266,7 @@ pub fn getaddresses(fieldvalues: &[&str]) -> Vec<(String, String)> {
     result
 }
 
-/// `_iter_escaped_chars`: each character with where it is, a backslash and what it escapes as one.
+/// Each character with where it is, a backslash and what it escapes as one.
 fn escaped(text: &str) -> Vec<(usize, String)> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
@@ -283,7 +287,7 @@ fn escaped(text: &str) -> Vec<(usize, String)> {
     out
 }
 
-/// `_strip_quoted_realnames`.
+/// `addr` without its quoted strings, quotes and all.
 fn without_quoted_names(addr: &str) -> String {
     if !addr.contains('"') {
         return addr.to_owned();
@@ -311,7 +315,7 @@ fn without_quoted_names(addr: &str) -> String {
     out
 }
 
-/// `_check_parenthesis`.
+/// Whether `addr`'s parentheses balance, outside its quoted strings.
 fn balanced(addr: &str) -> bool {
     let mut opens = 0i64;
     for (_, c) in escaped(&without_quoted_names(addr)) {
@@ -329,7 +333,7 @@ fn balanced(addr: &str) -> bool {
 
 const SPECIALS: &str = "()<>@,:;.\"[]";
 
-/// `email._parseaddr.AddrlistClass`.
+/// A reader of RFC 5322's address-list, its obsolete forms included: each mailbox as (name, addr-spec).
 struct Parser {
     field: Vec<char>,
     pos: usize,

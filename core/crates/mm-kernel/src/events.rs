@@ -1,6 +1,6 @@
-//! What the app tells the open tabs (`mailmind.platform.sse`): an event names one of a closed set of topics, and its
-//! data carries ids and counts only, never a subject or an address in a message; a tab fetches the rest through the
-//! routes. `Topic` is the whole contract the page listens to.
+//! What the app tells the open tabs: an event names one of a closed set of topics, and its data carries ids and
+//! counts only, never a subject or an address in a message; a tab fetches the rest through the routes. `Topic` is the
+//! whole contract the page listens to.
 //!
 //! A use case that tells the tabs something takes an `Arc<dyn Events>`; the server's hub is the one the app binds, and
 //! numbers each event so a tab that reconnects misses nothing.

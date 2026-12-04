@@ -1,6 +1,5 @@
-//! How long ago something was, as a list says it (`mailmind.kernel.when`): `12m ago`, `5h ago`, `yesterday`,
-//! `Oct 05`, and a card's shorter `3d`. Each takes the moment it is now, and the person's zone where the day matters,
-//! so nothing here reads a clock.
+//! How long ago something was, as a list says it: `12m ago`, `5h ago`, `yesterday`, `Oct 05`, and a card's shorter
+//! `3d`. Each takes the moment it is now, and the person's zone where the day matters, so nothing here reads a clock.
 
 use crate::isoformat;
 use crate::seams::Moment;

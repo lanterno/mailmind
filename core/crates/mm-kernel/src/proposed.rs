@@ -1,5 +1,5 @@
-//! What someone proposes for a calendar or a to-do list (`mailmind.kernel.proposed`): what the model read out of a
-//! message, or what a person typed over it. Both are text to be read with care. Total: nothing here panics.
+//! What someone proposes for a calendar or a to-do list: what the model read out of a message, or what a person
+//! typed over it. Both are text to be read with care. Total: nothing here panics.
 //!
 //! A date is ISO 8601: a day (`YYYY-MM-DD`), or a time (`YYYY-MM-DDTHH:MM`) with its offset where it has one. One that
 //! won't read, or falls outside the window around today (`BEHIND`, `AHEAD`), reads as None: clamping it to the window's
@@ -77,7 +77,7 @@ fn read_day(s: &str) -> Option<i64> {
     Some(days_from_civil(year, month, day))
 }
 
-/// `HH`, `HHMM` or `HH:MM` after a sign, as seconds east of UTC, or None. Python's timezone takes less than a day.
+/// `HH`, `HHMM` or `HH:MM` after a sign, as seconds east of UTC, or None. An offset is less than a day.
 fn read_offset(s: &str) -> Option<i64> {
     let (sign, rest) = match s.as_bytes().first()? {
         b'+' => (1, &s[1..]),
@@ -96,7 +96,7 @@ fn read_offset(s: &str) -> Option<i64> {
     Some(sign * (hours * 3600 + minutes * 60))
 }
 
-/// A time as `datetime.fromisoformat` reads the forms `kernel.proposed` lets through.
+/// A time, in the forms a proposal may write one: a day, `T` or a space, `HH:MM`, and what may follow.
 fn read_time(s: &str) -> Option<Reading> {
     if !s.is_ascii() || s.len() < 16 {
         return None;

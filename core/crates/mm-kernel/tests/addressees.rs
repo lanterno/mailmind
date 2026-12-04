@@ -1,6 +1,5 @@
 //! Whom a stored message went to, from its To and Cc as the store keeps them: the cases of
-//! tests/fixtures/addressees.json, which the Python app's `kernel.addressees` is held to too, so both servers name the
-//! same people.
+//! tests/fixtures/addressees.json.
 
 use mm_kernel::addressees::{listed, people};
 use serde_json::{Value, json};

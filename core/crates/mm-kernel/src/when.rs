@@ -1,9 +1,8 @@
-//! A moment written as the Python app writes one: `datetime.isoformat()` of an aware UTC time.
+//! A moment written as the store keeps one: ISO 8601, in UTC, with its offset.
 
 use crate::seams::Moment;
 
-/// `2026-11-02T12:00:00+00:00`, with `.ffffff` after the seconds when the microseconds aren't 0, as
-/// `datetime.now(timezone.utc).isoformat()` writes it (`kernel.when.now_iso`).
+/// `2026-11-02T12:00:00+00:00`, with `.ffffff` after the seconds when the microseconds aren't 0.
 pub fn iso(at: Moment) -> String {
     let micros = at.micros();
     let seconds = micros.div_euclid(1_000_000);

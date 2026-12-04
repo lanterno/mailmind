@@ -1,12 +1,12 @@
-//! JSON as it parsed, off a file or a request, read as the Python app reads it (`mailmind.kernel.parsed`).
+//! JSON as it parsed, off a file or a request, and the number it reads as.
 
 use serde_json::Value;
 
 /// What a client's numbers hold: a sum on one still fits a row's 64 bits.
 const MOST: i64 = 1 << 53;
 
-/// `as_int`: a number as a request may give it, as Python's `int()` reads it (true is 1, 7.9 is 7, `" 7 "` is 7),
-/// or None for what doesn't read as one or is past 2^53 either way.
+/// `as_int`: a number as a request may give it, read as a whole one (true is 1, 7.9 is 7, `" 7 "` is 7), or None
+/// for what doesn't read as one or is past 2^53 either way.
 pub fn as_int(value: &Value) -> Option<i64> {
     let read = match value {
         Value::Bool(b) => i64::from(*b),
@@ -26,7 +26,8 @@ pub fn as_int(value: &Value) -> Option<i64> {
     (read.abs() <= MOST).then_some(read)
 }
 
-/// `int()` of text: an optional sign and ASCII digits, which underscores may group, spaces around; or None.
+/// The whole number a text writes: an optional sign and ASCII digits, which underscores may group, spaces around; or
+/// None.
 pub fn text_as_int(given: &str) -> Option<i64> {
     let text = crate::text::strip(given);
     let (negative, digits) = match text.as_bytes().first() {

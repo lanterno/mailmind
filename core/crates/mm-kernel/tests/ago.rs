@@ -1,5 +1,5 @@
-//! How a time is said: `mailmind.kernel.when` at the suites' frozen time, and how long ago in the person's own days
-//! on either side of their midnight, in zones east and west of UTC (the Python app's tests/unit/kernel/test_when.py).
+//! How a time is said at the suites' frozen time, and how long ago in the person's own days on either side of their
+//! midnight, in zones east and west of UTC.
 
 use mm_kernel::ago::{ago, from_iso, rel_time, rel_time_future};
 use mm_kernel::relative;
@@ -78,7 +78,7 @@ fn a_time_written_in_another_zone_falls_on_the_persons_day() {
 }
 
 #[test]
-fn iso_times_read_as_fromisoformat_reads_them() {
+fn iso_times_read_with_their_offsets() {
     let at = |s| from_iso(s).map(|w| (w.at.whole_seconds(), w.offset));
     assert_eq!(at("2026-11-02T13:00:00+01:00"), Some((SECS, 3600)));
     assert_eq!(at("2026-11-02T12:00:00Z"), Some((SECS, 0)));

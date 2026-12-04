@@ -1,11 +1,11 @@
-//! Whom a stored message went to, as a row of a list names them (`mailmind.kernel.addressees`): the first people its
-//! To and Cc name, and how many more.
+//! Whom a stored message went to, as a row of a list names them: the first people its To and Cc name, and how many
+//! more.
 //!
 //! The store keeps To and Cc as one decoded text with a space between the two, which no header's parser reads whole:
 //! two bare addresses run together, and a name decoded from an encoded word may hold a comma no quote guards. So this
 //! reads it a mailbox at a time: a name's words, then an address in angle brackets, or a bare address standing alone,
-//! and a comma between a name's words keeps them one name ("Acme, Inc."). The Python app reads it the same, held to
-//! the same cases (tests/fixtures/addressees.json).
+//! and a comma between a name's words keeps them one name ("Acme, Inc."). It is held to the cases of
+//! tests/fixtures/addressees.json.
 
 use serde_json::{Value, json};
 

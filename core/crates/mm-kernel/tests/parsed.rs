@@ -1,4 +1,4 @@
-//! A number as a file or a request gives it, read as Python's `int()` reads it (`mailmind.kernel.parsed.as_int`).
+//! A number as a file or a request gives it, read as a whole one (`parsed::as_int`).
 
 use mm_kernel::parsed::{as_int, text_as_int};
 use serde_json::json;

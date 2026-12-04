@@ -1,5 +1,5 @@
-//! What the AI's verdict on a message asks of you (`mailmind.kernel.attention`). Each question has its one answer
-//! here: the lists and the routes ask these, and the page reads what they say instead of working it out.
+//! What the AI's verdict on a message asks of you. Each question has its one answer here: the lists and the routes
+//! ask these, and the page reads what they say instead of working it out.
 //!
 //! A verdict is the importance (1 to 5), the category and the next step the AI wrote. A message with no verdict yet
 //! has none of them, and asks nothing of you.

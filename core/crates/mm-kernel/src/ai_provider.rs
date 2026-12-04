@@ -1,6 +1,5 @@
-//! The AI providers MailMind can ask (`mailmind.kernel.ai_provider`, #49): a closed set, which the preferences choose
-//! from, the Keychain keeps a key for, and the Assistant reaches; and the address a person may give a provider's API
-//! at.
+//! The AI providers MailMind can ask (#49): a closed set, which the preferences choose from, the Keychain keeps a key
+//! for, and the Assistant reaches; and the address a person may give a provider's API at.
 //!
 //! Claude is the default, so a file that says nothing goes on as it did. Anthropic's API is its own; every other
 //! provider speaks OpenAI's Chat Completions: `local` a model server on this Mac (Ollama's address unless another is
@@ -63,23 +62,23 @@ impl AiProvider {
 /// What a key typed or pasted with a space or a line break inside it is told: no provider's key holds one.
 pub const KEY_SPACED: &str = "An API key can't hold spaces or line breaks.";
 
-/// Whether a key holds what no provider's key does, and no request header can carry: a space (any `str.isspace`
+/// Whether a key holds what no provider's key does, and no request header can carry: a space (any `text::is_space`
 /// one) or a control character. A key typed or pasted so is refused in `KEY_SPACED`'s words; what may be sent is
 /// `sendable`'s to say.
 pub fn key_spaced(key: &str) -> bool {
     key.chars().any(|c| crate::text::is_space(c) || c.is_control())
 }
 
-/// Whether a key may be sent (`providers.sendable`): every character printable ASCII without a space, `!` to `~`, as
-/// every provider's keys are. Any other key, from anywhere, is a refused key, never sent: one with a space or a line
-/// break was pasted or read wrong, and no request header carries one outside ASCII.
+/// Whether a key may be sent: every character printable ASCII without a space, `!` to `~`, as every provider's keys
+/// are. Any other key, from anywhere, is a refused key, never sent: one with a space or a line break was pasted or
+/// read wrong, and no request header carries one outside ASCII.
 pub fn sendable(key: &str) -> bool {
     key.chars().all(|c| ('!'..='~').contains(&c))
 }
 
-/// `text` with `key` taken out of it, as it is and as JSON writes it in a string (`providers.unkeyed`), so what a service
-/// said, words or compact JSON, quotes no key back. A key sent is printable ASCII, whose only characters JSON escapes in a
-/// string are `"` and `\`.
+/// `text` with `key` taken out of it, as it is and as JSON writes it in a string, so what a service said, words or
+/// compact JSON, quotes no key back. A key sent is printable ASCII, whose only characters JSON escapes in a string
+/// are `"` and `\`.
 pub fn unkeyed(text: &str, key: &str) -> String {
     if key.is_empty() {
         return text.to_owned();
@@ -135,7 +134,7 @@ fn host_of(url: &str) -> Option<(bool, String)> {
 }
 
 /// Whether a host is this machine as a base URL may name it over plain HTTP: `127.0.0.1`, `::1` or `localhost`,
-/// written just so, as the Python app reads it.
+/// written just so.
 fn loopback(host: &str) -> bool {
     LOOPBACK.contains(&host)
 }

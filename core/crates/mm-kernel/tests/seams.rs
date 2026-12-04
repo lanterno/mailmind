@@ -1,4 +1,4 @@
-//! The kernel's refusals, its moments and its text, as the Python app's answers need them.
+//! The kernel's refusals, its moments and its text.
 
 #![allow(clippy::unwrap_used)]
 
@@ -34,7 +34,7 @@ fn a_fault_says_its_class_and_nothing_else() {
 }
 
 #[test]
-fn a_moment_reads_as_pythons_isoformat_writes_it() {
+fn a_moment_is_written_in_iso_8601_at_utc() {
     assert_eq!(iso(Moment::from_micros(NOW * 1_000_000)), "2026-11-02T12:00:00+00:00");
     assert_eq!(iso(Moment::from_micros(NOW * 1_000_000 + 250_000)), "2026-11-02T12:00:00.250000+00:00");
     assert_eq!(iso(Moment::from_micros(0)), "1970-01-01T00:00:00+00:00");
@@ -79,7 +79,7 @@ fn a_keychain_that_only_reads_keeps_nothing() {
 }
 
 #[test]
-fn text_is_spaced_and_printable_as_python_says() {
+fn which_characters_are_space_and_which_are_printable() {
     for c in [' ', '\t', '\n', '\u{1c}', '\u{1f}', '\u{85}', '\u{a0}', '\u{3000}'] {
         assert!(is_space(c), "{c:?}");
     }

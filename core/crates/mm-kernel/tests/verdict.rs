@@ -1,5 +1,5 @@
-//! What a verdict asks of you as a row carries it (`mailmind.kernel.attention.answers`): a message read as junk asks
-//! nothing, whatever the AI said of it before it was.
+//! What a verdict asks of you as a row carries it: a message read as junk asks nothing, whatever the AI said of it
+//! before it was.
 
 use mm_kernel::verdict::answers;
 use serde_json::{Map, Value, json};

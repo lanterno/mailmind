@@ -1,19 +1,18 @@
-//! Text as Python's `str` reads it, where the Python app's answers depend on it: which characters are whitespace
-//! and which are printable.
+//! Text as the app reads it: which characters are whitespace and which are printable.
 
-/// `str.isspace()` of one character: Unicode's White_Space, and the four ASCII separators Python counts too.
+/// Whether a character is whitespace: Unicode's White_Space, and the four ASCII separators U+001C to U+001F.
 pub fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-/// `str.strip()`.
+/// `s` without the whitespace at either end.
 pub fn strip(s: &str) -> &str {
     s.trim_matches(is_space)
 }
 
-/// `str.isprintable()` of one character: none of the control, format, separator (but the space) and private-use
-/// characters. Unassigned code points, which Python also counts out, count in here: telling them needs Unicode's
-/// tables, and no text a person typed holds one.
+/// Whether a character is printable: none of the control, format, separator (but the space) and private-use
+/// characters. Unassigned code points count as printable here: telling them needs Unicode's tables, and no text a
+/// person typed holds one.
 pub fn is_printable(c: char) -> bool {
     if c == ' ' {
         return true;

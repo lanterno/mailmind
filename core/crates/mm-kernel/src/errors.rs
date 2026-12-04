@@ -1,5 +1,5 @@
 //! What a use case answers when it can't do what was asked: a `Problem`, carrying what a person is told, or a
-//! `Fault`, which no person is told anything of. The Python app's `mailmind.kernel.errors`, kind for kind.
+//! `Fault`, which no person is told anything of.
 //!
 //! `said` is written for that person, in the app's own words: never an error's text, or what a server said. It may be
 //! empty, for an answer the page words itself. `more` is what else the answer says, flags and ids a client acts on.
@@ -9,7 +9,7 @@ use std::fmt;
 
 use serde_json::Value;
 
-/// The kinds of problem, as `mailmind.kernel.errors` names them.
+/// The kinds of problem.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     /// What the request names isn't there, or isn't any more.
@@ -76,13 +76,12 @@ impl Fault {
     }
 }
 
-/// A part of what was asked that the Rust server can't do yet, while the Python app does it: the server answers it
-/// as a route it doesn't implement.
+/// A part of what was asked that the server can't do yet: it answers it as a route it doesn't implement.
 pub const NOT_YET: Fault = Fault::new("NotOnTheRustServerYet");
 
 /// A change to the mail on a server, a send, or anything else that leaves this machine, that a read-only process
-/// refuses before anything is queued or kept (`profile.ReadOnlyError`): a POST answers it as the read-only 409, and
-/// nothing waits for a run that writes.
+/// refuses before anything is queued or kept: a POST answers it as the read-only 409, and nothing waits for a run
+/// that writes.
 pub const READ_ONLY: Fault = Fault::new("ReadOnlyError");
 
 /// What work that panicked comes to, as a job's last error and an account's sync error name it.

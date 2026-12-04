@@ -4,8 +4,8 @@
 //! The Message-ID outlives both, written without the whitespace a sender can fold into it. A message with none is
 //! known by its envelope, which is all two copies of it share.
 //!
-//! The Python app writes the same identities into the same files (`mailmind.mailbox.domain.identity`), so this
-//! answers exactly as it does, down to which characters count as whitespace.
+//! The Python app wrote the same identities into the databases this one opens, so this answers exactly as it did,
+//! down to which characters count as whitespace.
 
 use sha2::{Digest, Sha256};
 
@@ -28,8 +28,8 @@ pub fn of(message_id: Option<&str>, from_addr: Option<&str>, date_iso: Option<&s
 
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
-/// Whether Python's `str.split()` splits at `c`: Unicode's White_Space, which Rust's `is_whitespace` is, and the
-/// four information separators U+001C to U+001F, which Python counts as well.
+/// Whether `c` counts as whitespace: Unicode's White_Space, which Rust's `is_whitespace` is, and the four
+/// information separators U+001C to U+001F.
 fn splits(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }

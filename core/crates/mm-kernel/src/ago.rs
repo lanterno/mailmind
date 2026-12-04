@@ -1,8 +1,8 @@
-//! How long ago a moment was, or how soon one comes, as the page says it (`mailmind.kernel.when`): `3h ago`,
-//! `yesterday`, `Oct 27`; `5d`; `wakes tomorrow 9:00 AM`. Each is told the time now, so nothing here reads a clock.
+//! How long ago a moment was, or how soon one comes, as the page says it: `3h ago`, `yesterday`, `Oct 27`; `5d`;
+//! `wakes tomorrow 9:00 AM`. Each is told the time now, so nothing here reads a clock.
 //!
-//! How long ago is counted in the person's calendar days, in the zone it is handed. The Python app says a wake time
-//! in the computer's own time zone; this one still says it in UTC, as the suites' clock (`TZ=UTC`) does.
+//! How long ago is counted in the person's calendar days, in the zone it is handed. A wake time is said in UTC, as
+//! the suites' clock (`TZ=UTC`) does.
 
 use crate::relative::since;
 use crate::seams::Moment;
@@ -13,7 +13,7 @@ const DAY: i64 = 86_400;
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/// A time as `datetime.fromisoformat` reads one: the moment, and the offset from UTC it was written in, in seconds.
+/// A time as `from_iso` reads one: the moment, and the offset from UTC it was written in, in seconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Written {
     pub at: Moment,
@@ -78,9 +78,9 @@ pub fn rel_time_future(ts: i64, now: Moment) -> String {
     }
 }
 
-/// `datetime.fromisoformat(text)`, as far as stored times go: a date (`YYYY-MM-DD` or `YYYYMMDD`), then any one
-/// character and a time (`HH[:MM[:SS[.ffffff]]]`, or the same without colons), and an offset (`Z`, `±HH[:MM[:SS]]`
-/// or `±HHMM`). One with no offset is UTC, as the Python app takes it.
+/// A stored time read from its ISO text: a date (`YYYY-MM-DD` or `YYYYMMDD`), then any one character and a time
+/// (`HH[:MM[:SS[.ffffff]]]`, or the same without colons), and an offset (`Z`, `±HH[:MM[:SS]]` or `±HHMM`). One with
+/// no offset is UTC.
 pub fn from_iso(text: &str) -> Option<Written> {
     let chars: Vec<char> = text.chars().collect();
     let (date_len, year, month, day) = if chars.get(4) == Some(&'-') {

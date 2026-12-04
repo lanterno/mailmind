@@ -1,4 +1,4 @@
-//! The person's zone: offsets read from a zone file and its rule, and a wall-clock time placed as Python placed it.
+//! The person's zone: offsets read from a zone file and its rule, and a wall-clock time placed in it.
 
 use mm_kernel::seams::Moment;
 use mm_kernel::zone::{Rule, Tzif, Utc, Zone, date, place};
@@ -37,7 +37,7 @@ fn tzif(offsets: &[i32], transitions: &[(i64, u8)], footer: &str) -> Vec<u8> {
 #[test]
 fn a_rule_gives_central_europes_offsets_either_side_of_its_changes() {
     let rule = Rule::parse("CET-1CEST,M3.5.0,M10.5.0/3").expect("a rule");
-    // What Python's zoneinfo gives Europe/Berlin at each.
+    // Europe/Berlin's offset at each.
     for (at, offset) in [
         (1_700_000_000, 3600),
         (1_711_846_799, 3600),
@@ -76,12 +76,12 @@ fn a_zone_file_gives_its_transitions_then_its_footer() {
 }
 
 #[test]
-fn a_wall_clock_time_is_placed_as_python_placed_it() {
+fn a_wall_clock_time_is_placed_earlier_in_a_fold_and_later_in_a_gap() {
     let berlin = Tzif::parse(&tzif(&[3600], &[], "CET-1CEST,M3.5.0,M10.5.0/3")).expect("a zone file");
     let wall = |y, m, d, h: i64, mi: i64| mm_kernel::when::days_from_civil(y, m, d) * 86_400 + h * 3600 + mi * 60;
     // An ordinary winter's noon.
     assert_eq!(place(&berlin, wall(2026, 11, 2, 12, 0)), 1_793_617_200);
-    // 02:30 on 2024-03-31 never was: Python gives the later reading, 03:30 summer time.
+    // 02:30 on 2024-03-31 never was: it is the later reading, 03:30 summer time.
     assert_eq!(place(&berlin, wall(2024, 3, 31, 2, 30)), 1_711_848_600);
     // 02:30 on 2024-10-27 was twice: fold 0 is the first, in summer time.
     assert_eq!(place(&berlin, wall(2024, 10, 27, 2, 30)), 1_729_989_000);

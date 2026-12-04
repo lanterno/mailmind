@@ -1,5 +1,4 @@
-//! Addresses split and validated as Python's `email.utils.getaddresses` (strict) and `kernel.addresses` did: each
-//! case's answer is what Python 3.14 gave.
+//! Addresses split strictly into mailboxes, and each validated.
 
 use mm_kernel::addresses::{clean, getaddresses, idna_decode, idna_domain, parse_addr_list};
 
@@ -8,7 +7,7 @@ fn pairs(found: &[(String, String)]) -> Vec<(&str, &str)> {
 }
 
 #[test]
-fn getaddresses_splits_as_python_strict_mode_does() {
+fn getaddresses_splits_strictly() {
     let none: &[(&str, &str)] = &[("", "")];
     for (given, want) in [
         ("lin@example.test", &[("", "lin@example.test")][..]),

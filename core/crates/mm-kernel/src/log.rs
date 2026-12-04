@@ -1,9 +1,9 @@
 //! What the core says of its own running: a line a person reading the log may see.
 //!
 //! A log is personal data, so a line holds only what the core can vouch for. Its message is a literal, with
-//! `%(name)s` where a field goes, and a field's name is a `Field`, the Python app's `ALLOWED`: the app's own words,
-//! ids and counts, never a person's. Even there, anything that looks like an address is withheld when the line is
-//! written. Of an error, only its class shows.
+//! `%(name)s` where a field goes, and a field's name is a `Field`: the app's own words, ids and counts, never a
+//! person's. Even there, anything that looks like an address is withheld when the line is written. Of an error, only
+//! its class shows.
 //!
 //! The program installs where lines go (`install`); until it does, they go nowhere. Nothing here writes anything.
 
@@ -30,7 +30,7 @@ impl Level {
     }
 }
 
-/// The names a line may show a value under: the Python app's `logging.ALLOWED`.
+/// The names a line may show a value under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
     Adapters,

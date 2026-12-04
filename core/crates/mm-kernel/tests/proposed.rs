@@ -1,5 +1,4 @@
-//! What a model proposes for a calendar, read with care (`tests/unit/kernel/test_proposed.py`'s): the values here are
-//! what the Python app's `kernel.proposed` gives for the same text.
+//! What a model proposes for a calendar, read with care.
 
 use mm_kernel::proposed::{ends_after, is_day, one_line, read_date, read_moment};
 use serde_json::{Value, json};

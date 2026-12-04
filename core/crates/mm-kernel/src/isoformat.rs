@@ -1,14 +1,13 @@
-//! A time written as text, read as Python's `datetime.fromisoformat` read it and counted in seconds as
-//! `int(....timestamp())` counted them: what follows a search's `before:` and `after:`, a snooze's `until`, and a
-//! stored `date_iso` as a list says how long ago it was.
+//! A time written as text, read into whole seconds since the epoch: what follows a search's `before:` and `after:`,
+//! a snooze's `until`, and a stored `date_iso` as a list says how long ago it was.
 //!
-//! That reader is CPython's C code (Modules/_datetimemodule.c, 3.14), and it reads more than ISO 8601: any one
-//! character between the date and the time, week dates, 24:00, an offset to the microsecond, and anything after a
-//! NUL. It is copied here step for step over the text's UTF-8, which is what the C code reads, with a NUL past the
-//! end as a C string has. A date that read one way in the Python app reads the same way here.
+//! The reader takes more than ISO 8601: any one character between the date and the time, week dates, 24:00, an
+//! offset to the microsecond, and anything after a NUL. It goes over the text's UTF-8 a byte at a time, with a NUL
+//! past the end as a C string has. A saved search or a stored time the Python app wrote reads here as it read there,
+//! which is why each of those forms is kept.
 
-/// A wall-clock time to the second, written with no zone: what the person's own zone has to place. Python placed
-/// the second and added the microseconds after, so a zone only ever sees whole seconds.
+/// A wall-clock time to the second, written with no zone: what the person's own zone has to place. The second is
+/// placed and the microseconds added after, so a zone only ever sees whole seconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wall {
     pub year: i32,
@@ -19,22 +18,21 @@ pub struct Wall {
     pub second: u32,
 }
 
-/// `written` as seconds since the epoch, or None where it reads as no time at all, as
-/// `int(datetime.fromisoformat(written).timestamp())` raising was.
+/// `written` as seconds since the epoch, or None where it reads as no time at all.
 ///
 /// A time written with an offset is counted from it. One written without is placed by `zone`, which gives the
 /// seconds since the epoch at that wall-clock time, or None where it can't place it.
 pub fn seconds(written: &str, zone: impl Fn(Wall) -> Option<i64>) -> Option<i64> {
     let time = read(written)?;
     match time.offset {
-        // Python divided exactly and rounded to the nearest float, then cut the fraction off.
+        // The microseconds divided exactly and rounded to the nearest float, then the fraction cut off.
         Some(offset) => Some(nearest_then_truncated(time.micros_since_epoch() - offset)),
-        // Python added the microseconds as a float, then cut the fraction off.
+        // The microseconds added as a float, then the fraction cut off.
         None => Some((zone(time.wall)? as f64 + f64::from(time.microsecond) / 1e6) as i64),
     }
 }
 
-/// A time as `datetime.fromisoformat` read it.
+/// A time as `read` reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Time {
     pub wall: Wall,
@@ -57,9 +55,9 @@ const MICROS: i64 = 1_000_000;
 /// 1970-01-01 counted from 0001-01-01 as day 1.
 const EPOCH_ORDINAL: i64 = 719_163;
 
-/// `datetime_fromisoformat`: the time `written` says, or None where Python raised.
+/// The time `written` says, or None where it says none.
 pub fn read(written: &str) -> Option<Time> {
-    // `_sanitize_isoformat_str` turns away fewer than seven characters, counted as characters.
+    // Fewer than seven characters, counted as characters, are no time.
     if written.chars().count() < 7 {
         return None;
     }
@@ -86,7 +84,7 @@ pub fn read(written: &str) -> Option<Time> {
         }
     };
     // 24:00 is midnight at the end of the day, checked against the month before the date itself is: so the 0th of
-    // a month and month 0 both make it through, as they did in Python.
+    // a month and month 0 both make it through.
     if clock.hour == 24 && month <= 12 {
         let days = days_in_month(year, month);
         if day <= days {
@@ -115,8 +113,7 @@ pub fn read(written: &str) -> Option<Time> {
     Some(Time { wall, microsecond: clock.microsecond, offset })
 }
 
-/// `_find_isoformat_datetime_separator`: where the date ends, from the shape of its first few bytes. None is its
-/// -1, which no date that follows ever parses with.
+/// Where the date ends, from the shape of its first few bytes. None is for a shape no date has.
 fn separator(s: &CStr) -> Option<usize> {
     let len = s.len();
     if len == 7 {
@@ -311,8 +308,8 @@ fn char_len(lead: u8) -> usize {
     }
 }
 
-/// `int(micros / 10**6)`: Python's division rounds to the nearest float, ties to even, and `int` cuts the fraction
-/// off. Far enough from 1970, the nearest float to x.99999 is x + 1, so a whole second more than the true quotient.
+/// `micros` in whole seconds: the quotient rounded to the nearest float, ties to even, and its fraction cut off. Far
+/// enough from 1970, the nearest float to x.99999 is x + 1, so a whole second more than the true quotient.
 fn nearest_then_truncated(micros: i64) -> i64 {
     let (whole, rest) = (micros / MICROS, micros % MICROS);
     if rest == 0 || whole == 0 {

@@ -1,6 +1,5 @@
-//! A message's identity, as the Python app computes it: the expected values here are what
-//! `mailmind.mailbox.domain.identity.of` returned for the same arguments. The Python suite holds the two to the same
-//! answers over many more (tests/unit/mailbox/test_identity_in_rust.py).
+//! A message's identity: the expected values here are the ones the Python app wrote into databases this app opens,
+//! for the same arguments.
 
 use mm_kernel::identity::of;
 
@@ -20,7 +19,7 @@ fn whitespace_a_sender_folded_into_the_message_id_is_left_out() {
 }
 
 #[test]
-fn whitespace_is_what_python_splits_at_including_the_information_separators() {
+fn whitespace_is_unicodes_white_space_and_the_information_separators() {
     let every = "\t\n\u{b}\u{c}\r\u{1c}\u{1d}\u{1e}\u{1f} \u{85}\u{a0}\u{1680}\u{2000}\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}";
     assert_eq!(of(Some(&format!("<a{every}b@example.test>")), None, None, None), "<ab@example.test>");
     // A zero-width space is not whitespace to either.

@@ -22,7 +22,7 @@ impl Moment {
         self.0
     }
 
-    /// Seconds since the epoch, as Python's `time.time()` gives them.
+    /// Seconds since the epoch, with their fraction.
     pub fn seconds(self) -> f64 {
         self.0 as f64 / 1_000_000.0
     }

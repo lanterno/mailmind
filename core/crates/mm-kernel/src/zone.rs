@@ -1,10 +1,10 @@
 //! The person's own zone: where a wall-clock time stands. What a snooze to "tomorrow" means, where a search's
 //! `before:2026-11-02` ends and which day a task is due by. The server is the person's machine, so it is the
-//! machine's zone, as Python's `time.localtime` reads it; the program hands it in, from `TZ` or the system's zone.
+//! machine's zone; the program hands it in, from `TZ` or the system's zone.
 //!
 //! A zone is the offset it has at each moment. Placing a wall-clock time, which a gap or a fold makes ambiguous, is
-//! Python's `datetime._mktime` over those offsets, so a time is placed here where Python placed it. A zone file
-//! (TZif, RFC 8536) is read from its bytes here; opening one is the store's.
+//! `place`'s, over those offsets: the earlier moment in a fold, the later reading in a gap. A zone file (TZif, RFC
+//! 8536) is read from its bytes here; opening one is the store's.
 
 use std::fmt;
 
@@ -31,9 +31,8 @@ pub fn local(zone: &dyn Zone, utc: i64) -> i64 {
     utc + zone.offset_at(utc)
 }
 
-/// A wall-clock time in `zone` as the moment it names, `local` counted in seconds as though it were UTC: Python's
-/// `_mktime` with `fold` 0. In a fold it is the earlier moment, and in a gap the later of the two the offsets
-/// either side of it give.
+/// A wall-clock time in `zone` as the moment it names, `local` counted in seconds as though it were UTC. In a fold
+/// it is the earlier moment, and in a gap the later of the two the offsets either side of it give.
 pub fn place(zone: &dyn Zone, local_secs: i64) -> i64 {
     const MAX_FOLD: i64 = 24 * 3600;
     let at = |u: i64| local(zone, u);
