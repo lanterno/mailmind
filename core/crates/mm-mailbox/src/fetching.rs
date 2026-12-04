@@ -29,7 +29,7 @@ use crate::backfill_ports::{BackfillFetch, Tried};
 use crate::fetch_ports::{KeptBodies, KeptBody, KeptText};
 use crate::folders::Folders;
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
-use crate::ports::{BodyFetch, Row, StoredBodies};
+use crate::ports::{BodyFetch, Row, StoredBodies, UNREACHED};
 use crate::session::{MailServer, MailServers, ServerError, select_or_gone};
 
 /// What a session waits for each answer.
@@ -85,9 +85,20 @@ fn text<'r>(row: &'r Row, name: &str) -> &'r str {
     row.get(name).and_then(Value::as_str).unwrap_or_default()
 }
 
+/// What a fetch that went wrong comes to: a server that couldn't be reached or didn't answer in time is `UNREACHED`,
+/// with what it was said in the log, by its class alone.
 fn fault(error: ServerError) -> Fault {
     match error {
-        ServerError::Unreachable(class) | ServerError::Refused(class) => Fault::new(class),
+        ServerError::Unreachable(class) => {
+            mm_kernel::log::warning(
+                "bodies",
+                "a message's server didn't answer as its body was fetched",
+                &[],
+                Some(class),
+            );
+            UNREACHED
+        }
+        ServerError::Refused(class) => Fault::new(class),
         ServerError::Failed(fault) => fault,
     }
 }

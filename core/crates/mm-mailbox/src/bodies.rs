@@ -8,12 +8,12 @@ use std::sync::Arc;
 
 use mm_content::frame;
 use mm_content::mime::{self, Attachment, Parsed};
-use mm_kernel::errors::{Failure, Fault, Problem};
+use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 use serde_json::{Value, json};
 
 use crate::image_senders::ImageSenders;
 use crate::inline_images;
-use crate::ports::{BodyFetch, NOT_YET, Opening, Row, Sanitizer, StoredBodies};
+use crate::ports::{BodyFetch, NOT_YET, Opening, Row, Sanitizer, StoredBodies, UNREACHED};
 use crate::session::NO_SUCH_FOLDER;
 
 /// What a frame says of a copy that isn't there.
@@ -26,6 +26,12 @@ pub const FOLDER_GONE: &str =
 pub const NO_PREVIEW: &str = "This file can\u{2019}t be previewed. Download it to see it.";
 /// What a frame says when its document failed.
 pub const FAILED: &str = "Couldn\u{2019}t load this message.";
+/// What opening a message says when its server couldn't be reached or didn't answer in time, as its body was fetched.
+pub const NOT_REACHED: &str =
+    "Couldn\u{2019}t load this message: its mail server didn\u{2019}t answer in time. Try again in a moment.";
+/// What a preview says when its message's server couldn't be reached or didn't answer in time.
+pub const PREVIEW_NOT_REACHED: &str =
+    "Couldn\u{2019}t load this file: its mail server didn\u{2019}t answer in time. Try again in a moment.";
 /// What a preview says when it failed.
 pub const PREVIEW_FAILED: &str = "Couldn\u{2019}t load this file.";
 /// What a preview holds of one image, as its document carries the bytes.
@@ -76,6 +82,16 @@ struct FolderGone;
 
 fn not_found() -> Failure {
     Failure::Problem(Problem::not_found("not found"))
+}
+
+/// A fault as a route answers it: a server that couldn't be reached or didn't answer in time (`UNREACHED`) is the
+/// unreachable refusal, which asking again may help; anything else is the fault itself, this server's own.
+pub fn failure_of(fault: Fault) -> Failure {
+    if fault == UNREACHED {
+        Failure::Problem(Problem::new(Kind::Unreachable, NOT_REACHED))
+    } else {
+        Failure::Fault(fault)
+    }
 }
 
 /// A part as the reader lists it.
@@ -170,10 +186,11 @@ impl Bodies {
             if truthy(col(&row, "body_fetched")) {
                 return Ok(json!({"ok": true, "prefetched": true}));
             }
-            return Ok(json!({"ok": true, "prefetched": self.fetch.prefetch(pk)?}));
+            return Ok(json!({"ok": true, "prefetched": self.fetch.prefetch(pk).map_err(failure_of)?}));
         }
         let raw = self
-            .fetched(pk)?
+            .fetched(pk)
+            .map_err(failure_of)?
             .map_err(|FolderGone| Failure::Problem(Problem::not_found(FOLDER_GONE)))?
             .ok_or_else(not_found)?;
         let parsed = mime::parse(&raw);
@@ -251,7 +268,9 @@ impl Bodies {
     }
 
     /// The document the frame of the copy `key`, `folder` and `uid` loads: a key, folder and uid that name no copy
-    /// now are a document saying so. A part the Rust server can't do yet is the `NOT_YET` fault.
+    /// now are a document saying so. A server that couldn't be reached or didn't answer in time is a 502 document
+    /// saying so, and what this server got wrong itself a 500 one. A part the Rust server can't do yet is the
+    /// `NOT_YET` fault.
     pub fn copy_document(&self, key: &str, folder: &str, uid: &str, load_images: bool) -> Result<Document, Fault> {
         let done = self.copy_named(key, folder, uid).and_then(|named| match named {
             (Some(pk), Some(number), at) => self.as_document(pk, number, load_images, at),
@@ -259,6 +278,7 @@ impl Bodies {
         });
         match done {
             Err(fault) if fault == NOT_YET => Err(fault),
+            Err(UNREACHED) => Ok((502, frame::of_text(Some(NOT_REACHED)))),
             Err(_) => Ok((500, frame::of_text(Some(FAILED)))),
             Ok(document) => Ok(document),
         }
@@ -283,6 +303,7 @@ impl Bodies {
         })();
         match done {
             Err(fault) if fault == NOT_YET => Err(fault),
+            Err(UNREACHED) => Ok((502, frame::of_text(Some(PREVIEW_NOT_REACHED)))),
             Err(_) => Ok((500, frame::of_text(Some(PREVIEW_FAILED)))),
             Ok(document) => Ok(document),
         }

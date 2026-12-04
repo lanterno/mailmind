@@ -205,10 +205,14 @@ pub trait StoredBodies: Send + Sync + fmt::Debug {
     fn keep_parts(&self, pk: i64, parts: &[mm_content::mime::Attachment]) -> Result<(), Fault>;
 }
 
+/// What a body's fetch comes to when its server couldn't be reached, didn't answer in time or dropped the connection
+/// (`session::ServerError::Unreachable`): asking again may help, and nothing here went wrong.
+pub const UNREACHED: Fault = Fault::new("ServerUnreachable");
+
 /// A message's body from its server where it isn't stored (`Ingest.fetch_body`).
 pub trait BodyFetch: Send + Sync + fmt::Debug {
     /// Its raw bytes, fetched and stored first where they aren't: empty when its server has nothing, None when its
-    /// row has gone.
+    /// row has gone. A server that couldn't be reached, or didn't answer in time, is `UNREACHED`.
     fn fetch(&self, pk: i64) -> Result<Option<Vec<u8>>, Fault>;
     /// Fetch it in the background if the account's IMAP work can take it now: false when it is busy.
     fn prefetch(&self, pk: i64) -> Result<bool, Fault>;

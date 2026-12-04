@@ -216,7 +216,10 @@ async fn attachment(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Re
             if part_id.is_empty() || !part_id.bytes().all(|b| b.is_ascii_digit()) {
                 return Err(Failure::Problem(Problem::refused("bad part id")));
             }
-            bodies.attachment(pk, &part_id)?.map_err(|said| Failure::Problem(Problem::not_found(said)))
+            bodies
+                .attachment(pk, &part_id)
+                .map_err(mm_mailbox::bodies::failure_of)?
+                .map_err(|said| Failure::Problem(Problem::not_found(said)))
         })
         .await
     };
