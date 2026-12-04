@@ -32,18 +32,25 @@ const NOT_A_VARIABLE_KEY: &str = "MAILMIND_DB_KEY isn't 64 hex digits.";
 
 /// The database's key: MAILMIND_DB_KEY's, else the Keychain's. With neither, and no database yet, a new one, kept in
 /// the Keychain first. A database that is there and has no key stays unread: a key made for it would
-/// open nothing.
+/// open nothing. An item that isn't a key opens no database: with none there (Start Fresh moved it aside), it gives way
+/// to a new key, so a start after Start Fresh doesn't refuse again over the same item.
 pub(crate) fn key(environment: &Environment, path: &Path, seams: &Seams) -> Result<DbKey, String> {
     if let Some(given) = environment.db_key() {
         return DbKey::from_hex(given.expose()).map_err(|_| NOT_A_VARIABLE_KEY.into());
     }
     let held = match seams.keychain.find(DATABASE_KEY_ITEM) {
-        Ok(Some(key)) => key,
+        Ok(Some(key)) if is_a_key(&key) => key,
+        Ok(Some(_)) if no_database(path, &*seams.outside) => replaced(&*seams.keychain)?,
+        Ok(Some(_)) => return Err(NOT_A_KEY.into()),
         Ok(None) if no_database(path, &*seams.outside) => made(&*seams.keychain)?,
         Ok(None) => return Err(NOT_KEPT.into()),
         Err(_) => return Err(NOT_GIVEN.into()),
     };
     DbKey::from_hex(held.expose()).map_err(|_| NOT_A_KEY.into())
+}
+
+fn is_a_key(held: &Secret) -> bool {
+    DbKey::from_hex(held.expose()).is_ok()
 }
 
 /// `said`, a start's refusal, as `mailmind-server` says it on the command line: a key's words with where a developer
@@ -78,6 +85,18 @@ fn made(keychain: &dyn Keychain) -> Result<Secret, String> {
     let key = DbKey::filled(getrandom::fill).map_err(|_| "the system's random source failed")?;
     keychain.put_new(DATABASE_KEY_ITEM, &key.hex()).map_err(|_| NOT_TAKEN)?;
     keychain.find(DATABASE_KEY_ITEM).ok().flatten().ok_or_else(|| NOT_TAKEN.into())
+}
+
+/// The Keychain's item that isn't a key taken out, and a new key made in its place, as `made` makes one where there is
+/// none. Read again first: another start at once may have put a key there already, and that one stays.
+fn replaced(keychain: &dyn Keychain) -> Result<Secret, String> {
+    match keychain.find(DATABASE_KEY_ITEM) {
+        Ok(Some(key)) if is_a_key(&key) => return Ok(key),
+        Ok(_) => {}
+        Err(_) => return Err(NOT_GIVEN.into()),
+    }
+    keychain.delete(DATABASE_KEY_ITEM).map_err(|_| NOT_TAKEN)?;
+    made(keychain)
 }
 
 /// Nothing when the database is ready: made if there was none, and upgraded to `VERSION`, a copy taken first and
