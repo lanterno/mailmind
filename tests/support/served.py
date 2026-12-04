@@ -33,7 +33,8 @@ each with one line:
                         on), draft-ahead (draft one reply ahead, for someone who turned drafting ahead on), forget (what
                         went a month ago let go), backfill (fetch the bodies of up to a dozen stored messages that have
                         none, each account in turn), warm (sync the Drafts, Archive and Sent of each account asking to be
-                        warmed, those due this round), retry (a try of each account whose server didn't answer), kicked
+                        warmed, those due this round), retry (a try of each account whose server didn't answer), expire
+                        (a round of the expiry rules: Inbox mail past its sender's shelf life goes to Trash), kicked
                         (a pass of each job above that the app asked to run now since the last, as a worker would have
                         run it then; one that takes arguments is let go)
     settle              ok once work the requests started has ended; `busy <what>` after 30 seconds
@@ -175,7 +176,7 @@ class Served(AppClient):
 
     def work(self, job, *args):
         """One pass of a background job, as a worker would run it: outbox, commands, drafts, snoozes, follow-ups,
-        assess, tidy, forget, backfill, warm, sync with the account and folder, or reconcile with the account
+        assess, tidy, forget, backfill, warm, expire, sync with the account and folder, or reconcile with the account
         (the module's docstring says what each does)."""
         self.ask(f"work {job} {json.dumps(list(args))}", timeout=120)
 

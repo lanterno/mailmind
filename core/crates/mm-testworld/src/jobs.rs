@@ -2,8 +2,8 @@
 //! (`tests/support/served.py` says what each does). Those this server has yet: a folder's sync, waking what is snoozed, the
 //! minute's round of follow-ups, a pass of the change queue, an account's reconcile, a pass of the outbox and a round
 //! of the drafts' pushes; the forget round; a round of the body backfill and one of warming folders beyond the Inbox;
-//! a try of the accounts whose servers didn't answer; and the assistant's triage, a reply drafted ahead and a run of
-//! Tidy. A job the Rust server doesn't run yet says so. `work kicked` runs a pass of each job the server kicked since
+//! a try of the accounts whose servers didn't answer; a round of the expiry rules; and the assistant's triage, a reply
+//! drafted ahead and a run of Tidy. A job the Rust server doesn't run yet says so. `work kicked` runs a pass of each job the server kicked since
 //! the last, as its lane would have run it then: one that takes arguments (a folder's sync) is let go.
 
 use mm_server::App;
@@ -58,6 +58,8 @@ pub fn work(app: &App, argument: &str) -> String {
         // The Mailbox's: a round of the body backfill, and one of warming folders beyond the Inbox, every account's.
         "backfill" => app.backfill.round().map(drop).map_err(|fault| fault.class.to_owned()),
         "warm" => app.warming.tick(None).map_err(|fault| fault.class.to_owned()),
+        // A round of the expiry rules, every account's.
+        "expire" => app.cleanups.expiry.round().map_err(|fault| fault.class.to_owned()),
         // The accounts whose servers didn't answer, tried again.
         "retry" => {
             app.syncing.try_unreached();
