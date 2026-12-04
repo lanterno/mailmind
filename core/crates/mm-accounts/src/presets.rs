@@ -312,6 +312,21 @@ impl Presets {
         let offered = PROVIDERS.iter().find(|p| hosts.iter().any(|host| names_provider(host, p)));
         Ok(answer(Some(&domain), offered, false))
     }
+
+    /// The preset of an account that reads its mail at `host`, found as a test's words find its provider
+    /// (`login_words`): the provider whose IMAP server `host` is, `sure`, with no lookup; else what `email` takes
+    /// (`preset`). An iCloud or Yahoo account on a domain of its own is its provider's by its server, which its domain
+    /// doesn't say. A host that is no provider's, with no address, takes none; neither is a bad request.
+    pub fn preset_at(&self, host: Option<&str>, email: Option<&str>) -> Result<Value, Failure> {
+        let Some(host) = host.map(mm_kernel::text::strip).filter(|h| !h.is_empty()) else { return self.preset(email) };
+        if let Some(provider) = provider_of_host(host) {
+            return Ok(answer(email.and_then(domain_of).as_deref(), Some(provider), true));
+        }
+        match email.map(mm_kernel::text::strip).filter(|e| !e.is_empty()) {
+            Some(email) => self.preset(Some(email)),
+            None => Ok(answer(None, None, false)),
+        }
+    }
 }
 
 fn server_json(server: Option<Server>) -> (Value, Value, Value) {

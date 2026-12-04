@@ -8740,7 +8740,7 @@
    },
    "PresetFound": {
     "additionalProperties": false,
-    "description": "`Presets.preset`: a provider's preset for an address at one of its own domains, `sure`, which the form chooses; for\none whose domain's mail servers are a provider's, offered (`sure` false); none for any other. `domain` is the\naddress's, in lower case, or None when it names none a lookup could ask about. `name` is the provider's; `settings`\nwhat its account is saved as, None where MailMind can't log in to it yet (`supported` false); `note` what the form\nsays before the password, and `link` where that password is made.",
+    "description": "`Presets.preset`: a provider's preset for an address at one of its own domains, `sure`, which the form chooses; for\none whose domain's mail servers are a provider's, offered (`sure` false); none for any other. `domain` is the\naddress's, in lower case, or None when it names none a lookup could ask about. `name` is the provider's; `settings`\nwhat its account is saved as, None where MailMind can't log in to it yet (`supported` false); `note` what the form\nsays before the password, and `link` where that password is made. Asked with a `host` (`Presets.preset_at`), the\nprovider whose IMAP server it is comes first, `sure`, as a test's words find it; else the address's, as above.",
     "properties": {
      "domain": {
       "anyOf": [
@@ -15442,6 +15442,22 @@
         }
        ],
        "title": "Email"
+      }
+     },
+     {
+      "in": "query",
+      "name": "host",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Host"
       }
      }
     ],
