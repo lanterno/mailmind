@@ -101,6 +101,49 @@ final class ReaderDocumentTests: XCTestCase {
         XCTAssertEqual(ImageSenders.key("  Shop@Example.test "), "shop@example.test")
     }
 
+    /// The trust line's choice, the Mac's reader's and the iPhone's and iPad's (#75): what became of a mail's remote
+    /// images as this run and the server have it, whether the frame loads them, and the sender a person may say
+    /// "always" of, which is never themselves.
+    func testWhatBecameOfAMailsImagesAndWhichSenderMayBeRemembered() async throws {
+        let routes = FakeRoutes()
+        let shown = ShownImages(), senders = ImageSenders()
+        let copy = MailCopy(key: 1, folder: "INBOX", uid: 1, account: "ada@example.test")
+        var mail = Self.mail(html: "<p>Your receipt</p>")
+        func images() -> RemoteImages { .of(mail, copy: copy, shown: shown, senders: senders) }
+        XCTAssertEqual(images(), .none, "a mail with no remote images")
+        XCTAssertEqual(images().sandbox, "Sandboxed")
+        mail.blockedImages = 2
+        mail.blockedCssUrls = 1
+        XCTAssertEqual(images(), .held(3))
+        XCTAssertFalse(images().load)
+        XCTAssertEqual(images().sandbox, "Sandboxed · 3 trackers blocked")
+
+        shown.show(copy)
+        XCTAssertEqual(images(), .shown, "this message's, for as long as MailMind runs")
+        XCTAssertTrue(images().load)
+        routes.answer(API.Post.SenderImages.path, #"{"ok": true, "address": "shop@example.test", "allow": true}"#)
+        try await senders.set("shop@example.test", allow: true, routes: routes)
+        XCTAssertEqual(images(), .always)
+        XCTAssertTrue(images().load)
+        XCTAssertEqual(images().sandbox, "Sandboxed · this sender’s images always show")
+        XCTAssertFalse(RemoteImages.of(mail, copy: MailCopy(key: 2, folder: "INBOX", uid: 2, account: "ada@example.test"),
+                                       shown: ShownImages(), senders: ImageSenders()).load,
+                       "another message, in a run that said nothing, holds them back")
+
+        let mine = SendGuard.mineSet(["ada@example.test"])
+        XCTAssertEqual(ImageSenders.rememberable(mail, mine: mine), "shop@example.test")
+        mail.fromAddr = "Ada@Example.test"
+        XCTAssertNil(ImageSenders.rememberable(mail, mine: mine), "your own mail has no sender to say it of")
+        mail.fromAddr = "ada+lists@example.test"
+        XCTAssertNil(ImageSenders.rememberable(mail, mine: mine), "nor one of your own tagged addresses")
+        mail.fromAddr = "shop@example.test"
+        mail.isDraft = true
+        XCTAssertNil(ImageSenders.rememberable(mail, mine: mine), "nor a draft")
+        mail.isDraft = false
+        mail.fromAddr = nil
+        XCTAssertNil(ImageSenders.rememberable(mail, mine: mine))
+    }
+
     private static func mail(html: String?) -> API.MessageOpened {
         API.MessageOpened(account: "ada@example.test", attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "",
                           date: "", folder: "INBOX", fromAddr: "shop@example.test", hasHtml: html != nil, html: html,
