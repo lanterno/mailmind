@@ -18,51 +18,6 @@ struct ReadingPrefs: Equatable {
     }
 }
 
-/// The messages whose remote images a person asked to see, for as long as MailMind is open: what the reader's frame
-/// loads them with, wherever the message shows (the pane, a conversation, its own window), and what File › Print puts
-/// on paper, so a ticket's code prints as it shows.
-@MainActor
-@Observable
-final class ShownImages {
-    static let shared = ShownImages()
-    private var shown: Set<MailCopy> = []
-
-    func contains(_ copy: MailCopy) -> Bool { shown.contains(copy) }
-
-    func show(_ copy: MailCopy) { shown.insert(copy) }
-}
-
-/// The senders whose remote images always show, once a person has said so (`/api/sender/images`). The server keeps
-/// them, and says of each message it opens whether its sender is one (`images_allowed`). What a person says in this
-/// run is kept here beside it, since a message opened before they said it carries the older answer.
-@MainActor
-@Observable
-final class ImageSenders {
-    static let shared = ImageSenders()
-    private var said: [String: Bool] = [:]
-
-    /// An address as the list holds one, or nil for what isn't an address.
-    static func key(_ address: String?) -> String? {
-        let key = (address ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return key.contains("@") ? key : nil
-    }
-
-    /// Whether `opened`'s sender's images always show: what was said in this run, else what the server said as it
-    /// opened the message.
-    func always(_ opened: API.MessageOpened) -> Bool {
-        guard let key = Self.key(opened.fromAddr) else { return false }
-        return said[key] ?? opened.imagesAllowed
-    }
-
-    /// Have the server keep `address` (or let it go), and hold its answer for the messages already open.
-    func set(_ address: String, allow: Bool, routes: any OverLimitRoutes) async throws {
-        let answer = try await routes.post(API.Post.SenderImages.self,
-                                           API.SenderImagesBody(address: address, allow: allow))
-        said[answer.address] = answer.allow
-        if let key = Self.key(address) { said[key] = answer.allow }
-    }
-}
-
 /// What stands under a message's head, then the body, as the page's `MailContent` and Meadow's `.msg` order them:
 /// the trust line (where it's from, that its frame is a sandbox, the remote images held back a click away), a Reply-To
 /// that would take an answer elsewhere, the invite, the body on the pane's paper or its own sheet, and its files.
@@ -90,7 +45,7 @@ struct MessageContent: View {
     private var images: Bool { shownImages.contains(copy) || always }
     /// The sender a person may say it of, where there is one.
     private var remembered: String? {
-        MessageWords.isYours(opened, mine: mine) ? nil : ImageSenders.key(opened.fromAddr)
+        ImageSenders.rememberable(opened, mine: mine)
     }
     /// The remote images the mail has, as the server counts them with all held back.
     private var remote: Int { opened.blockedImages + opened.blockedCssUrls }

@@ -78,28 +78,7 @@ enum MessageWords {
 
     /// The frame's sandbox, and what became of the mail's remote images.
     static func sandbox(_ images: RemoteImages) -> String {
-        switch images {
-        case .none: String(localized: "Sandboxed")
-        case .held(let blocked): String(localized: "Sandboxed · \(blocked) tracker\(blocked == 1 ? "" : "s") blocked")
-        case .shown: String(localized: "Sandboxed · images shown")
-        case .always: String(localized: "Sandboxed · this sender’s images always show")
-        }
-    }
-}
-
-/// What became of a mail's remote images, which can tell a sender the mail was opened: it has none, they are held
-/// back, a person asked to see this message's, or they said this sender's always show.
-enum RemoteImages: Equatable {
-    case none
-    case held(Int)
-    case shown
-    case always
-
-    /// `remote`: how many the mail has, as the server counts them with all held back.
-    static func of(remote: Int, shown: Bool, always: Bool) -> RemoteImages {
-        if remote <= 0 { return .none }
-        if always { return .always }
-        return shown ? .shown : .held(remote)
+        images.sandbox
     }
 }
 
