@@ -168,7 +168,7 @@ final class MeadowOverlayPictures: XCTestCase {
                "subject": "Minutes", "state": "error", "error": "The server said no", "attempts": 3,
                "next_attempt_at": 0, "scheduled": false, "retrying": false, "unsure": false,
                "created_at": "2026-11-02 12:00:00"}],
-             "drafts": []}
+             "drafts": [], "unpushed_drafts": []}
             """#)
         outbox.answer("/api/pending", #"{"ok": true, "items": [], "waiting": 0, "stuck": 0}"#)
         let tray = OutboxTray(routes: outbox) { _ in }

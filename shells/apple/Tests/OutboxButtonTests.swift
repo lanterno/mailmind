@@ -8,7 +8,7 @@ import XCTest
 @MainActor
 final class OutboxButtonTests: XCTestCase {
     private static let nothingHeld = #"{"ok": true, "items": [], "waiting": 0, "stuck": 0}"#
-    private static let empty = #"{"ok": true, "items": [], "drafts": []}"#
+    private static let empty = #"{"ok": true, "items": [], "drafts": [], "unpushed_drafts": []}"#
 
     /// The outbox holding one send to bo@example.test, in `state`.
     private static func holding(_ state: String, scheduled: Bool = false) -> String {
@@ -17,7 +17,7 @@ final class OutboxButtonTests: XCTestCase {
           {"id": 1, "account": "ada@example.test", "to": ["bo@example.test"], "cc": [], "bcc_count": 0,
            "subject": "The guild dinner", "state": "\#(state)", "attempts": 0, "next_attempt_at": 1900000000,
            "scheduled": \#(scheduled), "retrying": false, "unsure": false, "created_at": "2026-11-02 12:00:00"}],
-         "drafts": []}
+         "drafts": [], "unpushed_drafts": []}
         """#
     }
 

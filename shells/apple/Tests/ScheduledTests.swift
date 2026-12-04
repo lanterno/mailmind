@@ -20,7 +20,7 @@ final class ScheduledTests: XCTestCase {
     }
 
     private static func outbox(_ items: [String]) -> String {
-        #"{"ok": true, "drafts": [], "items": ["# + items.joined(separator: ", ") + "]}"
+        #"{"ok": true, "drafts": [], "unpushed_drafts": [], "items": ["# + items.joined(separator: ", ") + "]}"
     }
 
     private func composing(_ routes: FakeRoutes) async -> Composing {

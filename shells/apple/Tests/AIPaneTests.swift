@@ -540,6 +540,26 @@ final class AIWordsTests: XCTestCase {
                        "To turn it on, choose a model in Settings › AI.")
     }
 
+    /// A key written in mailmind.config.json is never read: AI is off, and every place that says why says so, and
+    /// where the key goes instead, as the page's `whyOff` does; the key's card says it too.
+    func testAKeyWrittenInTheConfigFileSaysItIsNeverUsed() {
+        let ai = F.digest(engine: "none", provider: "openai", off: "key-in-file").ai
+        XCTAssertEqual(ai.off, .keyInFile)
+        XCTAssertEqual(AIWords.standing(ai).text,
+                       "AI is off: the OpenAI API key is written in mailmind.config.json, which MailMind never uses.")
+        let note = AIWords.offNote(ai)
+        XCTAssertEqual(note?.why,
+                       "AI is off: the OpenAI API key is written in mailmind.config.json, which MailMind never uses.")
+        XCTAssertEqual(note?.fix, "To turn it on, keep the key in Settings › AI, in your login Keychain.")
+        XCTAssertEqual(StatusWords.ai(ai).text, "AI is off · key in mailmind.config.json, never used")
+        let card = SecretStanding.apiKey(.openai, kept: false, ai: ai, sources: .init())
+        XCTAssertEqual(card.summary, "Written in mailmind.config.json: AI is off")
+        XCTAssertEqual(card.note, "MailMind never uses a key written there. Keep it here, in your login Keychain.")
+        XCTAssertFalse(card.kept)
+        XCTAssertEqual(SecretStanding.apiKey(.gemini, kept: false, ai: ai, sources: .init()).summary,
+                       "No key: AI is off", "OpenAI's file isn't Gemini's")
+    }
+
     func testOnAndTurnedOff() {
         XCTAssertTrue(F.digest().ai.isOn)
         XCTAssertFalse(F.digest().ai.isTurnedOff)

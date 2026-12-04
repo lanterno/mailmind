@@ -15,7 +15,7 @@ final class QuittingTests: XCTestCase {
     }
 
     nonisolated private static func outbox(_ items: [String]) -> String {
-        #"{"ok": true, "items": [\#(items.joined(separator: ", "))], "drafts": []}"#
+        #"{"ok": true, "items": [\#(items.joined(separator: ", "))], "drafts": [], "unpushed_drafts": []}"#
     }
 
     private static func items(_ json: String) -> [API.OutboxItem] {

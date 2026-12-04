@@ -224,7 +224,7 @@ final class ComposerTests: XCTestCase {
     func testADraftClosedBeforeItReachedItsServerReadsTheListsAgainAsTheOutboxChanges() async throws {
         routes.answer("/api/draft",
                       #"{"ok": true, "draft_id": 52, "version": 1, "message_id": "<d@example.test>", "pushed": false}"#)
-        routes.answer(API.Get.Outbox.path, #"{"ok": true, "items": [], "drafts": []}"#)
+        routes.answer(API.Get.Outbox.path, #"{"ok": true, "items": [], "drafts": [], "unpushed_drafts": []}"#)
         let composing = Composing()
         composing.use(routes, digest: Fixture.digest())
         composing.openWindow = { _ in }
