@@ -81,12 +81,13 @@ jobs:
         working-directory: web
         run: npm ci --no-audit --no-fund
 
-      - name: The tests' Python packages, and Chromium as the locked playwright drives it
+      # Firefox and WebKit too, for the tests that take every_engine (the sanitizer's output as each engine parses it).
+      - name: The tests' Python packages, and the three engines as the locked playwright drives them
         run: |
           uv sync --frozen
-          uv run playwright install --with-deps chromium
+          uv run playwright install --with-deps chromium firefox webkit
 
-      - name: The page in Chromium
+      - name: The page in Chromium, and the sanitizer's output in Firefox and WebKit too
         run: just test-browser --basetemp="$RUNNER_TEMP/pytest"
 
       # The end-to-end scenarios (tests/scenarios), on the page.
