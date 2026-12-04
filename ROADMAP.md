@@ -34,20 +34,6 @@ L = a week-plus.
   [#53](https://github.com/lanterno/mailmind/issues/53) — A first scan reads every message's first 64 KiB
   (`mm_mailbox::ingest::HEAD_BYTES`) for its preview, mail past 30 days too, which nothing summarizes unasked and whose
   preview needs far less. Read a smaller opening there, and leave the rest to the backfill or to opening it.
-- **Set no backfill message aside when the login fails** · low value · effort S ·
-  [#58](https://github.com/lanterno/mailmind/issues/58) — A backfill batch whose try ends unreachable sets each of its
-  messages aside and sends each alone from then on (`body_backfill::connection_lost`), even when the login or the
-  connection failed before any message was asked for. Rest the account then, and leave its messages as they were.
-- **Enable CONDSTORE only for a job that needs it** · low value · effort S ·
-  [#55](https://github.com/lanterno/mailmind/issues/55) — Every kept connection sends `ENABLE CONDSTORE` as it opens,
-  where the server offers it (`mm_mailbox::kept`), whether or not a job lent it reads by MODSEQ.
-- **Unselect a kept connection's folder between jobs** · low value · effort S ·
-  [#57](https://github.com/lanterno/mailmind/issues/57) — A job lent the kept connection may not use the last job's
-  folder, but nothing sends `UNSELECT`, so the server keeps it selected. Send it where offered (RFC 3691), never `CLOSE`.
-- **Cut the round trips the IMAP counts found** · medium value · effort S ·
-  [#69](https://github.com/lanterno/mailmind/issues/69) — `budgets.toml`'s `[counts]` show a move searching the target
-  for the UID its `COPYUID` already gave, a reply listing every folder before its `APPEND` to Sent, and a kept
-  connection selecting the Inbox it already has. Lower each limit as its count comes down.
 - **Answer a move once it is accepted, not once the mail server has answered** · medium value · effort M ·
   [#80](https://github.com/lanterno/mailmind/issues/80) — a move's POST accepts the command, which hides the row, then
   tries it on the account's gate inside the request (`mm_mailbox::commands::submit`), so the words and the Undo offer
@@ -57,29 +43,6 @@ L = a week-plus.
   [#70](https://github.com/lanterno/mailmind/issues/70) — `Store::open` on a new file failed with SQLCipher's catch-all
   keying error once, with four other tests keying databases beside it. Find what can fail when several connections are
   keyed at once, since the app opens several as it starts.
-- **Log the kept connections out on Ctrl-C or SIGTERM** · low value · effort S ·
-  [#56](https://github.com/lanterno/mailmind/issues/56) — `mailmind-server` logs them out as it stops serving, but has
-  no signal handler, so a Ctrl-C or a SIGTERM ends it where it stands, without the LOGOUTs and with the signal as its
-  status (the database is left sound: `mm-server/tests/stopping.rs`, whose ignored test states the right end). The Mac
-  app's `Host::close` sends them.
-- **Undo of a move that reached the server leaves the message there** · high value · effort M · [#93](https://github.com/lanterno/mailmind/issues/93) — A queued
-  move whose try reached the server and whose answer was lost is `begun`, not `applied`. An Undo or a Discard gives its
-  row back and asks no server (`Reversals::settled_with_command`, `MailCommands::discard`): the message stays where the
-  move put it, or `\Deleted` in the Inbox with its copy filed, and the Inbox lists it as back. Reverse it on the server,
-  or reconcile first. Four strict xfails in `tests/api/test_http_queue_walk.py`.
-- **An Undo hides a second copy in the folder its move went to** · medium value · effort S · [#94](https://github.com/lanterno/mailmind/issues/94) —
-  `Reversals::forget_left` drops every row of the Message-ID there, and the folder's next sync reads only what is new, so
-  a copy still on the server is never listed again. Forget only the copy the move made, or mark the folder for a full
-  read.
-- **One account's unanswering server delays another's queued changes** · medium value · effort S · [#95](https://github.com/lanterno/mailmind/issues/95) —
-  `MailCommands::drain` tries every account's due changes in one turn, each for as long as its server takes (a 60 s
-  session), where syncs and clicks have a gate for each account. Drain each account on its own.
-- **Let the last jobs that wait for every account's gate take only their own** · medium value · effort S · [#3](https://github.com/lanterno/mailmind/issues/3) —
-  A gate for each account is the Rust server's default (`environment::gate_per_account`), but two jobs still pass
-  `EVERY_ACCOUNT`, which waits for every gate: a draft save whose old copy is in another account (`mm_compose::drafting`;
-  it needs just the two accounts' gates, which the gates can't take yet), and an undo entry that names no account, as a
-  snooze's does (`mm_mailbox::undo`), though undoing a snooze asks no server anything. #3 also asks that
-  `MAILMIND_WORKERS` go, now that a gate for each account is the only server's default.
 
 ## The Rust core
 
@@ -92,38 +55,20 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   `bound::Names`), two tallies of a sender (`StoredTally`, `ContactMail::card`), two writers of the undo stack
   (`blocks::push_undo`, `mailbox_commands`), and three integer readers beside `mm_kernel::parsed::as_int` (`query::as_int`,
   `body::as_int`, `schema::number`). Keep one of each.
-- **Rough edges the port left** · low value · effort S · [#33](https://github.com/lanterno/mailmind/issues/33) — A mute's undo entry goes in a
-  block of its own after the mute's, as a snooze's did. A copy or a move of a message already marked `\Deleted` lands a
-  copy marked the same (`mm-mailbox`; Dovecot keeps every flag). An AI key written at the top of `mailmind.config.json`
-  reads as no key, and nothing says so; an account whose password is written there says only "no password set" in the
-  page and the Mac app, where its login's refusal says why. A few broken-MIME drafts may reopen differently (no case
-  found yet). Expiry: with no INTERNALDATE, a Date of `-0000` is read as UTC, not as local time. A GentleMail account's
-  connector keeps an unencrypted file of ids under `~/Library/Application Support/MailMind/GentleMail`, beside the rule
-  that a person's data goes in the database. AI (#49): a batch's results, at a gateway whose URL has a path, are asked
-  under the URL's path, not where `results_url` names them.
 - **The rarer broken MIME parameters** · low value · effort M · [#48](https://github.com/lanterno/mailmind/issues/48) — A scan of the `name` and
   `filename` parameters found broken mail the core reads in ways worth a second look: a stray
   quote in an earlier parameter, a value or name starting with a tspecial, `*` or `\`, an apostrophe in an unquoted value,
   an unclosed comment in the type, and three two-byte boundary cases. Decide each by the RFCs and mail clients, and mend
-  the core where its reading isn't the sound one.
-- **Browser tests that fail now and then** · low value · effort S · [#50](https://github.com/lanterno/mailmind/issues/50) — Under
-  `just test-browser`'s four browsers, archiving that opens the next message sometimes logs a 404, `g` then a letter
-  sometimes hasn't changed the folder within 5 s, and `test_floats.py`'s send countdown once ran ahead of its test; each
-  passes alone. Find the request that 404s and what each waits on, and have the page or the test wait on what it means,
-  not on the clock.
-- **The sanitizer's output in Firefox and WebKit** · low value · effort S · [#82](https://github.com/lanterno/mailmind/issues/82) — Chromium parses the
-  sanitizer's output and parses it again over 4,000 seeded inputs (`tests/e2e/browser/test_sanitize_in_chromium.py`).
-  The other two parsers, which mutate markup differently, read none of it: run that file in each, as
-  `just test-browser` runs the page.
+  the core where its reading isn't the sound one. Then save and reopen a draft built over each (no draft is known to
+  reopen differently yet).
 - **Maintenance the command line did** · low value · effort S · [#87](https://github.com/lanterno/mailmind/issues/87) — Nothing moves every account's
   password into the Keychain at once, says whether each credential resolves without a sync, or shows AI spending by
   day as a table. Decide which are wanted, as subcommands of `mailmind-server` (as `db compact` and `db rethread`
   are) or in Settings.
 - **What nothing holds the schema document to** · low value · effort M · [#88](https://github.com/lanterno/mailmind/issues/88) — `api/openapi.json` is kept by
-  hand. Its paths are held to the router's, each field a POST declares to the server reading it as that kind, and each
-  JSON answer the served suites get to its schema. Not held: a field the server reads that the document doesn't
-  declare (`Posted` could say which names a handler asked for), the six fields of an account the document gives no
-  kind, a query string's parameters, and an answer no served test asks for.
+  hand, and held to the router's paths, to each field's kind, to the names a route reads of a body or a query
+  (`test_http_asked_names.py`) and to each JSON answer the served suites get. Not held yet: the fields of a list's items
+  read raw (`Posted::list`, as `copies` in `routes/attention.rs`), and a nested field the walk gives no value.
 - **Step 5: the page on the core's views** · high value · effort L · [#90](https://github.com/lanterno/mailmind/issues/90) — The page moves from routes to the core's views and
   commands (`mm-app`), screen by screen, starting with the message list.
 
@@ -136,22 +81,9 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 - **Measure the desktop app on Windows and Linux** · high value · effort S · [#12](https://github.com/lanterno/mailmind/issues/12) — CI shows only that their lists open and
   scroll (`just desktop smoke`). Measure launch, idle memory and frame times on the runners, add budgets for each to
   `budgets.toml`, and decide each platform's shell from them (see The desktop app).
-- **“Always for this sender” in the page and on iPhone and iPad** · medium value · effort S · [#75](https://github.com/lanterno/mailmind/issues/75) — the server keeps the
-  senders whose remote images always show (`POST /api/sender/images`) and says so of each message it opens
-  (`MessageOpened.images_allowed`), and only the Mac reader offers it (`ImageSenders`, `TrustLine`). The page's reader
-  (`Reader.tsx`, **Load images**) and the iPhone and iPad reader load one message's images at a time.
-- **Snooze, mute and Done leave at the click on the Mac, and filing on iPhone and iPad** · medium value · effort S · [#79](https://github.com/lanterno/mailmind/issues/79) — the
-  Mac's Archive, Delete, Junk and Move take their rows off and move the reader on at the click (`Mailbox.depart`,
-  `MailListModel.leave`). Snooze, Mute and Reply Later's Done still wait for the server first (`Mailbox.leaving`), and
-  so does `file` in the iPhone and iPad app (`MobileMail.swift`).
-- **The kept image senders, in Settings** · low value · effort S · [#76](https://github.com/lanterno/mailmind/issues/76) — a sender is kept or let go from one of their
-  messages alone: no route lists the `image_senders` document and Settings shows none.
 - **A laid-out mail's own look in the page and on iPhone and iPad** · medium value · effort M · [#77](https://github.com/lanterno/mailmind/issues/77) — the Mac reader shows a
   mail its sender laid out on a white sheet in its own colours and type, wider, and drawn smaller when wider than the
   pane (`MailLook.isDesigned`, `FrameFit`). The page (`mailDoc.ts`) and the mobile reader keep one look and one measure.
-- **Set a shelf life on iPhone and iPad** · low value · effort S · [#92](https://github.com/lanterno/mailmind/issues/92) — the page's Curate drawer and
-  the Mac app's rules set, change and clear a sender's shelf life with a preview; the mobile rules screen
-  (`MobileRules`) lists keep and block only.
 - **Run the iPhone smoke check once** · medium value · effort S · [#14](https://github.com/lanterno/mailmind/issues/14) — `just apple smoke` scrolls the list in an iPhone
   simulator on CI's Mac, and has yet to complete there.
 - **Real app identifiers** · medium value · effort S · [#15](https://github.com/lanterno/mailmind/issues/15) — `app.mailmind` is a placeholder on Android
@@ -166,25 +98,9 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   but `backups/` keeps it: the copy before each upgrade until newer ones replace it (the newest three are kept), and a
   copy Start Fresh moved aside until it is deleted, since nothing prunes those. Take it out of them too, or say in
   Settings that they keep it, and until when.
-- **Warn of every draft not yet on its server when an account is removed** · low value · effort S ·
-  [#62](https://github.com/lanterno/mailmind/issues/62) — The Mac app's Remove dialog counts unsent mail from the outbox
-  tray (`Unsent.read`), which lists a draft only once its push is overdue (`WAITING_AFTER`), so a draft saved in the
-  last minute or so, an autosave's push not yet due (`PUSH_EVERY`), goes with the account's mail unwarned.
-- **Say what a partial Undo leaves for a full run** · low value · effort S ·
-  [#61](https://github.com/lanterno/mailmind/issues/61) — In read only, an Undo of a group that only partly goes back
-  answers 200 with `reversed` and `failed` (`mm_mailbox::undo`'s `reverse_entry`, `mailmind.platform.undo`), not the
-  read-only 409, and the clients then suggest pressing z again, which read only refuses every time. Say how many wait
-  for a full run, and have the page and the Mac app say so.
-- **Let Start Fresh get past a Keychain item that isn't a key** · low value · effort S ·
-  [#63](https://github.com/lanterno/mailmind/issues/63) — A start whose Keychain item for the database's key isn't one
-  offers Start Fresh (`database_version`'s `NOT_A_KEY`), which moves the database aside but leaves the item, so the next
-  start reads the same item and refuses the same way.
-- **Tell launch failures apart by a kind, not by words** · low value · effort S ·
-  [#64](https://github.com/lanterno/mailmind/issues/64) — The Mac app's `LaunchFailure` offers Start Fresh and Try Again
-  by looking for phrases in the core's English sentence (`startsFresh`, `triesAgain`), so a change of wording changes
-  its buttons. Have the host's start failure carry a kind through `mm-ffi`.
-- **Tauri's accepted advisories** · medium value · effort S · [#16](https://github.com/lanterno/mailmind/issues/16) — `shells/desktop/src-tauri/osv-scanner.toml` ignores seven
-  until 2027-02-12. Upgrade past them, or look at each again, before then.
+- **Tauri's accepted advisories** · medium value · effort S · [#16](https://github.com/lanterno/mailmind/issues/16) — `shells/desktop/src-tauri/osv-scanner.toml` ignores eight
+  until 2027-02-12 (chrono's until 2027-02-24). Tauri 2.11.6 is the newest 2.x and settles none of them; they go with
+  webkit2gtk 2.0 and GTK 3. Look at each again before then, or move to Tauri 3 once it leaves alpha.
 
 ## Showing and sorting mail
 
@@ -196,19 +112,9 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   `<audio>` content and of `<noembed>` and `<noframes>` text; an ancestor's end tag never ends a dropped element
   (`<div><svg></div>after` loses `after`); `</br>` isn't a line break; and an unwrapped element loses its `class` and
   `id`. A snippet still leaves out `<noscript>` text the reader now shows (`mime/fields.rs`).
-- **Reclassify mail sorted under the old patterns** · medium value · effort S · [#20](https://github.com/lanterno/mailmind/issues/20) — the core's classifier
-  (`mm_curation::classifier`) no longer matches its patterns inside longer words, but mail sorted before keeps its bucket:
-  only rows a rule covers are sorted again.
 - **A lone surrogate in a sender's name** · low value · effort S · [#21](https://github.com/lanterno/mailmind/issues/21) — the core reads one as U+FFFD,
   so two addresses that differ only there match one rule. No Rust string holds one: the question is whether the core
   should compare such addresses as the bytes the server sent.
-- **Say when each snooze preset wakes** · low value · effort S · [#45](https://github.com/lanterno/mailmind/issues/45) — Meadow's snooze menu shows
-  each preset's time beneath it. Only the server and the core work those times out (`wake_time`), and no route returns
-  them, so the Mac app's chooser and the page's `SnoozeMenu` only name the presets: a route, or a field on one, that
-  says each preset's time from the same function.
-- **Simplify the search grammar** · low value · effort S · [#22](https://github.com/lanterno/mailmind/issues/22) — `mm_discovery` copies Python's quirks (its
-  `fromisoformat`, a Unicode 16 case table) from when the two had to answer alike. Keep strict `before:` and
-  `after:` dates and Rust's own Unicode.
 
 ## The desktop app
 
@@ -225,13 +131,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   miss a budget, with a GTK4 shell in Rust as Linux's fallback.
 - **Developer ID signing and notarization** · medium value · effort S · [#42](https://github.com/lanterno/mailmind/issues/42) — Waits on the
   owner's paid Apple Developer account.
-- **Leave the core's test world out of the Release build** · low value · effort S · [#72](https://github.com/lanterno/mailmind/issues/72) —
-  `mm-host` depends on `mm-testworld` always, so every release carries its paused clock and `test_*` controls, which a
-  person's run can't reach (no keychain stand-in, so no controls). Put it behind a cargo feature the Debug build,
-  `mm-served` and the tests turn on, then add `TestClock` back to the words `Release/check.sh` refuses.
-- **Enter App Password on the Sync card for a provider on its own domain** · low value · effort S · [#67](https://github.com/lanterno/mailmind/issues/67) —
-  The card finds the provider by the address's domain, the core's test words by the IMAP host first: an iCloud or
-  Yahoo account on a domain of its own gets Change Password… while its test asks for an app password.
 
 ## Open decisions
 
@@ -253,8 +152,7 @@ implementation.
 
 ## Next up
 
-1. **Undo of a move that reached the server** (medium) — the one place found where the page can show a message as back
-   in the Inbox while the server holds it elsewhere ([#93](https://github.com/lanterno/mailmind/issues/93)), with the copy an Undo hides
-   ([#94](https://github.com/lanterno/mailmind/issues/94)).
-2. **Developer ID signing** (medium) — the Mac app signed and notarized
+1. **Developer ID signing** (medium) — the Mac app signed and notarized
    ([#42](https://github.com/lanterno/mailmind/issues/42)), which waits on the owner's Apple account.
+2. **Answer a move once it is accepted** (medium) — the page waits for the mail server today
+   ([#80](https://github.com/lanterno/mailmind/issues/80)); with the queue's put-back now sound, it can answer at once.
