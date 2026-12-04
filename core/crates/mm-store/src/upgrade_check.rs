@@ -120,8 +120,8 @@ fn tried(
         Ok(_) => {}
         Err(NotReady::Older(version)) => {
             say(&format!(
-                "The database is at version {version}, older than the version {BASE} the core upgrades from: the \
-                 Python app's `db check-upgrade` checks its upgrade."
+                "The database is at version {version}, older than the version {BASE} MailMind upgrades from: only \
+                 the Python app, which the repo's history keeps, upgrades one that old."
             ));
             return Ok(Verdict::CannotRun);
         }

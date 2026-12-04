@@ -171,24 +171,15 @@ pub fn startup_line(provider: AiProvider, model: &str, off: Option<Off>, key_fro
 
 /// Where the key came from, or why AI is off, and how to turn it on.
 fn note(provider: AiProvider, off: Option<Off>, key_from: &str, keyed: bool) -> String {
-    let flag = match provider {
-        AiProvider::Anthropic => String::new(),
-        other => format!(" --provider {}", other.id()),
-    };
     match off {
-        Some(Off::TurnedOff) => {
-            "AI mode is off: turn it on in Settings, or with `uv run python -m mailmind ai on`".to_owned()
-        }
+        Some(Off::TurnedOff) => "AI mode is off: turn it on in Settings".to_owned(),
         Some(Off::NoKey) if key_from == CONFIG => {
             format!("no key, so AI is off: the {}_api_key in mailmind.config.json can't be read", provider.id())
         }
         Some(Off::NoKey) if provider == AiProvider::Anthropic => {
-            "no key, so AI is off: keep one with `uv run python -m mailmind ai key`, or set ANTHROPIC_API_KEY"
-                .to_owned()
+            "no key, so AI is off: keep one in Settings, or set ANTHROPIC_API_KEY".to_owned()
         }
-        Some(Off::NoKey) => {
-            format!("no key, so AI is off: keep one in Settings, or with `uv run python -m mailmind ai key{flag}`")
-        }
+        Some(Off::NoKey) => "no key, so AI is off: keep one in Settings".to_owned(),
         Some(Off::NoUrl) => "no URL, so AI is off: give the service's in Settings".to_owned(),
         Some(Off::NoModel) => "no model, so AI is off: choose one in Settings".to_owned(),
         None if keyed => format!("key from {key_from}"),
