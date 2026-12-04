@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mm_assistant::ports::{LanguageModel, Prompt};
-use mm_claude::ClaudeApi;
-use mm_claude::batches::segment;
+use mm_claude::batches::{results_path, segment};
+use mm_claude::{ClaudeApi, Endpoint};
 use mm_kernel::seams::{Outside, Secret, Tripped};
 use serde_json::{Value, json};
 
@@ -56,8 +56,14 @@ type Answer = (u16, String);
 
 /// A stand-in that answers each connection with the next of `answers` and keeps what it was sent.
 fn stand_in(answers: Vec<Answer>) -> (String, Arc<Mutex<Vec<Heard>>>) {
+    stand_in_at(|_| answers)
+}
+
+/// The same, its answers made knowing its own URL.
+fn stand_in_at(answers: impl FnOnce(&str) -> Vec<Answer>) -> (String, Arc<Mutex<Vec<Heard>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
     let url = format!("http://127.0.0.1:{}", listener.local_addr().expect("its address").port());
+    let answers = answers(&url);
     let heard = Arc::new(Mutex::new(Vec::new()));
     let kept = heard.clone();
     std::thread::spawn(move || {
@@ -238,6 +244,46 @@ fn results_are_read_as_json_lines_from_the_endpoint_the_key_is_for() {
     }
     let refused = got[5].reply.as_ref().expect("a refusal is a reply");
     assert!(refused.refused() && refused.text.is_empty());
+}
+
+#[test]
+fn at_a_gateway_whose_url_has_a_path_results_are_read_where_results_url_names_them() {
+    let line = json!({"custom_id": "1", "result": {"type": "expired"}}).to_string();
+    // The gateway names its results on its own host, under a path of its own.
+    let (url, log) = stand_in_at(|url| {
+        vec![(200, view("msgbatch_09", true, Some(&format!("{url}/gateway/files/msgbatch_09/results")))), (200, line)]
+    });
+    let gateway = format!("{url}/gateway/anthropic");
+    let got = api(&gateway).batch_results("msgbatch_09", "claude-opus-5-5").expect("its results");
+    let asked = heard(&log);
+    assert_eq!(asked[0].request_line, "GET /gateway/anthropic/v1/messages/batches/msgbatch_09 HTTP/1.1");
+    assert_eq!(asked[1].request_line, "GET /gateway/files/msgbatch_09/results HTTP/1.1", "as is, not under the base");
+    assert_eq!(asked[1].header("x-api-key"), Some(KEY));
+    assert_eq!(got.iter().map(|r| r.custom_id.as_str()).collect::<Vec<_>>(), ["1"]);
+}
+
+#[test]
+fn a_results_url_off_the_endpoint_the_key_is_for_is_never_asked() {
+    let endpoint = Endpoint::parse("https://gateway.example.test:8443/anthropic").expect("an endpoint");
+    let path = results_path(&endpoint, "https://gateway.example.test:8443/files/msgbatch_10/results");
+    assert_eq!(path.as_deref(), Some("/files/msgbatch_10/results"));
+    assert_eq!(results_path(&endpoint, "https://GATEWAY.example.test:8443/r").as_deref(), Some("/r"));
+    for elsewhere in [
+        "https://results.example.test:8443/files/msgbatch_10/results", // another host
+        "https://gateway.example.test/files/msgbatch_10/results",      // another port
+        "http://gateway.example.test:8443/files/msgbatch_10/results",  // in the clear
+        "https://user@gateway.example.test:8443/files/msgbatch_10/results",
+        "https://gateway.example.test:8443/files/msgbatch_10/results?sig=1",
+        "https://gateway.example.test:8443", // no path
+        "/files/msgbatch_10/results",        // not absolute
+        "file:///etc/passwd",
+    ] {
+        assert_eq!(results_path(&endpoint, elsewhere), None, "{elsewhere}");
+    }
+    // On this machine, the same port in the clear is the endpoint's own.
+    let here = Endpoint::parse("http://127.0.0.1:8080/gw").expect("an endpoint");
+    assert_eq!(results_path(&here, "http://127.0.0.1:8080/files/r").as_deref(), Some("/files/r"));
+    assert_eq!(results_path(&here, "http://127.0.0.1:9090/files/r"), None);
 }
 
 #[test]
