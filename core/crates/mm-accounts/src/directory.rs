@@ -558,11 +558,23 @@ const UNANSWERED: &str = "The Keychain didn't answer. Is the login keychain lock
 /// credential logs in with. Each is kept with the Keychain's `put` and taken out with its `delete`, never in the file,
 /// and nothing here says what one is: only whether one is set.
 impl Directory {
-    /// The providers the file names an API key for, wherever it keeps each, in the closed set's order.
+    /// The providers the file names an API key for, wherever it keeps each, in the closed set's order. A key written in
+    /// the file itself isn't kept: MailMind never uses one (`credential::key_written_in`).
     pub fn api_keys_kept(&self) -> Result<Vec<AiProvider>, Fault> {
         let raw = self.file.read()?;
-        let named = |p: &AiProvider| raw.get(credential::api_key_who(*p)).is_some_and(truthy);
+        let named = |p: &AiProvider| {
+            raw.get(credential::api_key_who(*p))
+                .is_some_and(|named| truthy(named) && !credential::key_written_in(named))
+        };
         Ok(AiProvider::ALL.into_iter().filter(named).collect())
+    }
+
+    /// How many AI providers' keys the file holds itself (`credential::key_written_in`): what a start warns of. A count
+    /// alone, so the warning says nothing of a key.
+    pub fn api_keys_in_file(&self) -> Result<usize, Fault> {
+        let raw = self.file.read()?;
+        let written = |p: &AiProvider| raw.get(credential::api_key_who(*p)).is_some_and(credential::key_written_in);
+        Ok(AiProvider::ALL.iter().filter(|p| written(p)).count())
     }
 
     /// Keep `typed` as `provider`'s API key, in its own Keychain item, and name the item in the file, one version past

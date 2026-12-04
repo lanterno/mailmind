@@ -10,14 +10,15 @@
 //!
 //! A provider's key is the config file's `anthropic_api_key`, `openai_api_key` and the like (a Keychain item, a
 //! 1Password reference, or a variable it names), and for Claude only then ANTHROPIC_API_KEY. A config key that won't
-//! resolve is no key, never a quiet switch to the environment's. The file is read at each call, so a change in
+//! resolve is no key, never a quiet switch to the environment's; one written in the file itself is never used, and AI
+//! says so (`Off::KeyInFile`). The file is read at each call, so a change in
 //! Settings takes effect at once; a 1Password read is kept for the process as an account's password is, and a Keychain
 //! read for each version of the item the file names, forgotten as Settings keeps the key again or takes it out. The
 //! language model is made again only when what it was made for changes: the provider, its URL or its key.
 
 use std::sync::{Arc, Mutex};
 
-use mm_accounts::credential::{CredentialRef, Style, api_key_who};
+use mm_accounts::credential::{CredentialRef, Style, api_key_who, key_written_in};
 use mm_accounts::keychain_reads::KeychainReads;
 use mm_accounts::one_password::OpReads;
 use mm_accounts::ports::ConfigFile;
@@ -37,7 +38,7 @@ use mm_assistant::ports::{
     ModelLists, PlanSearch, Reached, Said, Stamp,
 };
 use mm_assistant::prepared_replies::PreparedReplies;
-use mm_assistant::providers::{self, default_base_url, default_model, speaks_anthropic};
+use mm_assistant::providers::{self, Off, default_base_url, default_model, speaks_anthropic};
 use mm_assistant::rationale::Rationales;
 use mm_assistant::reply_draft::ReplyDrafts;
 use mm_assistant::reviews::Reviews;
@@ -130,6 +131,11 @@ impl ApiEngine {
         Ok(Some(Secret::new(key)))
     }
 
+    /// Whether the key the config file names for `provider` is one written there itself, which is never used.
+    fn key_in_file(&self, provider: AiProvider) -> bool {
+        self.file.read().is_ok_and(|raw| raw.get(api_key_who(provider)).is_some_and(key_written_in))
+    }
+
     /// `provider`'s API key and where it was looked for, the key empty when there is none. The config file wins, so a
     /// MailMind-only key isn't shadowed by one the shell exports for other tools; only Claude's has the environment
     /// after it.
@@ -218,7 +224,8 @@ impl ApiEngine {
         // Turned off, nothing is looked up: not even the Keychain.
         let (key, key_from) = if enabled { self.key(provider) } else { (Secret::new(String::new()), "") };
         let keyed = !key.expose().is_empty();
-        let off = providers::off(enabled, provider, keyed, &base_url, &model);
+        let off = providers::off(enabled, provider, keyed, &base_url, &model)
+            .map(|why| if why == Off::NoKey && self.key_in_file(provider) { Off::KeyInFile } else { why });
         let lm = match off {
             Some(why) => {
                 // Off, the last language model is let go: on again, a new one is made.

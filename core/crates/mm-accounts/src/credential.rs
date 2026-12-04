@@ -53,6 +53,12 @@ pub fn api_key_who(provider: AiProvider) -> &'static str {
     }
 }
 
+/// Whether the file's entry for an API key (`api_key_who`) is a key written there itself, as a bare string or a plain
+/// credential: MailMind never uses one, as it never uses a password written there.
+pub fn key_written_in(named: &Value) -> bool {
+    CredentialRef::parse(Some(named)).holds_secret()
+}
+
 /// The Keychain item MailMind keeps `email`'s password in.
 pub fn account_item(email: &str) -> String {
     format!("account:{email}")
@@ -85,10 +91,11 @@ pub fn only_in_file(entry: &Map<String, Value>) -> bool {
 }
 
 /// An entry's credential as the API may show it (`CredentialRef::masked`): one whose only password is written in the
-/// file shows as the style "plain", not set, since MailMind has none it will use.
+/// file shows as the style "plain", not set, since MailMind has none it will use, and `in_file`, so a client says why
+/// as a test of its login does (`login_words::PASSWORD_IN_FILE`), not that none is set.
 pub fn masked_of(entry: &Map<String, Value>) -> Value {
     if only_in_file(entry) {
-        return json!({"style": "plain", "set": false});
+        return json!({"style": "plain", "set": false, "in_file": true});
     }
     CredentialRef::parse(entry.get("credential")).masked()
 }

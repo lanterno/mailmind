@@ -119,6 +119,8 @@ pub fn attempt_limit(provider: AiProvider, base_url: &str) -> Duration {
 pub enum Off {
     TurnedOff,
     NoKey,
+    /// No key but one written in mailmind.config.json itself, which MailMind never uses: the file holds no secret.
+    KeyInFile,
     NoUrl,
     NoModel,
 }
@@ -129,6 +131,7 @@ impl Off {
         match self {
             Off::TurnedOff => "turned-off",
             Off::NoKey => "no-key",
+            Off::KeyInFile => "key-in-file",
             Off::NoUrl => "no-url",
             Off::NoModel => "no-model",
         }
@@ -139,6 +142,10 @@ impl Off {
         match self {
             Off::TurnedOff => "AI is off: it is turned off in Settings",
             Off::NoKey => "AI is off: there is no API key",
+            Off::KeyInFile => {
+                "AI is off: the API key is written in mailmind.config.json, and MailMind never uses a key written there. \
+                 Keep it in Settings, which keeps it in the Keychain and takes it out of the file"
+            }
             Off::NoUrl => "AI is off: the service has no URL",
             Off::NoModel => "AI is off: no model is chosen",
         }
@@ -173,6 +180,11 @@ pub fn startup_line(provider: AiProvider, model: &str, off: Option<Off>, key_fro
 fn note(provider: AiProvider, off: Option<Off>, key_from: &str, keyed: bool) -> String {
     match off {
         Some(Off::TurnedOff) => "AI mode is off: turn it on in Settings".to_owned(),
+        Some(Off::KeyInFile) => format!(
+            "no key, so AI is off: the {}_api_key in mailmind.config.json is a key written there, which MailMind never \
+             uses: keep it in Settings, which keeps it in the Keychain",
+            provider.id()
+        ),
         Some(Off::NoKey) if key_from == CONFIG => {
             format!("no key, so AI is off: the {}_api_key in mailmind.config.json can't be read", provider.id())
         }

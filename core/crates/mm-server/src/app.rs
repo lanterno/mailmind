@@ -186,6 +186,17 @@ impl App {
                 None,
             );
         }
+        // An AI provider's key the file holds itself is never used either (`Off::KeyInFile`): AI says so, and the log
+        // says it once, by their count alone.
+        if let Ok(written @ 1..) = directory.api_keys_in_file() {
+            mm_kernel::log::warning(
+                "ai",
+                "mailmind.config.json holds %(count)s AI provider's API key(s) itself, which MailMind never uses: keep \
+                 each in Settings, which keeps it in the Keychain and takes it out of the file",
+                &[(mm_kernel::log::Field::Count, &written.to_string())],
+                None,
+            );
+        }
         // Every session logs in through `login`, which holds back a login its server refused; a refusal, and an
         // account's change, are heard by its logins. This process's own key names each login.
         let mut login_key = [0u8; 32];

@@ -810,6 +810,7 @@
     "enum": [
      "turned-off",
      "no-key",
+     "key-in-file",
      "no-model",
      "no-url"
     ],
@@ -2561,8 +2562,12 @@
    },
    "CredentialShown": {
     "additionalProperties": false,
-    "description": "`CredentialRef.masked`: its style, whether it's set, and at most a pointer to it, a Keychain item's name, an op reference\nor a variable's name.",
+    "description": "`CredentialRef.masked`: its style, whether it's set, and at most a pointer to it, a Keychain item's name, an op reference\nor a variable's name. `in_file` is there, true, where the only password the account has is one mailmind.config.json\nholds itself, which MailMind never uses (`credential::masked_of`): `set` is false.",
     "properties": {
+     "in_file": {
+      "title": "In File",
+      "type": "boolean"
+     },
      "item": {
       "anyOf": [
        {
