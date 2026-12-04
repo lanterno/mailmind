@@ -312,7 +312,8 @@ with the tests cut off, and names each place that breaks it. Nothing holds the o
 
 ## 7. CI
 
-CI runs four workflows. `checks.yml` runs `just lint` and `just test` (its `tests` job), `check-frontend` and `check-web`
+CI runs four workflows. `checks.yml` runs `just lint` and `just test` (its `tests` job), `just test-dovecot` (`imap`: the IMAP session's
+contract on Dovecot in Docker and on the fake), `check-frontend` and `check-web`
 (`web`: the page's types, ESLint and Vitest) and `just audit` (`audit`), which also runs each Monday; `served.yml`
 runs the browser suite (`just test-browser`), then the end-to-end scenarios on the page (`just e2e --client page`);
 `clients.yml` runs `core-verify`, the core's budgets, `cargo deny`, the Mac's unit tests, its smoke run and the
