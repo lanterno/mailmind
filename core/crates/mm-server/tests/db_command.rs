@@ -1,5 +1,6 @@
 //! `mailmind-server db check-upgrade [--db PATH]`: the core's migrations tried on a copy of the data directory's
-//! database, or the one named, with the key the server reads and never a new one; its exit status the verdict. Every
+//! database, or the one named, with the key the server reads and never a new one; its exit status the verdict. And
+//! `db compact` and `db rethread`, which change that database itself (`mm-store/tests/maintenance.rs`). Every
 //! database here is a new, fictional one in a temp directory, and every run gives MAILMIND_DB_KEY, so no Keychain
 //! is asked but the test's own.
 
@@ -156,10 +157,55 @@ fn with_no_key_it_makes_none() {
 #[test]
 fn anything_else_is_told_how_to_ask() {
     let environment = Environment::from_pairs([("MAILMIND_DB_KEY", KEY)]);
-    for words in [&[][..], &["compact"], &["check-upgrade", "--dbx", "x"], &["check-upgrade", "--db"]] {
+    for words in
+        [&[][..], &["encrypt"], &["check-upgrade", "--dbx", "x"], &["check-upgrade", "--db"], &["compact", "x"]]
+    {
         let (verdict, _) = checked(words, &environment, Arc::new(Empty::default()));
-        assert_eq!(verdict, Err("usage: mailmind-server db check-upgrade [--db PATH]".to_owned()), "{words:?}");
+        assert_eq!(
+            verdict,
+            Err("usage: mailmind-server db check-upgrade|compact|rethread [--db PATH]".to_owned()),
+            "{words:?}"
+        );
     }
+}
+
+#[test]
+fn it_compacts_and_rethreads_the_data_directorys_database_or_the_one_named() {
+    let home = tempfile::tempdir().unwrap();
+    made(home.path());
+    let home_text = home.path().to_str().unwrap();
+    let path = home.path().join("mailmind.db");
+    let path = path.to_str().unwrap();
+    let here = Environment::from_pairs([("MAILMIND_HOME", home_text), ("MAILMIND_DB_KEY", KEY)]);
+    let named = Environment::from_pairs([("MAILMIND_DB_KEY", KEY)]);
+    for (words, environment) in [
+        (&["compact"][..], &here),
+        (&["rethread"], &here),
+        (&["compact", "--db", path], &named),
+        (&["rethread", "--db", path], &named),
+    ] {
+        let keychain = Arc::new(Empty::default());
+        let (verdict, report) = checked(words, environment, keychain.clone());
+        assert_eq!(verdict, Ok(Verdict::Passed), "{words:?}: {report}");
+        let starts =
+            if words[0] == "compact" { "The database went from " } else { "Regrouped 0 messages in 0 accounts" };
+        assert!(report.starts_with(starts), "{report}");
+        assert!(!report.contains(home_text) && !report.contains("t1"), "{report}");
+        assert!(!keychain.asked.load(Ordering::SeqCst));
+    }
+}
+
+#[test]
+fn with_no_database_there_is_nothing_to_compact_or_rethread_and_no_key_is_looked_for() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = Environment::from_pairs([("MAILMIND_HOME", home.path().to_str().unwrap())]);
+    for command in ["compact", "rethread"] {
+        let keychain = Arc::new(Empty::default());
+        let (verdict, report) = checked(&[command], &environment, keychain.clone());
+        assert_eq!((verdict, report.as_str()), (Ok(Verdict::CannotRun), "No database to work on."));
+        assert!(!keychain.asked.load(Ordering::SeqCst));
+    }
+    assert!(!home.path().join("mailmind.db").exists());
 }
 
 /// The program itself, over `home`, with the key given.
