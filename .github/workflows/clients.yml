@@ -141,7 +141,18 @@ jobs:
         run: just apple build
 
       - name: The list model's tests
+        id: tests
         run: just apple test
+
+      # xcodebuild -quiet names a failing test and not what it found: the run's result bundle has each failure's words.
+      - name: What each failing test found
+        if: ${{ failure() && steps.tests.outcome == 'failure' }}
+        run: |
+          result=$(ls -d shells/apple/build/DerivedData/Logs/Test/*.xcresult | tail -1)
+          xcrun xcresulttool get test-results summary --path "$result" | python3 -c '
+          import json, sys
+          for failure in json.load(sys.stdin).get("testFailures", []):
+              print(failure.get("testName"), "|", failure.get("failureText"))'
 
       # From here on each step runs whatever failed before it, so one run shows every part: a failing test doesn't hide
       # whether the apps open or the release is sound. The smoke needs the build's apps; the release check makes its own.
