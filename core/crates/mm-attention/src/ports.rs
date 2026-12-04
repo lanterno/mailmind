@@ -5,6 +5,7 @@
 use std::fmt;
 
 use mm_kernel::errors::Fault;
+use mm_kernel::seams::Moment;
 use serde_json::Value;
 
 use crate::events::AttentionEvent;
@@ -87,12 +88,15 @@ pub trait AttentionBook: Send + Sync + fmt::Debug {
     fn message(&self, pk: i64) -> Result<Option<Message>, Fault>;
 
     /// Snooze until `until` the messages of `thread`, an account and a thread id, where one is named, else `pks`. Each
-    /// pk, with its row as it was before, None where it has none.
+    /// pk, with its row as it was before, None where it has none. Where any was named, the entry `undo` makes of
+    /// them goes on the undo stack in the same block (`SnoozeUndo`): a snooze never stands without the entry that
+    /// takes it back, nor an entry without its snooze, whatever stops the process or the write between them.
     fn snooze(
         &self,
         thread: Option<(&str, &str)>,
         pks: &[i64],
         until: i64,
+        undo: &SnoozeUndo<'_>,
     ) -> Result<Vec<(i64, Option<Message>)>, Fault>;
     /// Wake those messages now. How many were named.
     fn unsnooze(&self, thread: Option<(&str, &str)>, pks: &[i64]) -> Result<usize, Fault>;
@@ -159,6 +163,24 @@ pub enum FollowUpChange {
 /// The accounts the app may use, by address.
 pub trait Accounts: Send + Sync + fmt::Debug {
     fn emails(&self) -> Result<Vec<String>, Fault>;
+}
+
+/// A message a snooze named: its pk, with its row as it was before, None where it has none.
+pub type Snoozed = (i64, Option<Message>);
+
+/// What a snooze puts on the undo stack, in the block that hides its mail: the entry `entry` makes of each pk and
+/// its row as it was, gathered under `group` where one is named, at `now`.
+#[derive(Clone, Copy)]
+pub struct SnoozeUndo<'a> {
+    pub entry: &'a dyn Fn(&[Snoozed]) -> Value,
+    pub group: Option<&'a str>,
+    pub now: Moment,
+}
+
+impl fmt::Debug for SnoozeUndo<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SnoozeUndo").field("group", &self.group).field("now", &self.now).finish_non_exhaustive()
+    }
 }
 
 /// The undo stack.

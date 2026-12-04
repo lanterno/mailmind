@@ -12,7 +12,7 @@ use mm_kernel::zone::{self, Zone};
 use serde_json::{Value, json};
 
 use crate::events::AttentionEvent;
-use crate::ports::{AttentionBook, Copy, Events, Flags, Message, Undo};
+use crate::ports::{AttentionBook, Copy, Events, Flags, Message, SnoozeUndo};
 
 /// The most copies one request may name: more is refused, never cut short, and the page sends more as more requests.
 pub const BULK_CAP: usize = 500;
@@ -191,7 +191,6 @@ impl Target {
 #[derive(Debug)]
 pub struct SnoozingParts {
     pub book: Arc<dyn AttentionBook>,
-    pub undo: Arc<dyn Undo>,
     pub flags: Arc<dyn Flags>,
     pub events: Arc<dyn Events>,
     pub clock: Arc<dyn Clock>,
@@ -204,7 +203,6 @@ pub struct SnoozingParts {
 #[derive(Debug)]
 pub struct Snoozing {
     book: Arc<dyn AttentionBook>,
-    undo: Arc<dyn Undo>,
     flags: Arc<dyn Flags>,
     events: Arc<dyn Events>,
     clock: Arc<dyn Clock>,
@@ -214,11 +212,12 @@ pub struct Snoozing {
 
 impl Snoozing {
     pub fn new(parts: SnoozingParts) -> Snoozing {
-        let SnoozingParts { book, undo, flags, events, clock, zone, read_only } = parts;
-        Snoozing { book, undo, flags, events, clock, zone, read_only }
+        let SnoozingParts { book, flags, events, clock, zone, read_only } = parts;
+        Snoozing { book, flags, events, clock, zone, read_only }
     }
 
-    /// `POST /api/snooze`. A read-only process refuses it (`READ_ONLY`): nothing is hidden.
+    /// `POST /api/snooze`. A read-only process refuses it (`READ_ONLY`): nothing is hidden. The mail hidden and the
+    /// undo entry that brings it back are one block of the database (`AttentionBook::snooze`): both land, or neither.
     pub fn snooze(
         &self,
         target: &Target,
@@ -226,7 +225,8 @@ impl Snoozing {
         until: Option<&Until>,
         undo_group: Option<&str>,
     ) -> Result<Value, Failure> {
-        let Some(until) = wake_time(preset, until, self.clock.now(), &*self.zone) else {
+        let now = self.clock.now();
+        let Some(until) = wake_time(preset, until, now, &*self.zone) else {
             return Err(Problem::refused("bad snooze time").into());
         };
         if self.read_only {
@@ -236,10 +236,8 @@ impl Snoozing {
             Some(_) => Vec::new(),
             None => target.pks()?,
         };
-        let snoozed = self.book.snooze(target.thread(), &pks, until)?;
-        if !snoozed.is_empty() {
-            self.undo.push(&undo_entry(&snoozed), undo_group)?;
-        }
+        let undo = SnoozeUndo { entry: &undo_entry, group: undo_group, now };
+        let snoozed = self.book.snooze(target.thread(), &pks, until, &undo)?;
         self.events.publish(AttentionEvent::SnoozeSet { count: snoozed.len() });
         Ok(json!({"ok": true, "count": snoozed.len(), "until": until}))
     }

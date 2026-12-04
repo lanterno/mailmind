@@ -238,7 +238,6 @@ impl Attention {
         Attention {
             snoozing: Arc::new(Snoozing::new(SnoozingParts {
                 book: book.clone(),
-                undo: undo.clone(),
                 flags: flags.clone(),
                 events: events.clone(),
                 clock: clock.clone(),
