@@ -148,6 +148,10 @@ impl Store {
 
     fn keyed(conn: Connection, key: &DbKey, on_disk: bool) -> Result<Store, Refusal> {
         conn.execute_batch(&key.pragma()).map_err(storage)?;
+        // How long to wait for a lock another connection holds, set before anything reads the file: the first read
+        // and the journal's pragmas can meet one too (a connection that closes last checkpoints the log under an
+        // exclusive lock), and they wait as every block does, not the driver's own five seconds.
+        conn.execute_batch("PRAGMA busy_timeout=60000;").map_err(storage)?;
         // A wrong key fails on the first read of the file, as "not a database": SQLCipher cannot tell a wrong key
         // from a file that is not one. Any other failure there (a lock, a read, a journal this build cannot open)
         // is the storage's, and saying the key is wrong would send the person after the wrong cause.
@@ -161,8 +165,7 @@ impl Store {
         if on_disk {
             journal(&conn)?;
         }
-        conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA busy_timeout=60000;")
-            .map_err(storage)?;
+        conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY;").map_err(storage)?;
         Ok(Store { conn })
     }
 
