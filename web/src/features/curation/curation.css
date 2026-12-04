@@ -87,6 +87,10 @@
   .flt-does label{display:flex;align-items:center;gap:6px;cursor:pointer}
   .flt-does input{accent-color:var(--ai)}
   .flt-note{margin-top:10px;font-size:12px;line-height:1.5;color:var(--faint)}
+  .shelf-life{display:flex;gap:8px}
+  .shelf-life input.flt-in{width:96px;flex:none}
+  .shelf-life select.flt-in{width:auto;font-family:inherit}
+  #shelfList{margin:6px 0}
   .lst{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
   .drawer input.rule{width:100%;margin-top:8px;background:var(--bg);border:1px solid transparent;border-radius:var(--r-sm);color:var(--ink);font-size:12.5px;padding:8px 10px}
   .drawer input.rule:focus{outline:none;border-color:var(--focus)}

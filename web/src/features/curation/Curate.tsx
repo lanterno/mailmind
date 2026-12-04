@@ -1,5 +1,5 @@
 // The drawer for looking after the mailbox itself: senders flooding you, what each inbox holds, the rules MailMind has
-// learned, your filters, and what it has done. Sweeping and cleaning up both show what they would do before they do it.
+// learned and each sender's shelf life, your filters, and what it has done. Sweeping and cleaning up both show what they would do before they do it.
 import { useState } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Dialog, Modal, ModalOverlay } from "react-aria-components";
@@ -16,6 +16,7 @@ import { toast } from "../../lib/toast";
 import { Icon } from "../../lib/ui/Icon";
 import { offerUndo, readAgain, undoGroup, useDigest } from "../mailbox";
 import { FilterDialog, Filters } from "./Filters";
+import { ShelfLifeDialog, ShelfLives } from "./ShelfLife";
 import { sendsUnsubscribe, wayOutChip } from "./cleanupWords";
 import { curateOpen } from "./open";
 import { PLANNING, sweeps, sweepingWords, sweepWhile } from "./sweeping";
@@ -427,6 +428,7 @@ export function Curate() {
             <div id="railAccounts"><Inboxes /></div>
             <h3>Learned rules</h3>
             <Rules />
+            <ShelfLives />
             <h3>Filters</h3>
             <Filters />
             <h3>Audit</h3>
@@ -436,6 +438,7 @@ export function Curate() {
       </ModalOverlay>
       <CleanupPanel />
       <FilterDialog />
+      <ShelfLifeDialog />
       <BatchPanel />
     </>
   );
