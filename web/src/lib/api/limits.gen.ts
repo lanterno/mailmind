@@ -1,4 +1,4 @@
-// Written by `just gen-api` from mailmind/http/page_limits.py: the limits the page holds a person to and what each
+// Written by `just gen-api` from core/crates/mm-server/src/page_limits.rs: the limits the page holds a person to and what each
 // preference is with nothing said, each the server's own. Never edit it by hand: `just check-web` fails when it no longer matches.
 export const LIMITS = {
   ai_base_url_chars: 500,

@@ -1,5 +1,5 @@
-// Written by `just apple gen-api` from the routes' schemas: the OpenAPI document tests/support/openapi_doc.py makes, as the
-// page's web/src/lib/api/schema.gen.ts is. Never edit it by hand: `just apple check-api` fails when it no longer matches.
+// Written by `just apple gen-api` from the routes' schemas: the OpenAPI document api/openapi.json, as the page's
+// web/src/lib/api/schema.gen.ts is. Never edit it by hand: `just apple check-api` fails when it no longer matches.
 // swiftlint:disable all
 import Foundation
 
@@ -7470,7 +7470,7 @@ extension API {
 }
 
 extension API {
-    /// The limits the page holds a person to, each the server's own (mailmind/http/page_limits.py): a request that
+    /// The limits the page holds a person to, each the server's own (mm-server's page_limits): a request that
     /// would name more is sent as more requests, and a setting past one is refused before it is asked.
     public enum Limits {
         public static let aiBaseUrlChars = 500
