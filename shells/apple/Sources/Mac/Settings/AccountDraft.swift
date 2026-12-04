@@ -632,12 +632,23 @@ enum AccountFix: Equatable, Hashable, Sendable {
     }
 
     /// Where the provider of a saved Other IMAP account makes the app password it takes, from what the server said of
-    /// its address (`/api/accounts/preset`): its page, when it is the provider whose server the account reads (a
-    /// custom domain may be any provider's) and one that takes a password at all.
+    /// it (`/api/accounts/preset`, `provider(host:ask:)`): its page, when it is the provider whose server the account
+    /// reads and one that takes a password at all.
     static func providerPage(_ found: API.PresetFound?, host: String?) -> API.Link? {
         guard let found, found.supported, let preset = found.preset, preset != .proton, preset != .gmail,
               let link = found.link, let theirs = found.settings?.host
         else { return nil }
         return theirs.caseInsensitiveCompare(host ?? "") == .orderedSame ? link : nil
+    }
+
+    /// The provider of a saved Other IMAP account at `host`, as the server names it by the server the account reads
+    /// (`/api/accounts/preset?host=`), which is how the core's test words find it first (`login_words`' `provider`): an
+    /// iCloud or Yahoo account on a domain of its own is its provider's by its server, which its domain doesn't say.
+    /// The address isn't asked about: only a provider whose server is the host has a page here (`providerPage`), and
+    /// asking would look its domain's mail servers up for nothing. None for no host.
+    @MainActor
+    static func provider(host: String?, ask: (String) async -> API.PresetFound?) async -> API.PresetFound? {
+        guard let host = host?.trimmed, !host.isEmpty else { return nil }
+        return await ask(host)
     }
 }

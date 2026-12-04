@@ -380,8 +380,8 @@ struct AccountDetail: View {
     @State private var tested: Tested?
     /// The kind of sync trouble the test came to (`Tested.kind(of:)`).
     @State private var testedKind: String?
-    /// What the server says of the address, for an Other IMAP account whose password was turned down or isn't kept: its
-    /// provider's page for an app password, where it has one.
+    /// What the server says of the account's server, for an Other IMAP account whose password was turned down or isn't
+    /// kept: its provider's page for an app password, where it has one.
     @State private var found: API.PresetFound?
     @Environment(\.meadow) private var meadow
 
@@ -489,12 +489,15 @@ struct AccountDetail: View {
                 testedKind = nil
             }
         }
-        .task(id: row.type == "imap" && Self.wantsPassword(standing) ? row.email : nil) {
-            // Only for a password turned down or none kept: the server may ask the address's domain which provider
-            // takes its mail. Asked again for each account the card shows, which never shows another's provider.
+        .task(id: row.type == "imap" && Self.wantsPassword(standing) ? "\(email)\u{0}\(row.host ?? "")" : nil) {
+            // Only for a password turned down or none kept: the server says which provider's server the account
+            // reads, as the core's test words find it. Asked again for each account the card shows, and for a server
+            // changed, so it never shows another's provider.
             found = nil
             guard row.type == "imap", Self.wantsPassword(standing), let core = status.core else { return }
-            found = try? await core.get(API.Get.AccountsPreset.self, ["email": email])
+            found = await AccountFix.provider(host: row.host) { host in
+                try? await core.get(API.Get.AccountsPreset.self, ["host": host])
+            }
         }
     }
 
