@@ -33,7 +33,7 @@ def test_a_value_outside_its_set_is_the_schemas_400(app, path, body):
 
 @pytest.mark.parametrize("path, body, said", [
     ("/api/ai/rewrite", {"text": "hello"}, "unknown op"),
-    ("/api/rules", {"token": "news@loom.example.test"}, "verdict must be keep|block|remove"),
+    ("/api/rules", {"token": "news@loom.example.test"}, "verdict must be keep|block|remove|expire"),
     ("/api/views", {"name": "x", "q": "from:x"}, "verb must be create|delete"),
     ("/api/snippets", {"trigger": "x", "text": "y"}, "verb must be save|delete"),
 ])
