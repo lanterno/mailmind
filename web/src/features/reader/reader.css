@@ -16,8 +16,9 @@
   .rd-iframe{width:100%;border:1px solid var(--line-hi);background:var(--panel);color-scheme:light;border-radius:var(--r-md);
     box-shadow:var(--sh-2);min-height:120px;transition:height .12s}  /* white "paper on the desk"; small floor: a short body can't claim a full-pane blank canvas (anti-spoof); load handler sets true height */
   .rd-imgbar{background:var(--panel-hi);border:none;border-left:3px solid var(--line-hi);border-radius:var(--r-sm);
-    padding:10px 14px;margin-bottom:12px;font-size:12.5px;color:var(--soft);display:flex;align-items:center;gap:10px}
+    padding:10px 14px;margin-bottom:12px;font-size:12.5px;color:var(--soft);display:flex;flex-wrap:wrap;align-items:center;gap:10px}
   .rd-imgbar button{background:var(--primary);color:var(--on-primary);border:none;border-radius:var(--r-xs);font:inherit;font-size:12px;font-weight:600;padding:5px 11px;cursor:pointer;flex:none}
+  .rd-imgbar button.rd-imgquiet{background:none;color:var(--primary);box-shadow:inset 0 0 0 1px var(--line-hi)}
   /* drawn by the page, above the frame, so a message can neither forge this warning nor hide it */
   .rd-replyto{background:var(--panel-hi);border-left:3px solid var(--err);border-radius:var(--r-sm);padding:10px 14px;margin-bottom:12px;
     font-size:12.5px;color:var(--soft);display:flex;align-items:center;gap:10px;overflow-wrap:anywhere}

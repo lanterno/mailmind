@@ -10,6 +10,7 @@ import { composing, guardLine, isMine, myAddresses, redirectOf, answer, forget, 
 import { createStore } from "../../lib/store";
 import { copyId, copyOf, copyQuery, eachCopyOnce, type Copy } from "../../lib/copy";
 import { READ_ONLY_REFUSED, refusedReadOnly } from "../../lib/readOnly";
+import { alwaysShows, imageSendersSaid, senderKey, setImageSender } from "../../lib/imageSenders";
 import { fileSize } from "../../lib/text";
 import { toast } from "../../lib/toast";
 import { Icon } from "../../lib/ui/Icon";
@@ -247,27 +248,57 @@ function Fetching({ whole }: { whole: boolean }) {
   );
 }
 
+// A message's remote images: held back with a click to load them, for this message or always for its sender, or shown, with
+// the choice to always show its sender's or, once they always do, to stop. `sender` is null where there is none to say it of:
+// your own mail, a draft.
+function ImagesBar({ remote, shown, always, sender, load }: { remote: number; shown: boolean; always: boolean; sender: string | null; load: () => void }) {
+  const qc = useQueryClient();
+  if (remote <= 0) return null;
+  const say = (allow: boolean) => {
+    if (sender === null) return;
+    setImageSender(qc, sender, allow).catch((e: unknown) => toast(e instanceof ApiError && e.detail ? `Couldn’t keep that: ${e.detail}` : "Couldn’t keep that"));
+  };
+  const alwaysFor = sender !== null && (
+    <button className="rd-imgquiet" title={`Show images in every message from ${sender}, now and from now on`} onClick={() => say(true)}>Always for this sender</button>
+  );
+  if (always) {
+    return (
+      <div className="rd-imgbar" data-images="always">
+        <Icon name="shield" /> This sender’s images always show{" "}
+        {sender !== null && <button className="rd-imgquiet" title="Hold this sender’s images back again until you ask for them" onClick={() => say(false)}>Stop</button>}
+      </div>
+    );
+  }
+  if (shown) return sender !== null ? <div className="rd-imgbar" data-images="shown"><Icon name="shield" /> Images shown for this message{" "}{alwaysFor}</div> : null;
+  return (
+    <div className="rd-imgbar" data-images="held">
+      <Icon name="shield" /> {remote} remote image{remote > 1 ? "s" : ""} hidden — loading one can let the sender know you opened this email{" "}
+      <button onClick={load}>Load images</button>{alwaysFor}
+    </div>
+  );
+}
+
 function MailContent({ copy, mine, minHeight, pad, whole = false }: { copy: Copy; mine: ReadonlySet<string>; minHeight: number; pad: number; whole?: boolean }) {
   const [images, setImages] = useState(false);
+  const said = imageSendersSaid.useValue();
   const { data: d, error, isError, refetch } = useBody(copy);
   const gone = refusalOf(error);     // no such message: it says so, and a retry wouldn't find it either
   if (gone) return <div className="nores">{gone.detail || "error"}</div>;
   if (isError) return <div className="nores">Couldn’t load. <button className="btn-retry" id="rdRetry" onClick={() => void refetch()}>Retry</button></div>;
   if (!d) return <Fetching whole={whole} />;
-  const blocked = images ? 0 : (d.blocked_images ?? 0) + (d.blocked_css_urls ?? 0);
+  // Your own mail and a draft have no sender to say it of.
+  const sender = d.is_draft || isMine((d.from_addr ?? "").toLowerCase(), mine) ? null : senderKey(d.from_addr);
+  const always = sender !== null && alwaysShows(said, d.from_addr, d.images_allowed);
+  const shown = images || always;
+  const remote = (d.blocked_images ?? 0) + (d.blocked_css_urls ?? 0);
   return (
     <>
-      <ExternalBar d={d} blocked={blocked} />
+      <ExternalBar d={d} blocked={shown ? 0 : remote} />
       <ReplyGoesElsewhere d={d} mine={mine} />
       <Invite d={d} />
-      {blocked > 0 && (
-        <div className="rd-imgbar">
-          <Icon name="shield" /> {blocked} remote image{blocked > 1 ? "s" : ""} hidden — loading one can let the sender know you opened this email{" "}
-          <button onClick={() => setImages(true)}>Load images</button>
-        </div>
-      )}
+      <ImagesBar remote={remote} shown={shown} always={always} sender={sender} load={() => setImages(true)} />
       <Attachments d={d} />
-      <MailFrame body={d as MailBody} images={images} minHeight={minHeight} pad={pad} />
+      <MailFrame body={d as MailBody} images={shown} minHeight={minHeight} pad={pad} />
     </>
   );
 }
