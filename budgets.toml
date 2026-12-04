@@ -131,18 +131,21 @@ on = "Apple M5 Mac, macOS 26.4, screen locked, 2026-11-12"
 
 [counts.imap_move_one]
 what = "IMAP commands to move one message from the Inbox to Archive"
-limit = 4
-measured = 4
-on = "mailmind-server, 2026-11-25"
-# SELECT, UID MOVE, then EXAMINE Archive and UID SEARCH it by Message-ID for the copy's new UID, which the MOVE's
-# COPYUID already said.
+limit = 3
+measured = 3
+on = "mailmind-server, 2026-12-05"
+# SELECT, UID FETCH of its flags (whether \Deleted rides along, which a plain server carries over to the copy), UID MOVE.
+# The copy's new UID is the one the MOVE's COPYUID says: Archive is no longer searched for it (#69). A server without
+# UIDPLUS is still asked, with EXAMINE and a UID SEARCH by Message-ID, and no FETCH.
 
 [counts.imap_mark_read_one]
 what = "IMAP commands to mark one message read"
 limit = 2
 measured = 2
 on = "mailmind-server, 2026-11-25"
-# SELECT and UID STORE. The server SELECTs again on a kept connection that has the Inbox selected already.
+# SELECT and UID STORE. Each job starts on its kept connection as on a new one, with no folder selected (a server that
+# offers UNSELECT is given the last job's folder back), so the SELECT is the job's own and says the UIDVALIDITY its UID
+# is checked against: there is no SELECT of a folder already selected to cut (#69).
 
 [counts.imap_delta_sync_nothing_new]
 what = "IMAP commands for a sync of an Inbox with nothing new (a server with CONDSTORE)"
@@ -166,7 +169,9 @@ on = "mailmind-server, 2026-11-25"
 
 [counts.imap_reply_filed_to_sent]
 what = "IMAP commands to send a reply: its copy filed in Sent and the original marked answered"
-limit = 4
-measured = 4
-on = "mailmind-server, 2026-11-25"
-# LIST to find Sent, APPEND, SELECT and UID STORE \Answered.
+limit = 3
+measured = 3
+on = "mailmind-server, 2026-12-05"
+# APPEND, SELECT and UID STORE \Answered. Sent is the folder the rail's last LIST named, as the page lists the folders
+# when it loads, so no LIST of every folder goes before the APPEND (#69); before any LIST, or where the server refuses
+# that name, one still does.
