@@ -47,10 +47,14 @@ fn what_is_missing_or_wont_read_is_empty() {
     assert_eq!((f.date_iso, f.ts), (None, 0));
     assert!(f.has_list_unsub);
     assert_eq!((f.unsub_method, f.unsub_raw.as_str()), ("none", ""));
-    assert_eq!(
-        fields(b"Date: Mon, 2 Nov 2026 09:30:00 -0000\r\n\r\n").date_iso.as_deref(),
-        Some("2026-11-02T09:30:00+00:00")
-    );
+    // -0000 knows no zone, and neither does a date with none: read as UTC, and said to be so, for a reader that
+    // wants the moment (expiry) to place it in a zone of its own. +0000 is UTC, known.
+    let unzoned = fields(b"Date: Mon, 2 Nov 2026 09:30:00 -0000\r\n\r\n");
+    assert_eq!((unzoned.date_iso.as_deref(), unzoned.date_unzoned), (Some("2026-11-02T09:30:00+00:00"), true));
+    assert!(fields(b"Date: Mon, 2 Nov 2026 09:30:00\r\n\r\n").date_unzoned);
+    assert!(!fields(b"Date: Mon, 2 Nov 2026 09:30:00 +0000\r\n\r\n").date_unzoned);
+    assert!(!fields(b"Date: Mon, 2 Nov 2026 09:30:00 GMT\r\n\r\n").date_unzoned);
+    assert!(!fields(b"Date: not a date\r\n\r\n").date_unzoned);
 }
 
 #[test]

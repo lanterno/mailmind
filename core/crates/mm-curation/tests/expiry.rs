@@ -19,6 +19,7 @@ use mm_curation::rulebook::Rules;
 use mm_curation::screener::NOT_A_SENDER;
 use mm_kernel::errors::{Failure, Fault, Kind};
 use mm_kernel::seams::{Clock, Moment};
+use mm_kernel::zone::{Utc, Zone};
 use serde_json::{Value, json};
 
 const HOUR: i64 = 3600;
@@ -29,6 +30,16 @@ const NEW_YEAR_NOON: i64 = 1_767_268_800;
 const OLD: i64 = 1_577_836_800;
 const ADA: &str = "ada@example.test";
 const BEA: &str = "bea@example.test";
+
+/// A zone two hours east of UTC all year, as a person's machine might be.
+#[derive(Debug)]
+struct TwoEast;
+
+impl Zone for TwoEast {
+    fn offset_at(&self, _utc: i64) -> i64 {
+        2 * HOUR
+    }
+}
 
 fn rules(pairs: &[(&str, i64)]) -> Vec<(String, i64)> {
     pairs.iter().map(|(t, h)| ((*t).to_owned(), *h)).collect()
@@ -129,15 +140,36 @@ fn a_life_too_long_to_count_is_one_nothing_outlives() {
 #[test]
 fn arrival_is_when_the_server_says_over_the_date_header() {
     let raw = b"Date: Thu, 01 Jan 2015 00:00:00 +0000\r\n\r\n";
-    assert_eq!(aged_from_headers(1, raw, Some(NEW_YEAR_NOON)).ts, Some(NEW_YEAR_NOON));
+    assert_eq!(aged_from_headers(1, raw, Some(NEW_YEAR_NOON), &Utc).ts, Some(NEW_YEAR_NOON));
 }
 
 #[test]
 fn with_no_arrival_it_goes_by_the_date_and_with_neither_its_age_is_unknown() {
     let dated = b"From: a@notify-example.test\r\nDate: Thu, 01 Jan 2026 12:00:00 +0000\r\n\r\n";
-    assert_eq!(aged_from_headers(1, dated, None).ts, Some(NEW_YEAR_NOON));
-    assert_eq!(aged_from_headers(1, b"From: a@notify-example.test\r\n\r\n", None).ts, None);
-    assert_eq!(aged_from_headers(1, b"Subject: no date\r\nDate: someday\r\n\r\n", None).ts, None);
+    assert_eq!(aged_from_headers(1, dated, None, &Utc).ts, Some(NEW_YEAR_NOON));
+    assert_eq!(aged_from_headers(1, b"From: a@notify-example.test\r\n\r\n", None, &Utc).ts, None);
+    assert_eq!(aged_from_headers(1, b"Subject: no date\r\nDate: someday\r\n\r\n", None, &Utc).ts, None);
+}
+
+#[test]
+fn a_date_that_gives_no_zone_is_read_in_the_persons_own() {
+    // RFC 5322's -0000 says the zone isn't known, as does a date with none: noon there is noon on this machine's
+    // clock, two hours east of UTC, which is ten o'clock UTC.
+    for date in ["Thu, 01 Jan 2026 12:00:00 -0000", "Thu, 01 Jan 2026 12:00:00"] {
+        let raw = format!("From: a@notify-example.test\r\nDate: {date}\r\n\r\n");
+        assert_eq!(aged_from_headers(1, raw.as_bytes(), None, &TwoEast).ts, Some(NEW_YEAR_NOON - 2 * HOUR), "{date}");
+        assert_eq!(aged_from_headers(1, raw.as_bytes(), None, &Utc).ts, Some(NEW_YEAR_NOON), "{date}");
+    }
+    // A zone the date gives is its own, whatever the person's, +0000 among them.
+    for (date, at) in
+        [("Thu, 01 Jan 2026 12:00:00 +0000", NEW_YEAR_NOON), ("Thu, 01 Jan 2026 12:00:00 +0100", NEW_YEAR_NOON - HOUR)]
+    {
+        let raw = format!("Date: {date}\r\n\r\n");
+        assert_eq!(aged_from_headers(1, raw.as_bytes(), None, &TwoEast).ts, Some(at), "{date}");
+    }
+    // When the server says it arrived, that wins, zone or none.
+    let raw = b"Date: Thu, 01 Jan 2015 00:00:00 -0000\r\n\r\n";
+    assert_eq!(aged_from_headers(1, raw, Some(NEW_YEAR_NOON), &TwoEast).ts, Some(NEW_YEAR_NOON));
 }
 
 #[test]
@@ -145,7 +177,7 @@ fn a_message_is_read_from_its_headers_and_when_it_arrived() {
     let raw = b"From: =?utf-8?b?QWRh?= <Ada@Notify-Example.TEST>\r\nSubject: =?utf-8?b?SGVsbG8=?=\r\n\
                 Message-ID:  <m@notify-example.test> \r\n\r\n";
     assert_eq!(
-        aged_from_headers(7, raw, Some(NEW_YEAR_NOON)),
+        aged_from_headers(7, raw, Some(NEW_YEAR_NOON), &Utc),
         Aged {
             uid: "7".into(),
             from: "ada@notify-example.test".into(),
@@ -284,6 +316,7 @@ fn expiry(world: World) -> (Arc<World>, Expiry) {
         rows: shared.clone(),
         filing: shared.clone(),
         clock: shared,
+        zone: Arc::new(Utc),
     });
     (world, expiry)
 }
