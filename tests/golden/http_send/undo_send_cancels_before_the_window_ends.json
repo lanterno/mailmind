@@ -74,7 +74,8 @@
   "body": {
    "drafts": [],
    "items": [],
-   "ok": true
+   "ok": true,
+   "unpushed_drafts": []
   },
   "headers": {
    "cache-control": "no-store",

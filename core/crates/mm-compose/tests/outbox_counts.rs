@@ -70,3 +70,15 @@ fn the_sends_are_counted_in_each_state_as_stored() {
         vec![("queued".to_owned(), 2), ("sent".to_owned(), 5)]
     );
 }
+
+/// The tray names a save once it is overdue (`drafts`), and every save not on its server yet, due or not
+/// (`unpushed_drafts`): one made a moment ago, whose push waits its minute, is only this Mac's too (#62).
+#[test]
+fn the_tray_names_every_save_not_on_its_server_yet_due_or_not() {
+    let due = vec![NOW - WAITING_AFTER - 1, NOW, NOW + mm_compose::draft_journal::PUSH_EVERY];
+    let (outbox, stored) = outbox(due, true);
+    let tray = outbox.tray(10).unwrap();
+    assert_eq!(tray["drafts"].as_array().unwrap().len(), 1);
+    assert_eq!(tray["unpushed_drafts"].as_array().unwrap().len(), 3);
+    assert_eq!(*stored.asked.lock().unwrap(), vec![NOW - WAITING_AFTER, i64::MAX]);
+}
