@@ -261,13 +261,13 @@ struct AccountDraft: Equatable {
     /// password typed, kept in the Keychain; nil when none is typed, and for an edited Proton account, whose password
     /// isn't typed here: the edit keeps the credential it has, which the server would otherwise replace, deleting the
     /// account's own Keychain item.
-    var credential: JSONValue? {
+    var credential: API.CredentialAsked? {
         if type == .proton {
-            return savedKind == .proton ? nil : .object(["style": .string("proton_bridge")])
+            return savedKind == .proton ? nil : API.CredentialAsked(style: "proton_bridge")
         }
         guard source == .keychain else { return nil }
         let typed = password.trimmed
-        return typed.isEmpty ? nil : .object(["style": .string("keychain"), "value": .string(typed)])
+        return typed.isEmpty ? nil : API.CredentialAsked(style: "keychain", value: typed)
     }
 
     /// What the form checks before it sends: nil when it may be saved.
@@ -287,28 +287,34 @@ struct AccountDraft: Equatable {
     private var port993: Int { Int(port.trimmed) ?? 993 }
     private var port587: Int { Int(smtpPort.trimmed) ?? 587 }
 
+    /// The servers a body names, each nil where it names none.
+    private struct Servers {
+        var host: String?
+        var port: Int?
+        var starttls: Bool?
+        var smtpHost: String?
+        var smtpPort: Int?
+        var smtpStarttls: Bool?
+    }
+
     /// An Other IMAP account's servers, as `AccountBody` and `AccountDraft` name them: nil for every other type, whose
     /// servers its type gives. An outgoing server left blank is the server's to fill in from the incoming one, and an
     /// edited account's outgoing port and security the file doesn't hold are sent only once changed.
-    private var servers: (host: JSONValue?, port: JSONValue?, starttls: Bool?, smtpHost: JSONValue?, smtpPort: JSONValue?,
-                          smtpStarttls: Bool?)
-    {
-        if type == .gentlemail { return (.string(host.trimmed), .number(443), nil, nil, nil, nil) }
-        guard type == .imap else { return (nil, nil, nil, nil, nil, nil) }
-        return (.string(host.trimmed), .number(Double(port993)), security == .starttls,
-                smtpHost.trimmed.isEmpty ? nil : .string(smtpHost.trimmed),
-                smtpPort == outgoingUnsaved.port ? nil : .number(Double(port587)),
-                smtpSecurity == outgoingUnsaved.security ? nil : smtpSecurity == .starttls)
+    private var servers: Servers {
+        if type == .gentlemail { return Servers(host: host.trimmed, port: 443) }
+        guard type == .imap else { return Servers() }
+        return Servers(host: host.trimmed, port: port993, starttls: security == .starttls,
+                       smtpHost: smtpHost.trimmed.isEmpty ? nil : smtpHost.trimmed,
+                       smtpPort: smtpPort == outgoingUnsaved.port ? nil : port587,
+                       smtpStarttls: smtpSecurity == outgoingUnsaved.security ? nil : smtpSecurity == .starttls)
     }
 
     /// The servers an edited account reads and sends its mail at, as the form holds them: an outgoing server the file
     /// doesn't name is its type's.
-    private var readsAt: (host: JSONValue?, port: JSONValue?, starttls: Bool?, smtpHost: JSONValue?,
-                          smtpPort: JSONValue?, smtpStarttls: Bool?)
-    {
-        (.string(host.trimmed), .number(Double(port993)), security == .starttls,
-         smtpHost.trimmed.isEmpty ? nil : .string(smtpHost.trimmed), .number(Double(port587)),
-         smtpSecurity == .starttls)
+    private var readsAt: Servers {
+        Servers(host: host.trimmed, port: port993, starttls: security == .starttls,
+                smtpHost: smtpHost.trimmed.isEmpty ? nil : smtpHost.trimmed, smtpPort: port587,
+                smtpStarttls: smtpSecurity == .starttls)
     }
 
     /// The body `/api/accounts/add` or `/api/accounts/edit` takes: an Other IMAP account's servers with it, a preset's
@@ -318,7 +324,7 @@ struct AccountDraft: Equatable {
         return API.AccountBody(alias: alias.trimmed, credential: credential, email: address, host: s.host, port: s.port,
                                signature: signature.trimmed, smtpHost: s.smtpHost, smtpPort: s.smtpPort,
                                smtpStarttls: s.smtpStarttls, starttls: s.starttls,
-                               trash: editing == nil ? trash : nil, type: .string(type.rawValue))
+                               trash: editing == nil ? trash : nil, type: type.rawValue)
     }
 
     /// What `/api/accounts/test` is asked: the form as it stands when it gives a credential; the account as it is
@@ -331,8 +337,11 @@ struct AccountDraft: Equatable {
         if type == .proton { return editing.map { API.TryBody(email: $0) } }
         if let credential {
             let s = type != .imap && type == savedKind && !host.trimmed.isEmpty ? readsAt : servers
-            return API.TryBody(draft: API.AccountDraft(credential: credential, email: address, host: s.host, port: s.port,
-                                                       smtpHost: s.smtpHost, smtpPort: s.smtpPort,
+            return API.TryBody(draft: API.AccountDraft(credential: credential.json, email: address,
+                                                       host: s.host.map(JSONValue.string),
+                                                       port: s.port.map { .number(Double($0)) },
+                                                       smtpHost: s.smtpHost.map(JSONValue.string),
+                                                       smtpPort: s.smtpPort.map { .number(Double($0)) },
                                                        smtpStarttls: s.smtpStarttls, starttls: s.starttls,
                                                        type: .string(type.rawValue)))
         }
@@ -650,5 +659,21 @@ enum AccountFix: Equatable, Hashable, Sendable {
     static func provider(host: String?, ask: (String) async -> API.PresetFound?) async -> API.PresetFound? {
         guard let host = host?.trimmed, !host.isEmpty else { return nil }
         return await ask(host)
+    }
+}
+
+private extension API.CredentialAsked {
+    /// The same credential as the test's body takes it, whose fields keep no kinds.
+    var json: JSONValue {
+        var fields: [String: JSONValue] = [:]
+        if let style { fields["style"] = .string(style) }
+        if let value { fields["value"] = .string(value) }
+        if let `var` { fields["var"] = .string(`var`) }
+        switch ref {
+        case .string(let one)?: fields["ref"] = .string(one)
+        case .strings(let many)?: fields["ref"] = .array(many.map(JSONValue.string))
+        case nil: break
+        }
+        return .object(fields)
     }
 }
