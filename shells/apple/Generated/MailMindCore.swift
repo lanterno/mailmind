@@ -2588,9 +2588,9 @@ enum HostProblem: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     
     
     /**
-     * The home didn't open, in words a person can act on, naming no secret.
+     * The home didn't open: words a person can act on, naming no secret, and the kind of way on there is.
      */
-    case NotOpened(why: String
+    case NotOpened(why: String, kind: NotOpenedKind
     )
     /**
      * The route refused: its problem document.
@@ -2627,7 +2627,8 @@ public struct FfiConverterTypeHostProblem: FfiConverterRustBuffer {
 
         
         case 1: return .NotOpened(
-            why: try FfiConverterString.read(from: &buf)
+            why: try FfiConverterString.read(from: &buf), 
+            kind: try FfiConverterTypeNotOpenedKind.read(from: &buf)
             )
         case 2: return .Refused(
             answer: try FfiConverterTypeCoreAnswer.read(from: &buf)
@@ -2644,9 +2645,10 @@ public struct FfiConverterTypeHostProblem: FfiConverterRustBuffer {
 
         
         
-        case let .NotOpened(why):
+        case let .NotOpened(why,kind):
             writeInt(&buf, Int32(1))
             FfiConverterString.write(why, into: &buf)
+            FfiConverterTypeNotOpenedKind.write(kind, into: &buf)
             
         
         case let .Refused(answer):
@@ -2671,6 +2673,91 @@ public func FfiConverterTypeHostProblem_lift(_ buf: RustBuffer) throws -> HostPr
 public func FfiConverterTypeHostProblem_lower(_ value: HostProblem) -> RustBuffer {
     return FfiConverterTypeHostProblem.lower(value)
 }
+
+
+/**
+ * What way on a home that didn't open has, which a shell offers its buttons by: its words may change, this doesn't.
+ */
+
+public enum NotOpenedKind: Equatable, Hashable {
+    
+    /**
+     * A new copy of the mail fixes it (Start Fresh); opening again without one changes nothing.
+     */
+    case startFresh
+    /**
+     * Opening again may work once the step the words name is taken (Try Again); a new copy wouldn't help.
+     */
+    case tryAgain
+    /**
+     * Neither: a copy a newer MailMind made, or what only a developer or a test meets.
+     */
+    case other
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension NotOpenedKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNotOpenedKind: FfiConverterRustBuffer {
+    typealias SwiftType = NotOpenedKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NotOpenedKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .startFresh
+        
+        case 2: return .tryAgain
+        
+        case 3: return .other
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NotOpenedKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .startFresh:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .tryAgain:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .other:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNotOpenedKind_lift(_ buf: RustBuffer) throws -> NotOpenedKind {
+    return try FfiConverterTypeNotOpenedKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNotOpenedKind_lower(_ value: NotOpenedKind) -> RustBuffer {
+    return FfiConverterTypeNotOpenedKind.lower(value)
+}
+
 
 
 /**
