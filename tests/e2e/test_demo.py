@@ -64,6 +64,6 @@ def test_the_demo_runs_on_the_fictional_world_and_leaves_nothing(tmp_path):
             proc.wait()
     out = proc.stdout.read() if proc.stdout else ""
     assert re.search(rf"MailMind → http://127\.0\.0\.1:{port}", out)
-    # The demo's server says each refusal, swallowed or not: a model server's port asked would answer [] above all the same.
-    assert "Traceback" not in out and "Tripwire" not in out, out
+    # The demo's server says each refusal as it stops, swallowed or not.
+    assert "Traceback" not in out and "Tripwire" not in out and "panicked" not in out, out
     assert list(tmp_path.iterdir()) == []
