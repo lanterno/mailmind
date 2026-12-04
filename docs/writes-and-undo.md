@@ -13,11 +13,16 @@
   `queued`. A refusal in a click (`Outcome::wont_happen`: `refused`, `no_folder` or a removed account) leaves nothing behind: whoever clicked
   hears of it, the message is as it was, and the undo entry and the row go. On the worker nobody is waiting, so a
   refusal, a give-up or a removed account puts the row in `error`, for the tray, and gives the message back
-  (`give_back`). Undo of a move not yet applied gives it back too.
-- `begun` says a try may have reached the server. A first try acts on the UID seen when the command was accepted, if the
+  (`give_back`). Undo of a move not yet applied gives it back too, and so does a Discard. One a try may have reached
+  the server with (`begun`, its answer lost) is put back there first (`MailCommands::withdraw`, `ServerOps::put_back`):
+  moved back if it moved, or its original's `\Deleted` taken off and the try's copy removed if only that far, and
+  listed only where the server has it. A server that can't be asked leaves the change waiting (Discard's 502).
+- `begun` says a try may have reached the server: it is set once a try's session is open, and a first try that opened
+  none leaves it unset. A first try acts on the UID seen when the command was accepted, if the
   folder's UIDVALIDITY (`params.epoch`) still holds, and searches for nothing. A later try asks the server first
-  (`ServerOps::apply`, in `mm_mailbox::server_ops`): the Message-ID says where the message is, a folder with none by that id means it
-  has left, and a UID from another epoch is never acted on. A send's `\Answered` (`SendEffects::mark_answered` in
+  (`ServerOps::apply`, in `mm_mailbox::server_ops`): the Message-ID says where the message is (the UID it was accepted
+  on while that still holds it, as a folder may hold two copies), a folder with none by that id means it has left,
+  and a UID from another epoch is never acted on. A send's `\Answered` (`SendEffects::mark_answered` in
   `compose_wiring`, the outbox's `Effects`) goes
   straight to the server, since the outbox retries it. Once it is stored the lists hear `flags-changed` for the original's
   folder, and the account's follow-ups are resolved at once (`FollowUps::resolve`), so Waiting lets the thread go with a
@@ -39,7 +44,11 @@
   inside the IMAP gate, so an Undo or Discard waiting on it finds it set. The move is itself an IMAP op, so it runs
   as a job on the account's IMAP gate; the outbox's SMTP send holds none.
 - The outbox's queue has a lane for each account: `Delivery::deliver`
-  runs each account's rows in turn on a thread of their own, and waits for every lane it ran.
+  runs each account's rows in turn on a thread of their own, and waits for every lane it ran. So does the change
+  queue's pass (`MailCommands::drain`), so a server that never answers holds up only its own account's changes.
+- A move or a copy of a message flagged `\Deleted` takes the mark off the copy it landed (`ServerOps::apply`), as a
+  plain server carries every flag over. An Undo forgets the row of only the copy it moved back, by its UID
+  (`Reversals::forget_left`): another copy of the message in that folder stays listed.
 - `SmtpTransport::send` (`compose_wiring`) tells apart the two sides of a message's last bytes. `before_dot` sets `outbox.wire_begun`
   just before they go, and with no answer after them the send is `mm_smtp::Error::Unanswered`: the row goes
   to `error` as `outbox_item::UNSURE`, listed `unsure`, and only a person's retry sends it again. A failure that had an
@@ -359,7 +368,8 @@
 - **Muting tells the server too** (decision D6). `Muting::mute` queues `\\Seen` for the thread's
   unread members and `on_ingest` (`mm-store/src/mailbox_sync.rs`) for mail that arrives later, skipping one with a mark still open
   (a refused one waits in the tray). The undo entry names those members by key and folder, and Undo marks
-  unread again only them. Read-only, a mute and the Undo of one that marked mail read are refused, and `on_ingest`
+  unread again only them. The mute, its marks and its undo entry are one write block (`AttentionBook::mute`, as a
+  snooze's are), so neither stands without the other. Read-only, a mute and the Undo of one that marked mail read are refused, and `on_ingest`
   marks what arrives read here alone, queueing nothing.
 - **A thread id is sticky.** A sync hands `thread_stored` (`mm-store/src/mailbox_sync.rs`) what it stored, and any of the account's mail with no
   id yet goes along (a sync that died). `Threader` (`mm_mailbox::threading`) mints an `rf:` id from the
