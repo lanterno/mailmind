@@ -488,6 +488,7 @@ impl App {
             gates: gates.clone(),
             filing: curation_filing,
             clock: seams.clock.clone(),
+            zone: zone.clone(),
             secret: csrf.clone(),
             read_only: environment.read_only(),
             delivery: compose.delivery.clone(),

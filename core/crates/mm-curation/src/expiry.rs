@@ -12,6 +12,7 @@ use std::sync::Arc;
 use mm_kernel::errors::{Failure, Fault, Problem};
 use mm_kernel::log::{self, Field};
 use mm_kernel::seams::{Clock, Moment};
+use mm_kernel::zone::Zone;
 use serde_json::{Value, json};
 
 use crate::cleanup_ports::{Audited, LiveError, LiveInboxes, LiveSession, SweepTrail, SweptAccount, SweptRows};
@@ -64,10 +65,14 @@ pub struct Expired {
 }
 
 /// A message as expiry reads it, from its `AGE_FIELDS` and when the server says it arrived: that, else its Date
-/// header, else unknown.
-pub fn aged_from_headers(uid: u32, raw: &[u8], arrived: Option<i64>) -> Aged {
+/// header, else unknown. A Date that gives no zone (-0000, which RFC 5322 says knows none, or none at all) is the
+/// sender's wall-clock time, read in the person's own `zone`, as the server is their machine.
+pub fn aged_from_headers(uid: u32, raw: &[u8], arrived: Option<i64>, zone: &dyn Zone) -> Aged {
     let fields = mm_content::mime::fields(raw);
-    let dated = fields.date_iso.is_some().then_some(fields.ts);
+    let dated = fields
+        .date_iso
+        .is_some()
+        .then(|| if fields.date_unzoned { mm_kernel::zone::place(zone, fields.ts) } else { fields.ts });
     Aged {
         uid: uid.to_string(),
         from: fields.from_addr,
@@ -112,6 +117,8 @@ pub struct ExpiryParts {
     pub rows: Arc<dyn SweptRows>,
     pub filing: Arc<dyn Filing>,
     pub clock: Arc<dyn Clock>,
+    /// The person's own zone, which a Date with none is read in.
+    pub zone: Arc<dyn Zone>,
 }
 
 #[derive(Debug)]
@@ -122,6 +129,7 @@ pub struct Expiry {
     rows: Arc<dyn SweptRows>,
     filing: Arc<dyn Filing>,
     clock: Arc<dyn Clock>,
+    zone: Arc<dyn Zone>,
 }
 
 /// The INBOX's mail under a rule, read live and aged: what is past its rule's age at `now`, in seconds. With `only`,
@@ -132,6 +140,7 @@ fn expired(
     expire: &[(String, i64)],
     only: Option<&str>,
     now: f64,
+    zone: &dyn Zone,
 ) -> Result<Vec<Expired>, LiveError> {
     s.select("INBOX", true)?;
     let mut uids = BTreeSet::new();
@@ -149,7 +158,7 @@ fn expired(
     let uids: Vec<u32> = uids.into_iter().collect();
     let arrivals = s.arrivals(&uids)?;
     let rows = s.headers(&uids, &AGE_FIELDS)?;
-    let rows = rows.into_iter().map(|h| aged_from_headers(h.uid, &h.raw, arrivals.get(&h.uid).copied()));
+    let rows = rows.into_iter().map(|h| aged_from_headers(h.uid, &h.raw, arrivals.get(&h.uid).copied(), zone));
     let mut taken = select_expired(rows.collect(), expire, now);
     if let Some(only) = only {
         taken.retain(|t| expiry_rule(&t.aged.from, expire).is_some_and(|(token, _)| token == only));
@@ -171,8 +180,8 @@ fn failed(s: &mut dyn LiveSession, account: &str, planned: usize, e: LiveError) 
 
 impl Expiry {
     pub fn new(parts: ExpiryParts) -> Expiry {
-        let ExpiryParts { rules, boxes, audit, rows, filing, clock } = parts;
-        Expiry { rules, boxes, audit, rows, filing, clock }
+        let ExpiryParts { rules, boxes, audit, rows, filing, clock, zone } = parts;
+        Expiry { rules, boxes, audit, rows, filing, clock, zone }
     }
 
     /// One account's pass: its INBOX mail past an expiry rule moved to Trash, verified and audited first, and the
@@ -191,7 +200,7 @@ impl Expiry {
                 return Ok(answer(email, 0, 0, &[], Some(class)));
             }
         };
-        let targets = match expired(&mut *s, &expire, None, self.clock.now().seconds()) {
+        let targets = match expired(&mut *s, &expire, None, self.clock.now().seconds(), &*self.zone) {
             Ok(targets) => targets,
             Err(e) => return Ok(failed(&mut *s, email, 0, e)),
         };
@@ -271,7 +280,7 @@ impl Expiry {
     /// class of why its server couldn't say.
     fn would_take(&self, account: &str, expire: &[(String, i64)], token: &str) -> Result<Vec<Expired>, &'static str> {
         let mut s = self.boxes.open(account)?;
-        let taken = expired(&mut *s, expire, Some(token), self.clock.now().seconds());
+        let taken = expired(&mut *s, expire, Some(token), self.clock.now().seconds(), &*self.zone);
         s.close(matches!(taken, Err(LiveError::Lost(_))));
         taken.map_err(LiveError::class)
     }

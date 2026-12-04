@@ -311,6 +311,8 @@ pub(crate) struct CleanupsParts {
     /// What Curation asks of the Mailbox's filing, as the Screener asks it.
     pub(crate) filing: Arc<dyn mm_curation::ports::Filing>,
     pub(crate) clock: Arc<dyn Clock>,
+    /// The person's own zone, which expiry reads a Date with none in.
+    pub(crate) zone: Arc<dyn mm_kernel::zone::Zone>,
     /// This run's secret, which the confirm tokens are keyed with.
     pub(crate) secret: String,
     pub(crate) read_only: bool,
@@ -322,8 +324,19 @@ pub(crate) struct CleanupsParts {
 
 impl Cleanups {
     pub(crate) fn assemble(parts: CleanupsParts) -> Cleanups {
-        let CleanupsParts { database, directory, servers, gates, filing, clock, secret, read_only, delivery, outside } =
-            parts;
+        let CleanupsParts {
+            database,
+            directory,
+            servers,
+            gates,
+            filing,
+            clock,
+            zone,
+            secret,
+            read_only,
+            delivery,
+            outside,
+        } = parts;
         // Minted as Compose mints a send.
         let mint = Mint { clock: clock.clone(), draws: Arc::new(RandomDraws), pid: std::process::id() };
         let store = Arc::new(CurationStore::new(database.clone(), clock.clone()));
@@ -353,6 +366,7 @@ impl Cleanups {
                 rows: store.clone(),
                 filing: filing.clone(),
                 clock: clock.clone(),
+                zone,
             }),
             cleaning: Cleaning::new(CleaningParts {
                 rules: store.clone(),

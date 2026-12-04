@@ -27,6 +27,9 @@ pub struct Fields {
     pub date_iso: Option<String>,
     /// Its Unix time, or 0.
     pub ts: i64,
+    /// The Date gave no zone: -0000, which RFC 5322 says knows none, or none at all. `date_iso` and `ts` read its
+    /// wall-clock time as UTC; a reader that wants the moment places that time in a zone of its own.
+    pub date_unzoned: bool,
     pub message_id: String,
     pub in_reply_to: String,
     /// References on one line.
@@ -148,7 +151,8 @@ pub fn fields(raw: &[u8]) -> Fields {
     let get = |name: &str| first(&fields, name);
     let (name, addr) =
         get("from").map(|from| addresses(from).into_iter().next().unwrap_or_default()).unwrap_or_default();
-    let (date_iso, ts) = date::dated(get("date").unwrap_or_default()).map_or((None, 0), |(iso, ts)| (Some(iso), ts));
+    let (date_iso, ts, date_unzoned) = date::dated(get("date").unwrap_or_default())
+        .map_or((None, 0, false), |(iso, ts, zoned)| (Some(iso), ts, !zoned));
     let (unsub_method, unsub_raw) = list_unsub(&dec(get("list-unsubscribe")), &dec(get("list-unsubscribe-post")));
     let mut recipient_addrs: Vec<String> = ["to", "cc"]
         .into_iter()
@@ -165,6 +169,7 @@ pub fn fields(raw: &[u8]) -> Fields {
         subject: dec(get("subject")),
         date_iso,
         ts,
+        date_unzoned,
         message_id: strip(get("message-id").unwrap_or_default()).to_owned(),
         in_reply_to: strip(get("in-reply-to").unwrap_or_default()).to_owned(),
         refs: strip(&get("references").unwrap_or_default().replace('\n', " ")).to_owned(),

@@ -244,9 +244,9 @@ fn written(stamp: &Stamp) -> String {
     )
 }
 
-/// A Date header as (ISO time, Unix time): ISO 8601 with the zone it gave (`2026-11-02T12:00:00+01:00`), -0000 or no
-/// zone read as UTC; None when it doesn't read as a date.
-pub(super) fn dated(value: &str) -> Option<(String, i64)> {
+/// A Date header as (ISO time, Unix time, whether it gave a zone): ISO 8601 with the zone it gave
+/// (`2026-11-02T12:00:00+01:00`), -0000 or no zone read as UTC; None when it doesn't read as a date.
+pub(super) fn dated(value: &str) -> Option<(String, i64, bool)> {
     let stamp = read(value).filter(valid)?;
     let zone = stamp.zone.unwrap_or(0);
     let local = days_from_civil(stamp.year, stamp.month, stamp.day) * 86_400
@@ -262,5 +262,5 @@ pub(super) fn dated(value: &str) -> Option<(String, i64)> {
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{offset}",
         stamp.year, stamp.month, stamp.day, stamp.hour, stamp.minute, stamp.second
     );
-    Some((iso, local - zone))
+    Some((iso, local - zone, stamp.zone.is_some()))
 }
