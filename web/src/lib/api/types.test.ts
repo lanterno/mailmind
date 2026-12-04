@@ -61,9 +61,9 @@ describe("the closed sets", () => {
     expectTypeOf<GetAnswers["/api/documents"]["docs"][number]["kind"]>().toEqualTypeOf<DocumentKind>();
   });
 
-  it("nest where the server's do: a rule's change is a verdict, or its removal", () => {
+  it("nest where the server's do: a rule's change is a verdict, its removal, or a shelf life", () => {
     expectTypeOf<Verdict>().toExtend<RuleChange>();
-    expectTypeOf<Exclude<RuleChange, Verdict>>().toEqualTypeOf<"remove">();
+    expectTypeOf<Exclude<RuleChange, Verdict>>().toEqualTypeOf<"remove" | "expire">();
   });
 });
 
