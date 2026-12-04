@@ -1,6 +1,5 @@
-//! What is said of a sender beside their name as a message opens (`discovery.contacts.facts`): how many of their
-//! messages there are, how many were answered, and how long ago the first came. One read, so opening a message asks
-//! nothing more of the page.
+//! What is said of a sender beside their name as a message opens: how many of their messages there are, how many
+//! were answered, and how long ago the first came. One read, so opening a message asks nothing more of the page.
 
 use std::fmt;
 use std::sync::Arc;
@@ -12,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::ports::{Row, StoredTally};
 
-/// The address a sender's facts are for, lowercase, or None for what couldn't be one (`contacts.address`).
+/// The address a sender's facts are for, lowercase, or None for what couldn't be one.
 pub fn address(addr: Option<&str>) -> Option<String> {
     let a = mm_kernel::text::strip(addr.unwrap_or_default()).to_lowercase();
     a.contains('@').then_some(a)
@@ -25,7 +24,7 @@ fn number_or_zero(v: Option<&Value>) -> Value {
     }
 }
 
-/// The facts of a tally (`contacts.facts`).
+/// The facts of a tally.
 pub fn facts(tally: &Row, now: Moment) -> Value {
     let first = tally.get("first").and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)));
     json!({

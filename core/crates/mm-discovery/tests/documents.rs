@@ -1,5 +1,4 @@
-//! The Document Hub, and what is said of a sender as a message opens, as `discovery.domain.documents` and
-//! `discovery.domain.contacts` give them.
+//! The Document Hub, and what is said of a sender as a message opens.
 
 use mm_discovery::documents::{asked, is_document, kind_of, page, previewable};
 use mm_discovery::ports::Row;

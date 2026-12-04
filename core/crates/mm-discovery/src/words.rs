@@ -1,7 +1,6 @@
-//! The search box read into words, as Python's `shlex.split` read it: "quoted phrases" stay one word.
+//! The search box read into words, by a POSIX shell's rules: "quoted phrases" stay one word.
 
-/// The words `shlex.split(text)` gives, or None where it raised ValueError: a quote left open, or a backslash with
-/// nothing after it.
+/// The words of `text`, or None where they can't be told: a quote left open, or a backslash with nothing after it.
 ///
 /// POSIX rules with no comments: words part at a space, a tab, CR or LF and nothing else, so a vertical tab or a
 /// no-break space stays inside a word. A backslash outside quotes keeps the next character as it is. Inside double
@@ -20,7 +19,7 @@ pub(crate) fn split(text: &str) -> Option<Vec<String>> {
                 word.push(c);
                 State::Word
             }
-            // A word is never empty here unless it was quoted, and Python gives a quoted empty word too.
+            // A word is never empty here unless it was quoted, and a quoted empty word is a word too.
             State::Word if parts_words(c) => {
                 words.push(std::mem::take(&mut word));
                 State::Between
@@ -73,7 +72,7 @@ enum After {
     Quoted(char),
 }
 
-/// shlex's whitespace, which is narrower than Python's.
+/// The space that parts words, which is narrower than `text::is_space`.
 fn parts_words(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\r' | '\n')
 }

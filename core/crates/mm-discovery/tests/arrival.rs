@@ -1,4 +1,4 @@
-//! Whether a search can be a filter, held to the Python app's answers (tests/unit/curation/test_filters.py).
+//! Whether a search can be a filter.
 
 use mm_discovery::arrival::refusal;
 use mm_discovery::query::MAX_CHARS;

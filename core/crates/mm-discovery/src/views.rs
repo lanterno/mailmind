@@ -1,6 +1,5 @@
-//! Saved searches, "Views" (`mailmind.discovery.domain.views` and `application.views`): named search-grammar queries
-//! shown in the folder rail. The built-in defaults and lanes are merged in as they are read: they always appear,
-//! can't be deleted, and are never saved.
+//! Saved searches, "Views": named search-grammar queries shown in the folder rail. The built-in defaults and lanes
+//! are merged in as they are read: they always appear, can't be deleted, and are never saved.
 
 use std::sync::Arc;
 
@@ -45,12 +44,12 @@ fn is_builtin(id: &str) -> bool {
     DEFAULTS.iter().chain(LANES.iter()).any(|(b, _, _)| *b == id)
 }
 
-/// Python's `str()` of what was saved: text as it is, anything else as Python writes it.
-fn py_str(value: Option<&Value>, default: &str) -> String {
+/// What was saved, as text: text as it is, anything else as its literal, and `default` where nothing was.
+fn text_or(value: Option<&Value>, default: &str) -> String {
     match value {
         None => default.to_owned(),
         Some(Value::String(s)) => s.clone(),
-        Some(other) => crate::known::py_repr(other),
+        Some(other) => crate::known::literal(other),
     }
 }
 
@@ -61,9 +60,9 @@ pub fn clean(raw: &Value) -> Vec<View> {
         .iter()
         .filter_map(Value::as_object)
         .filter_map(|v| {
-            let id = py_str(v.get("id"), "");
-            let name = py_str(v.get("name"), "");
-            let q = py_str(v.get("q"), "");
+            let id = text_or(v.get("id"), "");
+            let name = text_or(v.get("name"), "");
+            let q = text_or(v.get("q"), "");
             let (name, q) = (strip(&name), strip(&q));
             (!id.is_empty() && !name.is_empty() && !q.is_empty() && !is_builtin(&id)).then(|| View {
                 id,
@@ -111,7 +110,7 @@ pub enum Change {
     Other,
 }
 
-/// Where a new view's id comes from: `v` and eight hex digits, as `secrets.token_hex(4)` draws them.
+/// Where a new view's id comes from: `v` and eight hex digits, drawn at random.
 pub trait Ids: Send + Sync + std::fmt::Debug {
     fn view_id(&self) -> Result<String, mm_kernel::errors::Fault>;
 }

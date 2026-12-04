@@ -1,5 +1,5 @@
-//! What the search box offers as you type (`mailmind.discovery.domain.suggest` and `application.suggest`): the word
-//! being typed, finished from the grammar and from who has written to you. Local SQL; the model is never asked.
+//! What the search box offers as you type: the word being typed, finished from the grammar and from who has written
+//! to you. Local SQL; the model is never asked.
 
 use std::sync::Arc;
 

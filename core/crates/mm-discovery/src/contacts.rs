@@ -1,5 +1,5 @@
-//! A person as your mail knows them (`mailmind.discovery.application.contacts` and `domain.contacts`): autocomplete
-//! and the contact card. Local SQL over mail already stored: nothing leaves this machine.
+//! A person as your mail knows them: autocomplete and the contact card. Local SQL over mail already stored: nothing
+//! leaves this machine.
 
 use std::sync::Arc;
 

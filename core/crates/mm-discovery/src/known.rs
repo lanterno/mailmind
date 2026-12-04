@@ -1,7 +1,7 @@
-//! Who counts as known, for the composer's "new to you" marks (`mailmind.discovery.domain.known` and
-//! `application.contacts.KnownContacts`). Known: non-junk mail from them, synced non-draft mail you sent them, a
-//! delivered outbox envelope (Bcc included), or a keep_senders rule. And who a new address reads as a slip of the
-//! fingers for: someone you've written to, one edit away. The answer carries no subjects, counts or dates.
+//! Who counts as known, for the composer's "new to you" marks. Known: non-junk mail from them, synced non-draft mail
+//! you sent them, a delivered outbox envelope (Bcc included), or a keep_senders rule. And who a new address reads as
+//! a slip of the fingers for: someone you've written to, one edit away. The answer carries no subjects, counts or
+//! dates.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -20,8 +20,11 @@ pub const MIN_HISTORY: i64 = 50;
 /// The name before the @ this long at least: ed and al are two people, not one typo.
 pub const MIN_NAME: usize = 3;
 
-/// Python's `repr()` of what JSON parsed, as near as it matters here: what `str()` writes of a value that isn't text.
-pub fn py_repr(value: &Value) -> String {
+/// A JSON value written as a literal, which is what a value that isn't text reads as where text was meant: null is
+/// `None`, true and false are `True` and `False`, a number is its shortest digits (an exponent with its sign), text
+/// is quoted (singly, or doubly where it holds a single quote and no double) with a backslash, a quote and a control
+/// character escaped, a list is in brackets and an object in braces.
+pub fn literal(value: &Value) -> String {
     match value {
         Value::Null => "None".to_owned(),
         Value::Bool(true) => "True".to_owned(),
@@ -60,23 +63,23 @@ pub fn py_repr(value: &Value) -> String {
             out.push(quote);
             out
         }
-        Value::Array(items) => format!("[{}]", items.iter().map(py_repr).collect::<Vec<_>>().join(", ")),
+        Value::Array(items) => format!("[{}]", items.iter().map(literal).collect::<Vec<_>>().join(", ")),
         Value::Object(map) => format!(
             "{{{}}}",
-            map.iter().map(|(k, v)| format!("{}: {}", py_repr(&json!(k)), py_repr(v))).collect::<Vec<_>>().join(", ")
+            map.iter().map(|(k, v)| format!("{}: {}", literal(&json!(k)), literal(v))).collect::<Vec<_>>().join(", ")
         ),
     }
 }
 
-/// Python's `str()` of what JSON parsed.
-pub fn py_str(value: &Value) -> String {
+/// A JSON value as text: text as it is, anything else as its literal.
+pub fn as_text(value: &Value) -> String {
     match value {
         Value::String(s) => s.clone(),
-        other => py_repr(other),
+        other => literal(other),
     }
 }
 
-/// Python's truth of what JSON parsed.
+/// Whether a JSON value holds anything: null, false, zero, empty text, an empty list and an empty object don't.
 fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -88,9 +91,9 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
-/// `str(raw or "")`.
+/// `raw` as text, or no text where it holds nothing.
 fn written(raw: &Value) -> String {
-    if truthy(raw) { py_str(raw) } else { String::new() }
+    if truthy(raw) { as_text(raw) } else { String::new() }
 }
 
 /// The address mail to `raw` would actually go to, by compose's own parser, so a display name holding someone
@@ -218,11 +221,12 @@ fn written_by_you(
     yours || sent.contains(&(r.account.clone(), r.folder.clone()))
 }
 
-/// What an outbox envelope names, lowered, as Python iterated what it parsed; None where it couldn't.
+/// What an outbox envelope names, lowered: a list's items, an object's keys or a text's characters. None where it
+/// isn't JSON, or is none of those.
 fn envelope(env: Option<&str>) -> Option<Vec<String>> {
     let text = env.filter(|e| !e.is_empty()).unwrap_or("[]");
     match serde_json::from_str::<Value>(text).ok()? {
-        Value::Array(items) => Some(items.iter().map(|x| lower(&py_str(x))).collect()),
+        Value::Array(items) => Some(items.iter().map(|x| lower(&as_text(x))).collect()),
         Value::Object(map) => Some(map.keys().map(|k| lower(k)).collect()),
         Value::String(s) => Some(s.chars().map(|c| lower(&c.to_string())).collect()),
         _ => None,

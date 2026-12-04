@@ -16,8 +16,8 @@
 //! ```
 //!
 //! The parser is total: no text fails to parse, and text past [`MAX_CHARS`] is cut. A [`QuerySpec`] is what search,
-//! saved views and a bulk command's plan all read a query as. It reads exactly as the Python app's did, down to
-//! which characters are space and how a word is lowercased, so a saved search finds what it found there.
+//! saved views and a bulk command's plan all read a query as. A saved search or a filter the Python app wrote reads
+//! here as it read there, down to which characters are space and how a word is lowercased (`text`).
 
 pub use crate::text::is_space;
 use crate::{text, words};
@@ -109,7 +109,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Its name, as the Python app's `Kind` has it.
+    /// Its name, in lowercase.
     pub fn name(self) -> &'static str {
         match self {
             Kind::Text => "text",
@@ -175,8 +175,8 @@ impl QuerySpec {
     pub fn parse_with(text: &str, dates: impl Fn(&str) -> Option<i64>) -> QuerySpec {
         let text = text.trim_matches(is_space);
         let text = text.char_indices().nth(MAX_CHARS).map_or(text, |(end, _)| &text[..end]);
-        // A quote left open, or a backslash at the end, and Python's shlex gave up: the words are then what's
-        // between the spaces.
+        // A quote left open, or a backslash at the end, and the words can't be told by the quoting: they are then
+        // what's between the spaces.
         let tokens = words::split(text)
             .unwrap_or_else(|| text.split(is_space).filter(|w| !w.is_empty()).map(str::to_owned).collect());
         QuerySpec { clauses: tokens.iter().filter_map(|token| clause(token, &dates)).collect() }

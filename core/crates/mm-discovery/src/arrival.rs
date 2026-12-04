@@ -1,7 +1,7 @@
-//! Whether a query can be judged of mail as it arrives, which a filter's must be (`mailmind.discovery.domain
-//! .arrival`). A message arriving has its headers, what the classifier made of them and, in the Inbox, the start of
-//! its text. It has no body stored yet, no attachments read and no AI verdict. Words that need those would quietly
-//! never match, so a filter is told so instead, in words for the person making it.
+//! Whether a query can be judged of mail as it arrives, which a filter's must be. A message arriving has its
+//! headers, what the classifier made of them and, in the Inbox, the start of its text. It has no body stored yet, no
+//! attachments read and no AI verdict. Words that need those would quietly never match, so a filter is told so
+//! instead, in words for the person making it.
 
 use mm_kernel::isoformat::Wall;
 

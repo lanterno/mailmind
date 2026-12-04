@@ -1,7 +1,6 @@
-//! The Document Hub (`discovery.application.documents` and `discovery.domain.documents`): every real attachment
-//! across the accounts, found by kind and by words in its name, its sender or its subject, from what is stored of
-//! each (its name, type and size) and nothing fetched. A file is downloaded by the key and folder of the copy that
-//! holds it, through `/api/message/attachment`.
+//! The Document Hub: every real attachment across the accounts, found by kind and by words in its name, its sender
+//! or its subject, from what is stored of each (its name, type and size) and nothing fetched. A file is downloaded by
+//! the key and folder of the copy that holds it, through `/api/message/attachment`.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -45,7 +44,7 @@ fn text<'a>(r: &'a Row, name: &str) -> &'a str {
     col(r, name).as_str().unwrap_or_default()
 }
 
-/// Python's truth of a stored value.
+/// Whether a stored value holds anything: null, false, zero, empty text, an empty list and an empty object don't.
 fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
@@ -135,8 +134,9 @@ pub struct Asked {
     pub group: String,
 }
 
-/// Python's `int()` of a string, held at the ends of an i64 past them: None for what doesn't read as a number.
-fn python_int(given: &str) -> Option<i64> {
+/// The whole number a text writes (blanks around it, a sign, and digits with single underscores between), held at
+/// the ends of an i64 past them: None for what doesn't read as a number.
+fn whole_number(given: &str) -> Option<i64> {
     let text = mm_kernel::text::strip(given);
     let (negative, digits) = match text.as_bytes().first() {
         Some(b'-') => (true, &text[1..]),
@@ -159,8 +159,8 @@ fn python_int(given: &str) -> Option<i64> {
     Some(n)
 }
 
-/// What a request asks for (`documents.asked`), from each name's value as given: a limit or an offset that won't
-/// read is its default, since a page in the wrong place harms no one.
+/// What a request asks for, from each name's value as given: a limit or an offset that won't read is its default,
+/// since a page in the wrong place harms no one.
 pub fn asked(
     limit: Option<&str>,
     offset: Option<&str>,
@@ -170,8 +170,8 @@ pub fn asked(
 ) -> Asked {
     let given = |v: Option<&str>, default: &'static str| v.filter(|v| !v.is_empty()).unwrap_or(default).to_owned();
     Asked {
-        limit: python_int(&given(limit, "400")).map_or(400, |n| n.clamp(1, 1000)),
-        offset: python_int(&given(offset, "0")).map_or(0, |n| n.max(0)),
+        limit: whole_number(&given(limit, "400")).map_or(400, |n| n.clamp(1, 1000)),
+        offset: whole_number(&given(offset, "0")).map_or(0, |n| n.max(0)),
         kind: kind.unwrap_or_default().to_owned(),
         needle: mm_kernel::text::strip(q.unwrap_or_default()).to_lowercase(),
         group: group.unwrap_or_default().to_owned(),
@@ -237,7 +237,8 @@ fn in_sections<'a>(matches: Vec<(&'a Row, &'static str)>, by: &str) -> (Vec<(&'a
     (matches, sections.collect())
 }
 
-/// `urllib.parse.quote_plus` of a value as `str()` writes it.
+/// A value as a query string carries it: letters, digits and `_.-~` as they are, a space as `+` and every other byte
+/// as `%XX`. Null is written `None`, and a value that isn't text as JSON writes it.
 fn quote_plus(v: &Value) -> String {
     let text = match v {
         Value::Null => "None".to_owned(),

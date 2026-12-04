@@ -1,6 +1,6 @@
-//! What Discovery's use cases need of the world (`mailmind.discovery.application.ports`): the stored mail as a query
-//! finds it, who it came from and went to, the saved views, the accounts, the rule book and the attachments stored. The store (`mm-store`)
-//! and the program implement them; Discovery knows no other context.
+//! What Discovery's use cases need of the world: the stored mail as a query finds it, who it came from and went to,
+//! the saved views, the accounts, the rule book and the attachments stored. The store (`mm-store`) and the program
+//! implement them; Discovery knows no other context.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
@@ -42,7 +42,7 @@ pub trait FolderRoles: Send + Sync + fmt::Debug {
     fn role_by_name(&self, folder: &str) -> String;
 }
 
-/// Stored mail as a query finds it (`adapters.sqlite.StoredMail.search`).
+/// Stored mail as a query finds it.
 pub trait SearchIndex: Send + Sync + fmt::Debug {
     /// What `spec` finds, a message once however many folders hold it, up to one more than `limit` after `offset`:
     /// None for a query the index rejects. `roles` says which folders play All Mail, whose copy shows last, and
@@ -103,7 +103,7 @@ pub struct Recipient {
     pub n: i64,
 }
 
-/// What the stored mail says about the addresses asked after (`known.Facts`). Holds no subject and no date.
+/// What the stored mail says about the addresses asked after. Holds no subject and no date.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
     /// The accounts that hold mail.

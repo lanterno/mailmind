@@ -1,5 +1,5 @@
-//! What keeps a bulk command from reaching nearly everything (`domain.guard`). A filter must narrow
-//! (`QuerySpec::narrows`), and whatever it says, one that still finds most of the mail is a whole-mailbox sweep.
+//! What keeps a bulk command from reaching nearly everything. A filter must narrow (`QuerySpec::narrows`), and
+//! whatever it says, one that still finds most of the mail is a whole-mailbox sweep.
 
 /// The share of all the mail at which a filter is a sweep of the whole mailbox.
 pub const BROAD_FRACTION: f64 = 0.6;

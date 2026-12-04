@@ -1,12 +1,10 @@
-//! The search grammar, as the Python app parsed it: the expected values here are what
-//! `mailmind.discovery.domain.query.QuerySpec.parse` gave for the same text, on a machine whose zone is UTC. The
-//! Python suite holds the two to the same answers over many more (tests/unit/discovery/test_query_in_rust.py).
+//! The search grammar: what a query reads as, on a machine whose zone is UTC.
 
 use mm_discovery::query::{Kind, MAX_CHARS, QuerySpec, Value, Wall, is_space};
 
 type Read = (Kind, Option<Value>, Option<&'static str>, bool, bool);
 
-/// UTC, the zone the Python suite runs in.
+/// UTC: the moment a wall-clock time names there.
 fn utc(wall: Wall) -> Option<i64> {
     let month = i64::from(wall.month);
     let year = i64::from(wall.year) - i64::from(month <= 2);
@@ -34,7 +32,7 @@ fn at(kind: Kind, seconds: i64) -> Vec<Read> {
 }
 
 #[test]
-fn each_operator_reads_as_python_read_it() {
+fn each_operator_reads_into_its_clause() {
     let cases: [(&str, Read); 22] = [
         ("hello", text("hello")),
         ("from:lin", (Kind::Field, words("lin"), Some("from"), false, true)),
@@ -118,20 +116,20 @@ fn an_open_quote_or_a_last_backslash_leaves_the_words_between_any_space() {
 }
 
 #[test]
-fn space_is_what_python_strips_the_information_separators_too() {
+fn space_is_unicodes_white_space_and_the_information_separators_too() {
     assert_eq!(parsed("\u{1c}\u{3000}from:lin\u{1f} "), vec![(Kind::Field, words("lin"), Some("from"), false, true)]);
-    let python = "\t\n\u{b}\u{c}\r\u{1c}\u{1d}\u{1e}\u{1f} \u{85}\u{a0}\u{1680}\u{2000}\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}";
-    assert!(python.chars().all(is_space));
-    // A zero-width space is not space to either.
+    let spaces = "\t\n\u{b}\u{c}\r\u{1c}\u{1d}\u{1e}\u{1f} \u{85}\u{a0}\u{1680}\u{2000}\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}";
+    assert!(spaces.chars().all(is_space));
+    // A zero-width space is not space.
     assert!(!is_space('\u{200b}'));
-    assert_eq!(QuerySpec::parse(python, utc), QuerySpec::default());
+    assert_eq!(QuerySpec::parse(spaces, utc), QuerySpec::default());
 }
 
 #[test]
 fn a_query_is_cut_at_max_chars_after_the_space_around_it() {
     let a = "a".repeat(MAX_CHARS + 50);
     assert_eq!(parsed(&format!("\u{3000}{a}")), vec![text(&a[..MAX_CHARS])]);
-    // The cut leaves a backslash last, and shlex gives up.
+    // The cut leaves a backslash last, and the words are what's between the spaces.
     let backslash = format!("{}\\ b", "a".repeat(MAX_CHARS - 1));
     assert_eq!(parsed(&backslash), vec![text(&backslash[..MAX_CHARS])]);
     // The cut leaves a quote open.
@@ -142,7 +140,7 @@ fn a_query_is_cut_at_max_chars_after_the_space_around_it() {
 }
 
 #[test]
-fn a_word_is_lowercased_as_python_lowercased_it() {
+fn a_word_is_lowercased_by_unicode_16s_full_mapping() {
     // A Kelvin sign lowercases to k, so it names an operator and a bucket.
     assert_eq!(parsed("BUC\u{212a}ET:x"), vec![(Kind::Bucket, words("x"), None, false, true)]);
     assert_eq!(parsed("is:mar\u{212a}eting"), vec![(Kind::Bucket, words("newsletters/marketing"), None, false, true)]);
@@ -154,7 +152,7 @@ fn a_word_is_lowercased_as_python_lowercased_it() {
         parsed("bucket:\u{3a3}\u{391}\u{345}\u{3a3}\u{345}"),
         vec![(Kind::Bucket, words("\u{3c3}\u{3b1}\u{345}\u{3c2}\u{345}"), None, false, true)]
     );
-    // Python's Unicode 16, where U+0295 is a lowercase letter and Unicode 17's additions have no case.
+    // Unicode 16, where U+0295 is a lowercase letter and Unicode 17's additions have no case.
     assert_eq!(parsed("category:\u{295}\u{3a3}"), category("\u{295}\u{3c2}"));
     assert_eq!(parsed("category:\u{a7ce}\u{3a3}"), category("\u{a7ce}\u{3c3}"));
     assert_eq!(parsed("category:A\u{1acf}\u{3a3}"), category("a\u{1acf}\u{3c3}"));
@@ -162,8 +160,8 @@ fn a_word_is_lowercased_as_python_lowercased_it() {
 
 #[test]
 fn the_unicode_tables_are_for_unicode_17() {
-    // text.rs tells Unicode 17 from Python 3.14's Unicode 16. A toolchain on another version needs those tables
-    // made again, from what tests/unit/discovery/test_query_in_rust.py finds.
+    // text.rs tells Unicode 17 from Unicode 16. A toolchain on another version needs those tables made again: what
+    // its Unicode added to 16 with a lowercase mapping, or as Cased or Case_Ignorable.
     assert_eq!(char::UNICODE_VERSION, (17, 0, 0));
 }
 
@@ -191,12 +189,12 @@ fn a_time_with_no_offset_is_where_the_zone_places_it() {
 }
 
 #[test]
-fn seconds_round_to_the_nearest_float_then_lose_their_fraction_as_in_python() {
+fn seconds_round_to_the_nearest_float_then_lose_their_fraction() {
     // Far from 1970 the float can't hold x.99999, and the nearest is the next second.
     assert_eq!(parsed("before:9999-12-31T23:59:59.99999+00:00"), at(Kind::Before, 253_402_300_800));
     assert_eq!(parsed("before:9999-12-31T23:59:59.99998+00:00"), at(Kind::Before, 253_402_300_799));
     assert_eq!(parsed("after:0001-01-01T00:00:00.999999+00:00"), at(Kind::After, -62_135_596_799));
-    // int() cuts toward zero, so half a second before 1970 is 0.
+    // The fraction is cut toward zero, so half a second before 1970 is 0.
     assert_eq!(parsed("after:1969-12-31T23:59:59.5+00:00"), at(Kind::After, 0));
     assert_eq!(parsed("after:1969-12-31T23:59:59.5"), at(Kind::After, 0));
 }
@@ -211,7 +209,7 @@ fn midnight_at_24_00_is_the_next_day_even_from_a_day_or_a_month_0() {
 }
 
 #[test]
-fn a_date_reads_as_cpython_read_it_beyond_iso_8601() {
+fn a_date_reads_in_forms_beyond_iso_8601() {
     let cases = [
         ("after:2026-11-02T12:30:Z", 1_793_622_600),
         ("after:2026-11-02T12:Z", 1_793_620_800),
@@ -281,7 +279,7 @@ fn what_a_query_says_about_itself() {
 }
 
 #[test]
-fn each_kind_has_the_python_apps_name() {
+fn each_kind_has_its_name() {
     let kinds = [
         (Kind::Text, "text"),
         (Kind::Field, "field"),

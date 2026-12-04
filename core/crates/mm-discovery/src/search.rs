@@ -1,5 +1,5 @@
-//! Finding mail by what a person types (`mailmind.discovery.application.search` and `domain.search`): what a request
-//! asks, one result a message, and a page of them as the list shows each.
+//! Finding mail by what a person types: what a request asks, one result a message, and a page of them as the list
+//! shows each.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -19,7 +19,7 @@ pub const NO_SUBJECT: &str = "(no subject)";
 /// what was deleted or is junk isn't.
 pub const LANE_LEAVES_OUT: [&str; 2] = ["trash", "junk"];
 
-/// What a request asks once something is typed (`search.Asked`).
+/// What a request asks once something is typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Asked {
     pub q: String,
@@ -123,7 +123,7 @@ impl Search {
     }
 }
 
-/// The first `n` characters, as Python's `[:n]` cuts a string.
+/// The first `n` characters.
 pub(crate) fn cut(text: &str, n: usize) -> String {
     text.chars().take(n).collect()
 }
