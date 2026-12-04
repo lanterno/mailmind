@@ -134,12 +134,14 @@ struct Unsent: Equatable {
     var sends = 0
     var drafts = 0
 
-    /// What the tray lists of `account`.
+    /// What the tray lists of `account`. Its drafts are every save not on the server yet (`unpushed_drafts`), not
+    /// only those whose push is overdue: a draft saved in the last minute waits for its push too (#62). One being
+    /// discarded is going anyway.
     static func of(_ outbox: API.Outbox, account: String) -> Unsent {
         let mine = { (other: String) in other.caseInsensitiveCompare(account) == .orderedSame }
         let going: Set<String> = ["queued", "sending", "error"]
         return Unsent(sends: outbox.items.filter { mine($0.account) && going.contains($0.state) }.count,
-                      drafts: outbox.drafts.filter { mine($0.account) && !$0.discarding }.count)
+                      drafts: outbox.unpushedDrafts.filter { mine($0.account) && !$0.discarding }.count)
     }
 
     /// The tray as the core lists it now, or nil when it didn't answer.
