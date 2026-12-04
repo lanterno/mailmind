@@ -205,7 +205,8 @@
   (`ServerOps::move_by_msgid`, `relabel_by_msgid`), never as done. A read-only process refuses one that would ask a
   server (`READ_ONLY`, in `Reversals` and `Muting::reverse`) before it is tried: an
   entry goes back on the stack and the answer is the read-only 409, and a group keeps those members on the stack and
-  answers the 409 only when none of it went back. A group id must be unique for the database's
+  answers the 409 only when none of it went back. A group that partly went back says how many of its members wait
+  for a full run (`waiting_for_full_run`), so the page and the Mac app say so rather than to undo again. A group id must be unique for the database's
   life: the frontend's `undoGroup()` is a UUID, since the stack outlives a page load and a restart. A sweep pushes every
   child of its group at one write (`blocks::push_undo_many` in `mm-store`), as pushing each in turn would
   leave the stack, and caps itself at 500 a run (`sweeping::SWEEP_MAX`), since a click waits on its Undo.
