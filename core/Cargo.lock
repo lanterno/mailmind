@@ -1142,7 +1142,6 @@ dependencies = [
  "mm-smtp",
  "mm-store",
  "rcgen",
- "rusqlite",
  "rustls",
  "security-framework",
  "serde",
