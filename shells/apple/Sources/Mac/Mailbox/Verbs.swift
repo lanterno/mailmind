@@ -470,8 +470,12 @@ extension Mailbox {
     /// their own windows closed, and the reader on to what comes next. What is kept says how to settle it once the
     /// server answers: `went` when it took them, `comeBack` when it didn't.
     func depart(_ rows: [API.FolderRow]) -> Departure {
-        let copies = rows.map(MailCopy.init), leaving = Set(copies)
-        let after = nextOpen(leaving: rows)
+        depart(rows.map(MailCopy.init))
+    }
+
+    func depart(_ copies: [MailCopy]) -> Departure {
+        let leaving = Set(copies)
+        let after = nextOpen(leaving: leaving)
         let gone = Departure(copies: copies, left: after == nil ? nil : app?.selection.copy, to: after.flatMap { $0 },
                              windows: windowsShowing(leaving), list: app?.list, lane: lane)
         // Whether it can be undone isn't known yet: what its Undo opens again is kept once the server says (`went`).
@@ -559,12 +563,18 @@ extension Mailbox {
         return Conversation(account: row.account, thread: thread)
     }
 
-    /// Where the reader goes once `copies` leave the place shown by another area's verb (a snooze, Reply Later's Done):
-    /// worked out now, while the list and the lane still hold them, and gone to once the server has taken them, as
-    /// File goes.
-    func leaving(_ copies: [MailCopy]) -> @MainActor () -> Void {
-        let after = nextOpen(leaving: Set(copies))
-        return { [weak self] in self?.moveOn(after, leaving: copies) }
+    /// `copies` leave the place shown at another area's verb (a snooze, a mute, Reply Later's Done), at the click and
+    /// before the server is asked, as File's leave (`depart`): off the list and the lane, and the reader on to what
+    /// comes next. What it hands back settles it once the server answers: kept gone when it took them, back when it
+    /// refused (`comeBack`).
+    func leaving(_ copies: [MailCopy]) -> @MainActor (ServerSaid) -> Void {
+        let gone = depart(copies)
+        return { [weak self] said in
+            switch said {
+            case .took(let undoable): self?.went(gone, undoable: undoable)
+            case .refused: self?.comeBack(gone)
+            }
+        }
     }
 
     /// Open what comes next, chosen as a click on its row chooses it, or close the message. Where what moved it on

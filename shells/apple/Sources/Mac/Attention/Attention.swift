@@ -49,6 +49,13 @@ enum AttentionStack: String, Hashable, Sendable, CaseIterable {
     }
 }
 
+/// How the server answered a verb that took mail off the place shown at a person's click, before it had: it took it,
+/// and whether Undo can bring it back, or it refused, and the mail comes back.
+enum ServerSaid: Equatable, Sendable {
+    case took(undoable: Bool)
+    case refused
+}
+
 /// What a person asks of attention for the messages chosen: snooze and its undoing, mute, Reply Later, a follow-up
 /// dismissed. Each goes to the route the page sends it to and says how it went in the page's words; what can be taken
 /// back offers Undo. The lists are read again after each, as the page's `readAgain` does.
@@ -63,10 +70,10 @@ final class AttentionModel {
     @ObservationIgnored let link: CoreLink
     @ObservationIgnored let notices: DeskNotices
     @ObservationIgnored var changed: () -> Void = {}
-    /// What the window does once a verb takes mail off the place it shows (a snooze, a mute, Reply Later's Done),
-    /// worked out before the verb is sent, while the list still holds it, and run once the server has taken it: the
-    /// desk's moves on as File does (`Mailbox.leaving`).
-    @ObservationIgnored var leaving: @MainActor ([MailCopy]) -> @MainActor () -> Void = { _ in {} }
+    /// A verb that takes mail off the place the window shows (a snooze, a mute, Reply Later's Done) takes it off at
+    /// the click, before the server is asked, and the reader moves on as File's does; what it hands back is told how
+    /// the server answered, and a refusal brings the mail back (`Mailbox.leaving`).
+    @ObservationIgnored var leaving: @MainActor ([MailCopy]) -> @MainActor (ServerSaid) -> Void = { _ in { _ in } }
     /// The subject of the one message a verb acts on when it isn't the one on screen, for words that say which
     /// (`Mailbox.subjectAway`); nil when it is, or for several.
     @ObservationIgnored var naming: @MainActor ([MailCopy]) -> String? = { _ in nil }
@@ -97,7 +104,7 @@ final class AttentionModel {
         }
         // Snoozed, it leaves the list until it wakes, and the words say until when, and which (`SnoozeWords`).
         let subject = naming(copies)
-        await act(copies, left: leaving(copies),
+        await act(copies, leaves: true,
                   fail: { Self.couldnt(String(localized: "Couldn’t snooze"), $0) }) { routes in
             let snoozed = try await routes.post(API.Post.Snooze.self, body)
             return (SnoozeWords.said(until: snoozed.until, count: copies.count, subject: subject),
@@ -114,7 +121,7 @@ final class AttentionModel {
         } else {
             API.NamesThreadOrMessages(copies: copies.map(\.aCopy))
         }
-        await act(copies, left: leaving(copies), fail: { _ in String(localized: "Couldn’t unsnooze") }) { routes in
+        await act(copies, leaves: true, fail: { _ in String(localized: "Couldn’t unsnooze") }) { routes in
             _ = try await routes.post(API.Post.Unsnooze.self, body)
             return (String(localized: "Unsnoozed"), nil)
         }
@@ -125,7 +132,7 @@ final class AttentionModel {
     /// the list shown, so the reader moves on as the page's mute does.
     func mute(_ copies: [MailCopy]) async {
         if copies.count == 1 {
-            await act(copies, left: leaving(copies),
+            await act(copies, leaves: true,
                       fail: { Self.couldnt(String(localized: "Couldn’t mute"), $0) }) { routes in
                 _ = try await routes.post(API.Post.Mute.self, API.MuteBody(folder: copies[0].folder, key: copies[0].key,
                                                                            uid: copies[0].uid))
@@ -134,7 +141,7 @@ final class AttentionModel {
             return
         }
         let group = newUndoGroup()
-        await act(copies, left: leaving(copies), fail: { _ in String(localized: "Couldn’t mute") }) { routes in
+        await act(copies, leaves: true, fail: { _ in String(localized: "Couldn’t mute") }) { routes in
             var done = 0
             for copy in copies {
                 do {
@@ -145,13 +152,15 @@ final class AttentionModel {
                     throw refusal
                 } catch {}
             }
-            return ("Muted " + countNoun(done, "thread", "threads"), done > 0 ? String(localized: "Mute") : nil)
+            // None muted is none taken: they all come back.
+            guard done > 0 else { throw NoneTaken() }
+            return ("Muted " + countNoun(done, "thread", "threads"), String(localized: "Mute"))
         }
     }
 
     /// Off the Muted stack, the one place it is offered, so it leaves the list shown.
     func unmute(_ copies: [MailCopy]) async {
-        await each(copies, said: String(localized: "Unmuted"), left: leaving(copies),
+        await each(copies, said: String(localized: "Unmuted"), leaves: true,
                    fail: { _ in String(localized: "Couldn’t unmute") }) {
             _ = try await $0.post(API.Post.Unmute.self, API.NamesAThread(folder: $1.folder, key: $1.key, uid: $1.uid))
         }
@@ -168,7 +177,7 @@ final class AttentionModel {
 
     /// Done with it: off the Reply Later stack, the one place it is offered, so it leaves the list shown.
     func replyLaterDone(_ copies: [MailCopy]) async {
-        await each(copies, said: String(localized: "Done"), left: leaving(copies),
+        await each(copies, said: String(localized: "Done"), leaves: true,
                    fail: { _ in String(localized: "Couldn’t update") }) {
             _ = try await $0.post(API.Post.Replylater.self,
                                   API.ReplyLaterBody(folder: $1.folder, key: $1.key, on: false, uid: $1.uid))
@@ -178,7 +187,7 @@ final class AttentionModel {
     /// No longer waiting on a reply to it: off the Waiting stack, the one place it is offered, so it leaves the list
     /// shown.
     func dismissFollowup(_ copies: [MailCopy]) async {
-        await each(copies, said: String(localized: "Dismissed"), left: leaving(copies),
+        await each(copies, said: String(localized: "Dismissed"), leaves: true,
                    fail: { _ in String(localized: "Couldn’t dismiss") }) {
             _ = try await $0.post(API.Post.FollowupsDismiss.self,
                                   API.NamesAThread(folder: $1.folder, key: $1.key, uid: $1.uid))
@@ -188,9 +197,9 @@ final class AttentionModel {
     // MARK: Asking
 
     /// One request for each copy, in turn.
-    private func each(_ copies: [MailCopy], said: String, left: (@MainActor () -> Void)? = nil,
+    private func each(_ copies: [MailCopy], said: String, leaves: Bool = false,
                       fail: (String) -> String, _ send: (any RouteCaller, MailCopy) async throws -> Void) async {
-        await act(copies, left: left, fail: fail) { routes in
+        await act(copies, leaves: leaves, fail: fail) { routes in
             for copy in copies {
                 try await send(routes, copy)
             }
@@ -199,21 +208,28 @@ final class AttentionModel {
     }
 
     /// Ask, then say how it went: the words and what Undo takes back, if it can (Edit ▸ Undo's name for it), or the
-    /// failure in the page's words. Once done, the window goes where `left` says, as mail that left the place it shows.
-    private func act(_ copies: [MailCopy], left: (@MainActor () -> Void)? = nil, fail: (String) -> String,
+    /// failure in the page's words. A verb that `leaves` the place shown takes the mail off it at the click, as File
+    /// does, before the server has answered; a refusal brings it back.
+    private func act(_ copies: [MailCopy], leaves: Bool = false, fail: (String) -> String,
                      _ call: (any RouteCaller) async throws -> (String, String?)) async {
         guard let routes = link.routes, !copies.isEmpty, !acting else { return }
         acting = true
         defer { acting = false }
+        let settle = leaves ? leaving(copies) : nil
         do {
             let (said, undo) = try await call(routes)
             notices.say(said, undo: undo)
-            left?()
+            settle?(.took(undoable: undo != nil))
         } catch {
-            notices.say(ReadOnlyWords.said(error, else: fail(DeskRefusal.message(error))), refused: true)
+            let why = error is NoneTaken ? fail("") : fail(DeskRefusal.message(error))
+            notices.say(ReadOnlyWords.said(error, else: why), refused: true)
+            settle?(.refused)
         }
         changed()
     }
+
+    /// Several asked one at a time, and the server took none of them.
+    private struct NoneTaken: Error {}
 
     /// "Couldn't snooze: why", or only "Couldn't snooze" when there are no words for why.
     static func couldnt(_ what: String, _ why: String) -> String {

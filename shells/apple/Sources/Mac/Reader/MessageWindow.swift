@@ -97,13 +97,12 @@ final class MessageWindowVerbs {
             if let undo { mailbox?.offerUndo(undo) }
         }
         attention.changed = { [weak mailbox] in mailbox?.readAgain() }
-        // Snoozed, it leaves: the mail window moves on if it had it open, and this window closes.
+        // Snoozed, it leaves at the click: the mail window moves on if it had it open, and this window closes; a
+        // refusal opens it again (`Mailbox.comeBack`).
         attention.leaving = { [weak self, weak mailbox] copies in
             let there = mailbox?.leaving(copies)
-            return {
-                there?()
-                self?.left = true
-            }
+            self?.left = true
+            return { said in there?(said) }
         }
         mailbox.opened(window: self)
     }

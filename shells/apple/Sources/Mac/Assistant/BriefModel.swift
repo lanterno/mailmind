@@ -48,10 +48,10 @@ final class BriefModel {
     @ObservationIgnored let link: CoreLink
     @ObservationIgnored let notices: DeskNotices
     @ObservationIgnored var changed: () -> Void = {}
-    /// What the window does once a card's message is filed (a commitment's Done), worked out before it is sent, while
-    /// the list still holds it, and run once the server has taken it: the message open moves on as File moves it on,
-    /// or closes (`Mailbox.leaving`).
-    @ObservationIgnored var leaving: @MainActor ([MailCopy]) -> @MainActor () -> Void = { _ in {} }
+    /// A card's message filed (a commitment's Done) leaves the window at the click, before the server is asked: the
+    /// message open moves on as File moves it on, or closes; what it hands back is told how the server answered, and
+    /// a refusal brings it back (`Mailbox.leaving`).
+    @ObservationIgnored var leaving: @MainActor ([MailCopy]) -> @MainActor (ServerSaid) -> Void = { _ in { _ in } }
     @ObservationIgnored private let defaults: UserDefaults
     static let tidyDismissedKey = "mm_tidy_dismissed"
 
@@ -336,9 +336,10 @@ final class BriefModel {
                 ? try await routes.post(API.Post.Trash.self, body)
                 : try await routes.post(API.Post.Archive.self, body)
             notices.say(Self.filedWords(verb, filed), undo: filed.undoable ? Mailbox.words(verb).undo : nil)
-            left()
+            left(.took(undoable: filed.undoable))
         } catch {
             filing.remove(copy)
+            left(.refused)
             notices.say(ReadOnlyWords.said(error, else: verb == .trash ? String(localized: "Couldn’t delete")
                                                                      : String(localized: "Couldn’t archive")), refused: true)
         }

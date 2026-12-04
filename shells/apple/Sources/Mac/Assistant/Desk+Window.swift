@@ -92,8 +92,8 @@ final class Desk {
         attention.changed = readAgain
         // Snoozed, or done with in Reply Later, the message open moves on as File moves on; and filed from a card, as
         // a commitment's Done files it.
-        attention.leaving = { [weak self] copies in self?.app?.mailbox.leaving(copies) ?? {} }
-        brief.leaving = { [weak self] copies in self?.app?.mailbox.leaving(copies) ?? {} }
+        attention.leaving = { [weak self] copies in self?.app?.mailbox.leaving(copies) ?? { _ in } }
+        brief.leaving = { [weak self] copies in self?.app?.mailbox.leaving(copies) ?? { _ in } }
         // A snooze from a row's clock or the brief says which message it was.
         attention.naming = { [weak self] copies in self?.app?.mailbox.subjectAway(copies) }
         // A conversation's row snoozes the whole conversation, as the page's does.
