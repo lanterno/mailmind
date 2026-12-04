@@ -25,6 +25,8 @@ just setup                        # install the test tools, node_modules and Chr
 ```bash
 core/target/release/mailmind-server [port]                 # the server as last built (`just run` builds it)
 core/target/release/mailmind-server db check-upgrade       # try the next start's migrations on a copy; counts and checks
+core/target/release/mailmind-server db compact             # give back the room deleted mail left in the database file
+core/target/release/mailmind-server db rethread            # regroup every stored copy into conversations
 core/target/release/mailmind-server page-limits            # the limits the page holds a person to, as `just gen-api` writes them
 ```
 

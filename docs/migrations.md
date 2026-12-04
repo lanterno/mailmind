@@ -71,6 +71,11 @@ The database's code is `mm-store` (`core/crates/mm-store`); `App::assemble` read
   table and passes; one the migrations add fails. It exits 0 when every check passed, 1 when one didn't and 2 when
   there was nothing it could check. The owner runs it on the real database before
   an upgrade; no agent does.
+- `mailmind-server db compact [--db PATH]` and `db rethread [--db PATH]` (`mm_store::maintenance`) change the database
+  itself, and only one at this build's version: an older one is the next start's to upgrade first. `compact` is
+  `VACUUM` and a truncating checkpoint, so a full disk or a server that is writing leaves the file as it was;
+  `rethread` regroups each account's copies in one write block (`Threader::regroup`), moving what is kept under a
+  thread that another absorbs. Each prints sizes and counts only, and exits as `check-upgrade` does.
 - `msg_fts` keeps no copy of the mail (`content=''`, `contentless_delete=1`, SQLite 3.43 or newer, which
   `migrate::SQLITE_NEEDED` says and `Database::ready` checks). Read rowids and ranks from it and columns from `messages`; its own columns read as NULL, and `snippet()`
   and `highlight()` have nothing to work on.
