@@ -1,16 +1,17 @@
 """A tripwire for the test process: no test may touch the owner's mail data or the Bridge password
 file, reach past this machine or a model server that may run on it, or start a credential helper or the claude CLI.
 
-conftest.py installs it before any MailMind module is imported. Python audit hooks see every
+conftest.py installs it before any test runs. Python audit hooks see every
 open(), sqlite3.connect(), SQLCipher's connect, rename, delete, socket connect, DNS lookup and process start in the
-process, so a module path a fixture forgot to redirect fails the test instead of reading or
+process, so a path a fixture forgot to redirect fails the test instead of reading or
 writing real mail. Each refusal raises, so the access never happens, and is recorded, so a caller
 that swallows the exception still fails the test (see the autouse fixture in conftest.py).
-A hook can't be removed, which is the point. A process whose record no test reads (the server the demo starts) installs
+A hook can't be removed, which is the point. A process whose record no test reads installs
 it `loud`, so each refusal is also said on standard error as it happens, swallowed or not.
 
-It also puts a stand-in in the login Keychain's place (fake_keychain.py, `KEYCHAIN`), before any MailMind module asks
-it for a secret: a test, or a server a test starts, keeps and reads its secrets there, and never reaches the real one.
+It also makes the stand-in for the login Keychain (fake_keychain.py, `KEYCHAIN`): the fakes keep the world's
+passwords there, and a server a test starts reads them from the file MAILMIND_TEST_KEYCHAIN names (mm-served has a
+tripwire and a stand-in of its own, in Rust), so nothing reaches the real one.
 
 One gap: socket.connect() given a host *name* resolves it in C before its audit event fires.
 imaplib, smtplib and urllib all resolve through socket.getaddrinfo first, which is checked.
@@ -34,7 +35,7 @@ PRIVATE = ("mailmind.db", "mailmind.db-*", "mailmind.config.json*", "mailmind_ru
            "mailmind_views.json", "mailmind_snippets.json", "*.jsonl", "*.sqlite", "*.db-journal", ".cfg-*.tmp", ".views-*.tmp",
            ".snippets-*.tmp",
            "mailmind.log", "mailmind.log.*")
-# The owner's secrets kept in a file: the Proton Bridge's password, which mailmind.accounts.adapters.secrets reads last.
+# The owner's secrets kept in a file: the Proton Bridge's password, the last place MailMind looks for it.
 SECRET_FILES = {os.path.realpath(os.path.expanduser("~/.config/mailmind/proton_bridge_pass")).lower()}
 # A real AI call, a 1Password read and a Keychain read.
 PROGRAMS = ("claude", "op", "security")
@@ -195,18 +196,16 @@ def install(*, loud=False):
 
 
 def _stand_in_for_the_keychain():
-    """Every secret MailMind keeps or reads goes to the stand-in, in this process and in every one that installs this."""
+    """The stand-in every secret of a test's goes to, in this process: the fakes keep the accounts' passwords in it, and
+    a server the test starts shares it through its file."""
     global KEYCHAIN
     from fake_keychain import FakeKeychain
-    from mailmind.platform import keychain
     KEYCHAIN = FakeKeychain()
-    keychain.use(KEYCHAIN)
 
 
 def _guard_the_driver():
-    """SQLCipher's driver (the database MailMind opens) raises no audit event when it connects, so its connect is
-    wrapped instead, in the driver and in MailMind's module that takes it: a database the tripwire guards is refused
-    there too."""
+    """SQLCipher's driver (the database a test opens, support/stored.py) raises no audit event when it connects, so its
+    connect is wrapped instead: a database the tripwire guards is refused there too."""
     from sqlcipher3 import dbapi2
     real = dbapi2.connect
 
@@ -216,5 +215,3 @@ def _guard_the_driver():
             _refuse(f"sqlcipher3.connect {where!r}")
         return real(database, *args, **kwargs)
     dbapi2.connect = connect
-    if "mailmind.platform.db.driver" in sys.modules:       # taken already, by a module conftest imports first
-        sys.modules["mailmind.platform.db.driver"].connect = connect

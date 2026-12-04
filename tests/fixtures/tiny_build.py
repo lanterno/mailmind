@@ -1,6 +1,6 @@
-"""A build of the app small enough to write for a test: what `just build-web` leaves in mailmind/http/dist, holding only what a
-test of the server reads, so the suite needs no node. conftest makes every test's `webroot.DIST` this, and a child process
-sets it itself. The browser tests serve the real build (`serve_the_build`)."""
+"""A build of the app small enough to write for a test: what `just build-web` makes, holding only what a test of the
+server reads, so the API suite needs no node. The server a suite starts serves it (MAILMIND_TEST_DIST, support/served.py).
+The browser tests serve the real build (tests/e2e/browser/conftest.py, `built`)."""
 import os
 
 PAGE = ('<!doctype html><html lang="en"><head><meta name="csrf" content="__CSRF_TOKEN__">'

@@ -1,12 +1,25 @@
-"""Every route the app has. What walks the routes asks here, so a route added tomorrow is walked, with no edit to the test."""
+"""Every route the server has, read from the API's own document (api/openapi.json). What walks the routes asks here, so a
+route added tomorrow is walked, with no edit to the test."""
+import functools
+import json
+import os
 import re
 
-from mailmind.bootstrap import web
-from mailmind.http.route import Route
+DOCUMENT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "api", "openapi.json")
+METHODS = ("get", "post", "put", "patch", "delete", "head", "options")
+
+
+@functools.cache
+def document():
+    with open(DOCUMENT, encoding="utf-8") as f:
+        return json.load(f)
 
 
 def every_route():
-    return [route for router in web.ROUTERS for route in router.routes]
+    """Every route, as (method, its path as the document writes it, its operation)."""
+    return [(method.upper(), path, operation)
+            for path, item in document()["paths"].items()
+            for method, operation in item.items() if method in METHODS]
 
 
 def concrete(path, value=1):
@@ -16,31 +29,26 @@ def concrete(path, value=1):
 
 def paths(value=1):
     """Every route, as (method, a path it answers)."""
-    return {(method, concrete(route.path, value)) for route in every_route() for method in route.methods}
+    return {(method, concrete(path, value)) for method, path, _ in every_route()}
+
+
+def resolved(schema):
+    """A schema, with a `$ref` into the document's components followed to what it names."""
+    while "$ref" in schema:
+        at = document()
+        for part in schema["$ref"].removeprefix("#/").split("/"):
+            at = at[part]
+        schema = at
+    return schema
 
 
 def posted_fields():
-    """Every POST route, as {a path it answers: the fields its body's model names}: what the page may send each, which the API's
-    generated schema says too. A route that reads no body names none."""
+    """Every POST route, as {a path it answers: the fields its body's schema names}: what the page may send each. A route
+    that reads no body names none."""
     fields = {}
-    for route in every_route():
-        if "POST" in route.methods:
-            model = route.body_field.field_info.annotation if route.body_field else None
-            fields[concrete(route.path)] = sorted(getattr(model, "model_fields", {}))
+    for method, path, operation in every_route():
+        if method == "POST":
+            content = operation.get("requestBody", {}).get("content", {})
+            schema = resolved(content.get("application/json", {}).get("schema", {}))
+            fields[concrete(path)] = sorted(schema.get("properties", {}))
     return fields
-
-
-def stand_in(monkeypatch, reached):
-    """Every route reaches `reached(route, scope, send)`, an async function, and goes no further: not to its model, which a body is
-    otherwise held to."""
-    async def handle(route, scope, receive, send):
-        await reached(route, scope, send)
-    monkeypatch.setattr(Route, "handle", handle)
-
-
-def raise_on_every_route(monkeypatch, make):
-    """Every handler raises what `make()` gives. Its model has its say first, so a body must get past it."""
-    def boom(*args, **kwargs):
-        raise make()
-    for route in every_route():
-        monkeypatch.setattr(route, "work", boom)

@@ -1,9 +1,8 @@
 """Browser fixtures: one Chromium and one build of the app for the session, and per test a page on the
 app fixture's server (the fake IMAP world, a temporary database, the frozen clock). That server is a program the suite
-starts and stops, as tests/api does (support/served.py): the Python one, or the one MAILMIND_TEST_SERVER names, so the
-page is held to the same answers from any server. A test reaches it as tests/api's do: through the page, HTTP, the
-fakes and the protocol (app.clock, app.work, app.settle, app.restart), reading the database but never calling or
-patching a MailMind module to make the server act.
+starts and stops, as tests/api does (support/served.py): the Rust server behind its test launcher. A test reaches it
+as tests/api's do: through the page, HTTP, the fakes and the protocol (app.clock, app.work, app.settle, app.restart),
+reading the database (support/stored.py) but never reaching into the server to make it act.
 
 The page may reach only the app's own origin: any other request is answered with an empty response
 here and listed in `page.blocked`, which `clean` holds empty, so no test sends anything off the machine. The page's clock is set to the server's NOW, so "today"
@@ -22,6 +21,7 @@ import pytest
 
 import conftest
 import served
+import stored
 
 SANDBOX_REFUSAL = re.compile(r"Blocked script execution in '(about:srcdoc|about:blank|[^']*/api/message/(?:body|attachment/preview)\.html\?[^']*)' because the "
                              r"document's frame is sandboxed and the 'allow-scripts' permission is not set\.")
@@ -32,9 +32,8 @@ CSP_VIOLATION = "violates the following Content Security Policy directive"
 @pytest.fixture(scope="session")
 def built(tmp_path_factory):
     """The app, built once for the session into a folder of its own, so a build on this machine doesn't matter."""
-    from mailmind.platform import webroot
     out = tmp_path_factory.mktemp("dist")
-    web = os.path.join(webroot.REPO, "web")
+    web = os.path.join(served.ROOT, "web")
     if not os.path.isdir(os.path.join(web, "node_modules")):
         pytest.skip("web/node_modules isn't installed")
     subprocess.run([shutil.which("npx"), "vite", "build", "--outDir", str(out), "--emptyOutDir"], cwd=web, check=True,
@@ -64,8 +63,7 @@ def chromium(browser_runtime):
 
 def place_route(place):
     """The route a place holds, as the server keeps it, or None for one it doesn't hold. Read only: opening it would mark it."""
-    from mailmind.platform.db.uow import UnitOfWork
-    with UnitOfWork().read() as c:
+    with stored.read() as c:
         row = c.execute("SELECT route FROM places WHERE id=?", (place,)).fetchone()
     return None if row is None else json.loads(row[0])
 

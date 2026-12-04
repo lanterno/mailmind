@@ -1,5 +1,5 @@
 """A stand-in for an OpenAI-compatible Chat Completions API on a loopback port (#49): what MailMind asks OpenAI, Gemini,
-a model on this Mac and any other compatible service through (mailmind.assistant.adapters.openai_chat), at the base URL `url`, which ends
+a model on this Mac and any other compatible service through (core/crates/mm-openai), at the base URL `url`, which ends
 in /v1 as OpenAI's does.
 
 It keeps every request it receives (method, path, headers and JSON body), in order, so a test can check what the app sent.

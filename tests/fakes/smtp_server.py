@@ -1,7 +1,7 @@
 """A scripted SMTP submission server on a loopback port, for tests that drive MailMind's real
-smtplib code (compose.adapters.smtp, the outbox).
+SMTP client (core/crates/mm-smtp, the outbox).
 
-It speaks what smtplib sends: EHLO/HELO, STARTTLS, AUTH PLAIN and LOGIN, MAIL FROM, RCPT TO,
+It speaks what that client sends: EHLO/HELO, STARTTLS, AUTH PLAIN and LOGIN, MAIL FROM, RCPT TO,
 DATA (dot-stuffed), RSET, NOOP and QUIT. STARTTLS is required before AUTH, so a password never
 crosses in the clear, and AUTH before MAIL. The certificate is a throwaway from trustme; the app
 trusts any certificate on loopback, as it does for Proton Bridge.

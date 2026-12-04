@@ -10,8 +10,8 @@ leak, whichever code put it there.
 A test that makes a world (conftest's `world`, and the end-to-end framework's) watches them with `watching`, and when it
 ends `Watch.check` looks for each where it must never be:
 
-- in a log: mailmind.log and its rotations in the world's home, the output of a server the suite started (`log_file`),
-  and what the app in the test's own process logged (`text`);
+- in a log: mailmind.log and its rotations in the world's home, and the output of the server the suite started
+  (`log_file`);
 - in an answer: a password or a key in any answer the test's client got (`answer`, which app_client calls), the phrase
   in one that refused (a status of 400 or more);
 - in a request to an AI provider (each fake in PROVIDERS, by its `seen`): a password anywhere; a key anywhere but the
@@ -19,8 +19,7 @@ ends `Watch.check` looks for each where it must never be:
   `asks_ai_about("<corpus file>")`). conftest lists the session's fake Claude API there before each test, and the
   fixtures that make another fake provider add it.
 
-A finding names the canary and where it was found, never the value, so a failure prints no secret. Nothing here imports
-MailMind, so the served launcher may use it.
+A finding names the canary and where it was found, never the value, so a failure prints no secret.
 """
 import contextlib
 import glob
@@ -66,22 +65,17 @@ class _Provider:
 
 @dataclass
 class Watch:
-    """What one test's world is watched over: its home, the logs and texts beside it, the answers its client got, the AI
+    """What one test's world is watched over: its home, the logs beside it, the answers its client got, the AI
     providers it reached and the messages the test asked the AI about."""
     home: str
     asked: frozenset = frozenset()
     canaries: list = field(default_factory=every)
     logs: list = field(default_factory=list)
-    texts: list = field(default_factory=list)
     answers: list = field(default_factory=list)
 
     def log_file(self, path):
         if str(path) not in self.logs:
             self.logs.append(str(path))
-
-    def text(self, where, supplier):
-        """Text read at the check, named `where`: lines the app in this process logged."""
-        self.texts.append((where, supplier))
 
     def answer(self, method, path, status, payload):
         self.answers.append((f"{method} {path.split('?', 1)[0]}", status, payload))
@@ -108,8 +102,6 @@ class Watch:
                     yield os.path.basename(path) if os.path.dirname(path) == self.home else path, f.read()
             except FileNotFoundError:
                 continue
-        for where, supplier in self.texts:
-            yield where, supplier().encode("utf-8", "replace")
 
     def _in_request(self, p, req):
         body = json.dumps(req.body, ensure_ascii=False)

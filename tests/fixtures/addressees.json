@@ -1,5 +1,5 @@
 {
-  "about": "Whom a stored message went to, from its To and Cc as the store keeps them: one decoded text, a space between the two. Each case is the text, and each person it names once, in order, as [name, address] with null for no name. Read by tests/unit/kernel/test_addressees.py and core/crates/mm-kernel/tests/addressees.rs, so both servers name them the same.",
+  "about": "Whom a stored message went to, from its To and Cc as the store keeps them: one decoded text, a space between the two. Each case is the text, and each person it names once, in order, as [name, address] with null for no name. Read by core/crates/mm-kernel/tests/addressees.rs.",
   "cases": [
     {"why": "a To of two", "text": "Lin Mori <lin@example.test>, Ada Park <ada@example.test>",
      "people": [["Lin Mori", "lin@example.test"], ["Ada Park", "ada@example.test"]]},

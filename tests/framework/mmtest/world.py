@@ -24,20 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 BUILD = os.path.join(ROOT, "build", "mm")
 # The world's clock stands here until a scenario moves it: conftest.NOW, a Monday noon the corpus is dated around.
 NOW = datetime(2026, 11, 2, 12, 0, tzinfo=timezone.utc)
-SERVER = os.path.join(ROOT, "core", "target", "debug", "mm-served")
 CORPORA = ("tiny",)
-
-
-def server_command():
-    """The Rust server's launcher: MAILMIND_TEST_SERVER when it names one, else the debug build in this worktree."""
-    named = os.environ.get("MAILMIND_TEST_SERVER")
-    if named:
-        if "mm-served" not in named:
-            raise RuntimeError(f"the page runs on the Rust server only; MAILMIND_TEST_SERVER names {named}")
-        return named
-    if not os.access(SERVER, os.X_OK):
-        raise RuntimeError(f"no {SERVER}: build it with `cargo build -p mm-served` in core/ (`just e2e` does)")
-    return SERVER
 
 
 def _web_sources():
@@ -225,15 +212,15 @@ class World:
         from fakes.imap_server import FakeIMAPServer
         from fakes.smtp_server import FakeSMTPServer
         from fixtures import world as corpus
-        from mailmind.platform import settings
         import canaries
         import fake_keychain
         import guard
         import served
+        import stored
         stack = self._stack
         os.makedirs(self.home, exist_ok=True)
         stack.enter_context(_variable(fake_keychain.VARIABLE, os.path.join(self.home, "keychain.json")))
-        stack.enter_context(settings.use(settings.Settings(home=self.home)))
+        stack.enter_context(stored.at(self.home))
         database, placed = self.template
         for suffix in ("", "-wal", "-shm"):
             with contextlib.suppress(FileNotFoundError):
@@ -258,8 +245,6 @@ class World:
             # The Mac app reads what it offers as it opens, so a new world is past the first run before it starts.
             self._config_preferences(guide_offered=True)
         else:
-            # served.command() reads the launcher from here: the Rust one, always.
-            stack.enter_context(_variable("MAILMIND_TEST_SERVER", server_command()))
             env = {**os.environ, "MAILMIND_HOME": self.home, "MAILMIND_TEST_DIST": dist,
                    "MAILMIND_TEST_GUARDED": self.guarded}
             env.setdefault("MAILMIND_TEST_LOCAL_AI", "")      # set and empty: no model server on this Mac is asked
@@ -273,10 +258,12 @@ class World:
 
     def _config_preferences(self, **chosen):
         """Preferences written into the home's config, as the app keeps them, while no app runs over it."""
-        from mailmind.accounts.domain import preferences
         with open(self._config_path()) as f:
             written = json.load(f)
-        preferences.apply(written, chosen)
+        block = written.get("preferences")
+        if not isinstance(block, dict):
+            block = written["preferences"] = {}
+        block.update(chosen)
         with open(self._config_path(), "w") as f:
             json.dump(written, f, indent=2)
 
@@ -334,20 +321,15 @@ class World:
     def judge(self, delivered, importance=5, category="action-needed", action="Reply"):
         """What the AI's triage said of a message, as a round of it would leave it: importance 4 or more needs you. Kept
         while the app is stopped, since a triage round would judge every message."""
-        from mailmind.bootstrap.assistant import answers
-        from mailmind.bootstrap.mailbox import store
+        import stored
         with self.doing(f"triage says {delivered.subject!r} is importance {importance}, {category}"), self.app.stopped():
-            c = store.conn()
-            try:
+            with stored.write() as c:
                 row = c.execute("SELECT pk FROM messages WHERE account=? AND folder=? AND uid=?",
                                 (delivered.account, delivered.folder, delivered.uid)).fetchone()
                 if row is None:
                     raise AssertionError(f"{delivered.subject!r} has no row: was it synced?")
-                answers.save_summary(c, row["pk"], "A summary.", importance, category, action, "claude-opus-5-5",
-                                     self.clock.now.isoformat())
-                c.commit()
-            finally:
-                c.close()
+                stored.save_summary(c, row["pk"], "A summary.", importance, category, action, "claude-opus-5-5",
+                                    self.clock.now.isoformat())
 
     def run(self, job, *args):
         """One pass of a paused background job: outbox, commands, drafts, snoozes, sync <account> <folder>, kicked…"""

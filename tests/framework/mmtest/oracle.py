@@ -63,9 +63,9 @@ class Truth:
 
 def read(world, shown):
     """`Truth` at this moment, from the world's database (read only) and its fakes."""
-    from mailmind.platform.db import database
+    import stored
     sent = [_plain(s.data) for s in world.smtp.sent]
-    c = database.keyed(os.path.join(world.home, "mailmind.db"), read_only=True)
+    c = stored.keyed(os.path.join(world.home, stored.NAME), read_only=True)
     try:
         drafts = [r[0] or "" for r in c.execute("SELECT own_text FROM drafts")]
         drafts += [r[0] or "" for r in c.execute("SELECT own_text FROM draft_journal WHERE discard = 0")]

@@ -1,18 +1,61 @@
-"""A MailMind server as the API suite (tests/api) meets it: a program it starts, on loopback, over a data directory the
-suite made, that it reaches only over HTTP, as the page does, and through the line protocol every server under test speaks
-on standard input and output (serve_python.py says what it is).
+"""The MailMind server as the suites meet it: a program they start, on loopback, over a data directory the suite made,
+that they reach only over HTTP, as the page does, and through the line protocol its launcher speaks on standard input and
+output.
 
-Nothing here imports MailMind. The program is the Python server's launcher unless MAILMIND_TEST_SERVER names another
-command, so the same tests can be run against a server written in another language.
+The program is `mm-served` (core/crates/mm-served): the Rust server (core/crates/mm-server) with a frozen clock, a
+tripwire, the Keychain's stand-in and a sanitizer a test can take away, each handed to it through its seams. The suites
+run the debug build, `core/target/debug/mm-served`, which `cargo build --manifest-path core/Cargo.toml -p mm-served`
+makes. Nothing here is the server's code.
+
+The suite starts it with these in its environment, beside MAILMIND_HOME and MAILMIND_DB_KEY:
+
+    MAILMIND_TEST_NOW       the time its clock stands at, frozen (ISO 8601)
+    MAILMIND_TEST_DIST      the build of the page it serves
+    MAILMIND_TEST_PORT      the loopback port to listen on, when the suite restarts it; else any free one
+    MAILMIND_TEST_GUARDED   folders whose data files the tripwire refuses, besides the repo root (os.pathsep between)
+    MAILMIND_TEST_KEYCHAIN  the file the Keychain's stand-in keeps its items in (fake_keychain.py)
+    MAILMIND_TEST_DNS       the one nameserver a domain's mail servers are asked of (`host:port`, the suite's fake on
+                            loopback); with none named, none is asked and every domain's are none
+    MAILMIND_TEST_LOCAL_AI  the model servers on this Mac that GET /api/ai/local asks, as `name=url` pairs between `;`
+                            (the suite's fakes on loopback), in place of the ones there may be; set and empty, it asks none
+
+It writes `ready <port>` on standard output once it answers, then reads one command a line from standard input and answers
+each with one line:
+
+    clock <ISO 8601>    ok: its clock stands at that time from now on
+    work <job> <JSON>   ok once one pass of a background job has run, given the arguments in the JSON list; else
+                        `failed <why>`. The jobs (core/crates/mm-testworld/src/jobs.rs): outbox (send what is due),
+                        commands (carry queued changes to the mail servers), drafts (put saved drafts that are due on
+                        their mail servers), snoozes (wake what is due), follow-ups (note replies and expiries), assess
+                        (triage mail AI hasn't summarized), sync (one folder: ["<account>", "<folder>"]), reconcile (the
+                        ghost pruner's round over one account, which yields to a user's change as it would:
+                        ["<account>"]), tidy (file the day's low-priority mail, for someone who turned Tidy by itself
+                        on), draft-ahead (draft one reply ahead, for someone who turned drafting ahead on), forget (what
+                        went a month ago let go), backfill (fetch the bodies of up to a dozen stored messages that have
+                        none, each account in turn), warm (sync the Drafts, Archive and Sent of each account asking to be
+                        warmed, those due this round), retry (a try of each account whose server didn't answer), kicked
+                        (a pass of each job above that the app asked to run now since the last, as a worker would have
+                        run it then; one that takes arguments is let go)
+    settle              ok once work the requests started has ended; `busy <what>` after 30 seconds
+    check               ok, or `problems <JSON list>`: what its tripwire refused since the last check
+    unsanitized on|off  ok: from now on the bodies the reader and its frame show (`/api/message/body`, `body.html`)
+                        come back as they were given, as if the sanitizer had missed everything, and say an image was
+                        held back, so the reader offers to load them; `off` sanitizes them again. The frame's sandbox
+                        and its document's policy are the boundary, so a test takes the sanitizer away to show they
+                        hold alone
+    events              `events <id>`: the id of the last event published on the live stream, which a page that has
+                        applied it has heard everything up to
+    (end of input)      it stops and exits
+
+The server runs without the workers that would sync and sweep on their own, so an answer depends only on what the suite
+sends: requests, and a worker's pass when it says (`work`).
 """
 import contextlib
 import json
 import os
 import re
 import select
-import shlex
 import subprocess
-import sys
 import time
 
 import canaries
@@ -21,19 +64,21 @@ from app_client import AppClient
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-PYTHON_SERVER = [sys.executable, os.path.join(HERE, "serve_python.py")]
+SERVER = os.path.join(ROOT, "core", "target", "debug", "mm-served")
+BUILD_IT = "cargo build --manifest-path core/Cargo.toml -p mm-served"
 CSRF_META = re.compile(r'<meta name="csrf" content="([^"]+)"')
 
 
 def command():
-    """The program the suite runs: MAILMIND_TEST_SERVER, split as a shell would, or the Python server."""
-    named = os.environ.get("MAILMIND_TEST_SERVER")
-    return shlex.split(named) if named else PYTHON_SERVER
+    """The program the suites run: the launcher's debug build in this worktree."""
+    if not os.access(SERVER, os.X_OK):
+        raise RuntimeError(f"the suites run the Rust server, and {SERVER} isn't built: run `{BUILD_IT}` at the repo root")
+    return [SERVER]
 
 
 class ServerClock:
-    """The served program's frozen clock, with this process's beside it (`local`, a time_machine traveller's coordinates),
-    so the test's own sums of dates come out as the server's do."""
+    """The served program's frozen clock, with this process's beside it (`local`, a time_machine traveller's coordinates,
+    or None for a run that reads no time of its own), so the test's own sums of dates come out as the server's do."""
 
     def __init__(self, served, local, now):
         self._served = served
@@ -41,7 +86,8 @@ class ServerClock:
         self.now = now
 
     def move_to(self, when):
-        self._local.move_to(when)
+        if self._local is not None:
+            self._local.move_to(when)
         self.now = when
         self._served.ask("clock " + when.isoformat())
 
@@ -116,28 +162,27 @@ class Served(AppClient):
         return self._line(timeout)
 
     def high_water(self):
-        """The id of the last event the app published (`<run>-<n>`): a page that has applied it has heard everything.
-        The Rust server's launcher answers it; the Python one doesn't, and the end-to-end framework runs on the Rust one."""
+        """The id of the last event the app published (`<run>-<n>`): a page that has applied it has heard everything."""
         said = self.answer("events")
         if not said.startswith("events "):
             raise AssertionError(f"events: {said}")
         return said.split(" ", 1)[1]
 
     def request(self, method, path, body=None, headers=None):
-        # The token this server's page carries, where AppClient would send the in-process app's.
+        # The token this server's page carries.
         return super().request(method, path, body, {"X-CSRF-Token": self.csrf, **(headers or {})})
 
     def work(self, job, *args):
         """One pass of a background job, as a worker would run it: outbox, commands, drafts, snoozes, follow-ups,
         assess, tidy, forget, backfill, warm, sync with the account and folder, or reconcile with the account
-        (serve_python.py says what each does)."""
+        (the module's docstring says what each does)."""
         self.ask(f"work {job} {json.dumps(list(args))}", timeout=120)
 
     def settle(self, timeout=30):
         self.ask("settle", timeout=timeout + 30)
 
     def check(self):
-        """What the server's own checks refused since the last check (a schema it broke, the tripwire) fails the test."""
+        """What the server's tripwire refused since the last check fails the test."""
         self.ask("check")
 
     def unsanitized(self, on=True):
@@ -195,7 +240,7 @@ def serving(request, world, dist, tmp_path_factory, now, guarded):
         if named in request.fixturenames:
             request.getfixturevalue(named)
     env = {**os.environ, "MAILMIND_HOME": str(world.dir), "MAILMIND_TEST_DIST": str(dist),
-           "MAILMIND_TEST_GUARDED": guarded, "PYTHONUNBUFFERED": "1"}
+           "MAILMIND_TEST_GUARDED": guarded}
     log = tmp_path_factory.mktemp("server") / "server.log"
     canaries.log_file(log)                  # the world's canaries are never in what the server says
     with time_machine.travel(now, tick=False) as local:
@@ -214,3 +259,40 @@ def share_keychain(tmp_path_factory, monkeypatch):
     the world puts the accounts' passwords in it."""
     import fake_keychain
     monkeypatch.setenv(fake_keychain.VARIABLE, str(tmp_path_factory.mktemp("keychain") / "keychain.json"))
+
+
+@contextlib.contextmanager
+def over(home, now, dist=None):
+    """The server started over the data directory `home` with its clock at `now`, for a fixture that has it make
+    something there (a new database, the world's) before any test runs; stopped, having settled and checked itself, as
+    the block ends. It serves `dist`, or a build small enough to write (fixtures/tiny_build.py), in a folder of its own
+    beside nothing of the home's. Its log is `server.log` in a folder of its own too, so the home holds only what the
+    server stores."""
+    import shutil
+    import tempfile
+    from fixtures import tiny_build
+    aside = tempfile.mkdtemp(prefix="mm-served-")
+    try:
+        env = {**os.environ, "MAILMIND_HOME": str(home), "MAILMIND_TEST_GUARDED": "",
+               "MAILMIND_TEST_DIST": str(dist) if dist else tiny_build.write(os.path.join(aside, "dist"))}
+        env.setdefault("MAILMIND_TEST_LOCAL_AI", "")       # set and empty: no model server on this Mac is asked
+        server = Served(env, now, None, os.path.join(aside, "server.log")).start()
+        try:
+            yield server
+            server.settle()
+            server.check()
+        finally:
+            server.stop()
+    finally:
+        shutil.rmtree(aside, ignore_errors=True)
+
+
+def new_database(home, now):
+    """An empty database at the newest schema in `home`, which the server makes as it starts over a directory that has
+    none: its path, the write-ahead log folded in, so the file alone can be copied."""
+    import stored
+    with over(home, now):
+        pass
+    path = os.path.join(str(home), stored.NAME)
+    stored.checkpoint(path)
+    return path

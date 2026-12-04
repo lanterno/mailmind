@@ -1,12 +1,12 @@
-"""A stand-in for the Claude Messages API on a loopback port, for the app's language model (the
-Anthropic SDK, mailmind.assistant.adapters) to call through ANTHROPIC_BASE_URL.
+"""A stand-in for the Claude Messages API on a loopback port, for the app's Claude client
+(core/crates/mm-claude) to call through ANTHROPIC_BASE_URL.
 
 It keeps every request it receives (headers and JSON body), in order, so a test can check what the
 app sent: which prompt, which schema, which model and effort, and whether anything was sent at all. `seen` keeps them
 too, whatever a test clears of `requests`, for the canaries' check (support/canaries.py).
 
 What it answers:
-- 401 authentication_error unless the request carries KEY, as `x-api-key` (both servers' way) or as an
+- 401 authentication_error unless the request carries KEY, as `x-api-key` (the server's way) or as an
   `Authorization: Bearer` token, as the real API does for a missing or wrong key;
 - the next reply a test queued with `queue`, if any, with the response headers it names;
 - else what the test's `responder` returns for the request, if it set one and it returns a reply;

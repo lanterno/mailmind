@@ -1,4 +1,4 @@
-"""A scripted IMAP server on a loopback port, for tests that drive MailMind's real imaplib code.
+"""A scripted IMAP server on a loopback port, for tests that drive MailMind's real IMAP client.
 
 It speaks enough IMAP4rev1 for everything the app sends: CAPABILITY, STARTTLS, LOGIN, LIST,
 STATUS, SELECT and EXAMINE, UID SEARCH, UID FETCH, UID STORE, UID COPY, UID MOVE, UID EXPUNGE,
@@ -17,7 +17,7 @@ STARTTLS is required before LOGIN (the app must never send a password in the cle
 throwaway certificate from trustme. The app trusts any certificate on loopback, as it does for
 Bridge.
 
-It imports nothing of MailMind, so it serves the Python app and the Rust server alike. An account's
+It imports nothing of MailMind: the server reaches it as it would any mail server. An account's
 password goes where `keychain` keeps it (the tests' stand-in for the login Keychain, `fake_keychain`), under the
 item MailMind names it by.
 
@@ -47,7 +47,7 @@ from datetime import datetime, timezone
 import trustme
 
 KINDS = ("imap", "proton", "gmail")
-ITEM = "account:{}"         # the Keychain item MailMind keeps an account's password in (credential.account_item)
+ITEM = "account:{}"         # the Keychain item MailMind keeps an account's password in (mm-accounts' credential::account_item)
 
 FOLDERS = {
     "imap":   [("INBOX", ""), ("Sent", "\\Sent"), ("Drafts", "\\Drafts"), ("Trash", "\\Trash"),

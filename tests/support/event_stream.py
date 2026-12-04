@@ -1,7 +1,7 @@
 """The live event stream, /api/events, read over a raw socket as EventSource would: a GET without the CSRF header, which
-EventSource can't send. Its body comes in chunks (uvicorn's HTTP/1.1), read a frame at a time.
+EventSource can't send. Its body comes in chunks (HTTP/1.1's chunked transfer), read a frame at a time.
 
-Both the API suite's events tests and the ones that run against the app in the test's process read it here.
+The served suites' tests of the stream read it here.
 """
 import socket
 

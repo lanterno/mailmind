@@ -1,9 +1,9 @@
-"""The login Keychain as the tests have it: guard.install() puts this in the real one's place (mailmind.platform.keychain's
-backend), so no test, and no server a test starts with the guard, reaches the login Keychain.
+"""The login Keychain as the tests have it: guard.install() makes one (`guard.KEYCHAIN`), so no test, and no server a
+test starts, reaches the login Keychain.
 
 It holds MailMind's items in this process's memory, or, while the variable VARIABLE names a file, in that file, so processes
-started together share them as they share the real one: the demo writes the world's passwords, and the server it starts
-reads them. conftest empties it before each test.
+started together share them as they share the real one: the fakes write the world's passwords, and the server a test
+starts (mm-served, whose own stand-in reads the same file) reads them. conftest empties it before each test.
 """
 import json
 import os

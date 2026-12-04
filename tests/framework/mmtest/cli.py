@@ -194,19 +194,15 @@ def prepare():
     sys.path[:0] = [root, tests, os.path.join(tests, "support"), FRAMEWORK]
     import time
     import guard
-    from mailmind.platform import environment
+    import stored
     home = os.environ.get("MAILMIND_HOME", "")
-    for variable in environment.VARIABLES:
-        os.environ.pop(variable.name, None)
+    for name in [n for n in os.environ if n.startswith("MAILMIND_") or n in ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")]:
+        os.environ.pop(name, None)
     os.environ["TZ"] = "UTC"
     time.tzset()
-    os.environ[environment.DB_KEY.name] = "5e" * 32        # conftest's TEST_DB_KEY: the tests', never the Keychain's
+    os.environ["MAILMIND_DB_KEY"] = stored.TEST_KEY          # conftest's TEST_DB_KEY: the tests', never the Keychain's
     os.environ["MAILMIND_TEST_LOCAL_AI"] = ""                # set and empty: the server asks no model server on this Mac
     if home:
         guard.protect(home)
     guard.install(loud=True)
-    from mailmind.assistant.adapters import local_servers
-    from mailmind.bootstrap import wiring
-    local_servers.known = lambda: []
-    wiring.assemble()
     return home
