@@ -370,13 +370,14 @@ impl Assistant {
                 gates,
                 clock: clock.clone(),
             })
-            .forgetting_gone(folders),
+            .forgetting_gone(folders.clone()),
         );
         let mail = Arc::new(AssistantMail { database: database.clone(), fetch });
         let context = Context::new(mail, accounts.clone());
         let index = Arc::new(DiscoveryStore::new(database.clone(), clock.clone()));
         let asker = Arc::new(Asker::new(calls.clone(), index.clone(), context.clone(), clock.clone()));
-        let planning = Arc::new(Planning { store: index, clock: clock.clone(), zone: zone.clone() });
+        let roles = crate::bound::ListedRoles(folders);
+        let planning = Arc::new(Planning { store: index, roles, clock: clock.clone(), zone: zone.clone() });
         let draw: mm_assistant::bulk::Draw =
             Arc::new(|| crate::perimeter::new_token().map_err(|_| Fault::new("Random")));
         let bulk = Arc::new(BulkCommands::new(calls.clone(), planning, clock.clone(), zone.clone(), draw));
@@ -475,6 +476,8 @@ impl Mail for AssistantMail {
 #[derive(Debug)]
 pub(crate) struct Planning {
     store: Arc<DiscoveryStore>,
+    /// Which folder plays which part, as the search has it: what a plan leaves apart is what a search does.
+    roles: crate::bound::ListedRoles,
     clock: Arc<dyn Clock>,
     zone: Arc<dyn Zone>,
 }
@@ -497,8 +500,7 @@ impl PlanSearch for Planning {
     }
 
     fn reach(&self, filter: &str, cap: i64, apart: &[&str], sample: usize) -> Result<Option<Reached>, Fault> {
-        let roles = crate::bound::NamedRoles;
-        let Some(reach) = self.store.reach(&self.spec(filter), cap, apart, &roles)? else { return Ok(None) };
+        let Some(reach) = self.store.reach(&self.spec(filter), cap, apart, &self.roles)? else { return Ok(None) };
         let now = self.clock.now();
         let messages =
             reach.rows.iter().map(|r| (r.message_key.unwrap_or_default(), r.folder.clone().unwrap_or_default()));

@@ -195,7 +195,7 @@ pub fn is_own(a: &str, own: &HashSet<String>) -> bool {
 
 /// (account, folder) of each synced folder that plays Sent.
 fn sent_folders(facts: &Facts, roles: &dyn FolderRoles) -> HashSet<(String, String)> {
-    facts.synced.iter().filter(|(_, folder)| roles.role_by_name(folder) == "sent").cloned().collect()
+    facts.synced.iter().filter(|(account, folder)| roles.role(account, folder) == "sent").cloned().collect()
 }
 
 /// Whether a stored copy of a message says you wrote it.
@@ -214,7 +214,7 @@ fn written_by_you(
     let yours = is_own(r.sender.as_deref().unwrap_or_default(), own)
         && !r.is_junk
         && !lower(&r.folder).contains("draft")
-        && roles.role_by_name(&r.folder) != "junk";
+        && roles.role(&r.account, &r.folder) != "junk";
     yours || sent.contains(&(r.account.clone(), r.folder.clone()))
 }
 

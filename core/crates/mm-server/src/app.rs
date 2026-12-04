@@ -253,7 +253,7 @@ impl App {
             },
             environment,
         );
-        let discovery = crate::bound::Discovery::assemble(&database, &directory, &seams.clock, &zone);
+        let discovery = crate::bound::Discovery::assemble(&database, &directory, &folders, &seams.clock, &zone);
         let tidying = crate::bound::Tidying::assemble(&database, &seams.clock);
         // The calendar's, reading a TZID in the system's zone database.
         let zones = Arc::new(mm_store::calendar::SystemZones::new(seams.outside.clone()));
