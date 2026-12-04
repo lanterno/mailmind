@@ -1,6 +1,7 @@
 # What `just verify` runs that the served and clients workflows don't: the lint of the tests, every test but the
-# browser's (the API suite against the server as a program, and the harness's own), the page's checks and its Vitest
-# suites, and the audit of every lockfile. Each is a job of its own, side by side, so one failing never hides another.
+# browser's (the API suite against the server as a program, and the harness's own), the IMAP session's contract on a
+# real server (which `just verify` leaves to this job: it needs Docker), the page's checks and its Vitest suites, and
+# the audit of every lockfile. Each is a job of its own, side by side, so one failing never hides another.
 # The audit also runs each Monday, since a lockfile that hasn't changed can still pin something newly known to be
 # vulnerable.
 #
@@ -74,6 +75,36 @@ jobs:
           path: ${{ runner.temp }}/pytest/**/server.log
           if-no-files-found: ignore
           retention-days: 7
+
+  # mm-imap's session against a real IMAP server, and the tests' fake held to the same cases: every served test
+  # runs on that fake, so this is what says it answers as a server does.
+  imap:
+    name: imap (mm-imap against Dovecot, and the fake)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust, as core/rust-toolchain.toml pins it
+        working-directory: core
+        run: rustup toolchain install
+
+      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        with:
+          tool: just@1.59.0,uv@0.13.5
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: core
+
+      - name: The tests' Python packages
+        run: uv sync --frozen
+
+      - name: The session's contract, on Dovecot in Docker and on the fake
+        run: just test-dovecot
 
   web:
     name: web (types, lint, Vitest)
