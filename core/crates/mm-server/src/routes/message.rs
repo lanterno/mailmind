@@ -1,5 +1,5 @@
 //! A message opened: its body, the document its frame loads, a part of it as a download, and an image's preview; and
-//! a sender whose images a person said to always show, or no longer.
+//! the senders whose images a person said to always show, listed, and one said to, or no longer.
 //!
 //! A frame's document and a preview carry their own policy (`mail_frame_policy` and `PREVIEW_POLICY`), and this
 //! origin alone may frame them: with each other, the only answers that aren't DENY. A download is never shown from
@@ -11,7 +11,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, Method, Response, Uri, header};
-use axum::routing::{get, post};
+use axum::routing::get;
 use mm_kernel::errors::{Failure, Fault, Problem};
 use mm_mailbox::bodies::{Document, Part};
 use mm_mailbox::ports::NOT_YET;
@@ -28,7 +28,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/api/message/body.html", get(body_document))
         .route("/api/message/attachment", get(attachment))
         .route("/api/message/attachment/preview.html", get(preview))
-        .route("/api/sender/images", post(sender_images))
+        .route("/api/sender/images", get(image_senders).post(sender_images))
 }
 
 /// The policy on a mail body's own document. A sandbox set here holds even if the frame's
@@ -78,6 +78,11 @@ async fn body(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response
         bodies.message_body(bodies.copy_pk(key, &folder, uid)?, prefetch)
     })
     .await
+}
+
+/// The senders whose images always show, as Settings lists them.
+async fn image_senders(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
+    super::run(&app, &method, &uri, |app| app.image_senders.listing()).await
 }
 
 /// A sender whose images always show from now on, or no longer, and the address as it is kept.

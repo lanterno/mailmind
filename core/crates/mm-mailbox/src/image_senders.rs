@@ -1,6 +1,6 @@
 //! The senders whose remote images load without asking: a person says so once for an address, and it is kept. What
-//! names one, what is read back of those kept, what a change makes of them, and the use case /api/sender/images changes
-//! them through and a message opened reads. A message's body still holds its images back unless its reader asks: this
+//! names one, what is read back of those kept, what a change makes of them, and the use case /api/sender/images lists
+//! and changes them through and a message opened reads. A message's body still holds its images back unless its reader asks: this
 //! only says whose it may ask for unprompted.
 
 use std::collections::BTreeSet;
@@ -85,6 +85,12 @@ impl ImageSenders {
     pub fn allowed(&self, from_addr: Option<&str>) -> Result<bool, Fault> {
         let Some(from_addr) = from_addr.filter(|a| !a.is_empty()) else { return Ok(false) };
         Ok(allowed(&clean(self.store.read()?.as_ref()), Some(from_addr)))
+    }
+
+    /// What a GET of /api/sender/images answers: the senders kept, in order, as far as what is kept holds
+    /// addresses, so Settings can list them and let one go.
+    pub fn listing(&self) -> Result<Value, Failure> {
+        Ok(json!({"senders": clean(self.store.read()?.as_ref())}))
     }
 
     /// What /api/sender/images asked for: `address` among those kept (`allow`) or gone from them, and the address
