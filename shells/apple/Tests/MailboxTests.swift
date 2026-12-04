@@ -496,6 +496,13 @@ final class MailboxVerbsTests: XCTestCase {
         server.on("POST", API.Post.Undo.path, undone)
         await app.mailbox.undoNow()
         XCTAssertEqual(app.mailbox.toast?.text, "2 couldn’t be restored — press ⌘Z to try again")
+        undone.reversed = 1
+        undone.waitingForFullRun = 2
+        server.on("POST", API.Post.Undo.path, undone)
+        await app.mailbox.undoNow()
+        XCTAssertEqual(app.mailbox.toast?.text,
+                       "2 couldn’t be restored while read only is on — undo again once it’s off",
+                       "read only kept them for a full run, so ⌘Z again would only be refused")
         server.on("POST", API.Post.Undo.path) { _ in FakeServer.refused(409, "Nothing to undo.", more: ["empty": true]) }
         await app.mailbox.undoNow()
         XCTAssertEqual(app.mailbox.toast?.text, "Nothing to undo")

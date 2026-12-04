@@ -38,6 +38,18 @@ final class ReadOnlyTests: XCTestCase {
         XCTAssertEqual(ReadOnlyWords.said(URLError(.timedOut), else: "other"), "other")
     }
 
+    /// An Undo of a group read only kept part of on the stack says those wait for it to be off, never to press ⌘Z
+    /// again, which would only be refused again.
+    func testAnUndoOnlyPartlyDoneSaysWhatReadOnlyKeptWaitsForItToBeOff() {
+        let all = "2 couldn’t be restored while read only is on — undo again once it’s off"
+        XCTAssertEqual(ReadOnlyWords.undoWaits(failed: 2, waiting: 2, switchable: false), all)
+        XCTAssertEqual(ReadOnlyWords.undoWaits(failed: 2, waiting: 2, switchable: true),
+                       all + ". Turn it off in Settings › General.")
+        XCTAssertEqual(ReadOnlyWords.undoWaits(failed: 3, waiting: 1, switchable: false),
+                       "3 couldn’t be restored — 1 of them wait until read only is off")
+        XCTAssertEqual(ReadOnlyWords.undoWaits(failed: 2, waiting: 2), all, "a test's run has no switch to name")
+    }
+
     // MARK: The mailbox
 
     private func opened(_ server: FakeServer) async -> MailApp {
