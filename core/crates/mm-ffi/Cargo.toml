@@ -22,6 +22,10 @@ path = "src/bin/uniffi-bindgen.rs"
 # library and its bindings leave the host out (`--no-default-features`).
 default = ["host"]
 host = ["dep:mm-host"]
+# The host's test world (mm-host's `test-world`), which the Mac app's Debug build, MailMind Dev, drives through
+# `CoreHost`'s `test_*` controls: `just apple xcframework` turns it on, and the release (Release/release.sh) leaves it
+# out, so the shipped library carries none of its code and each of those controls says it isn't in a test world (#72).
+test-world = ["host", "mm-host/test-world"]
 
 [dependencies]
 mm-app.workspace = true
@@ -29,6 +33,10 @@ mm-host = { workspace = true, optional = true }
 mm-fixtures.workspace = true
 uniffi.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+# The tests drive a host in the test world.
+mm-host = { workspace = true, features = ["test-world"] }
 
 [lints]
 workspace = true

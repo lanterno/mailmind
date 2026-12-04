@@ -17,13 +17,20 @@
 //! `MAILMIND_TEST_CLOCK=paused` among its variables, the app reads a clock that stands until the test moves it
 //! (`MAILMIND_TEST_NOW`, or where the system's stood as it opened), and starts no workers, so a job runs only when the
 //! test pumps it. `test_world` is the test's hold on them. A home with no stand-in, which a person's always is, never
-//! gets one, whatever its variables say.
+//! gets one, whatever its variables say. The test world is built in only with the `test-world` feature, which the Mac
+//! app's Debug build (MailMind Dev) and the tests turn on: a release has none of its code, and a test's home that asks
+//! for it there doesn't open.
 
 pub mod stand_in;
 pub mod stream;
+mod world;
 
 /// The test world a test's home can run in: its clock, its paused jobs and the lines that move them.
+#[cfg(feature = "test-world")]
 pub use mm_testworld as testworld;
+/// Without the `test-world` feature, the test world's names and none of its code: no host has its controls.
+#[cfg(not(feature = "test-world"))]
+pub use world::absent as testworld;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -41,8 +48,6 @@ use mm_server::environment::{Environment, Settings, TEST_NOW};
 use mm_server::real::{Sanitizing, SystemClock};
 use mm_server::workers::Workers;
 use mm_server::{App, Seams};
-use mm_testworld::Controls;
-use mm_testworld::clock::{TestClock, parse_iso};
 use tokio::runtime::Runtime;
 use tokio::task::AbortHandle;
 
@@ -92,8 +97,11 @@ impl Home {
         if !environment.test_clock_paused()? {
             return Ok(None);
         }
+        if !world::BUILT_IN {
+            return Err("this build of MailMind's core has no test world".into());
+        }
         match environment.test_now() {
-            Some(text) => parse_iso(text).map(Some).ok_or_else(|| format!("{TEST_NOW} isn't a time")),
+            Some(text) => testworld::clock::parse_iso(text).map(Some).ok_or_else(|| format!("{TEST_NOW} isn't a time")),
             None => Ok(Some(SystemClock.now())),
         }
     }
@@ -162,7 +170,7 @@ pub struct Host {
     streams: Arc<Streams>,
     next: AtomicU64,
     /// A test world's clock and paused jobs, for a home that asked for them (`Home::test_clock`).
-    test: Option<Controls>,
+    test: Option<testworld::Controls>,
 }
 
 impl std::fmt::Debug for Host {
@@ -189,13 +197,13 @@ impl Host {
         // standard error goes nowhere.
         mm_server::logging::keep_in(&home.folder, environment.log_debug());
         let settings = Settings { home: home.folder.clone() };
-        let paused = home.test_clock()?.map(|at| Arc::new(TestClock::at(at)));
+        let paused = home.test_clock()?.and_then(world::Paused::at);
         let mut seams = match &home.stand_in {
             Some(file) => stand_in_seams(file.clone()),
             None => mm_server::real::seams(),
         };
-        if let Some(clock) = &paused {
-            seams.clock = clock.clone();
+        if let Some(paused) = &paused {
+            seams.clock = paused.clock();
         }
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -212,7 +220,7 @@ impl Host {
             (app, workers)
         };
         let routes = mm_server::routes::router(app.clone());
-        let test = paused.map(|clock| Controls::new(clock, app.clone()));
+        let test = paused.map(|paused| paused.controls(app.clone()));
         Ok(Host {
             app,
             routes,
@@ -227,7 +235,7 @@ impl Host {
 
     /// The test world's clock and paused jobs, for a home that runs in one (`Home::test_clock`); None for every other,
     /// and once the host has closed.
-    pub fn test_world(&self) -> Option<&Controls> {
+    pub fn test_world(&self) -> Option<&testworld::Controls> {
         self.test.as_ref().filter(|_| !self.closing.load(Ordering::SeqCst))
     }
 
