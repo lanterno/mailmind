@@ -1,4 +1,4 @@
-//! The perimeter's checks, each on its own, as tests/security/test_perimeter.py holds the Python app's.
+//! The perimeter's checks, each on its own.
 
 #![allow(clippy::unwrap_used)]
 

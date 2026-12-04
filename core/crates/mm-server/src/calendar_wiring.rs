@@ -1,6 +1,6 @@
-//! The calendar bound to its adapters (`bootstrap.calendar`): Today & next over the invites stored mail holds, an
-//! answer to an invite, an event file of a person's own, and the invite a message opens with. Each reads its times in
-//! the person's zone, a TZID in the system's zone database.
+//! The calendar bound to its adapters: Today & next over the invites stored mail holds, an answer to an invite, an
+//! event file of a person's own, and the invite a message opens with. Each reads its times in the person's zone, a
+//! TZID in the system's zone database.
 //!
 //! An answer goes out through Compose's outbox, built by Compose's builder as a reply to the invite.
 
@@ -75,8 +75,8 @@ impl Messages for RsvpMessages {
     }
 }
 
-/// An answer to an invite, built and queued in Compose's outbox as the Python app's `_Send` does: a reply to the
-/// message it answers, its calendar a METHOD:REPLY part named `invite.ics`.
+/// An answer to an invite, built and queued in Compose's outbox: a reply to the message it answers, its calendar a
+/// METHOD:REPLY part named `invite.ics`.
 #[derive(Debug)]
 pub(crate) struct ComposeSend {
     pub(crate) outgoing: Outgoing,

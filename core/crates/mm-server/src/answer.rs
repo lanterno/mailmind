@@ -1,5 +1,5 @@
-//! The answers a route gives, built the way the Python app's are: a body, its length and its type, and nothing a
-//! route didn't ask for. The perimeter adds its headers to each (`perimeter::add_answer_headers`).
+//! The answers a route gives: a body, its length and its type, and nothing a route didn't ask for. The perimeter adds
+//! its headers to each (`perimeter::add_answer_headers`).
 
 use axum::body::Body;
 use axum::http::{HeaderValue, Response, StatusCode, header};
@@ -22,7 +22,7 @@ pub fn bytes(status: u16, content_type: &'static str, body: Vec<u8>) -> Response
     answer
 }
 
-/// JSON, in `json.dumps`' bytes.
+/// JSON, in `json::dumps`' bytes.
 pub fn json(status: u16, value: &Value) -> Response<Body> {
     bytes(status, "application/json", json::dumps(value).into_bytes())
 }
@@ -38,8 +38,8 @@ pub fn problem(problem: &Problem) -> Response<Body> {
     problem_document(status, &document)
 }
 
-/// What a POST a read-only process refused answers (`shared.failure_answer`'s `ReadOnlyError`): nothing was queued
-/// or kept, so nothing waits for a run that writes.
+/// What a POST a read-only process refused answers: nothing was queued or kept, so nothing waits for a run that
+/// writes.
 pub fn read_only(path: &str) -> Response<Body> {
     log::info(TAG, "POST %(path)s refused, read-only", &[(Field::Path, path)]);
     let mut document = problem::blank(409, "MailMind is running read-only");
@@ -68,8 +68,8 @@ pub fn failure(failure: &Failure, method: &str, path: &str) -> Response<Body> {
     }
 }
 
-/// What a route the Python app answers and this server doesn't yet gets: a 501 that says so, a problem document
-/// under /api/ and a line of text elsewhere.
+/// What a route this server doesn't answer yet gets: a 501 that says so, a problem document under /api/ and a line
+/// of text elsewhere.
 pub fn not_yet(path: &str) -> Response<Body> {
     const SAID: &str = "not on the Rust server yet";
     if crate::perimeter::is_api(path) {
@@ -79,9 +79,8 @@ pub fn not_yet(path: &str) -> Response<Body> {
     }
 }
 
-/// What a path no route answers gets, under /api/ a problem document and elsewhere a line of text
-/// (`mailmind.http.app._no_route`). GET and POST are all the app answers, so any other method is one it doesn't
-/// implement.
+/// What a path no route answers gets, under /api/ a problem document and elsewhere a line of text. GET and POST are
+/// all the app answers, so any other method is one it doesn't implement.
 pub fn no_route(method: &str, path: &str) -> Response<Body> {
     let (status, said) = if matches!(method, "GET" | "POST") { (404, "not found") } else { (501, "not implemented") };
     if crate::perimeter::is_api(path) {

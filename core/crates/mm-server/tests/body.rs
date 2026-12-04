@@ -1,5 +1,4 @@
-//! A POST's body as the Python app's route reads it and its schemas let its fields through
-//! (`mailmind.http.route.Route.handle`, `http.schemas.common`).
+//! A POST's body as a route reads it, and what each kind of field takes of it.
 
 #![allow(clippy::unwrap_used)]
 
@@ -74,7 +73,7 @@ fn each_field_is_refused_as_its_schema_refuses_it() {
     assert_eq!(given.number("uid"), Ok(None));
     assert_eq!(given.required_number("uid"), bad);
     assert_eq!(given.required_text("folder"), Ok("INBOX"));
-    assert_eq!(given.text("to"), Err(Problem::bad_request()), "pydantic takes no number for a string");
+    assert_eq!(given.text("to"), Err(Problem::bad_request()), "a string field takes no number");
     assert_eq!(given.required_text("missing"), Err(Problem::bad_request()));
     assert_eq!(given.flag("on"), Ok(Some(false)));
     assert_eq!(given.flag("seen"), Err(Problem::bad_request()), "StrictBool takes no 1");

@@ -1,6 +1,6 @@
 //! The server over a socket, as a browser and a script meet it: the perimeter ahead of every route, the headers on
-//! every answer, the page and its files, and what no route answers. The served suites (tests/api) hold its answers
-//! to the Python app's; these hold what they don't reach.
+//! every answer, the page and its files, and what no route answers. The served suites (tests/api) hold its routes'
+//! answers; these hold what they don't reach.
 
 #![allow(clippy::unwrap_used)]
 
@@ -65,7 +65,7 @@ const PAGE: &str = "<meta name=\"csrf\" content=\"__CSRF_TOKEN__\"><meta name=\"
 fn running(config: &str, built: bool) -> Running {
     let home = tempfile::tempdir().unwrap();
     std::fs::write(home.path().join("mailmind.config.json"), config).unwrap();
-    // A database the Python app's migrations brought to the version the server reads.
+    // A database at the version the server reads.
     let key = mm_store::DbKey::from_bytes([0x5e; 32]);
     let store = mm_store::Store::open(&home.path().join("mailmind.db"), &key).unwrap();
     store.set_version(mm_store::schema::VERSION).unwrap();
@@ -186,7 +186,7 @@ fn the_page_carries_this_runs_token_and_its_policy() {
     assert_eq!(page.header("cache-control"), Some("no-store"));
     assert!(page.header("content-security-policy").unwrap().starts_with("default-src 'none'; script-src 'self'"));
     assert_eq!(page.header("x-frame-options"), Some("DENY"));
-    assert_eq!(page.header("date"), None, "no Date header, as uvicorn is told to send none");
+    assert_eq!(page.header("date"), None, "no Date header");
     assert_eq!(page.header("server"), None);
     for place in ["/all", "/all/", "/m/", "/m/key/INBOX/7", "/brief/today", "/search", "/documents"] {
         assert_eq!(server.get(place).status, 200, "{place}");

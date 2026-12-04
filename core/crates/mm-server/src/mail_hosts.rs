@@ -1,7 +1,7 @@
-//! A domain's mail servers, as Settings asks of an address's domain (`mailmind.accounts.adapters.mail_hosts`): its
-//! MX records, asked of the nameservers `/etc/resolv.conf` lists (`System`) or of the ones a test names (`asking`),
-//! over `mm_net::dns`. `Outside` is asked before the file is read and before each nameserver is reached, so a
-//! nameserver a test may not reach is never asked. A lookup that doesn't work names no hosts, and says nothing.
+//! A domain's mail servers, as Settings asks of an address's domain: its MX records, asked of the nameservers
+//! `/etc/resolv.conf` lists (`System`) or of the ones a test names (`asking`), over `mm_net::dns`. `Outside` is asked
+//! before the file is read and before each nameserver is reached, so a nameserver a test may not reach is never
+//! asked. A lookup that doesn't work names no hosts, and says nothing.
 
 use std::net::SocketAddr;
 use std::path::Path;

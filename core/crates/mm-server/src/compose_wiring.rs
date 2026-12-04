@@ -1,4 +1,4 @@
-//! Compose bound to its adapters (`mailmind.bootstrap.compose`): the sends and the drafts, the outbox that delivers
+//! Compose bound to its adapters: the sends and the drafts, the outbox that delivers
 //! them, and what they ask of the world. SMTP is mm-smtp's, over what the configuration says of each account; the
 //! copies in Sent and Drafts are the Mailbox's sessions; \Answered on an original is a flag on its server, mirrored
 //! in its row; a follow-up is Attention's; what the page hears goes out on the app's events, and what Compose says
@@ -39,10 +39,10 @@ use serde_json::{Value, json};
 use crate::heard::Heard;
 use crate::outbox_worker::{KickWorker, OutboxQueue};
 
-/// What a session waits for each answer (`pool.KEPT_TIMEOUT`), and an SMTP connection for each reply.
+/// What a session waits for each answer, and an SMTP connection for each reply.
 const TIMEOUT_SECONDS: u64 = 60;
 const SMTP_TIMEOUT: Duration = Duration::from_secs(60);
-/// The words a send that failed outside the SMTP conversation is stored with (`sanitize_error`'s last).
+/// The words a send that failed outside the SMTP conversation is stored with.
 const SEND_FAILED: NotSent = NotSent { said: "send failed", permanent: false, unanswered: false };
 
 fn failed(e: ServerError) -> CopyFailed {
@@ -68,7 +68,7 @@ pub(crate) struct SmtpTransport {
     pub(crate) read_only: bool,
 }
 
-/// A port as the configuration gives one: a number, or digits as text, as `int()` reads them.
+/// A port as the configuration gives one: a number, or digits as text, whatever space is around them.
 fn port_of(value: &Value) -> Option<u16> {
     match value {
         Value::Number(n) => n.as_u64().and_then(|p| u16::try_from(p).ok()),
@@ -117,8 +117,7 @@ impl Transport for SmtpTransport {
     }
 }
 
-/// The copies Compose keeps on a server, in Sent and in Drafts (`mailbox.application.copies`), each on a session of
-/// its own over the Mailbox's.
+/// The copies Compose keeps on a server, in Sent and in Drafts, each on a session of its own over the Mailbox's.
 #[derive(Debug)]
 pub(crate) struct ImapCopies {
     pub(crate) servers: Arc<dyn MailServers>,
@@ -148,8 +147,8 @@ impl ImapCopies {
         Ok(find_role(&mut *s.0, &[role]).map_err(failed)?.unwrap_or_else(|| fallback.to_owned()))
     }
 
-    /// The UID of a copy of ours under this Message-ID in the selected folder (`_left_by`): a refused search finds
-    /// none, a lost connection fails.
+    /// The UID of a copy of ours under this Message-ID in the selected folder: a refused search finds none, a lost
+    /// connection fails.
     fn left_by(s: &mut Open, message_id: Option<&str>) -> Result<Option<u32>, CopyFailed> {
         let Some(message_id) = message_id.filter(|m| !m.is_empty()) else { return Ok(None) };
         match s.0.search(Search::UndeletedMessageId(message_id)) {
@@ -317,7 +316,7 @@ impl Copies for ImapCopies {
     }
 }
 
-/// The accounts a message may be sent from, and the preference Undo Send counts (`bootstrap.compose._Accounts`).
+/// The accounts a message may be sent from, and the preference Undo Send counts.
 #[derive(Debug)]
 pub(crate) struct SendingAccounts {
     pub(crate) directory: Arc<Directory>,
@@ -341,9 +340,9 @@ impl Accounts for SendingAccounts {
     }
 }
 
-/// What a delivered send sets off elsewhere (`bootstrap.compose._Effects`): \Answered on its original, on its server
-/// and then in its row (`server_ops.mark_answered`), which the lists showing its folder hear, and a follow-up on its
-/// thread (Attention's), with what the answer met resolved at once.
+/// What a delivered send sets off elsewhere: \Answered on its original, on its server and then in its row
+/// (`mark_answered`), which the lists showing its folder hear, and a follow-up on its thread (Attention's), with what
+/// the answer met resolved at once.
 #[derive(Debug)]
 pub(crate) struct SendEffects {
     pub(crate) servers: Arc<dyn MailServers>,
@@ -443,7 +442,7 @@ impl Effects for SendEffects {
     }
 }
 
-/// What the Mailbox keeps of folders and the page is told (`bootstrap.compose._Screen`).
+/// What the Mailbox keeps of folders and the page is told.
 #[derive(Debug)]
 pub(crate) struct ComposeScreen {
     pub(crate) folders: Arc<Folders>,
@@ -621,12 +620,12 @@ impl Compose {
         Arc::new(OutboxQueue { delivery: self.delivery.clone(), kick: self.kick.clone() })
     }
 
-    /// A copy of a message the request names, by its key alone (`pk_of_message`).
+    /// A copy of a message the request names, by its key alone.
     pub(crate) fn message_pk(&self, key: i64) -> Result<Option<i64>, Fault> {
         sending_ports::read(&*self.database, |book| book.message_pk(key))
     }
 
-    /// The copy a request names by its key, folder and uid (`pk_of_copy`).
+    /// The copy a request names by its key, folder and uid.
     pub(crate) fn copy_pk(&self, key: i64, folder: &str, uid: Option<i64>) -> Result<Option<i64>, Fault> {
         self.database.read(|c| mm_store::copies::copy_pk(c, key, folder, uid))
     }

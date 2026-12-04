@@ -1,4 +1,4 @@
-//! The login Keychain, where `mailmind-server` keeps a secret it's given (`mailmind.platform.keychain`).
+//! The login Keychain, where `mailmind-server` keeps a secret it's given.
 //!
 //! A secret is a generic password whose service is `mailmind` and whose account is the item's name. MailMind reaches
 //! the Keychain only through /usr/bin/security, which an item it adds trusts, so reading one back asks nobody. Each

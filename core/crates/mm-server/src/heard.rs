@@ -1,5 +1,5 @@
-//! What the contexts say happened, heard (`bootstrap.wiring`'s subscriptions): each told to the open tabs under the
-//! name the Python app gives it, and the counts `/api/stats` keeps let go when it moved them.
+//! What the contexts say happened, heard: each told to the open tabs under its topic's name, and the counts
+//! `/api/stats` keeps let go when it moved them.
 
 use std::sync::Arc;
 
@@ -31,7 +31,7 @@ impl mm_mailbox::sync_ports::Events for Heard {
             MailboxEvent::FlagsChanged { account, folder, changed } => {
                 self.hub.publish(Topic::FlagsChanged, json!({"account": account, "folder": folder, "count": changed}));
             }
-            // A queued change landed, or won't: the counts and lists may differ (`filing.settled`).
+            // A queued change landed, or won't: the counts and lists may differ.
             MailboxEvent::Applied { .. } | MailboxEvent::Restored { .. } => {
                 self.stats.invalidate();
                 self.hub.publish(Topic::CommandsChanged, json!({}));
@@ -109,12 +109,12 @@ impl mm_attention::ports::Events for Heard {
 impl mm_compose::sending_ports::Events for Heard {
     fn publish(&self, event: ComposeEvent) {
         match event {
-            // A queued send went out or failed a try: the tray and the counts (`wiring._after_send`).
+            // A queued send went out or failed a try: the tray and the counts.
             ComposeEvent::Sent { .. } | ComposeEvent::Failed { .. } => {
                 self.stats.invalidate();
                 self.hub.publish(Topic::Outbox, json!({}));
             }
-            // A send's draft left the server: a list of its folder on screen loads again (`folders.list_changed`).
+            // A send's draft left the server: a list of its folder on screen loads again.
             ComposeEvent::DraftCopyRemoved { account, folder } => {
                 self.hub.publish(Topic::Reconcile, json!({"account": account, "folder": folder, "pruned": 1}));
             }

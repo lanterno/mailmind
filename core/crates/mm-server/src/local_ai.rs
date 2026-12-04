@@ -1,9 +1,8 @@
-//! The model servers on this Mac, as the finder asks them (`mailmind.assistant.adapters.local_servers`, #49): each
-//! one's `GET {url}/models` over `mm-openai`, all at once, a second each, with no key. A URL off this Mac is never
-//! reached, and `Outside` is asked before each one that is. The shipped server asks the servers MailMind knows of
-//! (`local_servers::KNOWN`); the served suites name their own stand-ins in MAILMIND_TEST_LOCAL_AI, which `mm-served`
-//! hands over here (`at`), and a demo's and a test's home ask none, so no test ever probes a model server the machine
-//! is running.
+//! The model servers on this Mac, as the finder asks them (#49): each one's `GET {url}/models` over `mm-openai`, all
+//! at once, a second each, with no key. A URL off this Mac is never reached, and `Outside` is asked before each one
+//! that is. The shipped server asks the servers MailMind knows of (`local_servers::KNOWN`); the served suites name
+//! their own stand-ins in MAILMIND_TEST_LOCAL_AI, which `mm-served` hands over here (`at`), and a demo's and a test's
+//! home ask none, so no test ever probes a model server the machine is running.
 
 use std::sync::Arc;
 use std::time::Duration;

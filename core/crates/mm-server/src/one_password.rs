@@ -1,6 +1,6 @@
-//! 1Password's CLI, which `mailmind-server` reads a secret reference through (`secrets._op_read`): `op read
-//! <reference>`, tried again after a pause when op timed out or its authorization prompt went unanswered, three times
-//! at most; and the sync's first round, which reads every account's 1Password credential before it syncs.
+//! 1Password's CLI, which `mailmind-server` reads a secret reference through: `op read <reference>`, tried again
+//! after a pause when op timed out or its authorization prompt went unanswered, three times at most; and the sync's
+//! first round, which reads every account's 1Password credential before it syncs.
 //!
 //! `op` is the first program of that name in a folder the environment's PATH names, absolute folders alone: a
 //! relative one is whatever the current directory is. Each start of it is asked of `Outside` first, so a test's
@@ -182,8 +182,8 @@ impl OnePassword for OpCli {
     }
 }
 
-/// Before the sync's first round, every account's 1Password credential read (`sync_rounds`), so a long-running server
-/// needn't ask again: how many read is logged when any did.
+/// Before the sync's first round, every account's 1Password credential read, so a long-running server needn't ask
+/// again: how many read is logged when any did.
 pub(crate) fn warm(directory: &Directory) {
     match directory.preload() {
         Ok(0) => {}

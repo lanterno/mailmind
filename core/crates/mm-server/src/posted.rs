@@ -1,9 +1,9 @@
-//! A POST's body as the Python app's routes read it (`mailmind.http.route.Route.handle` and the request schemas of
-//! `mailmind.http.schemas`): read with a cap as it comes, whatever Content-Length said, since the perimeter judged
-//! only the header; with no Content-Length, or nothing in it, it is `{}`; and it must be a JSON object.
+//! A POST's body as the routes read it: read with a cap as it comes, whatever Content-Length said, since the
+//! perimeter judged only the header; with no Content-Length, or nothing in it, it is `{}`; and it must be a JSON
+//! object.
 //!
-//! A field is read as its schema read it, and a value the schema refused is the `bad request` refusal: text is text
-//! or nothing, never a number; a number is `kernel.parsed.as_int`'s; a flag is true or false and nothing else.
+//! A field is read as its schema reads it, and a value the schema refuses is the `bad request` refusal: text is text
+//! or nothing, never a number; a number is what `as_int` reads as one; a flag is true or false and nothing else.
 
 use axum::body::Body;
 use axum::extract::Request;
@@ -28,7 +28,7 @@ pub async fn read(request: Request) -> Result<Posted, Box<Response<Body>>> {
     if !declared || body.is_empty() {
         return Ok(Posted::default());
     }
-    // json.loads takes a UTF-8 byte order mark before the text.
+    // A UTF-8 byte order mark may come before the text.
     let text = body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&body);
     match serde_json::from_slice::<Value>(text) {
         Ok(Value::Object(fields)) => Ok(Posted(fields)),
@@ -36,8 +36,8 @@ pub async fn read(request: Request) -> Result<Posted, Box<Response<Body>>> {
     }
 }
 
-/// `kernel.parsed.as_int` of what JSON parsed: `int()`'s reading, and None for what doesn't read as a number or is
-/// past 2^53 either way.
+/// A JSON value as a whole number: true is 1 and false 0, a number loses its fraction, and text reads as
+/// `query::as_int` reads it. None for what doesn't read as a number or is past 2^53 either way.
 pub fn as_int(value: &Value) -> Option<i64> {
     const MOST: i64 = 1 << 53;
     let n = match value {
@@ -54,7 +54,7 @@ pub fn as_int(value: &Value) -> Option<i64> {
 }
 
 impl Posted {
-    /// Whether the request said `name` at all, null included (`model_dump(exclude_unset=True)`).
+    /// Whether the request said `name` at all, null included.
     pub fn has(&self, name: &str) -> bool {
         self.0.contains_key(name)
     }

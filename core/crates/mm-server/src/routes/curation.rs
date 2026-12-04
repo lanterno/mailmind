@@ -1,4 +1,4 @@
-//! Curation's routes (`mailmind.http.routers.curation`): the rules, filters, the Screener and the audit trail.
+//! Curation's routes: the rules, filters, the Screener and the audit trail.
 
 use std::sync::Arc;
 

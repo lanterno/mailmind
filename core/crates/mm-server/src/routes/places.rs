@@ -1,5 +1,5 @@
-//! The places the page's URLs name, kept in the database so that no URL names anything of a person's
-//! (`mailmind.http.routers.places`). Opening one is the page's own route, in `page`.
+//! The places the page's URLs name, kept in the database so that no URL names anything of a person's. Opening one is
+//! the page's own route, in `page`.
 
 use std::sync::Arc;
 

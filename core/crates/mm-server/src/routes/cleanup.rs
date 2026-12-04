@@ -1,7 +1,7 @@
-//! A sender's cleanup and a sweep (`mailmind.http.routers.curation`): the preview a cleanup must come from, the
-//! cleanup of one sender or of many, and a sweep of an inbox's junk.
+//! A sender's cleanup and a sweep: the preview a cleanup must come from, the cleanup of one sender or of many, and a
+//! sweep of an inbox's junk.
 //!
-//! Each reads its body as its Python schema does, so a field the schema refuses is the `bad request` 400 before
+//! Each reads its body through its schema, so a field the schema refuses is the `bad request` 400 before
 //! anything is looked up. An unsubscribe this server can't send yet answers as not yet served, having changed nothing.
 
 use std::sync::Arc;

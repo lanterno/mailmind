@@ -6,8 +6,8 @@
 //! may wait on a mail server or the disk, so `run` calls it on a thread of the blocking pool, never on the one
 //! answering requests.
 //!
-//! What no route matches, by path or by method, is the Python app's `_no_route`: a 404, or a 501 for a method it
-//! doesn't implement.
+//! What no route matches, by path or by method, is `answer::no_route`'s: a 404, or a 501 for a method the app doesn't
+//! implement.
 
 mod accounts;
 mod filing;

@@ -1,10 +1,9 @@
-//! A message opened (`mailmind.http.routers.mailbox`): its body, the document its frame loads, a part of it as a
-//! download, and an image's preview; and a sender whose images a person said to always show, or no longer.
+//! A message opened: its body, the document its frame loads, a part of it as a download, and an image's preview; and
+//! a sender whose images a person said to always show, or no longer.
 //!
-//! A frame's document and a preview carry their own policy (`perimeter.mail_frame_headers` and
-//! `attachment_preview_headers`), and this origin alone may frame them: with each other, the only answers that
-//! aren't DENY. A download is never shown from the top frame: it is an attachment, under a sandbox that allows
-//! nothing, whatever its type.
+//! A frame's document and a preview carry their own policy (`mail_frame_policy` and `PREVIEW_POLICY`), and this
+//! origin alone may frame them: with each other, the only answers that aren't DENY. A download is never shown from
+//! the top frame: it is an attachment, under a sandbox that allows nothing, whatever its type.
 
 use std::sync::Arc;
 
@@ -32,7 +31,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/api/sender/images", post(sender_images))
 }
 
-/// The policy on a mail body's own document (`csp.mail_frame_policy`). A sandbox set here holds even if the frame's
+/// The policy on a mail body's own document. A sandbox set here holds even if the frame's
 /// attribute goes. Allowing the same origin is what lets the parent size the frame and take its link clicks, and it
 /// is safe only because nothing here lets a script run. Remote images come only when asked for.
 fn mail_frame_policy(load_images: bool) -> &'static str {
@@ -45,8 +44,8 @@ fn mail_frame_policy(load_images: bool) -> &'static str {
     }
 }
 
-/// The policy on a preview of a stranger's image (`csp.attachment_preview_policy`): its sandbox allows nothing, and
-/// it fetches nothing, the image being in the document.
+/// The policy on a preview of a stranger's image: its sandbox allows nothing, and it fetches nothing, the image being
+/// in the document.
 const PREVIEW_POLICY: &str = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; \
                               base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 
@@ -163,7 +162,7 @@ pub fn safe_filename(name: &Value) -> String {
     cleaned.chars().take(255).collect()
 }
 
-/// `urllib.parse.quote` with nothing safe: each byte that isn't a letter, a digit or one of `_.-~`, as `%XX`.
+/// Text percent-encoded: each byte that isn't an ASCII letter, a digit or one of `_.-~`, as `%XX`.
 fn quoted(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {

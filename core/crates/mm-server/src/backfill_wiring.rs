@@ -1,7 +1,7 @@
-//! The Mailbox's background work beyond the sync, bound to its adapters (`bootstrap.mailbox`'s `warm`, and
-//! `syncing`'s backfill): folders beyond the Inbox warmed as each sync round ends, for the accounts asking, over the
-//! sessions every sync opens; and the body backfill, which `Workers::start` puts on a lane of its own and `work
-//! backfill` runs a round of, fetching as a prefetch does, on each account's gate.
+//! The Mailbox's background work beyond the sync, bound to its adapters: folders beyond the Inbox warmed as each sync
+//! round ends, for the accounts asking, over the sessions every sync opens; and the body backfill, which
+//! `Workers::start` puts on a lane of its own and `work backfill` runs a round of, fetching as a prefetch does, on
+//! each account's gate.
 
 use std::sync::Arc;
 

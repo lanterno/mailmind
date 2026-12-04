@@ -160,7 +160,7 @@ impl Server {
     }
 
     /// Answer every connection with `app` until `stop` says true; then wait up to `grace` for the requests being
-    /// answered, as uvicorn's shutdown does.
+    /// answered.
     pub async fn run(self, app: Arc<App>, mut stop: watch::Receiver<bool>, grace: Duration) {
         let accepting = tokio::spawn(accept(self.listener, app.clone()));
         let _ = stop.wait_for(|stopped| *stopped).await;

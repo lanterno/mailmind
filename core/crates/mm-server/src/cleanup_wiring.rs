@@ -1,10 +1,8 @@
-//! A sender's cleanup, its unsubscribe, a sweep and expiry bound to their adapters (`bootstrap.curation`'s `_Filing`,
-//! `_ListHeaders`, `_Mailboxes`, `_SafeHttp` and `_SystemSend`): the filing the Screener files through, the Mailbox's
-//! servers, each account's gate, the confirm tokens under this run's secret, Curation's store, and Compose's outbox,
-//! which a mailto: unsubscribe is queued in.
+//! A sender's cleanup, its unsubscribe, a sweep and expiry bound to their adapters: the filing the Screener files
+//! through, the Mailbox's servers, each account's gate, the confirm tokens under this run's secret, Curation's store,
+//! and Compose's outbox, which a mailto: unsubscribe is queued in.
 //!
-//! The one-click POST is mm-oneclick's, behind every guard the Python app's `safe_http.one_click_post` has, and never
-//! made from a read-only process.
+//! The one-click POST is mm-oneclick's, behind its guards, and never made from a read-only process.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -88,8 +86,8 @@ impl ListHeaders for ServerListHeaders {
     }
 }
 
-/// RFC 8058's one-click POST (`_SafeHttp`): the status the host answered, 0 where none came back. A read-only process
-/// posts nothing, as Python's refuses before it looks anything up.
+/// RFC 8058's one-click POST: the status the host answered, 0 where none came back. A read-only process posts
+/// nothing, and is refused before anything is looked up.
 #[derive(Debug)]
 pub(crate) struct OneClickHttp {
     pub(crate) post: OneClick,
@@ -110,8 +108,8 @@ impl SafeHttp for OneClickHttp {
     }
 }
 
-/// An unsubscribe by mail, queued in Compose's outbox as the Python app's `_SystemSend` queues it: built already, to
-/// its one address, from an account that is still there.
+/// An unsubscribe by mail, queued in Compose's outbox: built already, to its one address, from an account that is
+/// still there.
 #[derive(Debug)]
 pub(crate) struct OutboxSend {
     pub(crate) outgoing: Outgoing,
@@ -161,14 +159,15 @@ fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
     Sha256::new().chain_update(pad(0x5c)).chain_update(inner).finalize().into()
 }
 
-/// Confirm tokens (`perimeter.tokens`) under this run's secret, the page's CSRF token: a restart ends every one.
+/// Confirm tokens under this run's secret, the page's CSRF token: a restart ends every one.
 #[derive(Debug)]
 pub(crate) struct RunTokens {
     pub(crate) secret: String,
 }
 
 impl RunTokens {
-    /// The first 16 hex digits of the HMAC over `json.dumps([purpose, *subject, ts])`.
+    /// The first 16 hex digits of the HMAC over the JSON array of the purpose, the subject's parts and `ts`
+    /// (`json::dumps`).
     fn mac(&self, purpose: &str, subject: &[Option<String>], ts: i64) -> String {
         let mut said = vec![Value::from(purpose)];
         said.extend(subject.iter().map(|s| s.clone().map_or(Value::Null, Value::from)));

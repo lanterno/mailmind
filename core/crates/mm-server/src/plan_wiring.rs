@@ -1,5 +1,5 @@
-//! What the Mailbox's carrying out of a plan asks of the others (`bootstrap.mailbox`'s Attention port, and the store):
-//! where the copies a preview saw are now, and a snooze through Attention's, under the plan's undo group.
+//! What the Mailbox's carrying out of a plan asks of the others: where the copies a preview saw are now, and a snooze
+//! through Attention's, under the plan's undo group.
 
 use std::sync::Arc;
 

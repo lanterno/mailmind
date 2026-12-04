@@ -1,5 +1,5 @@
-//! The Document Hub (`mailmind.http.routers.discovery`'s `/api/documents`): every real attachment across the
-//! accounts, by kind, by words and in sections.
+//! The Document Hub (`/api/documents`): every real attachment across the accounts, by kind, by words and in
+//! sections.
 
 use std::sync::Arc;
 

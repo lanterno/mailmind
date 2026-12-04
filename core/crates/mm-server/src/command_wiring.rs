@@ -1,5 +1,5 @@
-//! The change queue's ports bound to their adapters (`bootstrap.mailbox`'s commands): the accounts a change needs,
-//! from the Directory, and names no one can guess, from the operating system's random source.
+//! The change queue's ports bound to their adapters: the accounts a change needs, from the Directory, and names no
+//! one can guess, from the operating system's random source.
 
 use std::fmt::Write;
 use std::sync::Arc;
@@ -28,8 +28,8 @@ impl MoveAccounts for DirectoryMoveAccounts {
     }
 }
 
-/// `secrets.token_hex`: bytes from the operating system's random source. Should that ever fail, a count this
-/// process keeps still makes each name its own.
+/// Tokens in hex: bytes from the operating system's random source. Should that ever fail, a count this process
+/// keeps still makes each name its own.
 #[derive(Debug, Default)]
 pub(crate) struct RandomTokens {
     drawn: AtomicU64,

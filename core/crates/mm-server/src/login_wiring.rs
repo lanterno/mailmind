@@ -1,9 +1,9 @@
-//! How the Rust server logs in at an account's IMAP server (`bootstrap.mailbox`'s `open_session`, `try_login` and
-//! `session_for`): TLS, a loopback server's certificate checked against its pin before the password is read or sent,
-//! and the login. Every session it opens, the sync's, the change queue's, reconcile's and a person's reads alike,
-//! comes through here, so a login its server refused waits out its hold (`mm_accounts::logins`): nothing is sent, and
-//! it fails as the refusal did, so each caller does as it did then. A connection that couldn't be made is told to the
-//! sync (`Syncing::unreached`), which says so at once when the trouble may pass and its own sync isn't the one asking.
+//! How the Rust server logs in at an account's IMAP server: TLS, a loopback server's certificate checked against its
+//! pin before the password is read or sent, and the login. Every session it opens, the sync's, the change queue's,
+//! reconcile's and a person's reads alike, comes through here, so a login its server refused waits out its hold
+//! (`mm_accounts::logins`): nothing is sent, and it fails as the refusal did, so each caller does as it did then. A
+//! connection that couldn't be made is told to the sync (`Syncing::unreached`), which says so at once when the trouble
+//! may pass and its own sync isn't the one asking.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -74,8 +74,8 @@ pub(crate) struct ImapLogin {
 }
 
 impl ImapLogin {
-    /// `open_session`: a session for `account`, logged in. A login its server refused waits out its hold. One that
-    /// couldn't be made is told to the sync.
+    /// A session for `account`, logged in. A login its server refused waits out its hold. One that couldn't be made
+    /// is told to the sync.
     pub(crate) fn open(&self, account: &Account, timeout: Duration) -> Result<mm_imap::Session, Trouble> {
         if self.logins.held(account) {
             return Err(Trouble::Imap(mm_imap::Error::Unreachable(login_hold::REFUSED)));
@@ -87,8 +87,8 @@ impl ImapLogin {
         opened
     }
 
-    /// `try_login`: a session for `account` whatever the hold says, for someone who asked. What the server answers
-    /// counts as any login's does: a refusal is published (CredentialsRejected), and a login that works ends the hold.
+    /// A session for `account` whatever the hold says, for someone who asked. What the server answers counts as any
+    /// login's does: a refusal is published (CredentialsRejected), and a login that works ends the hold.
     pub(crate) fn try_login(&self, account: &Account, timeout: Duration) -> Result<mm_imap::Session, Trouble> {
         let (host, port) = account.imap_server().ok_or(Trouble::Fault(Fault::new("NoImapServer")))?;
         let password = || self.directory.password(account).map_err(Trouble::Fault);
@@ -106,7 +106,7 @@ impl ImapLogin {
         }
     }
 
-    /// `session_for`: a session at `host`:`port` for `email`, saved or not, as a draft is tried: nothing is asked of
+    /// A session at `host`:`port` for `email`, saved or not, as a draft is tried: nothing is asked of
     /// a hold, or told of how it went. The certificate is pinned for the account saved under that address, if one
     /// is (a draft's may name none), and the password is read only once the server has passed.
     pub(crate) fn session_for(

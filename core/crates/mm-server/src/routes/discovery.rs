@@ -1,4 +1,4 @@
-//! Discovery's routes (`mailmind.http.routers.discovery`): search, saved views, contacts and who you know.
+//! Discovery's routes: search, saved views, contacts and who you know.
 
 use std::sync::Arc;
 

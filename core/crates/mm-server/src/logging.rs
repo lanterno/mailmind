@@ -1,12 +1,11 @@
-//! Where the log goes as `mailmind-server` and the Mac app's host run (`mailmind.platform.logging`): every line on
-//! standard error, for someone at a terminal, and once a data folder is named (`keep_in`), as one JSON object a line
-//! to `mailmind.log` in it, which a Mac app opened from the Finder keeps when standard error goes nowhere.
+//! Where the log goes as `mailmind-server` and the Mac app's host run: every line on standard error, for someone at a
+//! terminal, and once a data folder is named (`keep_in`), as one JSON object a line to `mailmind.log` in it, which a
+//! Mac app opened from the Finder keeps when standard error goes nowhere.
 //!
 //! A line holds only what `mm_kernel::log` lets it: a literal message, the values of its allowed fields and the class
 //! of what went wrong. A value holding `@` or `%40` is withheld whole, a control character in one is a space, and one
 //! is cut at 300 characters. The file is readable by its owner only; at 1 MiB it moves to `mailmind.log.1`, the older
-//! ones to `.2` and `.3`, and the oldest goes, as the Python app's `_OwnFile` keeps it. A line that can't be written
-//! is lost, and that stops nothing.
+//! ones to `.2` and `.3`, and the oldest goes. A line that can't be written is lost, and that stops nothing.
 //!
 //! `MAILMIND_LOG_LEVEL=debug` (`Environment::log_debug`) shows debug lines at the terminal, and a panic's own words
 //! there (`log_panics`); the file never holds either.
@@ -25,13 +24,13 @@ use serde_json::{Map, Value};
 
 /// The log file's name in the data folder.
 pub const FILE: &str = "mailmind.log";
-/// How large the file grows before it moves aside (`logging.MAX_BYTES`).
+/// How large the file grows before it moves aside.
 pub const MAX_BYTES: u64 = 1 << 20;
-/// How many older files are kept: `.1`, the newest, to `.3` (`logging.BACKUPS`).
+/// How many older files are kept: `.1`, the newest, to `.3`.
 pub const BACKUPS: u32 = 3;
 /// What shows in place of a value that may be a person's.
 pub const WITHHELD: &str = "<withheld>";
-/// The most of a value a line shows, in characters (`logging._MAX_TEXT`).
+/// The most of a value a line shows, in characters.
 const MAX_TEXT: usize = 300;
 
 /// What a line may say of `value`: withheld whole when it holds an address (`@`, or `%40` as a URL writes one), else
@@ -58,7 +57,7 @@ pub fn terminal(line: &Line<'_>) -> String {
     format!("{} [{}] {}{error}", line.level.name(), line.tag, message(line))
 }
 
-/// `at` as `datetime.isoformat(timespec="milliseconds")` writes an aware UTC time: `2026-11-16T09:30:00.250+00:00`.
+/// `at` in ISO 8601, in UTC to the millisecond and with its offset: `2026-11-16T09:30:00.250+00:00`.
 pub fn timestamp(at: SystemTime) -> String {
     let since = at.duration_since(UNIX_EPOCH).unwrap_or_default();
     let seconds = i64::try_from(since.as_secs()).unwrap_or(i64::MAX);

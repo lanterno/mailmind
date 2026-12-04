@@ -681,7 +681,7 @@ fn a_key_with_a_line_break_in_it_from_anywhere_but_settings_is_refused_and_never
 }
 
 #[test]
-fn a_key_in_the_keychain_is_read_once_for_each_version_the_file_names_as_the_python_app_reads_it() {
+fn a_key_in_the_keychain_is_read_once_for_each_version_the_file_names() {
     let listed = || (200, json!({"data": [{"id": "claude-opus-5-5"}], "has_more": false}));
     let (claude, log) = provider(vec![listed(), listed(), listed(), listed()]);
     let r = running(

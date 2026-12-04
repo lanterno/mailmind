@@ -1,6 +1,6 @@
-//! The outbox as a durable queue its worker drains (`Outbox.worker_loop`): `Workers::start` runs it unless the
-//! process only reads, and a send queued, retried or brought forward kicks it. The served suites run each pass
-//! themselves (`work outbox`), so there nothing waits on the kick.
+//! The outbox as a durable queue its worker drains: `Workers::start` runs it unless the process only reads, and a
+//! send queued, retried or brought forward kicks it. The served suites run each pass themselves (`work outbox`), so
+//! there nothing waits on the kick.
 
 use std::sync::Arc;
 

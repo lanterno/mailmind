@@ -1,4 +1,4 @@
-//! A query string as the Python app's routes read it, and a number in one.
+//! A query string as the routes read it, and a number in one.
 
 #![allow(clippy::unwrap_used)]
 
@@ -22,7 +22,7 @@ fn escapes_are_read_as_utf_8_and_a_plus_is_a_space() {
     assert_eq!(query.text("folder"), Some("[Gmail]/Sent Mail"));
     assert_eq!(query.text("q"), Some("caf\u{e9}"));
     assert_eq!(query.text("bad"), Some("\u{fffd}%zz"));
-    assert_eq!(query.text("raw"), Some("\u{c3}\u{a9}"), "a raw byte is its Latin-1 character, as Python reads it");
+    assert_eq!(query.text("raw"), Some("\u{c3}\u{a9}"), "a raw byte is its Latin-1 character");
 }
 
 #[test]

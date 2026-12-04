@@ -1,5 +1,4 @@
-//! The live event stream (`mailmind.http.routers.events`): each tab's `Listener` as server-sent events, for as long as
-//! the tab stays.
+//! The live event stream: each tab's `Listener` as server-sent events, for as long as the tab stays.
 
 use std::sync::Arc;
 

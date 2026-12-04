@@ -1,6 +1,5 @@
-//! The IMAP gates (`platform.workers.gates` and `account_worker`): a gate for each account when MAILMIND_WORKERS is
-//! `account`, so one account's slow server holds up only its own jobs, and otherwise one gate that every account's
-//! jobs share.
+//! The IMAP gates: a gate for each account when MAILMIND_WORKERS is `account`, so one account's slow server holds up
+//! only its own jobs, and otherwise one gate that every account's jobs share.
 //!
 //! Jobs waiting for a gate go in priority order, then in the order they came. A job that passes EVERY_ACCOUNT waits
 //! until no gate is held, and holds them all; while it waits, a job that would come after it waits too, so it is

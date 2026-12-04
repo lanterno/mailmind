@@ -143,7 +143,7 @@ pub struct App {
     pub warming: Arc<mm_mailbox::warm::Warming>,
     /// Old mail's bodies, fetched a little at a time (`work backfill`), which `Workers::start` schedules.
     pub backfill: mm_mailbox::backfill::Backfill,
-    /// How the process runs (`profile.current`), `full` or `read-only`, as the debug routes say.
+    /// How the process runs, `full` or `read-only`, as the debug routes say.
     pub profile: &'static str,
 }
 
@@ -202,7 +202,7 @@ impl App {
             flights: flights.clone(),
             live_sync: live_sync.clone(),
         });
-        // IDLE's workers hear an account added, changed or removed once its logins have (`realtime.reconcile`).
+        // IDLE's workers hear an account added, changed or removed once its logins have (`Realtime::reconcile`).
         let idle_heard = crate::idle_wiring::IdleHeard::over(account_events);
         // And then each account's kept connection, closed when it changes or goes.
         let kept_heard = crate::kept_wiring::KeptHeard::over(idle_heard.clone());

@@ -1,8 +1,7 @@
-//! The accounts' routes (`mailmind.http.routers.accounts`). Each action names its path, so one that isn't an action
-//! is no route.
+//! The accounts' routes. Each action names its path, so one that isn't an action is no route.
 //!
-//! Accounts words its own refusals, and the page shows them, so a field one of them judges is taken as it came (`Any`
-//! in the Python app's schemas, `taken` here): a schema's `bad request` would swallow the sentence.
+//! Accounts words its own refusals, and the page shows them, so a field one of them judges is taken as it came
+//! (`taken`): a schema's `bad request` would swallow the sentence.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

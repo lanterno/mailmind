@@ -1,7 +1,7 @@
-//! The database as this server opens it (`store.init`): its key, made with the database when there is neither, and
-//! the database itself, made over a data directory with none and brought to the newest version by the core's
-//! migrations (`mm_store::migrate`). One the core can't upgrade (older than the Python app's version 51, or newer than
-//! the core) is refused, in words a person can act on.
+//! The database as this server opens it: its key, made with the database when there is neither, and the database
+//! itself, made over a data directory with none and brought to the newest version by the core's migrations
+//! (`mm_store::migrate`). One the core can't upgrade (older than the Python app's version 51, or newer than the core)
+//! is refused, in words a person can act on.
 
 use std::path::Path;
 
@@ -31,7 +31,7 @@ const NOT_A_KEY: &str = "What your Keychain holds as MailMind's key to this Mac'
 const NOT_A_VARIABLE_KEY: &str = "MAILMIND_DB_KEY isn't 64 hex digits.";
 
 /// The database's key: MAILMIND_DB_KEY's, else the Keychain's. With neither, and no database yet, a new one, kept in
-/// the Keychain first (`key.ensure`). A database that is there and has no key stays unread: a key made for it would
+/// the Keychain first. A database that is there and has no key stays unread: a key made for it would
 /// open nothing.
 pub(crate) fn key(environment: &Environment, path: &Path, seams: &Seams) -> Result<DbKey, String> {
     if let Some(given) = environment.db_key() {

@@ -1,7 +1,7 @@
-//! Discovery's, Curation's and Attention's use cases bound to their adapters (`mailmind.bootstrap.discovery`,
-//! `.curation` and `.attention`), with the glue they need from the other contexts: which folder plays which part (the
-//! Mailbox's), the accounts' names (the Directory's), whom the rule book keeps (Curation's) and whether a search can
-//! be a filter (Discovery's). A context never names another, so it is answered here.
+//! Discovery's, Curation's and Attention's use cases bound to their adapters, with the glue they need from the other
+//! contexts: which folder plays which part (the Mailbox's), the accounts' names (the Directory's), whom the rule book
+//! keeps (Curation's) and whether a search can be a filter (Discovery's). A context never names another, so it is
+//! answered here.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -151,7 +151,7 @@ impl Conditions for ArrivalConditions {
     }
 }
 
-/// `n` random bytes in URL-safe base64 without padding, as Python's `secrets.token_urlsafe(n)`.
+/// `n` random bytes in URL-safe base64 without padding.
 pub(crate) fn token_urlsafe(n: usize) -> Result<String, Fault> {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let bytes = drawn(n)?;
@@ -280,7 +280,7 @@ impl Attention {
     }
 }
 
-/// Tidy's runs, as the brief's strip reads the newest (the Mailbox's `tidying.latest`).
+/// Tidy's runs, as the brief's strip reads the newest (the Mailbox's `tidy::latest`).
 #[derive(Debug)]
 pub struct Tidying {
     stack: Arc<UndoStack>,

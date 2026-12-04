@@ -1,6 +1,6 @@
-//! The words a request's schema is written in (`mailmind.http.schemas.common`), as pydantic reads a JSON body: what
-//! each kind of field takes, and how it hands it on. A value a field refuses is the `bad request` 400; one it takes is
-//! handed to the use case as the schema makes it (`model_dump`), so `"7"` for a number goes on as 7.
+//! The words a request's schema is written in: what each kind of field takes of a JSON body, and how it hands it on.
+//! A value a field refuses is the `bad request` 400; one it takes is handed to the use case as the schema makes it,
+//! so `"7"` for a number goes on as 7.
 //!
 //! A field is `T | None` unless it is required: null is taken as null, and the use case words what it makes of it.
 
@@ -12,8 +12,7 @@ use crate::query;
 /// What a client's numbers hold: a sum on one still fits a row's 64 bits.
 const MOST: f64 = 9_007_199_254_740_992.0;
 
-/// `Number`: what `kernel.parsed.as_int` reads as one, as Python's `int()` reads it: true is 1, 7.9 is 7, `" 7 "` is
-/// 7; nothing past 2^53 either way.
+/// `Number`: a whole number, or what reads as one: true is 1, 7.9 is 7, `" 7 "` is 7; nothing past 2^53 either way.
 pub fn number(value: &Value) -> Option<Value> {
     let read = match value {
         Value::Bool(b) => Some(i64::from(*b)),

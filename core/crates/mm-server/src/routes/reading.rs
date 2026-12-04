@@ -1,5 +1,5 @@
-//! The Mailbox's lists and a conversation (`mailmind.http.routers.mailbox`): what the page
-//! reads as it opens a folder, the Inboxes, a view that isn't a folder, or a conversation.
+//! The Mailbox's lists and a conversation: what the page reads as it opens a folder, the Inboxes, a view that isn't a
+//! folder, or a conversation.
 //!
 //! A part of a route the Rust server can't do yet comes back from its use case as the `NOT_YET` fault, and answers
 //! as `answer::not_yet`.

@@ -2,9 +2,8 @@
 //! account is sent: one worker for each account, logging in as every session does, so a refused login is held back;
 //! the workers following the accounts as they are added, changed and removed; new mail heard in IDLE syncing that
 //! account, which the open tabs hear of; a server gone that IDLE can't reach again showing at once as trying again,
-//! until it answers; and `Workers::start` starting them unless the process only reads (the Python app's
-//! tests/integration/mailbox/test_idle_supervisor.py and tests/characterization/mailbox/test_pool_and_idle.py).
-//! mm-mailbox's tests/realtime.rs holds the workers' own rules over sessions of its own.
+//! until it answers; and `Workers::start` starting them unless the process only reads. mm-mailbox's tests/realtime.rs
+//! holds the workers' own rules over sessions of its own.
 
 #![allow(clippy::unwrap_used)]
 

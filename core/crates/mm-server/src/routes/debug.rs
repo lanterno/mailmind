@@ -1,5 +1,5 @@
-//! What the app says of its own running (`mailmind.http.routers.debug`): the connection pool, the background jobs, what
-//! AI cost, and all of that at a glance.
+//! What the app says of its own running: the connection pool, the background jobs, what AI cost, and all of that at a
+//! glance.
 //!
 //! The page asks none of these: they are for the owner, and say only ids and counts, and of a job's error its class's
 //! name, never an address, a subject or a key. Asking `/api/debug/health` never counts as someone being here, as
@@ -67,7 +67,7 @@ async fn health(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Respon
     .await
 }
 
-/// How the IMAP connections kept stand (`mailbox.pool.stats`). The Rust server keeps every account's, whatever
+/// How the IMAP connections kept stand. The Rust server keeps every account's, whatever
 /// `MAILMIND_POOL` or an account's `"pool"` asks (`mm_mailbox::kept`): on, for all, with what it has counted and how
 /// each connection stands, no account named.
 async fn pool(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {

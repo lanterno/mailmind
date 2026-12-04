@@ -1,4 +1,4 @@
-//! What a failure answers: a problem document (RFC 9457), as `mailmind.http.shared.problem` writes one.
+//! What a failure answers: a problem document (RFC 9457).
 //!
 //! Its `type` is `/problems/<kind>` for one of the kernel's kinds, or `about:blank` where the status says all there
 //! is, the perimeter's refusals among them, with the status's own phrase as its title. `detail` is what a person is
@@ -25,7 +25,7 @@ pub fn kind(kind: Kind) -> (u16, &'static str, &'static str) {
     }
 }
 
-/// A status's phrase, as Python's `http.HTTPStatus` has it.
+/// A status's reason phrase, as RFC 9110 names it.
 pub fn phrase(status: u16) -> &'static str {
     match status {
         200 => "OK",

@@ -1,8 +1,8 @@
-//! The assistant's background work and Tidy's run (`bootstrap.background`'s assess, draft-ahead, brief-ahead,
-//! review-ahead and tidy), each a round as Python's `schedule` runs it: triage of new mail, and of a backlog as a
-//! batch; a reply drafted ahead for the best mail that wants one, with its own breaker, while someone is at the
-//! screen; and, for someone who turned each on, the morning's brief and the week's review written ahead and Tidy's
-//! run. Every AI call goes through the Assistant's gateway and its cost governor.
+//! The assistant's background work and Tidy's run (assess, draft-ahead, brief-ahead, review-ahead and tidy), each a
+//! round: triage of new mail, and of a backlog as a batch; a reply drafted ahead for the best mail that wants one,
+//! with its own breaker, while someone is at the screen; and, for someone who turned each on, the morning's brief and
+//! the week's review written ahead and Tidy's run. Every AI call goes through the Assistant's gateway and its cost
+//! governor.
 //!
 //! `Workers::start` puts them on lanes, unless the process only reads; `mm-served`'s `work assess` and `work tidy` run
 //! one pass of the two the served suites wait on.

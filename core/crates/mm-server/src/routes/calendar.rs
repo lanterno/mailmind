@@ -1,9 +1,9 @@
-//! What the page asks of the calendar (`mailmind.http.routers.calendar`): Today & next, an answer to an invite, and
-//! a file for an event someone confirmed.
+//! What the page asks of the calendar: Today & next, an answer to an invite, and a file for an event someone
+//! confirmed.
 //!
-//! A POST names its message by its key, and the copy the page has by its folder and uid (`named.with_message`): a key
-//! with no copy left is the `not found` 404 before the use case runs. An answer this server can't send yet answers
-//! as not yet served, having refused what the Python app refuses.
+//! A POST names its message by its key, and the copy the page has by its folder and uid (`with_message`): a key with
+//! no copy left is the `not found` 404 before the use case runs. An answer this server can't send yet answers as not
+//! yet served, once every refusal the request earns has been made.
 
 use std::sync::Arc;
 

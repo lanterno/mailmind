@@ -1,7 +1,6 @@
-//! What Attention and Curation ask of the Mailbox's filing, and what the Mailbox's Undo and sync ask of them
-//! (`bootstrap.attention`'s and `.curation`'s Mailbox ports, and `bootstrap.mailbox`'s reversers): a mute or a woken
-//! snooze tells the change queue, a block trashes the copy it names, and Undo takes back a snooze, a mute and a
-//! cleaned-up sender.
+//! What Attention and Curation ask of the Mailbox's filing, and what the Mailbox's Undo and sync ask of them: a mute
+//! or a woken snooze tells the change queue, a block trashes the copy it names, and Undo takes back a snooze, a mute
+//! and a cleaned-up sender.
 
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -35,7 +34,7 @@ impl mm_attention::ports::Flags for FilingFlags {
     }
 }
 
-/// What Curation asks of the Mailbox (`bootstrap.curation`'s `_Filing`): a blocked sender's copy trashed with nothing
+/// What Curation asks of the Mailbox: a blocked sender's copy trashed with nothing
 /// for Undo; a cleanup's trashing, under its undo group, and the block's reversal on the undo stack beside it; the
 /// counts let go once a rule moved them; and what expiry moved on a server told as a reconcile's prune.
 #[derive(Debug)]
@@ -103,7 +102,7 @@ fn reversed(entry: &Value, done: Result<(), Failure>) -> Result<Reversed, Fault>
     }
 }
 
-/// Undo of a snooze (`Snoozing.reverse`).
+/// Undo of a snooze (`Snoozing::reverse`).
 #[derive(Debug)]
 pub(crate) struct SnoozeReverser(pub(crate) Arc<Snoozing>);
 
@@ -117,7 +116,7 @@ impl Reverser for SnoozeReverser {
     }
 }
 
-/// Undo of a mute (`Muting.reverse`).
+/// Undo of a mute (`Muting::reverse`).
 #[derive(Debug)]
 pub(crate) struct MuteReverser(pub(crate) Arc<Muting>);
 
@@ -131,7 +130,7 @@ impl Reverser for MuteReverser {
     }
 }
 
-/// Undo of a sender cleaned up (`Cleanup.reverse_block`, an `unblock` entry): the rule goes, and what it decided is
+/// Undo of a sender cleaned up (`Screener::reverse_block`, an `unblock` entry): the rule goes, and what it decided is
 /// classified again.
 #[derive(Debug)]
 pub(crate) struct UnblockReverser(pub(crate) Arc<Screener>);

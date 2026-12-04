@@ -1,9 +1,8 @@
-//! The Mailbox's filing routes (`mailmind.http.routers.mailbox`): a flag, a move of one message, of a conversation
-//! or of marked rows, Undo, and the tray of what hasn't reached a server, with its Retry and Discard.
+//! The Mailbox's filing routes: a flag, a move of one message, of a conversation or of marked rows, Undo, and the
+//! tray of what hasn't reached a server, with its Retry and Discard.
 //!
-//! Each reads its body as its Python schema does, so a field the schema refuses is the `bad request` 400 before
-//! anything is looked up. A copy the page names by key, folder and uid is then the row it is now
-//! (`named.with_copy`), or `not found`.
+//! Each reads its body through its schema, so a field the schema refuses is the `bad request` 400 before anything is
+//! looked up. A copy the page names by key, folder and uid is then the row it is now (`with_copy`), or `not found`.
 
 use std::sync::Arc;
 
@@ -170,7 +169,7 @@ fn bulk_row(fields: &Fields) -> Result<(NamedCopy, bool), Problem> {
     Ok((a_copy(fields)?, fields.flag("whole")? == Some(true)))
 }
 
-/// `filing.marked_rows`: one row at least and BULK_MAX at most, refused whole past that, never cut short; `whole`
+/// The rows a request marks: one row at least and BULK_MAX at most, refused whole past that, never cut short; `whole`
 /// only where the verb takes conversations.
 fn marked_rows(rows: Option<Vec<(NamedCopy, bool)>>, whole_allowed: bool) -> Result<Vec<(NamedCopy, bool)>, Problem> {
     match rows {

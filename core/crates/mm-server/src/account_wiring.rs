@@ -1,6 +1,6 @@
-//! What Accounts' connections need of the world (`bootstrap.accounts`' `_Probe`): a test login through `mm_imap`, and
-//! then through `mm_smtp` at the outgoing server; and what this Mac keeps of a removed account's mail, let go
-//! (`bootstrap.mailbox.forget_account`). Who hears of an account's change is in `heard`.
+//! What Accounts' connections need of the world: a test login through `mm_imap`, and then through `mm_smtp` at the
+//! outgoing server; and what this Mac keeps of a removed account's mail, let go. Who hears of an account's change is
+//! in `heard`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -68,7 +68,7 @@ impl AccountMail for KeptMail {
     }
 }
 
-/// What an SMTP login's trouble is, by the class the Python app's `conn_error.quiet` reads of `smtplib`'s.
+/// What an SMTP login's trouble is, by its class.
 fn smtp_trouble(e: mm_smtp::Error) -> LoginTrouble {
     LoginTrouble(match e {
         mm_smtp::Error::Auth(_) => mm_accounts::login_hold::REFUSED,
@@ -82,7 +82,7 @@ fn smtp_trouble(e: mm_smtp::Error) -> LoginTrouble {
     })
 }
 
-/// A port as the configuration gives one: a number, or digits as text, as `int()` reads them.
+/// A port as the configuration gives one: a number, or digits as text, whatever space is around them.
 fn port_of(value: &Value) -> Option<u16> {
     match value {
         Value::Number(n) => n.as_u64().and_then(|p| u16::try_from(p).ok()),
@@ -145,7 +145,7 @@ impl LoginProbe for ServerProbe {
                 .verify(&*self.login.outside, draft.email.as_deref().unwrap_or_default(), timeout)
                 .map_err(LoginTrouble);
         }
-        // A host that isn't text is one no lookup finds, as the Python app's `getaddrinfo` says of it.
+        // A host that isn't text is one no lookup finds.
         let host = draft.host.as_deref().ok_or(LoginTrouble("NameNotResolved"))?;
         let email = draft.email.as_deref().unwrap_or_default();
         let password = || Ok(Secret::new(draft.password.expose().to_owned()));

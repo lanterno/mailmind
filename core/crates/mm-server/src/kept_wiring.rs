@@ -10,8 +10,8 @@ use mm_accounts::tls_pin::is_loopback;
 use mm_kernel::errors::Fault;
 use mm_mailbox::kept::{Keeping, KeptAccounts, KeptServers};
 
-/// How long `account`'s connection may serve (`provider.resolve`'s recycle): Proton Bridge's, or a server like it
-/// on this machine reached with STARTTLS, sooner.
+/// How long `account`'s connection may serve: Proton Bridge's, or a server like it on this machine reached with
+/// STARTTLS, sooner.
 pub fn keeping_of(account: &Account) -> Keeping {
     let bridge = account.kind == "proton" || (account.starttls && account.host.as_str().is_some_and(is_loopback));
     if bridge { Keeping::BRIDGE } else { Keeping::USUAL }

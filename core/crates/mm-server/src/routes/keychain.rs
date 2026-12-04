@@ -1,6 +1,5 @@
 //! What a person keeps in the login Keychain from Settings, beside each account's own password: an API key for each AI
-//! provider that takes one (#49) and the Proton Bridge's password, each kept with a POST and taken out with another
-//! (`mailmind.http.routers.keychain`).
+//! provider that takes one (#49) and the Proton Bridge's password, each kept with a POST and taken out with another.
 //!
 //! A secret comes in once, in the body, and is held as a `Secret` from there, wiped once it is kept. No answer holds
 //! it, its length or any part of it: the keys' answer says only which providers have one, the Bridge's whether one

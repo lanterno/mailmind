@@ -1,6 +1,6 @@
-//! The sync's ports bound to their adapters (`bootstrap.mailbox`'s ingest): sessions over mm-imap logged in with
-//! what the Directory keeps (`login_wiring`), read-only ones in a read-only process; the accounts' kinds; and
-//! Curation's classifier over the rule book. What a sync says happened is heard in `heard`.
+//! The sync's ports bound to their adapters: sessions over mm-imap logged in with what the Directory keeps
+//! (`login_wiring`), read-only ones in a read-only process; the accounts' kinds; and Curation's classifier over the
+//! rule book. What a sync says happened is heard in `heard`.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -16,9 +16,9 @@ use serde_json::Value;
 
 use crate::login_wiring::ImapLogin;
 
-/// Sessions on each account's server (`open_session`), logged in as `login` logs in, which a login its server refused
-/// waits out. In a read-only process each opens folders read-only and sends no write. Each is probed once it has been
-/// quiet a minute, since the one kept for an account's jobs sits quiet between them (`mm_mailbox::kept`).
+/// Sessions on each account's server (`ImapLogin::open`), logged in as `login` logs in, which a login its server
+/// refused waits out. In a read-only process each opens folders read-only and sends no write. Each is probed once it
+/// has been quiet a minute, since the one kept for an account's jobs sits quiet between them (`mm_mailbox::kept`).
 #[derive(Debug)]
 pub(crate) struct ImapServers {
     pub(crate) login: Arc<ImapLogin>,
@@ -66,7 +66,7 @@ pub(crate) struct RuleBookClassifier {
 
 const KEYS: [&str; 4] = ["keep_senders", "block_senders", "keep_domains", "block_domains"];
 
-/// The four lists of a rules document, lower-cased (`rulebook.normalized`); none when it doesn't read as rules.
+/// The four lists of a rules document, lower-cased; none when it doesn't read as rules.
 fn rule_sets(body: &str) -> RuleSets {
     let parsed: Value = serde_json::from_str(body).unwrap_or(Value::Null);
     let [keep_senders, block_senders, keep_domains, block_domains] = KEYS.map(|key| {

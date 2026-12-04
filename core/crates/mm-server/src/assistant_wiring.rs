@@ -1,5 +1,5 @@
-//! The Assistant's wiring (`mailmind.bootstrap.assistant`): the language model the process talks to, and with which
-//! key, the cost governor and the gateway every call goes through, and every AI use case.
+//! The Assistant's wiring: the language model the process talks to, and with which key, the cost governor and the
+//! gateway every call goes through, and every AI use case.
 //!
 //! The engine in force is read from what a person chose (#49): AI on or off, its provider, model and URL, which are
 //! preferences in mailmind.config.json, and the key kept for that provider. Claude, the default, goes through
@@ -12,9 +12,8 @@
 //! 1Password reference, or a variable it names), and for Claude only then ANTHROPIC_API_KEY. A config key that won't
 //! resolve is no key, never a quiet switch to the environment's. The file is read at each call, so a change in
 //! Settings takes effect at once; a 1Password read is kept for the process as an account's password is, and a Keychain
-//! read for each version of the item the file names, forgotten as Settings keeps the key again or takes it out, as the
-//! Python app keeps them. The language model is made again only when what it was made for changes: the provider, its
-//! URL or its key.
+//! read for each version of the item the file names, forgotten as Settings keeps the key again or takes it out. The
+//! language model is made again only when what it was made for changes: the provider, its URL or its key.
 
 use std::sync::{Arc, Mutex};
 
@@ -113,7 +112,7 @@ impl ApiEngine {
         };
         let credential = CredentialRef::parse(Some(named));
         let found = match credential.style {
-            // Read once for each version the file names, as the Python app reads it.
+            // Read once for each version the file names.
             Some(Style::Keychain) => match credential.item().filter(|i| !mm_kernel::text::strip(i).is_empty()) {
                 Some(item) => self.keychain.read(item, credential.version()).ok().flatten(),
                 None => None,
@@ -311,7 +310,7 @@ pub struct Assistant {
     pub screening: Arc<Screening>,
     /// What one sender has been writing about.
     pub sender_digest: Arc<SenderDigest>,
-    /// What AI cost each local day, by feature (`calls.usage`).
+    /// What AI cost each local day, by feature.
     pub usage: Arc<mm_assistant::usage::UsageReport>,
     /// The models a provider offers, for a person choosing one in Settings.
     pub catalog: Arc<Catalog>,
@@ -321,7 +320,7 @@ pub struct Assistant {
     engine: Arc<ApiEngine>,
 }
 
-/// The API routes a hidden tab fetches on its own, which say nothing of someone being here (`shared.UI_QUIET`).
+/// The API routes a hidden tab fetches on its own, which say nothing of someone being here.
 const UI_QUIET: [&str; 9] = [
     "/api/events",
     "/api/folders",
@@ -423,7 +422,7 @@ impl Assistant {
     }
 
     /// Someone is here, for the cost governor's presence gate on drafting ahead: any request to the API that got past
-    /// the perimeter, but the ones a hidden tab makes on its own (`shared.touched`).
+    /// the perimeter, but the ones a hidden tab makes on its own (`UI_QUIET`).
     pub fn touched(&self, path: &str) {
         if path.starts_with("/api/") && !UI_QUIET.contains(&path) {
             self.governor.saw_someone();
@@ -432,8 +431,8 @@ impl Assistant {
 }
 
 /// What the Assistant reads of the mail: the store's rows, and a body that hasn't come down, through the Mailbox's
-/// body fetch (Python's `Mail.fetch_body`, the Mailbox's `Ingest.fetch_body`): on the account's gate at interactive
-/// priority, and kept, so the next request reads it from the store.
+/// body fetch (`BodyFetch::fetch_body`): on the account's gate at interactive priority, and kept, so the next request
+/// reads it from the store.
 #[derive(Debug)]
 pub(crate) struct AssistantMail {
     database: Arc<Database>,
@@ -488,7 +487,7 @@ impl Planning {
     }
 }
 
-/// Text that says something: Python's `or` passes over an empty one.
+/// Text that says something: an empty one counts as none.
 fn said(text: &Option<String>) -> Option<&str> {
     text.as_deref().filter(|t| !t.is_empty())
 }
@@ -522,8 +521,8 @@ impl PlanSearch for Planning {
     }
 }
 
-/// What a review reads beyond the mail: the calendar's invites, as Today & next reads them (`calendar.agenda`), the
-/// `weekly_review` preference, and which stored folders play Sent (the Mailbox's `Folders`).
+/// What a review reads beyond the mail: the calendar's invites, as Today & next reads them, the `weekly_review`
+/// preference, and which stored folders play Sent (the Mailbox's `Folders`).
 #[derive(Debug)]
 pub(crate) struct Surroundings {
     config: Arc<dyn ConfigFile>,

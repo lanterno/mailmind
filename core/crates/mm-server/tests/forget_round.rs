@@ -1,5 +1,5 @@
 //! The forget round as `mailmind-server` starts it: a lane of its own, daily, the first ten minutes in, which lets go
-//! of the keys with no copy left, the changes finished and the Python app's batches done a month ago; and none in a
+//! of the keys with no copy left, the changes finished and the Assistant's batches done a month ago; and none in a
 //! process that only reads.
 
 #![allow(clippy::unwrap_used)]
@@ -76,7 +76,7 @@ fn app(home: &Path, profile: &str) -> (Arc<App>, Database) {
     let (path, key) = (home.join("mailmind.db"), DbKey::from_bytes([0x5e; 32]));
     let store = Store::open(&path, &key).unwrap();
     store.create_list_tables().unwrap();
-    // At the version the server reads, as the Python app's migrations leave it.
+    // At the version the server reads.
     store.set_version(mm_store::schema::VERSION).unwrap();
     drop(store);
     let database = Database::new(path, key, Arc::new(Closed));

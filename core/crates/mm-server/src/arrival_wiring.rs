@@ -1,6 +1,5 @@
-//! A person's filters as a sync stores new Inbox mail (`bootstrap.mailbox._Curation`'s `arrival_flags` and
-//! `flags_queued`): Curation judges them, Discovery says whether a stored message is one a search finds, and what they
-//! ask is queued as Filing queues a flag change.
+//! A person's filters as a sync stores new Inbox mail: Curation judges them, Discovery says whether a stored message
+//! is one a search finds, and what they ask is queued as Filing queues a flag change.
 
 use std::sync::Arc;
 
@@ -16,7 +15,8 @@ use mm_mailbox::filing::Filing;
 use mm_store::Database;
 use mm_store::curation::CurationStore;
 
-/// Discovery's `conditions.holds`: a filter's search, read in the person's zone, asked of one stored message.
+/// Curation's `Judge` over Discovery's grammar: a filter's search, read in the person's zone, asked of one stored
+/// message.
 #[derive(Debug)]
 struct StoredConditions {
     database: Arc<Database>,

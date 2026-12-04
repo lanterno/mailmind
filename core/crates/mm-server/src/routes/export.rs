@@ -1,5 +1,4 @@
-//! What an export would hold, and as a download a snapshot of the database or the mail in a standard format
-//! (`mailmind.http.routers.export`).
+//! What an export would hold, and as a download a snapshot of the database or the mail in a standard format.
 //!
 //! A download goes in chunks, each read on a thread of the blocking pool once the one before it is taken, and no
 //! thread held while a client is slow, so a large database never sits in memory; its folder goes once the last is

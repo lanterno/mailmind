@@ -1,5 +1,5 @@
-//! The Mailbox's sync routes (`mailmind.http.routers.mailbox`): a sync of every account, an account's sync asked
-//! again, and the prune of mail gone from the servers.
+//! The Mailbox's sync routes: a sync of every account, an account's sync asked again, and the prune of mail gone from
+//! the servers.
 //!
 //! A sync a request sets going is answered at once and runs on as work of its own, which a stop and a test's
 //! `settle` wait for.

@@ -1,7 +1,6 @@
 //! What a filing request tells the open tabs, against an IMAP server on loopback: moves that land within the request
 //! are told once, as `commands-changed`, however many messages it moved, since no worker will tell of them; one the
-//! worker has is the tray's, and the worker tells of it once it lands (the Python app's
-//! tests/unit/mailbox/test_thread_filing.py).
+//! worker has is the tray's, and the worker tells of it once it lands.
 
 #![allow(clippy::unwrap_used)]
 

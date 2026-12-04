@@ -1,8 +1,8 @@
 //! A login its server refused, held back on the Rust server (`login_wiring`, `heard::AccountsHeard`), against an IMAP
 //! server on loopback that counts the connections and logins it is sent: a session held back never connects, what is
-//! no refusal holds nothing, and a test of the account, a login that works and the account's change each do as the
-//! Python app's do (tests/integration/accounts/test_refused_login.py). The served suites hold the routes to the
-//! Python app's answers (tests/api/test_http_login_hold.py).
+//! no refusal holds nothing, a saved account's test its server refuses holds the login back, and a login that works
+//! and the account's change each end the hold. The served suites hold the routes' answers
+//! (tests/api/test_http_login_hold.py).
 
 #![allow(clippy::unwrap_used)]
 
@@ -174,7 +174,7 @@ fn world(otherwise: &'static str) -> World {
                                       "starttls": false, "smtp_host": "127.0.0.1", "smtp_port": smtp,
                                       "smtp_starttls": false, "credential": {"keychain": format!("account:{ADA}")}}]});
     std::fs::write(home.path().join("mailmind.config.json"), config.to_string()).unwrap();
-    // At the version the server reads, as the Python app's migrations leave it.
+    // At the version the server reads.
     let key = mm_store::DbKey::from_bytes([0x5e; 32]);
     mm_store::Store::open(&home.path().join("mailmind.db"), &key)
         .unwrap()

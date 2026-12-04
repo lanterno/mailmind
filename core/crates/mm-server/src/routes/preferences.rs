@@ -1,5 +1,4 @@
-//! A person's preferences: what the Settings page shows and changes, read and written through the Directory
-//! (`mailmind.http.routers.preferences`).
+//! A person's preferences: what the Settings page shows and changes, read and written through the Directory.
 
 use std::sync::Arc;
 

@@ -1,6 +1,5 @@
-//! The environment, read here and nowhere else in the server: the variables `mailmind.platform.environment`
-//! declares, read as it reads them. A variable this server doesn't act on yet is still declared, so the table says
-//! what each one is for whichever server reads it.
+//! The environment, read here and nowhere else in the server: the variables `VARIABLES` declares. A variable this
+//! server doesn't act on yet is still declared, so the table says what each one is for.
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -47,9 +46,9 @@ pub const VARIABLES: [(&str, &str); 18] = [
     (DB_KEY, "The key the database is encrypted with, 64 hex digits, in place of the Keychain's."),
 ];
 
-/// A test's run alone, never a person's, so not in `VARIABLES` (the table the Python app declares and the README
-/// lists): `paused` gives the app in a shell's process (`mm-host`) the test clock and paused jobs of `mm-testworld`, and
-/// only for a home with a keychain stand-in. Unset, the system's clock and jobs that run by themselves.
+/// A test's run alone, never a person's, so not in `VARIABLES` (the table the README lists): `paused` gives the app
+/// in a shell's process (`mm-host`) the test clock and paused jobs of `mm-testworld`, and only for a home with a
+/// keychain stand-in. Unset, the system's clock and jobs that run by themselves.
 pub const TEST_CLOCK: &str = "MAILMIND_TEST_CLOCK";
 /// A test's run alone: where the test clock stands as the app starts, in ISO 8601 (`mm-served`, and `mm-host` under
 /// `MAILMIND_TEST_CLOCK`). Unset, the host's clock stands where the system's did as it opened.
@@ -61,7 +60,7 @@ pub fn repo_root() -> PathBuf {
     crate_dir.ancestors().nth(3).unwrap_or(crate_dir).to_path_buf()
 }
 
-/// `os.path.abspath`: from the current directory, with `.` and `..` worked out from the text alone.
+/// A path made absolute: from the current directory, with `.` and `..` worked out from the text alone.
 fn absolute(path: &str) -> std::io::Result<PathBuf> {
     let mut out = PathBuf::new();
     for part in std::path::absolute(path)?.components() {
@@ -134,8 +133,8 @@ impl Environment {
         self.vars.get(name).map(String::as_str)
     }
 
-    /// Settings from MAILMIND_HOME (`settings.from_env`): empty counts as unset, a relative one is taken from the
-    /// current directory, and a leading `~` is the home folder's. It must be a directory.
+    /// Settings from MAILMIND_HOME: empty counts as unset, a relative one is taken from the current directory, and a
+    /// leading `~` is the home folder's. It must be a directory.
     pub fn settings(&self) -> Result<Settings, String> {
         let raw = self.raw(HOME).unwrap_or_default();
         if raw.is_empty() {
@@ -152,8 +151,8 @@ impl Environment {
         Ok(Settings { home })
     }
 
-    /// How the process runs (`profile.current`): `read-only` when MAILMIND_NOSYNC is on, or is a value it doesn't
-    /// take, or MAILMIND_PROFILE names no profile; else MAILMIND_PROFILE's, `full` when unset.
+    /// How the process runs: `read-only` when MAILMIND_NOSYNC is on, or is a value it doesn't take, or
+    /// MAILMIND_PROFILE names no profile; else MAILMIND_PROFILE's, `full` when unset.
     pub fn profile(&self) -> &'static str {
         let given = |name: &str| mm_kernel::text::strip(self.raw(name).unwrap_or_default()).to_lowercase();
         if !matches!(given("MAILMIND_NOSYNC").as_str(), "" | "0" | "false" | "no" | "off") {
@@ -165,7 +164,7 @@ impl Environment {
         }
     }
 
-    /// The folder for temporary files, as `tempfile.gettempdir` finds it: TMPDIR, TEMP or TMP, else `/tmp`.
+    /// The folder for temporary files: the first of TMPDIR, TEMP and TMP that names a folder, else `/tmp`.
     pub fn temporary(&self) -> PathBuf {
         ["TMPDIR", "TEMP", "TMP"]
             .iter()
@@ -180,8 +179,8 @@ impl Environment {
         !mm_kernel::text::strip(self.raw("ANTHROPIC_API_KEY").unwrap_or_default()).is_empty()
     }
 
-    /// `TZ`, which no MailMind variable is: the zone the C library takes for the person's own, as Python's local
-    /// times read it. None when it is unset.
+    /// `TZ`, which no MailMind variable is: the zone the C library takes for the person's own. None when it is
+    /// unset.
     pub fn zone(&self) -> Option<&str> {
         self.raw("TZ")
     }
@@ -191,9 +190,9 @@ impl Environment {
         self.raw(DB_KEY).filter(|k| !k.is_empty()).map(|k| Secret::new(k.to_owned()))
     }
 
-    /// Whether this process only reads, writing nothing to a mail server (`profile.current`): MAILMIND_NOSYNC on,
-    /// or a value it doesn't take, wins; else MAILMIND_PROFILE, unset or empty `full`, and a name that is no
-    /// profile read-only, so it fails safe.
+    /// Whether this process only reads, writing nothing to a mail server: MAILMIND_NOSYNC on, or a value it doesn't
+    /// take, wins; else MAILMIND_PROFILE, unset or empty `full`, and a name that is no profile read-only, so it
+    /// fails safe.
     pub fn read_only(&self) -> bool {
         let given = |name: &str| self.raw(name).unwrap_or_default().trim().to_lowercase();
         let nosync = given("MAILMIND_NOSYNC");
@@ -241,8 +240,8 @@ impl Environment {
     }
 
     /// Whether each account's IMAP work passes a gate of its own, so one slow server holds up no other account: unless
-    /// MAILMIND_WORKERS is `one`, or the Python app's `global` (in any case, with spaces around), which keeps one gate
-    /// for every account.
+    /// MAILMIND_WORKERS is `one` or `global` (in any case, with spaces around), which keeps one gate for every
+    /// account.
     pub fn gate_per_account(&self) -> bool {
         let said = self.raw("MAILMIND_WORKERS").unwrap_or_default().trim().to_ascii_lowercase();
         !matches!(said.as_str(), "one" | "global")
@@ -261,8 +260,8 @@ impl Environment {
         self.raw("ANTHROPIC_BASE_URL").filter(|url| !url.is_empty()).map(str::to_owned)
     }
 
-    /// MAILMIND_MODEL: the Claude model every feature asks, without the spaces around it as `str.strip` takes them
-    /// off; None for the default when unset or blank.
+    /// MAILMIND_MODEL: the Claude model every feature asks, without the space around it (`mm_kernel::text::strip`);
+    /// None for the default when unset or blank.
     pub fn model(&self) -> Option<String> {
         let model = mm_kernel::text::strip(self.raw("MAILMIND_MODEL")?);
         (!model.is_empty()).then(|| model.to_owned())
@@ -299,7 +298,7 @@ impl Environment {
     }
 
     /// What MAILMIND_PROTON_BRIDGE_PASS and MAILMIND_PROTON_OP_ITEM say of the Proton Bridge's password: the password
-    /// itself, before any other source, and the 1Password item that holds it. Each empty is unset, as Python reads them.
+    /// itself, before any other source, and the 1Password item that holds it. Each empty is unset.
     pub fn bridge(&self) -> mm_accounts::bridge::BridgeGiven {
         let given = |name: &str| self.raw(name).filter(|value| !value.is_empty());
         mm_accounts::bridge::BridgeGiven {

@@ -1,5 +1,5 @@
-//! The background work (`bootstrap.background`, `platform.workers.scheduler` and what `wiring.start` sets going):
-//! the change queue's worker, and the jobs, each on a lane of its own that runs its rounds one after another.
+//! The background work: the change queue's worker, and the jobs, each on a lane of its own that runs its rounds one
+//! after another.
 //!
 //! A job is a name, a round, the seconds between rounds and the delay before the first. A round may say the seconds
 //! until its next, when it knows better than the interval (reconcile spreads one cycle across the accounts). One that
@@ -175,7 +175,7 @@ impl Jobs {
     }
 
     /// Each job's interval, runs and failures, when its last round started and how long it took, its last error,
-    /// and when its next round is due (`Scheduler.snapshot`).
+    /// and when its next round is due.
     pub fn snapshot(&self) -> Value {
         let jobs = self.held();
         Value::Array(
@@ -194,8 +194,8 @@ impl Jobs {
 /// What a lane runs each round.
 type Round = Box<dyn Fn() -> RoundOutcome + Send>;
 
-/// The assistant's background jobs and Tidy's, each on a lane of its own (`background.schedule`'s assess, draft-ahead,
-/// brief-ahead, review-ahead and tidy).
+/// The assistant's background jobs and Tidy's, each on a lane of its own: assess, draft-ahead, brief-ahead,
+/// review-ahead and tidy.
 fn background_lanes(app: &Arc<App>) -> Vec<(Arc<Job>, Round)> {
     use crate::background::{ASSESS_FIRST, ASSESS_INTERVAL, BRIEF_AHEAD, REVIEW_AHEAD, TIDY};
     use mm_assistant::prepared_replies::{DRAFT_TICK_INTERVAL, DRAFT_TICK_STARTUP_DELAY};
@@ -242,7 +242,7 @@ pub fn expire_timing(interval: i64) -> Option<(i64, i64)> {
 }
 
 impl Workers {
-    /// Start the background work (`wiring.start`): the minute's round always, since it needs no mail server, and the
+    /// Start the background work: the minute's round always, since it needs no mail server, and the
     /// reading of a first scan's older mail, which changes nothing there; and, unless the process only reads, each
     /// durable queue's worker (the change queue's), the sync, reconcile, the expiry rules and IDLE's workers.
     /// `reconcile_secs` is about how long reconcile takes to go round every account, and `expire_secs` the seconds
@@ -316,8 +316,8 @@ impl Workers {
                     }),
                 ));
             }
-            // What has gone, let go a month on: keys with no copy left, finished changes and the Python app's
-            // finished batches, daily. It writes, so a process that only reads leaves it, as the Python app's does.
+            // What has gone, let go a month on: keys with no copy left, finished changes and the Assistant's
+            // finished batches, daily. It writes, so a process that only reads leaves it.
             let forgetting = app.clone();
             lanes.push((
                 app.jobs.add("forget", mm_mailbox::forgetting::EVERY, mm_mailbox::forgetting::FIRST),
@@ -347,7 +347,7 @@ impl Workers {
             let name = format!("job:{}", job.name);
             threads.extend(std::thread::Builder::new().name(name).spawn(move || app.jobs.lane(&job, &*round, &stop)));
         }
-        // IDLE's workers, one for each account, unless the process only reads (`realtime.start`).
+        // IDLE's workers, one for each account, unless the process only reads.
         if !read_only {
             threads.extend(crate::idle_wiring::watch(app, &stop));
         }
@@ -359,7 +359,7 @@ impl Workers {
                 &[],
             );
         }
-        // The AI in force, as the Python app says it once its jobs start: never the service's URL, nor a key.
+        // The AI in force, said once the jobs start: never the service's URL, nor a key.
         log::info("ai", "%(engine)s", &[(Field::Engine, &app.assistant.describe_engine())]);
         Workers { stop, threads }
     }

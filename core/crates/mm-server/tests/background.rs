@@ -1,6 +1,6 @@
-//! The assistant's background work and Tidy's run as `mailmind-server` schedules them (`bootstrap.background`): each on
-//! a lane of its own at Python's interval, drafting ahead unless MAILMIND_NO_DRAFT_TICK, none in a process that only
-//! reads; and with AI off or a preference not turned on, a round that does nothing.
+//! The assistant's background work and Tidy's run as `mailmind-server` schedules them: each on a lane of its own at
+//! its interval, drafting ahead unless MAILMIND_NO_DRAFT_TICK, none in a process that only reads; and with AI off or a
+//! preference not turned on, a round that does nothing.
 
 #![allow(clippy::unwrap_used)]
 
@@ -102,7 +102,7 @@ fn until_scheduled(app: &App, n: usize) -> Vec<(String, f64, f64)> {
 }
 
 #[test]
-fn each_runs_on_a_lane_of_its_own_at_the_python_apps_interval() {
+fn each_runs_on_a_lane_of_its_own_at_its_interval() {
     let home = tempfile::tempdir().unwrap();
     let app = assembled(home.path(), &json!({}), &[("MAILMIND_PROFILE", "full")]);
     let workers = Workers::start(&app, false, 0, 0);

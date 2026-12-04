@@ -1,6 +1,5 @@
-//! Compose's routes (`mailmind.http.routers.compose`): a send, a draft saved, discarded or opened back into the
-//! composer, the composer's preview, the outbox tray and what it asks of a send (Undo Send, Retry, Send now), and the
-//! snippets.
+//! Compose's routes: a send, a draft saved, discarded or opened back into the composer, the composer's preview, the
+//! outbox tray and what it asks of a send (Undo Send, Retry, Send now), and the snippets.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

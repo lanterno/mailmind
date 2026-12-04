@@ -1,6 +1,6 @@
 //! The log as `mailmind-server` and the Mac app's host keep it (`logging`): a JSON object a line in `mailmind.log`,
-//! with a UTC time, what the Python app's file holds and nothing more, readable by its owner only, and moved aside at
-//! 1 MiB with three older files kept. Every address here is fictional.
+//! with a UTC time, its fields in their order and nothing more, readable by its owner only, and moved aside at 1 MiB
+//! with three older files kept. Every address here is fictional.
 
 #![allow(clippy::unwrap_used)]
 
@@ -39,14 +39,14 @@ fn a_value_holding_an_address_is_withheld_whole_and_the_rest_kept_to_one_short_l
 }
 
 #[test]
-fn the_time_is_utc_to_the_millisecond_as_python_writes_it() {
+fn the_time_is_utc_to_the_millisecond_with_its_offset() {
     let at = UNIX_EPOCH + Duration::from_millis(1_794_821_400_250);
     assert_eq!(logging::timestamp(at), "2026-11-16T09:30:00.250+00:00");
     assert_eq!(logging::timestamp(UNIX_EPOCH), "1970-01-01T00:00:00.000+00:00");
 }
 
 #[test]
-fn a_line_in_the_file_is_one_json_object_with_what_pythons_holds() {
+fn a_line_in_the_file_is_one_json_object_with_its_keys_in_order() {
     let at = UNIX_EPOCH + Duration::from_millis(1_794_821_400_250);
     let fields = [(Field::Count, "3"), (Field::What, "ada@example.test")];
     let said = logging::json(&line(Level::Warning, "%(count)s failed: %(what)s", &fields, Some("Timeout")), at);

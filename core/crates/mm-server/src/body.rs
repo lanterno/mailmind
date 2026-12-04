@@ -1,9 +1,9 @@
-//! A POST's JSON body, as the Python app's `Route.handle` reads it and its request schemas let it through.
+//! A POST's JSON body, as a route reads it, and what each kind of field takes of it.
 //!
 //! The perimeter has judged a declared length, so a body runs past its cap only when it declared none, which is a
 //! 413. A body counts only if its length was declared and it isn't empty: otherwise it is `{}`, whatever it holds.
 //! What isn't a JSON object, and a field a schema would refuse, is the `bad request` 400. A field nobody reads is
-//! ignored, as `extra="ignore"` ignores it.
+//! ignored.
 
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, Response, header};
@@ -67,8 +67,8 @@ async fn taken(body: Body, cap: usize, declared: bool) -> Result<Fields, Unread>
     }
 }
 
-/// `kernel.parsed.as_int` of a JSON value: what `int()` reads it as, and None for what doesn't read as a number or
-/// is past 2^53 either way.
+/// A JSON value as a whole number: true is 1 and false 0, a number loses its fraction, and text reads as
+/// `query::as_int` reads it. None for what doesn't read as a number or is past 2^53 either way.
 pub fn as_int(given: &Value) -> Option<i64> {
     match given {
         Value::Bool(b) => Some(i64::from(*b)),
@@ -109,8 +109,8 @@ impl Fields {
         self.number(name)?.ok_or_else(Problem::bad_request)
     }
 
-    /// A `str | None` field: a JSON string, else None where it is left out or null; anything else is refused, since
-    /// pydantic takes no number for a string.
+    /// A `str | None` field: a JSON string, else None where it is left out or null; anything else is refused, a
+    /// number included.
     pub fn text(&self, name: &str) -> Result<Option<&str>, Problem> {
         match self.0.get(name) {
             None | Some(Value::Null) => Ok(None),

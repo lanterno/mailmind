@@ -1,4 +1,4 @@
-//! The Mailbox's routes (`mailmind.http.routers.mailbox`).
+//! The Mailbox's routes.
 
 use std::sync::Arc;
 
@@ -77,7 +77,7 @@ async fn labels(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Respon
 }
 
 /// A folder's change: its body read, then `work` on the blocking pool. A change a read-only process may not make is
-/// the read-only 409, as the Python app answers `profile.ReadOnlyError`.
+/// the read-only 409.
 async fn folder_change(
     app: Arc<App>,
     request: Request<Body>,

@@ -1,12 +1,11 @@
-//! JSON in the bytes Python's `json.dumps` writes with its defaults: `, ` and `: ` between items, every character
-//! outside printable ASCII escaped (`é`, a pair of surrogates past the BMP), and keys in the order they were
-//! written. An answer reads the same from either server, byte for byte.
+//! JSON in the bytes an answer is written in: `, ` and `: ` between items, every character outside printable ASCII
+//! escaped (`é`, a pair of surrogates past the BMP), and keys in the order they were written.
 
 use std::fmt::Write;
 
 use serde_json::Value;
 
-/// `json.dumps(value)`.
+/// `value` as JSON text.
 pub fn dumps(value: &Value) -> String {
     let mut out = String::new();
     write_value(&mut out, value);
@@ -51,7 +50,7 @@ fn write_value(out: &mut String, value: &Value) {
     }
 }
 
-/// A string as `json.dumps` writes it with `ensure_ascii`.
+/// A string in its quotes, every character outside printable ASCII escaped.
 fn write_string(out: &mut String, s: &str) {
     out.push('"');
     for c in s.chars() {
@@ -75,7 +74,7 @@ fn write_string(out: &mut String, s: &str) {
     out.push('"');
 }
 
-/// A float as Python's `repr` writes it: the shortest text that reads back the same, an exponent past 1e16 or
+/// A float as the shortest text that reads back the same (IEEE 754's shortest round-trip), an exponent past 1e16 or
 /// under 1e-4 written with its sign and two digits at least.
 fn float_repr(f: f64) -> String {
     if f.is_nan() {

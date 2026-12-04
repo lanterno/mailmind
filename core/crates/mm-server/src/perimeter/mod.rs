@@ -1,4 +1,4 @@
-//! The perimeter: what a request must pass before any route runs (`mailmind.platform.perimeter`), check for check.
+//! The perimeter: what a request must pass before any route runs.
 //!
 //! Each check reads only the request's headers, by name whatever their case, and the values passed in, and answers a
 //! `Refusal`, or None when the request may go on. Every request reaches 127.0.0.1, so the danger is another page in
@@ -34,13 +34,13 @@ pub struct Refusal {
     pub error: &'static str,
 }
 
-/// A header as Starlette's `Headers.get` reads it: the first by that name, whatever its case, as its bytes.
+/// A header's value: the first by that name, whatever its case, as its bytes.
 fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a [u8]> {
     headers.get(name).map(|v| v.as_bytes())
 }
 
-/// A header's value lowered as Python lowers one it read as Latin-1, "" when absent. Only ASCII letters change:
-/// none of Latin-1's others lowers into ASCII, and every value it is compared with is ASCII.
+/// A header's value in lowercase, "" when absent. Only ASCII letters change: none of Latin-1's others lowers into
+/// ASCII, and every value it is compared with is ASCII.
 fn lowered(headers: &HeaderMap, name: &str) -> Vec<u8> {
     header(headers, name).unwrap_or_default().to_ascii_lowercase()
 }
@@ -56,8 +56,7 @@ pub fn refuse_post(path: &str, headers: &HeaderMap, port: u16, token: &str, cap:
 }
 
 /// This run's CSRF token, which the page carries and every POST must: 32 bytes from the operating system's random
-/// source, in URL-safe base64 without padding, as Python's `secrets.token_urlsafe(32)` writes one. A restart changes
-/// it.
+/// source, in URL-safe base64 without padding. A restart changes it.
 pub fn new_token() -> Result<String, getrandom::Error> {
     let mut drawn = [0u8; 32];
     getrandom::fill(&mut drawn)?;

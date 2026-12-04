@@ -1,5 +1,4 @@
-//! The live event stream's hub (`mailmind.platform.sse`): what the app tells open tabs, numbered so a tab that
-//! reconnects misses nothing.
+//! The live event stream's hub: what the app tells open tabs, numbered so a tab that reconnects misses nothing.
 //!
 //! `publish` numbers each event and keeps the last `RING` of them. Each tab's stream is a `Listener` that reads the
 //! kept events from its own position, so a slow tab falls behind instead of losing events. A tab that reconnects sends

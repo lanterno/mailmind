@@ -1,14 +1,14 @@
-//! IDLE's workers bound to their adapters (`bootstrap.mailbox`'s `realtime`, and what `wiring.wire` subscribes it to):
-//! the accounts from the Directory, sessions that log in through `login_wiring` like every other, so a refused login
-//! is held back and a held one isn't tried, and their news answered with a sync of those accounts.
+//! IDLE's workers bound to their adapters: the accounts from the Directory, sessions that log in through
+//! `login_wiring` like every other, so a refused login is held back and a held one isn't tried, and their news
+//! answered with a sync of those accounts.
 //!
 //! - IDLE's syncs go through the sync's single flight (`Syncing::sync_guarded`), as the five-minute round does, and take
-//!   no gate, as neither does in the Python app: a sync asked for while one runs makes that one go round again.
-//! - An account added, changed or removed brings the workers in line (`realtime.reconcile`), after its logins have
+//!   no gate: a sync asked for while one runs makes that one go round again.
+//! - An account added, changed or removed brings the workers in line (`Realtime::reconcile`), after its logins have
 //!   heard of it, so a worker started for a new password finds its login no longer held.
-//! - `mailmind-server` starts them in `Workers::start`, unless the process only reads, as the Python app does: the
-//!   read-only profile runs no background sync, and IDLE's news is one. A stop interrupts each worker's IDLE, and
-//!   each logs out. `mm-served` starts none.
+//! - `mailmind-server` starts them in `Workers::start`, unless the process only reads: the read-only profile runs no
+//!   background sync, and IDLE's news is one. A stop interrupts each worker's IDLE, and each logs out. `mm-served`
+//!   starts none.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock, Weak};
@@ -29,11 +29,10 @@ use serde_json::json;
 use crate::app::App;
 use crate::login_wiring::ImapLogin;
 
-/// How long an IDLE session waits for each answer outside IDLE (`open_session`'s timeout).
+/// How long an IDLE session waits for each answer outside IDLE.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
-/// How an account is reached: everything its login depends on (`realtime._ENDPOINT`). The Python app's
-/// `imap_adapter` has no counterpart here: the Rust server has one IMAP adapter.
+/// How an account is reached: everything its login depends on.
 fn reached(account: Account) -> Reached {
     let way =
         json!([account.kind, account.host, account.port, account.starttls, account.credential, account.strip_spaces]);
@@ -102,7 +101,7 @@ impl IdleSession for Examined {
     }
 }
 
-/// IDLE's news, heard (`wiring._after_idle`): a sync of those accounts, through the sync's single flight.
+/// IDLE's news, heard: a sync of those accounts, through the sync's single flight.
 #[derive(Debug)]
 pub(crate) struct SyncOnNews(pub(crate) Arc<Syncing>);
 
@@ -113,7 +112,7 @@ impl InboxNews for SyncOnNews {
 }
 
 /// What happened to an account, heard first by whoever heard it before IDLE did (its logins), and then by IDLE's
-/// workers when it was added, changed or removed (`realtime.reconcile`). A refused login is the logins' alone.
+/// workers when it was added, changed or removed (`Realtime::reconcile`). A refused login is the logins' alone.
 #[derive(Debug)]
 pub(crate) struct IdleHeard {
     first: Arc<dyn AccountEvents>,

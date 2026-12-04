@@ -1,6 +1,6 @@
-//! The body backfill as `mailmind-server` starts it (`background.schedule`'s backfill): a lane of its own, every ten
-//! minutes, the first 45 seconds in, each round saying when the next is due; none in a process that only reads. And
-//! MAILMIND_WARM_FOLDERS, which says which accounts a sync round warms beyond the Inbox, as the environment reads it.
+//! The body backfill as `mailmind-server` starts it: a lane of its own, every ten minutes, the first 45 seconds in,
+//! each round saying when the next is due; none in a process that only reads. And MAILMIND_WARM_FOLDERS, which says
+//! which accounts a sync round warms beyond the Inbox, as the environment reads it.
 
 #![allow(clippy::unwrap_used)]
 
@@ -63,7 +63,7 @@ fn app(home: &Path, profile: &str) -> Arc<App> {
     let (path, key) = (home.join("mailmind.db"), DbKey::from_bytes([0x5e; 32]));
     let store = Store::open(&path, &key).unwrap();
     store.create_list_tables().unwrap();
-    // At the version the server reads, as the Python app's migrations leave it.
+    // At the version the server reads.
     store.set_version(mm_store::schema::VERSION).unwrap();
     drop(store);
     let key = "5e".repeat(32);

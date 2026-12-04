@@ -1,6 +1,6 @@
-//! A GET's query string as the Python app's routes read it (`mailmind.http.route._first_of_each`): `parse_qs` over
-//! its Latin-1 text, each name's first value, and a blank value no value at all; and a number in it as
-//! `mailmind.kernel.parsed.as_int` reads one.
+//! A GET's query string as the routes read it: its Latin-1 text parted at `&` into `name=value` pairs, `+` a space
+//! and `%XX` escapes decoded, each name's first value, and a blank value no value at all; and a number in it
+//! (`as_int`).
 
 use mm_kernel::errors::Problem;
 
@@ -9,7 +9,8 @@ use mm_kernel::errors::Problem;
 pub struct Query(Vec<(String, String)>);
 
 impl Query {
-    /// `parse_qs(query.decode("latin-1"))`, keeping each name's first value.
+    /// The pairs of `query`, read as Latin-1 and parted at `&`: one with no `=` or no value is left out, `+` is a
+    /// space and `%XX` escapes are decoded, and each name keeps its first value.
     pub fn parse(query: &[u8]) -> Query {
         let text: String = query.iter().map(|&b| char::from(b)).collect();
         let mut first: Vec<(String, String)> = Vec::new();
@@ -44,8 +45,8 @@ impl Query {
 /// What a client's numbers hold: a sum on one still fits a row's 64 bits.
 const MOST: i64 = 1 << 53;
 
-/// `kernel.parsed.as_int` of a string: `int()`'s reading, and None for what doesn't read as a number or is past
-/// 2^53 either way. Digits other than ASCII's, which `int()` also reads, read as none here.
+/// The whole number a text writes: space around it, a sign, and ASCII digits with single underscores between. None
+/// for what doesn't read as a number or is past 2^53 either way.
 pub fn as_int(given: &str) -> Option<i64> {
     let text = mm_kernel::text::strip(given);
     let (negative, digits) = match text.as_bytes().first() {
@@ -68,8 +69,8 @@ pub fn as_int(given: &str) -> Option<i64> {
     (value <= MOST).then_some(if negative { -value } else { value })
 }
 
-/// `urllib.parse.unquote` of text read as Latin-1: each run of ASCII has its `%XX` escapes made bytes and read as
-/// UTF-8, a byte that isn't UTF-8 read as U+FFFD; every other character stays as it is.
+/// Text read as Latin-1 with its percent escapes decoded: each run of ASCII has its `%XX` escapes made bytes and
+/// read as UTF-8, a byte that isn't UTF-8 read as U+FFFD; every other character stays as it is.
 fn unquote(text: &str) -> String {
     if !text.contains('%') {
         return text.to_owned();

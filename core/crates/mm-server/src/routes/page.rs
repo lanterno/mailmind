@@ -1,5 +1,5 @@
-//! The app's page, with this run's token in it, and its files (`mailmind.http.routers.static`). These open from a
-//! typed URL or another site's link, so they are no part of the API.
+//! The app's page, with this run's token in it, and its files. These open from a typed URL or another site's link,
+//! so they are no part of the API.
 //!
 //! A place's own URL (`/p/<id>`) opens the app holding the route the place keeps (`mm_store::places`), and a link
 //! from when the app lived at `/next` goes to where it went.
@@ -19,7 +19,7 @@ use crate::page::{Asset, FOREVER};
 use crate::perimeter;
 
 /// The paths the page answers on: the app's own places. A `{*place}` matches no empty rest, so each place that
-/// takes one is listed with its slash as well, as Starlette's `{place:path}` matches an empty one.
+/// takes one is listed with its slash as well.
 const PLACES: [&str; 10] = [
     "/",
     "/all",

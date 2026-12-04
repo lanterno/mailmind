@@ -14,7 +14,7 @@ use mm_mailbox::session::ServerError;
 use mm_mailbox::syncing::{AccountSync, Syncing};
 use serde_json::{Value, json};
 
-/// What a session waits for each answer when opened with none named (`pool.KEPT_TIMEOUT`).
+/// What a session waits for each answer when opened with none named.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The Mailbox's accounts: those the Directory may use.
@@ -116,7 +116,7 @@ impl mm_discovery::ports::AccountNames for KnownAccounts {
 }
 
 /// Sessions over mm-imap, logged in with what the Directory keeps for each account as `login` logs in
-/// (`open_session`), which a login its server refused waits out.
+/// (`ImapLogin::open`), which a login its server refused waits out.
 #[derive(Debug)]
 pub(crate) struct ImapSessions {
     pub(crate) login: Arc<crate::login_wiring::ImapLogin>,
@@ -139,7 +139,7 @@ impl MailSessions for ImapSessions {
     }
 }
 
-/// How the sync stands now (`Syncing.status` and `Syncing.sync`), for the digest and each account's health. The
+/// How the sync stands now (`Syncing::status` and `Syncing::sync`), for the digest and each account's health. The
 /// Mailbox's `Syncing` is assembled after both, since its rounds wake Attention's snoozes, so it is bound here once it
 /// exists; until then no sync has run, as at any start.
 #[derive(Debug, Default)]
@@ -212,8 +212,7 @@ impl mm_mailbox::ports::SyncStatus for LiveSync {
     }
 }
 
-/// The Accounts' record of each account's syncs: the Mailbox's (`bootstrap.accounts._sync_record`), with how each
-/// account's sync stands now.
+/// The Accounts' record of each account's syncs: the Mailbox's, with how each account's sync stands now.
 #[derive(Debug)]
 pub(crate) struct MailboxSyncs(pub(crate) mm_mailbox::sync_record::SyncRecords, pub(crate) Arc<LiveSync>);
 
@@ -236,7 +235,7 @@ impl mm_accounts::ports::SyncRecord for MailboxSyncs {
     }
 }
 
-/// The Mailbox's list of accounts, for its counts: the Directory's (`bootstrap.mailbox`'s `accounts`).
+/// The Mailbox's list of accounts, for its counts: the Directory's.
 #[derive(Debug)]
 pub(crate) struct ListedAccounts(pub(crate) Arc<Directory>);
 
@@ -251,8 +250,7 @@ impl mm_mailbox::ports::AccountList for ListedAccounts {
     }
 }
 
-/// What the Mailbox's counts ask of the classifier: Curation's stored plans (`bootstrap.mailbox`'s `plan_stored`
-/// and `buckets`).
+/// What the Mailbox's counts ask of the classifier: Curation's stored plans.
 #[derive(Debug)]
 pub(crate) struct CurationPlans(pub(crate) mm_curation::sweep_plan::StoredPlans);
 

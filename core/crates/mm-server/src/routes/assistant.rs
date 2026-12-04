@@ -1,5 +1,5 @@
-//! What the page asks of the Assistant (`mailmind.http.routers.assistant`). A route that spends is a POST, and the GETs
-//! read what is stored; the one GET that can start a call is drafting ahead's kick, which needs the page's token.
+//! What the page asks of the Assistant. A route that spends is a POST, and the GETs read what is stored; the one GET
+//! that can start a call is drafting ahead's kick, which needs the page's token.
 //!
 //! Each runs its use case on the blocking pool, let go over the daily limit where the request's
 //! `X-MailMind-AI-Over-Limit: allow` says the person said so. A call never sent answers as the page acts on it: over the
@@ -67,8 +67,8 @@ fn document(status: u16, kind: &str, title: &str, detail: &str, more: &[(&str, V
 }
 
 /// What a call never sent answers: the 402 the page asks the person about before it goes over, the 409 of AI off
-/// (whatever the reason: the Python app's words, which the page shows as "AI is off"), a batch of a provider that takes
-/// none refused in words, and for anything else the fixed 500.
+/// (whatever the reason, under the title "AI is off"), a batch of a provider that takes none refused in words, and
+/// for anything else the fixed 500.
 fn not_sent(not: NotSent, method: &Method, uri: &Uri) -> Response<Body> {
     match not {
         NotSent::OverLimit { spent, limit } => answer::problem_document(
@@ -135,7 +135,7 @@ async fn body_of(request: Request) -> Result<(Method, Uri, HeaderMap, Posted), B
     Ok((method, uri, headers, body))
 }
 
-/// The copy a request names (`named.with_message`), as the pk of that message's copy now: the one at `uid` in
+/// The copy a request names, as the pk of that message's copy now: the one at `uid` in
 /// `folder`, else in `folder`, else another. None where it names no key; `not found` where none is left.
 type Named = Option<(i64, Option<String>, Option<i64>)>;
 

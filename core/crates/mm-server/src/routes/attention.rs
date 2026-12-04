@@ -1,5 +1,5 @@
-//! Attention's routes (`mailmind.http.routers.attention`): snooze, mute, follow-ups, Reply Later and tasks, and who you
-//! wait on (`GET /api/waiting-on-others`, the Mailbox router's in the Python app, over Attention's table alone).
+//! Attention's routes: snooze, mute, follow-ups, Reply Later and tasks, and who you wait on (`GET
+//! /api/waiting-on-others`, over Attention's table alone).
 
 use std::sync::Arc;
 

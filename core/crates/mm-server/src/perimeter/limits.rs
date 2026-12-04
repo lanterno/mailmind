@@ -9,15 +9,15 @@ use super::{Refusal, header};
 pub fn refuse_body(headers: &HeaderMap, cap: u64) -> Option<Refusal> {
     let refused = match header(headers, "content-length") {
         None | Some(b"") => false,
-        Some(given) => !python_int(given).is_some_and(|length| (0..=i128::from(cap)).contains(&length)),
+        Some(given) => !whole_number(given).is_some_and(|length| (0..=i128::from(cap)).contains(&length)),
     };
     refused.then_some(Refusal { status: 413, error: "payload too large" })
 }
 
-/// A header's value as Python's `int()` reads the Latin-1 text of it, or None for what isn't a number. The HTTP
-/// server has refused most of what int() would read and a length mustn't be (`+5`, ` 5`), so this rarely sees more
-/// than digits.
-fn python_int(given: &[u8]) -> Option<i128> {
+/// The whole number a header's value writes, read as Latin-1: space around it, a sign, and ASCII digits with single
+/// underscores between; None for what isn't a number. The HTTP server has refused most of what this would read and a
+/// length mustn't be (`+5`, ` 5`), so this rarely sees more than digits.
+fn whole_number(given: &[u8]) -> Option<i128> {
     let text: String = given.iter().map(|&b| char::from(b)).collect();
     let text = mm_kernel::text::strip(&text);
     let (negative, digits) = match text.as_bytes().first() {

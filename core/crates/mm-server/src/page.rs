@@ -1,4 +1,4 @@
-//! The app's page and its files, as `just build-web` wrote them (`mailmind.platform.webroot`).
+//! The app's page and its files, as `just build-web` wrote them.
 //!
 //! The app exists only as built: with nothing built there is no page to serve. A build names each file by its
 //! content, so a file is served for good, and a new build is a new edition. `PageFiles` (mm-store) reads the files;
@@ -47,7 +47,7 @@ fn hex(digest: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A file name's extension as `os.path.splitext` finds it: after the last dot, unless only dots come before it.
+/// A file name's extension: what comes after the last dot, unless only dots come before it.
 fn extension(name: &str) -> Option<&str> {
     let (stem, ext) = name.rsplit_once('.')?;
     (!stem.chars().all(|c| c == '.')).then_some(ext)
@@ -136,7 +136,7 @@ impl Page {
     }
 }
 
-/// `html.escape(text, quote=True)`: the five characters an attribute can't hold as they are.
+/// Text escaped for HTML: the five characters an attribute can't hold as they are, both quotes among them.
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {

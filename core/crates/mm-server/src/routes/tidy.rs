@@ -1,5 +1,5 @@
-//! Tidy's routes (`mailmind.http.routers.mailbox`'s `GET /api/tidy` and `POST /api/tidy/undo`): the newest run a
-//! person can still take back, and taking a whole run back, which is the Mailbox's Undo of its group.
+//! Tidy's routes (`GET /api/tidy` and `POST /api/tidy/undo`): the newest run a person can still take back, and taking
+//! a whole run back, which is the Mailbox's Undo of its group.
 
 use std::sync::Arc;
 
