@@ -134,6 +134,8 @@ pub(crate) struct ImapCopies {
     pub(crate) database: Arc<Database>,
     pub(crate) ingest: Arc<Ingest>,
     pub(crate) clock: Arc<dyn Clock>,
+    /// What the last LIST said of each account's folders, so a send's copy goes to Sent with no LIST of its own.
+    pub(crate) folders: Arc<Folders>,
 }
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -150,6 +152,18 @@ impl ImapCopies {
         let within = seconds.rem_euclid(86_400);
         let name = MONTHS.get(usize::try_from(month).unwrap_or(1).saturating_sub(1)).copied().unwrap_or("Jan");
         format!("{day:02}-{name}-{year:04} {:02}:{:02}:{:02} +0000", within / 3600, within % 3600 / 60, within % 60)
+    }
+
+    /// A send's copy APPENDed to `sent`, unless a copy under its Message-ID is there already (a retry's).
+    fn file_in_sent(&self, s: &mut Open, sent: &str, raw: &[u8], message_id: Option<&str>) -> Result<(), ServerError> {
+        if let Some(message_id) = message_id.filter(|m| !m.is_empty()) {
+            s.0.select(sent, true)?;
+            if !s.0.search(Search::UndeletedMessageId(message_id))?.is_empty() {
+                return Ok(());
+            }
+        }
+        s.0.append(sent, raw, &["\\Seen"], Some(&self.now()))?;
+        Ok(())
     }
 
     /// The account's folder playing `role`, else `fallback`.
@@ -182,14 +196,22 @@ fn uid32(uid: i64) -> Option<u32> {
 impl Copies for ImapCopies {
     fn append_to_sent(&self, account: &str, raw: &[u8], message_id: Option<&str>) -> Result<String, CopyFailed> {
         let mut s = self.open(account, TIMEOUT_SECONDS)?;
-        let sent = ImapCopies::role(&mut s, "sent", "Sent")?;
-        if let Some(message_id) = message_id.filter(|m| !m.is_empty()) {
-            s.0.select(&sent, true).map_err(failed)?;
-            if !s.0.search(Search::UndeletedMessageId(message_id)).map_err(failed)?.is_empty() {
-                return Ok(sent);
+        // Sent as the rail's last LIST found it, which spares a LIST of every folder before each send's copy; else,
+        // or where the server refuses that name (renamed or deleted since), Sent as the server lists it now.
+        let known = self.folders.listed_playing(account, "sent").ok().flatten();
+        let mut refused = None;
+        if let Some(sent) = known.as_deref() {
+            match self.file_in_sent(&mut s, sent, raw, message_id) {
+                Err(no @ ServerError::Refused(_)) => refused = Some(no),
+                done => return done.map(|()| sent.to_owned()).map_err(failed),
             }
         }
-        s.0.append(&sent, raw, &["\\Seen"], Some(&self.now())).map_err(failed)?;
+        let sent = ImapCopies::role(&mut s, "sent", "Sent")?;
+        if let Some(no) = refused.filter(|_| known.as_deref() == Some(sent.as_str())) {
+            // Sent is where it was, and turned the copy down: asking it again would answer the same.
+            return Err(failed(no));
+        }
+        self.file_in_sent(&mut s, &sent, raw, message_id).map_err(failed)?;
         Ok(sent)
     }
 
@@ -587,6 +609,7 @@ impl Compose {
             database: parts.database.clone(),
             ingest: parts.ingest.clone(),
             clock: parts.clock.clone(),
+            folders: parts.folders.clone(),
         });
         let screen: Arc<dyn Screen> = Arc::new(ComposeScreen {
             folders: parts.folders.clone(),

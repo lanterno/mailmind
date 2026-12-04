@@ -227,6 +227,19 @@ impl Folders {
             .unwrap_or_else(|| roles::role_by_name(folder, None)))
     }
 
+    /// The folder the last LIST of `account` that worked, however long ago, said plays `role` (`sent`, say): None
+    /// before one has, so the caller asks the server's own LIST. A folder renamed or deleted since is the server's to
+    /// refuse, and the caller's to ask the LIST again.
+    pub fn listed_playing(&self, account: &str, role: &str) -> Result<Option<String>, Fault> {
+        let listed = self.listed_roles.lock().map_err(|_| POISONED)?;
+        let mut playing = listed.get(account).into_iter().flatten().filter(|(_, plays)| **plays == role);
+        // One folder a role, as the rail gives them (`roles::playing`); two would be a list read wrong, so neither.
+        Ok(match (playing.next(), playing.next()) {
+            (Some((name, _)), None) => Some(name.clone()),
+            _ => None,
+        })
+    }
+
     /// Refuse a move a person asked for into anything but a folder of this account's own that takes filing. What
     /// the last LIST said is enough, however old, then what is stored; only a folder neither knows (made since, on
     /// another client) waits for a LIST. A folder gone by then is the server's to refuse.
