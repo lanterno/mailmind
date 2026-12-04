@@ -25,7 +25,7 @@ describe("a model on this Mac", () => {
 describe("what only AI can do", () => {
   it("is offered while AI is on, and off for want of a key, a model or a URL", () => {
     expect(aiOffered(status())).toBe(true);
-    for (const why of ["no-key", "no-model", "no-url"] as const) expect(aiOffered(off(why))).toBe(true);
+    for (const why of ["no-key", "key-in-file", "no-model", "no-url"] as const) expect(aiOffered(off(why))).toBe(true);
   });
   it("isn't once AI is turned off", () => expect(aiOffered(off("turned-off", "local"))).toBe(false));
   it("is, before the digest has come", () => expect(aiOffered(undefined)).toBe(true));
@@ -36,6 +36,7 @@ describe("why AI is off", () => {
   it("names the provider chosen", () => {
     expect(whyOff(off("no-key", "openai"))).toBe("there’s no key for OpenAI");
     expect(whyOff(off("no-key"))).toBe("there’s no key for Claude");
+    expect(whyOff(off("key-in-file", "openai"))).toBe("the key for OpenAI is written in mailmind.config.json, which MailMind never uses: keep it in Settings");
     expect(whyOff(off("no-model", "local"))).toBe("no model on this Mac is chosen");
     expect(whyOff(off("no-model", "compatible"))).toBe("no model is chosen for the OpenAI-compatible service");
     expect(whyOff(off("no-url", "compatible"))).toBe("the OpenAI-compatible service has no URL");
