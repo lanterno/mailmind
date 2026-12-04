@@ -1,24 +1,22 @@
 """`just apple gen-api`: the Swift types of the routes' answers and bodies, from the OpenAPI document their schemas make.
 
-tests/support/openapi_doc.py writes the document, as it does for the page's TypeScript (`just gen-api`); this writes it as
+The document is api/openapi.json, which the page's TypeScript is written from too (`just gen-api`); this writes it as
 Swift: a Codable struct for each object schema, an enum for each closed set, an enum with a case for each member of a union,
 and under `API.Get` and `API.Post` each route under /api/ with what it answers and, for a POST, what it takes. The support
 these lean on (`JSONValue`, `Route`, `Union`) is hand-written beside them, in APISupport.swift. `API.Limits` holds the limits
-the page holds a person to (mailmind/http/page_limits.py, as the page's limits.gen.ts does), so the app keeps no copy of one.
+the page holds a person to (`mailmind-server page-limits --json`, the server's own, as the page's limits.gen.ts holds them), so
+the app keeps no copy of one.
 
 A union is decoded as the page reads one: the first member whose keys the answer's keys fit (every key it requires there, and
 no key it doesn't name), else the first that decodes. The schemas name every field an answer has (the schema contract holds
 them to it), so the keys alone tell the members apart.
 
-    python shells/apple/Generator/swift_api.py <openapi.json> <API.gen.swift>
+    python shells/apple/Generator/swift_api.py <openapi.json> <limits.json> <API.gen.swift>
 """
 import json
 import keyword
-import os
 import re
 import sys
-
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 SWIFT_RESERVED = {
     "associatedtype", "class", "deinit", "enum", "extension", "fileprivate", "func", "import", "init", "inout", "internal",
@@ -32,8 +30,8 @@ SUPPORT = {"JSONValue", "Route", "GetRoute", "PostRoute", "NotJSON", "Union", "A
            "String", "Int", "Double", "Bool", "Set", "Codable", "Hashable", "Sendable", "CaseIterable"}
 PRIMITIVES = {"string": "String", "integer": "Int", "number": "Double", "boolean": "Bool"}
 HEADER = """\
-// Written by `just apple gen-api` from the routes' schemas: the OpenAPI document tests/support/openapi_doc.py makes, as the
-// page's web/src/lib/api/schema.gen.ts is. Never edit it by hand: `just apple check-api` fails when it no longer matches.
+// Written by `just apple gen-api` from the routes' schemas: the OpenAPI document api/openapi.json, as the page's
+// web/src/lib/api/schema.gen.ts is. Never edit it by hand: `just apple check-api` fails when it no longer matches.
 // swiftlint:disable all
 import Foundation
 """
@@ -319,7 +317,7 @@ class Writer:
         if self.limits:
             out.append("")
             out.append("extension API {")
-            out.append("    /// The limits the page holds a person to, each the server's own (mailmind/http/page_limits.py): a request that")
+            out.append("    /// The limits the page holds a person to, each the server's own (mm-server's page_limits): a request that")
             out.append("    /// would name more is sent as more requests, and a setting past one is refused before it is asked.")
             out.append("    public enum Limits {")
             for name, value in self.limits.items():
@@ -341,20 +339,19 @@ class Writer:
         return "\n".join(out) + "\n"
 
 
-def page_limits():
-    """The server's limits the page holds a person to, as tests/support/openapi_doc.py writes them for the page."""
-    sys.path.insert(0, ROOT)
-    from mailmind.http.page_limits import PAGE_LIMITS
-    return PAGE_LIMITS
+def page_limits(path):
+    """The server's limits the page holds a person to, from what `mailmind-server page-limits --json` printed into `path`."""
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)["limits"]
 
 
-def main(doc_path, out_path):
+def main(doc_path, limits_path, out_path):
     with open(doc_path, encoding="utf-8") as f:
         doc = json.load(f)
-    text = Writer(doc, page_limits()).write()
+    text = Writer(doc, page_limits(limits_path)).write()
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(text)
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:4])

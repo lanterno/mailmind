@@ -148,15 +148,17 @@ check-api:
         exit 1
     fi
 
-# The Swift types written to `out`: tests/support/openapi_doc.py writes the OpenAPI document, Generator/swift_api.py reads it
+# The Swift types written to `out`: Generator/swift_api.py reads the schema document api/openapi.json and the server's
+# limits (`mailmind-server page-limits --json`)
 _swift-api out:
     #!/usr/bin/env bash
     set -euo pipefail
-    doc="$(mktemp -d)"
-    trap '/bin/rm -rf "$doc"' EXIT
+    limits="$(mktemp -d)"
+    trap '/bin/rm -rf "$limits"' EXIT
     cd "{{here}}/../.."
-    uv run python tests/support/openapi_doc.py "$doc/openapi.json"
-    uv run python "{{here}}/Generator/swift_api.py" "$doc/openapi.json" "{{out}}"
+    cargo build -q --manifest-path core/Cargo.toml -p mm-server
+    core/target/debug/mailmind-server page-limits --json > "$limits/limits.json"
+    uv run python "{{here}}/Generator/swift_api.py" api/openapi.json "$limits/limits.json" "{{out}}"
 
 # The Mac app on fictional mail (`just demo`'s world): fake mail servers and the fake Claude API on loopback, a temp
 # home with a key of its own and a file in the login Keychain's place. `demo smoke` waits for the inbox's rows and

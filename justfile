@@ -145,7 +145,7 @@ check-frontend:
             sys.exit(f"unbalanced CSS braces in {path}")
     print(f"frontend ok: theme.js parses, {len(styles)} stylesheets balanced, no inline script, no control bytes")
 
-# Check the API's types still match the routes' schemas, then type-check the TypeScript, lint it and run its tests (needs node)
+# Check the API's types still match the schema document and the server's limits, then type-check the TypeScript, lint it and run its tests (needs node)
 check-web: _web-deps
     #!/usr/bin/env bash
     set -euo pipefail
@@ -185,20 +185,19 @@ audit:
 build-web: _web-deps
     cd web && npx vite build
 
-# Write web/src/lib/api/schema.gen.ts, the API's types, from the routes' schemas: their OpenAPI document, through openapi-typescript;
-# and web/src/lib/api/limits.gen.ts, the limits the page holds a person to, from mailmind/http/page_limits.py
+# Write web/src/lib/api/schema.gen.ts, the API's types, from the schema document api/openapi.json, through openapi-typescript;
+# and web/src/lib/api/limits.gen.ts, the limits the page holds a person to, from the server's own (`mailmind-server page-limits`).
+# A route or a schema that changes is changed in api/openapi.json first.
 gen-api: _web-deps
     {{just_executable()}} _api-types web/src/lib/api
 
-# The API's types and the page's limits, written into `dir`: tests/support/openapi_doc.py writes the document and limits.gen.ts, and
-# openapi-typescript (web/gen-api) reads the document
+# The API's types and the page's limits, written into `dir`
 _api-types dir:
     #!/usr/bin/env bash
     set -euo pipefail
-    doc="$(mktemp -d)"
-    trap 'rm -rf "$doc"' EXIT
-    uv run python tests/support/openapi_doc.py "$doc/openapi.json" "{{dir}}/limits.gen.ts"
-    web/gen-api/node_modules/.bin/openapi-typescript "$doc/openapi.json" -o "{{dir}}/schema.gen.ts" --default-non-nullable false
+    cargo build -q --manifest-path core/Cargo.toml -p mm-server
+    core/target/debug/mailmind-server page-limits > "{{dir}}/limits.gen.ts"
+    web/gen-api/node_modules/.bin/openapi-typescript api/openapi.json -o "{{dir}}/schema.gen.ts" --default-non-nullable false
 
 # ── mail ──────────────────────────────────────────────────────────────────────
 
