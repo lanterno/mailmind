@@ -3265,7 +3265,7 @@ extension API {
         }
     }
 
-    /// A message by its key, and the copy the page has of it by that key, its folder and its uid there (`mailmind.http.named`).
+    /// A message by its key, and the copy the page has of it by that key, its folder and its uid there.
     /// A route that acts on the message takes that copy where there is one, else another.
     public struct NamesAMessage: Codable, Hashable, Sendable {
         public var folder: String?
@@ -4862,7 +4862,7 @@ extension API {
         }
     }
 
-    /// The invite, by its message's key, and the folder and uid of the copy the page has (`mailmind.http.named`).
+    /// The invite, by its message's key, and the folder and uid of the copy the page has.
     public struct RsvpBody: Codable, Hashable, Sendable {
         public var decision: RsvpDecision?
         public var folder: String?

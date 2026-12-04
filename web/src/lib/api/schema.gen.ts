@@ -4530,7 +4530,7 @@ export interface components {
         };
         /**
          * NamesAMessage
-         * @description A message by its key, and the copy the page has of it by that key, its folder and its uid there (`mailmind.http.named`).
+         * @description A message by its key, and the copy the page has of it by that key, its folder and its uid there.
          *     A route that acts on the message takes that copy where there is one, else another.
          */
         NamesAMessage: {
@@ -5613,7 +5613,7 @@ export interface components {
         };
         /**
          * RsvpBody
-         * @description The invite, by its message's key, and the folder and uid of the copy the page has (`mailmind.http.named`).
+         * @description The invite, by its message's key, and the folder and uid of the copy the page has.
          */
         RsvpBody: {
             decision?: components["schemas"]["RsvpDecision"] | null;
