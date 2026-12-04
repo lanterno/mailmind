@@ -10,7 +10,7 @@
 //!   every run and names its input.
 //!
 //! Every output is read back as a browser reads it and held to the allowlist, as tests/sanitize.rs holds its own. A
-//! browser's own parser reads the same outputs in tests/e2e/browser/test_sanitize_in_chromium.py.
+//! browser's own parser reads the same outputs in tests/e2e/browser/test_sanitize_in_browsers.py.
 
 use mm_content::sanitize::{Blocked, Read, read, sanitize, without_fold};
 

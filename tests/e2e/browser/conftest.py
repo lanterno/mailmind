@@ -1,4 +1,5 @@
-"""Browser fixtures: one Chromium and one build of the app for the session, and per test a page on the
+"""Browser fixtures: one Chromium (and a Firefox and a WebKit, for the tests that take `every_engine`) and one build of
+the app for the session, and per test a page on the
 app fixture's server (the fake IMAP world, a temporary database, the frozen clock). That server is a program the suite
 starts and stops, as tests/api does (support/served.py): the Rust server behind its test launcher. A test reaches it
 as tests/api's do: through the page, HTTP, the fakes and the protocol (app.clock, app.work, app.settle, app.restart),
@@ -14,6 +15,7 @@ import os
 import re
 import shutil
 import subprocess
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode, urlsplit
 
@@ -52,13 +54,6 @@ def app(request, world, built, tmp_path_factory):
     only as built."""
     with served.serving(request, world, built, tmp_path_factory, conftest.NOW, conftest._home) as server:
         yield server
-
-
-@pytest.fixture(scope="session")
-def chromium(browser_runtime):
-    browser = browser_runtime.chromium.launch()
-    yield browser
-    browser.close()
 
 
 def place_route(place):
@@ -130,6 +125,13 @@ class Page:
             self.pw.wait_for_timeout(50)
         raise AssertionError(f"{'not ' if present else ''}at {found.pattern}: at {now}")
 
+    def hold(self):
+        """Holds the page's clock, so its timers fire only as the test moves it (`clock.run_for`) and a busy machine's pause
+        between two steps moves nothing. Held a second ahead of the page's now, as a time already gone can't be held at.
+        Playwright reads a bare number as seconds, so a page's milliseconds go as a time."""
+        now = self.pw.evaluate("Date.now()") / 1000
+        self.pw.clock.pause_at(datetime.fromtimestamp(now + 1, timezone.utc))
+
     def heard_all_asked(self):
         """Returns once Playwright has told of every request the page made before this call, so a test may say one wasn't
         made. The page asks once more, and Playwright tells of its requests in the order they were made."""
@@ -141,13 +143,37 @@ class Page:
             self.pw.evaluate("u => void fetch(u)", word)
 
 
-@pytest.fixture
-def page(chromium, app):
-    # Or the guide covers every page: test_guide.py says what it does.
-    assert app.post("/api/preferences", {"guide_offered": True}).status == 200
+@pytest.fixture(scope="session")
+def engine(browser_runtime):
+    """Each engine Playwright drives (chromium, firefox, webkit), launched the first time a test asks for it and kept for
+    the session. Chromium is `setup`'s; a test asking for an engine that isn't installed is skipped, naming the command
+    that installs it."""
+    launched = {}
+
+    def launch(name):
+        if name not in launched:
+            kind = getattr(browser_runtime, name)
+            if not os.path.exists(kind.executable_path):
+                pytest.skip(f"{name} isn't installed: uv run playwright install {name}")
+            launched[name] = kind.launch()
+        return launched[name]
+
+    yield launch
+    for browser in launched.values():
+        browser.close()
+
+
+@pytest.fixture(scope="session")
+def chromium(engine):
+    return engine("chromium")
+
+
+@contextmanager
+def opened(browser, app):
+    """A page of the browser's on the app's origin, fenced to it, listening for problems; closed as the block ends."""
     origin = f"http://127.0.0.1:{app.port}"
-    ctx = chromium.new_context(viewport={"width": 1440, "height": 900}, locale="en-US", timezone_id="UTC",
-                               base_url=origin)
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US", timezone_id="UTC",
+                              base_url=origin)
     p = Page(ctx.new_page(), origin)
 
     def fence(route):
@@ -159,7 +185,6 @@ def page(chromium, app):
             route.fulfill(status=200, body="")
 
     ctx.route("**/*", fence)
-    p.pw.clock.install(time=datetime.now(timezone.utc))     # the app fixture froze it at NOW
     p.pw.on("pageerror", lambda e: p.problems.append(f"pageerror: {e}"))
 
     def console(m):
@@ -170,7 +195,9 @@ def page(chromium, app):
             return
         if SANDBOX_REFUSAL.match(m.text):
             return
-        p.problems.append(f"console.{m.type}: {m.text}")
+        # A resource that failed says which only in where the message came from.
+        at = m.location.get("url") if m.text.startswith("Failed to load resource") else None
+        p.problems.append(f"console.{m.type}: {m.text}" + (f" ({at})" if at else ""))
 
     p.pw.on("console", console)
     p.pw.set_default_timeout(10_000)
@@ -178,6 +205,23 @@ def page(chromium, app):
         yield p
     finally:
         ctx.close()
+
+
+@pytest.fixture
+def page(chromium, app):
+    # Or the guide covers every page: test_guide.py says what it does.
+    assert app.post("/api/preferences", {"guide_offered": True}).status == 200
+    with opened(chromium, app) as p:
+        p.pw.clock.install(time=datetime.now(timezone.utc))     # the app fixture froze it at NOW
+        yield p
+
+
+@pytest.fixture(params=["chromium", "firefox", "webkit"])
+def every_engine(engine, app, request):
+    """Runs the test once in each engine, on a blank page of the app's origin (no app loaded, its clock not stopped), for a
+    test that has the browser itself read markup."""
+    with opened(engine(request.param), app) as p:
+        yield p
 
 
 @pytest.fixture(params=["light", "dusk", "dark"], ids=["day", "dusk", "night"])

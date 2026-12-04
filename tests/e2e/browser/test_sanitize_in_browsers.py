@@ -1,9 +1,10 @@
 """The sanitizer against a browser's own parser (#82; test-strategy.md section 6, "The sanitizer removes everything active").
 core/crates/mm-content/tests/sanitize.rs and sanitize_mutations.rs read the sanitizer's output with html5ever's
 tokenizer, which isn't all of how a browser reads it: mutation XSS lives in the difference (markup a browser's tree
-builder moves, closes or reopens, so that what was text or an attribute becomes an element). Here Chromium reads what
-the server answers for a message, as the Python app's tests/security/test_sanitize_in_browsers.py had it read the
-sanitizer's output: it parses the document a frame loads with its own `DOMParser`, serializes the body it built and
+builder moves, closes or reopens, so that what was text or an attribute becomes an element). Here each engine a page
+may be read in (Chromium, Firefox and WebKit, which mutate markup each in its own way) reads what the server answers for a
+message, as the Python app's tests/security/test_sanitize_in_browsers.py had Chromium and Firefox read the sanitizer's
+output: it parses the document a frame loads with its own `DOMParser`, serializes the body it built and
 parses that again, as a document and as `innerHTML` does when a page copies markup, and nothing active may be in any of
 the trees: nothing off the sanitizer's allowlist (so no script, frame, form, plugin, base, SVG or MathML), no handler,
 no URL that runs, and with images blocked, nothing that loads from a server.
@@ -12,12 +13,13 @@ The inputs are the Python suite's attacks, its mutation-XSS classics, and the 4,
 the pieces those are made of, drawn here as it drew them, so a failure is the same on every run and prints its input.
 Each input is a message of its own, since what one leaves open (a comment, a `<plaintext>`) would swallow the next: all
 are delivered, one sync stores them, and the server sanitizes each as its frame's document is asked for, with images
-blocked and with them loaded. Then the sanitizer is taken away (the protocol's `unsanitized on`) and Chromium reads the
+blocked and with them loaded. Then the sanitizer is taken away (the protocol's `unsanitized on`) and the engine reads the
 same messages again, and finds what acts: or reading nothing in them sanitized would say nothing. The fixed point (the
 output is its own sanitizing) and a longer seeded run are sanitize_mutations.rs's.
 
-Chromium only, as all of tests/e2e/browser is: Firefox's parser, which the Python test also ran where it was
-installed, is not run.
+Each test that reads runs once in each engine (`every_engine`, tests/e2e/browser/conftest.py). The rest of
+tests/e2e/browser is Chromium's, which `just setup` installs; an engine that isn't installed is skipped, saying how to
+install it, and `just test-engines` installs Firefox and WebKit and runs this file in all three.
 """
 import base64
 import random
@@ -104,7 +106,7 @@ MUTATIONS = [
     "<table background=https://tracker.example.test/p.gif><tr><td>t</td></tr></table>",
 ]
 
-# The attacks that are none as Chromium reads them, so it finds nothing acting in them with the sanitizer gone either: a
+# The attacks that are none as the engines read them, so they find nothing acting in them with the sanitizer gone either: a
 # link to another host, which a link may be; a cell's background where no table is, which it drops with the cell; CSS
 # in an attribute that holds none; and two whose handler stays inside a quoted value unless what writes it breaks the
 # quotes.
@@ -128,7 +130,7 @@ PIECES = [
 ]
 
 # The Python run: 4,000 inputs of one to seven pieces, from its seed. A message each, and three documents of each (images
-# blocked and loaded, and one with the sanitizer gone), are about a minute's work for the server and Chromium, so none
+# blocked and loaded, and one with the sanitizer gone), are about a minute's work for the server and an engine, so none
 # is left out; they go in PARTS tests, for the suite's processes to share.
 DRAWN, SEED, PARTS = 4000, 37, 4
 
@@ -238,8 +240,8 @@ READ = r"""
 """
 
 
-def read_by_chromium(page, cases):
-    """What Chromium finds acting in each [document, images blocked], on a page that holds nothing: it asked for nothing
+def read_by(page, cases):
+    """What the engine finds acting in each [document, images blocked], on a page that holds nothing: it asked for nothing
     as it read them, and said nothing."""
     found = page.pw.evaluate(READ, [cases, ALLOWED])
     assert len(found) == len(cases)
@@ -249,11 +251,11 @@ def read_by_chromium(page, cases):
 
 
 def acting(page, app, inputs, copies, ways=(True, False)):
-    """(input, document, what acts in it) wherever Chromium found something acting in the document the server answers for
+    """(input, document, what acts in it) wherever the engine found something acting in the document the server answers for
     an input's copy, with images blocked and with them loaded."""
     cases = [(html, document(app, copy, images=not blocked), blocked)
              for html, copy in zip(inputs, copies) for blocked in ways]
-    found = read_by_chromium(page, [[doc, blocked] for _, doc, blocked in cases])
+    found = read_by(page, [[doc, blocked] for _, doc, blocked in cases])
     return [(given, doc, said) for (given, doc, _), said in zip(cases, found) if said]
 
 
@@ -261,8 +263,9 @@ def told(acting):
     return "\n".join(f"{given!r}\n  -> {doc!r}\n  {said}" for given, doc, said in acting[:5])
 
 
-def test_the_reading_finds_what_acts(page):
+def test_the_reading_finds_what_acts(every_engine):
     """Or the tests below say nothing: each thing they hold absent is found where it is."""
+    page = every_engine
     frame = '<!doctype html><html lang="en"><head><meta charset="utf-8"><base target="_blank"></head><body>{}</body></html>'
     cases = {
         "<script>alert(1)</script>": ["a script"],
@@ -275,18 +278,18 @@ def test_the_reading_finds_what_acts(page):
         "</head><base href=//evil.example.test/>": ["a base"],
         "<p>x</p>": [],
     }
-    found = read_by_chromium(page, [[frame.format(html), True] for html in cases])
+    found = read_by(page, [[frame.format(html), True] for html in cases])
     for (html, expected), said in zip(cases.items(), found):
         for each in expected:
             assert each in said, (html, said)
         assert bool(said) == bool(expected), (html, said)
-    # What a tree builder moves is found only after the round. Chromium moves the <mglyph> out of the table as HTML's,
+    # What a tree builder moves is found only after the round. Each engine moves the <mglyph> out of the table as HTML's,
     # whose <style> holds the <img> as text; read back, the <mglyph> is the math's, and the <img> in its <style> an element.
-    mutation = read_by_chromium(page, [[frame.format("<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>"), True]])[0]
+    mutation = read_by(page, [[frame.format("<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>"), True]])[0]
     assert "onerror on img" not in mutation and "after a round: onerror on img" in mutation, mutation
     assert "copied into a page: onerror on img" in mutation, mutation
     # A message that reaches into the frame's head is found there.
-    assert read_by_chromium(page, [[frame.format("").replace("</head>", "<script></script></head>"), True]])[0] != []
+    assert read_by(page, [[frame.format("").replace("</head>", "<script></script></head>"), True]])[0] != []
 
 
 def test_a_message_reaches_the_sanitizer_as_it_was_written(app, world):
@@ -299,19 +302,21 @@ def test_a_message_reaches_the_sanitizer_as_it_was_written(app, world):
         assert r.status == 200 and r.json["html"] == html, (html, r.json["html"])
 
 
-def test_nothing_of_an_attack_acts_once_chromium_has_read_what_the_server_sanitized(page, app, world):
+def test_nothing_of_an_attack_acts_once_a_browser_has_read_what_the_server_sanitized(every_engine, app, world):
+    page = every_engine
     inputs = ATTACKS + MUTATIONS
     copies = arrived(world, inputs)
     found = acting(page, app, inputs, copies)
     assert found == [], told(found)
-    # Or that says nothing: with the sanitizer gone, Chromium finds every one of them acting in the same documents.
+    # Or that says nothing: with the sanitizer gone, the engine finds every one of them acting in the same documents.
     app.unsanitized()
     unsanitized = {given for given, _, _ in acting(page, app, inputs, copies, ways=(True,))}
     assert set(inputs) - unsanitized == INERT
 
 
 @pytest.mark.parametrize("part", range(PARTS))
-def test_nothing_of_a_drawn_input_acts_once_chromium_has_read_what_the_server_sanitized(page, app, world, part):
+def test_nothing_of_a_drawn_input_acts_once_a_browser_has_read_what_the_server_sanitized(every_engine, app, world, part):
+    page = every_engine
     inputs = drawn()[part::PARTS]
     copies = arrived(world, inputs)
     found = acting(page, app, inputs, copies)
