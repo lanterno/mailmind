@@ -1,6 +1,6 @@
-//! What a sync asks of a person's filters (`ports.Curation`'s `arrival_flags` and `flags_queued`): mail it stored that
-//! MailMind has never seen before is judged by them, and what they ask goes to the server as any flag change does.
-//! Curation judges them; the program binds the two.
+//! What a sync asks of a person's filters (`arrival_flags` and `flags_queued`): mail it stored that MailMind has never
+//! seen before is judged by them, and what they ask goes to the server as any flag change does. Curation judges them;
+//! the program binds the two.
 
 use std::fmt;
 

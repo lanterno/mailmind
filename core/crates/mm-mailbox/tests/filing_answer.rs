@@ -1,4 +1,4 @@
-//! What a person hears of many moves at once (`filing::of_many`), as the Python app's `filing_answer.of_many`.
+//! What a person hears of many moves at once (`filing::of_many`).
 
 #![allow(clippy::unwrap_used)]
 

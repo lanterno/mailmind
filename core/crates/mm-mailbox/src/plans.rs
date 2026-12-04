@@ -1,6 +1,6 @@
-//! A plan a preview froze, carried out (`mailbox.application.filing`'s `carry_out`): what the Assistant's bulk command
-//! showed a person, and only that, each message through the route a click on it would take, under one undo group so
-//! a single Undo brings it all back. A snooze goes through Attention's, which this context asks through a port.
+//! A plan a preview froze, carried out (`carry_out`): what the Assistant's bulk command showed a person, and only that,
+//! each message through the route a click on it would take, under one undo group so a single Undo brings it all back. A
+//! snooze goes through Attention's, which this context asks through a port.
 //!
 //! A copy no longer in the folder the preview saw it in is left where it is: someone moved it, and a verb that was right
 //! for the Inbox may not be for wherever it went.
@@ -73,7 +73,7 @@ pub struct Plans {
     tokens: Arc<dyn Tokens>,
 }
 
-/// How many of `res` count, as Python's `res.get(name, 0)` reads a number.
+/// How many `res` counts: its `count`, or 0 where it names none.
 fn count_of(res: &Value) -> i64 {
     res.get("count").and_then(Value::as_i64).unwrap_or(0)
 }

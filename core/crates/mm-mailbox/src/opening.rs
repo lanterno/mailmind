@@ -1,9 +1,9 @@
-//! A folder's sync as it opens (`mailbox.application.folders`' `on_open`, `scanning_first` and `_folder_sync`): the
-//! first scan of a folder no scan has begun, or a catch-up of one read before when one is due, each a job on the
-//! account's gate, on a thread of its own. The open waits for it a moment, and answers with what is stored if it
-//! hasn't ended by then (`syncing`, `catching_up`). However it ends, it says so on the event stream (`folder-synced`,
-//! with whether it read the folder and how many messages it stored), so a list that answered before it ended can load
-//! again; mail it stored lets the rail's counts go.
+//! A folder's sync as it opens (`on_open`, `scanning_first`): the first scan of a folder no scan has begun, or a
+//! catch-up of one read before when one is due, each a job on the account's gate, on a thread of its own. The open
+//! waits for it a moment, and answers with what is stored if it hasn't ended by then (`syncing`, `catching_up`).
+//! However it ends, it says so on the event stream (`folder-synced`, with whether it read the folder and how many
+//! messages it stored), so a list that answered before it ended can load again; mail it stored lets the rail's counts
+//! go.
 //!
 //! Only INBOX is synced in the background, so another folder is caught up as it opens, at most once a minute, unless
 //! MailMind put mail there since (`Folders::touched`). An open while a sync of that folder runs joins it, rather than
@@ -50,7 +50,7 @@ impl Default for Waits {
     }
 }
 
-/// Set once a sync ends (`threading.Event`).
+/// Set once a sync ends.
 #[derive(Debug, Default)]
 struct Done {
     ended: Mutex<bool>,

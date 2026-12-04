@@ -1,6 +1,6 @@
-//! What the Mailbox's background workers wait on (`platform.workers`): a `Kick` that wakes a worker now rather than
-//! at its next poll, a `Stop` that ends every worker once its round in progress returns, and the worker a durable
-//! queue is drained by (`DurableQueue.run_forever`), the change queue's and any other's.
+//! What the Mailbox's background workers wait on: a `Kick` that wakes a worker now rather than at its next poll, a
+//! `Stop` that ends every worker once its round in progress returns, and the worker a durable queue is drained by
+//! (`run_forever`), the change queue's and any other's.
 //!
 //! A worker runs on a thread of its own, which the program starts (`mailmind-server`); the served suites start none
 //! and run each pass themselves (`work`). Waiting is all a worker does with time here: when a row comes due is the
@@ -62,7 +62,7 @@ impl Stop {
     }
 }
 
-/// A queue kept in the database that a worker drains (`DurableQueue`): what it needs of one.
+/// A queue kept in the database that a worker drains: what it needs of one.
 pub trait Queue: Send + Sync {
     /// What its log lines are tagged.
     fn tag(&self) -> &'static str;
@@ -79,9 +79,9 @@ pub trait Queue: Send + Sync {
     fn drain(&self) -> Result<(), Fault>;
 }
 
-/// The worker (`DurableQueue.run_forever`): put back what a crash left running, then a pass whenever kicked, when the
-/// next row comes due (a retry's backoff ending), and at least every poll, until `stop`. A pass that fails, or
-/// panics, is logged, and the next comes as it would have.
+/// The worker: put back what a crash left running, then a pass whenever kicked, when the next row comes due (a retry's
+/// backoff ending), and at least every poll, until `stop`. A pass that fails, or panics, is logged, and the next comes
+/// as it would have.
 pub fn run_forever(queue: &dyn Queue, stop: &Stop) {
     let kicked = queue.kicked();
     stop.wakes(kicked.clone());

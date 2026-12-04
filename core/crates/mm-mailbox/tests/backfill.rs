@@ -1,8 +1,8 @@
-//! The body backfill (`Syncing.backfill_round` and `domain.body_backfill`): each account in turn at about four dozen
-//! messages a round, newest first, a folder's dozen in a FETCH; none older than twelve months; a busy gate ending only
-//! its account's turn; a lost connection resting its account for a minute and setting each message it fell on aside a
-//! little longer each time, each alone from then on; a body not given waiting six hours; and when the next round is
-//! due. Against a store and a fetch in memory, on a clock the test moves.
+//! The body backfill (`backfill` and `body_backfill`): each account in turn at about four dozen messages a round,
+//! newest first, a folder's dozen in a FETCH; none older than twelve months; a busy gate ending only its account's
+//! turn; a lost connection resting its account for a minute and setting each message it fell on aside a little longer
+//! each time, each alone from then on; a body not given waiting six hours; and when the next round is due. Against a
+//! store and a fetch in memory, on a clock the test moves.
 
 #![allow(clippy::unwrap_used)]
 

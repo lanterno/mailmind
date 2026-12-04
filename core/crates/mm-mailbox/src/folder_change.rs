@@ -1,5 +1,5 @@
-//! A folder a person makes, renames or deletes (`mailmind.mailbox.domain.folder_change`): the name they typed as IMAP
-//! keeps it, and which folders are theirs to change.
+//! A folder a person makes, renames or deletes: the name they typed as IMAP keeps it, and which folders are theirs to
+//! change.
 //!
 //! A name goes to the server as LIST gives it back, the form the database stores: IMAP's modified UTF-7 for what isn't
 //! ASCII (RFC 3501 5.1.3), with a quoted string's escapes in place. A new folder goes where the account keeps a

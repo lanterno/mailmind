@@ -1,6 +1,6 @@
-//! What a sync needs of the world (`mailbox.application.ports` as `Ingest` uses them): the accounts' kinds, the
-//! classifier Curation keeps, the store's rows and the events others hear. The store (`mm-store`) and the program
-//! implement them. They stand apart from `ports` so the folder rail's and the sync's grow apart.
+//! What a sync needs of the world: the accounts' kinds, the classifier Curation keeps, the store's rows and the events
+//! others hear. The store (`mm-store`) and the program implement them. They stand apart from `ports` so the folder
+//! rail's and the sync's grow apart.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -46,8 +46,8 @@ pub struct Envelope<'a> {
     pub has_list_unsub: bool,
 }
 
-/// Curation's classifier over the rule book as it stands (`bootstrap.curation.classify`): a pass reads the rule
-/// book once, for every message it fetched.
+/// Curation's classifier over the rule book as it stands: a pass reads the rule book once, for every message it
+/// fetched.
 pub trait Classifier: Send + Sync + fmt::Debug {
     fn classify(&self, messages: &[Envelope<'_>]) -> Result<Vec<Verdict>, Fault>;
 }
@@ -167,7 +167,7 @@ pub trait SyncStore: Send + Sync + fmt::Debug {
     fn queue_filtered(&self, pk: i64, wanted: &[(&'static str, bool)], when: &str) -> Result<bool, Fault>;
 }
 
-/// What the Mailbox says happened, for whoever listens (`mailbox.domain.events`).
+/// What the Mailbox says happened, for whoever listens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MailboxEvent {
     /// A read of the server's flags changed this many rows of a folder.
@@ -176,7 +176,7 @@ pub enum MailboxEvent {
     Applied { id: i64, account: String },
     /// A change won't happen, and its message is as the server has it again.
     Restored { id: i64, account: String },
-    /// What the page hears, on the topic the event stream names it by (`sse.publish`), and what it says.
+    /// What the page hears, on the topic the event stream names it by, and what it says.
     Page { topic: Topic, data: serde_json::Value },
 }
 

@@ -1,7 +1,6 @@
-//! Tidy's runs as the brief's strip reads them (`mailmind.mailbox.domain.tidy`, `application.tidying.latest`): the
-//! newest run a person can still take back, and what it filed. A run is a group on the undo stack, named for its day.
-//! And what a run that goes by itself may file, with no I/O: what the brief's Tidy offers, of what is still in an
-//! Inbox, and never what a person has already taken back.
+//! Tidy's runs as the brief's strip reads them: the newest run a person can still take back, and what it filed. A run
+//! is a group on the undo stack, named for its day. And what a run that goes by itself may file, with no I/O: what the
+//! brief's Tidy offers, of what is still in an Inbox, and never what a person has already taken back.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -31,7 +30,7 @@ pub fn group_of(day: &str) -> String {
 pub type TakenBack = HashSet<(String, Option<String>)>;
 
 /// Whether a digest row is one a run may file: in an Inbox, with a key and a uid, not taken back, and what the brief's
-/// Tidy offers (`attention.safe_to_file`).
+/// Tidy offers (`listing::safe_to_file`).
 pub fn takes(row: &Row, taken_back: &TakenBack) -> bool {
     let text = |name: &str| row.get(name).and_then(Value::as_str);
     let present = |name: &str| row.get(name).is_some_and(|v| !v.is_null());

@@ -1,5 +1,5 @@
-//! Warming folders beyond the Inbox (`mailbox.application.warm`): off unless asked for. With MAILMIND_WARM_FOLDERS
-//! unset and no account asking, nothing runs, and search and threading stay the Inbox's.
+//! Warming folders beyond the Inbox: off unless asked for. With MAILMIND_WARM_FOLDERS unset and no account asking,
+//! nothing runs, and search and threading stay the Inbox's.
 //!
 //! An account warmed has its Drafts, Archive (or All Mail) and Sent synced after each sync round's Inbox, inside the
 //! round, so it never delays new mail: Drafts every round, the archive every second and Sent, the heavy one, every
@@ -50,8 +50,8 @@ pub struct Which {
 }
 
 impl Which {
-    /// The variable's value as `environment.Accounts` reads it: on or `all` for every account, off for none, else the
-    /// entries of a comma-separated list that are addresses. None when it is unset or blank.
+    /// The variable's value: on or `all` for every account, off for none, else the entries of a comma-separated list
+    /// that are addresses. None when it is unset or blank.
     pub fn read(value: Option<&str>) -> Option<Which> {
         let given = value.map(str::trim).filter(|v| !v.is_empty())?;
         let lower = given.to_lowercase();

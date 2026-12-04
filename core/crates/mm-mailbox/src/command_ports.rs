@@ -1,6 +1,5 @@
-//! What a change to the mail needs of the world (`mailbox.application.ports` as `MailCommands`, `Filing`, `Undo`,
-//! `Reversals`, `Syncing` and `Reconciler` use them): the accounts, and the store, a block of work at a time, as the
-//! Python app's UnitOfWork gives it. The store (`mm-store`) and the program implement them.
+//! What a change to the mail needs of the world: the accounts, and the store, a block of work at a time. The store
+//! (`mm-store`) and the program implement them.
 //!
 //! A block (`Tx`) is one transaction: what a use case reads in it decides what it writes, and no one comes between.
 //! No block stays open across a network call: a use case commits before it asks a server anything.
@@ -30,7 +29,7 @@ pub trait MoveAccounts: Send + Sync + fmt::Debug {
     fn emails(&self) -> Result<Vec<String>, Fault>;
 }
 
-/// Names no one can guess: a request's when the client names none, an undo group's (`secrets.token_hex`).
+/// Names no one can guess: a request's when the client names none, an undo group's.
 pub trait Tokens: Send + Sync + fmt::Debug {
     /// `bytes` random bytes, in hex.
     fn hex(&self, bytes: usize) -> String;
@@ -101,7 +100,7 @@ pub trait Tx {
     fn open_commands(&self, limit: i64) -> Result<Vec<Command>, Fault>;
     fn open_counts(&self) -> Result<BTreeMap<String, i64>, Fault>;
 
-    // ── the queue over the log (`DurableQueue`) ──
+    // ── the queue over the log ──
     /// The ids of queued rows due at `now`, oldest first.
     fn due(&self, now: i64) -> Result<Vec<i64>, Fault>;
     /// A queued row flipped to running, as it is now; None to every caller but the one that wins it.
@@ -123,7 +122,7 @@ pub trait Tx {
     fn next_due(&self, after: i64) -> Result<Option<i64>, Fault>;
     /// Each of `account`'s queued rows waiting out a backoff due at `now`: how many.
     fn release(&self, account: &str, now: i64) -> Result<usize, Fault>;
-    /// How many rows stand in each state, done ones too (`DurableQueue.counts`).
+    /// How many rows stand in each state, done ones too.
     fn counts(&self) -> Result<BTreeMap<String, i64>, Fault>;
 
     // ── the undo stack ──

@@ -1,9 +1,9 @@
-//! What a row of a list says (`mailmind.mailbox.domain.listing`): a folder's, a conversation's, and the views that
-//! aren't folders (Snoozed, Muted, Waiting, Reply Later). The page reads these answers and never works them out. A
-//! list reads no clock here: its use case says what time it is.
+//! What a row of a list says: a folder's, a conversation's, and the views that aren't folders (Snoozed, Muted, Waiting,
+//! Reply Later). The page reads these answers and never works them out. A list reads no clock here: its use case says
+//! what time it is.
 //!
-//! A row comes as the query gave it, each column by name; a column a query didn't ask for reads as null, as a value
-//! SQLite held reads as Python reads it (`bool(r["seen"])`, `r["subject"] or ...`).
+//! A row comes as the query gave it, each column by name; a column a query didn't ask for reads as null, and a value
+//! SQLite held that is null, 0 or empty counts as unset (`truthy`).
 
 use mm_kernel::ago::{ago, rel_time, rel_time_future};
 use mm_kernel::seams::Moment;
@@ -23,7 +23,7 @@ pub fn col<'a>(r: &'a Row, name: &str) -> &'a Value {
     r.get(name).unwrap_or(&NULL)
 }
 
-/// Python's truth of a value: null, false, 0, "" and an empty list are false.
+/// Whether a value holds anything: null, false, 0, "", an empty list and an empty object don't.
 pub fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
@@ -58,7 +58,7 @@ fn flag(r: &Row, name: &str) -> Value {
     Value::Bool(truthy(col(r, name)))
 }
 
-/// An integer column, as `int()` would take it, None for null or what isn't one.
+/// An integer column: a number without its fraction, or text that writes a whole one. None for null or what isn't one.
 pub fn int(r: &Row, name: &str) -> Option<i64> {
     match col(r, name) {
         Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
@@ -67,10 +67,10 @@ pub fn int(r: &Row, name: &str) -> Option<i64> {
     }
 }
 
-/// What the AI's verdict on a message asks of you (`kernel.attention.answers`): its importance, category and the
-/// next step it wrote. A message with no verdict asks nothing, and nor does one read as junk (`is_junk`), whatever the
-/// AI said of it before: the brief leaves junk out and a sweep files it, so mail from a sender blocked after the AI read
-/// it stops needing you in the lists as it does in the brief.
+/// What the AI's verdict on a message asks of you: its importance, category and the next step it wrote. A message with
+/// no verdict asks nothing, and nor does one read as junk (`is_junk`), whatever the AI said of it before: the brief
+/// leaves junk out and a sweep files it, so mail from a sender blocked after the AI read it stops needing you in the
+/// lists as it does in the brief.
 pub fn attention(importance: &Value, category: &Value, action: &Value, is_junk: &Value) -> [(&'static str, bool); 4] {
     if truthy(is_junk) {
         return [("needs_you", false), ("reply_worthy", false), ("commitment_worthy", false), ("safe_to_file", false)];

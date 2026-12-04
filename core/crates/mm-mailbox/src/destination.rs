@@ -1,6 +1,6 @@
-//! Where a filing verb sends a message on an account's server, and which way it goes there
-//! (`mailbox.domain.destination` and `move_strategy`). Values in and values out: `find` asks the server which folder
-//! plays a role, and only a verb that needs to know calls it; `server_ops` carries the way out.
+//! Where a filing verb sends a message on an account's server, and which way it goes there. Values in and values out:
+//! `find` asks the server which folder plays a role, and only a verb that needs to know calls it; `server_ops` carries
+//! the way out.
 //!
 //! There are three ways. Gmail's archive goes nowhere: the message stays in All Mail, and only its \Inbox label goes
 //! (`Way::Labels`). A server that offers MOVE gets a UID MOVE (`Way::Move`), which goes by copy if it is refused; one
@@ -9,7 +9,7 @@
 //! the same. Bridge marks a message read as it moves to Trash, so a move there reads \Seen first, which is how an
 //! Undo knows to take the mark off.
 
-/// What an account's provider does that a move must know (`accounts.domain.provider`'s profile).
+/// What an account's provider does that a move must know.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Provider {
     /// Archive drops \Inbox; the message stays in All Mail (Gmail).

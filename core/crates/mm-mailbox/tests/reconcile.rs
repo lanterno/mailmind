@@ -1,5 +1,5 @@
-//! What a reconcile may take away and what a sync's failure is called (`tests/unit/mailbox/test_prune.py`'s rules,
-//! `accounts.domain.health.error_kind`). Values in and values out.
+//! What a reconcile may take away and what a sync's failure is called (`syncing::error_kind`). Values in and values
+//! out.
 
 use mm_kernel::errors::Fault;
 use mm_mailbox::ingest::SyncError;

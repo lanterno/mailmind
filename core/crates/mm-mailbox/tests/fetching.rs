@@ -1,9 +1,9 @@
-//! A message's body fetched as it opens (`Ingest.fetch_body` as `bodies.message_body` runs it), against a server
-//! that writes down what it was asked and a store in memory: on the account's gate as a person waits, or as a
-//! prefetch that gives way to a held gate; kept with what opening it records; read from the store once it is there.
-//! And as the body backfill fetches a folder's few: as a prefetch gives way, their openings in one FETCH, the whole
-//! of those cut off several a FETCH where small enough and only the text of one too large, a lost connection told
-//! apart from the rest, and nothing asked for a message opened, moved or removed since the round found it.
+//! A message's body fetched as it opens, against a server that writes down what it was asked and a store in memory: on
+//! the account's gate as a person waits, or as a prefetch that gives way to a held gate; kept with what opening it
+//! records; read from the store once it is there. And as the body backfill fetches a folder's few: as a prefetch gives
+//! way, their openings in one FETCH, the whole of those cut off several a FETCH where small enough and only the text of
+//! one too large, a lost connection told apart from the rest, and nothing asked for a message opened, moved or removed
+//! since the round found it.
 
 #![allow(clippy::unwrap_used)]
 

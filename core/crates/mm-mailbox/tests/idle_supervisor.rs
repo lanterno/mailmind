@@ -1,6 +1,6 @@
-//! `idle_supervisor`: one worker thread per key, kept in line with what is wanted (the Python app's
-//! tests/unit/platform/test_idle_supervisor.py). Plain threads and a connection that is only a flag; `realtime.rs` holds
-//! the same through IDLE itself. What a worker does shows on its connection, which the `Watched` makes.
+//! `idle_supervisor`: one worker thread per key, kept in line with what is wanted. Plain threads and a connection that
+//! is only a flag; `realtime.rs` holds the same through IDLE itself. What a worker does shows on its connection, which
+//! the `Watched` makes.
 
 #![allow(clippy::unwrap_used)]
 

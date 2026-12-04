@@ -1,6 +1,6 @@
-//! Each account's syncs in flight: what is reading its mail into the store now (`mailbox.application.flights`). An
-//! account removed while one reads stops it at the next message, and what was let go of its mail then goes again as
-//! the last of them lands, so nothing it read after the removal stays.
+//! Each account's syncs in flight: what is reading its mail into the store now. An account removed while one reads
+//! stops it at the next message, and what was let go of its mail then goes again as the last of them lands, so nothing
+//! it read after the removal stays.
 //!
 //! A flight starts before the sync looks its account up, so a removal either finds it in flight, or comes first and
 //! the sync finds no account to read.

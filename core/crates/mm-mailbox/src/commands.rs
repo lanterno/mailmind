@@ -1,4 +1,4 @@
-//! One path for a change to the mail on a server, online or offline (`mailbox.application.commands`).
+//! One path for a change to the mail on a server, online or offline.
 //!
 //! Accept, in one transaction: the command's row, its message out of the lists (or its flags shown) and what Undo
 //! will need. Submit: a try on the account's gate, which a click waits for only so long. Settle, under the same
@@ -6,13 +6,12 @@
 //! the row for the worker, which backs off and tries again, and a try that followed another asks the server first
 //! (`ServerOps::apply`), so a change applies at most once.
 //!
-//! The queue is the Python app's DurableQueue over the mail_commands table: an atomic claim, the `applied` flag as
-//! the exactly-once gate, backoff doubling from 20 seconds to 15 minutes, and rows a crash left running put back. Its
-//! worker (`workers::run_forever`) drains it whenever kicked, when the next row comes due, and at least every `POLL`.
-//! An account's server that answers again (`release`) lets go of the waits of its changes backing off, so they go
-//! now rather than minutes on.
-//! A try that panics is an attempt that failed (`Panic`), as one that lost its connection is: it backs off, and its
-//! message is listed again at the last; the rest of the pass goes on.
+//! The queue is durable, over the mail_commands table: an atomic claim, the `applied` flag as the exactly-once gate,
+//! backoff doubling from 20 seconds to 15 minutes, and rows a crash left running put back. Its worker
+//! (`workers::run_forever`) drains it whenever kicked, when the next row comes due, and at least every `POLL`. An
+//! account's server that answers again (`release`) lets go of the waits of its changes backing off, so they go now
+//! rather than minutes on. A try that panics is an attempt that failed (`Panic`), as one that lost its connection is:
+//! it backs off, and its message is listed again at the last; the rest of the pass goes on.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -36,7 +35,7 @@ use crate::workers::{Kick, Queue};
 
 const TAG: &str = "commands";
 
-/// What a read-only process answers a change to the mail it may not make: nothing is queued (`profile.ReadOnlyError`).
+/// What a read-only process answers a change to the mail it may not make: nothing is queued.
 pub use mm_kernel::errors::READ_ONLY;
 
 /// Why a try at a command didn't come to an outcome.

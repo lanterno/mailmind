@@ -1,7 +1,6 @@
-//! Mail into the database, whole or by UID watermark (`mailbox.application.sync.Ingest`): fetch the headers,
-//! classify, store with the message's identity and index it, read the opening of the Inbox's mail that isn't junk, of
-//! a draft in any folder and of what Undo brings back for its text, read again the flags of mail already stored, and
-//! thread what arrived.
+//! Mail into the database, whole or by UID watermark: fetch the headers, classify, store with the message's identity
+//! and index it, read the opening of the Inbox's mail that isn't junk, of a draft in any folder and of what Undo brings
+//! back for its text, read again the flags of mail already stored, and thread what arrived.
 //!
 //! What a sync stores goes in steps (`sync_plan::Step`), each one transaction with how far the sync got. A first scan
 //! stores the newest step and leaves the folder's older mail to `read_older`, which the background calls a few steps

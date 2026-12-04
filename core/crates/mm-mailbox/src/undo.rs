@@ -1,6 +1,6 @@
-//! Undo (`platform.undo`): a stack in the database, so it outlives a restart, of what reverses each thing a person
-//! did. It knows nothing of what an entry means: each kind's reverser says, and runs on the account's gate,
-//! answering (ok, the account, the folder). An entry leaves the stack, committed, before any server is asked.
+//! Undo: a stack in the database, so it outlives a restart, of what reverses each thing a person did. It knows nothing
+//! of what an entry means: each kind's reverser says, and runs on the account's gate, answering (ok, the account, the
+//! folder). An entry leaves the stack, committed, before any server is asked.
 //!
 //! An entry is kept for a day, and the stack holds the newest fifty, a group counting as one. The functions here
 //! take their caller's block of work; `Undo`'s methods each take blocks of their own.

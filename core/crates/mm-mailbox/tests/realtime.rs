@@ -1,8 +1,7 @@
 //! IDLE's workers (`realtime`), over sessions that only record what they are sent: one worker for each account, the
 //! IDLE loop, the dispatcher that tells of a burst of changes at once, and the workers following the accounts as they
-//! change (the Python app's tests/integration/mailbox/test_idle_supervisor.py, tests/characterization/mailbox/
-//! test_pool_and_idle.py and the dispatcher's tests in tests/unit/bootstrap/test_bootstrap.py). The Rust server's
-//! tests/idle.rs holds the same against an IMAP server on loopback, through the app's logins and account changes.
+//! change. mm-server's tests/idle.rs holds the same against an IMAP server on loopback, through the app's logins and
+//! account changes.
 
 #![allow(clippy::unwrap_used)]
 
@@ -314,7 +313,7 @@ fn start_watches_every_account_each_on_its_inbox() {
     w.realtime.start(quick());
     until(|| [ADA, BEA, CY].iter().all(|e| w.servers.idling(e, 1)));
     assert_eq!(watching(&w), watched(&[(ADA, true), (BEA, true), (CY, true)]));
-    // Its INBOX selected read-write, as the Python app's worker selects it, then IDLE.
+    // Its INBOX selected read-write, then IDLE.
     assert_eq!(w.servers.sent(ADA), ["SELECT INBOX", "IDLE"]);
     let threads: std::collections::HashSet<ThreadId> = [ADA, BEA, CY].iter().map(|e| w.servers.opened(e)[0]).collect();
     assert_eq!(threads.len(), 3);

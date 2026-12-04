@@ -1,7 +1,7 @@
-//! What of a message's inline images its frame may hold (`mailbox.domain.inline_images`): `src="cid:..."` made into
-//! a `data:` URI, which the frame's policy allows, so a logo shows with nothing fetched. Only a raster image is ever
-//! embedded: an SVG or HTML part is active content. A set over the budget stops there, and the rest stay as cid
-//! references, which show as broken images and cost nothing.
+//! What of a message's inline images its frame may hold: `src="cid:..."` made into a `data:` URI, which the frame's
+//! policy allows, so a logo shows with nothing fetched. Only a raster image is ever embedded: an SVG or HTML part is
+//! active content. A set over the budget stops there, and the rest stay as cid references, which show as broken images
+//! and cost nothing.
 
 use std::collections::HashMap;
 

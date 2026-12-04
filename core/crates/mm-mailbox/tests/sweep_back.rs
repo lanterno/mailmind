@@ -1,6 +1,6 @@
-//! A sweep's mail back from Trash at once (`ServerOps::move_back_many`, as `ServerOps.move_back_many` does it in the
-//! Python app), against a server that writes down what it was asked: one session for an account's hundreds, each
-//! found by its exact Message-ID, one MOVE for them all, a refused one alone, and one still in the INBOX back already.
+//! A sweep's mail back from Trash at once (`ServerOps::move_back_many`), against a server that writes down what it was
+//! asked: one session for an account's hundreds, each found by its exact Message-ID, one MOVE for them all, a refused
+//! one alone, and one still in the INBOX back already.
 
 #![allow(clippy::unwrap_used)]
 

@@ -1,6 +1,6 @@
-//! IMAP IDLE (`mailbox.application.realtime`): one worker for each account watches its INBOX, and a dispatcher
-//! coalesces a burst of changes into one InboxChanged, which the program answers with a sync of those accounts. The
-//! open tabs hear of what the sync found through the event stream, as they do of any sync.
+//! IMAP IDLE: one worker for each account watches its INBOX, and a dispatcher coalesces a burst of changes into one
+//! InboxChanged, which the program answers with a sync of those accounts. The open tabs hear of what the sync found
+//! through the event stream, as they do of any sync.
 //!
 //! The workers follow the configuration (`idle_supervisor` holds how): an account added gets a worker, one removed or
 //! disabled loses its own, and one now reached another way (`Reached`) gets a fresh worker in place of the old. The
@@ -262,8 +262,8 @@ impl Realtime {
         log::info(TAG, "watching %(count)s account(s) in real time", &[(Field::Count, &watching)]);
     }
 
-    /// Bring the workers in line with the accounts as they are now (`realtime.reconcile`): what an account added,
-    /// changed or removed calls. How many accounts are wanted; 0 before `start` and after `stop`.
+    /// Bring the workers in line with the accounts as they are now: what an account added, changed or removed calls.
+    /// How many accounts are wanted; 0 before `start` and after `stop`.
     pub fn reconcile(&self) -> usize {
         self.supervisor.reconcile()
     }

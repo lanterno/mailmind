@@ -67,7 +67,7 @@ impl SessionError {
     }
 }
 
-/// A logged-in connection to an account's mail server (`mailbox.application.session.MailSession`), for reads.
+/// A logged-in connection to an account's mail server, for reads.
 pub trait MailSession: Send {
     /// The folders LIST names.
     fn folders(&mut self) -> Result<Vec<Folder>, SessionError>;
@@ -85,8 +85,8 @@ pub trait MailSessions: Send + Sync + fmt::Debug {
 
 // ── The reads a person waits on: the lists and a conversation ────────────────────────────────────────────────────────
 
-/// A row as a query gave it: each column by its name, its value as SQLite held it (`kernel.row.Row`). A row
-/// number may be among them, for the use case to tell rows apart by; none leaves the core.
+/// A row as a query gave it: each column by its name, its value as SQLite held it. A row number may be among them, for
+/// the use case to tell rows apart by; none leaves the core.
 pub type Row = serde_json::Map<String, serde_json::Value>;
 
 /// A part of a route the Rust server can't do yet: its route answers it as one it doesn't implement.
@@ -99,8 +99,8 @@ pub struct Page {
     pub total: i64,
 }
 
-/// What the lists read of the database (`mailbox.adapters.sqlite.lists`, and Attention's lists beside them). No list
-/// holds a row on its way out (`pending_removal`), and a folder's or the Inboxes' leaves out what is snoozed or muted.
+/// What the lists read of the database (and Attention's lists beside them). No list holds a row on its way out
+/// (`pending_removal`), and a folder's or the Inboxes' leaves out what is snoozed or muted.
 pub trait StoredLists: Send + Sync + fmt::Debug {
     /// A folder's rows, newest first, or one a conversation (its latest) if `grouped`.
     fn folder_page(&self, account: &str, folder: &str, grouped: bool, limit: i64, offset: i64) -> Result<Page, Fault>;
@@ -137,7 +137,7 @@ pub enum Opened {
     CatchingUp,
 }
 
-/// The sync a folder's opening starts (`mailbox.application.folders.on_open`, `scanning_first`).
+/// The sync a folder's opening starts (`on_open`, `scanning_first`).
 pub trait FolderSyncs: Send + Sync + fmt::Debug {
     /// A folder opens: its first scan, or a catch-up if one is due, waited for a moment.
     fn on_open(&self, account: &str, folder: &str) -> Result<Opened, Fault>;
@@ -164,7 +164,7 @@ pub struct Faces {
     pub colours: Vec<(String, i64)>,
 }
 
-/// What the digest reads of the database, together (`lists.digest`, `stats`).
+/// What the digest reads of the database, together.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StoredDigest {
     /// The kept mail the AI found worth something, the most important first, then the newest.
@@ -183,7 +183,7 @@ pub trait SyncStatus: Send + Sync + fmt::Debug {
     fn sync(&self) -> serde_json::Value;
 }
 
-/// How AI stands, with no call made (`assistant.status.report`).
+/// How AI stands, with no call made.
 pub trait AiStatus: Send + Sync + fmt::Debug {
     fn report(&self) -> Result<serde_json::Value, Fault>;
 }

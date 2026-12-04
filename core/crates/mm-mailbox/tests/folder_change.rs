@@ -1,6 +1,5 @@
 //! A folder a person makes, renames or deletes (`mm_mailbox::folder_change`): the name they typed as IMAP keeps it,
-//! which folders are theirs to change, and what the stored names become once one is renamed. The Python app's
-//! tests/unit/mailbox/test_folder_change.py, case for case.
+//! which folders are theirs to change, and what the stored names become once one is renamed.
 
 use std::collections::BTreeSet;
 

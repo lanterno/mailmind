@@ -1,15 +1,14 @@
-//! What MailMind asks of a logged-in connection to an account's mail server beyond the folder rail: the
-//! `MailServer` port (`mailmind.mailbox.application.session`), which mm-imap implements, and what the use cases
-//! build on it (`move_to`, `move_by_copy`, `find_role`, `by_message_id`), and the read-only session.
+//! What MailMind asks of a logged-in connection to an account's mail server beyond the folder rail: the `MailServer`
+//! port, which mm-imap implements, and what the use cases build on it (`move_to`, `move_by_copy`, `find_role`,
+//! `by_message_id`), and the read-only session.
 //!
 //! - A folder name is as LIST gave it, its quoted-string escapes in place: the form the database stores and the
 //!   network sends back as it came. A UID is a u32.
 //! - A server that refuses a command answers `ServerError::Refused`, and a connection that is lost
-//!   `ServerError::Unreachable`: the Python app's `IMAP4.error` and `IMAP4.abort`, so every caller tells them apart
-//!   as it does there.
-//! - A read-only process's session (`ReadOnly`) opens every folder read-only and refuses any write before it is
-//!   sent, as unreachable (`profile.ReadOnlyError` is a member of `UNREACHABLE`). A read-only process refuses a
-//!   change before it is queued, so this is the last wall: what a full run queued and reaches it waits for the next.
+//!   `ServerError::Unreachable`, so every caller tells them apart.
+//! - A read-only process's session (`ReadOnly`) opens every folder read-only and refuses any write before it is sent,
+//!   as unreachable. A read-only process refuses a change before it is queued, so this is the last wall: what a full
+//!   run queued and reaches it waits for the next.
 
 use std::collections::BTreeMap;
 use std::fmt;

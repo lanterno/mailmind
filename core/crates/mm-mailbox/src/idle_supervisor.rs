@@ -1,4 +1,4 @@
-//! One worker thread for each key, kept in line with what is wanted (`platform.workers.idle_supervisor`).
+//! One worker thread for each key, kept in line with what is wanted.
 //!
 //! A worker holds a connection open and waits on it. `reconcile` starts one for each key wanted, up to a limit,
 //! retires one whose key has gone or is now wanted differently, and leaves the rest be. A worker whose connection
@@ -27,8 +27,7 @@ pub trait Interrupt: Send + Sync + fmt::Debug {
     fn interrupt(&self);
 }
 
-/// What a worker is started for, and what it does: the supervisor's subclass in the Python app. `Spec` is what a
-/// worker is started for, `Conn` its connection.
+/// What the supervisor's workers do: `Spec` is what a worker is started for, `Conn` its connection.
 pub trait Watched: Send + Sync + 'static {
     type Spec: Clone + Send + Sync + 'static;
     type Conn: Send + 'static;

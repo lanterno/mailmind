@@ -1,7 +1,6 @@
-//! Tidy by itself (`application.tidying.round`): once a day, after the person's day has started, what the brief's Tidy
-//! offers is archived through the Mailbox's filing, under one undo group named for the day, which is also its
-//! commands' mutation id. A day whose run filed something is done; nothing to file leaves nothing recorded, so a later
-//! round looks again.
+//! Tidy by itself: once a day, after the person's day has started, what the brief's Tidy offers is archived through the
+//! Mailbox's filing, under one undo group named for the day, which is also its commands' mutation id. A day whose run
+//! filed something is done; nothing to file leaves nothing recorded, so a later round looks again.
 
 use std::sync::Arc;
 

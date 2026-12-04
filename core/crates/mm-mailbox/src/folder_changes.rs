@@ -1,6 +1,6 @@
-//! A folder a person makes, renames or deletes (`mailmind.mailbox.application.folder_changes`): on the server through
-//! the one command path (`MailCommands::change_folder`), and then here. Nothing of it queues: a server that can't be
-//! reached says so, and nothing has changed.
+//! A folder a person makes, renames or deletes: on the server through the one command path
+//! (`MailCommands::change_folder`), and then here. Nothing of it queues: a server that can't be reached says so, and
+//! nothing has changed.
 //!
 //! A folder that plays a part, that the server keeps, or that holds folders isn't deleted (`folder_change`). One that
 //! holds mail is deleted only once a person has said so, having been told how much it holds, and then its mail goes to

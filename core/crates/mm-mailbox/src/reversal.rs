@@ -1,7 +1,7 @@
-//! What reverses a move: the Mailbox's kinds of undo entry (`mailbox.application.reversal`). One that hasn't reached
-//! the server is cancelled; one that has gets a counter-move, from where its command says it went. A sweep's ways back
-//! (`sweep_back`) go together, an account's on one session. A read-only process cancels as ever, and refuses a
-//! counter-move (`READ_ONLY`) before any server is asked.
+//! What reverses a move: the Mailbox's kinds of undo entry. One that hasn't reached the server is cancelled; one that
+//! has gets a counter-move, from where its command says it went. A sweep's ways back (`sweep_back`) go together, an
+//! account's on one session. A read-only process cancels as ever, and refuses a counter-move (`READ_ONLY`) before any
+//! server is asked.
 
 use std::sync::Arc;
 

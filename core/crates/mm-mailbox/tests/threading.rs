@@ -1,6 +1,5 @@
-//! Threading, as the Python app decided it: the expected values here are what `mailmind.mailbox.domain.threading`
-//! returned for the same copies before the core decided, but where a test says the core fixed a bug since. The
-//! Python suite holds the two to the same answers over many more (tests/unit/mailbox/test_threading_in_rust.py).
+//! Threading: the expected values here are the ids the Python app wrote into databases this app opens, for the same
+//! copies, but where a test says that app placed them wrongly.
 
 use mm_mailbox::threading::{Conversation, Placement, REFERENCES_MAX, StoredCopy, Threader};
 
@@ -89,7 +88,7 @@ fn only_a_usable_message_id_is_a_copys_own() {
 }
 
 #[test]
-fn every_character_python_splits_at_ends_an_id() {
+fn every_space_character_ends_an_id() {
     let every = "\t\n\u{b}\u{c}\r\u{1c}\u{1d}\u{1e}\u{1f} \u{85}\u{a0}\u{1680}\u{2000}\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}";
     for c in every.chars() {
         let m = replying(copy(1, &format!("<a{c}b@example.test>")), &format!("<p{c}@example.test><q@example.test>"));
@@ -97,7 +96,7 @@ fn every_character_python_splits_at_ends_an_id() {
         assert_eq!(m.references(), ["<q@example.test>"], "{c:?}");
         assert_eq!(in_gmail(copy(1, ""), &format!("{c}1781{c}")).thrid(), "1781", "{c:?}");
     }
-    // A zero-width space is not whitespace to either.
+    // A zero-width space is not whitespace.
     assert_eq!(copy(1, "<a\u{200b}b@example.test>").key(), "<a\u{200b}b@example.test>");
 }
 
@@ -150,8 +149,8 @@ fn touching_two_threads_merges_them_into_the_smaller_id() {
 
 #[test]
 fn conversations_that_meet_one_thread_are_one_merged_into_the_smallest_id() {
-    // Python placed these apart, merging c into b and b into a: a chain whose outcome hung on the order a store
-    // applied it in, and which gave the new mail b, which was gone. Fixed here, so Python never answered this.
+    // The Python app placed these apart, merging c into b and b into a: a chain whose outcome hung on the order a store
+    // applied it in, and which gave the new mail b, which was gone. Here they are one.
     let arrivals = [copy(1, "<n@example.test>"), holding(copy(2, "<o@example.test>"), "rf:b")];
     let placed = place(&arrivals, &[("<n@example.test>", &["rf:b", "rf:c"]), ("<o@example.test>", &["rf:a"])], &[]);
     assert_eq!(placed, placement(&[(1, "rf:a"), (2, "rf:a")], &[("rf:b", "rf:a"), ("rf:c", "rf:a")]));
@@ -159,8 +158,8 @@ fn conversations_that_meet_one_thread_are_one_merged_into_the_smallest_id() {
 
 #[test]
 fn an_arrival_meets_the_conversation_holding_its_gmail_thread() {
-    // Python placed these apart too: the first arrival took gm:1781, which the second's conversation absorbed into
-    // gm:1799. Fixed here, so Python never answered this.
+    // The Python app placed these apart too: the first arrival took gm:1781, which the second's conversation absorbed
+    // into gm:1799. Here they are one.
     let threader = Threader::new(A);
     let arrivals = [
         at(replying(in_gmail(copy(1, "<n@example.test>"), "1781"), "<p@example.test>"), "", Some(300)),
@@ -182,8 +181,8 @@ fn an_arrival_meets_the_conversation_holding_its_gmail_thread() {
 
 #[test]
 fn new_mail_that_mints_an_id_another_conversation_absorbs_goes_where_it_goes() {
-    // The first mints from <m@example.test>, as the thread the second still holds once did. Python gave the first
-    // the absorbed id. Fixed here, so Python never answered this.
+    // The first mints from <m@example.test>, as the thread the second still holds once did. The Python app gave the
+    // first the absorbed id; here it goes where that id went.
     let minted = "rf:ada@example.test:850a48d02e8a257f";
     let arrivals =
         [replying(copy(1, "<r@example.test>"), "<m@example.test>"), holding(copy(2, "<o@example.test>"), minted)];

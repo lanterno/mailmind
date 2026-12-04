@@ -1,5 +1,5 @@
-//! The newest Tidy run a person can still take back, from the undo stack; and a run by itself
-//! (`tests/unit/mailbox/test_tidying.py`'s): once a day from six, what the brief's Tidy offers, archived as one group.
+//! The newest Tidy run a person can still take back, from the undo stack; and a run by itself: once a day from six,
+//! what the brief's Tidy offers, archived as one group.
 
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};

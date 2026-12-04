@@ -1,7 +1,6 @@
-//! Filing a message as a person asks, through the one command path (`MailCommands`), and what each outcome answers
-//! (`mailbox.application.filing` and `domain.filing_answer`). A message that has gone is NotFound, and one the server
-//! wouldn't take a Conflict in the words for it: either way it is where it was. The tray's Retry and Discard of what
-//! is waiting are here too.
+//! Filing a message as a person asks, through the one command path (`MailCommands`), and what each outcome answers. A
+//! message that has gone is NotFound, and one the server wouldn't take a Conflict in the words for it: either way it is
+//! where it was. The tray's Retry and Discard of what is waiting are here too.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

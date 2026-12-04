@@ -1,6 +1,6 @@
-//! The per-account counts the page shows (`mailmind.mailbox.application.stats`), from what is stored: no server is
-//! asked. They are kept for `TTL`, or until something that moves them says so (`invalidate`): a filing landing or
-//! given back, a flag changed, a snooze or a mute, an undo, ghosts pruned.
+//! The per-account counts the page shows, from what is stored: no server is asked. They are kept for `TTL`, or until
+//! something that moves them says so (`invalidate`): a filing landing or given back, a flag changed, a snooze or a
+//! mute, an undo, ghosts pruned.
 
 use std::sync::{Arc, Mutex};
 

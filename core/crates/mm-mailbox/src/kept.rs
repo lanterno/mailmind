@@ -1,6 +1,5 @@
-//! Each account's connection kept between the jobs that hold its gate (#5; the Python app's `Pool` over
-//! `KeptConnections`, opt-in there, always on here): a person's reads and changes, Undo, the body backfill, reconcile,
-//! a sweep and the outbox's copies reuse one login rather than each making its own.
+//! Each account's connection kept between the jobs that hold its gate (#5): a person's reads and changes, Undo, the
+//! body backfill, reconcile, a sweep and the outbox's copies reuse one login rather than each making its own.
 //!
 //! - It is lent only to a job holding the account's gate (`Gates::holds`), so no two jobs use it at once, and only
 //!   once at a time: a job's second session, and every job that holds no gate (the sync, a first scan's older mail,
@@ -126,7 +125,7 @@ struct Shared {
     counts: Mutex<Counts>,
 }
 
-/// What the keeper has done, counted (`pool.counters`).
+/// What the keeper has done, counted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     /// Connections opened to keep.

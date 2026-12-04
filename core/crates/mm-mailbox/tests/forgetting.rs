@@ -1,5 +1,5 @@
 //! The forget round's cutoff: thirty days before the clock's whole second, as seconds for `gone_at` and written as
-//! `done_at` is for the change queue, as the Python app's round reckons them from `int(time.time())`.
+//! `done_at` is for the change queue.
 
 #![allow(clippy::unwrap_used)]
 

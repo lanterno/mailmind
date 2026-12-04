@@ -18,9 +18,8 @@
 //! the smallest of several `rf:` ids, and of two Gmail threads joined by headers the one that comes later in store
 //! order.
 //!
-//! The Python app wrote these ids into the database before this did (`mailmind.mailbox.domain.threading`), so this
-//! answers exactly as it did: its whitespace, its regular expressions, its string order, its SHA-1, and the order
-//! of its dicts.
+//! The Python app wrote these ids into databases this one opens, so this answers exactly as it did: its whitespace, its
+//! regular expressions, its string order, its SHA-1, and the order its maps kept (each key where it was first put).
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -42,22 +41,22 @@ const THREAD_NODE: &str = "\0";
 /// The digits of a minted id, lowercase as `hexdigest()` writes them.
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
-// Python's `\s` in a str pattern is what `str.isspace()` holds: Unicode's White_Space, which is the regex crate's
-// `\s`, and the four information separators U+001C to U+001F as well.
+// Space in an id is Unicode's White_Space, which is the regex crate's `\s`, and the four information separators U+001C
+// to U+001F as well.
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^<>\s\x1C-\x1F]+>").expect("a valid pattern"));
 
-// Python's `$` also matches before a final newline. The id it checks is stripped first, so none is ever there.
+// The id it checks is stripped first, so no newline ever ends it.
 static WELL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^<[^<>\s\x1C-\x1F]+@[^<>\s\x1C-\x1F]+>$").expect("a valid pattern"));
 
-/// Whether Python's `str.strip()` strips `c`: White_Space, and the information separators U+001C to U+001F.
-fn is_python_space(c: char) -> bool {
+/// Whether `c` is space, which an id is stripped of: White_Space, and the information separators U+001C to U+001F.
+fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-/// `text.strip()`, as Python strips it.
+/// `text` without the space at either end.
 fn strip(text: &str) -> &str {
-    text.trim_matches(is_python_space)
+    text.trim_matches(is_space)
 }
 
 /// The ids written in a header, in order: `re.findall(r"<[^<>\s]+>", blob or "")`.
@@ -65,7 +64,7 @@ fn ids(blob: Option<&str>) -> impl Iterator<Item = &str> {
     ID.find_iter(blob.unwrap_or("")).map(|found| found.as_str())
 }
 
-/// What threading reads of one stored copy of a message: the Python app's `Copy`.
+/// What threading reads of one stored copy of a message.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StoredCopy {
     pub pk: i64,
@@ -112,14 +111,14 @@ impl StoredCopy {
         names
     }
 
-    /// Its thread id, when it has one: Python skipped an empty one as it skipped none.
+    /// Its thread id, when it has one: an empty one counts as none.
     fn held(&self) -> Option<&str> {
         self.thread_id.as_deref().filter(|tid| !tid.is_empty())
     }
 }
 
-/// Sorts copies by folder, date and row: which of two Gmail threads comes later is decided in this order. A copy
-/// with no date comes before one dated 0. The sort is stable, as Python's is, so equal copies keep their order.
+/// Sorts copies by folder, date and row: which of two Gmail threads comes later is decided in this order. A copy with
+/// no date comes before one dated 0. The sort is stable, so equal copies keep their order.
 fn in_store_order(copies: &mut [&StoredCopy]) {
     fn place(m: &StoredCopy) -> (&str, bool, i64, i64) {
         (&m.folder, m.ts.is_some(), m.ts.unwrap_or(0), m.pk)
@@ -127,9 +126,9 @@ fn in_store_order(copies: &mut [&StoredCopy]) {
     copies.sort_by(|a, b| place(a).cmp(&place(b)));
 }
 
-/// A disjoint set over names whose root is always the smallest name in it, compared as Python compares strings:
-/// by code point, which is the order of their UTF-8 bytes. The root is what a brand-new thread's id is minted from,
-/// so it must not depend on the order of the unions.
+/// A disjoint set over names whose root is always the smallest name in it, compared by code point, which is the order
+/// of their UTF-8 bytes. The root is what a brand-new thread's id is minted from, so it must not depend on the order of
+/// the unions.
 #[derive(Debug, Default)]
 struct UnionFind<'a> {
     at: HashMap<Cow<'a, str>, usize>,
@@ -167,8 +166,7 @@ impl<'a> UnionFind<'a> {
     }
 }
 
-/// Keys in the order they were first inserted, each with the value it was given last: a Python dict filled by
-/// `update` and `setdefault`.
+/// Keys in the order they were first inserted, each with the value it was given last.
 #[derive(Debug)]
 struct Ordered<K, V> {
     at: HashMap<K, usize>,
@@ -180,7 +178,7 @@ impl<K: Clone + Eq + Hash, V> Ordered<K, V> {
         Ordered { at: HashMap::new(), pairs: Vec::new() }
     }
 
-    /// `dict[key] = value`: a key already there keeps its place.
+    /// Give `key` this value: a key already there keeps its place.
     fn set(&mut self, key: K, value: V) {
         match self.at.get(&key) {
             Some(&at) => self.pairs[at].1 = value,
@@ -188,7 +186,7 @@ impl<K: Clone + Eq + Hash, V> Ordered<K, V> {
         }
     }
 
-    /// `dict.setdefault(key, value)`: a key already there keeps its value too.
+    /// Give `key` this value unless it has one: a key already there keeps its value too.
     fn set_default(&mut self, key: K, value: V) {
         if !self.at.contains_key(&key) {
             self.insert_new(key, value);
@@ -208,19 +206,19 @@ pub struct Conversation<'c> {
     pub root: String,
     /// Its copies, in the order they arrived.
     pub arrivals: Vec<&'c StoredCopy>,
-    /// The ids of the threads it holds or touches, each once, in the order they were met. Python kept a set, so
-    /// nothing it decides depends on this order but the order of [`Placement::merged`].
+    /// The ids of the threads it holds or touches, each once, in the order they were met. Nothing it decides depends on
+    /// this order but the order of [`Placement::merged`].
     pub held: Vec<String>,
 }
 
 /// Where a conversation's copies go.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Placement {
-    /// Each copy's thread id now, by pk, each pk once, in the order a Python dict would hold them.
+    /// Each copy's thread id now, by pk, each pk once, in the order each was first given one.
     pub given: Vec<(i64, String)>,
-    /// Each id absorbed, and the id that absorbed it, each absorbed id once, in the order a Python dict would hold
-    /// them. Whoever keeps state under an absorbed id moves it to its survivor. No survivor is absorbed itself, and
-    /// `given` names none absorbed, so the merges can be applied in any order.
+    /// Each id absorbed, and the id that absorbed it, each absorbed id once, in the order each was first absorbed.
+    /// Whoever keeps state under an absorbed id moves it to its survivor. No survivor is absorbed itself, and `given`
+    /// names none absorbed, so the merges can be applied in any order.
     pub merged: Vec<(String, String)>,
 }
 

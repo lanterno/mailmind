@@ -1,5 +1,5 @@
-//! What a list's row says the AI's verdict asks of you (`mailmind.mailbox.domain.listing`): a message read as junk asks
-//! nothing, whatever the AI said of it before it was, as the brief leaves it out.
+//! What a list's row says the AI's verdict asks of you (`listing::attention`): a message read as junk asks nothing,
+//! whatever the AI said of it before it was, as the brief leaves it out.
 
 use mm_kernel::seams::Moment;
 use mm_kernel::zone::Utc;

@@ -1,7 +1,7 @@
-//! What is kept of mail that has gone, let go once a month has passed (the Mailbox's part of
-//! `bootstrap.background.forget_round`): a message key no copy has come back to, and with it what was said of the
-//! message, and a change-queue row that finished. Until then a copy that comes back (a move, an Undo, a resync)
-//! finds its key and its assessment, and a finished change can still be undone or found resubmitted.
+//! What is kept of mail that has gone, let go once a month has passed (the Mailbox's part of the background's
+//! forgetting round): a message key no copy has come back to, and with it what was said of the message, and a
+//! change-queue row that finished. Until then a copy that comes back (a move, an Undo, a resync) finds its key and its
+//! assessment, and a finished change can still be undone or found resubmitted.
 //!
 //! The Assistant's part of the round, the batches that finished, is `mm_assistant::batches`.
 
@@ -46,8 +46,7 @@ impl Forgetting {
         Forgetting { store, clock }
     }
 
-    /// Let go of what went more than `KEPT_FOR` ago, timed in the clock's whole seconds as Python's
-    /// `int(time.time())` is.
+    /// Let go of what went more than `KEPT_FOR` ago, timed in the clock's whole seconds.
     pub fn round(&self) -> Result<Forgotten, Fault> {
         let before = self.clock.now().whole_seconds() - KEPT_FOR;
         self.store.forget(before, &when::iso(Moment::from_micros(before * 1_000_000)))

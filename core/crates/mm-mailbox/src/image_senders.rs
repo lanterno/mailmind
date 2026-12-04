@@ -1,8 +1,7 @@
-//! The senders whose remote images load without asking (`mailmind.mailbox.domain.image_senders` and
-//! `application.image_senders`): a person says so once for an address, and it is kept. What names one, what is read
-//! back of those kept, what a change makes of them, and the use case /api/sender/images changes them through and a
-//! message opened reads. A message's body still holds its images back unless its reader asks: this only says whose
-//! it may ask for unprompted.
+//! The senders whose remote images load without asking: a person says so once for an address, and it is kept. What
+//! names one, what is read back of those kept, what a change makes of them, and the use case /api/sender/images changes
+//! them through and a message opened reads. A message's body still holds its images back unless its reader asks: this
+//! only says whose it may ask for unprompted.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

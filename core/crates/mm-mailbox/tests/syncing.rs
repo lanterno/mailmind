@@ -360,11 +360,11 @@ fn a_failure_held_back_still_logs_its_class() {
 /// #33, stated as intended: a failed sync's log line names no account, and keeps the class of its trouble as the
 /// Rust server names it (`Timeout`, `ConnectionRefused`).
 ///
-/// A log is personal data, and an account is known here only by its address, which no line may hold: a field's value
-/// is never a person's (`mm_kernel::log`), and the sink withholds anything that looks like an address, so the Python
-/// app's line showed `<withheld>` where it named one. Nothing else names an account safely: its place in the config
-/// file moves as accounts are added, disabled and removed, so a number would name another account in an older line.
-/// Which account failed is said where a person looks for it: the account's status, and the record of its syncs
+/// A log is personal data, and an account is known here only by its address, which no line may hold: a field's value is
+/// never a person's (`mm_kernel::log`), and the sink withholds anything that looks like an address, so a line that
+/// named one would show `<withheld>` in its place. Nothing else names an account safely: its place in the config file
+/// moves as accounts are added, disabled and removed, so a number would name another account in an older line. Which
+/// account failed is said where a person looks for it: the account's status, and the record of its syncs
 /// (`record_sync_result`), which Settings shows by its address with the same class and when.
 #[test]
 fn a_failed_syncs_log_lines_name_no_account_and_its_status_and_record_do() {

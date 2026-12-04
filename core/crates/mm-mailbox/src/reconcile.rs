@@ -1,6 +1,6 @@
-//! What a sync can't notice: mail gone from the server, deleted or moved in webmail, another client or a filter
-//! (`mailbox.application.reconcile` and `domain.prune`). A sync only adds new mail, so those rows linger as ghosts;
-//! reconcile prunes them, each folder a job of its own on the account's gate.
+//! What a sync can't notice: mail gone from the server, deleted or moved in webmail, another client or a filter. A sync
+//! only adds new mail, so those rows linger as ghosts; reconcile prunes them, each folder a job of its own on the
+//! account's gate.
 //!
 //! It never prunes on a server's error, on a folder the server renumbered, or on an empty SEARCH against mail
 //! stored, and only what was stored before its SEARCH may go: the sync passes no gate, and can store mail meanwhile.

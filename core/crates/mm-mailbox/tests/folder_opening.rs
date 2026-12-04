@@ -1,6 +1,5 @@
-//! A folder's sync as it opens (`folders.on_open`, `scanning_first`), as the Python app's
-//! tests/characterization/mailbox/test_opening_a_folder.py has it: a first scan waited for a moment, which says so when
-//! it fails or runs long; a catch-up of a folder read before, at most once a minute unless MailMind put mail there; an
+//! A folder's sync as it opens (`on_open`, `scanning_first`): a first scan waited for a moment, which says so when it
+//! fails or runs long; a catch-up of a folder read before, at most once a minute unless MailMind put mail there; an
 //! open while one runs joins it; and every sync's end told on the event stream (`folder-synced`).
 
 #![allow(clippy::unwrap_used)]

@@ -1,5 +1,5 @@
-//! A message opened (`mailbox.application.bodies`): its body, from its server where it isn't stored, sanitized for
-//! the reader's sandboxed frame; the document that frame loads; a part of it as a download, and an image's preview.
+//! A message opened: its body, from its server where it isn't stored, sanitized for the reader's sandboxed frame; the
+//! document that frame loads; a part of it as a download, and an image's preview.
 //!
 //! A frame shows what it is sent, so the documents answer a failure as a document too, with its status.
 
@@ -78,7 +78,7 @@ fn not_found() -> Failure {
     Failure::Problem(Problem::not_found("not found"))
 }
 
-/// A part as the reader lists it (`mime.Attachment`).
+/// A part as the reader lists it.
 fn listed(a: &Attachment) -> Value {
     json!({
         "part_id": a.part_id.to_string(),

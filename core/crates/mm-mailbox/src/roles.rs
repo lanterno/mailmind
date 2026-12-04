@@ -1,4 +1,4 @@
-//! Which folder plays which part on an account's server (`mailmind.mailbox.domain.roles`).
+//! Which folder plays which part on an account's server.
 //!
 //! A folder's role is one of `ROLES`, or "custom". It comes, in order, from its name when that is INBOX, which IMAP
 //! reserves; its SPECIAL-USE attribute (RFC 6154); then its name, the last segment of its path, matched whole
@@ -310,7 +310,7 @@ pub fn counted(rail: Vec<RailFolder>, counts: &[(String, Option<i64>, i64)]) -> 
         .collect()
 }
 
-/// The parts a folder may play and a person still not file mail into (`destination.CLOSED_TO_FILING`).
+/// The parts a folder may play and a person still not file mail into (`CLOSED_TO_FILING`).
 pub fn takes_filing(role: &str) -> bool {
     !matches!(role, "drafts" | "sent" | "all")
 }

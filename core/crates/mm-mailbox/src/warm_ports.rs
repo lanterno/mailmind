@@ -1,5 +1,5 @@
-//! What warming folders beyond the Inbox needs of the world (`mailbox.application.warm`'s ports): each account, as
-//! the Directory knows it, and a folder's sync, bounded to its newest mail, which `Ingest` is.
+//! What warming folders beyond the Inbox needs of the world: each account, as the Directory knows it, and a folder's
+//! sync, bounded to its newest mail, which `Ingest` is.
 
 use std::fmt;
 

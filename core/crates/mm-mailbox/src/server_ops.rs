@@ -1,6 +1,6 @@
-//! What a change to the mail asks of the server (`mailbox.application.server_ops`): one command's try (`apply`) and
-//! the reversals. Trash is a move to the account's Trash folder, so it can be reversed. A connection that fails is
-//! `ServerError::Unreachable`; a server's NO or BAD means the message didn't move.
+//! What a change to the mail asks of the server: one command's try (`apply`) and the reversals. Trash is a move to the
+//! account's Trash folder, so it can be reversed. A connection that fails is `ServerError::Unreachable`; a server's NO
+//! or BAD means the message didn't move.
 //!
 //! Each opens a session of its own and logs out after, or hangs up with no LOGOUT once the connection failed: a
 //! server that didn't answer the last command won't answer that one, and waiting to hear so is a second timeout.

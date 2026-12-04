@@ -1,7 +1,7 @@
-//! Warming folders beyond the Inbox (`mailbox.application.warm`): whether an account is warmed (the variable when set,
-//! else its entry in the file), which folders play its Drafts, Archive and Sent (found over one connection and kept),
-//! and which of them each round syncs (Drafts every round, the archive every second, Sent every third; never Gmail's
-//! All Mail, nor a part the Inbox plays). Against servers and a sync that write down what they were asked.
+//! Warming folders beyond the Inbox (`warm`): whether an account is warmed (the variable when set, else its entry in
+//! the file), which folders play its Drafts, Archive and Sent (found over one connection and kept), and which of them
+//! each round syncs (Drafts every round, the archive every second, Sent every third; never Gmail's All Mail, nor a part
+//! the Inbox plays). Against servers and a sync that write down what they were asked.
 
 #![allow(clippy::unwrap_used)]
 

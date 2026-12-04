@@ -1,12 +1,11 @@
-//! The body backfill (`Syncing.backfill_round`): old mail's bodies fetched a little at a time, so it is full-text
-//! searchable. A round asks for about four dozen messages of the last twelve months that have none, each account in
-//! turn, newest first, a folder's dozen in a FETCH, a second and a half apart, through the account's gate at background
-//! priority and on the connection its jobs share, giving way at once to a person's work there.
-//! What each failure costs, and whom, is `body_backfill`'s to say: none of it holds another message or another
-//! account back.
+//! The body backfill: old mail's bodies fetched a little at a time, so it is full-text searchable. A round asks for
+//! about four dozen messages of the last twelve months that have none, each account in turn, newest first, a folder's
+//! dozen in a FETCH, a second and a half apart, through the account's gate at background priority and on the connection
+//! its jobs share, giving way at once to a person's work there. What each failure costs, and whom, is `body_backfill`'s
+//! to say: none of it holds another message or another account back.
 //!
-//! What a round sets aside, and which accounts rest, is kept here in memory, as the Python app keeps it: a restart
-//! tries everything again. One round runs at a time.
+//! What a round sets aside, and which accounts rest, is kept here in memory: a restart tries everything again. One
+//! round runs at a time.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};

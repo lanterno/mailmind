@@ -1,6 +1,5 @@
-//! What a command's row says, what reverses it and what the tray shows, which message a try acts on, and where a
-//! filing verb sends a message and which way (`tests/unit/mailbox/test_command_rules.py`, `test_destination.py` and
-//! `test_move_strategy.py`). Values in and values out: nothing here reaches a server.
+//! What a command's row says, what reverses it and what the tray shows, which message a try acts on, and where a filing
+//! verb sends a message and which way. Values in and values out: nothing here reaches a server.
 
 use std::collections::BTreeMap;
 
@@ -192,7 +191,7 @@ fn the_tray_shows_a_change_as_the_page_reads_it() {
 }
 
 #[test]
-fn bool_reads_json_as_python_does() {
+fn a_json_value_holds_something_unless_it_is_null_false_zero_or_empty() {
     for falsy in [json!(null), json!(false), json!(0), json!(0.0), json!(""), json!([]), json!({})] {
         assert!(!command::truthy(&falsy), "{falsy}");
     }

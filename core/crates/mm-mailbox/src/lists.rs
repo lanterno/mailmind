@@ -1,6 +1,6 @@
-//! What the page lists (`mailmind.mailbox.application.queries`): a folder, every account's Inbox as one, a
-//! conversation, and the views that aren't folders (Snoozed, Muted, Waiting, Reply Later). Each read is of the
-//! database alone, but that a folder opening may start its sync.
+//! What the page lists: a folder, every account's Inbox as one, a conversation, and the views that aren't folders
+//! (Snoozed, Muted, Waiting, Reply Later). Each read is of the database alone, but that a folder opening may start its
+//! sync.
 
 use std::sync::Arc;
 
@@ -94,10 +94,10 @@ impl Lists {
         Ok(Value::Object(answer))
     }
 
-    /// One message's row as its folder lists it, from what is stored alone, by its UID there, or by its key where
-    /// that isn't known (`queries.listed_copy`): what a shell shows of a message it didn't come to from a list (a
-    /// notification, a move's Undo), with no folder read a page at a time for it. Not found where the folder lists
-    /// none, as for mail snoozed, muted or on its way out.
+    /// One message's row as its folder lists it, from what is stored alone, by its UID there, or by its key where that
+    /// isn't known: what a shell shows of a message it didn't come to from a list (a notification, a move's Undo), with
+    /// no folder read a page at a time for it. Not found where the folder lists none, as for mail snoozed, muted or on
+    /// its way out.
     pub fn listed_copy(
         &self,
         account: Option<&str>,
@@ -172,7 +172,7 @@ impl Lists {
         };
         let total = all.len() as i64;
         let now = self.clock.now();
-        let items: Vec<Value> = py_slice(&all, page.offset, page.offset.saturating_add(page.limit))
+        let items: Vec<Value> = window(&all, page.offset, page.offset.saturating_add(page.limit))
             .iter()
             .map(|r| item(r, now, &*self.zone))
             .collect();
@@ -216,8 +216,8 @@ fn windowed(answer: &mut Map<String, Value>, items: Vec<Value>, total: i64, offs
     }
 }
 
-/// `rows[start:stop]`, as Python slices a list: a negative end counts from the back, and either is held to it.
-pub fn py_slice<T>(rows: &[T], start: i64, stop: i64) -> &[T] {
+/// The rows from `start` up to `stop`: a negative end counts from the back, and either is held to the list's ends.
+pub fn window<T>(rows: &[T], start: i64, stop: i64) -> &[T] {
     let n = rows.len() as i64;
     let at = |i: i64| if i < 0 { (i + n).max(0) } else { i.min(n) } as usize;
     let (start, stop) = (at(start), at(stop));

@@ -1,4 +1,4 @@
-//! The folder rail (`mailmind.mailbox.application.folders`).
+//! The folder rail.
 //!
 //! The live LIST and each folder's STATUS take a round trip each, and the rail loads on every account switch and
 //! after every triage action, so that part is kept for each account for a few seconds; the counts from the database
@@ -80,11 +80,11 @@ pub struct Folders {
     stored: Arc<dyn StoredMail>,
     clock: Arc<dyn Clock>,
     listed: Mutex<HashMap<String, Listed>>,
-    /// One refresh of an account's list at a time, so a cold burst does one live fetch. It stands in for the IMAP
-    /// gate (`platform.workers.gates`), which comes with the jobs that share it.
+    /// One refresh of an account's list at a time, so a cold burst does one live fetch. It stands in for the IMAP gate,
+    /// which comes with the jobs that share it.
     refreshing: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// When the last sync of each (account, folder) as it opened started, in the clock's seconds: what spaces its
-    /// catch-ups (`_caught_up`), and what MailMind putting mail there takes away (`touched`).
+    /// catch-ups, and what MailMind putting mail there takes away (`touched`).
     caught_up: Mutex<HashMap<(String, String), f64>>,
     /// What forgets a folder found gone; until it is bound, nothing is forgotten.
     forgets: OnceLock<Arc<dyn ForgetsFolders>>,

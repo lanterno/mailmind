@@ -1,6 +1,6 @@
-//! The gate each account's live-IMAP work passes (`mailmind.platform.workers.gates`), as the use cases ask for it:
-//! a job runs with its account's gate held, so no two jobs talk to one account's server at once. The program keeps
-//! the gates (one for every account, or one for each, as MAILMIND_WORKERS says) and implements `Gates`.
+//! The gate each account's live-IMAP work passes, as the use cases ask for it: a job runs with its account's gate held,
+//! so no two jobs talk to one account's server at once. The program keeps the gates (one for every account, or one for
+//! each, as MAILMIND_WORKERS says) and implements `Gates`.
 //!
 //! A job runs on its caller's own thread. A job never waits on a gate itself: one that would is refused, rather than
 //! wait forever on its own thread.
@@ -38,7 +38,7 @@ pub enum Wait {
 /// Why a job didn't run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// Its gate didn't come free in time (`gates.Busy`).
+    /// Its gate didn't come free in time.
     Busy,
     /// It would have waited on a gate from inside a job.
     Nested,

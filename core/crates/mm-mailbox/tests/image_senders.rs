@@ -1,5 +1,5 @@
-//! The senders whose images load without asking (`tests/unit/mailbox/test_image_senders.py`'s): what names one, what
-//! is read back of those kept, what a change makes of them, and the use case over a store in memory.
+//! The senders whose images load without asking: what names one, what is read back of those kept, what a change makes
+//! of them, and the use case over a store in memory.
 
 #![allow(clippy::unwrap_used)]
 

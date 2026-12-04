@@ -1,6 +1,5 @@
-//! What `/api/digest` answers (`mailmind.mailbox.application.digest`): the items the brief is built from, and with
-//! them what the page needs of the rest of the app as it opens: the accounts, the identities to send from, the sync's
-//! state and the AI's.
+//! What `/api/digest` answers: the items the brief is built from, and with them what the page needs of the rest of the
+//! app as it opens: the accounts, the identities to send from, the sync's state and the AI's.
 //!
 //! The accounts are the ones configured, in the config's order, whether or not any of their mail is stored: an
 //! account whose Inbox is filed empty, or whose first sync hasn't ended, still has its place on the rail.
@@ -122,7 +121,7 @@ pub fn deep_link(r: &Row, webmail: Option<&str>) -> String {
     }
 }
 
-/// `urllib.parse.quote(text)`: every byte of its UTF-8 but letters, digits, `_.-~` and `/` as `%XX`.
+/// `text` percent-encoded: every byte of its UTF-8 but letters, digits, `_.-~` and `/` as `%XX`.
 pub fn quote(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for b in text.bytes() {

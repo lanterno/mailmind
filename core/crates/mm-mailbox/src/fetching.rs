@@ -1,6 +1,6 @@
-//! A message's body from its server where it isn't stored (`Ingest.fetch_body`, as `bodies.message_body` runs it):
-//! on its account's gate, as a person waits on it, or as a prefetch that gives way at once to anything holding the
-//! gate. A body fetched is kept with what opening it records, so the next open reads it from the store.
+//! A message's body from its server where it isn't stored: on its account's gate, as a person waits on it, or as a
+//! prefetch that gives way at once to anything holding the gate. A body fetched is kept with what opening it records,
+//! so the next open reads it from the store.
 //!
 //! A body that is stored is read without the gate: only the server is the gate's. One that isn't is looked for again
 //! once the gate is had, since the job before may have fetched it.
@@ -32,7 +32,7 @@ use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
 use crate::ports::{BodyFetch, Row, StoredBodies};
 use crate::session::{MailServer, MailServers, ServerError, select_or_gone};
 
-/// What a session waits for each answer (`pool.KEPT_TIMEOUT`, as a fetch opens one).
+/// What a session waits for each answer.
 const TIMEOUT_SECONDS: u64 = 60;
 /// The first bytes of each message the body backfill reads, as a sync reads them.
 pub const OPENING_BYTES: u32 = 65_536;

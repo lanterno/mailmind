@@ -1,5 +1,5 @@
-//! The sync of each account's INBOX, with what each account's last try came to (`mailbox.application.syncing`): what
-//! `/api/refresh`, `/api/sync-retry-account`, IDLE and the background's rounds set going.
+//! The sync of each account's INBOX, with what each account's last try came to: what `/api/refresh`,
+//! `/api/sync-retry-account`, IDLE and the background's rounds set going.
 //!
 //! Each account syncs on its own. A sync of several runs each on a thread of its own and waits for them all, so one
 //! slow server, or one account's first scan, holds up no other account. An account's sync is single flight: one
@@ -116,10 +116,10 @@ struct Held {
     retrying: BTreeSet<String>,
 }
 
-/// The coarse, scrubbed kind of a sync's failure, from its class alone (`accounts.domain.health.error_kind`). MailMind
-/// having no password for the account (`NoCredential`: none in the Keychain, or wherever the account says it is; or
-/// `PlaintextSecret`: the only one is written in the config file, which is never used) is a kind of its own,
-/// `NO_PASSWORD`: nothing was sent, and only a password typed again helps.
+/// The coarse, scrubbed kind of a sync's failure, from its class alone. MailMind having no password for the account
+/// (`NoCredential`: none in the Keychain, or wherever the account says it is; or `PlaintextSecret`: the only one is
+/// written in the config file, which is never used) is a kind of its own, `NO_PASSWORD`: nothing was sent, and only a
+/// password typed again helps.
 pub fn error_kind(error: SyncError) -> &'static str {
     let name = error.class().to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| name.contains(w));

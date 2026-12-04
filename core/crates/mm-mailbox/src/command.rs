@@ -1,6 +1,6 @@
-//! A change to the mail on a server, as it goes through the one path: accepted, tried, settled
-//! (`mailbox.domain.command`). What its row says, what reverses it, what the tray shows of it, and which message a try
-//! acts on (`mailbox.domain.try_target`) are here too. Values in and values out: `commands` does the asking.
+//! A change to the mail on a server, as it goes through the one path: accepted, tried, settled. What its row says, what
+//! reverses it, what the tray shows of it, and which message a try acts on are here too. Values in and values out:
+//! `commands` does the asking.
 
 use std::collections::BTreeMap;
 
@@ -194,7 +194,7 @@ pub fn flags_of(value: Option<&Value>) -> Vec<(String, bool)> {
     flags.iter().map(|(k, v)| (k.clone(), truthy(v))).collect()
 }
 
-/// What Python's `bool()` makes of a JSON value.
+/// Whether a JSON value holds anything: null, false, zero, empty text, an empty list and an empty object don't.
 pub fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,

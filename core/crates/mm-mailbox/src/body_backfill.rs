@@ -1,5 +1,5 @@
-//! How the body backfill shares its rounds, and what a failure costs (`mailbox.domain.body_backfill`, the
-//! BodyBackfillPolicy). Values in and values out: nothing here asks a server, the database or the clock.
+//! How the body backfill shares its rounds, and what a failure costs. Values in and values out: nothing here asks a
+//! server, the database or the clock.
 //!
 //! A round asks each account in turn, each one's newest first, so no account's backlog, outage or busy gate holds
 //! another's mail back. It reaches back `REACH` only: older mail is fetched as it is opened. An account's messages of

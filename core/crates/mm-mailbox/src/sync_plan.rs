@@ -1,5 +1,5 @@
-//! What a sync of one folder asks the server for (`mailbox.domain.sync_plan`), and a message's flags as the columns
-//! hold them (`mailbox.domain.flags`). Values in and values out: `ingest` does the asking, and the storing.
+//! What a sync of one folder asks the server for, and a message's flags as the columns hold them
+//! . Values in and values out: `ingest` does the asking, and the storing.
 //!
 //! The new mail is a UID range above the folder's watermark, or the whole folder on a first scan, a full one, or once
 //! the server has renumbered it (UIDVALIDITY changed). The flags of mail already stored go by the folder's

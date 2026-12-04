@@ -1,6 +1,5 @@
-//! What the body backfill needs of the world (`mailbox.application.ports` as `backfill_round` uses them): the stored
-//! mail with no body text, which the store (`mm-store`) reads, and a folder's few bodies fetched on their account's
-//! gate, which `fetching` does.
+//! What the body backfill needs of the world: the stored mail with no body text, which the store (`mm-store`) reads,
+//! and a folder's few bodies fetched on their account's gate, which `fetching` does.
 
 use std::fmt;
 
@@ -29,7 +28,7 @@ pub enum Tried {
     /// The try ran: each body was kept, or wasn't given, or its row was gone, or something else went wrong. Which
     /// came is the store's to say.
     Ran,
-    /// Its account's gate was held: a person's work is live there (`gates.Busy`).
+    /// Its account's gate was held: a person's work is live there.
     Busy,
     /// The connection failed or was lost (`UNREACHABLE`).
     Unreachable,
