@@ -65,6 +65,9 @@ pub(crate) struct SmtpTransport {
     pub(crate) config: Arc<dyn ConfigFile>,
     pub(crate) directory: Arc<Directory>,
     pub(crate) outside: Arc<dyn Outside>,
+    /// The database, where a GentleMail account's connection finds the message a reply answers.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) database: Arc<Database>,
     pub(crate) read_only: bool,
 }
 
@@ -90,7 +93,14 @@ impl Transport for SmtpTransport {
         let Ok(Some(account)) = self.directory.get(email) else { return Err(SEND_FAILED) };
         #[cfg(target_os = "macos")]
         if account.kind == "gentlemail" {
-            return crate::gentlemail::send(&account, &self.directory, &*self.outside, raw, envelope);
+            return crate::gentlemail::send(
+                &account,
+                &self.directory,
+                &*self.outside,
+                self.database.clone(),
+                raw,
+                envelope,
+            );
         }
         let mut raw_config = self.config.read().map_err(|_| SEND_FAILED)?;
         let Some(entry) = account::find(&mut raw_config, email) else { return Err(SEND_FAILED) };
@@ -576,6 +586,7 @@ impl Compose {
                 config: parts.config,
                 directory: parts.directory,
                 outside: parts.outside,
+                database: parts.database.clone(),
                 read_only: parts.read_only,
             }),
             copies: copies.clone(),

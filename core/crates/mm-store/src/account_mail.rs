@@ -12,7 +12,7 @@ use mm_kernel::errors::Fault;
 use crate::db::Database;
 
 /// Each table that keeps rows under an account's address, besides `messages`: a draft's journal goes with its draft.
-const UNDER_THE_ADDRESS: [&str; 10] = [
+const UNDER_THE_ADDRESS: [&str; 12] = [
     "followups",
     "muted",
     "tasks",
@@ -23,6 +23,8 @@ const UNDER_THE_ADDRESS: [&str; 10] = [
     "sync_state",
     "mail_commands",
     "message_identity",
+    "gentlemail_uids",
+    "gentlemail_replies",
 ];
 
 /// The AI's cards, each made for the accounts its `accounts` names (sorted, comma-joined): caches, made again.

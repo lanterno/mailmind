@@ -35,6 +35,7 @@ impl MailServers for ImapServers {
                 &account,
                 &self.login.directory,
                 self.login.outside.clone(),
+                self.login.database.clone(),
                 Duration::from_secs(timeout_seconds),
             )?;
             let connection: Box<dyn MailServer> = Box::new(connection);

@@ -48,10 +48,11 @@ impl Session {
         account: &Account,
         directory: &Directory,
         outside: Arc<dyn Outside>,
+        database: Arc<mm_store::Database>,
         timeout: Duration,
     ) -> Result<Self, ServerError> {
         let key = directory.password(account).map_err(ServerError::Failed)?;
-        let client = MailboxSession::open(account, key, &*outside, timeout)?;
+        let client = MailboxSession::open(account, key, &*outside, database, timeout)?;
         let folders = ["inbox", "sent", "archive", "spam", "trash"]
             .into_iter()
             .map(|id| HostedFolder {

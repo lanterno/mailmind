@@ -64,6 +64,9 @@ impl From<Trouble> for LoginTrouble {
 pub(crate) struct ImapLogin {
     pub(crate) directory: Arc<Directory>,
     pub(crate) outside: Arc<dyn Outside>,
+    /// The database, where a GentleMail account's connection keeps the number it gives each message.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) database: Arc<mm_store::Database>,
     /// Which logins are held back.
     pub(crate) logins: Arc<Logins>,
     /// Who hears that a server refused a login (CredentialsRejected).

@@ -37,6 +37,8 @@ pub mod discovery;
 mod documents;
 // What an export would hold, and a snapshot of the database as a download.
 pub mod export;
+// What a GentleMail account's connection keeps: the number it gives each message, and who each Message-ID is.
+pub mod gentlemail;
 mod key;
 // A Gmail account's labels.
 mod labels;

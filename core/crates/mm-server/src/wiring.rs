@@ -132,6 +132,7 @@ impl MailSessions for ImapSessions {
                 &account,
                 &self.login.directory,
                 self.login.outside.clone(),
+                self.login.database.clone(),
                 TIMEOUT,
             )?));
         }

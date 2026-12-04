@@ -219,15 +219,19 @@ impl App {
         // And then each account's kept connection, closed when it changes or goes.
         let kept_heard = crate::kept_wiring::KeptHeard::over(idle_heard.clone());
         let account_events: Arc<dyn mm_accounts::ports::AccountEvents> = kept_heard.clone();
+        let database = Arc::new(Database::new(settings.db(), key, seams.outside.clone()));
         let login = Arc::new(crate::login_wiring::ImapLogin {
             directory: directory.clone(),
             outside: seams.outside.clone(),
+            database: database.clone(),
             logins: logins.clone(),
             events: account_events.clone(),
             unreached: (!environment.read_only()).then(|| live_sync.clone()),
         });
-        let database = Arc::new(Database::new(settings.db(), key, seams.outside.clone()));
         crate::database_version::ready(&database, &*seams.clock)?;
+        // What a GentleMail account's connection kept in a plain file of its own before migration 53, carried in.
+        #[cfg(target_os = "macos")]
+        crate::gentlemail::import_old_ids(&directory, &database);
         // Discovery's, Curation's and Attention's, in the person's own zone.
         let zone = mm_store::zone_file::person_zone(environment.zone(), &*seams.outside);
         let gates: Arc<dyn Gates> = Arc::new(AccountGates::new(environment.gate_per_account()));

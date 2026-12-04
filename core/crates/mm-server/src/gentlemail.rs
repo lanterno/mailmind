@@ -22,11 +22,14 @@ struct Mailbox {
     permissions: Vec<String>,
 }
 
+/// The host an account names, if the service may be at it: a name of letters, digits, dots and hyphens.
+fn service_host(host: Option<&str>) -> Option<&str> {
+    host.filter(|h| !h.is_empty() && h.bytes().all(|c| c.is_ascii_alphanumeric() || b".-".contains(&c)))
+}
+
 impl Client {
     pub(crate) fn for_host(host: Option<&str>, key: Secret) -> Result<Self, &'static str> {
-        let host = host
-            .filter(|h| !h.is_empty() && h.bytes().all(|c| c.is_ascii_alphanumeric() || b".-".contains(&c)))
-            .ok_or("InvalidGentleMailOrigin")?;
+        let host = service_host(host).ok_or("InvalidGentleMailOrigin")?;
         Self::new(&format!("https://{host}"), key)
     }
 
@@ -81,8 +84,12 @@ use mail_builder::MessageBuilder;
 use mm_accounts::{Account, Directory};
 use mm_compose::sending_ports::NotSent;
 use mm_mailbox::session::ServerError;
+use mm_store::Database;
+use mm_store::gentlemail::{self as gentlemail_ids, Listed};
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 const INVALID: ServerError = ServerError::Refused("InvalidGentleMailResponse");
 #[derive(Deserialize)]
 struct Item<T> {
@@ -169,26 +176,67 @@ fn escaped(address: &str) -> String {
         .map(|b| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("%{b:02X}") })
         .collect()
 }
+/// The SHA-256 of a Message-ID, its angle brackets left off: what the database knows a message the service listed by.
+fn digest_of(message_id: &str) -> [u8; 32] {
+    Sha256::digest(message_id.trim_matches(['<', '>']).as_bytes()).into()
+}
+
+/// Where the connection kept `account`'s numbers before migration 53: a plain SQLite file of its own, named for the
+/// SHA-256 of the service's host and the address, in `root`. None when the account names no host the service may be.
+fn old_ids_file(root: &Path, account: &Account) -> Option<PathBuf> {
+    let host = service_host(account.host.as_str())?;
+    let identity = format!("{host}\n{}", account.email);
+    let name: String = Sha256::digest(identity.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    Some(root.join(format!("{name}.sqlite3")))
+}
+
+/// Each GentleMail account's numbers and Message-IDs, from the plain file its connection kept them in before migration
+/// 53, carried into the database once and the file deleted, as the app starts. A file that can't be carried is left
+/// for the next start, and the log says so by its count alone.
+pub(crate) fn import_old_ids(directory: &Directory, database: &Database) {
+    let (Some(root), Ok(accounts)) = (crate::environment::gentlemail_mapping_dir(), directory.accounts()) else {
+        return;
+    };
+    import_old_ids_from(&root, &accounts, database);
+}
+
+/// `import_old_ids` for `accounts`, with the old files in `root`: how many were left for the next start.
+fn import_old_ids_from(root: &Path, accounts: &[Account], database: &Database) -> usize {
+    let mut left = 0;
+    for account in accounts.iter().filter(|a| a.kind == "gentlemail") {
+        let Some(file) = old_ids_file(root, account) else { continue };
+        if mm_store::gentlemail::import(database, &account.email, &file).is_err() {
+            left += 1;
+        }
+    }
+    if left > 0 {
+        mm_kernel::log::warning(
+            "accounts",
+            "%(count)s GentleMail account(s) kept their message numbers in a file MailMind couldn't carry into the \
+             database: the next start tries again",
+            &[(mm_kernel::log::Field::Count, &left.to_string())],
+            None,
+        );
+    }
+    left
+}
+
 pub(crate) struct MailboxSession {
     client: Client,
     address: String,
-    ids: rusqlite::Connection,
+    database: Arc<Database>,
 }
 impl MailboxSession {
-    pub fn open(account: &Account, key: Secret, outside: &dyn Outside, timeout: Duration) -> Result<Self, ServerError> {
+    pub fn open(
+        account: &Account,
+        key: Secret,
+        outside: &dyn Outside,
+        database: Arc<Database>,
+        timeout: Duration,
+    ) -> Result<Self, ServerError> {
         let client = Client::for_host(account.host.as_str(), key).map_err(ServerError::Refused)?;
         client.verify(outside, &account.email, timeout).map_err(ServerError::Refused)?;
-        let root = crate::environment::gentlemail_mapping_dir().ok_or(INVALID)?;
-        std::fs::create_dir_all(&root).map_err(|_| INVALID)?;
-        let identity = format!("{}\n{}", client.endpoint.host, account.email);
-        let name: String = Sha256::digest(identity.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-        let path = root.join(format!("{name}.sqlite3"));
-        let ids = rusqlite::Connection::open(path).map_err(|_| INVALID)?;
-        ids.execute_batch(
-            "CREATE TABLE IF NOT EXISTS uids(uid INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT NOT NULL UNIQUE); CREATE TABLE IF NOT EXISTS replies(header_digest BLOB PRIMARY KEY, remote_id TEXT NOT NULL)",
-        )
-        .map_err(|_| INVALID)?;
-        Ok(Self { client, address: account.email.clone(), ids })
+        Ok(Self { client, address: account.email.clone(), database })
     }
     pub fn snapshot(&self, outside: &dyn Outside, timeout: Duration) -> Result<Vec<(u32, Message)>, ServerError> {
         let mut all = Vec::new();
@@ -202,29 +250,15 @@ impl MailboxSession {
             all.extend(page.data);
         }
         all.sort_by(|a, b| (&a.date, &a.id).cmp(&(&b.date, &b.id)));
-        let tx = self.ids.unchecked_transaction().map_err(|_| INVALID)?;
-        let mut result = Vec::new();
-        for m in all {
+        for m in &all {
             segment(&m.id)?;
-            tx.execute(
-                "INSERT INTO uids(message) SELECT ?1 WHERE NOT EXISTS(SELECT 1 FROM uids WHERE message=?1)",
-                [&m.id],
-            )
-            .map_err(|_| INVALID)?;
-            let uid =
-                tx.query_row("SELECT uid FROM uids WHERE message=?", [&m.id], |r| r.get(0)).map_err(|_| INVALID)?;
-            if let Some(mid) = &m.message_id {
-                let digest = Sha256::digest(mid.trim_matches(['<', '>']).as_bytes());
-                tx.execute(
-                    "INSERT OR IGNORE INTO replies(header_digest,remote_id) VALUES (?,?)",
-                    rusqlite::params![digest.as_slice(), m.id],
-                )
-                .map_err(|_| INVALID)?;
-            }
-            result.push((uid, m));
         }
-        tx.commit().map_err(|_| INVALID)?;
-        Ok(result)
+        // Every page asked first, then one write block: none stays open while the service answers.
+        let digests: Vec<Option<[u8; 32]>> = all.iter().map(|m| m.message_id.as_deref().map(digest_of)).collect();
+        let listed: Vec<Listed<'_>> =
+            all.iter().zip(&digests).map(|(m, d)| Listed { id: &m.id, digest: d.as_ref().map(|d| &d[..]) }).collect();
+        let uids = gentlemail_ids::number(&self.database, &self.address, &listed).map_err(ServerError::Failed)?;
+        Ok(uids.into_iter().zip(all).collect())
     }
     pub fn body(&self, outside: &dyn Outside, id: &str, timeout: Duration) -> Result<Vec<u8>, ServerError> {
         let path = format!("/api/v1/messages/{}", segment(id)?);
@@ -252,13 +286,15 @@ pub(crate) fn send(
     account: &Account,
     directory: &Directory,
     outside: &dyn Outside,
+    database: Arc<Database>,
     raw: &[u8],
     recipients: &[String],
 ) -> Result<(), NotSent> {
     let rejected = NotSent { said: "GentleMail rejected the message", permanent: true, unanswered: false };
     let uncertain = NotSent { said: "GentleMail delivery unconfirmed", permanent: false, unanswered: true };
     let key = directory.password(account).map_err(|_| rejected)?;
-    let session = MailboxSession::open(account, key, outside, Duration::from_secs(20)).map_err(|_| rejected)?;
+    let session =
+        MailboxSession::open(account, key, outside, database, Duration::from_secs(20)).map_err(|_| rejected)?;
     let client = &session.client;
     let m = mm_content::mime::parse(raw);
     let fields = mm_content::mime::fields(raw);
@@ -278,13 +314,8 @@ pub(crate) fn send(
     };
     let mut payload = json!({"from":account.email,"to":parse(&m.to),"cc":parse(&m.cc),"bcc":bcc,"subject":fields.subject,"text":m.text,"html":m.html,"attachments":files});
     if !fields.in_reply_to.is_empty() {
-        use rusqlite::OptionalExtension;
-        let digest = Sha256::digest(fields.in_reply_to.trim_matches(['<', '>']).as_bytes());
-        let remote: Option<String> = session
-            .ids
-            .query_row("SELECT remote_id FROM replies WHERE header_digest=?", [digest.as_slice()], |r| r.get(0))
-            .optional()
-            .map_err(|_| rejected)?;
+        let digest = digest_of(&fields.in_reply_to);
+        let remote = gentlemail_ids::answered(&session.database, &session.address, &digest).map_err(|_| rejected)?;
         if let Some(id) = remote {
             payload["reply_to_message_id"] = id.into();
         }
@@ -310,6 +341,72 @@ pub(crate) fn send(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mm_kernel::seams::{Clock, Moment, Tripped};
+
+    #[derive(Debug)]
+    struct Frozen;
+
+    impl Clock for Frozen {
+        fn now(&self) -> Moment {
+            Moment::from_micros(1_793_620_800_000_000)
+        }
+    }
+
+    #[derive(Debug)]
+    struct Open;
+
+    impl Outside for Open {
+        fn open(&self, _path: &Path) -> Result<(), Tripped> {
+            Ok(())
+        }
+
+        fn reach(&self, _host: &str) -> Result<(), Tripped> {
+            Ok(())
+        }
+
+        fn run(&self, _program: &str) -> Result<(), Tripped> {
+            Ok(())
+        }
+    }
+
+    fn account(kind: &str, email: &str, host: &str) -> Account {
+        Account::from_entry(&json!({"type": kind, "email": email, "host": host})).unwrap()
+    }
+
+    #[test]
+    fn an_accounts_old_file_is_named_for_the_host_and_the_address() {
+        let root = Path::new("/nowhere");
+        let ada = account("gentlemail", "ada@example.test", "mail.example.test");
+        let named = old_ids_file(root, &ada).unwrap();
+        let hex: String =
+            Sha256::digest(b"mail.example.test\nada@example.test").iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(named, root.join(format!("{hex}.sqlite3")));
+        assert_ne!(named, old_ids_file(root, &account("gentlemail", "bea@example.test", "mail.example.test")).unwrap());
+        assert_eq!(old_ids_file(root, &account("gentlemail", "ada@example.test", "mail example.test")), None);
+    }
+
+    #[test]
+    fn each_gentlemail_accounts_old_file_is_looked_for_and_one_that_wont_carry_is_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let database =
+            Database::new(dir.path().join("mailmind.db"), mm_store::DbKey::from_bytes([0x5e; 32]), Arc::new(Open));
+        database.ready(&Frozen).unwrap();
+        let old = dir.path().join("GentleMail");
+        std::fs::create_dir(&old).unwrap();
+        let (ada, bea) = (
+            account("gentlemail", "ada@example.test", "mail.example.test"),
+            account("gentlemail", "bea@example.test", "mail.example.test"),
+        );
+        let imap = account("imap", "cy@example.test", "imap.example.test");
+        // None there: nothing to carry, and nothing left.
+        assert_eq!(import_old_ids_from(&old, &[ada.clone(), bea.clone(), imap.clone()], &database), 0);
+        // Ada's is no database: it is left for the next start. An IMAP account's is never looked for.
+        let adas = old_ids_file(&old, &ada).unwrap();
+        std::fs::write(&adas, b"not a database at all, and long enough to be read as one's header").unwrap();
+        std::fs::write(old_ids_file(&old, &imap).unwrap(), b"not a database either, and as long as the other").unwrap();
+        assert_eq!(import_old_ids_from(&old, &[ada, bea, imap], &database), 1);
+        assert!(adas.exists());
+    }
 
     #[test]
     fn reconstructs_ids_with_one_pair_of_brackets() {
