@@ -182,6 +182,6 @@ known. The free blocks a plaintext file left on disk before it was encrypted or 
 covers those, and is worth turning on. A copy of the data directory holds no password and no API key. What stays in
 plaintext, readable by you only: `mailmind.config.json` (accounts, preferences, and where each secret is) and the log,
 which holds no address or subject. The Bridge's password is in no file: the server, and so the Mac app, keeps it in
-the Keychain. On a Mac with a GentleMail account, a file for each under
-`~/Library/Application Support/MailMind/GentleMail` is in plaintext too: it maps the service's message ids to the
-numbers MailMind knows them by, with a digest of each Message-ID, and holds no address, subject or body.
+the Keychain. A GentleMail account's ids (the service's message ids, the numbers MailMind knows them by, and a digest
+of each Message-ID) are in the database with the rest; the plain file for each that an older MailMind kept under
+`~/Library/Application Support/MailMind/GentleMail` is carried into the database as the app starts, then deleted.

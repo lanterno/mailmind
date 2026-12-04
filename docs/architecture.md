@@ -188,8 +188,8 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
   protocol crate depends on `mm-net`, `mm-kernel` and at most the one context whose port it implements: `mm-imap` on
   `mm-mailbox`, `mm-claude` and `mm-openai` on `mm-assistant`, `mm-smtp` and `mm-oneclick` on none. `mm-store` depends
   on the contexts and on no protocol crate, so nothing in it can reach a server; `mm-server` depends on them all,
-  and only it and `mm-host` on axum. A context crate has no SQLite to call: `rusqlite` is `mm-store`'s, and
-  `mm-server`'s for one table of ids its GentleMail connector keeps. `imap-proto` is reached only in `mm-imap`,
+  and only it and `mm-host` on axum. A context crate has no SQLite to call: `rusqlite` is `mm-store`'s alone (a GentleMail
+  account's ids too, in `mm_store::gentlemail`). `imap-proto` is reached only in `mm-imap`,
   `html5ever` only in `mm-content`. What the graph can't say is convention, with no check behind it: which
   module of `mm-store` writes a table, and that other contexts reach the Mailbox's stored mail only through the
   ports `mm-server` binds.
