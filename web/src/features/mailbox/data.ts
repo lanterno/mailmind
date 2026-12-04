@@ -146,10 +146,12 @@ export async function warmMembers(members: Copy[], wanted: () => boolean) {
   }
 }
 
+// A body no reader shows any more is no longer asked for: filed as it loads, its copy is gone by the time the server answers,
+// and the answer would only be a 404 nobody reads.
 export const useBody = (copy: Copy | null) =>
   useQuery({
     queryKey: ["body", copy?.key, copy?.folder, copy?.uid],
-    queryFn: () => get(`/api/message/body?${copyQuery(copy!)}`) as Promise<Opened>,
+    queryFn: ({ signal }) => get(`/api/message/body?${copyQuery(copy!)}`, { signal }) as Promise<Opened>,
     enabled: copy !== null,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
