@@ -126,9 +126,10 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   day as a table. Decide which are wanted, as subcommands of `mailmind-server` (as `db compact` and `db rethread`
   are) or in Settings.
 - **What nothing holds the schema document to** · low value · effort M · [#88](https://github.com/lanterno/mailmind/issues/88) — `api/openapi.json` is kept by
-  hand. The served suites hold each JSON answer they get to it (`tests/support/schema_document.py`), but not a request
-  (the fields a POST's schema declares against those `mm-server/src/schema.rs` reads, a closed set beyond
-  `test_http_closed_sets.py`), nor that the document's paths are the router's.
+  hand. Its paths are held to the router's, each field a POST declares to the server reading it as that kind, and each
+  JSON answer the served suites get to its schema. Not held: a field the server reads that the document doesn't
+  declare (`Posted` could say which names a handler asked for), the six fields of an account the document gives no
+  kind, a query string's parameters, and an answer no served test asks for.
 - **Comments and test names that still describe the Python app** · low value · effort M · [#89](https://github.com/lanterno/mailmind/issues/89) — About 900
   comment lines in `core/crates` name a Python module or say what Python did, and helpers are named for it
   (`python_str`, `python_float`). Reword them to say what the code does, a crate at a time.
