@@ -95,8 +95,10 @@ const NO_CREDIT: &str = "credit balance";
 /// One request to the API, as `ClaudeApi::call` sends it.
 struct Call<'a> {
     method: &'a str,
-    /// The path after the endpoint's base.
+    /// The path after the endpoint's base, or from the host's root where `from_root`.
     path: &'a str,
+    /// The path is the whole of it, from the root of the endpoint's host: a batch's `results_url`'s.
+    from_root: bool,
     accept: &'static str,
     beta: Option<&'static str>,
     /// A JSON body, if it has one.
@@ -129,7 +131,7 @@ impl ClaudeApi {
         if !mm_kernel::ai_provider::sendable(self.key.expose()) {
             return Err(ModelError::new("Claude API 401: the key was refused", Some(401)));
         }
-        let path = format!("{}{}", endpoint.base, call.path);
+        let path = if call.from_root { call.path.to_owned() } else { format!("{}{}", endpoint.base, call.path) };
         let request = http::request(call.method, &path, &endpoint.host_header(), &headers, call.body);
         let mut retried = 0;
         loop {
@@ -180,8 +182,15 @@ impl LanguageModel for ClaudeApi {
     fn complete(&self, prompt: &Prompt) -> Result<Reply, ModelError> {
         let body = serde_json::to_vec(&wire::body(prompt)).map_err(|_| ModelError::new("Claude API failed", None))?;
         let beta = prompt.fallback.then_some(FALLBACK_BETA);
-        let call =
-            Call { method: "POST", path: "/v1/messages", accept: JSON, beta, body: Some(&body), retries: self.retries };
+        let call = Call {
+            method: "POST",
+            path: "/v1/messages",
+            from_root: false,
+            accept: JSON,
+            beta,
+            body: Some(&body),
+            retries: self.retries,
+        };
         Ok(wire::reply(&parsed(&self.call(&call)?)?, &prompt.model))
     }
 
@@ -218,7 +227,8 @@ impl ClaudeApi {
                 None => format!("/v1/models?limit={MODELS_PAGE}"),
                 Some(last) => format!("/v1/models?limit={MODELS_PAGE}&after_id={}", query_value(last)?),
             };
-            let call = Call { method: "GET", path: &path, accept: JSON, beta: None, body: None, retries: 0 };
+            let call =
+                Call { method: "GET", path: &path, from_root: false, accept: JSON, beta: None, body: None, retries: 0 };
             let page = parsed(&self.call(&call)?)?;
             let listed = page.get("data").and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
             let named = listed.iter().filter_map(|m| m.get("id")?.as_str()).filter(|id| !id.is_empty());
