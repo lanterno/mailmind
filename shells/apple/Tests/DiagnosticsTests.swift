@@ -74,6 +74,17 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertFalse(copied.contains(#""jobs":[]"#), "the jobs are listed once, under their own heading")
     }
 
+    /// An account whose only password is written in mailmind.config.json is said as such, and nothing of the file's.
+    func testAPasswordWrittenInTheConfigFileIsSaidAsNeverUsed() {
+        var row = StatusFixtures.account("ada@example.test", set: false)
+        row.credential.inFile = true
+        let line = Diagnostics.accounts([row], health: [], now: now).first ?? ""
+        XCTAssertTrue(line.hasSuffix("password written in mailmind.config.json, never used"), line)
+        XCTAssertFalse(line.contains("no password set"), line)
+        row.credential.inFile = nil
+        XCTAssertTrue(Diagnostics.accounts([row], health: [], now: now).first?.hasSuffix("no password set") == true)
+    }
+
     func testAServerIsNamedOnlyWhenItIsAProvidersOrThisMacs() {
         for (host, named) in [
             ("imap.gmail.com", "imap.gmail.com"), ("smtp.gmail.com", "smtp.gmail.com"),

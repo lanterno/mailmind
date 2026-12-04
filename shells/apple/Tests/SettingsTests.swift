@@ -1552,6 +1552,17 @@ private final class SaveRoutes {
 final class AccountCardTests: XCTestCase {
     private let now = StatusFixtures.at("2026-11-16T12:00:00Z")
 
+    /// A password written in mailmind.config.json is never used: the card says so and where it is typed instead, as
+    /// the page does, not that none is set; one in use says how it is kept.
+    func testAPasswordWrittenInTheConfigFileSaysItIsNeverUsed() {
+        var row = StatusFixtures.account("ada@example.test", set: false)
+        XCTAssertEqual(CredentialWords.missing(row.credential), "no password set")
+        row.credential.inFile = true
+        XCTAssertEqual(CredentialWords.missing(row.credential),
+                       "password written in mailmind.config.json, never used: Edit to type it")
+        XCTAssertNil(CredentialWords.missing(StatusFixtures.account("ada@example.test").credential))
+    }
+
     private func status(_ account: API.AccountRow, error: String, kind: String) -> AppStatus {
         let status = AppStatus(newMail: NewMailAlerts(notifier: SystemNotifier.Silent(), isActive: { true },
                                                       badge: { _ in }, announce: { _ in }))
