@@ -740,6 +740,26 @@ final class SettingsCoreTests: XCTestCase {
         await close(core, status)
     }
 
+    /// The core names an account's provider by the server it reads (#67), as its test words find it: iCloud's for
+    /// imap.mail.me.com, whatever the address, with the page where its app-specific password is made, so the Sync card
+    /// offers Enter App Password; none for a server that is no provider's.
+    @MainActor
+    func testTheCoreNamesAProviderByTheServerAnAccountReads() async throws {
+        let (core, status) = try await opened()
+        let icloud = await AccountFix.provider(host: "imap.mail.me.com") { host in
+            try? await core.get(API.Get.AccountsPreset.self, ["host": host])
+        }
+        XCTAssertEqual([icloud?.preset?.rawValue, icloud?.settings?.host], ["icloud", "imap.mail.me.com"])
+        XCTAssertEqual(icloud?.sure, true)
+        XCTAssertEqual(AccountFix.providerPage(icloud, host: "imap.mail.me.com")?.url, "https://account.apple.com")
+        let own = await AccountFix.provider(host: "imap.ada.example.test") { host in
+            try? await core.get(API.Get.AccountsPreset.self, ["host": host])
+        }
+        XCTAssertEqual(own, API.PresetFound(ok: true, supported: true, sure: false))
+        XCTAssertNil(AccountFix.providerPage(own, host: "imap.ada.example.test"))
+        await close(core, status)
+    }
+
     @MainActor
     func testAGmailAppPasswordAsGoogleShowsItIsKeptWithoutItsSpaces() async throws {
         let (core, status) = try await opened()
@@ -1028,6 +1048,31 @@ final class AccountFixTests: XCTestCase {
             domain: "example.test", link: StatusWords.appPasswords, name: "Gmail", ok: true, preset: .gmail,
             settings: API.PresetSettings(host: "imap.gmail.com", type: "gmail"), supported: true, sure: false)
         XCTAssertNil(AccountFix.providerPage(gmail, host: "imap.gmail.com"), "an IMAP account isn't Gmail's preset")
+    }
+
+    /// The Sync card asks the server for an account's provider by the server it reads (#67), as the core's test words
+    /// find it first: an iCloud account on a domain of its own is iCloud's by imap.mail.me.com, which its domain
+    /// doesn't say, and so offers Enter App Password. The address isn't asked about, and with no server nothing is.
+    @MainActor
+    func testTheSyncCardAsksForTheProviderByTheServerAsTheCoreFindsIt() async {
+        let icloud = self.icloud
+        var asked: [String] = []
+        let found = await AccountFix.provider(host: " imap.mail.me.com ") { host in
+            asked.append(host)
+            return host == "imap.mail.me.com" ? icloud : nil
+        }
+        XCTAssertEqual(asked, ["imap.mail.me.com"], "once, by the server alone")
+        XCTAssertEqual(AccountFix.providerPage(found, host: "imap.mail.me.com"), icloud.link)
+        XCTAssertEqual(AccountFix.of(kind: "AUTH", type: "imap", error: "AUTHENTICATIONFAILED", credential: "keychain",
+                                     appPasswords: AccountFix.providerPage(found, host: "imap.mail.me.com") != nil),
+                       .appPassword, "Enter App Password…, as the test's words ask for one")
+
+        asked = []
+        for host in [nil, "", "  "] as [String?] {
+            let none = await AccountFix.provider(host: host) { asked.append($0); return icloud }
+            XCTAssertNil(none, "\(String(describing: host))")
+        }
+        XCTAssertEqual(asked, [], "no server, nothing asked")
     }
 
     func testEachTroubleTheSheetFixesNamesItsButtonAndNoOtherSaysChooseEdit() {
