@@ -1,9 +1,7 @@
-# The served suites on one commit, against both servers: the Python app's (tests/api and tests/e2e/browser), and the
-# Rust server's ledger (tests/support/rust_ledger.txt) through `just test-rust`, then the end-to-end scenarios on the
-# page against it (`just e2e`). A test moves to
-# the Rust server only by passing against both. Each server has a job of its own, side by side, so a failure against one
-# never keeps the other from running, and each fits the time a job has. One that fails keeps the output of every server
-# it started, and the run's page has it.
+# The suites that need a browser, on one commit: the page in Chromium against the server (tests/e2e/browser), then the
+# end-to-end scenarios on the page (`just e2e`). The server is the tests' launcher, core/crates/mm-served; the checks
+# workflow runs the API suite against it. A run that fails keeps the output of every server it started, and the run's
+# page has it.
 #
 # Every action is pinned to a commit, with its release in a comment. Tools come pinned too: just and uv through
 # taiki-e/install-action, Rust from core/rust-toolchain.toml, Python from .python-version, Chromium from the locked
@@ -14,7 +12,6 @@ on:
   push:
     branches: [main]
     paths:
-      - "mailmind/**"
       - "tests/**"
       - "web/**"
       - "core/**"
@@ -26,7 +23,6 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "mailmind/**"
       - "tests/**"
       - "web/**"
       - "core/**"
@@ -53,19 +49,15 @@ env:
 
 jobs:
   served:
-    name: served (${{ matrix.server }})
+    name: served (the page in Chromium, and the scenarios)
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        server: [python, rust]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # The leaves the Python app shares with the core (core/crates/mm-py) and the Rust server both build from core/.
+      # The server the suites run, core/crates/mm-served.
       - name: Rust, as core/rust-toolchain.toml pins it
         working-directory: core
         run: rustup toolchain install
@@ -89,31 +81,22 @@ jobs:
         working-directory: web
         run: npm ci --no-audit --no-fund
 
-      - name: The Python packages, and Chromium as the locked playwright drives it
+      - name: The tests' Python packages, and Chromium as the locked playwright drives it
         run: |
           uv sync --frozen
           uv run playwright install --with-deps chromium
 
-      # And the sanitizer's output in Chromium's own parser (tests/security/test_sanitize_in_browsers.py), which needs no
-      # server but the browser this job installs.
-      - name: The served suites against the Python app
-        if: matrix.server == 'python'
-        run: >-
-          uv run pytest -n 4 --browser tests/api tests/e2e/browser tests/security/test_sanitize_in_browsers.py
-          --basetemp="$RUNNER_TEMP/pytest"
+      - name: The page in Chromium
+        run: just test-browser --basetemp="$RUNNER_TEMP/pytest"
 
-      - name: The ledger's tests against the Rust server
-        if: matrix.server == 'rust'
-        run: just test-rust --basetemp="$RUNNER_TEMP/pytest"
-
-      # The end-to-end scenarios (tests/scenarios), on the page against the Rust server, the only one they run on.
+      # The end-to-end scenarios (tests/scenarios), on the page.
       - name: The scenarios on the page
-        if: ${{ !cancelled() && matrix.server == 'rust' }}
+        if: ${{ !cancelled() }}
         run: just e2e --client page --basetemp="$RUNNER_TEMP/e2e"
 
       # A failing scenario writes its trace, its last `shown` and a picture to build/traces.
       - name: What the scenarios saw
-        if: failure() && matrix.server == 'rust'
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scenario-traces
@@ -126,7 +109,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: served-${{ matrix.server }}-server-logs
+          name: served-server-logs
           path: ${{ runner.temp }}/pytest/**/server.log
           if-no-files-found: ignore
           retention-days: 7
