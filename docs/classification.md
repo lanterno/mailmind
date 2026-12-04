@@ -14,8 +14,23 @@ marketing.
 encrypted ([At rest](security.md#at-rest)), as the `rules` document (the `documents` table, through `mm_store::blocks`).
 Its body is JSON; nothing reads or writes a file of it. The same
 document holds expiry rules (`expire_hours`: sender/domain → hours), enforced by the server's `expire` job
-(`Expiry::round`), hourly unless `MAILMIND_EXPIRE_SECS` says otherwise, and never in a read-only process.
+(`Expiry::round`), hourly unless `MAILMIND_EXPIRE_SECS` says otherwise, and never in a read-only process. A round reads
+each account's Inbox off its server (`expiry::expired`): the mail from each rule's sender, aged by when the server says
+it arrived, and what is older than its rule's hours goes to Trash, whatever its flags. A sender's own rule decides its
+mail before its domain's does, and of the domains that cover a sender the shortest life does (`expiry::expiry_rule`).
 `Rules::remove` deliberately leaves expiry alone.
+`POST /api/rules` with the verdict `expire` sets a shelf life (`Expiry::set`, through `Rules::set_expiry`): `hours` on
+one address or one domain, as a keep or a block names one (`names_a_sender`), in place of any it had, and 0 clears it,
+asking only `is_token` as a removal does. A shelf life is a whole number of hours, 1 or more
+(`rulebook::is_shelf_life`, the check the rule book makes as it reads the document), and anything else is refused in
+words the page and the Mac app show (`expiry::NOT_HOURS`). It changes the rule book alone, in a read-only process too,
+as a keep or a block does: no mail moves until a round, and it reclassifies nothing. `GET /api/rules/expiry?token=&hours=`
+is the preview a person sees before one is kept (`Expiry::preview`): what the next round would take under that shelf
+life, with the other rules as they stand. It reads each account's Inbox on its gate through the round's own `expired`,
+asked for that rule's senders alone and keeping only the mail that rule decides, and answers how many, the newest
+`expiry::SHOWN` (5) with when each arrived, and each account's count, or the class of why its server couldn't say. It
+saves nothing and moves nothing. Curate's rules list each shelf life with Change and Clear, in the page
+(`features/curation/ShelfLife.tsx`) and the Mac app (`ShelfLifeSheet`).
 `POST /api/rules` keeps or blocks only one address or one domain with a dot in it (`rulebook::names_a_sender`): a number
 pasted before an address, two addresses or a name in brackets would make a rule that never matches,
 so it is refused in words the page and the Mac app show (`screener::NOT_A_SENDER`). A removal asks only `is_token`, so a
