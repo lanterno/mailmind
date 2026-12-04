@@ -1,5 +1,4 @@
-//! What counts as a refusal, which login a hold names, and how long it lasts (`login_hold`, as the Python app's
-//! tests/unit/accounts/test_login_hold.py has it).
+//! What counts as a refusal, which login a hold names, and how long it lasts (`login_hold`).
 
 #![allow(clippy::unwrap_used)]
 

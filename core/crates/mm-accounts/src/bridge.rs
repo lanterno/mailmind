@@ -1,11 +1,10 @@
-//! The Proton Bridge's password (`mailmind.accounts.adapters.secrets`' `bridge_password`): what an account whose
-//! credential is `{"proton_bridge": true}` logs in with, the one password the Bridge gives every Proton account.
+//! The Proton Bridge's password: what an account whose credential is `{"proton_bridge": true}` logs in with, the one
+//! password the Bridge gives every Proton account.
 //!
 //! It is the first of: what the environment gives itself (MAILMIND_PROTON_BRIDGE_PASS); 1Password's
 //! `op://Private/<item>/password`, when the environment names the item (MAILMIND_PROTON_OP_ITEM); and the login
-//! Keychain's item `proton-bridge-password` (`ITEM`), which Settings keeps and takes out. The Python app reads a file
-//! after those, where a desktop app keeps no secret. What is found is kept for the process, as Python keeps it, until
-//! Settings keeps another or takes it out (`forget`).
+//! Keychain's item `proton-bridge-password` (`ITEM`), which Settings keeps and takes out. What is found is kept for
+//! the process, until Settings keeps another or takes it out (`forget`).
 //!
 //! A source that gives nothing, an op read that failed or printed only spaces included, passes to the next. A Keychain
 //! that doesn't answer is a fault, as it is for an account's own item.

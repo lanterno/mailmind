@@ -1,9 +1,8 @@
-//! The secrets a person keeps in the login Keychain from Settings beside each account's own password, as
-//! tests/unit/accounts/test_kept_secrets.py holds the Python app's: the Claude API key and each other AI provider's
-//! (#49), a model on this Mac's too, kept in its item and named in the file one version on, and taken out of both;
-//! the Proton Bridge's password, kept in its item, the one a login
-//! found let go, and each account that logs in with it told it changed. A secret the Keychain can't hold is refused in
-//! its words, a Keychain that won't is `Unreachable`, and either leaves the file as it was.
+//! The secrets a person keeps in the login Keychain from Settings beside each account's own password: the Claude API
+//! key and each other AI provider's (#49), a model on this Mac's too, kept in its item and named in the file one
+//! version on, and taken out of both; the Proton Bridge's password, kept in its item, the one a login found let go,
+//! and each account that logs in with it told it changed. A secret the Keychain can't hold is refused in its words, a
+//! Keychain that won't is `Unreachable`, and either leaves the file as it was.
 
 #![allow(clippy::unwrap_used)]
 
@@ -131,7 +130,7 @@ fn the_key_is_kept_in_its_item_and_the_file_names_the_item_one_version_on() {
     assert!(!directory.api_keys_kept().unwrap().contains(&Claude));
     directory.set_api_key(Claude, Secret::new("sk-ant-first".to_owned())).unwrap();
     assert_eq!(keychain.holds(), HashMap::from([(KEY_ITEM.to_owned(), "sk-ant-first".to_owned())]));
-    // A file with no accounts is given an empty list first, as Python's `setdefault` does.
+    // A file with no accounts is given an empty list first.
     assert_eq!(file.raw(), json!({"accounts": [], "anthropic_api_key": {"keychain": KEY_ITEM, "version": 1}}));
     assert!(directory.api_keys_kept().unwrap().contains(&Claude));
     directory.set_api_key(Claude, Secret::new("sk-ant-second".to_owned())).unwrap();

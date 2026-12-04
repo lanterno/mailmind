@@ -1,8 +1,8 @@
 //! An account as `mailmind.config.json` holds it: an entry's defaults, what the API may show of it, and what the
-//! rest of the app may count on (`mailmind.accounts.domain.account`).
+//! rest of the app may count on.
 //!
 //! An entry is JSON as it parsed, so what a key holds is the file's word for it: a value is echoed as it came, and
-//! read as Python reads it (`truthy`), so both apps answer one file alike.
+//! one that is null, false, zero or empty counts as unset (`truthy`).
 
 use mm_kernel::errors::Problem;
 use mm_kernel::seams::Secret;
@@ -66,7 +66,7 @@ pub fn defaults(entry: &Map<String, Value>) -> TypeDefaults {
     }
 }
 
-/// What Python's `bool()` makes of a JSON value.
+/// Whether a JSON value holds anything: null, false, zero, empty text, an empty list and an empty object don't.
 pub fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -117,8 +117,8 @@ pub fn smtp_endpoint(entry: &Map<String, Value>) -> Endpoint {
     }
 }
 
-/// An entry's text that a person may have padded, as Python's `(x or "").strip() or None` reads it. A value that is
-/// set and isn't text is malformed, as Python's `.strip()` of it would raise.
+/// An entry's text that a person may have padded: trimmed, and None where it is unset or blank. A value that is set
+/// and isn't text is malformed.
 fn stripped(value: Option<&Value>) -> Result<Option<String>, Malformed> {
     match value {
         Some(v) if truthy(v) => match v {
@@ -181,7 +181,7 @@ pub struct Account {
     pub strip_spaces: bool,
     /// The name the page shows for it, when the entry gives one that isn't blank.
     pub alias: Option<String>,
-    /// Its Trash folder: the entry's, or its type's (`accounts.trash_folder`).
+    /// Its Trash folder: the entry's, or its type's.
     pub trash: String,
     /// The entry says `"warm_folders": true`, asking for its Drafts, Archive and Sent to be synced with its INBOX,
     /// which counts while MAILMIND_WARM_FOLDERS is unset.
@@ -313,7 +313,7 @@ fn port_said(key: &str) -> &'static str {
     if key == "smtp_port" { "SMTP port must be 1–65535" } else { "port must be 1–65535" }
 }
 
-/// A port as a request or the file gives it, as `int()` reads it; else the refusal that names it (`_port`).
+/// A port as a request or the file gives it, as a whole number (`parsed::as_int`); else the refusal that names it.
 fn port(key: &str, given: &Value) -> Result<i64, Problem> {
     parsed::as_int(given).ok_or_else(|| Problem::refused(port_said(key)))
 }
@@ -323,7 +323,7 @@ fn port_in_range(key: &str, given: &Value) -> Result<(), Problem> {
     if (1..=65535).contains(&port(key, given)?) { Ok(()) } else { Err(Problem::refused(port_said(key))) }
 }
 
-/// What a request's `p[k] not in (None, "")` lets through.
+/// Whether a request's value says anything: all but null and "".
 fn said(value: &Value) -> bool {
     !matches!(value, Value::Null) && value.as_str() != Some("")
 }
@@ -400,12 +400,12 @@ pub fn validate_new(entry: &Map<String, Value>) -> Result<(), Problem> {
     }
 }
 
-/// Text that names a host: not empty, and every character printable and no space (`_names_a_host`).
+/// Text that names a host: not empty, and every character printable and no space.
 fn names_a_host(held: &Value) -> bool {
     held.as_str().is_some_and(|h| !h.is_empty() && h.chars().all(|c| text::is_printable(c) && !text::is_space(c)))
 }
 
-/// Python's `==` of two values a file or a request gave: a number equals the same number written otherwise, and
+/// Whether two values a file or a request gave are equal: a number equals the same number written otherwise, and
 /// true is 1.
 fn same(a: &Value, b: &Value) -> bool {
     let number = |v: &Value| match v {
@@ -435,8 +435,8 @@ pub fn refuse_bad_endpoints(entry: &Map<String, Value>, before: &Map<String, Val
     }
 }
 
-/// Where in the file's `accounts` the entry under `email` is, matched as Python's `account.find` matches it:
-/// stripped, in any case, and an entry with no address answering to "".
+/// Where in the file's `accounts` the entry under `email` is, matched stripped and in any case, an entry with no
+/// address answering to "".
 pub fn position(raw: &Map<String, Value>, email: &str) -> Option<usize> {
     let wanted = text::strip(email).to_lowercase();
     let Some(Value::Array(entries)) = raw.get("accounts") else {

@@ -1,6 +1,6 @@
 //! What Settings asks of an account's connection, through the LoginProbe port and no server: a saved account's
 //! credential goes only to its stored endpoint, whatever the request names, a draft tries only what was typed, and a
-//! login that didn't work says so in words of its own (`Connections`, `throwaway_account`, `conn_error.quiet`).
+//! login that didn't work says so in words of its own (`Connections`, `throwaway_account`, `connections::quiet`).
 
 #![allow(clippy::unwrap_used)]
 

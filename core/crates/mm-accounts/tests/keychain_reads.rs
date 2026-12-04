@@ -1,6 +1,5 @@
-//! A Keychain item read once a process for each version the config names, as the Python app reads one
-//! (`secrets._keychain_read`), and forgotten as MailMind keeps the item again or takes it out, or the credential that
-//! named it is replaced (`keep`, `discard`, `evict`).
+//! A Keychain item read once a process for each version the config names, and forgotten as MailMind keeps the item
+//! again or takes it out, or the credential that named it is replaced (`keep`, `discard`, `evict`).
 
 #![allow(clippy::unwrap_used)]
 

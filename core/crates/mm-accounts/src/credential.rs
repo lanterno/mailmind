@@ -1,4 +1,4 @@
-//! Where an account's secret is, as `mailmind.config.json` names it (`mailmind.accounts.domain.credential`):
+//! Where an account's secret is, as `mailmind.config.json` names it:
 //!
 //! ```text
 //! { "keychain": "account:you@example.com", "version": 2 }   a generic password in the login Keychain
@@ -274,7 +274,7 @@ pub fn keychain_credential(item: &str, before: Option<&Value>) -> Value {
     json!({"keychain": item, "version": kept.unwrap_or(0).max(0) + 1})
 }
 
-/// Whether `credential` names the Keychain item `item` (`_names`).
+/// Whether `credential` names the Keychain item `item`.
 pub fn names(credential: Option<&Value>, item: &str) -> bool {
     CredentialRef::parse(credential).item() == Some(item)
 }

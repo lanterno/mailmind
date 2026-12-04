@@ -1,6 +1,5 @@
-//! The accounts as `mailmind.config.json` holds them, and what is kept for each (`mailmind.accounts.application
-//! .directory`): the use cases that read the file, the one write a connection makes, a certificate's pin, and the
-//! changes Settings makes.
+//! The accounts as `mailmind.config.json` holds them, and what is kept for each: the use cases that read the file,
+//! the one write a connection makes, a certificate's pin, and the changes Settings makes.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -62,7 +61,8 @@ fn keyed<T>(map: &mut Vec<(String, T)>, email: &str, value: T) {
     }
 }
 
-/// `(e.get(key) or "").strip() or None`.
+/// The entry's text under `key`, trimmed: None where it is unset or blank, and malformed where it is set and isn't
+/// text.
 fn stripped(entry: &Map<String, Value>, key: &str) -> Result<Option<String>, Fault> {
     match entry.get(key) {
         Some(Value::String(s)) => {
@@ -117,7 +117,7 @@ impl Directory {
         Directory { keychain_reads: Some(reads), ..self }
     }
 
-    /// Forget what was read of the Keychain's `item` (`secrets._drop`).
+    /// Forget what was read of the Keychain's `item`.
     fn forget_read(&self, item: &str) {
         if let Some(reads) = &self.keychain_reads {
             reads.forget(item);
@@ -135,7 +135,7 @@ impl Directory {
     }
 
     /// Forget what was read of `credential`'s 1Password references, or of its Keychain item, once it is replaced or
-    /// its account removed (`secrets.evict`).
+    /// its account removed.
     fn evict(&self, credential: Option<&Value>) {
         let named = CredentialRef::parse(credential);
         if let (Some(op), Some(refs)) = (&self.op, named.op_refs()) {
@@ -226,9 +226,9 @@ impl Directory {
     }
 
     /// The password an account logs in with. A credential that names nothing to read, or a secret that isn't there,
-    /// is a fault, as it is in the Python app; a password the file holds itself is never read, and is a fault of its
-    /// own (`PLAINTEXT`). A 1Password read is kept for the process, its spaces taken out for an
-    /// account that asks for that (`strip_spaces`, a Gmail app password), and so is the Bridge's password (`bridge`).
+    /// is a fault; a password the file holds itself is never read, and is a fault of its own (`PLAINTEXT`). A
+    /// 1Password read is kept for the process, its spaces taken out for an account that asks for that
+    /// (`strip_spaces`, a Gmail app password), and so is the Bridge's password (`bridge`).
     pub fn password(&self, account: &Account) -> Result<Secret, Fault> {
         let credential = CredentialRef::parse(Some(&account.credential));
         match credential.style {
@@ -240,7 +240,7 @@ impl Directory {
                 (Some(op), Some(refs)) => op.read(refs, account.strip_spaces),
                 _ => Err(NOT_YET),
             },
-            // Unset or empty, as Python's `if not v`, is no credential.
+            // Unset or empty is no credential.
             Some(Style::Env) => match &self.variables {
                 Some(variables) => credential
                     .variable()
@@ -388,7 +388,7 @@ fn email_of(entry: &Map<String, Value>) -> Result<String, Fault> {
 /// item; a Keychain that won't is `Unreachable`, and the file is left as it was.
 impl Directory {
     /// What the file holds of `asked`: a typed secret is kept in the Keychain as `item` first, and the file names the
-    /// item, one version past `before`'s (`_kept`).
+    /// item, one version past `before`'s.
     fn kept(&self, item: &str, asked: Asked, before: Option<&Value>) -> Result<Value, Failure> {
         let typed = match asked {
             Asked::Stored(credential) => return Ok(credential),
@@ -424,8 +424,7 @@ impl Directory {
         deleted
     }
 
-    /// Take the account's own Keychain item out, if it has one (`_let_go`). An address no item could be named for
-    /// has none.
+    /// Take the account's own Keychain item out, if it has one. An address no item could be named for has none.
     fn let_go(&self, email: &str) -> Result<(), Failure> {
         let item = credential::account_item(email);
         if !keepable_name(&item) {

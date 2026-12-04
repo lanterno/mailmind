@@ -85,7 +85,7 @@ fn an_import_takes_only_what_the_file_doesnt_say() {
 }
 
 #[test]
-fn the_daily_limit_reads_as_python_reads_it() {
+fn the_daily_limit_reads_a_number_true_or_text_and_is_the_default_otherwise() {
     assert_eq!(daily_limit_usd(&object(json!({}))), 15.0);
     assert_eq!(daily_limit_usd(&object(json!({"ai_daily_limit_usd": 12}))), 12.0);
     assert_eq!(daily_limit_usd(&object(json!({"ai_daily_limit_usd": " 1_2.5 "}))), 12.5);

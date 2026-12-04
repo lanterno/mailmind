@@ -1,6 +1,5 @@
-//! A secret kept in the login Keychain, read as the Python app reads one (`mailmind.accounts.adapters.secrets`'
-//! `_keychain_read`, `keep`, `discard` and `evict`): once a process for each item and the version of it the config
-//! names, so a secret kept again, by this process or another, which names the next version, is read again.
+//! A secret kept in the login Keychain, read once a process for each item and the version of it the config names, so
+//! a secret kept again, by this process or another, which names the next version, is read again.
 //!
 //! A read is kept only once it finds the item; one that found none, or a Keychain that couldn't be asked, is asked
 //! again next time. What was read of an item is forgotten, every version of it, as MailMind keeps the item again or
@@ -51,7 +50,7 @@ impl KeychainReads {
         Ok(found)
     }
 
-    /// Forget what was read of `item`, under every version (`_drop`), so the next read asks the Keychain again.
+    /// Forget what was read of `item`, under every version, so the next read asks the Keychain again.
     pub fn forget(&self, item: &str) {
         self.kept().retain(|(named, _), _| named != item);
     }

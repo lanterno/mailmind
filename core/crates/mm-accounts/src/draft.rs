@@ -1,4 +1,4 @@
-//! An account not saved yet, as a test of its login tries it (`mailmind.accounts.domain.draft`).
+//! An account not saved yet, as a test of its login tries it.
 //!
 //! A draft may only try a password typed with it, against the hosts typed with it. One naming a stored secret (an op
 //! reference, an environment variable, the Bridge password) would send that secret to whatever host the request

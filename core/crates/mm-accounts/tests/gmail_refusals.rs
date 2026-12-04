@@ -1,7 +1,7 @@
-//! What a failed test of a login says when Gmail refused it, as tests/unit/accounts/test_gmail_refusals.py holds the
-//! Python app's: each of Gmail's refusals (`mm_imap`'s classes) says what to do in a sentence of its own, whatever the
-//! account's type; a refusal Gmail doesn't name says so of the App Password at a Gmail account, and what it always
-//! said at any other (`quiet_for`). Each of them is a refusal the login hold holds back.
+//! What a failed test of a login says when Gmail refused it: each of Gmail's refusals (`mm_imap`'s classes) says
+//! what to do in a sentence of its own, whatever the account's type; a refusal Gmail doesn't name says so of the App
+//! Password at a Gmail account, and what it always said at any other (`quiet_for`). Each of them is a refusal the
+//! login hold holds back.
 
 #![allow(clippy::unwrap_used)]
 

@@ -1,8 +1,8 @@
 //! A secret kept in 1Password (`one_password`, and the Directory's reads of it), through a stand-in for op that
-//! answers each reference from its list in turn, the last for ever after, as tests/unit/accounts/test_secrets.py's
-//! does: a read kept for the process once it reads, its spaces taken out for an account that asks, each reference
-//! tried in turn, what an account's change or removal drops, the reads ahead of the first sync, and a reference that
-//! isn't one never sent. The program itself is mm-server's tests' (tests/one_password.rs).
+//! answers each reference from its list in turn, the last for ever after: a read kept for the process once it reads,
+//! its spaces taken out for an account that asks, each reference tried in turn, what an account's change or removal
+//! drops, the reads ahead of the first sync, and a reference that isn't one never sent. The program itself is
+//! mm-server's tests' (tests/one_password.rs).
 
 #![allow(clippy::unwrap_used)]
 

@@ -1,5 +1,5 @@
-//! The settings page's question: how does each account stand? (`mailmind.accounts.application.health` and
-//! `domain.health`.) From what its syncs came to: the Mailbox reports what happened, and this says what it means.
+//! The settings page's question: how does each account stand? From what its syncs came to: the Mailbox reports what
+//! happened, and this says what it means.
 
 use std::sync::Arc;
 

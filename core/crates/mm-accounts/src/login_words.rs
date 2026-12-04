@@ -1,6 +1,6 @@
-//! What a test of an account's login that didn't work says to a person (`mailmind.accounts.domain.login_words`): a
-//! sentence that says what went wrong and what to do next, and the page that helps, by the kind of trouble
-//! `connections::quiet` named. The class stays in the answer's `error`, for the owner.
+//! What a test of an account's login that didn't work says to a person: a sentence that says what went wrong and
+//! what to do next, and the page that helps, by the kind of trouble `connections::quiet` named. The class stays in
+//! the answer's `error`, for the owner.
 //!
 //! The words come from `quiet`'s, never a server's or an error's, so both servers say the same of the same trouble: a
 //! password refused (and the provider's page where an app password is made), a server that didn't answer, a

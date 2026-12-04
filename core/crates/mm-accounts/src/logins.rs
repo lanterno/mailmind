@@ -1,5 +1,4 @@
-//! Which logins are held back after their server refused them (`mailmind.accounts.application.logins`, over
-//! `login_hold`).
+//! Which logins are held back after their server refused them (over `login_hold`).
 //!
 //! Every session the server opens asks here before it connects (`held`), and a refusal its server answered is heard
 //! here as CredentialsRejected (`rejected`). A hold ends when its time is up, when a login works (`accepted`), when
@@ -36,7 +35,7 @@ impl Logins {
         self.holds.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Which login `account` names (`login_hold.login_id`), under this process's key.
+    /// Which login `account` names (`login_hold::login_id`), under this process's key.
     pub fn login_id(&self, account: &Account) -> LoginId {
         login_hold::login_id(&self.key, account)
     }

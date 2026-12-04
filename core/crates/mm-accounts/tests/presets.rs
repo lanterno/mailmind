@@ -1,6 +1,6 @@
-//! Which preset an address's account takes (`presets`), as tests/unit/accounts/test_presets.py holds the Python app's:
-//! a provider's own domains take its preset, a domain whose MX records name a provider's mail servers is offered it,
-//! and any other takes none, through the MailHosts port and no network.
+//! Which preset an address's account takes (`presets`): a provider's own domains take its preset, a domain whose MX
+//! records name a provider's mail servers is offered it, and any other takes none, through the MailHosts port and no
+//! network.
 
 #![allow(clippy::unwrap_used)]
 

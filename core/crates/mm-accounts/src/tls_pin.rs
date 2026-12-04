@@ -1,4 +1,4 @@
-//! A loopback server's certificate, pinned on first use (`mailmind.accounts.domain.tls_pin`).
+//! A loopback server's certificate, pinned on first use.
 //!
 //! Off this machine every certificate is verified. On loopback it can't be: Proton Bridge serves a certificate it
 //! signed itself. So the first certificate an account meets at a loopback endpoint is pinned, by the SHA-256 of its

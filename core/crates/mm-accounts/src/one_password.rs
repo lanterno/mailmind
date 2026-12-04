@@ -1,6 +1,5 @@
-//! A secret kept in 1Password, read as the Python app reads one (`mailmind.accounts.adapters.secrets`' `_op_read`,
-//! `resolve` and `evict`): a credential `{"op": "op://Vault/Item/Field"}`, or a list of references tried in turn,
-//! read through the `OnePassword` port.
+//! A secret kept in 1Password: a credential `{"op": "op://Vault/Item/Field"}`, or a list of references tried in
+//! turn, read through the `OnePassword` port.
 //!
 //! Each reference is read once a process, and kept only once it reads, so one that failed is asked again next time.
 //! What it read is kept trimmed, and without its spaces when the first to read it asked for that (a Gmail app password

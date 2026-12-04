@@ -1,9 +1,8 @@
-//! Which preset an address's account takes, from its domain (`mailmind.accounts.domain.preset` and
-//! `application.presets`): a provider's own domains take its preset, which the form chooses (`sure`), and a domain whose
-//! mail a provider's servers take (a Google Workspace or Fastmail domain's, say), as its MX records name them, is
-//! offered it. An offer is only that: the person chooses, and nothing is guessed that they can't undo. A brand's
-//! domain is its own under `.com` or a country's ending (yahoo.fr, yahoo.co.uk), but for a country where the brand is
-//! another company's (Yahoo Japan's yahoo.co.jp).
+//! Which preset an address's account takes, from its domain: a provider's own domains take its preset, which the
+//! form chooses (`sure`), and a domain whose mail a provider's servers take (a Google Workspace or Fastmail domain's,
+//! say), as its MX records name them, is offered it. An offer is only that: the person chooses, and nothing is
+//! guessed that they can't undo. A brand's domain is its own under `.com` or a country's ending (yahoo.fr,
+//! yahoo.co.uk), but for a country where the brand is another company's (Yahoo Japan's yahoo.co.jp).
 //!
 //! A preset says what the form needs of its provider: the type and servers its account takes, a line said before
 //! the password (an app password asked for, Proton Bridge needed), and the page where that password is made. A

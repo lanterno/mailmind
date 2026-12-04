@@ -1,7 +1,6 @@
 //! A login its server refused, held back (`Logins`): how long each hold lasts, which login it names, and what ends it,
-//! on a clock the test moves (the Python app's tests/unit/accounts/test_refused_login.py). That nothing the server
-//! does sends a held login, and what tells Logins of each refusal, login and change, is mm-server's
-//! tests/login_hold.rs.
+//! on a clock the test moves. That nothing the server does sends a held login, and what tells Logins of each refusal,
+//! login and change, is mm-server's tests/login_hold.rs.
 
 #![allow(clippy::unwrap_used)]
 

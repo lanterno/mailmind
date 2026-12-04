@@ -66,8 +66,8 @@ pub trait LoginProbe: Send + Sync + std::fmt::Debug {
     fn draft_outgoing(&self, draft: &crate::draft::Draft, timeout: std::time::Duration) -> Result<(), LoginTrouble>;
 }
 
-/// What happened to an account, once the file holds it or once its server has answered
-/// (`mailmind.accounts.domain.events`): each names the account by its address, and says nothing of its credential.
+/// What happened to an account, once the file holds it or once its server has answered: each names the account by
+/// its address, and says nothing of its credential.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AccountChange {
     Added(String),
@@ -79,19 +79,19 @@ pub enum AccountChange {
 }
 
 /// What this Mac keeps of an account's mail: its stored copies, their bodies and attachments, what was said of them,
-/// and each context's state under its address (`bootstrap.mailbox.forget_account` in the Python app).
+/// and each context's state under its address.
 pub trait AccountMail: Send + Sync + std::fmt::Debug {
     /// Let all of it go, in one transaction; the server's mail is untouched. How many stored copies went.
     fn forget(&self, email: &str) -> Result<usize, Fault>;
 }
 
-/// Who hears of an account's change: its logins, and its IDLE (`bus.publish` in the Python app).
+/// Who hears of an account's change: its logins, and its IDLE.
 pub trait AccountEvents: Send + Sync + std::fmt::Debug {
     fn publish(&self, change: AccountChange);
 }
 
-/// A domain's mail servers, as its MX records name them (`MailHosts` in the Python app's ports): none when there is no
-/// answer, the domain has none, or the lookup failed. It never fails, and asks no nameserver the program may not reach.
+/// A domain's mail servers, as its MX records name them: none when there is no answer, the domain has none, or the
+/// lookup failed. It never fails, and asks no nameserver the program may not reach.
 pub trait MailHosts: Send + Sync + std::fmt::Debug {
     fn of(&self, domain: &str) -> Vec<String>;
 }

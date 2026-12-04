@@ -1,5 +1,4 @@
-//! The mail accounts and how MailMind reaches each: the Python app's `mailmind.accounts`, as far as the Rust server
-//! has come.
+//! The mail accounts and how MailMind reaches each.
 //!
 //! The domain is `account` (an entry of `mailmind.config.json`, its type's defaults and what the API may show of
 //! it), `credential` (where a secret is), `draft` (an account tried before it is saved), `tls_pin` (a loopback

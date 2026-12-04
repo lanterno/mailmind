@@ -1,7 +1,6 @@
-//! A Gmail App Password typed as Google shows it, four groups of four letters with spaces between (`account::as_kept`),
-//! as tests/unit/accounts/test_app_passwords.py holds the Python app's: kept, and tried, without its spaces at an
-//! account that strips them, a Gmail account's by default. Any other password, and any password at an account that
-//! doesn't strip spaces, is kept as it was typed.
+//! A Gmail App Password typed as Google shows it, four groups of four letters with spaces between
+//! (`account::as_kept`): kept, and tried, without its spaces at an account that strips them, a Gmail account's by
+//! default. Any other password, and any password at an account that doesn't strip spaces, is kept as it was typed.
 
 #![allow(clippy::unwrap_used)]
 

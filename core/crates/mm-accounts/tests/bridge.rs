@@ -1,7 +1,7 @@
 //! The Proton Bridge's password, as an account whose credential is `{"proton_bridge": true}` logs in with it
-//! (`bridge`, through the Directory), as tests/unit/accounts/test_secrets.py holds Python's `bridge_password`: the
-//! environment's first, then 1Password's item, then the login Keychain's `proton-bridge-password`; a source that gives
-//! nothing passing to the next; what is found kept for the process, and nothing found kept for none of it.
+//! (`bridge`, through the Directory): the environment's first, then 1Password's item, then the login Keychain's
+//! `proton-bridge-password`; a source that gives nothing passing to the next; what is found kept for the process, and
+//! nothing found kept for none of it.
 
 #![allow(clippy::unwrap_used)]
 

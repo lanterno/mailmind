@@ -1,4 +1,4 @@
-//! A login its server refused isn't sent again straight away (`mailmind.accounts.domain.login_hold`).
+//! A login its server refused isn't sent again straight away.
 //!
 //! A server counts refused logins, and enough of them locks the account out, or the address they came from.
 //! Everything that talks to a server opens its own connection (the sync, the change queue, reconcile, a person opening

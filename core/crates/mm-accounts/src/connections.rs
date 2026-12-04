@@ -1,5 +1,4 @@
-//! What the Settings page does to an account: try its login, trust its certificate again, change the file
-//! (`mailmind.accounts.application.connections`).
+//! What the Settings page does to an account: try its login, trust its certificate again, change the file.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,9 +17,9 @@ use crate::presets;
 /// How long each step of a test login may take: a short wait gives quick word of a bad host.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// What a wrong App Password at a Gmail account is told (`conn_error.GMAIL_REFUSED`).
+/// What a wrong App Password at a Gmail account is told.
 pub const GMAIL_REFUSED: &str = "Gmail didn't accept that App Password: paste it again, or create a new one.";
-/// What Gmail's refusals of a login come to (`conn_error.SAID`).
+/// What Gmail's refusals of a login come to.
 pub const GMAIL_APP_PASSWORD: &str = "Gmail needs an App Password here, not your Google password. If Google offers \
                                       none, Advanced Protection or a Workspace admin has switched them off.";
 pub const GMAIL_WEB_SIGN_IN: &str =
@@ -28,19 +27,18 @@ pub const GMAIL_WEB_SIGN_IN: &str =
 pub const GMAIL_IMAP_OFF: &str =
     "IMAP is switched off for this account: turn it on in Gmail's settings, or ask your Workspace admin to.";
 /// MailMind has no password for the account (`NoCredential`): none in the Keychain, or wherever the account says it
-/// is, so nothing was sent and no server refused anything (`conn_error.NO_PASSWORD`).
+/// is, so nothing was sent and no server refused anything.
 pub const NO_PASSWORD: &str = "no password";
 
-/// A connection's trouble in words that are safe to show (`conn_error.quiet`): what went wrong, never what the server
-/// or the error said. Each class is named as the Python app names the same trouble, and each of Gmail's refusals
-/// (`mm_imap`'s) says what to do.
+/// A connection's trouble in words that are safe to show: what went wrong, never what the server or the error said.
+/// Each of Gmail's refusals (`mm_imap`'s) says what to do.
 pub fn quiet(trouble: LoginTrouble) -> &'static str {
     match trouble.0 {
         "LoginNeedsAppPassword" => GMAIL_APP_PASSWORD,
         "LoginNeedsWebSignIn" => GMAIL_WEB_SIGN_IN,
         "LoginImapOff" => GMAIL_IMAP_OFF,
         "TLSPinMismatch" => "certificate changed",
-        // A 1Password read that failed: Python's words say so of one whose reference names its `password` field.
+        // A 1Password read that failed says what a password refused says.
         "LoginRefused" | "LoginUnavailable" | "Unsendable" | "OpReadFailed" => "AUTHENTICATIONFAILED",
         // A password the file holds itself is never used, so there is none; `login_words` says where to put it.
         "NoCredential" | "PlaintextSecret" => NO_PASSWORD,

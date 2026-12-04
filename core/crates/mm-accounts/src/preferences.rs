@@ -1,13 +1,13 @@
 //! What a person has set for how MailMind looks and behaves: the "preferences" block of mailmind.config.json, beside
-//! the accounts (`mailmind.accounts.domain.preferences`).
+//! the accounts.
 //!
 //! A name the block doesn't hold, or holds something that can't be that preference (a hand edit), is that
 //! preference's default, so a file with no block goes on exactly as before and reading one writes nothing. A change
 //! names only what changes and leaves the rest of the file as it stands. The AI's daily limit is one more setting, but
 //! the file keeps it at the top level, as it always did ("ai_daily_limit_usd"), where the Assistant reads it.
 //!
-//! A value is JSON as it parsed, read as Python reads it: an integer is a number written without a fraction or an
-//! exponent, and true is never a number.
+//! A value is JSON as it parsed: an integer is a number written without a fraction or an exponent, and true is never
+//! a number.
 //!
 //! AI's switch, AI mode, and its provider are preferences too (#49): whether AI is on, which provider answers, the
 //! model asked (none: the provider's own) and where the provider is (none: its usual address). A change to another
@@ -23,7 +23,7 @@ use serde_json::{Map, Number, Value};
 use crate::account::truthy;
 use crate::credential::api_key_who;
 
-/// The Undo Send window (`kernel.send_window`), in seconds: its default, and the shortest and longest it may be.
+/// The Undo Send window, in seconds: its default, and the shortest and longest it may be.
 pub const SEND_WINDOW: (i64, i64, i64) = (10, 5, 60);
 /// At the file's top level, not in the block.
 pub const AI_DAILY_LIMIT: &str = "ai_daily_limit_usd";
@@ -132,7 +132,7 @@ fn refusal(name: &str) -> String {
     }
 }
 
-/// An integer as Python's `json` reads one: written with neither a fraction nor an exponent.
+/// An integer as JSON writes one: with neither a fraction nor an exponent.
 fn integer(value: &Value) -> Option<i64> {
     match value {
         Value::Number(n) if !n.is_f64() => n.as_i64().or_else(|| n.as_u64().map(|_| i64::MAX)),
@@ -304,22 +304,22 @@ pub fn apply(raw: &mut Map<String, Value>, wanted: &Map<String, Value>) {
     }
 }
 
-/// The AI's daily limit in dollars as the Assistant reads the file's "ai_daily_limit_usd" (`assistant.domain.limits`
-/// and `bootstrap.assistant.limit_micros`): what Python's `float()` makes of it, when that is positive and finite,
-/// else the default; to the micro-dollar, rounded half to even.
+/// The AI's daily limit in dollars as the Assistant reads the file's "ai_daily_limit_usd": the number it holds (true
+/// is 1, false is 0, and text is read as the number it writes), when that is positive and finite, else the default;
+/// to the micro-dollar, rounded half to even.
 pub fn daily_limit_usd(raw: &Map<String, Value>) -> f64 {
     let read = match raw.get(AI_DAILY_LIMIT) {
         Some(Value::Number(n)) => n.as_f64(),
         Some(Value::Bool(b)) => Some(if *b { 1.0 } else { 0.0 }),
-        Some(Value::String(s)) => python_float(s),
+        Some(Value::String(s)) => number_written(s),
         _ => None,
     };
     let dollars = read.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(DEFAULT_DAILY_LIMIT_USD);
     (dollars * 1_000_000.0).round_ties_even() / 1_000_000.0
 }
 
-/// `float(text)`: surrounding whitespace dropped, an underscore allowed only between two digits.
-fn python_float(text: &str) -> Option<f64> {
+/// The number a text writes: surrounding whitespace dropped, an underscore allowed only between two digits.
+fn number_written(text: &str) -> Option<f64> {
     let text = mm_kernel::text::strip(text);
     let b = text.as_bytes();
     let underscores_fit = b.iter().enumerate().all(|(i, c)| {
