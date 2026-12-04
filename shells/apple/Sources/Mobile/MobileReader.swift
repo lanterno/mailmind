@@ -166,7 +166,7 @@ struct MobileReader: View {
                         }
                         if opened.hasHtml {
                             NavigationLink {
-                                MobileFormattedMail(core: core, copy: copy, markedRead: markedRead)
+                                MobileFormattedMail(core: core, copy: copy, opened: opened, markedRead: markedRead)
                             } label: {
                                 Label("View formatted message", systemImage: "doc.richtext")
                             }
@@ -329,37 +329,110 @@ private struct MobileFile: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 
-/// Display the core's sanitized, CSP-protected document with scripting and remote requests disabled.
+/// Display the core's sanitized, CSP-protected document with scripting and remote requests disabled. Its remote
+/// images load only on a person's say: for this message while MailMind runs (`ShownImages`), or always for its sender,
+/// which the server keeps (`ImageSenders`), as the Mac's trust line offers them.
 private struct MobileFormattedMail: View {
     let core: Core
     let copy: MailCopy
+    let opened: API.MessageOpened
     let markedRead: (MailCopy) -> Void
-    @State private var answer: CoreAnswer?
+    var shownImages = ShownImages.shared
+    var imageSenders = ImageSenders.shared
+    @State private var answer: FrameRead?
     @State private var problem: String?
     @State private var link: URL?
+    /// Why the choice for this sender's images couldn't be kept, in the server's words.
+    @State private var imagesProblem: String?
+    @State private var remembering = false
     @Environment(\.openURL) private var openURL
+
+    private var images: RemoteImages {
+        .of(opened, copy: copy, shown: shownImages, senders: imageSenders)
+    }
+    /// The sender a person may say it of: never yourself, from the account the message is in.
+    private var sender: String? {
+        ImageSenders.rememberable(opened, mine: SendGuard.mineSet([opened.account]))
+    }
+    private var url: URL? { ReaderModel.frameURL(copy, images: images.load) }
 
     var body: some View {
         Group {
-            if let answer, let url = ReaderModel.frameURL(copy) {
-                MobileWebDocument(url: url, answer: answer) { link = $0 }
+            if let answer, let url, answer.url == url {
+                MobileWebDocument(url: url, answer: answer.answer) { link = $0 }
+                    .id(url)
                     .modifier(MobileReadDwell(core: core, copy: copy, markedRead: markedRead))
             } else if let problem {
                 ContentUnavailableView("Couldn’t display this message", systemImage: "doc", description: Text(problem))
             } else { ProgressView() }
         }
+        .safeAreaInset(edge: .bottom) { trust }
         .navigationTitle("Formatted message").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Open this link?", isPresented: Binding(get: { link != nil }, set: { if !$0 { link = nil } }),
                             titleVisibility: .visible, presenting: link) { url in
             Button("Open Link") { openURL(url) }
             Button("Cancel", role: .cancel) {}
         } message: { Text(verbatim: $0.absoluteString) }
-        .task(id: copy) {
-            guard let url = ReaderModel.frameURL(copy), let target = FrameScheme.target(of: url) else { return }
+        .task(id: url) {
+            // Asked again with the images once a person says to show them.
+            guard let url, let target = FrameScheme.target(of: url) else { return }
             let read = await core.send("GET", target, Data())
             guard !Task.isCancelled else { return }
-            if (200..<300).contains(read.status) { answer = read }
+            if (200..<300).contains(read.status) { answer = FrameRead(url: url, answer: read) }
             else { problem = Problem(read).description }
+        }
+    }
+
+    private struct FrameRead {
+        let url: URL
+        let answer: CoreAnswer
+    }
+
+    /// The trust line: that the frame is a sandbox and what it kept out, and the images a tap away, for this message
+    /// or for every one from its sender.
+    @ViewBuilder private var trust: some View {
+        if images != .none || imagesProblem != nil {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(images.sandbox, systemImage: "checkmark.shield").font(.footnote).foregroundStyle(.secondary)
+                HStack {
+                    if case .held = images {
+                        Button("Show images") { shownImages.show(copy) }
+                            .accessibilityHint("Loading a remote image can let the sender know you opened this email")
+                    }
+                    if let sender {
+                        switch images {
+                        case .held, .shown:
+                            Button("Always for this sender") { remember(sender, true) }
+                                .accessibilityHint("Show images in every message from \(sender), now and from now on")
+                        case .always:
+                            Button("Stop") { remember(sender, false) }
+                                .accessibilityHint("Hold this sender’s images back again until you ask for them")
+                        case .none:
+                            EmptyView()
+                        }
+                    }
+                }
+                .buttonStyle(.bordered).controlSize(.small).disabled(remembering)
+                if let imagesProblem { Text(imagesProblem).font(.footnote).foregroundStyle(.red) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal).padding(.vertical, 10)
+            .background(.bar)
+        }
+    }
+
+    /// Always show `address`'s images, or stop: the server keeps it, and the document loads again as it now stands.
+    private func remember(_ address: String, _ allow: Bool) {
+        let senders = imageSenders, core = core
+        remembering = true
+        Task {
+            defer { remembering = false }
+            do {
+                try await senders.set(address, allow: allow, routes: core)
+                imagesProblem = nil
+            } catch {
+                imagesProblem = DeskRefusal.words(error, else: String(localized: "Couldn’t keep that for this sender"))
+            }
         }
     }
 }
