@@ -1,6 +1,6 @@
-//! What the outbox tray lists: the recent sends, each as the page sees it (`listed`), and the saves that should have
-//! reached their server by now and haven't (`waiting`); and, for `/api/debug/health`, the sends in each state and the
-//! saves waiting, counted.
+//! What the outbox tray lists: the recent sends, each as the page sees it (`listed`), the saves that should have
+//! reached their server by now and haven't (`waiting`), and every save not on its server yet, due or not; and, for
+//! `/api/debug/health`, the sends in each state and the saves waiting, counted.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -134,12 +134,17 @@ impl Outbox {
         Outbox { stored, clock, pushing }
     }
 
-    /// The tray: the newest `limit` sends, and the saves still to reach their server.
+    /// The tray: the newest `limit` sends, the saves that should have reached their server by now (`drafts`), and
+    /// every save not on its server yet (`unpushed_drafts`): one made in the last minute too, which waits for its push
+    /// (`PUSH_EVERY`), as removing an account warns of what only this Mac holds. Neither names a draft whose send is
+    /// queued or going.
     pub fn tray(&self, limit: i64) -> Result<Value, Fault> {
         let items: Vec<Value> = self.stored.recent(limit)?.iter().map(listed).collect();
         let before = overdue_since(self.clock.now().whole_seconds(), self.pushing);
         let drafts: Vec<Value> = self.stored.overdue(before)?.iter().map(waiting).collect();
-        Ok(json!({"ok": true, "items": items, "drafts": drafts}))
+        // Every save is due by the end of time, so this is each the journal holds.
+        let unpushed: Vec<Value> = self.stored.overdue(i64::MAX)?.iter().map(waiting).collect();
+        Ok(json!({"ok": true, "items": items, "drafts": drafts, "unpushed_drafts": unpushed}))
     }
 
     /// How many sends stand in each state, sent ones too: what `/api/debug/health` shows.

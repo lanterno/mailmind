@@ -7845,6 +7845,7 @@
    },
    "Outbox": {
     "additionalProperties": false,
+    "description": "`Outbox.tray`: the newest sends; the saves that should have reached their server by now (`drafts`); and every save\nnot on its server yet, due or not (`unpushed_drafts`), as removing an account warns of what only this Mac holds.\nNeither names a draft whose send is queued or going.",
     "properties": {
      "drafts": {
       "items": {
@@ -7864,12 +7865,20 @@
       "const": true,
       "title": "Ok",
       "type": "boolean"
+     },
+     "unpushed_drafts": {
+      "items": {
+       "$ref": "#/components/schemas/WaitingDraft"
+      },
+      "title": "Unpushed Drafts",
+      "type": "array"
      }
     },
     "required": [
      "ok",
      "items",
-     "drafts"
+     "drafts",
+     "unpushed_drafts"
     ],
     "title": "Outbox",
     "type": "object"
