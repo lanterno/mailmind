@@ -354,3 +354,25 @@ def test_a_message_sent_later_is_dated_as_it_leaves_and_keeps_its_message_id(app
     assert sent["Message-ID"].strip() == queued["message_id"]
     [copy] = [m.raw for m in world.server.mailbox(w.ADA, "Sent").messages.values() if b"Fabric order" in m.raw]
     assert copy == d.data
+
+
+def test_a_reply_files_its_copy_where_sent_is_now_when_the_rails_sent_has_gone(app, world):
+    # The copy goes to the Sent the rail's last LIST named, with no LIST of its own; renamed since on another client,
+    # the server refuses that name, and the copy goes where the server lists Sent now.
+    app.get(f"/api/folders?account={w.ADA}")
+    with world.server.lock:
+        boxes = world.server.accounts[w.ADA].mailboxes
+        box = boxes.pop("Sent")
+        box.name = "Sent Items"
+        boxes["Sent Items"] = box
+    lunch = world.key("ada-inbox-01-lunch.eml")
+    r = app.post("/api/send", {"account": w.ADA, "mode": "reply", "original_key": lunch, "to": ["lin@example.test"],
+                               "subject": "Re: Lunch", "text": "Great, see you then.", "idempotency_key": "k-moved"})
+    assert r.status == 200 and r.json["queued"], r.json
+    since = world.mark()
+    app.clock.shift(timedelta(seconds=r.json["undo_seconds"] + 1))
+    app.work("outbox")
+    assert "Re: Lunch" in [m.headers()["Subject"] for m in world.server.messages(w.ADA, "Sent Items").values()]
+    asked_of = [c["command"] for c in world.server.commands[since:] if c["user"] == w.ADA]
+    asked_of = [c for c in asked_of if c in ("LIST", "APPEND")]
+    assert asked_of == ["APPEND", "LIST", "APPEND"], asked_of

@@ -99,12 +99,15 @@ def test_undoing_a_proton_trash_of_read_mail_leaves_it_read(app, world):
 
 def test_trash_and_undo_elsewhere_neither_read_nor_change_seen(app, world):
     name = "ada-inbox-01-lunch.eml"                        # on a server that leaves flags alone
-    since = world.mark()
-    assert app.post("/api/trash", {**world.copy(name)}).json["ok"]
+    copy, since = world.copy(name), world.mark()
+    assert app.post("/api/trash", copy).json["ok"]
     assert app.post("/api/undo", {}).json["ok"]
     sent = [c["line"].split(" ", 1)[1] for c in world.server.commands[since:]]
-    # No STORE, and no flags read: a kept connection's ENABLE CONDSTORE, sent as it opened, is neither.
-    assert not [line for line in sent if re.search(r"\bSTORE\b", line.upper()) or line.upper().endswith(" (FLAGS)")]
+    # No STORE: a kept connection's ENABLE CONDSTORE, sent as it opened, is none. The one flags read is the trash's,
+    # of the copy it moves, before it moves, for whether \Deleted rides along to where COPYUID says it landed; no
+    # \Seen is read to be put back, as on Proton.
+    assert not [line for line in sent if re.search(r"\bSTORE\b", line.upper())]
+    assert [line for line in sent if line.upper().endswith(" (FLAGS)")] == [f"UID FETCH {copy['uid']} (FLAGS)"]
 
 
 def test_actions_in_one_undo_group_undo_together(app, golden, world):

@@ -116,6 +116,7 @@ def test_what_an_accounts_first_sync_reads_of_each_message(app, world):
 
 
 def test_a_reply_sent_and_filed_in_sent(app, world):
+    app.get(f"/api/folders?account={w.ADA}")      # the rail, as the page lists it when it loads: it names Sent
     lunch = world.key("ada-inbox-01-lunch.eml")
     r = app.post("/api/send", {"account": w.ADA, "mode": "reply", "original_key": lunch, "to": ["lin@example.test"],
                                "subject": "Re: Lunch", "text": "Great, see you then.", "idempotency_key": "k-count"})
