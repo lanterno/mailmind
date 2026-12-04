@@ -9,9 +9,11 @@
 //! set, even empty, it replaces the servers MailMind knows of, so no test probes one the machine is running).
 //!
 //! It writes `ready <port>` on standard output once it answers, then answers each command on standard input with one
-//! line: `clock <ISO 8601>`, `work <job> <JSON>`, `settle`, `check`, `unsanitized on|off`, and `events`, which answers
+//! line: `clock <ISO 8601>`, `work <job> <JSON>`, `settle`, `check`, `unsanitized on|off`, `events`, which answers
 //! `events <id>`, the id of the last event the app published (`Hub::high_water`), so a test can wait until the page has
-//! applied it; at the end of its input it stops. `clock`, `work`, `settle` and `events` are `mm_testworld`'s, which the
+//! applied it, and `asked`, which answers `asked <JSON>`: each name a route read of a request's body or query string
+//! since the last `asked`, as `[method, path, "body" or "query", name]` (`mm_server::asked`, which only this build
+//! records); at the end of its input it stops. `clock`, `work`, `settle` and `events` are `mm_testworld`'s, which the
 //! Mac app's host answers for a test's home too. Standard output is the protocol's alone: the server's log goes to standard error, which the suite keeps.
 //!
 //! With MAILMIND_TEST_LIVE set it is `just demo`'s server instead (tests/support/demo.py): the system's clock in place
@@ -156,6 +158,13 @@ fn run() -> Result<(), String> {
                 }
             }
             "unsanitized" => sanitizer.answer(argument),
+            "asked" => {
+                let asked = mm_server::asked::taken()
+                    .into_iter()
+                    .map(|(method, path, part, name)| serde_json::json!([method, path, part, name]))
+                    .collect();
+                format!("asked {}", mm_server::json::dumps(&Value::Array(asked)))
+            }
             other => format!("unknown command {other:?}"),
         };
         say(&answer);

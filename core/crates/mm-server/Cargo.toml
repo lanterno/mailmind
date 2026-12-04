@@ -51,6 +51,10 @@ sha2.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 tower-service.workspace = true
 
+[features]
+# Each name a route asks of a request's body or query string, recorded for the served suites (`mm_server::asked`):
+# mm-served turns it on, and mailmind-server is never built with it.
+asked = []
 
 [dev-dependencies]
 tempfile.workspace = true

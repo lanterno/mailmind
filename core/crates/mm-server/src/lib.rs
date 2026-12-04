@@ -9,10 +9,12 @@
 //! `Outside`, asked before a file is opened or a host reached, the sanitizer a body's HTML goes through, and the
 //! nameservers a domain's mail servers are asked of.
 //! `mailmind-server` passes the real ones (`real::seams`); the test launcher (`mm-served`) passes a frozen clock, a
-//! Keychain of its own, a tripwire and a sanitizer it can take away.
+//! Keychain of its own, a tripwire and a sanitizer it can take away. The one exception is `asked`, the names each route
+//! reads of a request, recorded only in mm-served's build (the `asked` feature) and nothing in `mailmind-server`'s.
 
 pub mod answer;
 pub mod app;
+pub mod asked;
 pub mod body;
 // The calendar's use cases, bound.
 pub mod calendar_wiring;

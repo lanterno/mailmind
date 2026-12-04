@@ -98,8 +98,8 @@ pub(crate) async fn run(
     uri: &Uri,
     work: impl FnOnce(&App) -> Result<Value, Failure> + Send + 'static,
 ) -> Response<Body> {
-    let app = app.clone();
-    let done = tokio::task::spawn_blocking(move || work(&app)).await;
+    let (app, here) = (app.clone(), crate::asked::here());
+    let done = tokio::task::spawn_blocking(move || here.carried(|| work(&app))).await;
     match done.unwrap_or(Err(Failure::Fault(Fault::new("Panicked")))) {
         Ok(value) => answer::json(200, &value),
         Err(failure) => answer::failure(&failure, method.as_str(), uri.path()),

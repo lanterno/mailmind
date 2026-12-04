@@ -4,9 +4,12 @@
 
 use mm_kernel::errors::Problem;
 
-/// The query string's names and their first values, in the order the names first came.
+use crate::asked::{self, Here, Part};
+
+/// The query string's names and their first values, in the order the names first came, and the request it came with,
+/// whose route each name read is asked of (`asked`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Query(Vec<(String, String)>);
+pub struct Query(Vec<(String, String)>, Here);
 
 impl Query {
     /// The pairs of `query`, read as Latin-1 and parted at `&`: one with no `=` or no value is left out, `+` is a
@@ -24,11 +27,12 @@ impl Query {
                 first.push((name, unquote(&value.replace('+', " "))));
             }
         }
-        Query(first)
+        Query(first, asked::here())
     }
 
     /// The value given for `name`, None when none was or it was blank.
     pub fn text(&self, name: &str) -> Option<&str> {
+        self.1.ask(Part::Query, name);
         self.0.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
     }
 

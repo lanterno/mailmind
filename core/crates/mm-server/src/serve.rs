@@ -132,7 +132,7 @@ pub async fn answer(app: &App, routes: Router, request: Request<Body>) -> Respon
             // Someone is here: a request past the perimeter, for the cost governor's presence gate.
             app.assistant.touched(&path);
             let mut routes = routes;
-            match routes.call(request).await {
+            match crate::asked::within(method.as_str(), &path, routes.call(request)).await {
                 Ok(response) => response,
                 Err(never) => match never {},
             }

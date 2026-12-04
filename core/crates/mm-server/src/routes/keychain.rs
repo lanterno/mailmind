@@ -37,6 +37,7 @@ fn kept(set: bool) -> Value {
 /// The secret a body gives as text under `name`, taken out of it whole, so it is wiped once kept; anything else is the
 /// `bad request` (a `str` its schema requires).
 fn typed(mut body: Map<String, Value>, name: &str) -> Result<Secret, Problem> {
+    crate::asked::ask(crate::asked::Part::Body, name);
     match body.remove(name) {
         Some(Value::String(typed)) => Ok(Secret::new(typed)),
         _ => Err(Problem::bad_request()),

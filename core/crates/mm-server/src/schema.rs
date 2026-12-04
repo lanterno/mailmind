@@ -7,6 +7,7 @@
 use mm_kernel::errors::Problem;
 use serde_json::{Map, Number, Value};
 
+use crate::asked::{self, Part};
 use crate::query;
 
 /// What a client's numbers hold: a sum on one still fits a row's 64 bits.
@@ -62,14 +63,14 @@ pub fn optional(
     take: impl Fn(&Value) -> Option<Value>,
     dumped: &mut Map<String, Value>,
 ) -> Result<(), Problem> {
-    match body.get(name) {
+    match given(body, name) {
         None => Ok(()),
         Some(Value::Null) => {
             dumped.insert(name.to_owned(), Value::Null);
             Ok(())
         }
         Some(given) => {
-            let taken = take(given).ok_or_else(Problem::bad_request)?;
+            let taken = asked::inside(name, || take(given)).ok_or_else(Problem::bad_request)?;
             dumped.insert(name.to_owned(), taken);
             Ok(())
         }
@@ -82,5 +83,11 @@ pub fn required(
     name: &str,
     take: impl Fn(&Value) -> Option<Value>,
 ) -> Result<Value, Problem> {
-    body.get(name).and_then(take).ok_or_else(Problem::bad_request)
+    given(body, name).and_then(|value| asked::inside(name, || take(value))).ok_or_else(Problem::bad_request)
+}
+
+/// What `body` says for `name`, a null included, for a route that reads a field by hand: the route asked it.
+pub fn given<'a>(body: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
+    asked::ask(Part::Body, name);
+    body.get(name)
 }

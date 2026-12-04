@@ -11,12 +11,13 @@ use mm_kernel::errors::Problem;
 use serde_json::{Map, Value};
 
 use crate::answer;
+use crate::asked::{self, Here, Part};
 use crate::problem;
 use crate::serve::body_cap;
 
-/// The fields of a POST's body.
+/// The fields of a POST's body, and the request they came with, whose route each field read is asked of (`asked`).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Fields(Map<String, Value>);
+pub struct Fields(Map<String, Value>, Here);
 
 /// Why a body wasn't read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +50,7 @@ pub async fn read(request: Request<Body>) -> Result<Fields, Unread> {
 pub async fn object(path: &str, headers: &HeaderMap, body: Body) -> Result<Map<String, Value>, Box<Response<Body>>> {
     let cap = usize::try_from(body_cap(&Method::POST, path)).unwrap_or(usize::MAX);
     match taken(body, cap, headers.contains_key(header::CONTENT_LENGTH)).await {
-        Ok(Fields(fields)) => Ok(fields),
+        Ok(Fields(fields, _)) => Ok(fields),
         Err(unread) => Err(Box::new(unread.answer())),
     }
 }
@@ -59,10 +60,10 @@ pub async fn object(path: &str, headers: &HeaderMap, body: Body) -> Result<Map<S
 async fn taken(body: Body, cap: usize, declared: bool) -> Result<Fields, Unread> {
     let Ok(bytes) = axum::body::to_bytes(body, cap).await else { return Err(Unread::TooLarge) };
     if !declared || bytes.is_empty() {
-        return Ok(Fields::default());
+        return Ok(Fields(Map::new(), asked::here()));
     }
     match serde_json::from_slice::<Value>(&bytes) {
-        Ok(Value::Object(fields)) => Ok(Fields(fields)),
+        Ok(Value::Object(fields)) => Ok(Fields(fields, asked::here())),
         _ => Err(Unread::NotAnObject),
     }
 }
@@ -91,14 +92,20 @@ const MOST: i64 = 1 << 53;
 const LARGER: f64 = 9_007_199_254_740_994.0;
 
 impl Fields {
+    /// What the body says for `name`, the route asked it.
+    fn at(&self, name: &str) -> Option<&Value> {
+        self.1.ask(Part::Body, name);
+        self.0.get(name)
+    }
+
     /// What the body says for `name`, a null included; None where it says nothing.
     pub fn given(&self, name: &str) -> Option<&Value> {
-        self.0.get(name)
+        self.at(name)
     }
 
     /// A `Number | None` field: None where it is left out or null, and the `bad request` refusal where it isn't one.
     pub fn number(&self, name: &str) -> Result<Option<i64>, Problem> {
-        match self.0.get(name) {
+        match self.at(name) {
             None | Some(Value::Null) => Ok(None),
             Some(given) => as_int(given).map(Some).ok_or_else(Problem::bad_request),
         }
@@ -112,7 +119,7 @@ impl Fields {
     /// A `str | None` field: a JSON string, else None where it is left out or null; anything else is refused, a
     /// number included.
     pub fn text(&self, name: &str) -> Result<Option<&str>, Problem> {
-        match self.0.get(name) {
+        match self.at(name) {
             None | Some(Value::Null) => Ok(None),
             Some(Value::String(text)) => Ok(Some(text)),
             Some(_) => Err(Problem::bad_request()),
@@ -126,7 +133,7 @@ impl Fields {
 
     /// A `Flag | None` field (`StrictBool`): true or false, else None where it is left out or null.
     pub fn flag(&self, name: &str) -> Result<Option<bool>, Problem> {
-        match self.0.get(name) {
+        match self.at(name) {
             None | Some(Value::Null) => Ok(None),
             Some(Value::Bool(on)) => Ok(Some(*on)),
             Some(_) => Err(Problem::bad_request()),
@@ -143,12 +150,12 @@ impl Fields {
 
     /// A `list[Model] | None` field, each item read by `item`: None where it is left out or null.
     pub fn list<T>(&self, name: &str, item: impl Fn(&Fields) -> Result<T, Problem>) -> Result<Option<Vec<T>>, Problem> {
-        match self.0.get(name) {
+        match self.at(name) {
             None | Some(Value::Null) => Ok(None),
             Some(Value::Array(items)) => items
                 .iter()
                 .map(|one| match one {
-                    Value::Object(fields) => item(&Fields(fields.clone())),
+                    Value::Object(fields) => asked::inside(name, || item(&Fields(fields.clone(), self.1.clone()))),
                     _ => Err(Problem::bad_request()),
                 })
                 .collect::<Result<Vec<T>, Problem>>()

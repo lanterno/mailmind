@@ -11,11 +11,12 @@ use axum::http::{Method, Response};
 use mm_kernel::errors::Problem;
 use serde_json::{Map, Value};
 
+use crate::asked::{self, Here, Part};
 use crate::{answer, problem, query, serve};
 
-/// A POST's JSON object.
+/// A POST's JSON object, and the request it came with, whose route each field read is asked of (`asked`).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Posted(pub Map<String, Value>);
+pub struct Posted(pub Map<String, Value>, pub Here);
 
 /// The body of `request`, or the answer that refuses it: a 413 once it runs past the cap, and the `bad request` 400
 /// for what isn't a JSON object.
@@ -26,12 +27,12 @@ pub async fn read(request: Request) -> Result<Posted, Box<Response<Body>>> {
         return Err(Box::new(answer::problem_document(413, &problem::blank(413, "payload too large"))));
     };
     if !declared || body.is_empty() {
-        return Ok(Posted::default());
+        return Ok(Posted(Map::new(), asked::here()));
     }
     // A UTF-8 byte order mark may come before the text.
     let text = body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&body);
     match serde_json::from_slice::<Value>(text) {
-        Ok(Value::Object(fields)) => Ok(Posted(fields)),
+        Ok(Value::Object(fields)) => Ok(Posted(fields, asked::here())),
         _ => Err(Box::new(answer::problem(&Problem::bad_request()))),
     }
 }
@@ -56,10 +57,12 @@ pub fn as_int(value: &Value) -> Option<i64> {
 impl Posted {
     /// Whether the request said `name` at all, null included.
     pub fn has(&self, name: &str) -> bool {
+        self.1.ask(Part::Body, name);
         self.0.contains_key(name)
     }
 
     pub fn get(&self, name: &str) -> Option<&Value> {
+        self.1.ask(Part::Body, name);
         self.0.get(name).filter(|v| !v.is_null())
     }
 
