@@ -1,7 +1,8 @@
 //! The body backfill (`backfill` and `body_backfill`): each account in turn at about four dozen messages a round,
 //! newest first, a folder's dozen in a FETCH; none older than twelve months; a busy gate ending only its account's
 //! turn; a lost connection resting its account for a minute and setting each message it fell on aside a little longer
-//! each time, each alone from then on; a body not given waiting six hours; and when the next round is due. Against a
+//! each time, each alone from then on; a login that fails resting its account and setting no message aside; a body not
+//! given waiting six hours; and when the next round is due. Against a
 //! store and a fetch in memory, on a clock the test moves.
 
 #![allow(clippy::unwrap_used)]
@@ -73,6 +74,8 @@ struct Mail {
     kept: Mutex<HashSet<i64>>,
     server: Mutex<HashMap<i64, Server>>,
     held: Mutex<HashSet<String>>,
+    /// The accounts whose server can't be reached, or won't let the login in: nothing is asked for.
+    unreached: Mutex<HashSet<String>>,
     tried: Mutex<Vec<(String, String, Vec<i64>)>>,
 }
 
@@ -129,6 +132,9 @@ impl BackfillFetch for Mail {
         self.tried.lock().unwrap().push((account.to_owned(), folder.to_owned(), pks.clone()));
         if self.held.lock().unwrap().contains(account) {
             return Tried::Busy;
+        }
+        if self.unreached.lock().unwrap().contains(account) {
+            return Tried::Unreached;
         }
         let server = self.server.lock().unwrap();
         let does = |pk: &i64| server.get(pk).copied().unwrap_or(Server::Gives);
@@ -311,6 +317,26 @@ fn a_lost_connection_rests_its_account_a_minute_and_each_message_it_fell_on_goes
     mail.server(2, Server::Gives);
     assert_eq!(backfill.round().unwrap(), BACKLOG_WAIT);
     assert_eq!(mail.tried_pks(), [vec![2]]);
+    assert_eq!(backfill.round().unwrap(), CAUGHT_UP_WAIT);
+}
+
+#[test]
+fn a_login_that_fails_rests_its_account_a_minute_and_sets_none_of_its_messages_aside() {
+    let mail = Mail::new(&[(ADA, inbox(1..=3)), (BEA, inbox(21..=21))]);
+    mail.unreached.lock().unwrap().insert(ADA.to_owned());
+    let (backfill, clock) = backfill(&mail, &[ADA, BEA]);
+    assert_eq!(backfill.round().unwrap(), BACKLOG_WAIT);
+    assert_eq!(mail.tried_pks(), [range(1, 3), vec![21]]);
+    // Ada rests, as after a lost connection.
+    assert_eq!(backfill.round().unwrap(), UNREACHABLE_REST);
+    clock.shift(59);
+    backfill.round().unwrap();
+    assert!(mail.tried().is_empty());
+    // Her server answers again: her messages, none of them set aside, go together as they went before.
+    mail.unreached.lock().unwrap().clear();
+    clock.shift(1);
+    assert_eq!(backfill.round().unwrap(), BACKLOG_WAIT);
+    assert_eq!(mail.tried_pks(), [range(1, 3)]);
     assert_eq!(backfill.round().unwrap(), CAUGHT_UP_WAIT);
 }
 

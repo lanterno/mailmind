@@ -1,7 +1,8 @@
 //! The body backfill on the Rust server (#5), against an IMAP server on loopback: a folder's dozen in one FETCH of
 //! their openings, on the connection the account's jobs share; none older than twelve months; a message too large to
-//! keep whole keeping its opening's text, its attachment fetched when it is opened; and an opening a sync read that held
-//! its whole message kept as its body, so the backfill fetches only the Inbox's mail a sync read cut off.
+//! keep whole keeping its opening's text, its attachment fetched when it is opened; an opening a sync read that held
+//! its whole message kept as its body, so the backfill fetches only the Inbox's mail a sync read cut off; and a server
+//! that can't be reached resting its account with no message set aside.
 
 #![allow(clippy::unwrap_used)]
 
@@ -156,4 +157,26 @@ fn a_sync_keeps_each_opening_that_held_its_whole_message_and_the_backfill_fetche
     let opened = w.app.reading.bodies.message_body(w.pk(ADA, "INBOX", 1), false).unwrap();
     assert_eq!(opened["text"].as_str().unwrap().trim(), "Note 1 says hello.");
     assert!(w.imap.since(mark, ADA).iter().all(|c| !c.starts_with("UID FETCH")), "{:?}", w.imap.since(mark, ADA));
+}
+
+#[test]
+fn a_server_that_cant_be_reached_rests_the_account_and_sets_none_of_its_messages_aside() {
+    let imap = Imap::start();
+    imap.add(ADA, "INBOX", []);
+    imap.add(ADA, "Archive", (1..=3).map(|uid| (uid, note(uid))));
+    let w = world(imap, &[ADA], &[]);
+    stored_without_bodies(&w, "Archive", &[(1, 3 * HOUR), (2, 2 * HOUR), (3, HOUR)]);
+    // The server is away: each connection hears BYE as it opens, before anything is asked for.
+    w.imap.away(true);
+    let mark = w.imap.mark();
+    assert_eq!(w.app.backfill.round().unwrap(), mm_mailbox::body_backfill::UNREACHABLE_REST);
+    assert!(openings_asked(&w, mark).is_empty());
+    // Back, once the account's rest is over: the folder's three go together in one FETCH, none of them set aside to
+    // go alone.
+    w.imap.away(false);
+    w.clock.shift(mm_mailbox::body_backfill::UNREACHABLE_REST);
+    let mark = w.imap.mark();
+    w.app.backfill.round().unwrap();
+    assert_eq!(openings_asked(&w, mark), ["3,2,1"]);
+    assert!((1..=3).all(|uid| fetched(&w, "Archive", uid)));
 }
