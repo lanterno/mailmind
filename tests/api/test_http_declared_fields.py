@@ -18,10 +18,14 @@ ALSO = {"/api/move": {"to": "Archive"}, "/api/thread/move": {"to": "Archive"}, "
         "/api/views": {"verb": "create", "name": "Lin", "q": "from:lin@example.test", "id": None},
         "/api/snippets": {"verb": "save", "trigger": "hi", "text": "Hello"},
         "/api/ai/key": {"provider": "anthropic", "key": "sk-ant-test-0000"},
-        "/api/sender/images": {"address": "lin@example.test"}}
-# Fields the document gives no kind: an account's are worded by the use case, which says what is wrong with each.
-NO_KIND = {(path, name) for path in ("/api/accounts/add", "/api/accounts/edit")
-           for name in ("credential", "host", "port", "smtp_host", "smtp_port", "type")}
+        "/api/sender/images": {"address": "lin@example.test"},
+        # An address no account has, refused only as its host is judged, last: what is wrong with a field before is
+        # refused in its own words, and no account is added.
+        "/api/accounts/add": {"email": "new@example.test", "credential": {"style": "proton_bridge"}}}
+# Fields an account's use case reads, not the route: it refuses a wrong kind as it does a wrong value, in its own words
+# (a `refused` problem saying what is wrong), not the bad request a field's reading gives.
+WORDED = {(path, name) for path in ("/api/accounts/add", "/api/accounts/edit")
+          for name in ("credential", "host", "port", "smtp_host", "smtp_port", "type")}
 # Routes whose good body is itself the bad request, so a field's refusal shows nothing: a tidy's undo names a tidy the
 # walk hasn't made.
 REFUSED_ANYWAY = {"/api/tidy/undo"}
@@ -72,24 +76,35 @@ def bad_request(r):
     return (r.status, r.body) == (400, problems.BAD_REQUEST)
 
 
+def worded(r, good):
+    """A refusal in a use case's own words, which the body the route takes (`good`'s answer) wasn't given."""
+    return r.status == 400 and isinstance(r.body, dict) and r.body.get("type") == "/problems/refused" \
+        and (r.status, r.body) != (good.status, good.body)
+
+
 # The walk posts every route once for each field it names: a few hundred requests.
 @pytest.mark.timeout(900)
 def test_every_field_the_document_declares_is_read_as_the_kind_it_says(app, world, ai):
     unread, unreached, held = [], [], 0
     for path, schema in walked():
         body = taken(world, path, schema)
-        refused_anyway = bad_request(app.post(route_tables.concrete(path), body))
+        good = app.post(route_tables.concrete(path), body)
+        refused_anyway = bad_request(good)
+        if path == "/api/accounts/add" and good.status == 200:
+            unreached.append((path, "added an account, so what comes next is refused as one that exists"))
+            continue
         if refused_anyway != (path in REFUSED_ANYWAY):
             unreached.append((path, "is refused whatever it holds" if refused_anyway else "is in REFUSED_ANYWAY and is taken"))
             continue
         for name, field in schema.get("properties", {}).items():
             found = kinds(field)
-            if (found is None) != ((path, name) in NO_KIND):
-                unread.append((path, name, "has no kind in the document" if found is None else "is in NO_KIND and has one"))
-            elif found is not None and not refused_anyway:
+            if found is None:
+                unread.append((path, name, "has no kind in the document"))
+            elif not refused_anyway:
                 wrong = 5 if "object" in found else {"a": 1}
-                if not bad_request(app.post(route_tables.concrete(path), {**body, name: wrong})):
-                    unread.append((path, name, f"took {wrong!r}"))
+                r = app.post(route_tables.concrete(path), {**body, name: wrong})
+                if not (worded(r, good) if (path, name) in WORDED else bad_request(r)):
+                    unread.append((path, name, f"took {wrong!r}: {r.status} {r.body!r}"))
                 held += 1
     app.settle(120)
     assert not unreached
