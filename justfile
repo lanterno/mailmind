@@ -1,15 +1,13 @@
 # MailMind — common commands. `just` with no argument lists everything.
-# Everything runs through uv, which installs the runtime packages and dev tools on first use, and
-# through `uv run python -m mailmind`, which says what each command does.
-
-py := "uv run python"
+# The app is the Rust server (core/crates/mm-server) and the page it serves (web/). The tests are pytest's, which uv
+# runs with the dev tools it installs on first use.
 
 _default:
     @just --list --unsorted
 
-# Install everything the checks and the app use: the Python packages, node_modules, Chromium, osv-scanner
+# Install everything the checks and the app use: the test tools, node_modules, Chromium, osv-scanner
 setup: _web-deps
-    @command -v cargo >/dev/null || { echo 'Rust builds the leaves the app shares with the core: install it from https://rustup.rs' >&2; exit 1; }
+    @command -v cargo >/dev/null || { echo 'Rust builds the app: install it from https://rustup.rs' >&2; exit 1; }
     uv sync
     uv run playwright install chromium
     command -v osv-scanner >/dev/null || brew install osv-scanner
@@ -18,47 +16,46 @@ setup: _web-deps
 _web-deps:
     cd web && (test node_modules/.package-lock.json -nt package-lock.json || npm ci --no-audit --no-fund)
 
+# The server, built for use: core/target/release/mailmind-server
+_server:
+    cargo build -q --release --manifest-path core/Cargo.toml -p mm-server
+
+# The server as the tests start it: core/target/debug/mm-served, the launcher that runs core/crates/mm-server behind
+# the suites' line protocol (tests/support/served.py)
+_served:
+    cargo build -q --manifest-path core/Cargo.toml -p mm-served
+
 # ── run ───────────────────────────────────────────────────────────────────────
 
-# Build the app, then run it (default http://127.0.0.1:8721)
-run port="": build-web
-    {{py}} -m mailmind serve {{port}}
-
-# The whole app on fictional mail, with fake servers and a temp data directory: nothing of yours is read or changed
-demo port="": build-web
-    {{py}} tests/support/demo.py {{port}}
+# Build the app and the server, then run it on your data (default http://127.0.0.1:8721)
+run port="": build-web _server
+    core/target/release/mailmind-server {{port}}
 
 # Run read-only: nothing written to a mail server (sends and moves wait), no background sync or AI
-dev port="": build-web
-    MAILMIND_PROFILE=read-only {{py}} -m mailmind serve {{port}}
+dev port="": build-web _server
+    MAILMIND_PROFILE=read-only core/target/release/mailmind-server {{port}}
 
-# Run with persistent IMAP connections + multi-folder sync (both default-off)
-run-fast port="": build-web
-    MAILMIND_POOL=1 MAILMIND_WARM_FOLDERS=1 {{py}} -m mailmind serve {{port}}
-
-# Build the app and the Rust server, then run the Rust server on your data in place of the Python one (same port and
-# database; run one of them at a time). MAILMIND_PROFILE=read-only works as it does for `just dev`
-run-rust port="": build-web
-    cargo build -q --release --manifest-path core/Cargo.toml -p mm-server
-    core/target/release/mailmind-server {{port}}
+# The whole app on fictional mail and fake servers, in a temp directory: nothing of yours is read or changed
+demo port="8721": build-web _served
+    uv run python tests/support/demo.py {{port}}
 
 # ── checks ────────────────────────────────────────────────────────────────────
 
 # Everything a change should pass before committing
-verify: lint compile test check-frontend check-web core-verify test-rust audit check-apple-api
+verify: lint test-full check-frontend check-web core-verify audit check-apple-api
 
-# Every test but the browser's and Dovecot's, a process for each core (pytest-xdist). Pick some with `just test -k hardening`;
-# `just test -n0` runs them in this one process
-test *args:
+# Every test but the browser's, against the server as a program, a process for each core (pytest-xdist). Pick some with
+# `just test -k hardening`; `just test -n0` runs them in this one process
+test *args: _served
     uv run pytest -n auto {{args}}
 
 # Every test, the browser's included, four processes at a time: each runs a Chromium, which keeps cores of its own busy, and
 # with a process for each core the browser tests' waits run out. `just test-full -n0` runs them in one
-test-full *args: setup
+test-full *args: _web-deps _served
     uv run pytest -n 4 --browser {{args}}
 
 # Only the browser tests, which drive the app in Chromium, four processes at a time as test-full runs them
-test-browser *args: setup
+test-browser *args: _web-deps _served
     uv run pytest -n 4 --browser tests/e2e/browser {{args}}
 
 # The end-to-end scenarios (tests/scenarios): the app through a client on a fictional world, the page on the Rust server
@@ -87,41 +84,9 @@ mm *args: _web-deps
     if [ "${1:-}" = up ]; then cargo build -q --manifest-path core/Cargo.toml -p mm-served; fi
     uv run python tests/framework/mm "$@"
 
-# The MailSession contract against a real IMAP server, Dovecot in Docker, through each adapter.
-# Needs Docker running; the first run pulls the image. One process, as one container serves the run.
-test-dovecot *args:
-    uv run pytest --dovecot tests/contract/test_mail_session_dovecot.py {{args}}
-
-# The served tests on the Rust server's ledger (tests/support/rust_ledger.txt), against the Rust server: mm-served, the
-# launcher that runs core/crates/mm-server behind the suites' line protocol
-test-rust *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cargo build -q --manifest-path core/Cargo.toml -p mm-served
-    export MAILMIND_TEST_SERVER="$PWD/core/target/debug/mm-served" MAILMIND_TEST_LEDGER="$PWD/tests/support/rust_ledger.txt"
-    listed=()
-    while IFS= read -r test; do listed+=("$test"); done < <(grep -v '^#' tests/support/rust_ledger.txt | grep .)
-    uv run pytest -n 4 --browser "${listed[@]}" {{args}}
-
-# Every served test (tests/api and tests/e2e/browser) against the Rust server, with those off the ledger
-# expected to fail: one that passes errors with XPASS(strict), and goes on the ledger
-test-rust-all *args: setup
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cargo build -q --manifest-path core/Cargo.toml -p mm-served
-    export MAILMIND_TEST_SERVER="$PWD/core/target/debug/mm-served" MAILMIND_TEST_LEDGER="$PWD/tests/support/rust_ledger.txt"
-    uv run pytest -n 4 --browser -rfE tests/api tests/e2e/browser {{args}}
-
-# Undefined names, unused imports and pyflakes' other checks, run by ruff; then the import rules
-# between the mailmind package's layers (import-linter; the contracts are in pyproject.toml), then types (pyright)
+# Undefined names, unused imports and pyflakes' other checks over the tests and the scripts, run by ruff
 lint:
     uv run ruff check
-    uv run lint-imports --no-cache --no-logo
-    uv run pyright
-
-# Byte-compile the mailmind package without running it
-compile:
-    {{py}} -m compileall -q mailmind && echo "compile ok"
 
 # Reject raw control bytes in the app's source and an inline script in its page, parse theme.js (needs node) and balance the CSS
 check-frontend:
@@ -173,14 +138,13 @@ audit:
     command -v osv-scanner >/dev/null || { echo "audit: osv-scanner is missing: brew install osv-scanner" >&2; exit 1; }
     req=$(mktemp)
     trap 'rm -f "$req"' EXIT
-    # Not the leaves built from core/crates/mm-py, which has no hash to check: their Rust is in core/Cargo.lock below.
-    uv export --frozen --format requirements-txt --all-groups --no-emit-project --no-emit-local -q -o "$req"
+    uv export --frozen --format requirements-txt --all-groups --no-emit-project -q -o "$req"
     uv run pip-audit --strict --require-hashes --disable-pip --progress-spinner off -r "$req"
     osv-scanner scan source --lockfile uv.lock --lockfile web/package-lock.json --lockfile core/Cargo.lock \
         --lockfile shells/web/package-lock.json --lockfile shells/desktop/package-lock.json \
         --lockfile shells/desktop/src-tauri/Cargo.lock
 
-# Build the app, its files named by their content, into mailmind/http/dist (needs node). It doesn't exist without this:
+# Build the app, its files named by their content, into web/dist (needs node). It doesn't exist without this:
 # with nothing built, `/` answers 404 and says to run this.
 build-web: _web-deps
     cd web && npx vite build
@@ -199,109 +163,11 @@ _api-types dir:
     core/target/debug/mailmind-server page-limits > "{{dir}}/limits.gen.ts"
     web/gen-api/node_modules/.bin/openapi-typescript api/openapi.json -o "{{dir}}/schema.gen.ts" --default-non-nullable false
 
-# ── mail ──────────────────────────────────────────────────────────────────────
-
-# Verify credentials resolve, per account (prints ok/fail, never secrets)
-check-config:
-    {{py}} -m mailmind check
-
-# The connected accounts
-accounts:
-    {{py}} -m mailmind accounts
-
-# Pull mail.  just sync all 90   |   just sync you@x.com 30
-sync target="all" days="90":
-    {{py}} -m mailmind sync {{target}} {{days}}
-
-# Summarize the last 30 days' mail with no summary yet, at full price (with no API key, AI is off)
-assess limit="2000" workers="3":
-    {{py}} -m mailmind assess {{limit}} {{workers}}
-
-# Send the last 30 days' mail with no summary yet as a batch, at half price; run again to bring in its answers
-backfill:
-    {{py}} -m mailmind assess --batch
-
-# INBOX + Trash counts
-status target="all":
-    {{py}} -m mailmind status {{target}}
-
-# Every folder with message/unseen counts
-inventory target="all":
-    {{py}} -m mailmind inventory {{target}}
-
-# Classify the live inbox and show what a sweep would trash
-plan target="all":
-    {{py}} -m mailmind plan {{target}}
-
-# Preview a junk sweep — ALWAYS run this before `sweep`
-sweep-dry target="all":
-    {{py}} -m mailmind sweep {{target}} --dry
-
-# Move junk to Trash. Mutates real mailboxes; recorded in the audit trail, in the database
-sweep target:
-    {{py}} -m mailmind sweep {{target}}
-
-# Learned rules
-rules:
-    {{py}} -m mailmind rules
-
-# Always keep a sender or domain
-keep +tokens:
-    {{py}} -m mailmind rules keep {{tokens}}
-
-# Always trash a sender or domain
-block +tokens:
-    {{py}} -m mailmind rules block {{tokens}}
-
-# Forget a keep or block; expiry stays
-unrule +tokens:
-    {{py}} -m mailmind rules remove {{tokens}}
-
-# Expire a sender/domain's INBOX mail after N hours (0 clears).  just expire-after github.com 72
-expire-after token hours:
-    {{py}} -m mailmind rules expire {{token}} {{hours}}
-
-# Preview what the expiry rules would move to Trash right now
-expire-dry target="all":
-    {{py}} -m mailmind expire {{target}} --dry
-
-# Move INBOX mail past its expiry rule to Trash (the server also does this hourly)
-expire target="all":
-    {{py}} -m mailmind expire {{target}}
-
-# The saved views, built-ins marked *
-views:
-    {{py}} -m mailmind views
-
 # ── data ──────────────────────────────────────────────────────────────────────
 
 # Try the next start's migrations on a copy of the database: counts and checks only, never contents
-db-check-upgrade *args:
-    {{py}} -m mailmind db check-upgrade {{args}}
-
-# Give back the room freed in the database file, with MailMind stopped (owner only)
-db-compact *args:
-    {{py}} -m mailmind db compact {{args}}
-
-# What the Claude API cost each day, by feature, from the usage ledger (`just ai-usage --days 30`)
-ai-usage *args:
-    {{py}} -m mailmind ai usage {{args}}
-
-# What an export would contain, without writing anything
-export-plan:
-    {{py}} -m mailmind export --format plan
-
-# Lossless per-message .eml files (read-only; never touches IMAP)
-export-eml out="/tmp/mailmind-export":
-    {{py}} -m mailmind export --format eml --out {{out}} --attachments
-
-# Standard mbox archives
-export-mbox out="/tmp/mailmind-export":
-    {{py}} -m mailmind export --format mbox --out {{out}}
-
-# A consistent snapshot of the database
-export-db out="/tmp/mailmind-export":
-    {{py}} -m mailmind export --format db --out {{out}}
+db-check-upgrade *args: _server
+    core/target/release/mailmind-server db check-upgrade {{args}}
 
 # ── the clients ───────────────────────────────────────────────────────────────
 # The Rust core every client runs (core/). Needs Rust: the toolchain is pinned in core/rust-toolchain.toml.
