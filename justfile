@@ -58,6 +58,11 @@ test-full *args: _web-deps _served
 test-browser *args: _web-deps _served
     uv run pytest -n 4 --browser tests/e2e/browser {{args}}
 
+# The sanitizer's output as Chromium, Firefox and WebKit each parse it, installing the two `setup` leaves out (about 300 MB)
+test-engines *args: _web-deps _served
+    uv run playwright install firefox webkit
+    uv run pytest -n 4 --browser tests/e2e/browser/test_sanitize_in_browsers.py {{args}}
+
 # The end-to-end scenarios (tests/scenarios): the app through a client on a fictional world, the page on the Rust server
 # and MailMind Dev through its driver (built once into shells/apple/build), four processes at a time. `--client mac` (or
 # page) runs one client; `just e2e -m compose` runs one feature; `just e2e tests/scenarios/compose/test_reply.py --keep`
