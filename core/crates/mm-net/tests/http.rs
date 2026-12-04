@@ -1,6 +1,5 @@
-//! One HTTP exchange's limits against peers on loopback that send what no well-behaved server would
-//! (`tests/contract/test_chat_limits_contract.py`): an attempt's time limit is a deadline for all of it, however the
-//! peer trickles its answer in, and an answer runs to 32 MiB at most.
+//! One HTTP exchange's limits against peers on loopback that send what no well-behaved server would: an attempt's time
+//! limit is a deadline for all of it, however the peer trickles its answer in, and an answer runs to 32 MiB at most.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

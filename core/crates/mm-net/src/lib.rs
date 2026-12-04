@@ -22,8 +22,7 @@ use std::time::{Duration, Instant};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
 
-/// Why a connection didn't go or was lost, by its class: the Python app's `UNREACHABLE`, where asking again later may
-/// help.
+/// Why a connection didn't go or was lost, by its class: the server wasn't reached, and asking again later may help.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lost(pub &'static str);
 

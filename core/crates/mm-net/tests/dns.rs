@@ -1,6 +1,6 @@
-//! A domain's mail servers, asked of a nameserver (`dns`), as tests/unit/accounts/test_mail_hosts.py holds the Python
-//! app's: the question as RFC 1035 writes it, the answer read with its names' compression followed and no further than
-//! it goes, and nameservers asked in turn. A nameserver is a thread on loopback, or bytes made here.
+//! A domain's mail servers, asked of a nameserver (`dns`): the question as RFC 1035 writes it, the answer read with its
+//! names' compression followed and no further than it goes, and nameservers asked in turn. A nameserver is a thread on
+//! loopback, or bytes made here.
 
 #![allow(clippy::unwrap_used)]
 

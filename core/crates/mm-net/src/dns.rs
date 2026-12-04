@@ -1,8 +1,7 @@
-//! A domain's mail servers, as its MX records name them, asked of a nameserver over UDP
-//! (`mailmind.accounts.adapters.mail_hosts`): one question, as RFC 1035 writes it, and the answer read with its names'
-//! compression followed and no further than it goes. The system resolves a name for its addresses alone, so the one
-//! record type is asked for here, of the nameservers `/etc/resolv.conf` lists (`nameservers`), which the caller reads
-//! and asks `Outside` about. Nothing is cached.
+//! A domain's mail servers, as its MX records name them, asked of a nameserver over UDP: one question, as RFC 1035
+//! writes it, and the answer read with its names' compression followed and no further than it goes. The system resolves
+//! a name for its addresses alone, so the one record type is asked for here, of the nameservers `/etc/resolv.conf`
+//! lists (`nameservers`), which the caller reads and asks `Outside` about. Nothing is cached.
 //!
 //! An answer counts only from the nameserver asked (the socket is connected to it), to the question asked (its id,
 //! the caller's at random, and its question match). A nameserver that is silent for the time given, or answers that

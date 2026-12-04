@@ -1,7 +1,7 @@
-//! TLS to a mail server, on ring (`imap_connection.tls_context`). Off this machine a server's certificate is verified:
-//! a chain to a root the system trusts, for the name the account gives, as the Python app's OpenSSL verifies it. On
-//! loopback the chain isn't checked, since Proton Bridge signs its own: the caller checks its pin before a credential
-//! is sent. Its signatures still are, so the server proves it holds the certificate's key.
+//! TLS to a mail server, on ring. Off this machine a server's certificate is verified: a chain to a root the system
+//! trusts, for the name the account gives. On loopback the chain isn't checked, since Proton Bridge signs its own: the
+//! caller checks its pin before a credential is sent. Its signatures still are, so the server proves it holds the
+//! certificate's key.
 
 use std::sync::{Arc, OnceLock};
 

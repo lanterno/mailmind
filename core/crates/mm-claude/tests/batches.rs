@@ -1,6 +1,5 @@
-//! The Message Batches API's calls against a stand-in on loopback (`tests/unit/assistant/test_ai_batches.py`'s
-//! adapter half): what a batch carries, that sending one is never retried, how one is asked about, read and removed, and
-//! that the key goes nowhere but the endpoint it was given for.
+//! The Message Batches API's calls against a stand-in on loopback: what a batch carries, that sending one is never
+//! retried, how one is asked about, read and removed, and that the key goes nowhere but the endpoint it was given for.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;

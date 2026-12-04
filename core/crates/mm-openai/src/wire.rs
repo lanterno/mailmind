@@ -137,7 +137,7 @@ pub fn without_thinking(text: &str) -> &str {
     text
 }
 
-/// Whether a value says something, as Python's truth does.
+/// Whether a value says something: null, false, 0 and an empty string, list or object don't.
 fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) | Some(Value::Bool(false)) => false,
