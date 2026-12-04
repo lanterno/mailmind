@@ -10,7 +10,7 @@ is the framework that runs the whole-app rings: its parts, its protocol, and wha
 
 In November 2026, eleven passes drove the Mac app as a person does: fake mail servers and a fake AI on loopback, keys
 and clicks posted into the running app, screenshots of every step. By then the project already had about 1,850 Rust tests,
-5,400 Python tests, 780 Vitest tests and 1,130 Mac tests. The passes still found well over a hundred bugs, about forty of
+5,400 pytest tests, 780 Vitest tests and 1,130 Mac tests. The passes still found well over a hundred bugs, about forty of
 them high or medium. The worst had shipped in every release: a long message was cut off after its first screen and its
 links did nothing, because the tests loaded the mail frame without the content security policy the app serves it with.
 
@@ -29,7 +29,7 @@ Sorted by kind, the high and medium findings say where the tests are thin:
 | Twins drifting apart | most fixes | Nearly every Mac fix had a twin bug in the page: link risk, event times, reply subjects, chips | Each surface has its own tests and its own copy of the rule |
 
 Two smaller findings matter beyond their count. Test runs of the Mac app once shared the owner's preferences domain,
-so a test could have changed a person's settings. And CI ran far less than `just verify` does (section 7).
+so a test could have changed a person's settings. And CI ran far less than `just verify` did.
 
 ## 2. Principles
 
@@ -61,8 +61,8 @@ what a lower ring already holds.
 
 | Ring | What it holds | How | Runs |
 | --- | --- | --- | --- |
-| R0 Core logic | Pure functions and domain rules: parsing, threading, classification, the grammar, the sanitizer, time words | Rust unit tests, property tests, fuzzing; the Python oracle while Python lives | Every PR, under 2 min; fuzzing nightly |
-| R1 Core contracts | What any MailMind server answers over HTTP; how the core talks to IMAP, SMTP, DNS and the AI providers | Served suites on both servers (`tests/api`), adapter contracts against the fakes and against Dovecot | Every PR (served), nightly (Dovecot, all-Rust) |
+| R0 Core logic | Pure functions and domain rules: parsing, threading, classification, the grammar, the sanitizer, time words | The core's own tests (`core/crates/*/tests`, `just core-verify`), property tests, fuzzing | Every PR, under 2 min; fuzzing nightly |
+| R1 Core contracts | What the MailMind server answers over HTTP; how the core talks to IMAP, SMTP, DNS and the AI providers | The served suites (`tests/api`) on the server as a program; each adapter's tests against a scripted server (`mm-smtp/tests/smtp.rs`, `mm-claude/tests/api.rs`, `mm-openai/tests/chat.rs`, `mm-mailbox/tests/session.rs`) | Every PR |
 | R2 Client logic | A client's models and words over a stand-in server | Swift tests over `FakeServer`, `DeskRoutes`, `FakeRoutes`; Vitest over stubs | Every PR |
 | R3 Client UI in process | Views, keys, focus, menus and windows, through the toolkit's own dispatch | A hosted Mac test target with the real app scene and menu bar; Playwright on the real build | Every PR (page), every merge (Mac) |
 | R4 Whole app, scripted | A person's flows end to end against a fake world, with the consistency oracle after each step | The Mac app launched with an in-app test driver; Playwright on the page; one scenario catalogue for both | Lane A on any Mac; lane B on every merge (section 4.5) |
@@ -71,12 +71,13 @@ what a lower ring already holds.
 
 ### 3.1 R0: core logic
 
-The core already has about 1,850 Rust tests, but no property tests, no fuzzing and no benchmarks of its own; its
-property tests are Python's Hypothesis, run against the core through `mailmind_leaves`.
+The core has about 1,900 Rust tests, most a file a subject under `core/crates/<crate>/tests/`, which `just core-verify`
+runs: examples, recorded answers (`mm-compose/tests/fixtures/resume_oracle.json`) and a few that draw their own inputs
+(`mm-imap/tests/quoting.rs`). It has no property-testing library, no fuzzing and no benchmarks of its own.
 
 - **Property tests in Rust** (`proptest`) for every parser and every rule with an algebra: addresses, the search
   grammar, threading, MIME and its parameters (ROADMAP #48), ICS and recurrence, relative times, the sanitizer's
-  invariants. Python's oracle tests stay until Python is retired, then their recorded answers become fixtures.
+  invariants.
 - **Fuzz targets** (`cargo-fuzz`, under `core/fuzz/`) for whatever reads bytes from outside: an IMAP response, a MIME
   message, an ICS file, HTML and CSS bodies, a List-Unsubscribe header, the search grammar, Markdown, the served protocol.
   Each target asserts more than "no panic": the sanitizer's output, for instance, must sanitize to itself. Corpora live in
@@ -89,18 +90,22 @@ property tests are Python's Hypothesis, run against the core through `mailmind_l
 
 ### 3.2 R1: core contracts
 
-The served suites (`tests/api`, 406 tests, and the browser suite on top) are the contract any server keeps, and the
-ledger holds the Rust server to it. Three changes make that contract stand on its own:
+The served suites (`tests/api`, 730 tests, and the browser suite's 498 on top) are the contract the server keeps:
+what it answers over HTTP, as a program, over a fictional world. The schema document, `api/openapi.json`, is part of
+it: each JSON answer a served test gets is held to the schema the document gives its route and status
+(`tests/support/schema_document.py`). Beneath them each adapter's own conversation is held in its crate, against a
+scripted server. Three things keep that contract standing on its own:
 
-- **A world builder in Rust.** Today the `world` fixture is synced by Python's ingest, and 27 of the 42 `tests/api` files
-  import `mailmind.*` to read or seed the database. A Rust `mm-world` builds the same worlds, and served tests read state
-  only through routes or a test-only route behind the served protocol. Then the contract outlives the Python server.
-- **Security suites on both servers.** The perimeter matrix, the walk of every POST route and the malformed-input cases
-  run in-process against Python only; the Rust server has 11 perimeter tests of its own. They move into `tests/api`
-  so both servers are held to one set (section 6).
-- **Fakes held to real servers.** The fake IMAP server is checked against itself, and against Dovecot only when someone
-  asks. The Dovecot contract runs nightly. Each server kind the fake imitates (Gmail's labels and All Mail, Proton
-  Bridge) gets recorded sessions from a real server, replayed against the fake, so its kindness shows up as a diff.
+- **The world is the server's own.** The `world` fixture's database is built by the server's sync
+  (`world.build_template`), and no test imports the server. A test reads or seeds what is stored through
+  `tests/support/stored.py`, on the schema `tests/golden/schema_v<N>.sql` pins. Still to do: served tests that read
+  state only through routes, or a test-only line of the served protocol, so that none names a table.
+- **The security suites are served.** The perimeter matrix, the walk of every POST route and the malformed-input
+  cases are in `tests/api`, and `mm-server/tests/perimeter.rs` holds each of the perimeter's checks on its own
+  (section 6).
+- **Fakes held to real servers.** Nothing holds the fake IMAP server to a real one yet. Each server kind the fake
+  imitates (Gmail's labels and All Mail, Proton Bridge) gets recorded sessions from a real server, replayed against
+  the fake, so its kindness shows up as a diff.
   Adding latency, slow reads, `[ALERT]`s and a login cap to the fakes lets R5 reproduce real servers' timing.
 
 ### 3.3 R2: client logic
@@ -117,7 +122,7 @@ This ring is in good shape on both clients. Two gaps:
 
 This is where most of the review's escapes would have been caught. The Mac test bundle compiles the app's sources into
 itself and runs with no host app, so the real `MailMindApp` scenes and menu bar never exist, and the process is never
-active. `Tests/RealKeys.swift` and `MailFrameTests.press` already emulate AppKit's key-equivalent step; that is the seed.
+active. `TestKit/RealKeys.swift` and `MailFrameTests.press` already emulate AppKit's key-equivalent step; that is the seed.
 
 - **A hosted test target**, `MailMindAppTests`, whose host is the app itself. The app's real `Commands` build the real
   menu bar, its scenes open real windows, and tests reach them through `NSApp`. This target needs an active session, so
@@ -161,11 +166,11 @@ in the framework [test-architecture.md](test-architecture.md) lays out:
 
 ### 3.6 R5: hostile and long
 
-- **Chaos.** `tests/e2e/test_chaos.py` grows into a scheduled run: random outages, drops mid-command, renumbering,
+- **Chaos.** A scheduled run: random outages, drops mid-command, renumbering,
   certificate changes, an AI that times out or refuses, a full disk, all under the oracle.
-- **Model-based runs.** The Hypothesis state machines over the command queue and Undo run with fresh seeds nightly
-  (`MAILMIND_MACHINE_RUNS=1500`). The same idea goes up a ring: a state machine whose actions are the scenario steps,
-  run against the launched app with the oracle after each step.
+- **Model-based runs.** A state machine over the command queue and Undo (moves, flag changes, outages, refusals,
+  crashes, syncs, Undo, Retry and Discard), drawn with fresh seeds nightly. The same idea goes up a ring: a state
+  machine whose actions are the scenario steps, run against the launched app with the oracle after each step.
 - **Soak.** An eight-hour run against a world that receives mail steadily, files and snoozes, with memory, handles and
   threads sampled every minute. A leak is any of them still growing over the last hours.
 - **Review passes.** Agent-driven passes keep their place, with a charter each time (an area, a kind of person, a
@@ -177,7 +182,7 @@ in the framework [test-architecture.md](test-architecture.md) lays out:
 macOS. Added:
 
 - **An upgrade matrix.** A database made by each shipped version (kept as fictional fixtures) opens in the new build,
-  migrates, and passes the oracle. `db check-upgrade` runs the same over a copy, as an owner step.
+  migrates, and passes the oracle. `just db-check-upgrade` runs the same over a copy, as an owner step.
 - **An update from the previous release** through Sparkle, in lane B: the old app finds the new appcast, installs it and
   relaunches.
 - **The launched-app scenarios on the release build**, not only the Debug one.
@@ -229,7 +234,7 @@ log, and the core's event log. CI uploads them.
 ## 5. Performance
 
 `budgets.toml` holds every limit. The core's four are measured on every core change (`mm-budgets`, on 100,000
-messages), the IMAP counts on every PR on both servers (`tests/api/test_budget_counts.py`), and the Mac's before each
+messages), the IMAP counts on every PR (`tests/api/test_budget_counts.py`), and the Mac's before each
 release (`just apple budgets`). The page's and the desktop's scripts write their numbers the same way, but nothing runs
 them on a schedule yet.
 
@@ -243,7 +248,7 @@ them on a schedule yet.
 | Sync | A first scan of an account; a delta sync; IDLE wake to row | `daily`, `large` |
 | Filing | Filing a 500-message conversation; Undo of it | shapes |
 | Search | Query latency at 100,000 and 1,000,000 | `large`, `huge` |
-| The server | p95 latency of every route on both servers | `daily` |
+| The server | p95 latency of every route | `daily` |
 | Memory | Idle; after scrolling; over an eight-hour soak | soak |
 | Size | The core library, the app, the page's bundle, the WASM | — |
 | AI | Calls and tokens per typical day, by feature, through the fake provider's ledger | `daily` |
@@ -269,8 +274,8 @@ such budget is measured in the lab:
 
 The deterministic counts have no tolerance: a count over its limit fails the PR.
 
-`tests/support/budgets.py` holds this rule, and `mm-budgets` the same for the core's entries. Its unit test reads the
-whole file: every entry has its fields, was within its limit when last measured, and is named by a script of its
+`tests/support/budgets.py` holds this rule, and `mm-budgets` the same for the core's entries. Its unit test
+(`tests/unit/test_budgets_file.py`) reads the whole file: every entry has its fields, was within its limit when last measured, and is named by a script of its
 section, or says it is measured by hand and how. Each shell's measure writes `name=value` lines, and
 `just apple budgets` judges the Mac's before a release ([releasing.md](releasing.md), step 3).
 
@@ -279,52 +284,48 @@ search. They replace the ad-hoc ratio tests where they can.
 
 ## 6. Security
 
-[security.md](security.md) states the model. Each claim in it gets a test, on both servers where it is a server's, and
-an owner in the table below.
+[security.md](security.md) states the model. Each claim in it gets a test, and an owner in the table below.
 
 | Claim | Holds today | Add |
 | --- | --- | --- |
-| Only loopback, only same-origin, only with the CSRF token | `tests/api/test_http_perimeter_matrix.py` on both servers: every route in the route table, and what no route matches, against 9 ways any request is wrong, 6 more for a POST and 2 for an API read, other sites' links and frames, other methods and 20 oddly written paths, each refused with the perimeter's 403 and nothing written, and an honest request reaching every route; each check on its own in `test_perimeter.py` (Python) and `perimeter.rs` (11, Rust) | |
-| A request that won't read gets a 400, never a 500 | `tests/api/test_http_malformed_input.py` on both servers: the cases, a walk of every POST route with junk in each field a route has choked on (72 routes, 4,968 posts), and one with junk in each field its body names, read from the route table (148 fields, 740 posts) | A fuzzer over routes and bodies |
-| The mail frame runs nothing of the mail's | Browser frame tests, sanitized and not; `MailFrameTests` | A WKWebView policy test of the Mac's configuration (JavaScript off in content, navigation decisions, the frame world); the same `wall` cases in WebKit and Chromium |
-| The sanitizer removes everything active | 24 attack classes; Python oracle; Rust tests; `test_sanitize_in_browsers.py`: the attacks, 31 mutation-XSS classics and 4,000 drawn inputs, each sanitized with images blocked and loaded, parsed by Chromium's own `DOMParser` (and Firefox's where installed), then serialized and parsed again, with nothing active in either tree; the output is its own sanitizing (`just test`) | Firefox and WebKit on CI; a fuzz target in the core |
-| Nothing hostile reaches IMAP or SMTP | `mailbox_arg`, `imap_quote`; `test_imap_wire`; `mm-imap/tests/quoting.rs` (every string of up to three risky pieces and 200,000 drawn ones, through `imap_quote`, `mailbox_arg` and `gmail_labels`: one token on one line that reads back as itself, or refused); SMTP refuses a command line with a CR or LF; `test_project_rules` (no value quoted by hand) | A fuzzer over the session's whole commands, and addresses through the builder's envelope |
-| Secrets stay secret | Keychain through stdin; scrubbed errors; logging tests; canaries in every world (`support/canaries.py`: the accounts' passwords, the fake providers' keys, a phrase in a body outside the Inbox), looked for after every test that makes one, on both servers, in the home's logs, the server's output, every answer and every request to an AI provider (`test_canaries`, `test_http_canaries`) | The same over crash reports, once there are any |
-| The database is encrypted at rest | `test_db_encryption`, `database_version.rs`; `mm-store/tests/damaged.rs` (a file of noise, one never encrypted, one cut short at four lengths, a damaged first page and a folder in its place are refused, never a panic, their bytes as they were; a damaged later page never panics or writes) | Migrations over a database whose content was made to mislead them; a backup after an account is removed holds none of its mail (ROADMAP #60) |
-| What goes to the AI is what the docs say | The governor and ledger tests; prompt wording; the injection corpus (`tests/fixtures/hostile/`, `test_http_prompt_injection`, both servers): nine messages that ask the assistant to file, trash, send, forward, reply, unsubscribe, change the Screener's rules or reveal other mail, a fake provider that does as they say, and every feature that reads mail held to changing nothing and sending nothing outside the asked mail | Triage by batch, and the opt-in jobs (Tidy, the brief and review written ahead) under the same corpus |
+| Only loopback, only same-origin, only with the CSRF token | `tests/api/test_http_perimeter_matrix.py`: every route in the schema document, and what no route matches, against 9 ways any request is wrong, 6 more for a POST and 2 for an API read, other sites' links and frames, other methods and 20 oddly written paths, each refused with the perimeter's 403 and nothing written, and an honest request reaching every route; each check on its own in `mm-server/tests/perimeter.rs` (11) | |
+| A request that won't read gets a 400, never a 500 | `tests/api/test_http_malformed_input.py`: the cases, a walk of every POST route with junk in each field a route has choked on (73 routes, 5,037 posts), and one with junk in each field its body names, read from the schema document (150 fields, 750 posts) | A fuzzer over routes and bodies |
+| The mail frame runs nothing of the mail's | Browser frame tests, sanitized and not (`tests/e2e/browser/test_mail_frame.py`, `test_mail_frame_scripts.py`); the frame's document in `mm-content/tests/frame.rs`; `MailFrameTests` | A WKWebView policy test of the Mac's configuration (JavaScript off in content, navigation decisions, the frame world); the same `wall` cases in WebKit and Chromium |
+| The sanitizer removes everything active | `mm-content/tests/sanitize.rs` and `css.rs`: each output, hostile input's above all, read back as a browser reads it and held to the allowlist; `mm-server/tests/hostile_mail.rs`: broken, hostile and huge mail through the whole app, nothing in one reaching the frame that could run there | Each output parsed by real browsers' own parsers (Chromium, Firefox, WebKit), serialized and parsed again, over the mutation-XSS classics and drawn inputs; the output as its own sanitizing; a fuzz target in the core |
+| Nothing hostile reaches IMAP or SMTP | `mailbox_arg`, `imap_quote`; `mm-imap/tests/quoting.rs` (every string of up to three risky pieces and 200,000 drawn ones, through `imap_quote`, `mailbox_arg` and `gmail_labels`: one token on one line that reads back as itself, or refused); SMTP sends nothing for an address with a line break (`mm-smtp/tests/smtp.rs`), and a recipient typed with one makes no header (`mm-compose/tests/typed_recipients.rs`); `test_project_rules` (no value quoted by hand) | A fuzzer over the session's whole commands, and addresses through the builder's envelope |
+| Secrets stay secret | A secret kept in the Keychain never goes on a command line (`mm-server/tests/login_keychain.rs`); an AI provider's key that never goes in the clear off this machine (`mm-claude/tests/api.rs`) or into an error (`mm-openai/tests/chat.rs`); a log line that withholds an address (`mm-server/tests/logging.rs`); canaries in every world (`support/canaries.py`: the accounts' passwords, the fake providers' keys, a phrase in a body outside the Inbox), looked for after every test that makes one, in the home's logs, the server's output, every answer and every request to an AI provider (`test_canaries`, `test_http_canaries`) | The same over crash reports, once there are any |
+| The database is encrypted at rest | `mm-store/tests/store.rs` (the file on disk is unreadable without the key, and a key never prints); `mm-server/tests/database_version.rs`; `mm-store/tests/damaged.rs` (a file of noise, one never encrypted, one cut short at four lengths, a damaged first page and a folder in its place are refused, never a panic, their bytes as they were; a damaged later page never panics or writes) | Migrations over a database whose content was made to mislead them; a backup after an account is removed holds none of its mail (ROADMAP #60) |
+| What goes to the AI is what the docs say | The gateway and the cost governor (`mm-assistant/tests/gateway.rs`); what each answer sends (`mm-assistant/tests/answers.rs`); the injection corpus (`tests/fixtures/hostile/`, `test_http_prompt_injection`): nine messages that ask the assistant to file, trash, send, forward, reply, unsubscribe, change the Screener's rules or reveal other mail, a fake provider that does as they say, and every feature that reads mail held to changing nothing and sending nothing outside the asked mail | Triage by batch, and the opt-in jobs (Tidy, the brief and review written ahead) under the same corpus |
 | The app updates only to what the owner signed | `release-check`: the appcast and feed signatures, a tampered feed | An update from the previous release in lane B (R6) |
 | The FFI boundary holds | `mm-ffi/tests/boundary.rs`: methods and targets that don't read, bodies not UTF-8, cut short, nested 100,000 deep or 40 MB, a home or key that can't open, every call after close, and 16 threads with a close among them, each answered and none a panic or a 500 | A fuzzer over `request`'s method, target and body |
 | The supply chain | `just audit` (in CI, `checks.yml`); `cargo deny`; pinned actions and hashes; `test_no_real_addresses` (every address in a tracked file is made up) | Secret scanning in CI and before a commit, once a scanner is chosen ([#71](https://github.com/lanterno/mailmind/issues/71)) |
 
-**Project rules as lints.** [CLAUDE.md](../CLAUDE.md)'s rules that a change can break without noticing become checks: no
-`sqlite3` import outside the driver, no SQL in a use case, no bulk `EXPUNGE`, no folder quoted by hand, no new
-environment read outside `platform.environment`, no log message that isn't a literal. A `semgrep` rule set in the repo
-holds them for Python and Rust, and runs in `just lint`.
+**Project rules as lints.** [AGENTS.md](../AGENTS.md)'s rules that a change can break without noticing become checks: no
+SQL in a use case, no bulk `EXPUNGE`, no folder quoted by hand, no environment read outside the server's
+`environment` module, no log message that isn't a literal. A `semgrep` rule set in the repo holds them, and runs in
+`just lint`.
 
 *As built:* plain tests rather than a new tool, `tests/unit/test_project_rules.py`, which `just test` runs: every
-EXPUNGE names its messages (Python and `mm-imap`), no value is wrapped in quotes by hand but in the IMAP quoting
-functions, only `platform.environment` reads the environment (and in Rust, `mm-server`'s `environment` and a program's
-`main` reading its database key), and every log message is a literal. Each reads the code by its syntax tree (Python)
-or its text with the tests cut off (Rust), and names each place that breaks it. The `sqlite3` import and SQL in a use
-case were already in `test_architecture.py`.
+EXPUNGE names its messages (`mm-imap`), no value is wrapped in quotes by hand but in the IMAP quoting functions, and
+only `mm-server`'s `environment` and a program's `main` read a variable. Each reads the Rust sources by their text
+with the tests cut off, and names each place that breaks it. Nothing holds the other two yet.
 
 ## 7. CI
 
-CI runs four workflows. `served.yml` runs `tests/api` and the browser suite on both servers, and the end-to-end scenarios on the page against the Rust server; `clients.yml` runs
-`core-verify`, the core's budgets, `cargo deny`, the Mac's unit tests, its smoke run and the release check;
-`checks.yml` runs `just lint`, every Python test `just test` runs, `check-frontend`, `check-web` (the page's types,
-ESLint and Vitest) and `just audit`, which also runs each Monday; and `lane-b.yml` runs the Mac's hosted tests (R3,
-`just apple test-hosted`) on a macOS runner, on every push to main and to `ci/` branches. Until November 2026
-`checks.yml` didn't exist, and what it runs ran only when someone ran `just verify` on their own Mac. **Still no
-workflow runs** the Dovecot contract or `test-rust-all`; both join the nightly tier.
+CI runs four workflows. `checks.yml` runs `just lint` and `just test` (its `tests` job), `check-frontend` and `check-web`
+(`web`: the page's types, ESLint and Vitest) and `just audit` (`audit`), which also runs each Monday; `served.yml`
+runs the browser suite (`just test-browser`), then the end-to-end scenarios on the page (`just e2e --client page`);
+`clients.yml` runs `core-verify`, the core's budgets, `cargo deny`, the Mac's unit tests, its smoke run and the
+release check; and `lane-b.yml` runs the Mac's hosted tests (R3, `just apple test-hosted`) and the scenarios on the Mac
+client on a macOS runner, on every push to main and to `ci/` branches. No workflow runs nightly yet.
 
 The target:
 
 | Tier | When | What | Time |
 | --- | --- | --- | --- |
-| PR | Every push to a PR | `lint`, `audit`, `check-web`, `core-verify`, `just test`, the Mac unit tests (R2), served suites on both servers, deterministic budgets | Under 20 min, in parallel jobs |
+| PR | Every push to a PR | `lint`, `audit`, `check-web`, `core-verify`, `just test`, the Mac unit tests (R2), the browser suite, deterministic budgets | Under 20 min, in parallel jobs |
 | Merge | Every push to main | The PR tier, plus the browser suite in WebKit, the hosted Mac target (R3) and the scenario catalogue (R4) in lane B | Under 45 min |
-| Nightly | Once a day | Fuzzing, mutation sample, Hypothesis with fresh seeds, Dovecot, `test-rust-all`, chaos, the performance lab, a soak once a week | Hours |
+| Nightly | Once a day | Fuzzing, mutation sample, property and model-based tests with fresh seeds, chaos, the performance lab, a soak once a week | Hours |
 | Release | Each candidate | R6, every shell budget, every scenario on the release build | — |
 
 **Flakes.** A test that fails and then passes is a bug, in the test or the code. It is never retried automatically in a
@@ -332,7 +333,7 @@ gating tier. It gets a `flaky` marker naming an issue and a date the marker laps
 it is fixed. Every test gets a timeout (`pytest-timeout`, Rust's per-test timeout, Playwright's), and CI reports each
 suite's slowest tests so they don't creep.
 
-**Coverage** is measured, not targeted: `cargo llvm-cov`, `coverage.py`, Vitest's coverage and Xcode's, merged into one
+**Coverage** is measured, not targeted: `cargo llvm-cov`, Vitest's coverage and Xcode's, merged into one
 report per merge. It points at code no test reaches; mutation testing says whether the tests that reach it would notice
 a change.
 
@@ -362,10 +363,8 @@ Each feature lists the rings that must hold it. A change to a feature runs at le
 
 In order, each step useful on its own:
 
-1. **CI runs what exists.** Add the PR tier's missing jobs: `just test`, `just lint`, `just audit`, `check-web`. Fix the
-   stale lines this survey found: `served.yml`'s `--ignore` of a folder that doesn't exist; [testing.md](testing.md) on
-   `it.fails` (none are used) and on `just verify` leaving browser tests out (it runs them against the Rust server);
-   `property_runs.py`'s path. Add `pytest-timeout` and failure artefacts.
+1. **CI runs what exists.** The PR tier's jobs: `just test`, `just lint`, `just audit`, `check-web`, with `pytest-timeout`
+   and failure artefacts.
 2. **Budgets read.** A check reads every entry of `budgets.toml`; the deterministic counts join it; the shell entries
    run in the performance lab before a release.
 3. **The Mac test kit and hosted target (R3).** Move `RealKeys` and `MailFrameTests.press` into the kit, add layouts,
@@ -375,11 +374,11 @@ In order, each step useful on its own:
    and the page first, then the Mac's seams, the core's test clock in process, the driver, the oracle. Start with the
    flows the review walked most: first run, triage of Needs you, reply and reply all, Send Later, filing and Undo, two
    windows.
-6. **Security breadth.** Perimeter suites on both servers, the sanitizer's differential tests, fuzz targets, canary
-   secrets, the injection corpus, the FFI tests, secret scanning, the project-rule lints.
+6. **Security breadth.** The perimeter suites as served tests, the sanitizer in browsers' own parsers, fuzz targets,
+   canary secrets, the injection corpus, the FFI tests, secret scanning, the project-rule lints.
 7. **The performance lab.** Worlds up to `huge`, `divan` benches, nightly timings with history, the soak.
-8. **The contract stands alone.** The Rust world builder; served tests that import no Python; the oracle's answers
-   recorded as fixtures for when Python goes.
+8. **The contract stands alone.** The world built by the server's own sync; served tests that import nothing of the
+   server; then state read through routes rather than tables (section 3.2).
 
 **How we know it works.** The measure is escapes: how many high and medium bugs a charted review pass or a person
 finds that no ring caught, per pass and per release. It should fall pass by pass. Alongside it: the time a PR waits for

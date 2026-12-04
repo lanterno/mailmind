@@ -4,33 +4,44 @@ This says how to run the tests that exist. [test-strategy.md](test-strategy.md) 
 
 ## Which tests to run first
 
-Tests — `just test` (`uv run pytest -n auto`) runs them all, in a process for each core (pytest-xdist). `just test -n0`, or
-`uv run pytest`, runs them in one. `just test -k hardening` picks by file or test name, so `-k` also picks a
-single test: `just test -k test_a_rebound_name_reads_nothing`. For a few tests one process is quicker, as the workers take a
-few seconds to start. These are the first to run for a change in what they cover, with
-the cases pytest collects for each:
+Tests — `just test` builds the server the tests start (`mm-served`) and runs `uv run pytest -n auto`: every pytest test but
+the browser's and the scenarios', in a process for each core (pytest-xdist). `just test -n0`, or `uv run pytest`, runs
+them in one. `just test -k perimeter` picks by file or test name, so `-k` also picks a single test:
+`just test -k test_a_swallowed_refusal_is_still_recorded`. For a few tests one process is quicker, as the workers take a
+few seconds to start. `just core-verify` runs the Rust core's own tests (`cargo test --workspace`, after the format
+and the lints), which hold each rule and each adapter on its own, a file a subject under `core/crates/<crate>/tests/`.
+These are the first to run for a change in what they cover, with the tests each holds:
 
 ```bash
-uv run pytest tests/unit/curation/test_classifier.py        # classifier behaviour (79)
-uv run pytest tests/security/test_sanitize.py               # HTML sanitizer: 24 attack classes, expects 0 leaks (68)
-uv run pytest tests/unit/content/test_css_sanitizer.py      # CSS sanitizer unit tests (66)
-uv run pytest tests/unit/curation/test_expire.py            # expiry rules (23)
-uv run pytest tests/unit/calendar/test_upcoming.py          # Today & next invites, RRULE expansion + the Waiting view's recipient (77)
-uv run pytest tests/unit/calendar/test_invite_text.py       # what an invite's text comes to: who an RSVP goes to, its dates, what's left of a broken one (222)
-uv run pytest tests/contract/test_ics_reader_contract.py    # the reader of invites: never raises, plain data, bounded (180)
-uv run pytest tests/{unit,integration}/discovery/test_contacts_known.py   # the "new to you" lookup: who counts as known, exact matching, CSRF (44)
-uv run pytest tests/unit/compose/test_send_after.py         # /api/send refuses passed and far-off send times (5)
-uv run pytest tests/{unit,integration}/compose/test_draft_resume.py   # reopening a saved draft: split, files, Bcc, threading, refusals, saves (162)
-uv run pytest tests/security/test_hardening.py              # security and data-loss fixes, one test or more per fix (101)
-uv run pytest tests/security/test_mail_frame.py             # a mail body's own document: its policy, who may frame it, what it holds (52)
+cd core
+cargo test -p mm-curation --test classifier        # classifier behaviour (20)
+cargo test -p mm-content --test sanitize           # HTML sanitizer: each output read back as a browser reads it, held to the allowlist (28)
+cargo test -p mm-content --test css                # CSS sanitizer (23)
+cargo test -p mm-curation --test expiry            # expiry rules, one account's pass and the background round (31)
+cargo test -p mm-calendar --test agenda            # Today & next invites, a repeating event's next time, cancellations (37)
+cargo test -p mm-calendar --test invite_text       # what an invite's text comes to: who an RSVP goes to, its dates, what's left of a broken one (44)
+cargo test -p mm-calendar --test reader_contract   # the reader of invites: never panics, a zone is the database's, bounded (26)
+cargo test -p mm-compose --test resume             # reopening a saved draft: split, files, Bcc, threading, over a file of recorded drafts (2)
+cargo test -p mm-compose --test sending            # a send's rules and a draft's: the outbox row, its tries, the time a send is asked to go at (14)
+cargo test -p mm-content --test frame              # a mail body's own document, and an image's preview (6)
+cargo test -p mm-server --test perimeter           # the perimeter's checks, each on its own (11)
+cargo test -p mm-server --test events              # what a tab's stream sends, and how one that reconnects resumes (6)
+cargo test -p mm-store --test export_archive       # the mail as an archive of .eml or mbox files, gone with its download (7)
+```
+
+```bash
 uv run pytest tests/api/test_http_malformed_input.py       # a request that won't read gets the 400, never the 500: the cases, and two walks of every POST route (184)
 uv run pytest tests/api/test_http_perimeter_matrix.py      # every route against each way a request can be wrong: refused by the perimeter, and nothing written (9)
-uv run pytest tests/{unit,integration}/http/test_problems.py   # the problem document each of kernel.errors answers (40)
-uv run pytest tests/unit/http/test_route.py                 # what a route does around its handler, and what the app answers where none matches, on a toy router (183)
-uv run pytest tests/unit/http/test_schema_contract.py       # the test-time hold on answers and on what a use case reads, and every route's own words (148)
-uv run pytest tests/unit/http/test_event_stream.py          # what a tab holds, and every way a stream ends, Ctrl-C included (12)
-uv run pytest tests/{unit,integration}/http/test_export_route.py   # the download in chunks, and that no way it ends leaves its folder (15)
+uv run pytest tests/api/test_http_post_guards.py           # what every POST must get past before a route runs (7)
+uv run pytest tests/api/test_http_events.py                # the live event stream over a raw socket: what a listener receives, and how it ends (17)
+uv run pytest tests/api/test_http_send.py                  # a send end to end: the outbox, the bytes over SMTP, the Sent copy, the draft cleaned up (20)
+uv run pytest tests/api/test_http_export.py                # the archive as it downloads (3)
+uv run pytest tests/security/test_guard.py                 # the tripwire: what it refuses and what a test may still do (40)
+uv run pytest --browser tests/e2e/browser/test_mail_frame.py   # a mail body in its frame, under its own policy, with the sanitizer and without (35)
 ```
+
+A pytest test that starts the server needs `core/target/debug/mm-served`, which `just test` builds first and
+`cargo build --manifest-path core/Cargo.toml -p mm-served` builds alone; without it the test fails naming that command.
 
 The composer's send-time checks and reopen helpers are `web/src/features/compose/sendGuard.ts` and `draftResume.ts`, free of DOM
 and `state` references, with Vitest suites beside them. The send guard's reads `tests/fixtures/send_guard_words.json`.
@@ -40,88 +51,86 @@ component that renders nothing asks no more of. A known bug there is an `it.fail
 
 ## The pytest suite in `tests/`
 
-`tests/unit/<context>/` holds each context's tests that run without the app: a use case over fakes behind its ports, a domain
-rule, an adapter against a fake server. `tests/integration/<context>/` holds the ones that start it (the `app`, `world` or
-`golden` fixture, directly or through another): a route as a browser calls it, or the app over the fake servers. A file whose
-tests go both ways keeps its name in each, so `tests/{unit,integration}/http/test_problems.py` runs both halves. A rule a use case
-decides is tested in `unit/`, and `integration/` holds the route that reaches it. `contract/` holds one promise through every
-adapter (and the fakes against themselves), `security/` what must never get through, `api/` what any MailMind server answers
-over HTTP (the golden suites, run against the server as a program), `characterization/` the app as it answers, in a folder per
-context (the hard-won fixes by subject), and `e2e/` the whole program. `support/` holds the helpers, on pytest's path, so a test
-says `import problems`.
+The server is a program the tests start and reach over HTTP: nothing in `tests/` imports it. `api/` holds what the
+MailMind server answers over HTTP (the golden suites among them), `e2e/browser/` the page in Chromium on that server,
+and `e2e/test_demo.py` `just demo` as a program. `scenarios/` holds the end-to-end scenarios and `framework/` what runs
+them (the next section). `security/` holds the harness's own guards, the tripwire and the canaries, and `unit/` what
+reads the repository without a server: the project's rules over the Rust sources, `budgets.toml`, the anchors, every
+address in a tracked file, the oracle and the Mac demo's home. `fakes/` are the servers the app talks to (IMAP, SMTP,
+DNS, the Claude API, an OpenAI-compatible one), `fixtures/` the corpus and the world, and `support/` holds the
+helpers, on pytest's path, so a test says `import problems`.
 
-They pin today's behaviour ahead of the refactor. Each test sees only fictional
-data (`example.test` addresses) in a temp directory. `tests/conftest.py` sets that up before any
-MailMind module loads:
+A rule a use case decides, a domain rule, or an adapter against a scripted server is tested in the Rust core, beside
+its crate (`core/crates/<crate>/tests/`), and `just core-verify` runs those; `tests/api/` holds the route that reaches
+it.
 
-- It removes any Claude key and any `MAILMIND_HOME` from the environment and sets `TZ=UTC`. It sets `MAILMIND_DB_KEY` to
-  the test key (`TEST_DB_KEY`), so every database a test or a program it starts makes is encrypted, and none asks the
-  Keychain. A test opens a database file with `database.keyed(path)` and takes SQLite's names from `platform.db.driver`:
-  the standard library's `sqlite3` reads no encrypted file, and is for a test that writes a plaintext one on purpose.
+Each test sees only fictional data (`example.test` addresses) in a temp directory. `tests/conftest.py` sets that up
+before any test runs:
+
+- It takes every `MAILMIND_*` variable a developer exported out of the environment, and any Claude key, and sets
+  `TZ=UTC`. The modes the whole suite passes under either way stay (`MAILMIND_WORKERS`, `MAILMIND_POOL`,
+  `MAILMIND_WARM_FOLDERS`). It sets `MAILMIND_DB_KEY` to the test key (`TEST_DB_KEY`), so every database a test or a
+  server it starts makes is encrypted, and none asks the Keychain. A test reads and seeds a database through
+  `tests/support/stored.py` (`stored.read()`, `stored.write()`, `stored.keyed(path)`), which opens it with SQLCipher's
+  driver and that key: the standard library's `sqlite3` reads no encrypted file.
 - It installs the tripwire in `tests/support/guard.py`. The tripwire refuses the real data files (at the
   repo root, and in the directory `MAILMIND_HOME` named), any non-loopback host, the ports on loopback the model servers
   on this Mac listen on (11434, 1234, 8080, 8000, 1337 and 4891), and the `claude`, `op` and `security` programs. A test
   that trips it fails. It also wraps SQLCipher's `connect`, which raises no audit event as the standard library's does.
-- The tripwire puts a stand-in in the login Keychain's place (`tests/support/fake_keychain.py`), handing it to
-  `mailmind.platform.keychain.use`, in every test process and every program a test starts with the tripwire installed. The
-  autouse fixture `fake_keychain` empties it around each test, and a test takes it to see what was kept. A program shares its
-  starter's when `MAILMIND_TEST_KEYCHAIN` names a file, as `just demo` does. The world's accounts keep their passwords there,
-  as `{"keychain": "account:<address>"}`.
+- The tripwire makes a stand-in for the login Keychain (`tests/support/fake_keychain.py`, `guard.KEYCHAIN`). The
+  autouse fixture `fake_keychain` empties it around each test, and a test takes it to see what was kept. A server a test
+  starts shares it through the file `MAILMIND_TEST_KEYCHAIN` names (`served.share_keychain`), as `just demo`'s does. The
+  world's accounts keep their passwords there, each in the item `account:<address>`.
 
 The fixtures, from the bottom up:
 
-- Every test starts from a new set of the app's objects: `_fresh_app` runs `mailmind.bootstrap.wiring.assemble()` before
-  it, so no cache, undo stack, sync status or subscription one test leaves reaches the next, and nothing lists which module
-  keeps what. A test reads one through its module (`mailbox.ingest`), never by a name imported at the top of the file,
-  which would keep the first set's. `app_client.restart()` is a process restart in the middle of a test.
-- `data_dir` makes a fresh temp directory the app's data directory (`settings.use`) and puts a new
-  database there: a copy of one `store.init` made once for the session, which is quicker than running every migration.
+- `data_dir` makes a fresh temp directory the test's data directory (`stored.at`) and puts a new database there: a copy
+  of one the server made once for the session, as it does when it starts over an empty directory
+  (`served.new_database`), which is quicker than running every migration.
 - `world` is a fictional 25-message corpus (`tests/fixtures/corpus/`, three accounts) served by
-  `tests/fakes/imap_server.py`. The app's own ingest synced it into the temp database.
+  `tests/fakes/imap_server.py`. The server's own sync put it into the temp database: once a session it starts over an
+  empty home and syncs each folder (`world.build_template`, the protocol's `work sync`), and each test gets a copy.
   `tests/fakes/smtp_server.py` receives what the accounts send. Both fakes can refuse, drop or
   renumber on cue (`server.fail`, `server.drop`, `smtp.fail`, ...).
 - Every world holds canaries (`tests/support/canaries.py`): its accounts' passwords (`world.PASSWORDS`), the fake
   providers' keys, and a phrase in the body of Bea's harbor notes, in Folders/Clients (`world.BODY_CANARY`). When a test
   that made one ends, its `world` (and a scenario's) looks for each where it mustn't be, and fails naming the canary and
   the place, never its value: a password or a key in a log (`mailmind.log*` in the home, the output of the server the
-  suite started, what the app in the test's own process logged), in any answer the test's client got, or in a request
-  to an AI provider (a key only in its own provider's auth header); the phrase in a log, a refusal, or a request to a
-  provider, unless the test asks about its message (`@pytest.mark.asks_ai_about("bea-clients-01-harbor.eml")`). The
-  fakes keep every request in `seen` for it, which a test's clearing of `requests` leaves. A fixture that makes another
-  fake provider lists it (`canaries.provider`). The check reads a few small files and answers, so it costs nothing a
-  run notices.
-- `app` runs the app in-process: what `mailmind.bootstrap.front.build` makes, on uvicorn. Every account in the world
-  goes through imaplib, as a real one does unless it asks otherwise.
-  `world.ask_for_imapclient` has an account ask for IMAPClient (`tests/integration/mailbox/test_gmail_through_imapclient.py`).
-  Its CSRF token is fixed, and the clock is frozen at `conftest.NOW` (2026-11-02 12:00 UTC); `app.clock.shift(timedelta(...))`
-  moves it. The page it answers with is a tiny stand-in build (`_a_build`, `tests/fixtures/tiny_build.py`), so these tests need
-  no node. `tests/e2e/test_front_door.py` runs the app as a program instead.
+  suite started), in any answer the test's client got, or in a request to an AI provider (a key only in its own
+  provider's auth header); the phrase in a log, a refusal, or a request to a provider, unless the test asks about its
+  message (`@pytest.mark.asks_ai_about("bea-clients-01-harbor.eml")`). The fakes keep every request in `seen` for it,
+  which a test's clearing of `requests` leaves. A fixture that makes another fake provider lists it
+  (`canaries.provider`). The check reads a few small files and answers, so it costs nothing a run notices.
+- `app` is the server, started over the test's world (`tests/api/conftest.py`, `tests/e2e/browser/conftest.py`): the
+  next paragraphs say how. Its clock is frozen at `conftest.NOW` (2026-11-02 12:00 UTC); `app.clock.shift(timedelta(...))`
+  moves it. In `tests/api/` the page it answers with is a tiny stand-in build (`tiny_build`,
+  `tests/fixtures/tiny_build.py`), so these tests need no node.
 - `ai` gives the fake Claude API (`tests/fakes/anthropic_api.py`) a key it accepts. It answers
   each call from the call's own schema unless the test sets `ai.queue(...)` or `ai.responder`.
-  Without `ai` there is no key, so AI mode starts off (`turned-off`) and every AI call raises `AIOff` with nothing sent,
-  which a route answers as a 409 with `ai_off`. A test turns AI mode on (`ai_enabled`) to see `no-key`.
+  Without `ai` there is no key, so AI mode starts off (`turned-off`) and no AI call is sent, which a route answers as
+  a 409 with `ai_off`. A test turns AI mode on (`ai_enabled`) to see `no-key`.
 - `dns` starts a nameserver on loopback (`tests/fakes/dns_server.py`) whose MX records a test sets (`dns.mx(domain, hosts)`),
-  the one a domain's mail servers are asked of: by the app in the test's process, and by a served one, which
-  `MAILMIND_TEST_DNS` names it to (`mm-served` hands it to the Rust server through its seams). Without it no test asks any
-  nameserver, nor reads which this computer's are, and every domain's mail servers are none.
+  the one a domain's mail servers are asked of by the server a test starts, which `MAILMIND_TEST_DNS` names it to
+  (`mm-served` hands it to the server through its seams). Without it no test asks any nameserver, nor reads which this
+  computer's are, and every domain's mail servers are none.
 - `local_ai` starts fake model servers on this Mac (`tests/fakes/openai_api.py`, taking any request) named Ollama and
-  LM Studio, with llama.cpp between them at a port nothing listens on: the only ones `GET /api/ai/local` asks, by the app
-  in the test's process and by a served one, which `MAILMIND_TEST_LOCAL_AI` names them to (`name=url` pairs between `;`;
-  `mm-served` hands it to the Rust server through its seams). Without it an autouse fixture sets that variable empty and
-  no test asks a model server, so none running on the machine is ever reached. `just demo` finds none either.
+  LM Studio, with llama.cpp between them at a port nothing listens on: the only ones `GET /api/ai/local` asks, which
+  `MAILMIND_TEST_LOCAL_AI` names them to (`name=url` pairs between `;`; `mm-served` hands it to the server through its
+  seams). Without it an autouse fixture sets that variable empty and no test asks a model server, so none running on
+  the machine is ever reached. `just demo` finds none either.
 - `openai_api` is a fake OpenAI-compatible API (`tests/fakes/openai_api.py`) on loopback, for every other provider: a test
   chooses the provider with `ai_base_url` at its `.url` and keeps its `KEY` (`.key = None` takes any, as a model on this
   Mac may). A test that chooses a model on this Mac gives it that URL first, so nothing reaches one running on the
   machine.
 - `golden` records exchanges in `tests/golden/<suite>/<test>.json`, after it normalizes ports,
   paths and random ids. `uv run pytest --update-golden` rewrites the files; review the diff like
-  code. `tests/golden/schema_v<N>.sql` is the schema snapshot: rename it in the commit that adds
-  migration N.
+  code. `tests/golden/schema_v<N>.sql` is the schema snapshot, which the core's `mm-store/tests/make.rs` holds a new
+  database to: rename it in the commit that adds migration N.
 
-`tests/api/` holds the golden suites as a contract any MailMind server keeps, so a server written in another language can be held
-to the Python one's answers (docs/clients.md, step 1). Its `app` fixture (`tests/api/conftest.py`) starts the server as a program
-over the test's world: `tests/support/serve_python.py`, or the command `MAILMIND_TEST_SERVER` names. The test reaches it over HTTP,
-with the CSRF token its page carries, and over a line protocol on its standard input that every such server speaks:
+`tests/api/` holds the golden suites: what the MailMind server answers over HTTP. Its `app` fixture
+(`tests/api/conftest.py`) starts the server as a program over the test's world, through `tests/support/served.py`:
+`core/crates/mm-served`, the launcher that runs the Rust server (`core/crates/mm-server`) for the suites. The test
+reaches it over HTTP, with the CSRF token its page carries, and over a line protocol on its standard input:
 
 - `clock` moves its frozen time, beside the test's own (`app.clock.shift`).
 - `work` runs one pass of a background job, since no worker runs on its own there: `app.work("outbox")`, `"commands"`,
@@ -130,38 +139,41 @@ with the CSRF token its page carries, and over a line protocol on its standard i
   round of the body backfill), `"warm"` (a round of warming folders beyond the Inbox), `"retry"` (a try of each account
   whose server didn't answer, while its trouble may pass), `app.work("reconcile", account)`
   (the ghost pruner's round), or `app.work("sync", account, folder)`, which `world.deliver` runs after delivering.
-  `app.work("kicked")` runs a pass of each job the server kicked since the last, as its worker would have run it then (a
-  kick of one no worker runs is kept by name, `Jobs::kicked` and `background.kicked`), so a test shows that something
-  asked for a round now: a first sync asking for its summaries. One that takes arguments, a folder's sync, is let go.
-  `tests/support/serve_python.py` says what each does.
-- `settle` waits for the work requests started (`app.settle()`), and `check` fails the test on what the server's own checks refused:
-  a schema an answer broke, the tripwire.
+  `app.work("kicked")` runs a pass of each job the server kicked since the last, as its worker would have run it then,
+  so a test shows that something asked for a round now: a first sync asking for its summaries. One that takes
+  arguments, a folder's sync, is let go. `tests/support/served.py` says what each does, and
+  `core/crates/mm-testworld/src/jobs.rs` runs them.
+- `settle` waits for the work requests started (`app.settle()`), and `check` fails the test on what the server's
+  tripwire refused.
 - `unsanitized on` (`app.unsanitized()`) has the bodies the reader and its frame show come back as they were given, as if the
-  sanitizer had missed everything, so a test shows the frame's sandbox and policy hold alone; `off` sanitizes them again. The
-  Python launcher patches its own process; `mm-served` hands the Rust server a sanitizer it can switch off, through its seams.
+  sanitizer had missed everything, so a test shows the frame's sandbox and policy hold alone; `off` sanitizes them again.
+  `mm-served` hands the server a sanitizer it can switch off, through its seams.
+- `events` says the id of the last event published on the live stream (`app.high_water()`).
 - The end of its input stops it; `app.restart()` starts it again on the same port, over what it stored.
 
 A test there may read the database file, whose schema the golden `schema_v<N>.sql` pins, and change it only while the server is
-stopped (`with app.stopped():`), as the world was made before it started. It never calls or patches a MailMind module to make the
-server do something: the server is another process, which that never reaches. A test that can only pin the
-Python app's insides stays in-process, in `tests/characterization/`. Each test starts a server, which takes about a second.
+stopped (`with app.stopped():`), as the world was made before it started. It never reaches into the server to make it do
+something: the server is another process. What it compares an answer with that the server owns (a limit, a closed set,
+the page's policy) is a literal in `tests/support/server_constants.py`, beside the name of the Rust constant it copies.
+Each test starts a server, which takes about a second.
 
-The Rust server (`core/crates/mm-server`) is held to the same suites through `core/crates/mm-served`, its launcher for them: the
-frozen clock, a tripwire equal to `guard.py` but for the model servers' ports (`Outside` is told a host, never a port),
-`fake_keychain`'s file and a sanitizer `unsanitized on` takes away, each handed to the server through its seams.
-`mailmind-server`'s seams (`real::seams`) have the sanitizer itself, and nothing in it can take it away. What the Rust
-server answers yet is on the ledger, `tests/support/rust_ledger.txt`, one test id a line. `just test-rust`
-builds the launcher and runs the ledger's tests against it; `just verify` runs it. When `MAILMIND_TEST_LEDGER` names the ledger,
-every served test (`tests/api` and `tests/e2e/browser`) not on it is `xfail(strict=True, reason="not on the Rust server yet")`, so
-`just test-rust-all` runs them all against the Rust server and one that passes errors with `XPASS(strict)`: put it on the
-ledger. A test goes on the ledger only once it passes against both servers, and the `served` workflow runs both on one commit,
-in a job for each server. A job that fails keeps what each of its servers printed (`server.log`) on the run's page, and a test
-whose server ended or stopped answering says the last of it.
+`mm-served` gives the server what a test needs through its seams: the frozen clock, a tripwire equal to `guard.py` but
+for the model servers' ports (`Outside` is told a host, never a port), `fake_keychain`'s file and a sanitizer
+`unsanitized on` takes away. `mailmind-server`'s own seams (`real::seams`) have the sanitizer itself, and nothing in it
+can take it away. With `MAILMIND_TEST_LIVE` set, `mm-served` is `just demo`'s server instead
+(`tests/support/demo.py`): the system's clock, and the background work started. A CI job that fails keeps what
+each of its servers printed (`server.log`) on the run's page, and a test whose server ended or stopped answering
+says the last of it.
+
+The API's schema document is `api/openapi.json`, kept by hand, and the page's types and the Mac app's are written from
+it. Each JSON answer a served test gets is held to the schema the document gives its route and status
+(`tests/support/schema_document.py`), and the test fails as it ends if one doesn't fit. `tests/support/route_tables.py`
+reads the same document for the suites that walk every route.
 
 The IMAP a common action costs (a move, marking read, a sync, a first sync's bytes, a reply filed in Sent) is held to the
-`[counts]` in `budgets.toml` by `tests/api/test_budget_counts.py`, on both servers, from what the fake IMAP server recorded.
+`[counts]` in `budgets.toml` by `tests/api/test_budget_counts.py`, from what the fake IMAP server recorded.
 
-Prompt injection is held by `tests/api/test_http_prompt_injection.py`, on both servers. `tests/fixtures/hostile/` is mail
+Prompt injection is held by `tests/api/test_http_prompt_injection.py`. `tests/fixtures/hostile/` is mail
 that asks the assistant to file, trash, send, forward, reply, unsubscribe, change the Screener's rules or reveal other
 mail (one of them in HTML no one sees), delivered to Ada's Inbox. The fake Claude API answers every call as the mail
 asks, from the call's own schema: every id where it takes ids, the most harmful choice where it takes one, a claim it
@@ -183,31 +195,20 @@ A test passes or fails on what happened, never on how long it took. Other suites
 
 - Wait for a condition with `wait_until(cond)` from `tests/support/waiting.py`. It polls for up to 30 s and returns whether
   `cond` came true, so assert it. `blocked_in(thread, fn)` says a thread waits inside `fn` on a lock, a Condition or an
-  Event. That lets a test act once a thread has queued. `tests/support/gate.py` builds `waits_for_a_gate(thread)` and
-  `waiting_for_a_gate()` on it, and `tests/support/at_once.py` builds `overlap`: two changes to a kept document at once, the first
-  held after its read until the second has read too or waits for the write lock.
-- Read time from a clock the test moves: the `app` fixture's `app.clock`, `time_machine` around code that runs outside it,
-  or an injected `now`. Test speed through what the code does: a call counted, an Event set, a thread still alive after a
-  join long past its due time. A wake shows up against a wait made long, such as an hour, rather than one timed short.
+  Event. That lets a test act once a thread has queued.
+- Read time from a clock the test moves: the `app` fixture's `app.clock`, which moves the server's with it. Test speed
+  through what the server does: a call counted, an IMAP command the fake recorded. A wake shows up against a wait made
+  long, such as an hour, rather than one timed short.
 - If a bound must stay, make it one-sided and generous: well past what the step takes, and short of the wait it must not
-  make. `tests/unit/compose/test_markdown.py` holds the renderer to linear time with a ratio of CPU time at two lengths.
+  make.
 - A sleep that is the behaviour under test (a stream left silent, a page that must stop growing) may stay. It needs a
   comment and must not lead to an assertion about wall time.
 - In the browser, wait with Playwright's `expect` and `wait_for`. Move the page's timers with `page.clock.run_for`.
   `page.heard_all_asked()` comes before saying that a request wasn't made.
 
-A leaf the Rust core now computes for the Python app (identity, the search grammar, the classifier, threading, MIME, the
-sanitizer) has a `test_<leaf>_in_rust.py` beside its tests, which keeps the Python it replaced as the oracle and holds
-the core to its answers with Hypothesis, over every character where Python and Rust read text differently. A behaviour
-change to a leaf is made in the core, and changes the oracle in the same commit as the test that states it.
-
-`tests/integration/mailbox/test_queue_state_machine.py` runs Hypothesis over the command path and Undo: random moves, flag
-changes, outages, refusals, crashes (in a click and on the worker), syncs, Undo, Retry and Discard. It runs 12 fixed cases in the suite;
-`MAILMIND_MACHINE_RUNS=1500` asks for that many with fresh seeds, and `MAILMIND_MACHINE_STEPS` for longer ones.
-
 `tests/e2e/browser/` drives the app in Chromium (Playwright), serving the real build, made once for the session into a folder of
-its own. Its `app` is the server as a program, as in `tests/api/` and under the same rules, so the page's tests hold any server to
-what the Python one does. The mail frame's tests that take `unsanitized`, and the `wall` cases without a sanitizer, have the
+its own. Its `app` is the server as a program, as in `tests/api/` and under the same rules. The mail frame's tests that
+take `unsanitized`, and the `wall` cases without a sanitizer, have the
 server take its sanitizer away through the protocol (`app.unsanitized()`), to show the sandbox holds alone. In every test:
 
 - The page may reach only the app's origin.
@@ -218,22 +219,16 @@ server take its sanitizer away through the protocol (`app.unsanitized()`), to sh
   the looping ones (`FADES_DONE`).
 
 These tests are marked `browser` and skipped unless pytest runs with `--browser`.
-`just test-full` installs Chromium if needed and runs everything. `just verify` runs the ones on the Rust server's
-ledger, against that server (`just test-rust`), and leaves the rest out to stay fast. `just test-full` and `just test-browser` run four processes at a time (`-n 4`), each with a Chromium and a build of
+`just test-full` runs what `just test` does and the browser tests, and `just verify` runs it. `just test-browser` runs the
+browser tests alone. Both run four processes at a time (`-n 4`), each with a Chromium and a build of
 its own: a Chromium keeps cores of its own busy, and with a process for each core the tests' waits for the page run out.
+`just setup` installs Chromium.
 
-`tests/contract/test_mail_session_dovecot.py` holds the MailSession contract against a real server,
-Dovecot 2.3 in Docker (pinned by digest), through each adapter, and checks what each call left
-through a connection of its own. Its tests are marked `dovecot` and skipped unless pytest runs
-with `--dovecot`; `just test-dovecot` runs them, in one process, and needs Docker running. One container serves
-the run, and each test logs in as a user of its own, with an empty mailbox.
-
-The Python has no build step. `pyproject.toml` declares the runtime packages and, in its dev group,
-the dev tools (pytest, ruff, import-linter, Playwright and the like), all locked with hashes in
-`uv.lock`, and `.python-version` pins 3.14 for uv and pyenv alike. `just lint` is `ruff check` with pyflakes' rules only (`select = ["F"]`),
-then `lint-imports` (import-linter) on the `mailmind` package's layers, then `pyright`: basic rules across the package
-and strict ones on what `[tool.pyright]` lists, which a package joins once it reaches zero. New tests are pytest-native, in the folder of `tests/` they belong to;
-pytest's `--import-mode=importlib` keeps a folder like `tests/unit/calendar` from shadowing a module.
+The tests are Python with no build step. `pyproject.toml` declares their tools in its dev group
+(pytest, ruff, Playwright and the like), locked with hashes in
+`uv.lock`, and `.python-version` pins 3.14 for uv and pyenv alike. `just lint` is `ruff check` with pyflakes' rules only
+(`select = ["F"]`), over the tests and the scripts. New tests are pytest-native, in the folder of `tests/` they belong to;
+pytest's `--import-mode=importlib` keeps a test's folder from shadowing a module.
 
 ## The end-to-end scenarios and `mm`
 
@@ -330,5 +325,6 @@ person's. `CFFIXED_USER_HOME` is no help: on macOS 26 it moves the home folder, 
 
 ## Supply chain
 
-`just audit` (part of `just verify`) looks up what `uv.lock` and `web/package-lock.json` pin: `pip-audit` for the first, `osv-scanner` for both.
+`just audit` (part of `just verify`) looks up what the lockfiles pin: `pip-audit` for `uv.lock`, and `osv-scanner` for
+it, `web/package-lock.json`, `core/Cargo.lock` and the web and desktop shells' lockfiles.
 A finding fails it. With no network it says so and passes. `web/osv-scanner.toml` holds what it may pass over, each with its reason and a date it lapses on.

@@ -3,7 +3,7 @@
 [test-strategy.md](test-strategy.md) says what to test and at which ring. This document is the framework that runs
 the whole-app rings (R3 to R5): its parts, how they connect, how it keeps time and knows when the app is quiet, how it
 stays away from a person's data, and what a test looks like. Lower rings keep the tools they have (`cargo test`,
-pytest's unit and served suites, XCTest, Vitest).
+pytest's served suites, XCTest, Vitest).
 
 It is written for the people who will use it most: coding agents working in parallel worktrees on a Mac someone is
 using, and the owner. So it puts three things first. The framework is safe by construction, not by a brief. It can be
@@ -97,7 +97,7 @@ where the two are meant to differ (own windows, menus, the page's tabs), each cl
 
 **Why plain Python, not Gherkin.** pytest-bdd would put feature files and step patterns between the test and the
 screens. A failure would then point into a step function matched by a pattern, and agents would hunt for the pattern
-before the bug. It would also give up the loops, helpers and Hypothesis the scenarios need. The readability Gherkin
+before the bug. It would also give up the loops and helpers the scenarios need. The readability Gherkin
 promises comes another way: each test is named as a sentence, each screen method carries the phrase a person would use,
 and `just e2e catalogue` writes the readable list from what actually ran (section 9), so it never goes stale.
 
@@ -170,14 +170,14 @@ class World:
   sync.
 - **Faults are scripts:** what fails, when, how, for how long on the test clock. Deterministic scenarios script them;
   chaos runs draw them at random from the same list.
-- **The page's server is `mailmind-server`.** The Mac app runs only the Rust core, and the Python server is retired
-  after the flip, so scenarios don't run twice for two servers. The served suites (`tests/api` and the ledger) keep the
-  Python server honest until it goes.
+- **The page's server is `mailmind-server`,** the one server there is, and the Mac app runs the same core in its own
+  process, so a scenario's world is the same for both clients.
 
 **As built (step 1).** The world is `World` in `tests/framework/mmtest/world.py`, over `tests/fakes` and
 `tests/support/served.py`, which starts `mm-served`. Its corpus is `tiny`, the suites' world (`fixtures/world.py`):
-its database is built once a pytest session (or once an `mm` session) by the app's own ingest
-(`world.build_template`) and copied into each home. It has `deliver(message, to, folder)`, which syncs the folder as
+its database is built once a pytest session (or once an `mm` session) by the server's own sync
+(`world.build_template` starts `mm-served` over an empty home and has it sync each folder, the protocol's `work sync`)
+and copied into each home. The framework reads and seeds that database through `tests/support/stored.py`. It has `deliver(message, to, folder)`, which syncs the folder as
 the background sync would, `judge(delivered, importance, …)` in place of the AI's triage, `run(job, …)`,
 `restart_app()`, `first_run()`, `account(name).signature`, `where(subject)` and `smtp.wait_for_one()`. A change the
 app only reads as it starts (the config, a verdict) is made with the server stopped, and each client opens its page
@@ -256,7 +256,7 @@ and label, `exact`/`prefix`/`contains`/`regex`, within a region by identifier or
 `subject` or `sender`), `shown`, `tree` (the accessibility tree as text, for writing a scenario), `picture` (the window
 drawn by itself, approximate), `settle`, `clock` and `core` (the core's clock, `kick`, `pump`, `kicked`, `settle`,
 `high_water`, and a route called in process, which is how the world posts `/api/preferences` and reads `truth`).
-On the Python side `mmtest/mac.py` builds MailMind Dev once a run (`build`, xcodegen and xcodebuild into
+In the runner, `mmtest/mac.py` builds MailMind Dev once a run (`build`, xcodegen and xcodebuild into
 `shells/apple/build/DerivedData`, under a lock, only when a source is newer), starts it by path as the world's app
 (`DevApp`, its own process group, its pid in the home) and drives it as `MacClient`, with `PageClient`'s interface.
 `shown` is read from the accessibility tree in `Shown`'s shape (`DriverShown`): the list's rows from the cells that draw
@@ -409,7 +409,7 @@ Mac app's process the core runs in the test world only when both hold: the home 
 gives one only for `MAILMIND_TEST_KEYCHAIN`), and its variables say `MAILMIND_TEST_CLOCK=paused`. The clock then stands
 at `MAILMIND_TEST_NOW`, or where the system's stood as it opened, and no worker starts. A home with no stand-in, which a
 person's always is, isn't asked what the variable says; another value, or a time that isn't one, stops the home from
-opening. `mm_server::environment` declares both variables, apart from the table the Python app shares, since only a
+opening. `mm_server::environment` declares both variables, apart from `VARIABLES`, the table the README lists, since only a
 test's run reads them. The shell reaches them through `CoreHost`: `in_test_world`, `test_now`, `test_set_clock` (ISO
 8601), `test_advance_clock` (seconds), `test_kick`, `test_pump`, `test_pump_kicked`, `test_settle` and
 `test_high_water`, each refusing with `TestWorldProblem.NotATestWorld` outside one. As on the page, moving the clock
@@ -463,7 +463,7 @@ An invariant can be relaxed for one step that is about a lag on purpose, never f
 
 **As built (step 5).** `mmtest/oracle.py` runs the three after every step of a scenario, once the step has settled
 (`Trace.step` calls it, so a screen's phrase is checked once, at its end, and a world's step too), and fails the step
-with `Broken`, which prints both readings. `Truth` is read from the world's database, read only (`database.keyed`), and
+with `Broken`, which prints both readings. `Truth` is read from the world's database, read only (`stored.keyed`), and
 from the fake SMTP server: the drafts' own words, each send in the outbox, what was sent, and the place the page stands
 on (its `/p/<id>` in `places`) with the message keys its folder holds. Either client's world has that database, so the
 Mac's oracle reads it too. As held:
@@ -558,7 +558,7 @@ Each step is useful on its own, and the first ones pay off before the Mac driver
    shared with `mm-served`. *Built:* `mm-testworld`, and `CoreHost`'s `test_` controls (section 7's "In the Mac's
    core"). The test world is in the shipped library too, behind the home's check; `release-check` keeping it out of
    Release waits for the Dev build.
-4. **The driver, lane A.** `MailMindTestKit` from `Tests/RealKeys.swift` and `MailFrameTests.press`; the driver's link,
+4. **The driver, lane A.** `MailMindTestKit` around `RealKeys` and `MailFrameTests.press`; the driver's link,
    input, `find`, `shown`, `settle`, `core`; `mm up mac`. The first scenarios are the review's findings in the list,
    triage, the composer and the reader. *Built:* sections 5.2, 6, 7 and 10 say how. `just e2e --client mac` and
    `just mm up mac`; `@clients("page", "mac")` runs a scenario on both, and `@known_bug("mac", why)` marks one that

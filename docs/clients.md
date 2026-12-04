@@ -12,8 +12,9 @@ architecture" document; this page says what is built, how the pieces talk, and w
 | `shells/desktop/` | Tauri around the web shell's page, over the core running natively | [shells/desktop/CLAUDE.md](../shells/desktop/CLAUDE.md) |
 | `budgets.toml` | The limits every client is held to, and what was measured | |
 
-The Python app in `mailmind/` stays what runs until the clients replace it. Until then both make and upgrade the same
-encrypted files (a raw 32-byte key, SQLCipher 4's defaults), migration for migration ([migrations.md](migrations.md)).
+What runs today is the core's server, `mailmind-server` (`core/crates/mm-server`), with the page in `web/`, and the
+Mac app, which runs the same app in its own process (`mm-host`). Both make and upgrade the same encrypted file (a raw
+32-byte key, SQLCipher 4's defaults; [migrations.md](migrations.md)).
 
 ## One contract, three carriers
 
@@ -81,7 +82,7 @@ What the numbers say:
   before the first page: 122 ms natively and 1,021 ms in the browser, where every page is decrypted without AES
   instructions. Version 51 adds `idx_msg_listed`, `messages(folder, ts DESC, pk DESC, account) WHERE
   pending_removal IS NULL`, the order a list shows, so the first page is the first rows read: 10.7 ms natively,
-  99 ms in the browser. The Python app's combined inbox gains the same, about 120 ms to under 1 ms a page.
+  99 ms in the browser.
 - **A native table keeps the Mac within a frame; SwiftUI's `List` did not.** The list is an `NSTableView` on the Mac
   and a `UICollectionView` on iPhone and iPad, each with one row height, behind a thin representable. Deep in the
   list it takes 5.9 ms a frame at p95 and 41 MB after scrolling everything; the `List` took 19.6 ms and 116 MB under
@@ -92,65 +93,50 @@ What the numbers say:
 ## Steps 1 and 2: the contract frozen, the leaves ported
 
 **Step 1.** The golden suites and the browser tests run against the server as a program
-(`tests/support/served.py`, `serve_python.py`): they reach it only through HTTP and a line protocol that sets its
-clock and runs its jobs (`work outbox`, `work sync`, `settle`), so a Rust server can be held to the same tests. The
+(`tests/support/served.py`): they reach it only through HTTP and a line protocol that sets its
+clock and runs its jobs (`work outbox`, `work sync`, `settle`), so any server can be held to the same tests. The
 mail frame's tests take the sanitizer away through it too (`unsanitized on`), to show the sandbox holds alone.
 
-**Step 2.** The pure functions the Python app calls now run in the core, through `mailmind_leaves`
-(`core/crates/mm-py`, PyO3, built by maturin as a uv path dependency, so `uv run` builds it):
-
-| Leaf | Crate | Python module that calls it |
-| --- | --- | --- |
-| A message's identity | `mm-kernel` | `mailbox.domain.identity` |
-| The search grammar | `mm-discovery` | `discovery.domain.query` |
-| The classifier and its rule sets | `mm-curation` | `curation.domain.classifier`, `rulebook` |
-| Threading | `mm-mailbox` | `mailbox.domain.threading` |
-| MIME | `mm-content` (mail-parser) | `content.mime.message` |
-| The sanitizer | `mm-content` (html5ever's tokenizer) | `content.sanitize.html` |
-
-Each Python module keeps its API, and its tests pass unchanged but where the port fixed a bug. Each leaf has a
-`test_<leaf>_in_rust.py` that keeps the Python it replaced as the oracle and holds the core to it with Hypothesis
-(see [testing.md](testing.md)). The port found and fixed: two conversations that shared a thread staying apart;
+**Step 2.** The pure functions came first, each held to the Python it replaced as its oracle: a message's identity
+(`mm-kernel`), the search grammar (`mm-discovery`), the classifier and its rule sets (`mm-curation`), threading
+(`mm-mailbox`), MIME (`mm-content`, on mail-parser) and the sanitizer (`mm-content`, on html5ever's tokenizer). The
+port found and fixed: two conversations that shared a thread staying apart;
 classifier patterns matching inside longer words; a forwarded email's attachment cut short; CSS a browser read
 otherwise than the sanitizer had checked it, so that a message could make its frame's elements `position: fixed`;
 and an `<embed>` or an unclosed `<head>` taking the rest of a message with it.
 
 ## Step 3: the Rust server, a route at a time
 
-`core/crates/mm-server` is the server the Python app becomes, built a slice at a time and held to the served suites
-(`tests/api`, `tests/e2e/browser`) through `core/crates/mm-served`. A test it passes goes on the ledger,
-`tests/support/rust_ledger.txt`, and `just test-rust` runs those against it (see [testing.md](testing.md)).
+`core/crates/mm-server` is the server, built a slice at a time and held to the served suites
+(`tests/api`, `tests/e2e/browser`) through `core/crates/mm-served` (see [testing.md](testing.md)).
 
-The first slice was the perimeter, ported check for check with the same statuses and problem documents, the page and
-its files, `/api/accounts` and `/api/folders`. The second, four areas side by side, brought the Mailbox's reads, a
-message opened, search, rules and the Screener, the local states (snooze, mute, follow-ups, Reply Later, tasks), and
-IMAP with the sync and the change queue: on 2026-11-13 the server answered 64 of the Python app's 103 routes, and the
-ledger held 44 served tests. On 2026-11-14 it answered every route the Python app does, the debug routes last, and
-every served test passed on it: step 3 was done, and the flip (step 4) waits on the owner's two weeks on it. How a
-slice is built:
+The first slice was the perimeter, with the page and its files, `/api/accounts` and `/api/folders`. The second, four
+areas side by side, brought the Mailbox's reads, a message opened, search, rules and the Screener, the local states
+(snooze, mute, follow-ups, Reply Later, tasks), and IMAP with the sync and the change queue. On 2026-11-14 it answered
+every route, the debug routes last, and every served test passed on it. Step 4 followed on 2026-12-04: the Python app
+it replaced was removed, and with it the Python command line. How a slice is built:
 
 - **A use case goes in its context's crate** (`mm-mailbox`, `mm-discovery`, `mm-curation`, `mm-attention`,
   `mm-compose`, `mm-accounts`), with what it needs of the world as traits in that crate's `ports`. Its SQL goes in
   `mm-store`, in a module named for the context. A network protocol has a crate of its own (`mm-imap`), on `mm-net`,
   which holds the TCP connection and the TLS every protocol shares.
-- **One write block is `Database::write`**, BEGIN IMMEDIATE as `UnitOfWork.write` is; `Database::read` never writes.
+- **One write block is `Database::write`**, a BEGIN IMMEDIATE; `Database::read` never writes.
   The documents a context keeps whole and the undo stack are `mm_store::blocks`.
 - **A route is a plain `async fn` on a literal path** in `mm-server/src/routes/<context>.rs`, merged once in
   `routes::router` (axum refuses a path routed twice when the server starts). It reads a query with `query::Query` and
   a POST's body with `body::read`, runs the use case through `routes::run` (on the blocking pool, off the async
-  threads) and answers its value as JSON or its refusal as a problem document. A route that answers only some of what
-  the Python one does answers the rest with `answer::not_yet`, a 501.
+  threads) and answers its value as JSON or its refusal as a problem document. A use case that meets a port
+  the program hasn't bound (`mm_kernel::errors::NOT_YET`) answers `answer::not_yet`, a 501.
 - **A change to mail on a server goes through `MailCommands`** (`mm_mailbox::commands`), and IMAP work through the
-  account's gate (`mm_mailbox::gates`), as the Python app's `mailbox.commands` and `gates.run` do. The page hears of a
+  account's gate (`mm_mailbox::gates`). The page hears of a
   change on the event stream (`mm-server/src/events.rs`).
 - **Contexts meet in `mm-server`**: `wiring`, `sync_wiring` and `bound` adapt one context's use case to another's
   port, and `App::assemble` builds them all.
 - **A test reaches the server only through `Seams`** (`Clock`, `Outside`, `Keychain`), which `mm-served` fills with
   the frozen clock, the tripwire and the fake Keychain. The server has no test hooks; the served suites' `work` line
-  runs one pass of a job (`mm-testworld/src/jobs.rs`, which the Mac app's host shares for a test's home), and one not
-  ported yet answers `failed not on the Rust server yet`.
+  runs one pass of a job (`mm-testworld/src/jobs.rs`, which the Mac app's host shares for a test's home).
 - **The log is `mm_kernel::log`**, and `mm_server::logging` is where its lines go: standard error, and from the moment
-  a data folder is open, `mailmind.log` in it, as the Python app writes it (JSON lines with a UTC time, fields only
+  a data folder is open, `mailmind.log` in it (JSON lines with a UTC time, fields only
   from the `Field` allowlist, a value holding `@` or `%40` withheld, readable by its owner only, rotated at 1 MiB with
   `.1` to `.3` kept). `mailmind-server` and the Mac app's host (`mm-host`, as `Host::open` opens a home) install it.
   `MAILMIND_LOG_LEVEL=debug` adds debug lines at the terminal, never in the file.
