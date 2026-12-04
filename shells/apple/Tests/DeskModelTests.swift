@@ -1195,6 +1195,137 @@ final class DeskModelTests: XCTestCase {
         XCTAssertEqual(said, "Rule failed")
     }
 
+    // MARK: Shelf lives
+
+    private static let loom = "news@loom.example.test"
+
+    private static func going(_ count: Int, examples: Int = 1, failed: [String] = []) -> API.ExpiryPreview {
+        API.ExpiryPreview(
+            count: count,
+            examples: (0..<examples).map { _ in
+                API.ExpiringMessage(account: "ada@example.test", arrived: "2026-10-28T07:00:00+00:00", fromAddr: loom,
+                                    subject: "This week: five new patterns")
+            },
+            hours: 48,
+            results: [API.AccountExpiring(account: "ada@example.test", count: count)]
+                + failed.map { API.AccountExpiring(account: $0, count: 0, error: "abort") },
+            token: loom)
+    }
+
+    /// The sheet shows what the next round would take before anything is kept, and what is kept is the sender and the
+    /// hours the server read and showed.
+    func testAShelfLifeIsPreviewedThenKeptAsTheServerShowedIt() async throws {
+        let shown = Self.going(1)
+        routes.answer("GET", "/api/rules/expiry", shown)
+        var kept = DeskFixture.rules
+        kept.expireHours = [Self.loom: 48]
+        routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, placedIn: "expire_hours", reclassified: 0,
+                                                            rules: kept, token: Self.loom, trashed: false))
+        let model = CurateModel(link: link, notices: notices)
+        var form = CurateModel.ShelfForm.new()
+        form.token = "  News@Loom.example.test "
+        form.amount = "2"
+        model.shelfForm = form
+
+        let preview = try await model.previewShelfLife(form)
+
+        XCTAssertEqual(preview, shown)
+        XCTAssertEqual(routes.sent("GET", "/api/rules/expiry").first?.query,
+                       ["token": "News@Loom.example.test", "hours": "48"], "two days, in the server's hours")
+        XCTAssertTrue(routes.sent("POST", "/api/rules").isEmpty, "seeing what goes keeps nothing")
+        XCTAssertNotNil(model.shelfForm)
+
+        try await model.keepShelfLife(shown)
+
+        let sent = routes.sent("POST", "/api/rules").first
+        XCTAssertEqual(sent?["token"], .string(Self.loom))
+        XCTAssertEqual(sent?["verdict"], .string("expire"))
+        XCTAssertEqual(sent?["hours"], .number(48))
+        XCTAssertEqual(model.shelfLives.map(\.token), [Self.loom])
+        XCTAssertEqual(model.shelfLives.first?.hours, 48)
+        XCTAssertNil(model.shelfForm, "the sheet goes once it is kept")
+        XCTAssertEqual(said, "Mail from news@loom.example.test leaves your Inbox after 2 days")
+    }
+
+    func testClearingAShelfLifeSendsNoHoursAndReadsTheRulesTheServerSends() async {
+        routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 0, rules: DeskFixture.rules,
+                                                            token: Self.loom, trashed: false))
+        let model = CurateModel(link: link, notices: notices)
+
+        await model.clearShelfLife(Self.loom)
+
+        let sent = routes.sent("POST", "/api/rules").first
+        XCTAssertEqual(sent?["verdict"], .string("expire"))
+        XCTAssertEqual(sent?["hours"], .number(0))
+        XCTAssertEqual(model.rules, DeskFixture.rules)
+        XCTAssertTrue(model.shelfLives.isEmpty)
+        XCTAssertEqual(said, "Cleared the shelf life for news@loom.example.test")
+    }
+
+    /// What names no sender, or is no shelf life, is refused in the server's words, which the sheet shows; what is no
+    /// whole number of hours never reaches the server.
+    func testAShelfLifeTheServerRefusesSaysWhyInItsWords() async {
+        let words = "A shelf life is a whole number of hours, 1 or more."
+        routes.refuse("GET", "/api/rules/expiry", status: 400, detail: words)
+        let model = CurateModel(link: link, notices: notices)
+        var form = CurateModel.ShelfForm.new()
+        form.token = Self.loom
+        form.amount = "0"
+        do {
+            _ = try await model.previewShelfLife(form)
+            XCTFail("a shelf life of no hours was previewed")
+        } catch {
+            XCTAssertEqual(CurateModel.shelfLifeFailed(error, else: "Couldn’t look at your Inbox."), words)
+        }
+        form.amount = "soon"
+        do {
+            _ = try await model.previewShelfLife(form)
+            XCTFail("a shelf life of no number was previewed")
+        } catch {
+            XCTAssertEqual(CurateModel.shelfLifeFailed(error, else: "Couldn’t look at your Inbox."),
+                           "Say how long as a whole number of hours or days.")
+        }
+        XCTAssertEqual(routes.sent("GET", "/api/rules/expiry").count, 1, "only the one that was a number")
+        XCTAssertTrue(routes.sent("POST", "/api/rules").isEmpty)
+    }
+
+    func testTheSheetCountsInHoursOrDaysAndTheServerInHours() {
+        typealias Form = CurateModel.ShelfForm
+        XCTAssertEqual(Form.changing(Self.loom, hours: 48), Form(token: Self.loom, amount: "2", unit: .days, held: true))
+        XCTAssertEqual(Form.changing(Self.loom, hours: 36), Form(token: Self.loom, amount: "36", unit: .hours, held: true))
+        let hours = { (amount: String, unit: Form.Unit) in Form(token: Self.loom, amount: amount, unit: unit, held: false).hours }
+        XCTAssertEqual(hours("3", .days), 72)
+        XCTAssertEqual(hours(" 12 ", .hours), 12)
+        XCTAssertEqual(hours("1.5", .days), 36)
+        XCTAssertEqual(hours("0", .days), 0, "the server's to refuse")
+        XCTAssertEqual(hours("-2", .hours), -2, "the server's to refuse")
+        for typed in ["", "soon", "1.5", "1e3", "7 days", "0x10", "inf"] {
+            XCTAssertNil(hours(typed, .hours), typed)
+        }
+        XCTAssertNil(hours("0.3", .days))
+        XCTAssertNil(hours("99999999999999999999", .days))
+        XCTAssertEqual(CurateModel.lifeWords(1), "1 hour")
+        XCTAssertEqual(CurateModel.lifeWords(36), "36 hours")
+        XCTAssertEqual(CurateModel.lifeWords(24), "1 day")
+        XCTAssertEqual(CurateModel.lifeWords(720), "30 days")
+    }
+
+    func testAPreviewSaysHowMuchGoesWhatItDoesntNameAndWhatItCouldntLookAt() {
+        XCTAssertEqual(CurateModel.goingWords(0), "Nothing in your Inbox is that old yet, so nothing goes for now.")
+        XCTAssertEqual(CurateModel.goingWords(1),
+                       "1 message in your Inbox is older than that, and goes to Trash the next time MailMind checks.")
+        XCTAssertEqual(CurateModel.goingWords(12),
+                       "12 messages in your Inbox are older than that, and go to Trash the next time MailMind checks.")
+        XCTAssertEqual(CurateModel.moreWords(Self.going(12, examples: 5)), "and 7 more")
+        XCTAssertNil(CurateModel.moreWords(Self.going(5, examples: 5)))
+        let nameOf = { (account: String) in account == "bea@example.test" ? "Bea" : "Cy" }
+        XCTAssertNil(CurateModel.unreadWords(Self.going(1), nameOf))
+        XCTAssertEqual(CurateModel.unreadWords(Self.going(1, failed: ["bea@example.test"]), nameOf),
+                       "Couldn’t look at Bea, so there may be more. Try again in a moment.")
+        XCTAssertEqual(CurateModel.unreadWords(Self.going(1, failed: ["bea@example.test", "cy@example.test"]), nameOf),
+                       "Couldn’t look at Bea and Cy, so there may be more. Try again in a moment.")
+    }
+
     // MARK: A sentence in the search field
 
     func testASentenceIsTranslatedOnceAndOnlyWithAIOn() async {
