@@ -212,7 +212,9 @@ and the AI provider you chose (Claude by default).
   destructive verbs live on `#`/Delete/Backspace, and `z` — or a floating Undo
   button — reverses archive, delete, junk, snooze and mute, server-side. A reversal the
   server refuses is never reported as done, and when a group comes back only in part, what
-  couldn't be restored stays for the next `z`. Undo survives a restart, and reaches back 50 actions or 24 hours.
+  couldn't be restored stays for the next `z`; in read only, it says how many wait for read only to be off instead.
+  A move whose answer was lost is put back on the server, or reconciled, before it is shown back. Undo survives a
+  restart, and reaches back 50 actions or 24 hours.
 - **Triage straight from the list.** Hovering a row offers Archive, Delete and Snooze
   without opening it.
 - **Links that keep their word.** What is open is named by the message's key, the
@@ -225,8 +227,8 @@ and the AI provider you chose (Claude by default).
 - **Bulk triage on demand.** Mark rows with `x` or the checkbox on each avatar, then archive,
   delete, read, unread, star, junk, snooze or mute the whole set. Archive, delete, junk, snooze
   and mute go as **one** undo group; read, unread and star aren't on the undo stack.
-- **Snooze, mute, reply-later and Waiting.** A numbered snooze preset popover (plus a
-  native date-time picker for custom times) with its own Snoozed folder; a reply-later
+- **Snooze, mute, reply-later and Waiting.** A numbered snooze preset popover, each preset saying when it wakes
+  (plus a native date-time picker for custom times), with its own Snoozed folder; a reply-later
   stack; thread mute that silences future replies at ingest and drops the thread out of
   the inbox while keeping it searchable; and a **Waiting** folder that tracks what you
   owe and are owed ("Sent 3d ago · no reply", "Awaiting your reply") and auto-resolves
@@ -275,7 +277,8 @@ and the AI provider you chose (Claude by default).
   for the way out it showed: after that, or if the list changed it, the block and sweep go ahead and nothing is sent.
 - **Expiry rules.** A sender or domain with a shelf life has its INBOX mail moved to Trash once it is
   older than that, read or not, starred or not. Curate's rules list each shelf life, in the page and in the Mac app:
-  **New shelf life** gives one to an address or a domain in hours or days, **Change** and **Clear** are on its row,
+  **New shelf life** gives one to an address or a domain in hours or days (on iPhone and iPad too), **Change** and
+  **Clear** are on its row,
   and before one is kept the dialog shows what the next check would take, how many and the newest few, read off
   each Inbox as the check reads it. The server checks hourly. Expiry is independent of keep/block, so a kept
   sender can still age out. (`POST /api/rules` with `expire` and its `hours`, 0 to clear; `GET /api/rules/expiry`
@@ -599,7 +602,10 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   change or remove the account, or rename or delete the folder it has open. Quitting logs them all out at once and
   waits four seconds at most, so a Mac whose network has gone still quits promptly.
 - **A hung server costs a click about twelve seconds, not two minutes,** and Undo is offered as soon as it answers;
-  the worker keeps trying. Two processes changing your rules can't lose each other's change.
+  the worker keeps trying. Two processes changing your rules can't lose each other's change. One account's server
+  that never answers holds up only that account: each account's queued changes go on their own, and a body whose
+  server didn't answer says so (a 502 to try again), never an error of MailMind's own. Ctrl-C or a SIGTERM stops
+  `mailmind-server` as a quit does, logging its connections out.
 - **A first read counts as it goes.** A folder read for the first time says how many messages have arrived so far.
 - **A new account's Inbox fills newest first.** Its first sync stores the newest
   500 messages and shows them at once, then reads the rest in the background, 500 at a time and newest first, the
@@ -695,8 +701,9 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   rail lists the folders MailMind already holds that account's mail in, with their counts.
 - **Bodies render in a locked sandbox** with an explicit deny-all CSP, remote images
   blocked by default, and a runtime guard that strips scripting permission from any
-  reader frame. A sender whose images you said to always show (`POST /api/sender/images`,
-  an exact address, kept in the encrypted database) is the one exception, and yours to undo.
+  reader frame. A sender whose images you said to always show (**Always for this sender**, in the page, the Mac app,
+  iPhone and iPad; an exact address, kept in the encrypted database) is the one exception, and yours to undo: Settings
+  lists each, with **Remove**.
 - **A laid-out mail keeps its look.** The sanitizer keeps what a table-built mail says in
   attributes, `bgcolor`, `border`, `cellpadding`, `cellspacing` and `<font>`'s `face` and `size`,
   beside its style sheets and inline styles; a `background` attribute, which names a URL, still goes.
