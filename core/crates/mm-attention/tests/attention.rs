@@ -2,7 +2,9 @@
 
 use mm_attention::followups::{self, FollowUp, dismissed, pinned, unpinning_ends, waiting_item};
 use mm_attention::ports::{Copy, WaitingRow};
-use mm_attention::snoozing::{Restoration, Until, copy_named, in_window, restorations, wake_time};
+use mm_attention::snoozing::{
+    PRESETS, Restoration, Until, copy_named, in_window, preset_wakes, restorations, wake_time,
+};
 use mm_attention::tasks::{one_line, read_date};
 use mm_kernel::seams::Moment;
 use mm_kernel::when::days_from_civil;
@@ -32,6 +34,19 @@ fn presets_from_monday_noon() {
     assert_eq!(woke("weekend"), Some(at(2026, 11, 7, 8, 0)));
     assert_eq!(woke("next_week"), Some(at(2026, 11, 9, 8, 0)));
     assert_eq!(woke("someday"), None);
+}
+
+#[test]
+fn each_presets_wake_is_said_in_the_menus_order_as_a_snooze_works_it_out() {
+    let now = moment(at(2026, 11, 2, 22, 30));
+    let wakes = preset_wakes(now, &Utc);
+    assert_eq!(wakes.iter().map(|(preset, _)| *preset).collect::<Vec<_>>(), PRESETS);
+    for (preset, until) in &wakes {
+        assert_eq!(Some(*until), wake_time(Some(preset), None, now, &Utc), "{preset}");
+    }
+    assert_eq!(wakes[0], ("later_today", at(2026, 11, 3, 8, 0)), "past nine at night, later today says the morning");
+    let in_berlin = preset_wakes(moment(at(2026, 11, 2, 12, 0)), &berlin());
+    assert_eq!(in_berlin[1], ("tomorrow", at(2026, 11, 3, 7, 0)), "eight on the person's own wall clock");
 }
 
 #[test]
