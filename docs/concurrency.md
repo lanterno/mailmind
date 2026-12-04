@@ -55,17 +55,20 @@ body backfill, the outbox's copy to Sent, a draft kept on the server) share one 
 holding that gate (`Gates::holds`) and to one at a time; any other job opens a session of its own. A NOOP,
 under ten seconds, checks it before each lending; one ten minutes old or lent 200 times is logged out and another
 opened, and a Proton Bridge connection after 90 seconds or 40 lendings (`kept_wiring::keeping_of`). Each job starts as
-on a new connection: a command that needs a folder is refused until the job selects one, though the server may still
-hold the last job's folder selected (an APPEND, which names its own, goes on regardless). The connection remembers
+on a new connection: a command that needs a folder is refused until the job selects one (an APPEND, which names its
+own, goes on regardless), and a job that selected one gives it back with UNSELECT where the server offers it (RFC
+3691, never CLOSE, which expunges), so the server holds no folder open between jobs. That is a round trip at the end of
+each such job; a server without UNSELECT keeps the last job's folder selected. The connection remembers
 that folder, whichever job selected it: a rename or delete of it, or of a folder it sits inside, ends what the job may
 ask of it there, and the connection is logged out as it comes back rather than kept, since servers differ in what they
 do with a session whose folder went. A lending that ends with the connection lost, a failure or a panic drops it. A
 wake from sleep (`Host::woke`) drops every kept connection without a LOGOUT, as the server forgot them while the Mac
 slept; an account changed or removed (`kept_wiring::KeptHeard`) logs its own out, now or as it comes back, even when the
 removal comes as a job is logging it in. A quit (`Host::close`, and `mailmind-server` once it stops serving) logs them
-all out together, each on a thread of its own, and waits `QUIT_SECONDS` (four) at most. `mailmind-server` has no signal
-handler yet, so a Ctrl-C or a SIGTERM ends it without those LOGOUTs. Each kept connection sends ENABLE CONDSTORE as it
-opens, where the server offers it, whether or not a job will ask for it. The background sync, the older-mail lane,
+all out together, each on a thread of its own, and waits `QUIT_SECONDS` (four) at most; `mailmind-server` stops so on
+Ctrl-C's SIGINT or a SIGTERM, and exits 0. A kept connection sends ENABLE CONDSTORE for the first job that reads by
+MODSEQ (a folder's sync), before that job's SELECT, where the server offers it; one whose server offers no UNSELECT,
+where a job's folder stays selected after it, sends it as it opens, since ENABLE can't follow a SELECT. The background sync, the older-mail lane,
 IDLE and the folder rail take no gate, so they still log in for themselves; they are most of an account's logins.
 `/api/debug/pool` says what is kept.
 
