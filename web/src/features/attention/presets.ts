@@ -16,3 +16,19 @@ export const snoozePresets = (now: Date) =>
     weekend: "This weekend",
     next_week: "Next week",
   });
+
+// A local calendar day as a number, so two dates' difference counts days whatever the clocks did between them.
+const dayOf = (d: Date) => Math.round(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86_400_000);
+
+// When a preset wakes (`until`, seconds, as the server works it out), short and on this computer's clock, as the menu says
+// beneath each: "Today, 15:00", "Tomorrow, 8:00", a day of the coming week ("Sat, 8:00"), and past that its date too ("Mon 9
+// Nov, 8:00"), so a week on from today isn't taken for today. `locale` is the browser's unless a test names one.
+export function wakeWords(until: number, now: Date, locale?: string): string {
+  const d = new Date(until * 1000);
+  const time = d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  const days = dayOf(d) - dayOf(now);
+  if (days === 0) return `Today, ${time}`;
+  if (days === 1) return `Tomorrow, ${time}`;
+  const day = d.toLocaleDateString(locale, days > 1 && days < 7 ? { weekday: "short" } : { weekday: "short", day: "numeric", month: "short" });
+  return `${day}, ${time}`;
+}
