@@ -70,6 +70,13 @@ impl Keychain for Held {
         self.items.lock().unwrap().insert(item.to_owned(), secret.expose().to_owned());
         Ok(())
     }
+
+    fn delete(&self, item: &str) -> Result<bool, KeychainProblem> {
+        if self.keeps_nothing || self.answers_nothing {
+            return Err(KeychainProblem);
+        }
+        Ok(self.items.lock().unwrap().remove(item).is_some())
+    }
 }
 
 /// What starting the server over `home` says, with `environment` and `keychain`: nothing when it starts.
@@ -237,6 +244,50 @@ fn a_keychain_key_that_isnt_one_is_told_in_a_persons_words() {
     let said = start_with(home.path(), &Environment::default(), keychain).unwrap_err();
     assert!(said.contains("What your Keychain holds as MailMind's key") && said.contains("Start Fresh"), "{said}");
     for_a_person(&said);
+}
+
+/// Start Fresh, as the Mac app does it: the database and what SQLite keeps beside it moved into `backups`.
+fn start_fresh(home: &Path) {
+    let backups = home.join("backups");
+    std::fs::create_dir_all(&backups).unwrap();
+    for name in ["mailmind.db", "mailmind.db-wal", "mailmind.db-shm"] {
+        let file = home.join(name);
+        if file.exists() {
+            std::fs::rename(&file, backups.join(name.replace("mailmind", "mailmind-before-starting-fresh"))).unwrap();
+        }
+    }
+}
+
+#[test]
+fn after_start_fresh_a_keychain_key_that_isnt_one_gives_way_to_a_new_key_and_a_new_database() {
+    let home = tempfile::tempdir().unwrap();
+    database(home.path(), [0x5e; 32], VERSION);
+    let keychain = Arc::new(Held::default());
+    keychain.items.lock().unwrap().insert("database-key".to_owned(), "not a key".to_owned());
+    let said = start_with(home.path(), &Environment::default(), keychain.clone()).unwrap_err();
+    assert!(said.contains("Start Fresh"), "{said}");
+    // Refused over a database that is there, the item is left as it is.
+    assert_eq!(keychain.holding("database-key").as_deref(), Some("not a key"));
+    start_fresh(home.path());
+    assert_eq!(start_with(home.path(), &Environment::default(), keychain.clone()), Ok(()));
+    let made = keychain.holding("database-key").unwrap();
+    assert!(DbKey::from_hex(&made).is_ok(), "a key in the item's place");
+    assert_eq!(version_with(home.path(), &made), Some(VERSION));
+    // And the next start opens it with that key.
+    assert_eq!(start_with(home.path(), &Environment::default(), keychain.clone()), Ok(()));
+    assert_eq!(keychain.holding("database-key"), Some(made));
+}
+
+#[test]
+fn after_start_fresh_a_keychain_that_wont_let_the_item_go_makes_no_database() {
+    let home = tempfile::tempdir().unwrap();
+    let keychain = Arc::new(Held { keeps_nothing: true, ..Held::default() });
+    keychain.items.lock().unwrap().insert("database-key".to_owned(), "not a key".to_owned());
+    let said = start_with(home.path(), &Environment::default(), keychain.clone()).unwrap_err();
+    assert!(said.contains("Your Keychain wouldn't keep MailMind's key"), "{said}");
+    for_a_person(&said);
+    assert!(!home.path().join("mailmind.db").exists());
+    assert_eq!(keychain.holding("database-key").as_deref(), Some("not a key"));
 }
 
 #[test]
