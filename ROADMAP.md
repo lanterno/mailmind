@@ -121,10 +121,10 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   shelf life and `GET /api/rules` lists them, but only the command line set one or previewed a round. No route writes
   `expire_hours` (`mm_curation::rulebook`): add the change to `POST /api/rules`, a preview, and the control in the
   rules drawer and the Mac app.
-- **Maintenance the command line did** · low value · effort M · [#87](https://github.com/lanterno/mailmind/issues/87) — Nothing compacts the database file
-  (`db compact`), regroups stored copies into conversations (`Threader::regroup` has no caller), moves every account's
+- **Maintenance the command line did** · low value · effort S · [#87](https://github.com/lanterno/mailmind/issues/87) — Nothing moves every account's
   password into the Keychain at once, says whether each credential resolves without a sync, or shows AI spending by
-  day as a table. Decide which are wanted, as subcommands of `mailmind-server` or in Settings.
+  day as a table. Decide which are wanted, as subcommands of `mailmind-server` (as `db compact` and `db rethread`
+  are) or in Settings.
 - **What nothing holds the schema document to** · low value · effort M · [#88](https://github.com/lanterno/mailmind/issues/88) — `api/openapi.json` is kept by
   hand. The served suites hold each JSON answer they get to it (`tests/support/schema_document.py`), but not a request
   (the fields a POST's schema declares against those `mm-server/src/schema.rs` reads, a closed set beyond
