@@ -69,8 +69,13 @@ final class MobileMailStore {
 /// A window's mail list, including its current folder, search, pages, and any error on that window's requests.
 @MainActor @Observable
 final class MobileMailbox {
-    private(set) var rows: [API.FolderRow] = []
-    private(set) var total = 0
+    /// The rows read, and of them the ones a verb is taking away, which the list leaves out from the click until the
+    /// server has answered and a read since says how they stand (`LeavingRows`).
+    private var held: [API.FolderRow] = []
+    private var leaving = LeavingRows()
+    private var listed = 0
+    var rows: [API.FolderRow] { leaving.showing(held) }
+    var total: Int { max(0, listed - (held.count - rows.count)) }
     var folder: MobileFolder? {
         didSet { if oldValue != folder { resetListing() } }
     }
@@ -92,8 +97,8 @@ final class MobileMailbox {
 
     private func resetListing() {
         revision += 1
-        rows = []
-        total = 0
+        held = []
+        listed = 0
         nextOffset = 0
         hasMore = false
         loading = true
@@ -106,7 +111,8 @@ final class MobileMailbox {
         let context = listing
         let target = more ? nextOffset + pageSize : max(nextOffset, pageSize)
         var offset = more ? nextOffset : 0
-        var updated = more ? rows : []
+        var updated = more ? held : []
+        let began = leaving.begin()
         var copies = Set(updated.map(MailCopy.init))
         loading = true
         defer { if request == revision { loading = false } }
@@ -118,10 +124,11 @@ final class MobileMailbox {
                 offset += page.rows.count
                 let canContinue = page.more && !page.rows.isEmpty
                 if offset >= target || !canContinue {
-                    rows = updated
+                    held = updated
+                    leaving.read(began: began)
                     nextOffset = offset
                     hasMore = canContinue
-                    total = page.total
+                    listed = page.total
                     return
                 }
             } while true
@@ -151,10 +158,16 @@ final class MobileMailbox {
     }
 
     func markedRead(_ copy: MailCopy) {
-        if let index = rows.firstIndex(where: { MailCopy($0) == copy }) {
-            rows[index].seen = true
+        if let index = held.firstIndex(where: { MailCopy($0) == copy }) {
+            held[index].seen = true
         }
     }
+
+    /// `copies` leave the list at a person's click, before the server has answered.
+    func leave(_ copies: [MailCopy]) { leaving.leave(copies) }
+
+    /// The server answered: taken, they stay off until the list is read again; refused, they are back now.
+    func settle(_ copies: [MailCopy], took: Bool) { leaving.settle(copies, took: took) }
 
 }
 
@@ -415,21 +428,32 @@ struct MobileMail: View {
         } catch { mailbox.issue = mobileProblem(error) }
     }
 
+    /// The row leaves the list, and the message the reader beside it, at the click, as the Mac's File does: the
+    /// server's answer can take seconds. A refusal brings both back.
     private func file(_ row: API.FolderRow, core: Core, trash: Bool) async {
         guard !store.filing else { return }
         store.filing = true
         store.notice = nil
         defer { store.filing = false }
         let id = UUID()
+        let copy = MailCopy(row)
+        let wasOpen = selected == copy
+        mailbox.leave([copy])
+        if wasOpen { selected = nil }
         do {
             let body = API.MoveBody(folder: row.folder, key: row.key, mutationId: id.uuidString,
                                     uid: row.uid, undoGroup: id.uuidString)
             let done = trash ? try await core.post(API.Post.Trash.self, body) : try await core.post(API.Post.Archive.self, body)
-            if selected == MailCopy(row) { selected = nil }
+            mailbox.settle([copy], took: true)
             let subject = row.subject.isEmpty ? String(localized: "No subject") : row.subject
             store.notice = .init(done.msg.localizedCapitalized, id: id, subject: subject, undoable: done.undoable)
-            await mailbox.load(core)
-        } catch { mailbox.issue = mobileProblem(error) }
+        } catch {
+            mailbox.settle([copy], took: false)
+            // Back where it was, unless another message was opened meanwhile.
+            if wasOpen, selected == nil { selected = copy }
+            mailbox.issue = mobileProblem(error)
+        }
+        await mailbox.load(core)
     }
 
     private func undoFiling(_ notice: MobileMailStore.Notice, core: Core) async {

@@ -394,3 +394,48 @@ final class MailListModel: MessageRows {
     }
 }
 
+
+/// The rows a verb takes off a simple list at a person's click, before its server has answered, as `MailListModel`'s
+/// `leave` and `stay` do for the Mac's: the iPhone's and iPad's list holds every row it has read, and leaves these
+/// out. A read begun before the server answered may still hold them, so they stay out of it; a read begun after the
+/// answer says how they stand. Refused, they show again at once, where they were.
+struct LeavingRows: Equatable {
+    /// Each row leaving, and once the server has taken it, the number of the last read begun before its answer.
+    private var leaving: [MailCopy: Int?] = [:]
+    /// How many reads have begun.
+    private var reads = 0
+
+    var isEmpty: Bool { leaving.isEmpty }
+
+    func contains(_ copy: MailCopy) -> Bool { leaving[copy] != nil }
+
+    /// `copies` leave at a person's click.
+    mutating func leave(_ copies: [MailCopy]) {
+        for copy in copies { leaving[copy] = .some(nil) }
+    }
+
+    /// The server answered: it took `copies`, which stay out until a read begun since comes back, or refused them,
+    /// and they show again now.
+    mutating func settle(_ copies: [MailCopy], took: Bool) {
+        for copy in copies where leaving[copy] != nil {
+            leaving[copy] = took ? .some(reads) : nil
+        }
+    }
+
+    /// A read begins: its number, which `read(_:began:)` is given back with its rows.
+    mutating func begin() -> Int {
+        reads += 1
+        return reads
+    }
+
+    /// A read numbered `began` came back: the rows taken before it began are settled, as the server's list says
+    /// how they stand now.
+    mutating func read(began: Int) {
+        leaving = leaving.filter { _, answeredAt in answeredAt.map { $0 >= began } ?? true }
+    }
+
+    /// `rows` less the ones leaving.
+    func showing(_ rows: [API.FolderRow]) -> [API.FolderRow] {
+        leaving.isEmpty ? rows : rows.filter { !contains(MailCopy($0)) }
+    }
+}
