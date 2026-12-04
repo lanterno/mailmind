@@ -86,8 +86,10 @@ fresh install has it.
 `mm-server`'s `assistant_wiring` reads what is in force at each call (`ApiEngine`, the `Engine` port's `in_force`), and
 makes the language model afresh when what it was made for changes: `ClaudeApi`, `ChatApi`, or none when AI is off
 (`providers::off`), for the first of
-`turned-off`, `no-key`, `no-url` (a compatible service with none) or `no-model` (a model on this Mac or a compatible
-service with none chosen; neither needs a key, so neither is ever `no-key`). While the config file holds a GentleMail
+`turned-off`, `no-key`, `key-in-file` (no key but one written in `mailmind.config.json` itself, as a bare string or a
+plain credential, which is never used: the file holds no secret, the keys Settings lists leave it out, and a start logs
+how many the file holds, `Directory::api_keys_in_file`), `no-url` (a compatible service with none) or `no-model` (a
+model on this Mac or a compatible service with none chosen; neither needs a key, so neither is ever `no-key`). While the config file holds a GentleMail
 account, AI counts as turned off unless the provider is on this Mac. Off, `Calls::engine()` is `"none"`, and every call,
 a background job's too, is a `NotSent::AiOff`
 (from `mm_assistant::refusals`, in words that say why) before anything is sent. Turned off, the engine looks up no key at
@@ -274,8 +276,10 @@ job's round (`Assessments::round`), which
 collects first since that sends no mail and the answers are paid for. `MAILMIND_NO_BATCHES=1` keeps the job from sending
 one, so a backlog goes synchronously as it
 did; a batch already out is still brought in. The calls to the API are `mm-claude`'s `batches`. It reads a
-batch's answers from the API it sent the batch to, never from the `results_url` the API names, so the key goes nowhere
-else.
+batch's answers where its `results_url` names them, as is, when that is on the endpoint the key is for (the same
+scheme, host and port, and a URL a base URL could be: `batches::results_path`), so a gateway whose URL has a path serves
+them where it says; a `results_url` anywhere else is never asked, and the answers are read under the endpoint's own
+base instead, so the key goes nowhere else.
 - One at a time (`ai_batches`, and `ai_batch_items` by message key). `needs_summary` leaves out what a
   batch holds, and while one is out everything older than the newest it took (`cutoff_ts`), which waits for the next
   batch rather than going at full price.

@@ -16,7 +16,7 @@ Its body is JSON; nothing reads or writes a file of it. The same
 document holds expiry rules (`expire_hours`: sender/domain → hours), enforced by the server's `expire` job
 (`Expiry::round`), hourly unless `MAILMIND_EXPIRE_SECS` says otherwise, and never in a read-only process. A round reads
 each account's Inbox off its server (`expiry::expired`): the mail from each rule's sender, aged by when the server says
-it arrived, and what is older than its rule's hours goes to Trash, whatever its flags. A sender's own rule decides its
+it arrived (else by its Date, one with no zone or `-0000`, which knows none, read in the person's own zone), and what is older than its rule's hours goes to Trash, whatever its flags. A sender's own rule decides its
 mail before its domain's does, and of the domains that cover a sender the shortest life does (`expiry::expiry_rule`).
 `Rules::remove` deliberately leaves expiry alone.
 `POST /api/rules` with the verdict `expire` sets a shelf life (`Expiry::set`, through `Rules::set_expiry`): `hours` on
@@ -48,7 +48,12 @@ The sync's classifier asks the document's version and parses it again only when 
 
 A rule change classifies again the stored mail it covers (`screener::reclassify`, called by whatever adds or removes a
 rule: `Screener::rule`, a cleanup's block and Undo's `Screener::reverse_block`): each row a rule decides now or decided
-before. A row no rule had a say in stays as ingest judged it, since not all it read then is kept.
+before. A row no rule had a say in stays as ingest judged it, since not all it read then is kept, but once: when the
+classifier's version (`classifier::VERSION`) is past the one the `classifier` document says stored mail was sorted
+under, a start sorts every stored message no rule decides again (`resort::once`, #20), a batch a write block, here alone
+(a bucket is the database's, and nothing moves on a server), and logs how many changed bucket. A row is read as listed
+or not as its reason or its kept way out says (`resort::listed`, `classifier::listed_by_reason`), and one that says
+neither is sorted again only where the classifier makes the same of it either way.
 
 A block, by Screen out at the Screener's gate or in Curate's rules, moves nothing: the sender's mail stays where it
 is, read now as `Blocked`, as their mail arriving later will be, and a sweep files it as it files any junk. Junk asks
