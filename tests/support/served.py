@@ -60,6 +60,7 @@ import time
 
 import canaries
 import ports
+import schema_document
 from app_client import AppClient
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -229,7 +230,9 @@ class Served(AppClient):
 def serving(request, world, dist, tmp_path_factory, now, guarded):
     """A suite's `app`: the server started over this test's world, serving the page built in `dist`, with its clock
     frozen at `now` and the world's folder syncs handed to it, then settled, checked and stopped as the test ends. What
-    its own checks refused during the test fails the test, and its tripwire guards `guarded` as well as the repo root.
+    its own checks refused during the test fails the test, as does a JSON answer that doesn't fit the schema
+    api/openapi.json gives its route and status (schema_document.py), and its tripwire guards `guarded` as well as the
+    repo root.
     A test that asks for `ai` has the key in the server's environment before it starts, one that asks for `dns` the
     fake nameserver's address, and one that asks for `local_ai` the fake model servers on this Mac.
 
@@ -246,10 +249,12 @@ def serving(request, world, dist, tmp_path_factory, now, guarded):
     with time_machine.travel(now, tick=False) as local:
         server = Served(env, now, local, log).start()
         world.sync = lambda account, folder: server.work("sync", account, folder)
+        schema_document.violations.clear()
         try:
             yield server
             server.settle()
             server.check()
+            schema_document.verify()        # each JSON answer the test got fits api/openapi.json
         finally:
             server.stop()
 

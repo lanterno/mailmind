@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass
 
 import canaries
+import schema_document
 
 CSRF = "test-csrf-token"
 
@@ -48,6 +49,8 @@ class AppClient:
         finally:
             conn.close()
         canaries.answer(method, path, r.status, payload)
+        if payload:                             # a HEAD has none
+            schema_document.note(method, path, r.status, hdrs.get("content-type"), payload)
         parsed = payload
         if payload and hdrs.get("content-type", "").startswith(("application/json", "application/problem+json")):   # a HEAD has none
             parsed = json.loads(payload)
