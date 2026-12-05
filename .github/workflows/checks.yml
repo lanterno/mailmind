@@ -1,7 +1,7 @@
 # What `just verify` runs that the served and clients workflows don't: the lint of the tests, every test but the
 # browser's (the API suite against the server as a program, and the harness's own), the IMAP session's contract on a
-# real server (which `just verify` leaves to this job: it needs Docker), the page's checks and its Vitest suites, and
-# the audit of every lockfile. Each is a job of its own, side by side, so one failing never hides another.
+# real server (which `just verify` leaves to this job: it needs Docker), the page's checks and its Vitest suites,
+# mailmind-server itself run away from the repo on Linux, and the audit of every lockfile. Each is a job of its own, side by side, so one failing never hides another.
 # The audit also runs each Monday, since a lockfile that hasn't changed can still pin something newly known to be
 # vulnerable.
 #
@@ -140,6 +140,69 @@ jobs:
 
       - name: The API's types match the schema document and the server's limits; tsc, ESLint and Vitest
         run: just check-web
+
+  # The tests run the server as mm-served. This is mailmind-server itself, as `just run` builds it, copied with the
+  # page's build to a folder away from the repo, as an install on a Linux server would hold them: it must serve the
+  # page MAILMIND_WEB_DIR names, answer a route and stop at a SIGTERM with 0.
+  server:
+    name: server (mailmind-server away from the repo, on Linux)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust, as core/rust-toolchain.toml pins it
+        working-directory: core
+        run: rustup toolchain install
+
+      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        with:
+          tool: just@1.59.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: core
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: The page and the server, as `just run` builds them
+        run: just build-web _server
+
+      # The page's build leaves the repo, so the server can find it only where MAILMIND_WEB_DIR says.
+      - name: Away from the repo, it serves the page and a route, then stops
+        run: |
+          set -euo pipefail
+          away="$RUNNER_TEMP/away"
+          mkdir -p "$away/home"
+          cp core/target/release/mailmind-server "$away/"
+          mv web/dist "$away/page"
+          cd "$away"
+          : > said.txt
+          MAILMIND_DB_KEY="$(openssl rand -hex 32)" MAILMIND_HOME="$away/home" MAILMIND_WEB_DIR="$away/page" \
+            ./mailmind-server 8721 2> said.txt &
+          server=$!
+          trap 'kill "$server" 2> /dev/null || true' EXIT
+          for _ in $(seq 120); do
+            grep -q "^MailMind at http://127.0.0.1:8721" said.txt && break
+            kill -0 "$server" 2> /dev/null || { cat said.txt; exit 1; }
+            sleep 0.5
+          done
+          grep -q "^MailMind at http://127.0.0.1:8721" said.txt || { cat said.txt; exit 1; }
+          curl -fsS http://127.0.0.1:8721/ | grep -qi '<!doctype html' || { echo "no page at /"; exit 1; }
+          # The API answers only the page's own requests, which a browser marks so.
+          curl -fsS -H 'Sec-Fetch-Site: same-origin' http://127.0.0.1:8721/api/accounts \
+            | python3 -c 'import json, sys; json.load(sys.stdin)'
+          kill -TERM "$server"
+          status=0
+          wait "$server" || status=$?
+          [ "$status" -eq 0 ] || { echo "it ended with $status"; cat said.txt; exit 1; }
 
   audit:
     name: audit (every lockfile)
