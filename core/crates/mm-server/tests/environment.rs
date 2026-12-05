@@ -1,4 +1,7 @@
-//! The environment as a program prints it: the names it holds, never a value, which may be a secret.
+//! The environment as a program prints it: the names it holds, never a value, which may be a secret. And what some
+//! variables are read as.
+
+#![allow(clippy::unwrap_used)]
 
 use mm_server::environment::Environment;
 
@@ -45,4 +48,37 @@ fn mailmind_model_is_read_without_the_space_around_it_and_blank_is_unset() {
         assert_eq!(model(blank), None, "{blank:?}");
     }
     assert_eq!(Environment::default().model(), None);
+}
+
+#[test]
+fn the_page_folder_is_the_repos_build_unless_mailmind_web_dir_names_one() {
+    use mm_server::environment::{WEB_DIR, repo_root};
+    let built = repo_root().join("web/dist");
+    assert_eq!(Environment::default().page_folder(), Ok(built.clone()));
+    assert_eq!(Environment::from_pairs([(WEB_DIR, "")]).page_folder(), Ok(built));
+
+    let folder = tempfile::tempdir().unwrap();
+    let page = folder.path().join("page");
+    std::fs::create_dir(&page).unwrap();
+    let named = page.to_str().unwrap();
+    assert_eq!(Environment::from_pairs([(WEB_DIR, named)]).page_folder(), Ok(page.clone()));
+    // `..` is worked out from the text, and a leading `~` is the home folder's.
+    let roundabout = format!("{named}/../page");
+    assert_eq!(Environment::from_pairs([(WEB_DIR, roundabout.as_str())]).page_folder(), Ok(page.clone()));
+    let home = folder.path().to_str().unwrap();
+    assert_eq!(Environment::from_pairs([(WEB_DIR, "~/page"), ("HOME", home)]).page_folder(), Ok(page.clone()));
+
+    // A folder that isn't there, or a file, is refused, naming the variable.
+    let file = folder.path().join("index.html");
+    std::fs::write(&file, "<!doctype html>").unwrap();
+    for wrong in [folder.path().join("missing"), file] {
+        let refused = Environment::from_pairs([(WEB_DIR, wrong.to_str().unwrap())]).page_folder().unwrap_err();
+        assert!(refused.starts_with("MAILMIND_WEB_DIR is not a directory"), "{refused}");
+    }
+}
+
+#[test]
+fn the_page_folders_variable_is_declared() {
+    let names: Vec<&str> = mm_server::environment::VARIABLES.iter().map(|(name, _)| *name).collect();
+    assert!(names.contains(&"MAILMIND_WEB_DIR"), "{names:?}");
 }
