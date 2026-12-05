@@ -17,10 +17,14 @@ pub const HOME: &str = "MAILMIND_HOME";
 /// The key the database is encrypted with, 64 hex digits, in place of the Keychain's: for the tests, the demo and a
 /// computer with no Keychain.
 pub const DB_KEY: &str = "MAILMIND_DB_KEY";
+/// The folder of the page's build that `mailmind-server` serves. Unset or empty, the repo's `web/dist`. A server
+/// copied off the machine that built it needs it, since the repo's path is the build's.
+pub const WEB_DIR: &str = "MAILMIND_WEB_DIR";
 
 /// Every variable the app reads, and what it is for.
-pub const VARIABLES: [(&str, &str); 17] = [
+pub const VARIABLES: [(&str, &str); 18] = [
     (HOME, "The data directory (settings). Unset, the repo root. It must exist."),
+    (WEB_DIR, "The folder of the page's build the server serves. Unset, the repo's web/dist. It must exist."),
     ("MAILMIND_PROFILE", "How the process runs (profile): full, or read-only, which writes nothing outside."),
     ("MAILMIND_NOSYNC", "The older switch for the read-only profile, which wins over MAILMIND_PROFILE."),
     (
@@ -132,19 +136,33 @@ impl Environment {
     /// Settings from MAILMIND_HOME: empty counts as unset, a relative one is taken from the current directory, and a
     /// leading `~` is the home folder's. It must be a directory.
     pub fn settings(&self) -> Result<Settings, String> {
-        let raw = self.raw(HOME).unwrap_or_default();
+        let home = self.folder(HOME)?.unwrap_or_else(repo_root);
+        Ok(Settings { home })
+    }
+
+    /// The page's build `mailmind-server` serves, from MAILMIND_WEB_DIR, read as MAILMIND_HOME is: empty counts as
+    /// unset, which is the repo's `web/dist`, a relative one is taken from the current directory, a leading `~` is
+    /// the home folder's, and it must be a directory.
+    pub fn page_folder(&self) -> Result<PathBuf, String> {
+        Ok(self.folder(WEB_DIR)?.unwrap_or_else(|| repo_root().join("web/dist")))
+    }
+
+    /// The directory variable `name` names, made absolute: None when it is unset or empty, and a refusal naming it
+    /// when it names no directory.
+    fn folder(&self, name: &str) -> Result<Option<PathBuf>, String> {
+        let raw = self.raw(name).unwrap_or_default();
         if raw.is_empty() {
-            return Ok(Settings { home: repo_root() });
+            return Ok(None);
         }
         let expanded = match (raw.strip_prefix('~'), self.raw("HOME")) {
             (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => format!("{home}{rest}"),
             _ => raw.to_owned(),
         };
-        let home = absolute(&expanded).map_err(|_| format!("{HOME} is not a directory: {expanded}"))?;
-        if !home.is_dir() {
-            return Err(format!("{HOME} is not a directory: {}", home.display()));
+        let folder = absolute(&expanded).map_err(|_| format!("{name} is not a directory: {expanded}"))?;
+        if !folder.is_dir() {
+            return Err(format!("{name} is not a directory: {}", folder.display()));
         }
-        Ok(Settings { home })
+        Ok(Some(folder))
     }
 
     /// How the process runs: `read-only` when MAILMIND_NOSYNC is on, or is a value it doesn't take, or

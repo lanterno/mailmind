@@ -1,7 +1,8 @@
 //! `mailmind-server [port]`: the Rust server on 127.0.0.1 (default port 8721), over the data MAILMIND_HOME names,
-//! serving the page `just build-web` built. It makes the database if there is none and upgrades it if its version is
-//! behind, then runs until Ctrl-C's SIGINT or a SIGTERM stops it, which it does as a quit does: it stops serving, waits
-//! briefly for the requests being answered, stops its background work, logs each kept IMAP connection out and exits 0.
+//! serving the page `just build-web` built, or the build MAILMIND_WEB_DIR names. It makes the database if there is
+//! none and upgrades it if its version is behind, then runs until Ctrl-C's SIGINT or a SIGTERM stops it, which it does
+//! as a quit does: it stops serving, waits briefly for the requests being answered, stops its background work, logs
+//! each kept IMAP connection out and exits 0.
 //! A second signal while it stops ends it at once. `mailmind-server db check-upgrade` tries the upgrade on a copy
 //! first, `db compact` and `db rethread` are the database's upkeep (`db_command`), and `mailmind-server page-limits`
 //! prints the limits the page holds a person to (`page_limits`).
@@ -11,7 +12,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use mm_server::environment::{self, Environment};
+use mm_server::environment::Environment;
 use mm_server::logging;
 use mm_server::real;
 use mm_server::workers::Workers;
@@ -77,12 +78,12 @@ fn say(text: &str) {
 async fn serve(port: u16) -> Result<(), String> {
     let environment = Environment::of_process();
     let settings = environment.settings()?;
+    let dist = environment.page_folder()?;
     // From here on the log goes to mailmind.log in the data folder too.
     logging::keep_in(&settings.home, environment.log_debug());
     let seams = real::seams();
     let server = Server::bind(port).await.map_err(|_| format!("can't listen on 127.0.0.1:{port}"))?;
     let port = server.port().map_err(|_| "can't tell which port it listens on")?;
-    let dist = environment::repo_root().join("web/dist");
     let app = Arc::new(App::assemble(&environment, &settings, dist, port, &seams)?);
     // The background work: the change queue's worker and the jobs, which the served suites never start.
     let workers =
