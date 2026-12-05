@@ -426,6 +426,7 @@ final class MenuKeysTests: XCTestCase {
         await again()
         XCTAssertEqual(fired(try RealKeys.event(m, [.maskControl, .maskCommand]), in: menus), ["Mute Thread"])
         await until { verbs.left }
+        await until { !server.asked(API.Post.Mute.path).isEmpty }
         XCTAssertEqual(Self.keys(server, API.Post.Mute.path), [copy.key])
         await again()
         let snooze = try XCTUnwrap(menus().item(withTitle: "Message")?.submenu?.item(withTitle: "Snooze")?.submenu)
@@ -434,6 +435,7 @@ final class MenuKeysTests: XCTestCase {
                                   "\(snooze.items.map(\.title))")
         snooze.performActionForItem(at: first)
         await until { verbs.left }
+        await until { !server.asked(API.Post.Snooze.path).isEmpty }
         XCTAssertEqual(Self.keys(server, API.Post.Snooze.path), [copy.key])
 
         // The mail window key again: the menus act on its mailbox, though SwiftUI hands on the message window still.
