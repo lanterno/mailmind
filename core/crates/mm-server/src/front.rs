@@ -23,7 +23,11 @@
 //!
 //! The sign-in and its way back are rate limited for everyone at once: MailMind never reads X-Forwarded-For, so it
 //! can't tell who asks; the provider limits its own sign-in by the real address its proxy passes it. A burst of failed
-//! returns closes the way back for `BLOCKED_FOR`. The log says how a sign-in ended by its class alone: never who.
+//! returns closes the way back for `BLOCKED_FOR`, but only a return that got as far as the provider counts: one whose
+//! state matched a sign-in begun here and whose code was then refused, or whose ID token or person was. A return with
+//! no sign-in's cookies, a state that isn't theirs or the provider's `error` costs nothing and is refused without
+//! counting, so a stranger can't close the way back for everyone with forged returns alone. The log says how a
+//! sign-in ended by its class alone: never who.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -352,9 +356,17 @@ impl Front {
             return self.with_flow_cleared(too_many(wait.seconds()));
         }
         let next = cookie(headers, &self.flow_name(NEXT)).and_then(next_path).map(str::to_owned);
-        let signed_in = match self.returned(headers, query).await {
+        let (code, nonce, verifier) = match self.checked_return(headers, query) {
+            Ok(flow) => flow,
+            Err(turned) => return self.turned_away(turned, false),
+        };
+        let front = self.clone();
+        let signed_in = tokio::task::spawn_blocking(move || front.signed_in(&code, &nonce, verifier))
+            .await
+            .unwrap_or(Err(NOT_OPENED));
+        let signed_in = match signed_in {
             Ok(signed_in) => signed_in,
-            Err(turned) => return self.turned_away(turned),
+            Err(turned) => return self.turned_away(turned, true),
         };
         let (person, tokens) = signed_in;
         let begun = match self.sessions.rotate(self.sessions.id_in(headers), person.expose()) {
@@ -375,13 +387,9 @@ impl Front {
         self.with_flow_cleared(response)
     }
 
-    /// The return checked, its code exchanged and its ID token verified, and the person it names bound and their App
-    /// opened: who signed in, with their tokens.
-    async fn returned(
-        self: &Arc<Self>,
-        headers: &HeaderMap,
-        query: Option<&str>,
-    ) -> Result<(PersonId, mm_stalwart::oidc::Tokens), Turned> {
+    /// The return checked against the sign-in begun here, asking nothing of the provider: its code, the nonce and the
+    /// PKCE verifier.
+    fn checked_return(&self, headers: &HeaderMap, query: Option<&str>) -> Result<(String, String, Secret), Turned> {
         if query_value(query, "error").is_some() {
             return Err(DECLINED);
         }
@@ -397,13 +405,11 @@ impl Front {
         let nonce = cookie(headers, &self.flow_name(NONCE)).filter(|n| !n.is_empty()).ok_or(BAD_STATE)?.to_owned();
         let verifier =
             cookie(headers, &self.flow_name(VERIFIER)).filter(|v| !v.is_empty()).ok_or(BAD_STATE)?.to_owned();
-        let front = self.clone();
-        tokio::task::spawn_blocking(move || front.signed_in(&code, &nonce, Secret::new(verifier)))
-            .await
-            .unwrap_or(Err(NOT_OPENED))
+        Ok((code, nonce, Secret::new(verifier)))
     }
 
-    /// The blocking half of a return: the exchange, the ID token, the binding and the App.
+    /// The blocking half of a return: the exchange, the ID token, the binding and the App. Who signed in, with their
+    /// tokens.
     fn signed_in(
         &self,
         code: &str,
@@ -433,10 +439,11 @@ impl Front {
         }
     }
 
-    /// A return that signed no one in: logged by its class, counted towards closing the way back, and answered.
-    fn turned_away(&self, turned: Turned) -> Response<Body> {
+    /// A return that signed no one in: logged by its class, counted towards closing the way back when it got as far as
+    /// the provider (`counted`), and answered.
+    fn turned_away(&self, turned: Turned, counted: bool) -> Response<Body> {
         log::warning(TAG, "a sign-in's return was refused", &[], Some(turned.class));
-        if self.failures.take().is_err() {
+        if counted && self.failures.take().is_err() {
             let until = self.clock.now().micros().saturating_add(i64::try_from(BLOCKED_FOR.as_micros()).unwrap_or(0));
             *self.blocked_until.lock().unwrap_or_else(PoisonError::into_inner) = until;
             log::warning(TAG, "the sign-in's way back is closed for a minute", &[], Some("too_many_failures"));
