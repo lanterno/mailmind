@@ -48,6 +48,17 @@ def test_no_site_upstreams_stalwarts_back_channel_or_keeps_an_access_log(name):
     assert not [line for line in lines if re.match(r"encode\b", line)]
 
 
+@pytest.mark.parametrize("name", ["Caddyfile", "ci/Caddyfile.internal"])
+def test_the_webmail_site_names_the_address_each_request_came_from_and_nothing_else_sets_it(name):
+    # MailMind limits the sign-in by this header: Caddy sets it (replacing a browser's own) on the one way to MailMind.
+    lines = _caddyfile(DEPLOY / name)
+    webmail = lines.index("{$WEBMAIL_NAME} {")
+    assert lines[webmail + 1] == "reverse_proxy 127.0.0.1:8721 {"
+    assert lines[webmail + 2] == "header_up X-MailMind-Client {remote_host}"
+    assert [line for line in lines if "mailmind-client" in line.lower()] == [lines[webmail + 2]]
+    assert [line for line in lines if ":8721" in line] == [lines[webmail + 1]]
+
+
 def test_ci_caddyfile_is_the_install_s_with_caddy_s_own_certificates():
     install = _caddyfile(DEPLOY / "Caddyfile")
     ci = _caddyfile(DEPLOY / "ci" / "Caddyfile.internal")
