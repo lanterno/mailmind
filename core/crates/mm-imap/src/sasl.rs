@@ -82,8 +82,9 @@ impl Bearer {
 impl Connection {
     /// AUTHENTICATE by `bearer` with `response`, its initial response already base64'd: on the command's line where
     /// `initial` (the server offers SASL-IR), else once the server asks for it. Then read to the tagged answer, an
-    /// error challenge answered on the way. The server closing the connection rather than answering is a refusal of
-    /// the token, as Stalwart's is for an account that is disabled or gone: `LoginTokenRefused`, as a NO is.
+    /// error challenge answered on the way. The server closing the connection rather than answering, once the token
+    /// has gone, is a refusal of the token, as Stalwart's is for an account that is disabled or gone:
+    /// `LoginTokenRefused`, as a NO is. Any other connection lost, or one lost before the token went, is lost.
     pub(crate) fn sasl_exchange(&mut self, bearer: Bearer, response: &[u8], initial: bool) -> Result<Answer, Error> {
         let tag = self.next_tag();
         let mut line = Vec::with_capacity(tag.len() + 32 + response.len());
@@ -96,12 +97,13 @@ impl Connection {
         }
         let sent = self.wire.send(&line);
         line.fill(0);
-        sent.map_err(|e| closed(&e))?;
+        sent.map_err(|e| Error::from(mm_net::lost(&e)))?;
         let mut untagged = Vec::new();
         let mut waiting = if initial { None } else { Some(response) };
         let mut challenged = false;
         loop {
-            let said = self.wire.response().map_err(|e| closed(&e))?;
+            let token_sent = waiting.is_none();
+            let said = self.wire.response().map_err(|e| closed(&e, token_sent))?;
             let Some(Piece::Text(first)) = said.first() else {
                 return Err(Error::Unreachable("ProtocolError"));
             };
@@ -118,7 +120,7 @@ impl Connection {
                     }
                     None => return Err(Error::Unreachable("ProtocolError")),
                 };
-                self.wire.send(answer).map_err(|e| closed(&e))?;
+                self.wire.send(answer).map_err(|e| Error::from(mm_net::lost(&e)))?;
                 continue;
             }
             if crate::list::strip_prefix_ignoring_case(first, "* BYE").is_some() {
@@ -139,15 +141,14 @@ pub(crate) fn refused(said: &str) -> Error {
     }
 }
 
-/// A connection lost during AUTHENTICATE: the token refused where the server closed it, as Stalwart does for an
-/// account that can't log in; else lost, as any is.
-fn closed(e: &io::Error) -> Error {
-    match e.kind() {
-        io::ErrorKind::UnexpectedEof
-        | io::ErrorKind::ConnectionReset
-        | io::ErrorKind::ConnectionAborted
-        | io::ErrorKind::BrokenPipe => Error::Unreachable("LoginTokenRefused"),
-        _ => mm_net::lost(e).into(),
+/// A connection lost while waiting for AUTHENTICATE's answer: the token refused where the server closed it once the
+/// token had gone (`token_sent`), as Stalwart does for an account that can't log in; else lost, as any is, a reset
+/// or a close before the token went among them.
+fn closed(e: &io::Error, token_sent: bool) -> Error {
+    if token_sent && e.kind() == io::ErrorKind::UnexpectedEof {
+        Error::Unreachable("LoginTokenRefused")
+    } else {
+        mm_net::lost(e).into()
     }
 }
 
