@@ -503,9 +503,10 @@ jobs:
         working-directory: core
         run: rustup toolchain install
 
+      # uv runs tests/support/budgets.py, which judges the measurements below.
       - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
         with:
-          tool: just@1.59.0
+          tool: just@1.59.0,uv@0.13.5
 
       # The desktop crate is a workspace of its own but builds into the core's target folder.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -529,6 +530,23 @@ jobs:
       # down and exits 0 only once real rows came there (Linux in a virtual display).
       - name: Open the list and scroll it
         run: just desktop smoke
+
+      # Launch to first rows, idle memory and frame times while scrolling, judged against budgets.toml's [desktop]
+      # (#12). The Mac's are measured by hand on a Mac (`just desktop measure` there), not on CI's.
+      - name: Launch, idle memory and frames (budgets.toml's [desktop])
+        if: runner.os != 'macOS'
+        run: |
+          set +e
+          just desktop measure > "$RUNNER_TEMP/desktop-measure.txt" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/desktop-measure.txt"
+          {
+            echo "### Desktop budgets: ${{ matrix.os }}"
+            echo '```'
+            grep -E '^[a-z_]+=|^\[desktop\]|^(linux|windows)_|no entry named' "$RUNNER_TEMP/desktop-measure.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
       # The app's Rust is the same on every system; Linux has the libraries it links already.
       - name: Formatting and clippy on the app's Rust
