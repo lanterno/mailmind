@@ -34,11 +34,12 @@ L = a week-plus.
   [#53](https://github.com/lanterno/mailmind/issues/53) — A first scan reads every message's first 64 KiB
   (`mm_mailbox::ingest::HEAD_BYTES`) for its preview, mail past 30 days too, which nothing summarizes unasked and whose
   preview needs far less. Read a smaller opening there, and leave the rest to the backfill or to opening it.
-- **Answer a move once it is accepted, not once the mail server has answered** · medium value · effort M ·
-  [#80](https://github.com/lanterno/mailmind/issues/80) — a move's POST accepts the command, which hides the row, then
-  tries it on the account's gate inside the request (`mm_mailbox::commands::submit`), so the words and the Undo offer
-  wait for the mail server, and so does the next message's body when it is read over the same gate. Answer once
-  accepted and tell the outcome through the events the clients read.
+- **The Mac and iPhone apps' words for a move the server refuses after its answer** · low value · effort S ·
+  [#80](https://github.com/lanterno/mailmind/issues/80) — a move is answered once it is accepted and tried after
+  (`Filing::try_accepted`), and a refusal then comes as `commands-changed` with `given_back: {op, why}`, which the page
+  says in a toast (`givenBackWords`). The Mac app (`Verbs`' `comeBack`, `Composing`'s event loop) and the iPhone app
+  (`MobileMail`) read their lists and the outbox panel again, which says why, but say nothing at the moment: have them
+  say it as the page does.
 - **A new database's key refused once on CI's Linux** · low value · effort S ·
   [#70](https://github.com/lanterno/mailmind/issues/70) — `Store::open` on a new file failed with SQLCipher's catch-all
   keying error once, with four other tests keying databases beside it. Find what can fail when several connections are
@@ -180,5 +181,5 @@ implementation.
    ([#96](https://github.com/lanterno/mailmind/issues/96)); then the phases after it in order.
 2. **Developer ID signing** (medium) — the Mac app signed and notarized
    ([#42](https://github.com/lanterno/mailmind/issues/42)), which a developer with an Apple account is doing.
-3. **Answer a move once it is accepted** (medium) — the page waits for the mail server today
-   ([#80](https://github.com/lanterno/mailmind/issues/80)); with the queue's put-back now sound, it can answer at once.
+3. **The Mac and iPhone apps' words for a move refused after its answer** (low) — the page says so in a toast; the
+   apps show it only in the outbox panel ([#80](https://github.com/lanterno/mailmind/issues/80)).

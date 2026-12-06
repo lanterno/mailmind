@@ -6,19 +6,28 @@
   brief, the delta and what drafting ahead picks from leave a marked row out (`AND m.pending_removal IS NULL`); a new list query does too. What the AI
   reads of a whole thread doesn't, since its fingerprint would change twice over one move and pay for a summary each time. A
   flag change shows on the local row instead, and `params` keeps the flags it replaced (`was`). **Submit**: a try as a job
-  on the account's gate, which a click waits for only `FILE_WAIT`, and for each of the server's answers only `TRY_TIMEOUT`. Past that the worker has it, and the answer's
-  `status` is `waiting`. **Settle**, under the same gate and in one transaction: `applied`, where the message went and what
+  on the account's gate, which waits for the gate only `FILE_WAIT`, and for each of the server's answers only `TRY_TIMEOUT`. Past that the worker has it
+  (status `waiting`). **Settle**, under the same gate and in one transaction: `applied`, where the message went and what
   the server did on the way (`outcome`), and the local rows (`MailCommands`' `local_mirror`).
-- A connection failure is a `ServerError::Unreachable`: the worker has the command, and the answer's `status` is
-  `queued`. A refusal in a click (`Outcome::wont_happen`: `refused`, `no_folder` or a removed account) leaves nothing behind: whoever clicked
-  hears of it, the message is as it was, and the undo entry and the row go. On the worker nobody is waiting, so a
-  refusal, a give-up or a removed account puts the row in `error`, for the tray, and gives the message back
-  (`give_back`). Undo of a move not yet applied gives it back too, and so does a Discard. One a try may have reached
+- A person's move (`/api/archive`, `/api/trash`, `/api/junk`, `/api/move`, the conversation routes and the marked rows'
+  `/api/bulk/*`) is answered once it is accepted, never once the server has answered: the answer has the verb's word,
+  `status: accepted` and whether Undo can take it back, and `Filing::try_accepted` tries it after, as work the request
+  set going (`Work::spawn`, which a stop and a test's `settle` wait for). That try (`MailCommands::submit_after_answer`)
+  waits behind what a person waits for on the gate (`Priority::AfterUser`), so the next message's body is read first,
+  and tells what became of it through the events the clients read: a landing as `commands-changed`, a wait as
+  `outbox` (the tray), and a refusal as `commands-changed` with `given_back: {op, why}`, the tray's words, which the
+  page says in a toast. A flag change, a plan's moves, a sweep, Tidy's run and a block's trash still wait for their try
+  (`MailCommands::submit`).
+- A connection failure is a `ServerError::Unreachable`: the worker has the command (status `queued`). A refusal that
+  someone waits for (`Outcome::wont_happen`: `refused`, `no_folder` or a removed account) leaves nothing behind: they
+  hear of it, the message is as it was, and the undo entry and the row go. Where nobody is waiting, on the worker and
+  in a try after its answer, a refusal, a give-up or a removed account puts the row in `error`, for the tray, gives the
+  message back (`give_back`) and publishes `MailboxEvent::Restored`, saying the change's kind and why. Undo of a move not yet applied gives it back too, and so does a Discard. One a try may have reached
   the server with (`begun`, its answer lost) is put back there first (`MailCommands::withdraw`, `ServerOps::put_back`):
   moved back if it moved, or its original's `\Deleted` taken off and the try's copy removed if only that far, and
   listed only where the server has it. A server that can't be asked leaves the change waiting (Discard's 502).
-- `begun` says a try may have reached the server: it is set once a try's session is open, and a first try that opened
-  none leaves it unset. A first try acts on the UID seen when the command was accepted, if the
+- `begun` says a try may have reached the server: it is set once a try's session is open, never as a change is
+  accepted, and a first try that opened none leaves it unset. So an Undo that comes before a move's try asks no server. A first try acts on the UID seen when the command was accepted, if the
   folder's UIDVALIDITY (`params.epoch`) still holds, and searches for nothing. A later try asks the server first
   (`ServerOps::apply`, in `mm_mailbox::server_ops`): the Message-ID says where the message is (the UID it was accepted
   on while that still holds it, as a folder may hold two copies), a folder with none by that id means it has left,
@@ -233,13 +242,14 @@
 - Whole-conversation archive, trash and move (`/api/thread/archive|trash|move` → `Filing::file_thread`) resolves
   the members server-side — the anchor's `thread_id` within the anchor's folder, or the anchor alone
   with no thread id — and accepts them all in one transaction (`MailCommands::accept_move_within`, which a
-  caller holding a write uses), under one undo group, so a crash can't leave half of them marked. Each
-  is then tried on its own once that commits: a refusal gives back only its own message, and a try
-  that fails counts as queued, with the rest still tried.
+  caller holding a write uses), under one undo group, so a crash can't leave half of them marked. The answer is
+  then, and each is tried on its own after it (`Filing::try_accepted`): a refusal gives back only its own message,
+  and a try that fails leaves it queued, with the rest still tried.
 - Marked rows go as one request (`/api/bulk/file` and `/api/bulk/move` → `Filing::file_many`, up to `BULK_MAX`; each client sends more as more requests
-  under one undo group): one transaction accepts every row, a `whole` one as its conversation, and then each is tried on its
-  own. A click on many waits about as long as on one, there and for a conversation: past `FILE_WAIT` the rest go to the worker
-  (`MailCommands::leave_to_worker`), and every row has left the lists by then. A snooze of marked rows goes the same way, up to
+  under one undo group): one transaction accepts every row, a `whole` one as its conversation, the answer goes, and then
+  each is tried on its own. Those tries take about as long as one, there and for a conversation: past `FILE_WAIT` the rest
+  go to the worker (`MailCommands::leave_to_worker`). Tidy's run and a sender's cleanup file theirs the same way but wait
+  for the tries (`Filing::file_many_now`). A snooze of marked rows goes the same way, up to
   `snoozing::BULK_CAP` copies a request. One naming more is the `bad request`, never cut short, since the page has already taken
   every marked row off the list.
 - Every account's Inbox is one list and one query (`/api/inboxes`, `Lists::all_inboxes`), read from what is stored: an account
