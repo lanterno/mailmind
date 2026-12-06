@@ -1,7 +1,9 @@
 // AI (#49): AI mode, whether MailMind uses it at all; and once it is on, the connection (which provider, with what key, model
 // and URL), what it may spend and what it writes ahead. Each choice saves on its own, as Preferences' do, and the digest is
-// read again so the page shows what is now in force. A key goes to the server once, which keeps it in the login Keychain, and
-// never comes back: the page says only whether one is kept. The provider is asked for its models only while this tab is open
+// read again so the page shows what is now in force. A key goes to the server once, which keeps it where the shell says (the
+// login Keychain, or sealed on the server), and never comes back: the page says only whether one is kept. What the shell
+// doesn't offer isn't shown: in the webmail the provider and its key are the install's, and no model on its machine is
+// looked for. The provider is asked for its models only while this tab is open
 // with AI mode on, and again as a person acts here (chooses it, keeps a key, gives a URL, asks again), never on its own. For a
 // model on this Mac, the servers running one here are looked for in its place, as it is picked and when asked to look again,
 // and picking one of their models sets the server's URL and the model together.
@@ -10,20 +12,21 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Input, Label, NumberField } from "react-aria-components";
 import { aiSends, aiStanding, draftAheadSends, PROVIDER_LABEL, PROVIDER_NAME, sendsOf, weeklyReviewSends } from "../../lib/ai";
 import { get, post, refusalOf } from "../../lib/api/client";
+import { useShell, type Shell } from "../../lib/api/shell";
 import { LIMITS } from "../../lib/api/limits.gen";
 import type { AiProvider } from "../../lib/api/types";
-import { entries } from "../../lib/entries";
 import { prefs, setPrefs } from "../../lib/prefs";
 import { createStore } from "../../lib/store";
 import { toast } from "../../lib/toast";
 import { Icon } from "../../lib/ui/Icon";
 import { useDigest } from "../mailbox";
-import { aiParts, BILLING, billOfRecord, CHOSEN_ELSEWHERE, CONTEXT_STEP, GET_OLLAMA, keepKey, localFound, localMenu, localPicked, modelChoices, modelsUsed, NEEDS, providerChanges, spentOver, SUGGESTED_MODEL, summariesWaiting, urlToSave } from "./aiChoices";
+import { aiOffered, aiParts, BILLING, billOfRecord, CHOSEN_ELSEWHERE, CONTEXT_STEP, GET_OLLAMA, keepKey, localFound, localMenu, localPicked, modelChoices, modelsUsed, NEEDS, providerChanges, spentOver, SUGGESTED_MODEL, summariesWaiting, urlToSave, wanting } from "./aiChoices";
 import { Check } from "./Check";
+import { keptIn, keptShort } from "./offered";
 import { useStepBack } from "./useStepBack";
 
 // The key for the provider chosen: kept or not, a field to keep one, and Remove for one kept.
-function KeyField({ provider, kept, keptFrom, done }: { provider: AiProvider; kept: boolean; keptFrom: string; done: (kept: AiProvider[]) => void }) {
+function KeyField({ provider, kept, keptFrom, done, shell }: { provider: AiProvider; kept: boolean; keptFrom: string; done: (kept: AiProvider[]) => void; shell: Shell | undefined }) {
   const [field] = useState(() => createStore(""));
   const typed = field.useValue();
   const input = useRef<HTMLInputElement>(null);
@@ -59,7 +62,7 @@ function KeyField({ provider, kept, keptFrom, done }: { provider: AiProvider; ke
       <label className="lbl" htmlFor="aiKey">API key{needs.key === "optional" ? " (optional)" : ""}</label>
       {kept && (
         <div className="pref-line">
-          <span className="set-cred"><span className="lock"><Icon name="lock" /></span> A key is kept in the Keychain</span>
+          <span className="set-cred"><span className="lock"><Icon name="lock" /></span> A key is kept {keptShort(shell)}</span>
           <button type="button" className="set-mini danger" onClick={() => void remove()}>Remove</button>
         </div>
       )}
@@ -78,7 +81,7 @@ function KeyField({ provider, kept, keptFrom, done }: { provider: AiProvider; ke
         <button type="button" className="set-mini" disabled={busy || !typed.trim()} onClick={() => void keep()}>{busy ? "Keeping…" : "Keep key"}</button>
       </div>
       <div className="set-help">
-        {needs.key === "optional" ? `Only if your ${provider === "local" ? "server" : "service"} asks for one. ` : ""}Kept in your login Keychain, never in a file.
+        {needs.key === "optional" ? `Only if your ${provider === "local" ? "server" : "service"} asks for one. ` : ""}Kept {keptIn(shell)}, never in a file.
         {!kept && keptFrom ? ` MailMind is using the key in ${keptFrom} until you keep one here.` : ""}
       </div>
       {needs.keysAt && (
@@ -177,7 +180,9 @@ export function AiForm() {
   const qc = useQueryClient();
   const { data: digest } = useDigest();
   useStepBack();
-  const provider = p.ai_provider, needs = NEEDS[provider], name = PROVIDER_NAME[provider], local = provider === "local";
+  const shell = useShell();
+  const offered = aiOffered(shell);
+  const provider = p.ai_provider, needs = NEEDS[provider], name = PROVIDER_NAME[provider], local = provider === "local" && offered.local;
   const [byHand, setByHand] = useState(false);
   // The model menu, which the focus goes back to as a model typed is used or the list is picked from again.
   const menuRef = useRef<HTMLSelectElement>(null);
@@ -195,7 +200,7 @@ export function AiForm() {
   const keptFrom = ai?.provider === provider && ai.key_from && ai.key_from !== "mailmind.config.json" ? ai.key_from : "";
   const current = held.provider === provider;
   // A URL counts once the server holds it: asked before then, it would say to give one.
-  const wants = needs.key === "needed" && !kept && !keptFrom ? "key" : needs.url === "" && !(current ? held.url : p.ai_base_url) ? "url" : null;
+  const wants = wanting(needs, offered.ownKey, kept || Boolean(keptFrom), current ? held.url : p.ai_base_url);
   const models = useQuery({
     queryKey: ["aiModels", held.provider, held.url, kept],
     queryFn: () => get(`/api/ai/models?provider=${held.provider}`),
@@ -281,11 +286,24 @@ export function AiForm() {
       </div>
       {parts.has("connection") && (
         <div className="set-form" id="aiConnection">
-          <label className="lbl" htmlFor="aiProvider">Provider</label>
-          <select id="aiProvider" value={provider} onChange={(e) => choose(e.target.value as AiProvider)}>
-            {entries(PROVIDER_LABEL).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
-          {!local && needs.key !== "none" && <KeyField key={provider} provider={provider} kept={kept} keptFrom={keptFrom} done={keysKept} />}
+          {offered.providers
+            ? (
+              <>
+                <label className="lbl" htmlFor="aiProvider">Provider</label>
+                <select id="aiProvider" value={provider} onChange={(e) => choose(e.target.value as AiProvider)}>
+                  {offered.providers.map((id) => <option key={id} value={id}>{PROVIDER_LABEL[id]}</option>)}
+                </select>
+              </>
+            )
+            : (
+              <>
+                <div className="lbl">Provider</div>
+                <div className="set-help" id="aiProviderFixed">{PROVIDER_LABEL[provider]}, as this install offers it.</div>
+              </>
+            )}
+          {!local && needs.key !== "none" && (offered.ownKey
+            ? <KeyField key={provider} provider={provider} kept={kept} keptFrom={keptFrom} done={keysKept} shell={shell} />
+            : <div className="set-help" id="aiInstallKey">The install’s key is used, which its admin keeps.</div>)}
           <label className="lbl" htmlFor="aiModel">Model</label>
           {byHand && (
             <ModelByHand
@@ -336,7 +354,7 @@ export function AiForm() {
               </ol>
             </div>
           )}
-          {needs.url !== null && (
+          {needs.url !== null && offered.providers && (
             <>
               <label className="lbl" htmlFor="aiUrl">{local ? "Your model server’s URL" : "The service’s URL"}</label>
               <UrlField key={provider} saved={p.ai_base_url} prefill={needs.url} save={chooseUrl} />
@@ -349,7 +367,7 @@ export function AiForm() {
           )}
           {local && (
             <>
-              <KeyField key={provider} provider={provider} kept={kept} keptFrom={keptFrom} done={keysKept} />
+              {offered.ownKey && <KeyField key={provider} provider={provider} kept={kept} keptFrom={keptFrom} done={keysKept} shell={shell} />}
               {!noneFound && <div className="set-help" id="aiContext">{CONTEXT_STEP}</div>}
             </>
           )}

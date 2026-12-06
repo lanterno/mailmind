@@ -1,5 +1,7 @@
-// Email connections: who MailMind reads, and how it reaches each. A password goes to the server once, which keeps it in the
-// login Keychain, and never comes back; what the page shows of a stored one is only how it is kept. A new connection starts
+// Email connections: who MailMind reads, and how it reaches each. A password goes to the server once, which keeps it where
+// the shell says (the login Keychain, or sealed on the server), and never comes back; what the page shows of a stored one is
+// only how it is kept. The account types and credential styles offered, and whether a connection may be added at all, are
+// the shell's (`/api/shell`): the webmail reads only the mailbox a person signed in with. A new connection starts
 // at its address, and which preset it takes is the server's to say (`/api/accounts/preset`): a provider's own address takes
 // its settings, one whose mail a provider's servers take is offered them, and any other is Other IMAP, with its incoming and
 // outgoing servers typed. A connection is tested as soon as it is saved, and a failed test says what to do next.
@@ -8,7 +10,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog, Modal, ModalOverlay, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { EMPTY } from "../../lib/emptyWords";
 import { get, post, refusalOf } from "../../lib/api/client";
-import type { ArchiveFormat, GetAnswers, PostBodies } from "../../lib/api/types";
+import { inWebmail, useShell, type Shell } from "../../lib/api/shell";
+import type { AccountType, ArchiveFormat, GetAnswers, PostBodies } from "../../lib/api/types";
 import { entries } from "../../lib/entries";
 import { avatarHue, fileSize, relWhen, shortAddress } from "../../lib/text";
 import { toast } from "../../lib/toast";
@@ -18,7 +21,8 @@ import { useDigest } from "../mailbox";
 import { syncNow } from "../status";
 import { settingsOpen, settingsSection, type SettingsSection } from "../../lib/settingsOpen";
 import { AiForm } from "./Ai";
-import { AI_KEPT } from "./aiChoices";
+import { aiKept } from "./aiChoices";
+import { here, keptIn, keptShort, settingsKept, stylesOffered, testing, typesOffered, type Chosen } from "./offered";
 import { PreferencesForm } from "./Preferences";
 import { outgoingBits, outgoingOf, type Security } from "./outgoing";
 import { Seg } from "./Seg";
@@ -28,8 +32,6 @@ import { useLayer } from "../../lib/backTrap";
 type Connection = NonNullable<GetAnswers["/api/accounts"]["accounts"]>[number];
 type Health = GetAnswers["/api/account-health"]["accounts"][number];
 type Credential = { set?: boolean; in_file?: boolean; style?: string; ref?: string | string[]; var?: string; item?: string };
-type Kind = "gmail" | "imap" | "proton";
-type Cred = "keychain" | "op" | "env" | "proton_bridge";
 type Link = { url: string; words: string };
 type Tested = { kind: "run" | "ok" | "err"; text: string; detail?: string; link?: Link | null } | null;
 type Found = GetAnswers["/api/accounts/preset"];
@@ -42,8 +44,8 @@ const ASK_AFTER_MS = 400;
 const credentialOf = (c: Connection) => c.credential as unknown as Credential;
 const refOf = (c: Credential | null | undefined) => (Array.isArray(c?.ref) ? c.ref[0] : c?.ref) ?? "";
 
-async function testConnection(payload: PostBodies["/api/accounts/test"], say: (t: Tested) => void) {
-  say({ kind: "run", text: "Testing… (approve Touch ID if asked)" });
+async function testConnection(payload: PostBodies["/api/accounts/test"], say: (t: Tested) => void, shell: Shell | undefined) {
+  say({ kind: "run", text: testing(shell) });
   try {
     const d = await post("/api/accounts/test", payload);
     if (d.connect) say({ kind: "ok", text: "✓ Connected" });
@@ -66,10 +68,10 @@ function TestResult({ t }: { t: Tested }) {
 }
 
 // A preset's settings, as the server gave them, on the form's fields.
-type Fields = { type: Kind; host: string; port: string; security: Security; smtpHost: string; smtpPort: string; smtpSecurity: Security };
+type Fields = { type: AccountType; host: string; port: string; security: Security; smtpHost: string; smtpPort: string; smtpSecurity: Security };
 function fieldsOf(settings: NonNullable<Found["settings"]>): Fields {
   return {
-    type: settings.type as Kind,
+    type: settings.type as AccountType,
     host: settings.host ?? "",
     port: String(settings.port ?? 993),
     security: settings.starttls ? "starttls" : "tls",
@@ -125,14 +127,15 @@ function AppPasswordSteps() {
   );
 }
 
-function ConnectionForm({ row, signatureDefault, done, cancel }: { row: Connection | null; signatureDefault: string; done: (email: string) => void; cancel: () => void }) {
+export function ConnectionForm({ row, signatureDefault, done, cancel, shell }: { row: Connection | null; signatureDefault: string; done: (email: string) => void; cancel: () => void; shell: Shell | undefined }) {
   const was = row ? credentialOf(row) : null;
+  const types = typesOffered(shell), styles = stylesOffered(shell);
   const inside = useFocusFirst<HTMLDivElement>("input");
   const [alias, setAlias] = useState(row?.alias ?? "");
   const [signature, setSignature] = useState(row?.signature ?? "");
   const [email, setEmail] = useState(row?.email ?? "");
   // A new connection has no type until the server says which its address takes.
-  const [type, setType] = useState<Kind | null>((row?.type as Kind | undefined) ?? null);
+  const [type, setType] = useState<AccountType | null>((row?.type as AccountType | undefined) ?? null);
   const [host, setHost] = useState(row?.host ?? "");
   const [port, setPort] = useState(String(row?.port ?? 993));
   const [security, setSecurity] = useState<Security>(row?.starttls ? "starttls" : "tls");
@@ -142,7 +145,7 @@ function ConnectionForm({ row, signatureDefault, done, cancel }: { row: Connecti
   const [smtpSecurity, setSmtpSecurity] = useState<Security>(outgoing.security);
   const [trash, setTrash] = useState<string | null>(null);
   const [applied, setApplied] = useState<string | null>(null);   // the preset whose settings are in the form
-  const [style, setStyle] = useState<Exclude<Cred, "proton_bridge">>(was?.style === "op" || was?.style === "env" ? was.style : "keychain");
+  const [style, setStyle] = useState<Chosen>(styles.find(([s]) => s === was?.style)?.[0] ?? styles[0]?.[0] ?? "keychain");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [opRef, setOpRef] = useState(was?.style === "op" ? refOf(was) : "");
@@ -196,13 +199,17 @@ function ConnectionForm({ row, signatureDefault, done, cancel }: { row: Connecti
   const note = row ? undefined : answer?.note;
   const link = row ? undefined : (answer?.preset && answer.preset === applied ? answer.link : undefined);
 
+  // A credential is chosen only where the shell offers a style: a webmail person's mailbox logs in with their sign-in.
   const credential = () => {
     if (type === "proton") return { style: "proton_bridge" };
+    if (!styles.length) return null;
     if (style === "keychain") return password.trim() ? { style: "keychain", value: password.trim() } : null;
     if (style === "op") return opRef.trim() ? { style: "op", ref: opRef.trim() } : null;
     return envVar.trim() ? { style: "env", var: envVar.trim() } : null;
   };
-  const kind: Kind = type ?? "imap";
+  const kind: AccountType = type ?? "imap";
+  // A password is asked for a type the form fills in, with a style the shell offers (the Bridge's, for Proton).
+  const asksPassword = !unsupported && (kind === "proton" ? types.some(([t]) => t === "proton") : styles.length > 0);
   const imapBits = () => (kind === "imap"
     ? { host: host.trim(), port: Number(port) || 993, starttls: security === "starttls",
         ...outgoingBits({ host: smtpHost, port: smtpPort, security: smtpSecurity }, row) }
@@ -211,9 +218,9 @@ function ConnectionForm({ row, signatureDefault, done, cancel }: { row: Connecti
   const testsOnceAdded = !row && kind === "proton";
   const test = () => {
     const c = credential();
-    if (kind === "proton") { if (row) void testConnection({ email: row.email }, setTested); }
-    else if (c) void testConnection({ draft: { email: row ? row.email : email.trim(), type: kind, ...imapBits(), credential: c } }, setTested);
-    else if (row) void testConnection({ email: row.email }, setTested);
+    if (kind === "proton") { if (row) void testConnection({ email: row.email }, setTested, shell); }
+    else if (c) void testConnection({ draft: { email: row ? row.email : email.trim(), type: kind, ...imapBits(), credential: c } }, setTested, shell);
+    else if (row) void testConnection({ email: row.email }, setTested, shell);
     else setTested({ kind: "err", text: "enter a password to test" });
   };
   const save = async () => {
@@ -239,10 +246,10 @@ function ConnectionForm({ row, signatureDefault, done, cancel }: { row: Connecti
       <label className="lbl" htmlFor="setEmail">Email</label>
       <input type="email" id="setEmail" value={email} readOnly={Boolean(row)} placeholder="you@example.com" onChange={(e) => setEmail(e.target.value)} />
       {row && <div className="set-help">Identity is fixed — remove and re-add to change the address.</div>}
-      {type && !unsupported && (
+      {type && !unsupported && types.some(([t]) => t === type) && (
         <>
           <div className="lbl">Type</div>
-          <Seg label="Type" value={type} options={[["gmail", "Gmail"], ["imap", "Other IMAP"], ["proton", "Proton"]]} onChange={(t) => { setType(t); setApplied(null); setTrash(null); }} />
+          <Seg label="Type" value={type} options={types} onChange={(t) => { setType(t); setApplied(null); setTrash(null); }} />
         </>
       )}
       {!row && answer?.sure && answer.name && !unsupported && <div className="set-help">{answer.name} address{applied === answer.preset ? `: ${answer.name}’s settings are filled in.` : "."}</div>}
@@ -254,26 +261,26 @@ function ConnectionForm({ row, signatureDefault, done, cancel }: { row: Connecti
           <ServerFields id="setSmtp" label="Outgoing server (SMTP)" names={["Outgoing host", "Outgoing port"]} host={smtpHost} port={smtpPort} security={smtpSecurity} placeholder={host.trim() || "smtp.yourhost.com"} setHost={setSmtpHost} setPort={setSmtpPort} setSecurity={setSmtpSecurity} />
         </>
       )}
-      {!unsupported && <div className="lbl">Password</div>}
-      {unsupported ? null : kind === "proton"
+      {asksPassword && <div className="lbl">Password</div>}
+      {!asksPassword ? null : kind === "proton"
         ? (
           <>
             <Seg label="Credential" value="proton_bridge" options={[["proton_bridge", "Proton Bridge"]]} onChange={() => {}} />
-            <div className="set-help">Uses the password Proton Bridge shows for this address, kept in your login Keychain.</div>
+            <div className="set-help">Uses the password Proton Bridge shows for this address, kept {keptIn(shell)}.</div>
             {testsOnceAdded && <div className="set-help">Add the account, then test it.</div>}
             {link && <a className="set-mini set-next" href={link.url} target="_blank" rel="noopener noreferrer">{link.words} <Icon name="external" /></a>}
           </>
         )
         : (
           <>
-            <Seg label="Credential" value={style} options={[["keychain", "Password"], ["op", "1Password"], ["env", "Env var"]]} onChange={setStyle} />
+            <Seg label="Credential" value={style} options={styles} onChange={setStyle} />
             {style === "keychain" && (
               <>
                 <div className="pwwrap">
                   <input type={showPassword ? "text" : "password"} aria-label="Password" value={password} autoComplete="new-password" placeholder={row ? "•••••••• unchanged — leave blank to keep" : kind === "gmail" ? "abcd efgh ijkl mnop" : "paste the password / app password"} onChange={(e) => setPassword(e.target.value)} />
                   <button type="button" className="eye" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword(!showPassword)}><Icon name="eye" /></button>
                 </div>
-                <div className="set-help">Kept in your login Keychain, never in a file.</div>
+                <div className="set-help">Kept {keptIn(shell)}, never in a file.</div>
                 {link && kind !== "gmail" && <a className="set-mini set-next" href={link.url} target="_blank" rel="noopener noreferrer">{link.words} <Icon name="external" /></a>}
                 {kind === "gmail" && <AppPasswordSteps />}
               </>
@@ -307,10 +314,10 @@ function ConnectionForm({ row, signatureDefault, done, cancel }: { row: Connecti
   );
 }
 
-function Credentials({ c }: { c: Credential | null }) {
+function Credentials({ c, shell }: { c: Credential | null; shell: Shell | undefined }) {
   if (c?.in_file) return <span className="set-cred">password written in mailmind.config.json, never used: Edit to type it</span>;
   if (!c?.set) return <span className="set-cred">no password set</span>;
-  if (c.style === "keychain") return <span className="set-cred"><span className="lock"><Icon name="lock" /></span> in the Keychain</span>;
+  if (c.style === "keychain") return <span className="set-cred"><span className="lock"><Icon name="lock" /></span> {keptShort(shell)}</span>;
   if (c.style === "op") return <span className="set-cred"><Icon name="key" /> {refOf(c)}</span>;
   if (c.style === "env") return <span className="set-cred">env ${c.var}</span>;
   if (c.style === "proton_bridge") return <span className="set-cred">Proton Bridge</span>;
@@ -354,14 +361,14 @@ function HealthLine({ h, email, again }: { h: Health | undefined; email: string;
 
 type Live = { in_inbox?: number | null; error?: string | null };   // the generated type only knows the answer of a world where nothing failed
 
-function ConnectionRow({ r, h, live, status, edit, again, testNow, testing }: { r: Connection; h: Health | undefined; live: Live | undefined; status: string; edit: () => void; again: () => void; testNow: boolean; testing: () => void }) {
+function ConnectionRow({ r, h, live, status, edit, again, testNow, testing, shell }: { r: Connection; h: Health | undefined; live: Live | undefined; status: string; edit: () => void; again: () => void; testNow: boolean; testing: () => void; shell: Shell | undefined }) {
   const qc = useQueryClient();
   const [tested, setTested] = useState<Tested>(null);
   useEffect(() => {
     if (!testNow) return;
     testing();
-    void testConnection({ email: r.email }, setTested);
-  }, [testNow, testing, r.email]);
+    void testConnection({ email: r.email }, setTested, shell);
+  }, [testNow, testing, r.email, shell]);
   const [arming, setArming] = useState(false);
   const [deleteMail, setDeleteMail] = useState(true);   // what this Mac keeps of its mail goes too, unless unticked
   useEffect(() => {
@@ -402,7 +409,7 @@ function ConnectionRow({ r, h, live, status, edit, again, testNow, testing }: { 
         <div className="meta2">
           <span className="set-tag">{r.type}</span>
           {r.type === "imap" && <span>{r.host}:{r.port}{r.starttls ? " · STARTTLS" : ""}</span>}
-          <Credentials c={credentialOf(r)} />
+          <Credentials c={credentialOf(r)} shell={shell} />
           {r.disabled && <span>· disabled</span>}
         </div>
         <HealthLine h={h} email={r.email ?? ""} again={again} />
@@ -419,8 +426,9 @@ function ConnectionRow({ r, h, live, status, edit, again, testNow, testing }: { 
           ? <span className="set-count" style={{ color: "var(--err)" }}>{live.error.slice(0, 18)}</span>
           : live?.in_inbox != null && <span className="set-count" style={{ color: "var(--mute)" }}>{live.in_inbox}</span>}
         <button className="set-mini" onClick={edit}>Edit</button>
-        <button className="set-mini" onClick={() => void testConnection({ email: r.email }, setTested)}>Test</button>
-        <button className={arming ? "set-mini danger ok" : "set-mini danger"} onClick={() => void remove()}>{arming ? "Confirm?" : "Remove"}</button>
+        <button className="set-mini" onClick={() => void testConnection({ email: r.email }, setTested, shell)}>Test</button>
+        {/* The install's mailbox is the one a person signed in with, which only the install takes away. */}
+        {r.type !== "install" && <button className={arming ? "set-mini danger ok" : "set-mini danger"} onClick={() => void remove()}>{arming ? "Confirm?" : "Remove"}</button>}
       </div>
     </div>
   );
@@ -428,27 +436,29 @@ function ConnectionRow({ r, h, live, status, edit, again, testNow, testing }: { 
 
 const FORMAT_LABEL: Record<ArchiveFormat, string> = { eml: ".eml files", mbox: "mbox" };
 
-function Backup() {
+function Backup({ shell }: { shell: Shell | undefined }) {
   const { data } = useQuery({ queryKey: ["exportPlan"], queryFn: () => get("/api/export/plan") });
   const [format, setFormat] = useState<ArchiveFormat>("eml");
   return (
     <div className="set-form" id="exportBlock">
       <div className="lbl">Backup &amp; Export</div>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 8 }}>
-        <span id="exportPlan" className="set-help" style={{ margin: 0 }}>{data ? `${data.total.toLocaleString()} messages · ${data.bodies.toLocaleString()} with full bodies · ${data.groups.length} folders · ${fileSize(data.database_bytes)} on this Mac` : "Counting…"}</span>
-        <a className="set-mini" href="/api/export" download title="Download a full local snapshot of your synced mail, encrypted as the database is: it opens with the key in this Mac's Keychain"><Icon name="download" /> Backup (.db)</a>
+        <span id="exportPlan" className="set-help" style={{ margin: 0 }}>{data ? `${data.total.toLocaleString()} messages · ${data.bodies.toLocaleString()} with full bodies · ${data.groups.length} folders · ${fileSize(data.database_bytes)} ${here(shell)}` : "Counting…"}</span>
+        {shell?.can.download_database && <a className="set-mini" href="/api/export" download title="Download a full local snapshot of your synced mail, encrypted as the database is: it opens with the key in this Mac's Keychain"><Icon name="download" /> Backup (.db)</a>}
       </div>
       <div className="pref-line">
         <Seg label="Export format" value={format} options={entries(FORMAT_LABEL)} onChange={setFormat} />
         <a className="set-mini" href={`/api/export/archive?format=${format}`} download title="Download your synced mail as a zip any mail program can read"><Icon name="download" /> Export (.zip)</a>
       </div>
-      <div className="set-help">The backup is MailMind’s own format. The zip is your mail for any other mail program: one .eml file a message, or one mbox a folder. A message with no full body stored comes as its headers. All local · read-only · never opens IMAP.</div>
+      <div className="set-help">{shell?.can.download_database ? "The backup is MailMind’s own format. " : ""}The zip is your mail for any other mail program: one .eml file a message, or one mbox a folder. A message with no full body stored comes as its headers. {inWebmail(shell) ? "Read-only" : "All local · read-only"} · never opens IMAP.</div>
     </div>
   );
 }
 
-function Connections() {
+export function Connections() {
   const qc = useQueryClient();
+  const shell = useShell();
+  const adds = shell?.can.add_accounts ?? false;
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: () => get("/api/accounts"), staleTime: 0, gcTime: 0 });
   const health = useQuery({ queryKey: ["accountHealth"], queryFn: () => get("/api/account-health"), staleTime: 0, gcTime: 0 });
   const stats = useQuery({ queryKey: ["stats"], queryFn: () => get("/api/stats") });
@@ -481,15 +491,15 @@ function Connections() {
   const statusOf = (email: string) => (liveOf(email)?.error ? "error" : ((digest?.status ?? {}) as unknown as Record<string, { health?: string } | undefined>)[email]?.health ?? "");
   let body: React.ReactNode;
   if (editing !== null) {
-    body = <ConnectionForm key={editing} row={editing === "new" ? null : rows.find((r) => r.email === editing) ?? null} signatureDefault={accounts.data?.signature_default ?? ""} done={saved} cancel={() => setEditing(null)} />;
+    body = <ConnectionForm key={editing} row={editing === "new" ? null : rows.find((r) => r.email === editing) ?? null} signatureDefault={accounts.data?.signature_default ?? ""} done={saved} cancel={() => setEditing(null)} shell={shell} />;
   } else if (accounts.isError) body = <div className="nores" style={{ padding: 30 }}>Couldn’t load your connections.</div>;
   else if (accounts.isPending) body = <div className="nores" role="status" style={{ padding: 30 }}>Loading…</div>;
   else {
     body = (
       <>
-        <Backup />
-        {!rows.length && <div className="nores" style={{ padding: 36 }}>{EMPTY.connections}<br />Add one to get started.</div>}
-        {rows.map((r) => <ConnectionRow key={r.email} r={r} h={healthOf(r.email ?? "")} live={liveOf(r.email ?? "")} status={statusOf(r.email ?? "")} edit={() => setEditing(r.email)} again={again} testNow={r.email === testNext} testing={tested} />)}
+        <Backup shell={shell} />
+        {!rows.length && <div className="nores" style={{ padding: 36 }}>{EMPTY.connections}{adds && <><br />Add one to get started.</>}</div>}
+        {rows.map((r) => <ConnectionRow key={r.email} r={r} h={healthOf(r.email ?? "")} live={liveOf(r.email ?? "")} status={statusOf(r.email ?? "")} edit={() => setEditing(r.email)} again={again} testNow={r.email === testNext} testing={tested} shell={shell} />)}
       </>
     );
   }
@@ -498,23 +508,23 @@ function Connections() {
       <div className="set-body" id="setList">{body}</div>
       <div className="set-foot">
         <span className="set-hint" id="setHint">{rows.length} connection{rows.length === 1 ? "" : "s"}</span>
-        <button className="set-add" id="setAdd" onClick={() => setEditing("new")}>+ Add a connection</button>
+        {adds && <button className="set-add" id="setAdd" onClick={() => setEditing("new")}>+ Add a connection</button>}
       </div>
     </>
   );
 }
 
 const SECTION_TITLE: Record<SettingsSection, string> = { connections: "Email connections", preferences: "Preferences", ai: "AI" };
-const KEPT_IN_THE_FILE = "Stored locally in mailmind.config.json · never leaves this machine";
 
-function Home() {
+export function Home() {
   const section = settingsSection.useValue();
+  const shell = useShell();
   return (
     <Tabs className="set-home" selectedKey={section} onSelectionChange={(k) => settingsSection.set(k as SettingsSection)}>
       <div className="set-head">
         <div>
           <h3 id="setTitle">{SECTION_TITLE[section]}</h3>
-          <div className="set-sub" id="setSub">{section === "ai" ? AI_KEPT : KEPT_IN_THE_FILE}</div>
+          <div className="set-sub" id="setSub">{section === "ai" ? aiKept(shell) : settingsKept(shell)}</div>
         </div>
         <button className="x" id="setClose" aria-label="Close" onClick={() => settingsOpen.set(false)}>✕</button>
       </div>

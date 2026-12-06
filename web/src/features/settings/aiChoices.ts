@@ -1,7 +1,10 @@
-// The AI tab's rules, with no DOM (#49): what it shows with AI mode off and on, what each provider asks of a person, the
-// models found on this Mac and what picking one changes, what choosing another provider changes, what the
-// model menu offers and in what order, what a URL typed saves as, and how a key typed leaves the page.
+// The AI tab's rules, with no DOM (#49): what it shows with AI mode off and on, what the shell lets it offer, what each
+// provider asks of a person, the models found on this Mac and what picking one changes, what choosing another provider
+// changes, what the model menu offers and in what order, what a URL typed saves as, and how a key typed leaves the page.
+import { PROVIDER_LABEL } from "../../lib/ai";
+import type { Shell } from "../../lib/api/shell";
 import type { AiProvider, AiStatus, GetAnswers, PostAnswers, PostBodies } from "../../lib/api/types";
+import { entries } from "../../lib/entries";
 import type { Store } from "../../lib/store";
 import { usd } from "../../lib/text";
 
@@ -14,13 +17,39 @@ export type LocalServer = GetAnswers["/api/ai/local"]["servers"][number];
 export type AiPart = "mode" | "connection" | "spending" | "ahead";
 export const aiParts = (on: boolean): AiPart[] => (on ? ["mode", "connection", "spending", "ahead"] : ["mode"]);
 
-// What the AI tab's header says: where its choices and keys are kept. What AI mode sends, and to whom, is under its switch.
+// What the AI tab's header says: where its choices and keys are kept, as the shell says. What AI mode sends, and to whom, is
+// under its switch. On a person's own Mac, the desktop's words; in the webmail, a person keeps no key of their own.
 export const AI_KEPT = "Kept on this Mac, with each key in your login Keychain.";
+export function aiKept(shell: Shell | undefined): string {
+  if (shell && !shell.can.own_ai_key) return "Kept for you on this webmail’s server. The AI key is the install’s, which its admin keeps.";
+  if (shell?.secrets_kept === "sealed") return "Kept on this server, with each key sealed under the install’s key.";
+  return AI_KEPT;
+}
+
+// What the AI tab offers in a shell: the providers its menu lists where a person chooses one (a model on this machine only
+// where one is looked for), or none where the install chose; a field for a key of a person's own; and a model on this
+// machine. Before the shell has come, nothing a shell might not offer.
+export interface AiOffered { providers: AiProvider[] | null; ownKey: boolean; local: boolean }
+export function aiOffered(shell: Shell | undefined): AiOffered {
+  const can = shell?.can;
+  if (!can) return { providers: null, ownKey: false, local: false };
+  const providers = entries(PROVIDER_LABEL).map(([id]) => id).filter((id) => id !== "local" || can.local_models);
+  return { providers: can.choose_ai_provider ? providers : null, ownKey: can.own_ai_key, local: can.local_models };
+}
+
+// What the provider's models wait for before it is asked for them: a key, where it needs one and a person keeps their own and
+// has none; a URL, where it has none of its own and none is given; else nothing. Where the key is the install's, the server
+// says whether it has one, as AI's standing does.
+export function wanting(needs: Needs, ownKey: boolean, hasKey: boolean, url: string): "key" | "url" | null {
+  if (ownKey && needs.key === "needed" && !hasKey) return "key";
+  if (needs.url === "" && !url) return "url";
+  return null;
+}
 
 // What each provider asks of a person: a key (needed, optional or none) and where one is made; the URL it is reached at, which
 // a person gives for a model on this Mac (Ollama's, filled in) and for a compatible service (none until given), and Claude's
 // and the rest never; and whether it has a model of its own, or one must be chosen.
-interface Needs { key: "needed" | "optional" | "none"; keysAt?: string; url: string | null; ownModel: boolean }
+export interface Needs { key: "needed" | "optional" | "none"; keysAt?: string; url: string | null; ownModel: boolean }
 export const NEEDS: Record<AiProvider, Needs> = {
   anthropic: { key: "needed", keysAt: "https://console.anthropic.com", url: null, ownModel: true },
   openai: { key: "needed", keysAt: "https://platform.openai.com/api-keys", url: null, ownModel: true },
