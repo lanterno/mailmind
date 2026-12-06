@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftWhy, heldWhy } from "./tray";
+import { draftWhy, givenBackWords, heldWhy } from "./tray";
 
 const draft = { kept: false, discarding: false, attempts: 0 };
 const held = { state: "queued", error: null, attempts: 0 };
@@ -30,5 +30,15 @@ describe("the tray's changes waiting", () => {
     expect(heldWhy({ ...held, state: "error", error: "refused" }, true)).toBe("the server refused it");
     expect(heldWhy({ ...held, state: "error", error: "folder_gone" }, false)).toBe("its folder was deleted or renamed in another app");
     expect(heldWhy({ ...held, state: "error", error: "something else" }, false)).toBe("couldn’t reach the server");
+  });
+});
+
+describe("a change given back after its answer", () => {
+  it("says what it couldn't do, in the tray's words for why", () => {
+    expect(givenBackWords({ op: "archive", why: "refused" })).toBe("Couldn’t archive — the server refused it");
+    expect(givenBackWords({ op: "trash", why: "account removed" })).toBe("Couldn’t delete — its account is gone");
+    expect(givenBackWords({ op: "move", why: "folder_gone" })).toBe("Couldn’t move — its folder was deleted or renamed in another app");
+    expect(givenBackWords({ op: "flag", why: "Timeout" })).toBe("Couldn’t change a flag — couldn’t reach the server");
+    expect(givenBackWords({})).toBe("Couldn’t make a change — couldn’t reach the server");
   });
 });

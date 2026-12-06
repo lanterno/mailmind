@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListData, ListPage } from "../features/mailbox/data";
 import { cleanup, renderHook, testClient } from "../lib/testing/renderHook";
 
-const heard = vi.hoisted(() => ({ newMail: vi.fn(), snoozeWake: vi.fn(), draftReady: vi.fn() }));
+const heard = vi.hoisted(() => ({ newMail: vi.fn(), snoozeWake: vi.fn(), draftReady: vi.fn(), toast: vi.fn() }));
 vi.mock("../features/assistant/NewMail", () => ({ onNewMail: heard.newMail, onSnoozeWake: heard.snoozeWake }));
 vi.mock("../features/compose/draftAhead", () => ({ onDraftReady: heard.draftReady }));
+vi.mock("../lib/toast", () => ({ toast: heard.toast }));
 
 // The server's stream as a test drives it: what it sends, and when it drops and comes back.
 class Stream {
@@ -144,6 +145,18 @@ describe("what the stream says changed", () => {
     await open();
     await send("sync-trouble", { account: "a@example.test" });
     expect(readKeys()).toEqual(["digest"]);
+  });
+  it("a change landing reads the lists and the tray again, and says nothing", async () => {
+    await open();
+    await send("commands-changed");
+    expect(readKeys()).toEqual(expect.arrayContaining(["messages", "folders", "pending"]));
+    expect(heard.toast).not.toHaveBeenCalled();
+  });
+  it("a change given back after its answer says what it couldn't do and why", async () => {
+    await open();
+    await send("commands-changed", { given_back: { op: "archive", why: "refused" } });
+    expect(readKeys()).toEqual(expect.arrayContaining(["messages", "pending"]));
+    expect(heard.toast).toHaveBeenCalledWith("Couldn’t archive — the server refused it");
   });
   it("the outbox and to-dos each read their own again", async () => {
     await open();

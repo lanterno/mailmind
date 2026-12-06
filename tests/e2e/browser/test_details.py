@@ -405,7 +405,8 @@ def test_new_mail_notifies_as_the_preferences_say_and_the_title_counts_it_anyway
     clean(page)
 
 
-def test_filing_the_server_refuses_puts_you_back_on_the_message(page, world):
+def test_filing_the_server_refuses_after_its_answer_says_so_and_lists_the_message_again(page, world):
+    # Answered once accepted, the reader went on; the server's no comes after, and the message is back in the list.
     opened(page)
     receipt = row(page, world, RECEIPT)
     receipt.click()
@@ -413,9 +414,8 @@ def test_filing_the_server_refuses_puts_you_back_on_the_message(page, world):
     world.server.fail("UID MOVE", user=w.ADA, times=None)
     world.server.fail("UID COPY", user=w.ADA, times=None)
     page.keyboard.press("e")
-    expect(page.locator("#toast")).to_have_text("Couldn’t archive")
-    expect(receipt).to_have_class(re.compile(r"\bsel\b"))
-    page.problems[:] = [p for p in page.problems if "409" not in p]
+    expect(page.locator("#toast")).to_have_text("Couldn’t archive — the server refused it")
+    expect(receipt).to_be_visible()
     clean(page)
 
 

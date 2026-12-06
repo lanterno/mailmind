@@ -260,17 +260,17 @@ def test_a_conversation_undo_brought_back_opens_with_no_old_uid_asked_for(page, 
     clean(page)
 
 
-def test_a_refused_archive_puts_the_row_back_and_says_so(page, world):
+def test_an_archive_the_server_refuses_after_its_answer_puts_the_row_back_and_says_so(page, world):
+    # The archive is answered once it is accepted; its try comes after, and the server's no comes on the stream.
     opened(page)
     r = row(page, world, RECEIPT)
     world.server.fail("UID MOVE", "NO refused")
     world.server.fail("UID COPY", "NO refused")
     r.click()
     page.keyboard.press("e")
-    expect(page.locator("#toast")).to_have_text("Couldn’t archive")
+    expect(page.locator("#toast")).to_have_text("Couldn’t archive — the server refused it")
     expect(r).to_be_visible()
     assert mailbox(world, RECEIPT) == "INBOX"
-    page.problems[:] = [p for p in page.problems if "409" not in p and "500" not in p and "502" not in p]
     clean(page)
 
 
