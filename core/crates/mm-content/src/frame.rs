@@ -1,9 +1,12 @@
-//! A mail body as the document its frame loads, and an attachment's image as the document its preview loads.
+//! A mail body as the document its frame loads, and an attachment's image, or a PDF's first pages drawn, as the
+//! document its preview loads.
 //!
 //! The frame's look is its parent's to give, so this holds no style. `<base target="_blank">` is there for a click
 //! the parent hasn't caught yet: a sandbox with no popups stops a new tab, so the frame stays on the message.
 //!
 //! HTML given to `of_html` must have been through the sanitizer.
+
+use crate::pdf::Pages;
 
 /// Text as HTML shows it, and safe in an attribute: `&`, `<`, `>` and both quotes escaped.
 pub fn escape(text: &str) -> String {
@@ -81,5 +84,25 @@ pub fn of_image(data: &[u8], media_type: &str) -> String {
          body{{display:flex;align-items:center;justify-content:center}}img{{max-width:100%;max-height:100%}}</style>\
          </head><body><img alt=\"\" src=\"data:{media_type};base64,{}\"></body></html>",
         base64(data)
+    )
+}
+
+/// A PDF's first pages drawn (`pdf::render`), one under the other at the frame's width, and a line saying how many
+/// more the download holds. The pictures are PNGs this server drew, and in the document, as an image's are.
+pub fn of_pages(pages: &Pages) -> String {
+    let mut inner = String::new();
+    for (n, picture) in pages.pictures.iter().enumerate() {
+        inner.push_str(&format!("<img alt=\"Page {}\" src=\"data:image/png;base64,{}\">", n + 1, base64(picture)));
+    }
+    let shown = pages.pictures.len();
+    if pages.count > shown {
+        let which = if shown == 1 { "Page 1".to_owned() } else { format!("Pages 1\u{2013}{shown}") };
+        inner.push_str(&format!("<p>{which} of {}. Download it to see the rest.</p>", pages.count));
+    }
+    format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><style>html{{background:#ececec}}\
+         body{{margin:0;padding:10px;display:flex;flex-direction:column;align-items:center;gap:10px}}\
+         img{{display:block;max-width:100%;height:auto;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}}\
+         p{{margin:0;font:13px system-ui,sans-serif;color:#555}}</style></head><body>{inner}</body></html>"
     )
 }

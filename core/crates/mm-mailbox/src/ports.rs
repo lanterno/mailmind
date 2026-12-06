@@ -303,3 +303,11 @@ pub trait Sanitizer: Send + Sync + fmt::Debug {
     /// `html` made safe to show, as `mm_content::sanitize::sanitize` makes it.
     fn sanitize(&self, html: &str, load_images: bool, fold: bool) -> mm_content::sanitize::Sanitized;
 }
+
+/// What draws a PDF's first pages for its preview: the server's renderer, which reads each stranger's PDF in a process
+/// of its own with its memory and time held down (`mm_server::pdf_pages`), or none where the build carries no renderer
+/// (the Mac and iPhone app's, whose Quick Look shows the file itself).
+pub trait PdfPages: Send + Sync + fmt::Debug {
+    /// The first pages of `pdf` drawn (`mm_content::pdf::render`), or none where it can't be.
+    fn pages(&self, pdf: &[u8]) -> Option<mm_content::pdf::Pages>;
+}

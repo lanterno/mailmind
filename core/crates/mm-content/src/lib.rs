@@ -5,4 +5,6 @@
 // A body as the document its frame loads (area B).
 pub mod frame;
 pub mod mime;
+// A PDF's first pages drawn for its preview; the drawing itself only under the `pdf` feature.
+pub mod pdf;
 pub mod sanitize;

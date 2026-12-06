@@ -77,6 +77,8 @@ pub mod mail_hosts;
 pub mod local_ai;
 // 1Password, through its CLI: an account's password or the Claude API key, read once a process.
 pub mod one_password;
+// A PDF's first pages drawn for its preview, in a child process held to its memory and time.
+pub mod pdf_pages;
 // Compose's use cases bound: the sends, the drafts and the outbox that delivers them, and the outbox's worker.
 pub mod compose_wiring;
 mod outbox_worker;

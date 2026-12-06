@@ -1,19 +1,19 @@
 //! A message opened: its body, from its server where it isn't stored, sanitized for the reader's sandboxed frame; the
-//! document that frame loads; a part of it as a download, and an image's preview.
+//! document that frame loads; a part of it as a download, and an image's preview or a PDF's first pages.
 //!
 //! A frame shows what it is sent, so the documents answer a failure as a document too, with its status.
 
 use std::fmt;
 use std::sync::Arc;
 
-use mm_content::frame;
 use mm_content::mime::{self, Attachment, Parsed};
+use mm_content::{frame, pdf};
 use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 use serde_json::{Value, json};
 
 use crate::image_senders::ImageSenders;
 use crate::inline_images;
-use crate::ports::{BodyFetch, NOT_YET, Opening, Row, Sanitizer, StoredBodies, UNREACHED};
+use crate::ports::{BodyFetch, NOT_YET, Opening, PdfPages, Row, Sanitizer, StoredBodies, UNREACHED};
 use crate::session::NO_SUCH_FOLDER;
 
 /// What a frame says of a copy that isn't there.
@@ -34,7 +34,7 @@ pub const PREVIEW_NOT_REACHED: &str =
     "Couldn\u{2019}t load this file: its mail server didn\u{2019}t answer in time. Try again in a moment.";
 /// What a preview says when it failed.
 pub const PREVIEW_FAILED: &str = "Couldn\u{2019}t load this file.";
-/// What a preview holds of one image, as its document carries the bytes.
+/// What a preview holds of one image, as its document carries the bytes, and the largest PDF it draws.
 pub const PREVIEW_MAX_BYTES: usize = 10 << 20;
 /// The characters of a body's HTML read before it is sanitized.
 const HTML_CAP: usize = 2_000_000;
@@ -113,6 +113,7 @@ pub struct Bodies {
     opening: Arc<dyn Opening>,
     sanitizer: Arc<dyn Sanitizer>,
     image_senders: Arc<ImageSenders>,
+    pdf_pages: Arc<dyn PdfPages>,
 }
 
 impl fmt::Debug for Bodies {
@@ -123,15 +124,17 @@ impl fmt::Debug for Bodies {
 
 impl Bodies {
     /// `sanitizer` makes a body's HTML safe for the reader and its frame: the sanitizer itself, which only the test
-    /// launcher swaps for one it can take away. `image_senders` says whose images a person said to always show.
+    /// launcher swaps for one it can take away. `image_senders` says whose images a person said to always show, and
+    /// `pdf_pages` draws a PDF's first pages for its preview.
     pub fn new(
         stored: Arc<dyn StoredBodies>,
         fetch: Arc<dyn BodyFetch>,
         opening: Arc<dyn Opening>,
         sanitizer: Arc<dyn Sanitizer>,
         image_senders: Arc<ImageSenders>,
+        pdf_pages: Arc<dyn PdfPages>,
     ) -> Bodies {
-        Bodies { stored, fetch, opening, sanitizer, image_senders }
+        Bodies { stored, fetch, opening, sanitizer, image_senders, pdf_pages }
     }
 
     /// The row the copy names now, or `not found`.
@@ -285,7 +288,8 @@ impl Bodies {
     }
 
     /// The document the preview of a part loads: the image it holds, of the kinds `frame::image_type` finds in its
-    /// bytes, whatever its sender called it, and otherwise a document saying why not.
+    /// bytes, or a PDF's first pages drawn (`pdf::is_pdf`), whatever its sender called it, and otherwise a document
+    /// saying why not. A PDF that won't draw says so as anything else that can't be shown does.
     pub fn preview_document(&self, key: &str, folder: &str, uid: &str, part_id: &str) -> Result<Document, Fault> {
         let done = (|| {
             let (Some(pk), _, _) = self.copy_named(key, folder, uid)? else {
@@ -294,11 +298,15 @@ impl Bodies {
             let Ok(part) = self.attachment(pk, part_id)? else {
                 return Ok((404, frame::of_text(Some(NO_PREVIEW))));
             };
-            match frame::image_type(&part.data) {
-                Some(media_type) if part.data.len() <= PREVIEW_MAX_BYTES => {
-                    Ok((200, frame::of_image(&part.data, media_type)))
-                }
-                _ => Ok((200, frame::of_text(Some(NO_PREVIEW)))),
+            if part.data.len() > PREVIEW_MAX_BYTES {
+                return Ok((200, frame::of_text(Some(NO_PREVIEW))));
+            }
+            if let Some(media_type) = frame::image_type(&part.data) {
+                return Ok((200, frame::of_image(&part.data, media_type)));
+            }
+            match pdf::is_pdf(&part.data).then(|| self.pdf_pages.pages(&part.data)).flatten() {
+                Some(pages) => Ok((200, frame::of_pages(&pages))),
+                None => Ok((200, frame::of_text(Some(NO_PREVIEW)))),
             }
         })();
         match done {

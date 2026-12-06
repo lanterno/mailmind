@@ -9,8 +9,9 @@ publish.workspace = true
 
 [dependencies]
 mm-kernel.workspace = true
-# With the names each route asks of a request recorded, which the `asked` line hands the suites.
-mm-server = { workspace = true, features = ["asked"] }
+# With the names each route asks of a request recorded, which the `asked` line hands the suites, and a PDF's
+# preview drawn as mailmind-server draws it.
+mm-server = { workspace = true, features = ["asked", "pdf"] }
 # The frozen clock, the paused jobs and the lines that move them, which mm-host shares.
 mm-testworld.workspace = true
 # The sanitizer the `unsanitized` line takes away from the reader's bodies, and gives back.

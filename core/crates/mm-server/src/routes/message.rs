@@ -1,5 +1,5 @@
-//! A message opened: its body, the document its frame loads, a part of it as a download, and an image's preview; and
-//! the senders whose images a person said to always show, listed, and one said to, or no longer.
+//! A message opened: its body, the document its frame loads, a part of it as a download, and an image's or a PDF's
+//! preview; and the senders whose images a person said to always show, listed, and one said to, or no longer.
 //!
 //! A frame's document and a preview carry their own policy (`mail_frame_policy` and `PREVIEW_POLICY`), and this
 //! origin alone may frame them: with each other, the only answers that aren't DENY. A download is never shown from
@@ -44,8 +44,8 @@ fn mail_frame_policy(load_images: bool) -> &'static str {
     }
 }
 
-/// The policy on a preview of a stranger's image: its sandbox allows nothing, and it fetches nothing, the image being
-/// in the document.
+/// The policy on a preview of a stranger's image, or of a PDF's first pages as this server drew them: its sandbox
+/// allows nothing, and it fetches nothing, the pictures being in the document.
 const PREVIEW_POLICY: &str = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; \
                               base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 
@@ -146,7 +146,7 @@ async fn body_document(State(app): State<Arc<App>>, uri: Uri) -> Response<Body> 
     .await
 }
 
-/// The document an image's preview loads (`PreviewArgs`): text and nothing but, as the frame's.
+/// The document an image's or a PDF's preview loads (`PreviewArgs`): text and nothing but, as the frame's.
 async fn preview(State(app): State<Arc<App>>, uri: Uri) -> Response<Body> {
     let given = query(&uri);
     let text = |name: &str| given.text(name).unwrap_or_default().to_owned();

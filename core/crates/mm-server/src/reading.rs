@@ -80,7 +80,14 @@ impl Reading {
         Reading {
             exports,
             lists: Lists::new(accounts.clone(), database.clone(), database.clone(), syncs, clock.clone(), zone.clone()),
-            bodies: Bodies::new(database.clone(), fetch, Arc::new(opening), seams.sanitizer.clone(), image_senders),
+            bodies: Bodies::new(
+                database.clone(),
+                fetch,
+                Arc::new(opening),
+                seams.sanitizer.clone(),
+                image_senders,
+                crate::pdf_pages::renderer(),
+            ),
             documents: DocumentHub::new(database.clone(), accounts.clone(), clock.clone(), zone.clone()),
             outbox: Outbox::new(database.clone(), clock.clone(), environment.profile() == "full"),
             digest: Digest::new(accounts, database, live_sync, ai, environment.profile(), clock, zone),

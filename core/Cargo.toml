@@ -23,7 +23,8 @@ mm-mailbox = { path = "crates/mm-mailbox" }
 mm-net = { path = "crates/mm-net" }
 mm-accounts = { path = "crates/mm-accounts" }
 mm-imap = { path = "crates/mm-imap" }
-mm-server = { path = "crates/mm-server" }
+# Without its default `pdf` feature, which `mailmind-server` and mm-served build with and the shells' host leaves out.
+mm-server = { path = "crates/mm-server", default-features = false }
 mm-assistant = { path = "crates/mm-assistant" }
 mm-compose = { path = "crates/mm-compose" }
 # Sending: an account's SMTP server, on mm-net.
@@ -112,6 +113,27 @@ unwrap_used = "warn"
 [profile.dev]
 # Line tables are enough for a backtrace, and keep the build folder a fraction of the size.
 debug = "line-tables-only"
+
+# The PDF renderer and the PNG encoder it draws into, optimized in a debug build too: unoptimized, one page takes
+# seconds to draw, which the tests' server (mm-served, a debug build) would spend on every PDF's preview.
+[profile.dev.package.hayro]
+opt-level = 3
+[profile.dev.package.hayro-interpret]
+opt-level = 3
+[profile.dev.package.hayro-syntax]
+opt-level = 3
+[profile.dev.package.hayro-font]
+opt-level = 3
+[profile.dev.package.vello_cpu]
+opt-level = 3
+[profile.dev.package.vello_common]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
 
 [profile.release]
 opt-level = "s"

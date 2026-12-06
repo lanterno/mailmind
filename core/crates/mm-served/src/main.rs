@@ -69,7 +69,15 @@ fn say(line: &str) {
     let _ = out.flush();
 }
 
+/// The system's allocator, counted and capped once this process is the child that draws a PDF, as mailmind-server's.
+#[global_allocator]
+static ALLOCATOR: mm_server::pdf_pages::Capped = mm_server::pdf_pages::Capped;
+
 fn main() -> ExitCode {
+    // Started again by itself to draw one PDF's first pages (`mm_server::pdf_pages`), as mailmind-server is.
+    if std::env::args().nth(1).as_deref() == Some(mm_server::pdf_pages::SUBCOMMAND) {
+        return mm_server::pdf_pages::child();
+    }
     mm_kernel::log::install(Box::new(StandardError));
     match run() {
         Ok(()) => ExitCode::SUCCESS,

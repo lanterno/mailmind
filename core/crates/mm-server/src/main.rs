@@ -11,7 +11,8 @@
 //! first, `db compact` and `db rethread` are the database's upkeep, `db snapshot` takes a checked copy of it, and each
 //! asks it of every webmail person's database with `--all-people` (`db_command`), `mailmind-server page-limits`
 //! prints the limits the page holds a person to (`page_limits`), and `mailmind-server seal ITEM` seals one of an
-//! install's secrets from standard input (`seal_command`).
+//! install's secrets from standard input (`seal_command`). `mailmind-server pdf-pages` is the server started again by
+//! itself to draw one PDF's first pages for its preview (`pdf_pages`), never a person's to run.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -32,7 +33,17 @@ use mm_server::{App, Seams, Server};
 
 const DEFAULT_PORT: u16 = 8721;
 
+/// The system's allocator, counted and capped once this process is the child that draws a PDF (`pdf_pages`).
+#[cfg(feature = "pdf")]
+#[global_allocator]
+static ALLOCATOR: mm_server::pdf_pages::Capped = mm_server::pdf_pages::Capped;
+
 fn main() -> ExitCode {
+    // `mailmind-server pdf-pages`: this program started again by itself to draw one PDF's first pages, and nothing else.
+    #[cfg(feature = "pdf")]
+    if std::env::args().nth(1).as_deref() == Some(mm_server::pdf_pages::SUBCOMMAND) {
+        return mm_server::pdf_pages::child();
+    }
     logging::to_terminal(Environment::of_process().log_debug());
     logging::log_panics();
     // `mailmind-server db check-upgrade|compact|rethread|snapshot …`: what a person asks of the database by hand.

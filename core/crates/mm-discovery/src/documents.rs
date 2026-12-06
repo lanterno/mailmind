@@ -33,6 +33,9 @@ const EXCLUDE: [&str; 7] = [
 
 const IMAGE_TYPES: [&str; 5] = ["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"];
 const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+/// What a PDF is called, whose preview draws its first pages.
+const PDF_TYPE: &str = "application/pdf";
+const PDF_EXTENSION: &str = "pdf";
 
 /// A column as stored, null when the row hasn't it.
 fn col<'a>(r: &'a Row, name: &str) -> &'a Value {
@@ -110,15 +113,17 @@ pub fn kind_of(content_type: &str, filename: &str) -> &'static str {
     }
 }
 
-/// Whether to offer a preview of a file: an image by its type, or by its name where its type says nothing.
+/// Whether to offer a preview of a file: an image or a PDF by its type, or by its name where its type says nothing.
+/// What the preview shows is the bytes' to say, whatever the file is called.
 pub fn previewable(content_type: &str, filename: &str) -> bool {
     let ct = content_type.to_lowercase();
     let ct = mm_kernel::text::strip(ct.split(';').next().unwrap_or_default());
     if ct.is_empty() || ct == "application/octet-stream" {
         let name = filename.to_lowercase();
-        return name.contains('.') && IMAGE_EXTENSIONS.contains(&extension(&name));
+        let ext = extension(&name);
+        return name.contains('.') && (IMAGE_EXTENSIONS.contains(&ext) || ext == PDF_EXTENSION);
     }
-    IMAGE_TYPES.contains(&ct)
+    IMAGE_TYPES.contains(&ct) || ct == PDF_TYPE
 }
 
 /// What a request asks for (`Asked`).

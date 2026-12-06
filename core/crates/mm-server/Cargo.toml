@@ -58,9 +58,13 @@ tower-service.workspace = true
 zeroize.workspace = true
 
 [features]
+default = ["pdf"]
 # Each name a route asks of a request's body or query string, recorded for the served suites (`mm_server::asked`):
 # mm-served turns it on, and mailmind-server is never built with it.
 asked = []
+# A PDF's first pages drawn for its preview, each in a child process (`pdf_pages`): mailmind-server's and mm-served's.
+# The Mac and iPhone app's host (mm-host) leaves it out, and the renderer's few megabytes with it.
+pdf = ["mm-content/pdf"]
 
 [dev-dependencies]
 tempfile.workspace = true
