@@ -140,13 +140,15 @@ test-imap-fake *args:
         cargo test -q --manifest-path core/Cargo.toml -p mm-imap --test real_server -- --ignored "$@"
 
 # Stalwart in Docker, the image deploy/compose.yaml pins, provisioned for example.test as an install is
-# (deploy/stalwart/provision.sh identity), with ada and bob made; then the tests marked stalwart against it (tests/stalwart).
-# Needs Docker running; the first run pulls the image (a few hundred MB). The container, its volumes and its secrets go
-# as the recipe ends, however it ends. `just test-stalwart -k refresh` picks tests
+# (deploy/stalwart/provision.sh identity), with ada and bob made; then the tests marked stalwart against it (tests/stalwart),
+# some of which run the served program in people mode against it, so it is built first. Needs Docker running; the first
+# run pulls the image (a few hundred MB). The container, its volumes and its secrets go as the recipe ends, however it
+# ends. `just test-stalwart -k refresh` picks tests
 [positional-arguments]
 test-stalwart *args:
     #!/usr/bin/env bash
     set -euo pipefail
+    cargo build -q --manifest-path core/Cargo.toml -p mm-served
     image=$(sed -n 's/^ *image: *\(stalwartlabs\/stalwart:[^ ]*\).*/\1/p' deploy/compose.yaml | head -1)
     [ -n "$image" ] || { echo "deploy/compose.yaml names no Stalwart image"; exit 1; }
     name="mailmind-stalwart-$$"
