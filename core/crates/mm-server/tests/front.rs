@@ -666,6 +666,35 @@ fn sign_out_is_a_forms_post_carrying_the_sessions_token_in_a_field() {
 }
 
 #[test]
+fn sign_out_from_a_page_whose_session_has_ended_goes_home_and_a_fetch_is_asked_to_sign_in() {
+    let installed = Installed::new();
+    let ada = installed.signed_in();
+    installed.front.sessions().end(&ada);
+    let origin = format!("https://{WEBMAIL}");
+    let form = Request::builder()
+        .method(Method::POST)
+        .uri("/auth/logout")
+        .header("host", WEBMAIL)
+        .header("origin", &origin)
+        .header("sec-fetch-site", "same-origin")
+        .header("sec-fetch-mode", "navigate")
+        .header("sec-fetch-dest", "document")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("content-length", 10)
+        .header("cookie", format!("{COOKIE}={ada}"))
+        .body(Body::from("csrf=stale"))
+        .unwrap();
+    let out = installed.ask(form);
+    assert_eq!(out.status(), 303);
+    assert_eq!(location(&out), "/");
+    let line = set_cookie_lines(&out).into_iter().find(|line| line.starts_with(&format!("{COOKIE}="))).unwrap();
+    assert_eq!(line, format!("{COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0"));
+
+    let fetched = installed.ask(fetch(Method::POST, "/auth/logout", &[(COOKIE, &ada)], &[("origin", &origin)]));
+    assert_eq!(fetched.status(), 401);
+}
+
+#[test]
 fn each_sign_in_rotates_the_session() {
     let installed = Installed::new();
     let first = installed.signed_in();
