@@ -45,6 +45,8 @@
   #composeBtn:hover{background:var(--primary-hi)}
   #composeBtn .tb-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;margin-left:2px;padding:0 4px;
     border:1px solid color-mix(in srgb,var(--on-primary) 35%,transparent);border-bottom-width:2px;border-radius:5px;font:700 10.5px/1 var(--font-mono)}
+  .signed-in{display:flex;align-items:center;gap:2px;margin-left:6px;min-width:0}
+  .signed-in .who{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft);font-size:12.5px;padding:0 4px}
   .search-tog,.search-x{display:none}
   /* <=760: the full row doesn't fit — search folds into an icon that opens it across the bar (body.search-open),
      help leaves (no keyboard), Compose and the status pill keep only their glyphs */
@@ -53,7 +55,7 @@
     .search{display:none}
     .search-tog{display:inline-flex;margin-left:auto;flex:none}
     .tools{margin-left:0}
-    #helpBtn,#themeBtn{display:none}
+    #helpBtn,#themeBtn,.signed-in .who{display:none}
     #composeBtn .tb-lbl,#composeBtn .tb-kbd{display:none}
     #composeBtn,.tools .tbtn.icon{width:40px;height:40px;padding:0;justify-content:center;flex:none}
     .status-pill{width:40px;height:40px;padding:0;margin:0;justify-content:center;flex:none} #statusTxt{display:none}

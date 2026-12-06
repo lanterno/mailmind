@@ -2,6 +2,7 @@
 // refetches in place, so it never yanks the reader or the row you're on.
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { get } from "../lib/api/client";
 import type { GetAnswers } from "../lib/api/types";
 import { onNewMail, onSnoozeWake } from "../features/assistant/NewMail";
 import { onDraftReady } from "../features/compose/draftAhead";
@@ -75,9 +76,17 @@ export function useRealtime() {
     // or can't connect, rather than synced, so the digest that holds it is read again. Nothing else changed.
     es.addEventListener("sync-trouble", () => again("digest"));
     // With the stream down nothing says what changed, so the counts and the tray are read on a timer until it reconnects.
-    let up = false;
+    // A stream refused because the webmail's session ended never comes back on its own, and says nothing of why: the
+    // shell is asked, and its 401 sends the browser to sign in as any request's does (client.ts). Any other answer
+    // leaves the stream to reconnect as it does.
+    let up = false, probing = false;
     es.onopen = () => { up = true; };
-    es.onerror = () => { up = false; };
+    es.onerror = () => {
+      up = false;
+      if (probing) return;
+      probing = true;
+      void get("/api/shell").catch(() => undefined).finally(() => { probing = false; });
+    };
     const whileDown = (run: () => void, ms: number) => setInterval(() => { if (!up && !document.hidden) run(); }, ms);
     const timers = [
       whileDown(() => again("digest"), 45_000),

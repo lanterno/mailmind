@@ -11,6 +11,8 @@ import type { Mailbox } from "../features/mailbox/useMailbox";
 import { helpOpen } from "../features/status/Help";
 import { SoonPill, StatusPill } from "../features/status/Status";
 import { aiOffered } from "../lib/ai";
+import { csrfToken } from "../lib/api/client";
+import { useShell } from "../lib/api/shell";
 import { createStore, store, stored } from "../lib/store";
 import { shownLight } from "../lib/prefs";
 import { nextTheme, setTheme, theme, THEME_LABEL, themeSaid } from "../lib/theme";
@@ -19,6 +21,7 @@ import { Icon } from "../lib/ui/Icon";
 import { currentRoute, go, type ListSource } from "./route";
 import { useLayer } from "../lib/backTrap";
 import { SuggestMenu, useSuggestions, type Offer } from "./SearchSuggest";
+import { SignedIn } from "./SignedIn";
 
 // Wide windows: the control switches the rail between icons and icons with names. Narrower: it opens it as a drawer.
 const docked = matchMedia("(min-width:1101px)");
@@ -84,6 +87,7 @@ export function openSearchBar() {
 
 export function TopBar({ m, readOnly }: { m: Mailbox; readOnly: boolean }) {
   const { source } = m;
+  const shell = useShell();
   const current = theme.useValue(), light = shownLight.useValue();
   const input = useRef<HTMLInputElement>(null);
   const query = source?.kind === "search" ? source.q : "";
@@ -216,6 +220,7 @@ export function TopBar({ m, readOnly }: { m: Mailbox; readOnly: boolean }) {
           <button className="tbtn icon" id="themeBtn" aria-label={`Theme: ${THEME_LABEL[current]} — switch to ${THEME_LABEL[nextTheme(current)]}`} title="Automatic, Day, Dusk or Night" onClick={() => { const t = nextTheme(current); setTheme(t); toast(themeSaid(t)); }}>
             <Icon name={light === "day" ? "sun" : light === "dusk" ? "dusk" : "moon"} />
           </button>
+          <SignedIn shell={shell} token={csrfToken()} />
         </div>
       </div>
     </header>

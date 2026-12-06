@@ -69,13 +69,67 @@ async function problemOf(r: Response): Promise<Problem> {
   }
 }
 
+// The webmail's answer to a request whose session has ended, or that never had one: a 401 of this type, naming in `login`
+// where to sign in.
+export const SIGN_IN_PROBLEM = "/problems/sign-in";
+const SIGN_IN = "/auth/login";
+// When this tab last went to sign in, kept for the way back. A sign-in that comes back to another 401 within the minute
+// goes nowhere: the page stays and says what failed, rather than go round the provider for ever.
+const SENT_KEY = "mm_sign_in_sent";
+const AGAIN_AFTER_MS = 60_000;
+
+let leaving = false;
+let sentLately = sentAt() > 0;
+
+function sentAt(): number {
+  try {
+    return Number(sessionStorage.getItem(SENT_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function markSent(at: number | null) {
+  try {
+    if (at === null) sessionStorage.removeItem(SENT_KEY);
+    else sessionStorage.setItem(SENT_KEY, String(at));
+  } catch { /* a storage that refuses: the minute isn't kept */ }
+}
+
+// Whether `problem` asks to sign in.
+export const asksSignIn = (status: number, problem: Problem) => status === 401 && problem.type === SIGN_IN_PROBLEM;
+
+// The browser sent to sign in, to come back to the page as it is now (its path and query), once: true when it is on its
+// way, false when it went a moment ago and came back to the same answer.
+export function goSignIn(problem: Problem = {}): boolean {
+  if (leaving) return true;
+  const now = Date.now();
+  if (now - sentAt() < AGAIN_AFTER_MS) return false;
+  markSent(now);
+  sentLately = true;
+  leaving = true;
+  const login = typeof problem["login"] === "string" && /^\/(?!\/)/.test(problem["login"]) ? problem["login"] : SIGN_IN;
+  location.assign(`${login}?next=${encodeURIComponent(location.pathname + location.search)}`);
+  return true;
+}
+
+// The way the page leaves: never settles, so nothing shows a failure while the browser goes.
+const away = () => new Promise<never>(() => {});
+
 export async function request<T>(path: string, options: ApiOptions = {}): Promise<T> {
   const { askOverLimit, ...init } = options;
   const headers = new Headers(init.headers);
   headers.set("X-CSRF-Token", csrfToken());
   const r = await fetch(path, { ...init, headers });
-  if (r.ok) return (await r.json()) as T;
+  if (r.ok) {
+    if (sentLately) {     // signed in again: a session that ends later sends the browser to sign in once more
+      sentLately = false;
+      markSent(null);
+    }
+    return (await r.json()) as T;
+  }
   const e = new ApiError(r.status, await problemOf(r));
+  if (asksSignIn(r.status, e.problem) && goSignIn(e.problem)) return away();
   if (r.status === 402 && e.overLimit && askOverLimit && !headers.has(AI_OVER_HEADER) && (await askOverLimit(e.problem as OverLimit))) {
     headers.set(AI_OVER_HEADER, "allow");
     return request<T>(path, { ...init, headers });
