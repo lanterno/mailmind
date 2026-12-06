@@ -11,8 +11,10 @@
 //!   with (`People::bind`): a subject that comes back with another address is refused and nothing is opened. Their App
 //!   is opened, the session rotated (a new id, and the one the browser came with ended), and the browser sent on.
 //! - `POST /auth/logout`: the session ended, with its event streams, and the cookie cleared; then the provider's own
-//!   sign-out. Like every change the front answers itself, it must carry the session's CSRF token
-//!   (`perimeter::refuse_mutation`).
+//!   sign-out. Like every change the front answers itself, it must carry the session's CSRF token and this server's
+//!   Origin (`perimeter::refuse_mutation`). The token may come in a `csrf` field of a form's body as well as in the
+//!   `x-csrf-token` header: the page signs out with a form's POST, as only a top-level navigation follows the answer
+//!   on to the provider's sign-out, on its own name and with its own cookies.
 //!
 //! Everything else needs a live session: without one the API answers 401 with the `sign-in` problem, which names
 //! where to sign in, and a page sends the browser to sign in, keeping the path to come back to. With one it is the
@@ -69,6 +71,8 @@ pub const LIVENESS_EVERY: Duration = Duration::from_secs(60);
 pub const BLOCKED_FOR: Duration = Duration::from_secs(60);
 /// How long a sign-in under way may take, its cookies' lifetime.
 const FLOW_SECONDS: u32 = 600;
+/// The longest form body a sign-out's token is looked for in.
+const LOGOUT_FORM_LONGEST: usize = 4096;
 /// The longest `next` path kept.
 const NEXT_LONGEST: usize = 1024;
 /// An access token this close to its end is refreshed before it is used.
@@ -256,7 +260,7 @@ impl Front {
         match path {
             LOGIN if method == Method::GET => return self.login(query).await,
             CALLBACK if method == Method::GET => return self.callback(headers, query).await,
-            LOGOUT if method == Method::POST => return self.logout(headers).await,
+            LOGOUT if method == Method::POST => return self.logout(headers, body).await,
             LOGIN | CALLBACK => return not_allowed("GET"),
             LOGOUT => return not_allowed("POST"),
             _ => {}
@@ -465,12 +469,19 @@ impl Front {
     }
 
     /// `POST /auth/logout`: the session and its streams ended, the cookie cleared, and the provider's sign-out.
-    async fn logout(self: &Arc<Self>, headers: &HeaderMap) -> Response<Body> {
+    async fn logout(self: &Arc<Self>, headers: &HeaderMap, body: Body) -> Response<Body> {
         let Some(id) = self.sessions.id_in(headers).map(str::to_owned) else {
             return sign_in_problem();
         };
         let Some(session) = self.sessions.find(&id) else { return sign_in_problem() };
-        if let Some(refusal) = self.refuse_change(LOGOUT, headers, &session) {
+        let mut headers = headers.clone();
+        if !headers.contains_key("x-csrf-token")
+            && let Some(token) = form_token(&headers, body).await
+            && let Ok(token) = HeaderValue::from_str(&token)
+        {
+            headers.insert("x-csrf-token", token);
+        }
+        if let Some(refusal) = self.refuse_change(LOGOUT, &headers, &session) {
             return refused(refusal);
         }
         self.sessions.end(&id);
@@ -641,6 +652,18 @@ impl futures_core::Stream for Relayed {
 
 fn copy(secret: &Secret) -> Secret {
     Secret::new(secret.expose().to_owned())
+}
+
+/// The `csrf` field of a form's body (`application/x-www-form-urlencoded`, at most `LOGOUT_FORM_LONGEST` bytes), or
+/// None for any other body.
+async fn form_token(headers: &HeaderMap, body: Body) -> Option<String> {
+    let kind = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
+    let kind = kind.split(';').next().unwrap_or_default().trim();
+    if !kind.eq_ignore_ascii_case("application/x-www-form-urlencoded") {
+        return None;
+    }
+    let bytes = axum::body::to_bytes(body, LOGOUT_FORM_LONGEST).await.ok()?;
+    query_value(Some(std::str::from_utf8(&bytes).ok()?), "csrf")
 }
 
 /// The two compared in time that depends on their lengths alone.
