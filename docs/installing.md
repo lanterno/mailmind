@@ -53,7 +53,10 @@ name, port 993.
 it pulls that image, which each release publishes ([image.yml](../.github/workflows/image.yml), x86-64); without, it
 builds the repo as it stands, so `git pull` first. The image on GitHub's registry starts private when first published:
 make it public in the package's settings, or log the server in to `ghcr.io` with a read-only token. The install key is
-kept. Stalwart's version is the one `compose.yaml` pins; a new one comes with the repo.
+kept. Stalwart's version is the one `compose.yaml` pins; a new one comes with the repo. From a new clone of the repo,
+put the customer's admin's copy of the install key at `deploy/install-key` (owned by user 10001, mode 0400) first: the
+script finds the install by the mark it left in Stalwart's volume, and refuses to go on without the key. Never answer
+that by setting the install up again, which deletes its mail.
 
 ## What to back up
 
