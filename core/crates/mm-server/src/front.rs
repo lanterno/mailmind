@@ -3,9 +3,10 @@
 //! People sign in through the install's mail server, Stalwart, as an OpenID provider (`mm_stalwart::oidc`), and each
 //! request is answered by the App of the person its session names. The front answers these itself:
 //! - `GET /auth/login[?next=/path]`: a sign-in begun. Its state, nonce, PKCE verifier and the page to come back to
-//!   (`next`, a path on this server and nothing else) go in short-lived cookies, and the browser goes to the
+//!   (`next`, a path on this server and nothing else) go in a short-lived cookie named for its state, so sign-ins
+//!   begun in several tabs at once each keep their own and each can come back, and the browser goes to the
 //!   provider's authorization endpoint, on the issuer's public name.
-//! - `GET /auth/callback`: the provider's way back. The state must be the cookie's; the code is exchanged on the back
+//! - `GET /auth/callback`: the provider's way back. The state must be the one its cookie keeps; the code is exchanged on the back
 //!   channel, the ID token checked, and the person it names (`PersonId`) bound to the address they first signed in
 //!   with (`People::bind`): a subject that comes back with another address is refused and nothing is opened. Their App
 //!   is opened, the session rotated (a new id, and the one the browser came with ended), and the browser sent on.
@@ -42,6 +43,7 @@ use mm_kernel::log;
 use mm_kernel::seams::{Clock, Keychain, Outside, Secret};
 use mm_stalwart::oidc::{Client, Issuer, Liveness, OidcError, Pkce, Provider};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
 use crate::answer;
@@ -72,11 +74,8 @@ const NEXT_LONGEST: usize = 1024;
 /// An access token this close to its end is refreshed before it is used.
 const REFRESH_AHEAD: Duration = Duration::from_secs(60);
 
-/// The cookies a sign-in under way keeps, without their prefix.
-const STATE: &str = "mm_state";
-const NONCE: &str = "mm_nonce";
-const VERIFIER: &str = "mm_verifier";
-const NEXT: &str = "mm_next";
+/// The start of the name of the cookie a sign-in under way keeps, without its prefix; a tag of its state follows.
+const FLOW: &str = "mm_flow_";
 
 /// How the install signs people in.
 #[derive(Debug)]
@@ -331,34 +330,36 @@ impl Front {
         };
         let next = query_value(query, "next").and_then(|next| next_path(&next).map(str::to_owned));
         let mut response = redirect(302, &provider.authorize_url(&self.client, &state, &nonce, &pkce));
-        let cookies = response.headers_mut();
-        for (name, value) in [(STATE, state.as_str()), (NONCE, nonce.as_str()), (VERIFIER, pkce.verifier())] {
-            add_cookie(cookies, &self.flow_cookie(name, value));
-        }
-        match &next {
-            Some(next) => add_cookie(cookies, &self.flow_cookie(NEXT, next)),
-            None => add_cookie(cookies, &self.flow_clearing(NEXT)),
-        }
+        // Each value is base64url, which holds no `.`, but for `next`, which goes last.
+        let kept = format!("{state}.{nonce}.{}.{}", pkce.verifier(), next.as_deref().unwrap_or_default());
+        add_cookie(
+            response.headers_mut(),
+            &format!(
+                "{}={kept}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age={FLOW_SECONDS}",
+                self.flow_name(&state)
+            ),
+        );
         response
     }
 
     /// `GET /auth/callback`: the provider's way back, and someone signed in.
     async fn callback(self: &Arc<Self>, headers: &HeaderMap, query: Option<&str>) -> Response<Body> {
         let now = self.clock.now().micros();
+        let flow = query_value(query, "state").map(|state| self.flow_name(&state));
+        let flow = flow.as_deref();
         let blocked_until = *self.blocked_until.lock().unwrap_or_else(PoisonError::into_inner);
         if now < blocked_until {
             log::warning(TAG, "a sign-in's return was turned away", &[], Some("blocked"));
             let left = Duration::from_micros(u64::try_from(blocked_until - now).unwrap_or(0));
-            return self.with_flow_cleared(too_many(crate::sessions::Wait(left).seconds()));
+            return with_flow_cleared(flow, too_many(crate::sessions::Wait(left).seconds()));
         }
         if let Err(wait) = self.callbacks.take() {
             log::warning(TAG, "a sign-in's return was turned away", &[], Some("rate_limited"));
-            return self.with_flow_cleared(too_many(wait.seconds()));
+            return with_flow_cleared(flow, too_many(wait.seconds()));
         }
-        let next = cookie(headers, &self.flow_name(NEXT)).and_then(next_path).map(str::to_owned);
-        let (code, nonce, verifier) = match self.checked_return(headers, query) {
-            Ok(flow) => flow,
-            Err(turned) => return self.turned_away(turned, false),
+        let Returned { code, nonce, verifier, next } = match self.checked_return(headers, query) {
+            Ok(returned) => returned,
+            Err(turned) => return self.turned_away(turned, false, flow),
         };
         let front = self.clone();
         let signed_in = tokio::task::spawn_blocking(move || front.signed_in(&code, &nonce, verifier))
@@ -366,12 +367,12 @@ impl Front {
             .unwrap_or(Err(NOT_OPENED));
         let signed_in = match signed_in {
             Ok(signed_in) => signed_in,
-            Err(turned) => return self.turned_away(turned, true),
+            Err(turned) => return self.turned_away(turned, true, flow),
         };
         let (person, tokens) = signed_in;
         let begun = match self.sessions.rotate(self.sessions.id_in(headers), person.expose()) {
             Ok(begun) => begun,
-            Err(_) => return self.with_flow_cleared(unavailable("A session couldn't begin: try again shortly.")),
+            Err(_) => return with_flow_cleared(flow, unavailable("A session couldn't begin: try again shortly.")),
         };
         let ends = tokens
             .expires_in
@@ -384,28 +385,38 @@ impl Front {
             Some(next) => onward(next),
         };
         add_cookie(response.headers_mut(), &self.sessions.cookie(&begun.id));
-        self.with_flow_cleared(response)
+        with_flow_cleared(flow, response)
     }
 
-    /// The return checked against the sign-in begun here, asking nothing of the provider: its code, the nonce and the
-    /// PKCE verifier.
-    fn checked_return(&self, headers: &HeaderMap, query: Option<&str>) -> Result<(String, String, Secret), Turned> {
+    /// The return checked against the sign-in begun here that its state names, asking nothing of the provider.
+    fn checked_return(&self, headers: &HeaderMap, query: Option<&str>) -> Result<Returned, Turned> {
         if query_value(query, "error").is_some() {
             return Err(DECLINED);
         }
         let state = query_value(query, "state").ok_or(BAD_STATE)?;
-        let kept = cookie(headers, &self.flow_name(STATE)).ok_or(BAD_STATE)?;
-        if kept.is_empty() || !same(state.as_bytes(), kept.as_bytes()) {
+        let kept = cookie(headers, &self.flow_name(&state)).ok_or(BAD_STATE)?;
+        let mut parts = kept.splitn(4, '.');
+        let (Some(kept_state), Some(nonce), Some(verifier), Some(next)) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(BAD_STATE);
+        };
+        if kept_state.is_empty() || !same(state.as_bytes(), kept_state.as_bytes()) {
             return Err(BAD_STATE);
         }
         if query_value(query, "iss").is_some_and(|iss| iss != self.issuer.issuer()) {
             return Err(provider_turned(OidcError::Refused("callback_iss")));
         }
         let code = query_value(query, "code").filter(|code| !code.is_empty()).ok_or(BAD_STATE)?;
-        let nonce = cookie(headers, &self.flow_name(NONCE)).filter(|n| !n.is_empty()).ok_or(BAD_STATE)?.to_owned();
-        let verifier =
-            cookie(headers, &self.flow_name(VERIFIER)).filter(|v| !v.is_empty()).ok_or(BAD_STATE)?.to_owned();
-        Ok((code, nonce, Secret::new(verifier)))
+        if nonce.is_empty() || verifier.is_empty() {
+            return Err(BAD_STATE);
+        }
+        Ok(Returned {
+            code,
+            nonce: nonce.to_owned(),
+            verifier: Secret::new(verifier.to_owned()),
+            next: next_path(next).map(str::to_owned),
+        })
     }
 
     /// The blocking half of a return: the exchange, the ID token, the binding and the App. Who signed in, with their
@@ -441,7 +452,7 @@ impl Front {
 
     /// A return that signed no one in: logged by its class, counted towards closing the way back when it got as far as
     /// the provider (`counted`), and answered.
-    fn turned_away(&self, turned: Turned, counted: bool) -> Response<Body> {
+    fn turned_away(&self, turned: Turned, counted: bool, flow: Option<&str>) -> Response<Body> {
         log::warning(TAG, "a sign-in's return was refused", &[], Some(turned.class));
         if counted && self.failures.take().is_err() {
             let until = self.clock.now().micros().saturating_add(i64::try_from(BLOCKED_FOR.as_micros()).unwrap_or(0));
@@ -450,7 +461,7 @@ impl Front {
         }
         let mut document = problem::blank(turned.status, turned.said);
         document["login"] = json!(LOGIN);
-        self.with_flow_cleared(answer::problem_document(turned.status, &document))
+        with_flow_cleared(flow, answer::problem_document(turned.status, &document))
     }
 
     /// `POST /auth/logout`: the session and its streams ended, the cookie cleared, and the provider's sign-out.
@@ -591,25 +602,30 @@ impl Front {
         Response::from_parts(parts, Body::from_stream(Relayed(receiver)))
     }
 
-    fn flow_name(&self, name: &str) -> String {
-        format!("{}{name}", self.prefix)
+    /// The name of the cookie the sign-in begun with `state` keeps: a tag of its state, so each sign-in under way in
+    /// a browser keeps its own.
+    fn flow_name(&self, state: &str) -> String {
+        let digest = Sha256::digest(state.as_bytes());
+        let tag: String = digest[..8].iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("{}{FLOW}{tag}", self.prefix)
     }
+}
 
-    fn flow_cookie(&self, name: &str, value: &str) -> String {
-        format!("{}={value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age={FLOW_SECONDS}", self.flow_name(name))
-    }
+/// What a return checked against its sign-in carries on to the provider: its code, the nonce, the PKCE verifier, and
+/// the page to go on to.
+struct Returned {
+    code: String,
+    nonce: String,
+    verifier: Secret,
+    next: Option<String>,
+}
 
-    fn flow_clearing(&self, name: &str) -> String {
-        format!("{}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0", self.flow_name(name))
+/// `response` with the cookie `flow` names cleared: a return uses its sign-in's once, whatever comes of it.
+fn with_flow_cleared(flow: Option<&str>, mut response: Response<Body>) -> Response<Body> {
+    if let Some(flow) = flow {
+        add_cookie(response.headers_mut(), &format!("{flow}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0"));
     }
-
-    /// `response` with the sign-in's cookies cleared: a return uses them once, whatever comes of it.
-    fn with_flow_cleared(&self, mut response: Response<Body>) -> Response<Body> {
-        for name in [STATE, NONCE, VERIFIER, NEXT] {
-            add_cookie(response.headers_mut(), &self.flow_clearing(name));
-        }
-        response
-    }
+    response
 }
 
 /// An event stream's frames as a relaying task hands them on: it ends when the task does.
