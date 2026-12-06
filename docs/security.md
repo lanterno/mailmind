@@ -104,8 +104,10 @@ Any other quoted value (a Message-ID, an expiry token) goes through `mm_imap::im
 refuses CR, LF and NUL as `BadValue`: a sender can fold the Message-ID
 header so the ID stored holds a line break.
 
-The CSRF token is one for each run (`perimeter::new_token`, drawn as `App::assemble` builds the app).
-`web/index.html` ships a `__CSRF_TOKEN__` placeholder in a
+The CSRF token is one for each run (`perimeter::new_token`, drawn as `App::assemble` builds the app), and in the
+webmail one for each session. The serve layer puts the token a request is checked against in its extensions
+(`perimeter::Token`), and a route reads it there (`perimeter::token`): a request that skipped the serve layer has
+none and is refused, with no fallback to the App's own. `web/index.html` ships a `__CSRF_TOKEN__` placeholder in a
 `<meta>` tag that `Page::page` substitutes at serve time; `request` in `lib/api/client.ts`
 attaches it to every request, GETs included.
 
@@ -155,9 +157,11 @@ nothing:
   the name (`Own::is_origin_of`), so a page by the loopback names never speaks for the public one or the other way
   round. MailMind still binds only 127.0.0.1, and never reads `X-Forwarded-*`, which Caddy sets: it trusts the Host it
   is given because only Caddy, on this machine, reaches it, and Caddy passes on no Host it doesn't hold.
-- **Fail closed until sign-in.** Every request by the public name answers 401 (`sign in first`, in `serve::answered`)
-  whatever it asks for, until a session layer signs someone in through Stalwart (#98) and answers with that person's
-  guard (`serve::answer_with`).
+- **Fail closed without a session.** `serve::answer` signs no one in, so by the public name it answers 401
+  (`sign in first`, in `serve::answered`) whatever is asked. With `MAILMIND_SIGN_IN_ISSUER` set the server is in people
+  mode, and the front (`front`) answers every request instead: someone signs in through Stalwart, and their request is
+  answered by their own App, with their session's guard (`serve::answer_with`). See
+  [People in one program](#people-in-one-program).
 - **HSTS, and no cache keeps the page.** An answer by the public name carries `Strict-Transport-Security:
   max-age=31536000`, and the page `Cache-Control: no-store` besides, since it holds a person's token
   (`perimeter::public_name_headers`). A loopback answer, never served over https, carries no HSTS.
@@ -194,6 +198,88 @@ Each container runs read-only, with every capability dropped but `NET_BIND_SERVI
 (Caddy, and Stalwart, which runs as its own user and binds 25, 465 and 993 through its binary's file capability), and
 with `no-new-privileges` on all but Stalwart, where it would void that capability. MailMind runs as a user of its own,
 with no capability at all. `tests/install/test_perimeter_install.py` holds an install to all of this, on Linux in CI.
+
+## People in one program
+
+A webmail install serves all of a customer's people from one `mailmind-server`, in people mode
+(`MAILMIND_SIGN_IN_ISSUER` set). Each person has a folder, a database and an App of their own, and nothing of one
+person's reaches another's: a request reaches only the App its session names, and that App reaches only its own
+folder.
+
+- **Who a person is.** The ID token's subject names them: `PersonId` is HMAC-SHA256 of the issuer and the subject under
+  the install's sealed `people-salt`, 32 hex digits. It names their folder, `people/<id>`, readable by the install's
+  user alone, and says nothing of who they are without the salt; it never prints and is never logged.
+- **Their own keys.** What a person's App would keep in the Keychain, their database's key and their refresh token
+  among them, is sealed in their folder's `sealed`, under a key derived from the install's for them alone
+  (HKDF-SHA256, their id in its info: `SealedKeychain::open_for`), so an item copied into another person's folder opens
+  nothing there. The one thing their App reads of the install's is its AI key (`LayeredKeychain`), which it can't
+  change or take out. `MAILMIND_DB_KEY` is refused in people mode, since each database has a key of its own.
+- **Bound at the first sign-in.** That sign-in seals the subject and address it names in the person's folder
+  (`People::bind`, the item `identity`). A later sign-in by the same subject with another address is refused
+  (`identity_changed`, 403) and opens nothing, so a subject the provider hands out again, after a restore say, never
+  opens someone else's mail. Reconcile marks such a folder `identity_conflict` and leaves it closed; it never deletes
+  for it.
+- **What their App sees.** It is assembled as `Mode::Person` (`app::Assembly`): it sees only the variables
+  `Environment::for_person` keeps, reads no 1Password, no variable a credential names and no Bridge password, holds
+  only the mailbox provisioned for them (`Directory::provisioned_only`: adding another account is refused), and its
+  AI goes only to the install's endpoints. Its temporary files are in its own folder's `tmp`, never the shared `/tmp`.
+- **What their App reaches** (`PersonOutside`). It opens files only in its own folder, the page's build and the
+  system's zone files, and starts no program. A host's name is resolved, and one with any address on this machine, on
+  a private network or one only a cloud's machines reach is refused: loopback, RFC 1918, CGNAT's 100.64/10,
+  link-local (the metadata addresses 169.254.169.254 and fd00:ec2::254 among them), unique local, unspecified,
+  broadcast and multicast. Public hosts are reached, so one-click unsubscribe and an AI provider still work. The
+  install's mail host (`MAILMIND_MAIL_HOST`) is the one exception, reached whatever it resolves to, since a person's
+  IMAP and SMTP go there and nowhere else. The back channel to Stalwart is not: sign-in, userinfo and the directory
+  reach it on the process's own seams, never from a person's App. Whatever passes is then asked of the process's
+  `Outside`, which has the last word.
+- **The back channel and the browser's endpoints.** Discovery is fetched on the back channel
+  (`MAILMIND_SIGN_IN_VIA`) and its issuer must be the one configured. The browser is only ever sent to the issuer's
+  public name (the authorization and end-session endpoints, as discovery names them); the token endpoint, userinfo and
+  the signing keys are moved onto the back channel (`mm_stalwart::oidc`). ID tokens are taken as ES256 only, from a key
+  the JWKS names; the code's exchange uses PKCE (S256).
+
+### Sessions
+
+A session (`sessions`) is what the browser's cookie names once someone has signed in. Its id is 32 random bytes, and
+only the id's SHA-256 is kept, so the table names no cookie a browser could present.
+
+- **The cookie** is `__Host-mm_session; Path=/; Secure; HttpOnly; SameSite=Lax`, and lasts the browser's session: the
+  server ends it sooner. Sign out clears it with `Max-Age=0`.
+- **It ends** after 12 hours unused (`IDLE`), 14 days after it began whatever its use (`LIFETIME`), at Sign out, when
+  the person's 11th begins (`PER_PERSON` is 10, and the oldest of theirs ends), or when the provider no longer lets them
+  in: every minute (`front::LIVENESS_EVERY`) each person with a live session is asked of userinfo with their own access
+  token, and one it refuses, no longer knows or whose grant it ended has every session and event stream ended and their
+  App closed. Nobody is signed out on a doubt (the provider unreachable). Reconcile ends the sessions of a person
+  disabled, removed or in conflict too.
+- **Each sign-in rotates the id:** a new session, and the one the browser came with ended, so an id someone planted
+  before it never becomes a signed-in one. Each session has a CSRF token of its own.
+- **Memory only.** Sessions are never written anywhere, so no session secret is at rest, and a restart or an update
+  signs everyone out; the page turns that 401 into a sign-in, as it does any other.
+- **An event stream** is held by the session that opened it, and ends with it.
+
+The sign-in's own state, nonce, PKCE verifier and the page to come back to (a path on this server, never under
+`/auth/`) go in a short-lived `__Host-` cookie named for its state (`front::login`), so sign-ins begun in several tabs
+each come back; a return uses its cookie once, whatever comes of it.
+
+### CSRF on the front's own routes
+
+Every change the front answers itself runs `perimeter::refuse_mutation` with the session's CSRF token and this
+server's Origin, before anything else. Today that is `POST /auth/logout`, which is POST only (a GET answers 405). Its
+token may come in the `x-csrf-token` header or in a form's `csrf` field, since the page signs out with a form's POST so
+that the browser follows the answer on to the provider's sign-out. A token from another person's session is refused,
+there and on every route of their App.
+
+### Rate limits
+
+MailMind never reads `X-Forwarded-For`, so it can't tell who asks from where: its limits are for everyone at once.
+`GET /auth/login` and `GET /auth/callback` each take a token from a bucket shared by all (30 at once, one more every two
+seconds) and answer 429 past it. Failed returns that got as far as the provider take from a third (10, one every six
+seconds), and once it is empty the way back is closed for a minute (`front::BLOCKED_FOR`); a return with no sign-in's
+cookie, a state that isn't its cookie's or the provider's `error` costs nothing, so forged returns alone can't close it.
+Stalwart limits its own sign-in by the real address, which PROXY v2 passes it ([Networked use](#networked-use)).
+
+The log says how a sign-in ended by its class alone (`bad_state`, `identity_changed` and the like), and how many people
+reconcile or the liveness check signed out: never who.
 
 ## At rest
 
