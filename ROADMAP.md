@@ -61,10 +61,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 
 ## The clients
 
-- **A keyboard-layout test fails now and then on CI's Mac** · low value · effort S · [#91](https://github.com/lanterno/mailmind/issues/91) —
-  `ListKeysTests.testUnderANonLatinLayoutEachKeyIsTheOneItStandsOn` fails in some runs of the clients workflow's apple
-  job (first on 29 November, two of three runs on 4 December) and passes on a Mac here. The job's "What each failing
-  test found" step prints what the test found: read it off the next red run, then fix the test or the key handling.
 - **Measure the desktop app on Windows and Linux** · high value · effort S · [#12](https://github.com/lanterno/mailmind/issues/12) — `just desktop measure`
   now measures launch to first rows, idle memory (the app's and its web view's own pages) and the 95th percentile of
   frame times while scrolling a screen a frame, and the clients workflow's desktop job runs it on the Windows and Linux
