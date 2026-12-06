@@ -155,11 +155,11 @@ fn command(
 
 /// A snapshot of `database` as `folder/stem.db`: written as `stem.db.part`, which an earlier run that stopped may have
 /// left and is taken away first, and renamed once it is whole and checked. The folder is made, readable by its owner
-/// alone, if there is none.
+/// alone, if there is none; one that can't be made is a snapshot not taken (1), never nothing to work on (2).
 fn snapshot(database: &Database, folder: &Path, stem: &str, say: &mut dyn FnMut(&str)) -> Verdict {
     if crate::sealed_keychain::make_private_folder(folder).is_err() {
         say("The folder for the snapshots couldn't be made.");
-        return Verdict::CannotRun;
+        return Verdict::Problem;
     }
     let part = folder.join(format!("{stem}{PART}"));
     let _ = std::fs::remove_file(&part);
