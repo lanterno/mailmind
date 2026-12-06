@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
@@ -275,14 +275,7 @@ impl People {
 
     /// Every person with a folder, removed or not.
     pub fn ids(&self) -> Vec<PersonId> {
-        let Ok(entries) = std::fs::read_dir(&self.root) else { return Vec::new() };
-        let mut ids: Vec<PersonId> = entries
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-            .filter_map(|entry| PersonId::parse(entry.file_name().to_str()?))
-            .collect();
-        ids.sort_unstable();
-        ids
+        ids_in(&self.root)
     }
 
     /// Open every person's App but those removed, as the install starts: how many opened. Those that didn't are
@@ -384,6 +377,18 @@ fn read_identity(kept: &str) -> Option<(String, String)> {
         return None;
     };
     Some((unhex(subject)?, unhex(email)?))
+}
+
+/// Every person with a folder in `root` (an install's `people`), removed or not, in the order of their ids.
+pub(crate) fn ids_in(root: &Path) -> Vec<PersonId> {
+    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
+    let mut ids: Vec<PersonId> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| PersonId::parse(entry.file_name().to_str()?))
+        .collect();
+    ids.sort_unstable();
+    ids
 }
 
 /// The keychain a person's App reads: the install's AI providers' keys, which it may read but never keep or take

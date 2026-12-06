@@ -4,6 +4,9 @@
 //! in it, and encrypted with the database's key as the database is. It goes to `backups/` beside the database,
 //! readable by its owner only, as `mailmind-v{version}-{UTC time}.db`; only the newest `KEEP` are kept. To roll back,
 //! stop MailMind and copy one over the database (and delete the database's -wal and -shm files).
+//!
+//! A snapshot (`snapshot`) is the same copy, taken on request to a file the caller names (`mailmind-server db
+//! snapshot`, which a nightly backup runs), and checked before it is said to be taken.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,7 +16,7 @@ use mm_kernel::seams::{Moment, Outside};
 use rusqlite::Connection;
 use rusqlite::backup::Backup;
 
-use crate::DbKey;
+use crate::{Database, DbKey, Store};
 
 /// How many copies are kept: the newest.
 pub const KEEP: usize = 3;
@@ -48,6 +51,38 @@ pub(crate) fn take(
     }
     prune(&folder, outside);
     Ok(dest)
+}
+
+/// A snapshot of `database` in `dest`, a new file readable by its owner only (never one that is there), keyed as the
+/// database is, and checked (`PRAGMA quick_check`) once it is whole. Returns its size in bytes. One that couldn't be
+/// finished, or doesn't pass its check, is taken away again, so none is left that looks whole.
+pub fn snapshot(database: &Database, dest: &Path) -> Result<u64, NoBackup> {
+    let outside = database.outside();
+    outside.open(dest).map_err(|_| NoBackup)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(dest).map_err(|_| NoBackup)?;
+    let key = database.key();
+    let taken = database.read(|c| copy(c, dest, key)).is_ok() && checked(dest, key);
+    let size = fs::metadata(dest).map(|found| found.len());
+    match (taken, size) {
+        (true, Ok(size)) => Ok(size),
+        _ => {
+            let _ = fs::remove_file(dest);
+            Err(NoBackup)
+        }
+    }
+}
+
+/// Whether the copy at `dest` opens with `key` (through `Store`, as every database does) and passes SQLite's quick
+/// check. It is closed before this returns, so the write-ahead log it opened is checkpointed into it and gone.
+fn checked(dest: &Path, key: &DbKey) -> bool {
+    let Ok(copy) = Store::open(dest, key) else { return false };
+    let verdict = copy.conn.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0));
+    drop(copy);
+    verdict.is_ok_and(|said| said == "ok")
 }
 
 /// Every page of the database into `dest`, keyed as the database is, in one step, trying again a quarter second after

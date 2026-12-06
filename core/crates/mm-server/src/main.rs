@@ -7,7 +7,8 @@
 //! as a quit does: it stops serving, waits briefly for the requests being answered, stops its background work, logs
 //! each kept IMAP connection out and exits 0.
 //! A second signal while it stops ends it at once. `mailmind-server db check-upgrade` tries the upgrade on a copy
-//! first, `db compact` and `db rethread` are the database's upkeep (`db_command`), `mailmind-server page-limits`
+//! first, `db compact` and `db rethread` are the database's upkeep, `db snapshot` takes a checked copy of it, and each
+//! asks it of every webmail person's database with `--all-people` (`db_command`), `mailmind-server page-limits`
 //! prints the limits the page holds a person to (`page_limits`), and `mailmind-server seal ITEM` seals one of an
 //! install's secrets from standard input (`seal_command`).
 
@@ -32,7 +33,7 @@ const DEFAULT_PORT: u16 = 8721;
 fn main() -> ExitCode {
     logging::to_terminal(Environment::of_process().log_debug());
     logging::log_panics();
-    // `mailmind-server db check-upgrade|compact|rethread [--db PATH]`: what a person asks of the database by hand.
+    // `mailmind-server db check-upgrade|compact|rethread|snapshot …`: what a person asks of the database by hand.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some((db, rest)) = args.split_first()
         && db == "db"
@@ -63,7 +64,7 @@ fn main() -> ExitCode {
         Some(Ok(port)) => port,
         Some(Err(_)) => {
             eprintln!(
-                "usage: mailmind-server [port], mailmind-server db check-upgrade|compact|rethread [--db PATH], \
+                "usage: mailmind-server [port], mailmind-server db check-upgrade|compact|rethread|snapshot …, \
                  mailmind-server page-limits [--json] or mailmind-server seal ITEM [--replace] [--random]"
             );
             return ExitCode::from(2);

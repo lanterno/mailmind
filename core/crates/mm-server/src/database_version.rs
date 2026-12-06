@@ -5,6 +5,7 @@
 //! buttons by: its words may change, the kind doesn't.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use mm_accounts::credential::DATABASE_KEY_ITEM;
 use mm_kernel::seams::{Clock, Keychain, Outside, Secret};
@@ -14,6 +15,8 @@ use mm_store::{Database, DbKey};
 
 use crate::app::Seams;
 use crate::environment::Environment;
+use crate::people::PersonId;
+use crate::sealed_keychain::{FOLDER as SEALED, SealedKeychain};
 
 /// What `db check-upgrade`, which only a developer runs, says of a key it can't find.
 const NO_KEY: &str = "no database key: MAILMIND_DB_KEY isn't set, and the Keychain can't give one";
@@ -127,6 +130,26 @@ pub(crate) fn existing_key(environment: &Environment, seams: &Seams) -> Result<D
         None => seams.keychain.find(DATABASE_KEY_ITEM).ok().flatten().ok_or(NO_KEY)?,
     };
     DbKey::from_hex(held.expose()).map_err(|_| "the database key isn't 64 hex digits".into())
+}
+
+/// A webmail person's database key as their App finds it, but never made: the item in their own sealed items
+/// (`folder`'s `sealed`), under the key derived for `id` from the install's in `key_file`
+/// (`SealedKeychain::open_for`). A person with no sealed items has no key: none are made for them. What it says
+/// names neither the person nor their folder.
+pub(crate) fn existing_person_key(
+    key_file: &Path,
+    folder: &Path,
+    id: &PersonId,
+    outside: Arc<dyn Outside>,
+) -> Result<DbKey, String> {
+    const NO_PERSON_KEY: &str = "their database key isn't in their sealed items";
+    let sealed = folder.join(SEALED);
+    if !sealed.is_dir() {
+        return Err(NO_PERSON_KEY.into());
+    }
+    let keychain = SealedKeychain::open_for(key_file, &sealed, id.expose().as_bytes(), outside)?;
+    let held = keychain.find(DATABASE_KEY_ITEM).ok().flatten().ok_or(NO_PERSON_KEY)?;
+    DbKey::from_hex(held.expose()).map_err(|_| "their database key isn't 64 hex digits".into())
 }
 
 /// Whether there is no database at `path` yet: no file, or an empty one.
