@@ -1,11 +1,12 @@
 # === Local secrets & per-user config — never commit ===
 mailmind.config.json*
 # An install's key, which install.sh makes, its names and the image it runs, the recovery admin it provisions Stalwart
-# with (gone once done), and the mark that it finished
+# with (gone once done), the mark that it finished, and what measure.sh records for the pilot
 deploy/install-key*
 deploy/.env
 deploy/stalwart-recovery.env
 deploy/.provisioned
+deploy/measure.csv
 
 # === Learned rules (personal keep/block lists; regenerated at runtime) ===
 mailmind_rules.json
