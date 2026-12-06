@@ -37,6 +37,9 @@ cp deploy/.env.example deploy/.env      # then fill it in
 sudo deploy/install.sh
 ```
 
+Write `deploy/backup.env` and `deploy/monitor.env` before the script runs ([Backups](#backups),
+[Monitoring](#monitoring)): it switches the nightly backup and the watch on once they are there.
+
 `deploy/.env` is the install's own, never committed; [.env.example](../deploy/.env.example) says what each name is:
 
 | Name | What it is |
@@ -180,9 +183,112 @@ anything without it. In order, it:
 
 An update that restarts MailMind, going back among them, signs everyone out: they sign in again.
 
-## What to back up
+## Backups
 
 Three volumes (`docker volume ls | grep mailmind`): `stalwart-etc` and `stalwart-data` hold the mail and the
-accounts, and `mailmind-data` holds MailMind's encrypted database and sealed secrets. Caddy's two hold only its
-certificates, which it asks for again. `deploy/backup.sh` backs the three up, nightly once `deploy/backup.env` is
-there, encrypted under the install key. The install key is the customer's to keep, never beside a backup.
+accounts, and `mailmind-data` holds MailMind's encrypted databases and sealed secrets. Caddy's two hold only its
+certificates, which it asks for again. `deploy/backup.sh` backs the three up with restic, each night once
+`deploy/backup.env` is there, to the install's own bucket on Cloudflare R2, encrypted under a password derived from the
+install key ([security](security.md#a-webmail-installs-backups)). The install key is the customer's to keep, never
+beside a backup.
+
+### The bucket and its token
+
+The bucket is ours, one for each install, in our Cloudflare account, and never shared between installs:
+
+1. In Cloudflare's dashboard, under R2, make a bucket for the install, named as our records name it (never the
+   customer's name), with no lifecycle rule: restic decides what goes, and a rule that deletes its files breaks the
+   repository. A bucket in the EU jurisdiction has an endpoint of its own, `<account>.eu.r2.cloudflarestorage.com`.
+2. Make an R2 API token with **Object Read & Write** on that bucket alone. It shows its access key id and secret once.
+3. On the server, `deploy/backup.env` from [backup.env.example](../deploy/backup.env.example): the bucket's S3 URL in
+   `RESTIC_REPOSITORY`, the token's id and secret, and the backup's healthchecks.io ping URL (below). Keep it 0600;
+   the scripts make it so each time they read it. The token lives there and nowhere else: if the server is lost, we
+   make a new one for the restore.
+
+The repository's password is no setting: `backup.sh` derives it from `deploy/install-key` each run. The token alone
+opens nothing in the bucket, but it can delete what is there: there is no retention lock yet
+([#102](https://github.com/lanterno/mailmind/issues/102)).
+
+### Each night
+
+`mailmind-backup.timer` runs `backup.sh` at 03:15 UTC, give or take half an hour, and a night the server was off for
+once it is back. Each run takes a checked snapshot of each person's database while MailMind runs
+(`mailmind-server db snapshot --all-people`), stops Stalwart for as long as the copy takes, so its store is copied
+standing still (mail from other servers waits and is retried, and mail apps connect again), and backs the three volumes
+up, leaving out the live databases the snapshots stand for, logs and temporary files. It keeps 14 daily, 8 weekly and
+12 monthly backups, forgets and prunes the rest once a week, and once a month checks the repository and reads a
+twentieth of it back. `sudo deploy/backup.sh` runs one by hand; `journalctl -u mailmind-backup.service` says how the
+last ones went. An update runs one first, and stops if it fails.
+
+In healthchecks.io (below), the backup's check has a period of a day and a grace of three hours, so a run that comes
+late in its half hour and takes a while is not taken for a missed one. A run pings its start, then its end, or its
+`/fail` with a fixed code as the body (`backup.sh` lists them). The watch reports `backup_stale` as well, once no
+backup has finished in 26 hours.
+
+### Restoring
+
+`sudo deploy/restore.sh [snapshot]` brings the install back from the latest backup, or the one whose id is named (an
+update that couldn't go back prints the id of the backup it took). It needs, in a clone of the repo:
+`deploy/.env` with the install's names as they were, `deploy/backup.env` (a new token, if the server was lost), and the
+customer's admin's copy of the install key at `deploy/install-key`, owned by user 10001, mode 0400. It goes into fresh
+volumes only: on a new server, with the names in DNS moved to it first, or on this one after
+`docker compose down --volumes` in `deploy/`, which deletes everything since the backup. It puts each person's
+snapshot back as their database, checks the next start's migrations on them, starts everything, waits for Stalwart
+and MailMind to answer, and switches the nightly backup on. Mail that came after the backup is not in it. Everyone
+signs in again. It ends with 0 when restored, 1 when something it needs is missing or a step failed, and 2 when it
+refuses because the install's volumes are there.
+
+### The quarterly restore drill
+
+CI restores a backup on each run (`tests/install/test_backup_drill.py`), but only a restore of a real install's backup
+proves that its bucket, its token and the admin's copy of the key fit together. Once a quarter, for each install, our
+team restores its latest backup on a scratch server of our own, and records the day and the backup's id:
+
+1. A new Linux server, as [What the server needs](#what-the-server-needs) says, with no name in DNS pointing at it.
+   Before anything runs, its firewall refuses everything outgoing to the install's own server (each address
+   `mail.<domain>` resolves to) and to ports 25, 465 and 587 anywhere: the restored MailMind holds each person's
+   sealed token and would sync their real mail, and the restored Stalwart would send what its queue held again.
+2. A clone of the repo; `deploy/.env` as the install's, but with `MAILMIND_MAIL_HOST=127.0.0.1`, so each person's
+   MailMind reaches the restored Stalwart; `deploy/backup.env` with a token made for the drill, and no
+   `HC_BACKUP_URL`; and the install key, asked of the customer's admin, which proves their copy is the right one.
+3. `sudo deploy/restore.sh`, which must end with 0; then at once `systemctl disable --now mailmind-backup.timer`, so
+   the scratch server never backs up into the install's bucket.
+4. `curl -s http://127.0.0.1:8721/healthz`: `people_unopened` 0, and `people_open` what the install's own says.
+   `docker system df -v` lists the restored volumes' sizes, near the install's own.
+5. The server deleted, the key with it, and the drill's token deleted in Cloudflare.
+
+## Monitoring
+
+`deploy/watch.sh` looks at the install every five minutes (`mailmind-watch.timer`, switched on once
+`deploy/monitor.env` is there) and reports to healthchecks.io in fixed codes alone, never a person, an address or a
+secret: the disk, both certificates, Caddy, Stalwart's IMAP and SMTP, MailMind's health check (its people whose mail
+won't sync and a refused reconcile among it), the backup's age, MailMind's panics, and Stalwart's recovery admin left
+behind. `watch.sh` lists the codes.
+
+We use hosted healthchecks.io, with two checks for each install in our team's project, each named as our records name
+the install, never the customer:
+
+- **The watch**: period 5 minutes, grace 10. Its ping URL goes in `deploy/monitor.env`'s `HC_WATCH_URL`
+  ([monitor.env.example](../deploy/monitor.env.example), which also sets the disk's and the certificates'
+  thresholds). A watch that finds something pings `/fail` with the codes as the body, which the alert shows; one that
+  doesn't run at all lets the check go late.
+- **The backup**: as [Each night](#each-night) says; its URL goes in `deploy/backup.env`'s `HC_BACKUP_URL`.
+
+The project's integrations send the alerts to our team. `sudo deploy/status.sh` says, in sentences, what the watch
+would report now, and reports it nowhere: it is the customer's admin's too ([admin-guide.md](admin-guide.md)).
+
+## Measuring the pilot
+
+During the first customer's pilot week, `deploy/measure.sh` records what the install costs as its people use it: once
+a minute, MailMind's and Stalwart's memory and threads, and how many people have a folder in MailMind's data, into a
+CSV of counts alone, nothing of a person's. From the clone of the repo on the server, so that it outlives the SSH
+session:
+
+```bash
+sudo systemd-run --unit=mailmind-measure "$PWD/deploy/measure.sh"
+sudo systemctl stop mailmind-measure            # at the week's end
+```
+
+It writes `deploy/measure.csv` (gitignored). `budgets.toml`'s `[webmail]` says what each signed-in person costs on the
+fakes; the CSV counts people with data, not people signed in, so it shows the totals on real mail, not that slope.
+Those totals set how many people one install holds.
