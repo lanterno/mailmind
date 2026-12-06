@@ -48,5 +48,6 @@ addopts = ["--import-mode=importlib", "-ra"]
 timeout = "300"
 markers = [
     "browser: drives the page in Chromium; skipped unless pytest runs with --browser",
+    "stalwart: reaches the real Stalwart `just test-stalwart` starts in Docker; left out unless a run asks with -m stalwart",
     "asks_ai_about(*files): the test asks the AI about these corpus files, so a canary phrase in their bodies may go to a provider (support/canaries.py)",
 ]

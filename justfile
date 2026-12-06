@@ -139,6 +139,64 @@ test-imap-fake *args:
     uv run python tests/support/imap_fake.py \
         cargo test -q --manifest-path core/Cargo.toml -p mm-imap --test real_server -- --ignored "$@"
 
+# Stalwart in Docker, the image deploy/compose.yaml pins, provisioned for example.test as an install is
+# (deploy/stalwart/provision.sh identity), with ada and bob made; then the tests marked stalwart against it (tests/stalwart).
+# Needs Docker running; the first run pulls the image (a few hundred MB). The container, its volumes and its secrets go
+# as the recipe ends, however it ends. `just test-stalwart -k refresh` picks tests
+[positional-arguments]
+test-stalwart *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    image=$(sed -n 's/^ *image: *\(stalwartlabs\/stalwart:[^ ]*\).*/\1/p' deploy/compose.yaml | head -1)
+    [ -n "$image" ] || { echo "deploy/compose.yaml names no Stalwart image"; exit 1; }
+    name="mailmind-stalwart-$$"
+    tmp=$(mktemp -d)
+    chmod 700 "$tmp"
+    trap 'docker rm -f -v "$name" >/dev/null 2>&1 || true; /bin/rm -rf "$tmp"' EXIT
+    trap 'exit 130' INT TERM
+    # Throwaway secrets, each in a file of its own that only this user reads: none goes on a command line.
+    umask 077
+    random() { head -c 18 /dev/urandom | od -An -v -tx1 | tr -d ' \n'; }
+    random > "$tmp/admin-password"
+    random > "$tmp/client-secret"
+    printf 'recovery:%s\n' "$(random)" > "$tmp/recovery"
+    printf 'STALWART_RECOVERY_ADMIN=%s\n' "$(cat "$tmp/recovery")" > "$tmp/recovery.env"
+    printf 'admin:%s\n' "$(cat "$tmp/admin-password")" > "$tmp/admin"
+    # Stalwart starts set up, not in its wizard, when its config.json names its data store; that file holds no secret.
+    deploy/stalwart/provision.sh config-json > "$tmp/config.json"
+    chmod 644 "$tmp/config.json"
+    # Bridged, with each port published on this machine's loopback alone. The install runs Stalwart on the host's
+    # network and binds its listeners (provision.sh network); the harness leaves them as they are.
+    docker create --name "$name" --env-file "$tmp/recovery.env" \
+        -p 127.0.0.1::8080 -p 127.0.0.1::993 -p 127.0.0.1::465 -p 127.0.0.1::25 "$image" >/dev/null
+    docker cp -q "$tmp/config.json" "$name:/etc/stalwart/config.json"
+    docker start "$name" >/dev/null
+    port() { docker port "$name" "$1/tcp" | head -1 | sed 's/.*://'; }
+    url="http://127.0.0.1:$(port 8080)"
+    tries=0
+    until [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/healthz/live")" = 200 ]; do
+        tries=$((tries + 1))
+        if [ "$tries" -gt 120 ]; then echo "Stalwart never answered:"; docker logs --tail 40 "$name"; exit 1; fi
+        sleep 0.5
+    done
+    # Every request the tests make reaches Stalwart from Docker's bridge, not from 127.0.0.1 as MailMind's do on an
+    # install, so the API key is honoured from the bridge's network here. This is the harness's alone: an install
+    # keeps provision.sh's default, 127.0.0.1/32.
+    bridge=$(docker network inspect bridge -f '{{{{(index .IPAM.Config 0).Subnet}}')
+    echo "── Stalwart at $url, provisioned for example.test"
+    STALWART_URL="$url" MAIL_DOMAIN=example.test MAIL_NAME=mail.example.test WEBMAIL_NAME=webmail.example.test \
+    ADMIN_NAME=admin API_KEY_NET="$bridge" ADMIN_PASSWORD_FILE="$tmp/admin-password" \
+    CLIENT_SECRET_FILE="$tmp/client-secret" RECOVERY_CREDS_FILE="$tmp/recovery" \
+        deploy/stalwart/provision.sh identity 3> "$tmp/api-key"
+    MAILMIND_STALWART_IMAP_PORT=$(port 993)
+    MAILMIND_STALWART_SMTP_PORT=$(port 465)
+    MAILMIND_STALWART_MX_PORT=$(port 25)
+    export MAILMIND_STALWART_URL="$url" MAILMIND_STALWART_IMAP_PORT MAILMIND_STALWART_SMTP_PORT MAILMIND_STALWART_MX_PORT \
+        MAILMIND_STALWART_ADMIN_FILE="$tmp/admin" MAILMIND_STALWART_CLIENT_SECRET_FILE="$tmp/client-secret" \
+        MAILMIND_STALWART_API_KEY_FILE="$tmp/api-key"
+    uv run python tests/support/stalwart.py prepare "$bridge"
+    uv run pytest -m stalwart tests/stalwart "$@"
+
 # Undefined names, unused imports and pyflakes' other checks over the tests and the scripts, run by ruff
 lint:
     uv run ruff check
