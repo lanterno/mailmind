@@ -1,6 +1,7 @@
 // What the keys do, and the one setting WCAG 2.1.4 asks for: single keys off.
 import { Dialog, Modal, ModalOverlay } from "react-aria-components";
 import { aiOffered, aiSends, offLine, PROVIDER_NAME, sendsOf } from "../../lib/ai";
+import { inWebmail, useShell } from "../../lib/api/shell";
 import type { AiStatus } from "../../lib/api/types";
 import { prefs, singleKeys } from "../../lib/prefs";
 import { createStore } from "../../lib/store";
@@ -31,9 +32,10 @@ function Row({ keys, children }: { keys: string[]; children: React.ReactNode }) 
 // read before AI mode is turned on.
 function AiNote({ ai }: { ai: AiStatus | null | undefined }) {
   const p = prefs.useValue();
+  const onServer = inWebmail(useShell());
   const sandbox = "Email bodies render inside a locked sandbox that can't run code or phone home.";
   if (!ai) return null;
-  const sends = aiSends(sendsOf(ai, p));
+  const sends = aiSends(sendsOf(ai, p), onServer);
   if (!aiOffered(ai)) {
     return (
       <>

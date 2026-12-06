@@ -71,24 +71,27 @@ const awayTo = ({ provider, baseUrl }: Sends) => (provider === "local" || runsHe
 
 const DRAFTED_AHEAD = "With Draft replies ahead on, whole conversations of important mail go too, to draft replies before you open them.";
 
+// Where attachments stay: this Mac, or in the webmail (`onServer`) the server a person signs in to.
+const attachmentsStay = (onServer: boolean) => `Attachments never leave ${onServer ? "the server" : "this Mac"}.`;
+
 // What AI mode sends, to whom and when, said before it is turned on as after: under its switch, where AI is off, and in Help.
 // A model on this Mac, or a service at a loopback address, sends nothing off this Mac unless the model runs in a cloud.
-export function aiSends(s: Sends): string {
+export function aiSends(s: Sends, onServer = false): string {
   const to = awayTo(s);
   if (!to) return servedHere(s, DRAFTED_AHEAD);
   return `With AI mode on, the sender, subject and opening text of each message in your Inbox go to ${to} to be summarized, `
     + "automatically: the last 30 days’ as soon as you turn it on, then each new one. Those senders, subjects and summaries go "
     + "again to write the day’s brief and what came in since you looked. Whole conversations go only when you ask: for a summary "
-    + "or a draft, with what you type into Ask, a search written as a sentence, or Rewrite. Attachments never leave this Mac."
+    + `or a draft, with what you type into Ask, a search written as a sentence, or Rewrite. ${attachmentsStay(onServer)}`
     + `${s.draftAhead ? ` ${DRAFTED_AHEAD}` : ""}`;
 }
 
 // The same in short, for the sync menu with AI on: what goes on its own, that more goes when asked, and never an attachment.
-export function aiSendsInShort(s: Sends): string {
+export function aiSendsInShort(s: Sends, onServer = false): string {
   const to = awayTo(s), ahead = "With Draft replies ahead on, whole conversations of important mail go too.";
   if (!to) return servedHere(s, ahead);
   return `The sender, subject and opening text of each message in your Inbox go to ${to} automatically, and more when you ask `
-    + `for something.${s.draftAhead ? ` ${ahead}` : ""} Attachments never leave this Mac.`;
+    + `for something.${s.draftAhead ? ` ${ahead}` : ""} ${attachmentsStay(onServer)}`;
 }
 
 // Who what is written ahead goes to: the provider's company or service, Ollama's servers for a model here that runs in its

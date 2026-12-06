@@ -5,6 +5,7 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { Dialog, Popover } from "react-aria-components";
 import { aiOffered, aiSendsInShort, offLine, PROVIDER_LABEL, sendsOf } from "../../lib/ai";
 import { get, post } from "../../lib/api/client";
+import { inWebmail, useShell } from "../../lib/api/shell";
 import { minute } from "../../lib/clock";
 import { copyId, copyOf, type Copy } from "../../lib/copy";
 import { mayNotify, prefs } from "../../lib/prefs";
@@ -69,6 +70,7 @@ export async function reconcile(qc: QueryClient) {
 function AiLine({ digest, close }: { digest: Digest; close: () => void }) {
   const a = digest.ai;
   const p = prefs.useValue();
+  const onServer = inWebmail(useShell());
   if (!a || !aiOffered(a)) return null;     // turned off: nothing to say of it here
   if (a.engine === "none") return <div className="sm-sub sm-ai"><Icon name="wind" /><span>{offLine(a)}. <SetUpAi first={close} /></span></div>;
   const failing = a.last_ok === false && a.last_error;
@@ -77,7 +79,7 @@ function AiLine({ digest, close }: { digest: Digest; close: () => void }) {
   return (
     <>
       <div className={failing ? "sm-sub sm-ai err" : "sm-sub sm-ai"}><Icon name="wind" /><span>{what}{failing ? ` · last call failed: ${a.last_error}` : ""}</span></div>
-      <div className="sm-sub sm-ai m"><Icon name="lock" /><span>{aiSendsInShort(sendsOf(a, p))}</span></div>
+      <div className="sm-sub sm-ai m"><Icon name="lock" /><span>{aiSendsInShort(sendsOf(a, p), onServer)}</span></div>
     </>
   );
 }

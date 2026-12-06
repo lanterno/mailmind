@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Input, Label, NumberField } from "react-aria-components";
 import { aiSends, aiStanding, draftAheadSends, PROVIDER_LABEL, PROVIDER_NAME, sendsOf, weeklyReviewSends } from "../../lib/ai";
 import { get, post, refusalOf } from "../../lib/api/client";
-import { useShell, type Shell } from "../../lib/api/shell";
+import { inWebmail, useShell, type Shell } from "../../lib/api/shell";
 import { LIMITS } from "../../lib/api/limits.gen";
 import type { AiProvider } from "../../lib/api/types";
 import { prefs, setPrefs } from "../../lib/prefs";
@@ -282,7 +282,7 @@ export function AiForm() {
       <div className="set-form">
         <Check checked={p.ai_enabled} onChange={(ai_enabled) => setPrefs({ ai_enabled }, inForce)}>AI mode</Check>
         <div className="set-help">Summaries, the brief, drafts and Ask. Off, MailMind sends nothing to any AI service.</div>
-        <div className="set-help" id="aiSends">{aiSends(sends)}</div>
+        <div className="set-help" id="aiSends">{aiSends(sends, inWebmail(shell))}</div>
       </div>
       {parts.has("connection") && (
         <div className="set-form" id="aiConnection">

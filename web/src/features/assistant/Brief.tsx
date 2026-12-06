@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { go, type DigestList, type ListSource } from "../../app/route";
 import { aiOffered, aiSends, offLine, sendsOf } from "../../lib/ai";
 import { get, post } from "../../lib/api/client";
+import { inWebmail, useShell } from "../../lib/api/shell";
 import type { AiStatus } from "../../lib/api/types";
 import { EMPTY } from "../../lib/emptyWords";
 import { minute } from "../../lib/clock";
@@ -42,11 +43,12 @@ export function openDigestList(from: ListSource | null, list: DigestList, items:
 // AI off for want of a key, a model or a URL: why, for the provider chosen, and where to set it up. Turned off, it isn't shown.
 function AiOff({ ai }: { ai: AiStatus }) {
   const p = prefs.useValue();
+  const onServer = inWebmail(useShell());
   return (
     <div className="bf-aioff">
       <p><b>{offLine(ai)}.</b> Summaries, this brief and reply drafts need it. Your mail works the same without it.</p>
       <p className="m"><SetUpAi /></p>
-      <p className="m pv"><Icon name="lock" /><span>{aiSends(sendsOf(ai, p))}</span></p>
+      <p className="m pv"><Icon name="lock" /><span>{aiSends(sendsOf(ai, p), onServer)}</span></p>
     </div>
   );
 }
