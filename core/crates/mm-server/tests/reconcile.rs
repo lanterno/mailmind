@@ -1,6 +1,6 @@
 //! Reconcile's guards, against a directory of the test's own: a listing in doubt (an error, an incomplete or empty
-//! listing, a large drop) changes nothing and raises the watch code; one absence marks a person, two in a row
-//! tombstone them; a tombstoned folder is deleted once its days are up, never under 7 and never by the run as the
+//! listing, a large drop) changes nothing and raises the watch code; one absence marks a person, two in a row on two
+//! days tombstone them; a tombstoned folder is deleted once its days are up, never under 7 and never by the run as the
 //! install starts; a disabled person's App is closed and their folder kept; and an address the directory names that
 //! isn't the one a folder is bound to closes it and never deletes it.
 
@@ -274,10 +274,11 @@ fn one_absence_marks_a_person_and_a_second_in_a_row_tombstones_them() {
     assert!(!world.people.removed(&world.id("1")));
     assert!(world.open("1"), "one absence closes nothing");
 
+    world.days_later(1);
     let second = world.run();
     assert_eq!((second.absent, second.removed), (0, 1));
     assert!(world.people.removed(&world.id("1")));
-    assert_eq!(fs::read_to_string(world.folder("1").join(REMOVED)).unwrap(), "2026-11-02");
+    assert_eq!(fs::read_to_string(world.folder("1").join(REMOVED)).unwrap(), "2026-11-03");
     assert!(!world.folder("1").join(ABSENT).exists());
     assert!(!world.open("1"));
     assert_eq!(*world.ended.lock().unwrap(), vec![world.id("1")]);
@@ -311,10 +312,30 @@ fn a_refused_run_between_two_absences_breaks_nothing_and_counts_nothing() {
     world.list(&TEN[1..]);
     world.run();
     world.listed.set(Err(DirectoryError::Unreachable("Refused")));
+    world.days_later(1);
     world.run();
     assert!(!world.people.removed(&world.id("1")));
     world.list(&TEN[1..]);
     assert_eq!(world.run().removed, 1);
+}
+
+#[test]
+fn absences_on_one_day_tombstone_no_one_however_many_runs_find_them() {
+    let world = World::new(&TEN);
+    world.list(&TEN[1..]);
+    // The install restarted over and over: each start's run, and a nightly one, all on one day.
+    for _ in 0..3 {
+        let done = world.reconcile.run(Run::Start);
+        assert_eq!(done.removed, 0);
+    }
+    assert_eq!(world.run().removed, 0);
+    assert!(!world.people.removed(&world.id("1")));
+    assert!(world.open("1"));
+    assert!(world.ended.lock().unwrap().is_empty());
+    // Still missing the next day, they are removed.
+    world.days_later(1);
+    assert_eq!(world.reconcile.run(Run::Start).removed, 1);
+    assert!(world.people.removed(&world.id("1")));
 }
 
 #[test]
@@ -327,6 +348,7 @@ fn a_retention_of_0_in_the_config_keeps_a_removed_folder_7_days() {
     .unwrap();
     world.list(&TEN[1..]);
     world.run();
+    world.days_later(1);
     world.run();
     assert!(world.people.removed(&world.id("1")));
 
@@ -347,6 +369,7 @@ fn a_removed_folder_is_kept_30_days_when_the_config_says_nothing() {
     let world = World::new(&TEN);
     world.list(&TEN[1..]);
     world.run();
+    world.days_later(1);
     world.run();
     world.days_later(29);
     assert_eq!(world.run().deleted, 0);

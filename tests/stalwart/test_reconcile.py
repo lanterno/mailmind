@@ -1,12 +1,12 @@
 """Reconcile (core/crates/mm-server/src/reconcile.rs) against the real Stalwart `just test-stalwart` starts: the served
 program in people mode signs people in through that Stalwart, and lists its directory with the read-only API key
 provision.sh made, as an install does. A person deleted from Stalwart is marked absent by one run and removed by the
-next, their App closed and their session ended, nobody else's; a disabled person's App is closed and their folder kept.
+next on a later day, their App closed and their session ended, nobody else's; a disabled person's App is closed and their folder kept.
 
 Each test makes a person of its own to delete or disable, so the harness's ada and bob stay as they are for the rest.
 """
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 import pytest
@@ -68,6 +68,16 @@ def new_person(stalwart, prefix):
     return name, secret
 
 
+def into_the_next_day(webmail, *browsers):
+    """The server's clock moved on to the next day, UTC, a few hours at a time, each of `browsers` asking the server at
+    each step, so its session is never idle long enough to end."""
+    day = webmail.clock.now.date()
+    while webmail.clock.now.date() == day:
+        webmail.clock.shift(timedelta(hours=4))
+        for browser in browsers:
+            assert browser.get("/api/accounts").status == 200
+
+
 def tombstones(webmail):
     return sorted((webmail.home / "people").glob("*/removed"))
 
@@ -89,7 +99,10 @@ def test_a_person_deleted_from_stalwart_is_removed_after_two_runs_and_nobody_els
     assert webmail.open_apps() == 2, "one absence closes nothing"
     assert gone.get("/api/accounts").status == 200
     assert not tombstones(webmail)
+    again = webmail.reconcile(start=True)
+    assert (again["refused"], again["removed"]) == (None, 0), "a second absence on the same day removes no one"
 
+    into_the_next_day(webmail, ada, gone)
     twice = webmail.reconcile()
     assert twice["refused"] is None, twice
     assert twice["removed"] == 1
