@@ -58,8 +58,9 @@ sends: requests, and a worker's pass when it says (`work`).
 `served_people` starts it as a webmail install's instead (people mode): MAILMIND_SIGN_IN_ISSUER names the suite's fake
 provider (fakes/oidc_server.py), and its home holds only the install's key and the people who sign in, each in a folder
 of their own with a database of their own (no MAILMIND_DB_KEY). Nobody is signed in as it starts: a test signs a person
-in (`sign_in`, app_client.py), and its requests then carry their session. It answers `clock`, `settle`, `check`, and
-`open`, which answers `open <n>`: how many people's Apps are open (`open_apps`).
+in (`sign_in`, app_client.py), and its requests then carry their session. It answers `clock`, `settle`, `check`,
+`open`, which answers `open <n>`: how many people's Apps are open (`open_apps`), and `reconcile [start]`, one run of
+reconcile against the issuer's directory, which answers what it did (`reconcile`).
 """
 import contextlib
 import json
@@ -202,6 +203,13 @@ class Served(AppClient):
             raise AssertionError(f"open: {said}")
         return int(said.split(" ", 1)[1])
 
+    def reconcile(self, start=False):
+        """In people mode, one run of reconcile (the one as the install starts with `start`): what it did, in counts."""
+        said = self.answer("reconcile start" if start else "reconcile")
+        if not said.startswith("reconcile "):
+            raise AssertionError(f"reconcile: {said}")
+        return json.loads(said.split(" ", 1)[1])
+
     def asked(self):
         """Each name a route read of a request since the last call, as {(method, path, "body" or "query", name)}."""
         said = self.answer("asked")
@@ -297,20 +305,22 @@ def serving(request, world, dist, tmp_path_factory, now, guarded, extra=None):
 
 
 @contextlib.contextmanager
-def served_people(dist, tmp_path_factory, now, guarded, extra=None):
+def served_people(dist, tmp_path_factory, now, guarded, extra=None, client_secret=None):
     """A suite's webmail install: the server started in people mode over a home of its own, serving the page built in
     `dist`, with its clock frozen at `now`, signing people in through a fake provider (fakes/oidc_server.py) that
     starts with it and is the server's `.provider`; then settled, checked and stopped, as `serving`'s is. Its home holds
     the install's key (MAILMIND_INSTALL_KEY_FILE), and the fake Keychain the OAuth client's secret, as an install's
     sealed items would; MAILMIND_DB_KEY is left out, as each person's database has a key of its own. `extra` is more of
-    its environment. The suite's conftest shares the Keychain stand-in's file with the server (`share_keychain`)."""
+    its environment, and `client_secret` the OAuth client's secret in the fake's place, for a test whose `extra` names
+    another provider (the real Stalwart's). The suite's conftest shares the Keychain stand-in's file with the server
+    (`share_keychain`)."""
     import time_machine
     from fakes.oidc_server import FakeOIDC
     with time_machine.travel(now, tick=False) as local:
         server = {}
         with FakeOIDC(redirect=f"https://{PUBLIC_NAME}/auth/callback", now=lambda: server["it"].clock.now) as provider:
-            with served_install(dist, tmp_path_factory, now, guarded, provider, provider.issuer, FakeOIDC.SECRET,
-                                local, extra) as server["it"]:
+            with served_install(dist, tmp_path_factory, now, guarded, provider, provider.issuer,
+                                client_secret or FakeOIDC.SECRET, local, extra) as server["it"]:
                 yield server["it"]
 
 
