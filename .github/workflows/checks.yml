@@ -178,7 +178,8 @@ jobs:
   # provisioned with no wizard and on the host's network, MailMind's image as deploy/Dockerfile builds it, and Caddy in
   # front, with certificates from its own authority (ci/Caddyfile.internal) and none from Let's Encrypt
   # (STALWART_ACME=off), as nothing here is public. Then what the install shows the internet (tests/install, marked
-  # install), and MailMind stopping at a SIGTERM with 0 and starting again on its sealed key.
+  # install), its people signing in and each reading only their own mail, and MailMind stopping at a SIGTERM with 0 and
+  # starting again on its sealed key.
   install:
     name: install (a customer's install on Linux, behind Caddy, and its perimeter)
     if: github.event_name != 'schedule'
@@ -229,7 +230,18 @@ jobs:
         env:
           MAILMIND_INSTALL: "1"
           MAILMIND_INSTALL_ADMIN_FILE: ${{ runner.temp }}/admin
-        run: uv run pytest -m install tests/install --basetemp="$RUNNER_TEMP/pytest"
+        run: >-
+          uv run pytest -m install tests/install --ignore=tests/install/test_people_e2e.py
+          --basetemp="$RUNNER_TEMP/pytest"
+
+      # Then its people: the admin makes them, mail reaches them, and each signs in through Stalwart, all by the install's
+      # public names through Caddy, and reads only their own (tests/install/test_people_e2e.py).
+      - name: The install end to end, its people signing in and reading their mail
+        timeout-minutes: 15
+        env:
+          MAILMIND_INSTALL: "1"
+          MAILMIND_INSTALL_ADMIN_FILE: ${{ runner.temp }}/admin
+        run: uv run pytest -m install tests/install/test_people_e2e.py --basetemp="$RUNNER_TEMP/pytest-e2e"
 
       # Linux has no Keychain, so the OAuth client's secret is sealed with the install key; the second start opens it.
       # In people mode the API answers 401 to anyone not signed in, and the page sends them to sign in.
