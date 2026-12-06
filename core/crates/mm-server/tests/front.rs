@@ -866,6 +866,7 @@ fn the_health_check_answers_503_until_the_install_has_started_then_counts_with_n
     assert!(!body.contains('@'), "{body}");
     let fared: Value = serde_json::from_str(&body).unwrap();
     assert_eq!((fared["ok"].clone(), fared["people_open"].clone()), (json!(true), json!(1)));
+    assert_eq!(fared["people_unopened"], json!(0));
     assert_eq!((fared["sessions"].clone(), fared["watch"].clone()), (json!(1), json!([])));
     // With her session's cookie it is the same answer: the front never hands it to her App.
     let mut hers = health_check();

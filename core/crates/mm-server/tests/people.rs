@@ -212,6 +212,25 @@ fn a_removed_person_is_never_opened() {
 }
 
 #[test]
+fn the_people_whose_mail_can_t_be_opened_as_the_install_starts_are_counted() {
+    let installed = Installed::new();
+    let people = installed.people();
+    let (ada, bob) = (people.id(ISSUER, "1001"), people.id(ISSUER, "1002"));
+    people.person(&ada).unwrap();
+    people.person(&bob).unwrap();
+    people.close_all();
+    assert_eq!(installed.people().open_known(), 2);
+    // Bob's database is no database now, as one a later version migrated is none to an earlier one.
+    fs::write(installed.folder(&bob).join("mailmind.db"), "not a database").unwrap();
+
+    let again = installed.people();
+    assert_eq!(again.unopened(), 0);
+    assert_eq!(again.open_known(), 1);
+    assert_eq!(again.unopened(), 1);
+    assert!(again.get(&bob).is_none());
+}
+
+#[test]
 fn the_same_subject_with_another_address_is_refused_and_opens_nothing() {
     let installed = Installed::new();
     let people = installed.people();

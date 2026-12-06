@@ -20,7 +20,7 @@ ADA = "ada@example.test"
 BOB = "bob@example.test"
 HEALTH = "/healthz"
 PUBLIC = served.PUBLIC_NAME
-FIELDS = {"ok", "people_open", "people_sync_failing", "sessions", "rss_kib", "threads", "watch"}
+FIELDS = {"ok", "people_open", "people_unopened", "people_sync_failing", "sessions", "rss_kib", "threads", "watch"}
 
 
 @pytest.fixture
@@ -69,8 +69,8 @@ def holds_what_linux_says(body):
 def test_the_desktops_server_answers_on_loopback_with_counts_alone(named_app):
     answered = fared(named_app)
     body = answered.json
-    assert {k: body[k] for k in ("ok", "people_open", "sessions", "watch")} == \
-        {"ok": True, "people_open": 1, "sessions": 0, "watch": []}
+    assert {k: body[k] for k in ("ok", "people_open", "people_unopened", "sessions", "watch")} == \
+        {"ok": True, "people_open": 1, "people_unopened": 0, "sessions": 0, "watch": []}
     assert body["people_sync_failing"] in (0, 1)
     assert holds_what_linux_says(body)
     assert b"@" not in json.dumps(body).encode()
@@ -86,8 +86,9 @@ def test_the_desktops_server_refuses_it_by_the_public_name(named_app):
 
 def test_a_webmail_install_counts_people_and_sessions_and_names_no_one(webmail):
     before = fared(webmail).json
-    assert {k: before[k] for k in ("ok", "people_open", "people_sync_failing", "sessions", "watch")} == \
-        {"ok": True, "people_open": 0, "people_sync_failing": 0, "sessions": 0, "watch": []}
+    assert {k: before[k] for k in ("ok", "people_open", "people_unopened", "people_sync_failing", "sessions",
+                                    "watch")} == \
+        {"ok": True, "people_open": 0, "people_unopened": 0, "people_sync_failing": 0, "sessions": 0, "watch": []}
     webmail.sign_in(ADA)
     bob = AppClient(webmail.port)
     assert bob.sign_in(webmail.provider, BOB).status == 303
