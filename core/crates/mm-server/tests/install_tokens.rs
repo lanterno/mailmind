@@ -1,8 +1,9 @@
 //! A webmail person's tokens (`InstallTokens`): one refresh however many ask at once, the rotated refresh token sealed
 //! before the access token is handed out, a grant the provider ended signing the person out and closing their App,
-//! and a token the IMAP server refused tried once more with a fresh one. The token endpoint is a fake, in process for
-//! the tokens alone and on loopback behind the front, shaped as Stalwart 1.2.3 answers; the mailbox is an IMAP server
-//! on loopback that takes OAUTHBEARER. Every address is at example.test.
+//! a token the IMAP or SMTP server refused tried once more with a fresh one, a sign-in provisioning the person's
+//! mailbox at the install's mail server, and the liveness check. The token endpoint is a fake, in process for the
+//! tokens alone and on loopback behind the front, shaped as Stalwart 1.2.3 answers; the mailbox is an IMAP server and an
+//! SMTP server on loopback that take OAUTHBEARER. Every address is at example.test.
 
 #![allow(clippy::unwrap_used)]
 
@@ -359,6 +360,11 @@ struct Mailbox {
 }
 
 fn mailbox(imap: &Imap) -> Mailbox {
+    mailbox_sending(imap, 1)
+}
+
+/// Ada's mailbox, as `mailbox`, sending through the SMTP server at `smtp_port`.
+fn mailbox_sending(imap: &Imap, smtp_port: u16) -> Mailbox {
     let home = tempfile::tempdir().unwrap();
     let clock = TestClock::new();
     let seams = Seams {
@@ -385,7 +391,7 @@ fn mailbox(imap: &Imap) -> Mailbox {
             expires_in: Some(3600),
         })
         .unwrap();
-    let mail = InstallMail { host: "127.0.0.1".to_owned(), imap_port: imap.port, smtp_port: 1 };
+    let mail = InstallMail { host: "127.0.0.1".to_owned(), imap_port: imap.port, smtp_port };
     app.directory.provision(ADA, &mail, &*app.account_events).unwrap();
     Mailbox { app, endpoint, _home: home }
 }
@@ -421,6 +427,122 @@ fn a_token_refused_twice_is_the_logins_refusal_and_tried_no_more() {
     assert_eq!(mailbox.sync(), "LoginTokenRefused");
     assert_eq!(imap.sent().len(), 2);
     assert_eq!(mailbox.endpoint.refreshes().len(), 1);
+}
+
+/// An SMTP server on loopback, over TLS from the first byte, offering OAUTHBEARER: each AUTH gets the next answer it
+/// was given, or 235; it keeps each AUTH line it was sent and counts the messages it took.
+struct Smtp {
+    port: u16,
+    auths: Arc<Mutex<Vec<String>>>,
+    answers: Arc<Mutex<VecDeque<&'static str>>>,
+    taken: Arc<AtomicUsize>,
+}
+
+impl Smtp {
+    fn start() -> Smtp {
+        let config = common::tls();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let smtp = Smtp { port, auths: Arc::default(), answers: Arc::default(), taken: Arc::default() };
+        let (auths, answers, taken) = (smtp.auths.clone(), smtp.answers.clone(), smtp.taken.clone());
+        std::thread::spawn(move || {
+            for tcp in listener.incoming() {
+                let Ok(tcp) = tcp else { return };
+                let tls = StreamOwned::new(ServerConnection::new(config.clone()).unwrap(), tcp);
+                let (auths, answers, taken) = (auths.clone(), answers.clone(), taken.clone());
+                std::thread::spawn(move || {
+                    let _ = serve_smtp(BufReader::new(tls), &auths, &answers, &taken);
+                });
+            }
+        });
+        smtp
+    }
+
+    fn auths(&self) -> Vec<String> {
+        self.auths.lock().unwrap().clone()
+    }
+}
+
+fn serve_smtp(
+    mut stream: BufReader<StreamOwned<ServerConnection, TcpStream>>,
+    auths: &Mutex<Vec<String>>,
+    answers: &Mutex<VecDeque<&'static str>>,
+    taken: &AtomicUsize,
+) -> std::io::Result<()> {
+    stream.get_mut().write_all(b"220 ready\r\n")?;
+    stream.get_mut().flush()?;
+    let mut line = String::new();
+    while stream.read_line(&mut line)? > 0 {
+        let command = line.split_whitespace().next().unwrap_or("").to_uppercase();
+        let said = match command.as_str() {
+            "EHLO" => "250-fake\r\n250 AUTH OAUTHBEARER\r\n".to_owned(),
+            "AUTH" => {
+                auths.lock().unwrap().push(line.trim_end().to_owned());
+                answers.lock().unwrap().pop_front().unwrap_or("235 ok").to_owned() + "\r\n"
+            }
+            "MAIL" | "RCPT" => "250 ok\r\n".to_owned(),
+            "DATA" => {
+                stream.get_mut().write_all(b"354 go on\r\n")?;
+                stream.get_mut().flush()?;
+                let mut body = String::new();
+                while stream.read_line(&mut body)? > 0 && body != ".\r\n" {
+                    body.clear();
+                }
+                taken.fetch_add(1, Ordering::SeqCst);
+                "250 taken\r\n".to_owned()
+            }
+            "QUIT" => "221 bye\r\n".to_owned(),
+            _ => "502 not here\r\n".to_owned(),
+        };
+        stream.get_mut().write_all(said.as_bytes())?;
+        stream.get_mut().flush()?;
+        if command == "QUIT" {
+            return Ok(());
+        }
+        line.clear();
+    }
+    Ok(())
+}
+
+const SMTP_REFUSED: &str = "535 5.7.8 invalid token";
+
+#[test]
+fn a_send_whose_token_the_smtp_server_refused_goes_with_a_fresh_one() {
+    let (imap, smtp) = (Imap::start(LET_IN), Smtp::start());
+    let mailbox = mailbox_sending(&imap, smtp.port);
+    smtp.answers.lock().unwrap().push_back(SMTP_REFUSED);
+    let spec = mm_compose::spec::MessageSpec {
+        account: ADA.to_owned(),
+        account_name: "Ada".to_owned(),
+        to: vec!["lin@example.test".to_owned()],
+        subject: "Fabric".to_owned(),
+        text: "Hi".to_owned(),
+        ..mm_compose::spec::MessageSpec::default()
+    };
+    let compose = &mailbox.app.compose;
+    let built = compose.outgoing.build(&spec).unwrap();
+    let (id, _) = compose.outgoing.send(&built, "worker-1", "Fabric", None, ADA).unwrap();
+    compose.delivery.send_one(id.unwrap()).unwrap();
+    assert_eq!(smtp.taken.load(Ordering::SeqCst), 1, "the send didn't go");
+    let auths = smtp.auths();
+    assert_eq!(auths.len(), 2, "{auths:?}");
+    assert_ne!(auths[0], auths[1], "the second login sent the same token");
+    assert_eq!(mailbox.endpoint.refreshes(), ["refresh-0"]);
+}
+
+#[test]
+fn an_accounts_test_whose_token_the_smtp_server_refused_tries_once_more_with_a_fresh_one() {
+    let (imap, smtp) = (Imap::start(LET_IN), Smtp::start());
+    let mailbox = mailbox_sending(&imap, smtp.port);
+    smtp.answers.lock().unwrap().push_back(SMTP_REFUSED);
+    let mut asked = serde_json::Map::new();
+    asked.insert("email".to_owned(), json!(ADA));
+    let tested = mailbox.app.connections.test(&asked).unwrap();
+    assert_eq!(tested["connect"], json!(true), "{tested}");
+    let auths = smtp.auths();
+    assert_eq!(auths.len(), 2, "{auths:?}");
+    assert_ne!(auths[0], auths[1], "the second login sent the same token");
+    assert_eq!(mailbox.endpoint.refreshes(), ["refresh-0"]);
 }
 
 // Behind the front: a fake provider on loopback, as Stalwart 1.2.3 answers.
@@ -601,6 +723,11 @@ struct Installed {
 
 impl Installed {
     fn new() -> Installed {
+        Installed::with(Environment::from_pairs([]))
+    }
+
+    /// An install whose environment is `environment`.
+    fn with(environment: Environment) -> Installed {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
         fs::create_dir(&home).unwrap();
@@ -626,7 +753,7 @@ impl Installed {
         };
         let parts = PeopleParts {
             home,
-            environment: Environment::from_pairs([]),
+            environment,
             install,
             key_file,
             dist,
@@ -703,4 +830,44 @@ fn a_grant_ended_as_a_login_refreshes_signs_the_person_out_and_closes_their_app(
         &[("sec-fetch-site", "same-origin"), ("sec-fetch-mode", "cors"), ("sec-fetch-dest", "empty")],
     ));
     assert_eq!(after.status(), 401);
+}
+
+#[test]
+fn a_sign_in_provisions_the_persons_mailbox_at_the_installs_mail_server() {
+    let installed = Installed::with(Environment::from_pairs([
+        ("MAILMIND_SIGN_IN_ISSUER", ISSUER),
+        ("MAILMIND_MAIL_HOST", "imap.example.test"),
+        ("MAILMIND_MAIL_IMAP_PORT", "2993"),
+        ("MAILMIND_MAIL_SMTP_PORT", "2465"),
+    ]));
+    installed.signed_in();
+    let id = installed.front.people().id(ISSUER, "2");
+    let person = installed.front.people().get(&id).unwrap();
+    let account = person.app.directory.get(ADA).unwrap().expect("her mailbox wasn't provisioned");
+    assert_eq!(account.imap_server(), Some(("imap.example.test".to_owned(), 2993)));
+    let listed = person.app.directory.listed().unwrap();
+    let entry = listed["accounts"].as_array().unwrap().iter().find(|a| a["email"] == ADA).unwrap();
+    assert_eq!(entry["smtp_port"], json!(2465), "{entry}");
+    assert_eq!(person.app.tokens.clone().unwrap().access_token(ADA).unwrap().expose(), "access-for-tests");
+}
+
+#[test]
+fn the_liveness_check_counts_a_grant_its_refresh_found_ended_as_the_person_gone() {
+    let installed = Installed::new();
+    let ada = installed.signed_in();
+    installed.provider.route("/auth/userinfo", 200, &json!({"sub": "2", "email": ADA}).to_string());
+    let check = || {
+        let front = installed.front.clone();
+        installed.runtime.block_on(async move { front.check_liveness().await })
+    };
+    // Her token is good and the provider knows her: nobody is signed out.
+    assert_eq!(check(), 0);
+    assert!(installed.front.sessions().find(&ada).is_some());
+
+    // Her token needs a refresh, and the provider ended her grant: the check signs her out, though userinfo would
+    // still have answered.
+    installed.provider.route("/auth/token", 400, "{\"error\":\"invalid_grant\"}");
+    installed.clock.shift(3600);
+    assert_eq!(check(), 1);
+    assert!(installed.front.sessions().find(&ada).is_none(), "her session outlived her grant");
 }
