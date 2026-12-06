@@ -1,0 +1,12 @@
+# Every five minutes, the install's watch (mailmind-watch.service). install.sh switches it on once deploy/monitor.env
+# is there.
+[Unit]
+Description=MailMind install's watch, every five minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

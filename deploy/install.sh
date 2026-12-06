@@ -23,7 +23,8 @@
 # it then needs the install key the customer's admin keeps, put back at deploy/install-key, and never makes another. The secrets live only in a folder removed however this ends, and
 # none goes on a command line.
 # Whichever it does, once deploy/backup.env is there (backup.env.example), it switches the nightly backup on: backup.sh,
-# by systemd's mailmind-backup.timer.
+# by systemd's mailmind-backup.timer; and once deploy/monitor.env is there (monitor.env.example), the watch: watch.sh,
+# every five minutes by mailmind-watch.timer.
 #
 # Exit codes: 0 done; 1 something it needs is missing, or a step failed (whatever the step's own exit code was); 2 refused: a Stalwart from before this install, or
 # one it stopped setting up half-way (no mark), or an install whose install key isn't at deploy/install-key; 3 installed, but the mail server's certificate isn't issued yet, or wasn't asked for as
@@ -190,11 +191,35 @@ backups_on() {
   backup_timer_on
 }
 
+# The watch (watch.sh), once deploy/monitor.env says how it reports (monitor.env.example): its systemd service and
+# timer written for this folder, and the timer on, every five minutes. Without monitor.env, nothing; without systemd,
+# said.
+watch_on() {
+  local here unit
+  [ -f monitor.env ] || return 0
+  chmod 600 monitor.env
+  if ! command -v systemctl > /dev/null; then
+    say "deploy/monitor.env is here, but this server has no systemd: run deploy/watch.sh every five minutes some other way."
+    return 0
+  fi
+  here=$(pwd -P)
+  [[ $here =~ ^/[A-Za-z0-9._/-]+$ ]] || fail "$EXIT_FAILED" "the watch's units can't name this folder: $here"
+  for unit in mailmind-watch.service mailmind-watch.timer; do
+    sed "s|@DEPLOY@|$here|g" "systemd/$unit" > "/etc/systemd/system/$unit.new"
+    chmod 644 "/etc/systemd/system/$unit.new"
+    mv "/etc/systemd/system/$unit.new" "/etc/systemd/system/$unit"
+  done
+  systemctl daemon-reload
+  systemctl enable --now mailmind-watch.timer 2> /dev/null
+  say "The watch is on, every five minutes (deploy/status.sh says what it finds)."
+}
+
 # --- An update ---------------------------------------------------------------------------------------------------
 
 if [ -e .provisioned ]; then
   docker compose up -d
   backups_on
+  watch_on
   key_note
   say "Updated: Stalwart, MailMind and Caddy run as compose.yaml says."
   exit 0
@@ -290,6 +315,7 @@ until curl -s -o /dev/null http://127.0.0.1:8080/healthz/live \
   sleep 1
 done
 backups_on
+watch_on
 
 # Let's Encrypt's certificate for IMAP and SMTP, which Stalwart asks for at its start, through Caddy on port 80.
 certificate=issued

@@ -12,6 +12,10 @@ deploy/backup.env
 deploy/.backed-up
 deploy/.backup-*
 deploy/.backup.lock
+# How the install is watched and its healthchecks.io check, and what watch.sh remembers: its last run, and its lock
+deploy/monitor.env
+deploy/.watched
+deploy/.watch.lock
 
 # === Learned rules (personal keep/block lists; regenerated at runtime) ===
 mailmind_rules.json

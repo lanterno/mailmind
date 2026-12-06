@@ -1,0 +1,18 @@
+# The install's watch, once (deploy/watch.sh); mailmind-watch.timer runs it every five minutes. install.sh writes it to
+# /etc/systemd/system, @DEPLOY@ made the deploy folder of the install's clone of the repo.
+[Unit]
+Description=MailMind install's watch, reported to healthchecks.io
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@DEPLOY@
+ExecStart=@DEPLOY@/watch.sh
+# 2 is codes found and reported, which is the watch doing its work.
+SuccessExitStatus=2
+# Root's, where docker finds its own settings: systemd gives a service none of its own.
+Environment=HOME=/root
+UMask=0077
+TimeoutStartSec=4min
