@@ -39,10 +39,6 @@ L = a week-plus.
   `given_back: {op, why}`, which the page says in a toast (`givenBackWords`). The Mac app (`Verbs`' `comeBack`,
   `Composing`'s event loop) and the iPhone app (`MobileMail`) read their lists and the outbox panel again, which says
   why, but say nothing at the moment: have them say it as the page does.
-- **A new database's key refused once on CI's Linux** · low value · effort S ·
-  [#70](https://github.com/lanterno/mailmind/issues/70) — `Store::open` on a new file failed with SQLCipher's catch-all
-  keying error once, with four other tests keying databases beside it. Find what can fail when several connections are
-  keyed at once, since the app opens several as it starts.
 
 ## The Rust core
 

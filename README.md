@@ -670,6 +670,7 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   SQLCipher (AES-256), with a key MailMind makes once and keeps in your login Keychain, so a copy of the file, in a backup
   of the disk, a sync folder or anyone else's hands, can't be read without it. Your rules, saved views, snippets and the
   audit trails are in it too, never in a file beside it. Every file an export writes is readable by you only.
+  The databases a start opens at once are each keyed, on Linux too: none is keyed before the encryption is ready.
 - **Your browser keeps nothing of your mail.** The browser writes every address the app goes to into its history, in
   plaintext, and may sync it, so no URL names an account, a folder, a search or a topic: a view that holds one is a
   place, `/p/` and a random id, whose meaning stays in the encrypted database. Back, a reload and a link opened in a new

@@ -314,6 +314,8 @@ The key (`mm_store::DbKey`) is 32 random bytes, one for the computer, kept in th
 Keychain holds none (`Keychain::put_new`, `security add-generic-password` with no `-U`) and then read back, so of two
 servers starting at once the second uses the first's and never replaces it. A connection takes it raw
 (`PRAGMA key = "x'…'"`), so no passphrase is stretched: the key is random, and opening one costs nothing. Every
+connection is keyed through `DbKey::apply`, which keys none until SQLCipher is active in the process: SQLite counts
+itself started before SQLCipher's activation is done, and a key given meanwhile was refused (#70). Every
 Keychain access goes through `login_keychain` and `/usr/bin/security`: a secret goes in on standard input, in hex,
 never on a command line another program can read, and each write is read back, since `security -i` doesn't say when one
 failed. A key is made only where the Keychain holds none and there is no database yet (`database_version::key`): a
