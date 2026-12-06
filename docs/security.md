@@ -366,3 +366,26 @@ which holds no address or subject. The Bridge's password is in no file: the serv
 the Keychain. A GentleMail account's ids (the service's message ids, the numbers MailMind knows them by, and a digest
 of each Message-ID) are in the database with the rest; the plain file for each that an older MailMind kept under
 `~/Library/Application Support/MailMind/GentleMail` is carried into the database as the app starts, then deleted.
+
+### A webmail install's backups
+
+Each night `deploy/backup.sh` backs a webmail install up with restic to a Cloudflare R2 bucket of its own
+([installing](installing.md#backups)): Stalwart's two volumes and MailMind's data, with a checked snapshot of each
+person's database (`db snapshot --all-people`) in place of the live one. restic encrypts everything it writes, the
+file names and the repository's index included, with AES-256 in counter mode and a Poly1305-AES MAC on each piece,
+under a master key that only the repository's password unlocks (stretched with scrypt). That is what guards the mail
+in the bucket: Stalwart's volumes hold it as Stalwart stores it. What MailMind's data adds is encrypted already, each
+person's snapshot under their own database key and the sealed items under the install's.
+
+The repository's password is no setting and is written nowhere for long: it is HMAC-SHA256 of `mailmind-backup-v1`
+under the install key, as 64 hex digits (`backup-common.sh`), made by the script with openssl's SHA-256 alone, so the
+key goes on no command line. It is written to a file of its own, 0600 in a 0700 folder under `/run`, handed to
+restic's container read-only and removed when the run ends. The derivation runs one way, so the password gives away
+nothing of the install key; and as the customer's admin holds the only copy of the key beside the server's, only they
+can open the backups. The bucket is ours, and the token in the server's `backup.env` (0600) has Object Read & Write
+on that bucket alone, so it opens nothing in it and reaches no other install's. What healthchecks.io hears of a run is
+a fixed code and nothing else.
+
+There is no retention lock yet: whoever holds the token, or root on the server, can delete every backup, since
+restic's weekly prune needs that token to delete too. An R2 bucket lock, or a second copy our team holds, is
+[#102](https://github.com/lanterno/mailmind/issues/102).
