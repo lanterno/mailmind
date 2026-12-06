@@ -269,7 +269,8 @@ impl Tx for World {
     }
 
     fn undo_rows(&self) -> Result<Vec<UndoRow>, Fault> {
-        unreachable!("the worker's try never asks it")
+        // A try after its answer forgets an undo entry it won't apply; these tests push none.
+        Ok(Vec::new())
     }
 
     fn undo_group_row(&self, _group: &str) -> Result<Option<UndoRow>, Fault> {

@@ -5,6 +5,7 @@ lands as `commands-changed`, one that must wait as `outbox` with the tray holdin
 `commands-changed`, its message listed where it was and the tray saying the server refused it."""
 import threading
 
+import problems
 import stored
 from event_stream import Stream
 from fixtures import world as w
@@ -57,6 +58,18 @@ def test_a_move_the_server_refuses_after_its_answer_is_listed_again_told_and_lef
     tray = app.get("/api/pending").json
     assert [(i["op"], i["state"], i["error"]) for i in tray["items"]] == [("archive", "error", "refused")]
     assert (tray["waiting"], tray["stuck"]) == (0, 1)
+
+
+def test_a_move_the_server_refuses_after_its_answer_leaves_nothing_for_undo_and_keeps_its_tray_row(app, world):
+    """The answer offered an Undo, and the refusal said the move never happened: an Undo then finds nothing to take
+    back, rather than saying "Undone" of it and dropping the tray's row."""
+    world.server.fail("UID MOVE", user=w.ADA)
+    world.server.fail("UID COPY", user=w.ADA)
+    assert app.post("/api/archive", world.copy(RECEIPT)).json["undoable"]
+    app.settle()
+    assert app.post("/api/undo", {}).json == problems.not_found(empty=True)
+    tray = app.get("/api/pending").json
+    assert [(i["op"], i["state"], i["error"]) for i in tray["items"]] == [("archive", "error", "refused")]
 
 
 def test_marked_rows_are_answered_before_their_tries_and_each_lands_after(app, world):
