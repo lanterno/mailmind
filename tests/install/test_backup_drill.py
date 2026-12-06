@@ -3,7 +3,8 @@
 On a real install (conftest.py says where it runs: CI's install job, whose backup.env names a folder on the runner in
 place of the install's R2 bucket, and which ran install.sh again so it switched the timer on): a person's mail in
 Stalwart and a snippet only MailMind keeps, backed up through systemd as the timer would, the install's volumes removed,
-restore.sh run into fresh ones, and both back, with each person's database passing `db check-upgrade`.
+restore.sh run into fresh ones, and both back, with each person's database passing `db check-upgrade` and the nightly
+backup switched on again.
 
 Everywhere: the repository's password is HMAC-SHA256 of "mailmind-backup-v1" under the install key's 32 bytes, as the
 scripts say, and the three scripts pass shellcheck.
@@ -146,14 +147,20 @@ def test_the_install_comes_back_from_its_backup_with_its_mail_and_its_people_s_d
     assert refused.returncode == 2, refused.stdout + refused.stderr
     assert sorted(_volumes()) == sorted(VOLUMES)
 
-    # The install lost: its containers and its three volumes (Caddy's, with its authority, stay).
+    # The install lost: its containers and its three volumes (Caddy's, with its authority, stay), and the nightly
+    # backup's units, as a new server has none.
     install.compose("down")
     run("docker", "volume", "rm", *VOLUMES)
     assert _volumes() == []
+    run("sudo", "systemctl", "disable", "--now", "mailmind-backup.timer")
+    run("sudo", "rm", "-f", "/etc/systemd/system/mailmind-backup.timer", "/etc/systemd/system/mailmind-backup.service")
+    run("sudo", "systemctl", "daemon-reload")
 
     restored = run("sudo", str(DEPLOY / "restore.sh"), check=False, timeout=1200)
     assert restored.returncode == 0, restored.stdout + restored.stderr
     assert "Databases put back from their snapshots: " in restored.stdout
+    # The restore switched the nightly backup on again.
+    assert run("systemctl", "is-enabled", "mailmind-backup.timer", check=False).stdout.strip() == "enabled"
     checked = install.compose("run", "--rm", "--no-deps", "-T", "mailmind", "db", "check-upgrade", "--all-people",
                               check=False)
     assert checked.returncode == 0, checked.stdout + checked.stderr
