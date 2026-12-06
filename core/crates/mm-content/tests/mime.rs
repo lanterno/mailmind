@@ -225,6 +225,28 @@ fn a_type_that_wont_read_is_text_plain_and_one_cut_short_stays_as_written() {
 }
 
 #[test]
+fn a_comment_in_a_type_is_left_out_closed_or_not() {
+    // RFC 822 reads a `(` as a comment's start, and one that never closes takes the rest of the line, the parameters
+    // after it too: the type written before it stands.
+    let raw = message("Content-Type: text/html(; name=a.pdf\r\n\r\n<b>x</b>\r\n");
+    let parsed = parse(&raw);
+    assert_eq!((parsed.html.as_deref(), parsed.attachments), (Some("<b>x</b>\r\n"), Vec::new()));
+    assert_eq!(part(&raw, 1), Some((b"<b>x</b>\r\n".to_vec(), "text/html".to_owned())));
+    // A named part marked inline with a comment after is inline, and stays with the text.
+    let inline = message("Content-Type: text/html; name=a.pdf\r\nContent-Disposition: inline(\r\n\r\n<b>x</b>\r\n");
+    assert_eq!(
+        parse(&inline).attachments,
+        [Attachment { is_inline: true, travels: false, ..file(1, "a.pdf", "text/html", 10) }]
+    );
+    // A part marked an attachment with a comment is a file.
+    for disposition in ["attachment (sent by a scanner)", "attachment("] {
+        let raw =
+            message(&format!("Content-Type: text/html\r\nContent-Disposition: {disposition}\r\n\r\n<b>x</b>\r\n"));
+        assert_eq!(parse(&raw).attachments, [file(1, "part-1", "text/html", 10)], "{disposition}");
+    }
+}
+
+#[test]
 fn file_names_read_as_their_senders_wrote_them() {
     let raw = message(
         "Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: application/octet-stream\r\n\
