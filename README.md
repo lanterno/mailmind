@@ -254,7 +254,8 @@ and the AI provider you chose (Claude by default).
   its first scan holds up no one. The switcher at the top of the rail shows each account as a colored dot
   (stacked for All inboxes) and says in words when one can't connect.
 - **Document Hub.** A place in the rail (`/documents`) holding every real attachment across every
-  account, in sections by sender or by type, with images previewed in a sandboxed frame — type facets, live filename/sender/subject search that reaches every file, a
+  account, in sections by sender or by type, with images and PDFs previewed in a sandboxed frame that runs nothing (a PDF's
+  first three pages, drawn on the server by a child process held to its memory and time) — type facets, live filename/sender/subject search that reaches every file, a
   "show more" past the first page, direct download and click-through to the source email,
   with the same file synced to two accounts merged.
 - **Gmail labels are read at sync,** so `label:` finds mail under every label it carries and each label has its lane in the

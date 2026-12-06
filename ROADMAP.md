@@ -13,9 +13,6 @@ L = a week-plus.
 
 ## Search, rules and organization
 
-- **PDF preview in the Document Hub** · low value · effort M · [#2](https://github.com/lanterno/mailmind/issues/2) — The Hub previews images in a frame whose sandbox allows nothing
-  (`PREVIEW_POLICY` in `mm-server/src/routes/message.rs`). Chromium won't show a PDF in a sandboxed frame, and a same-origin one would break the
-  security model, so a PDF needs a renderer of its own (pdf.js, say), as a new dependency, running with no origin.
 - **Keep the sweep's stored preview true to marks changed elsewhere** · low value · effort S ·
   [#65](https://github.com/lanterno/mailmind/issues/65) — Once a first scan has read the Inbox whole, Sweep's preview
   and the Curate card count from the stored read and star marks (`ScannedInbox`, `StoredPlans`), which a sync reads
