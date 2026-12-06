@@ -4,7 +4,8 @@ Everywhere, on stand-ins for docker, curl, backup.sh and backup-common.sh: the i
 that runs before anything is pulled, the new version's migrations are tried before it starts, and a version that never
 answers its health check, or that can't open mail the version before opened, is rolled back to the one
 deploy/.env.previous names; when that one doesn't come up either, or can't open mail it opened before the update (a
-database the update's version migrated), what it says names the backup to restore. And install.sh passes shellcheck.
+database the update's version migrated), what it says names the backup to restore. And install.sh and
+install-common.sh pass shellcheck.
 
 On a real install (conftest.py says where it runs: CI's install job, after the backup drill and the watch, so
 backup.env names a folder on the runner): the built image, pushed to a registry of the test's own on loopback, is
@@ -37,8 +38,9 @@ def run(*args, check=True, timeout=60, **kwargs):
 
 
 @pytest.mark.skipif(not shutil.which("shellcheck"), reason="shellcheck isn't installed")
-def test_install_sh_passes_shellcheck():
-    done = run("shellcheck", "-x", "install.sh", cwd=DEPLOY, check=False)
+@pytest.mark.parametrize("script", ["install.sh", "install-common.sh"])
+def test_install_sh_passes_shellcheck(script):
+    done = run("shellcheck", "-x", script, cwd=DEPLOY, check=False)
     assert done.returncode == 0, done.stdout
 
 
@@ -139,6 +141,7 @@ class StandInUpdate:
         self.folder = tmp_path / "deploy"
         self.folder.mkdir()
         shutil.copy(DEPLOY / "install.sh", self.folder / "install.sh")
+        shutil.copy(DEPLOY / "install-common.sh", self.folder / "install-common.sh")
         _program(self.folder / "backup.sh", STAND_IN_BACKUP)
         (self.folder / "backup-common.sh").write_text(STAND_IN_BACKUP_COMMON)
         (self.folder / "backup.env").write_text("RESTIC_REPOSITORY=/var/tmp/repo\n")

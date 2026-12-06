@@ -255,7 +255,7 @@ def _program(path, text):
 
 @dataclass(frozen=True)
 class StandInInstall:
-    folder: pathlib.Path        # a copy of deploy/install.sh, beside a stand-in provision.sh and its .env
+    folder: pathlib.Path        # deploy/install.sh and install-common.sh, beside a stand-in provision.sh and its .env
     stand_ins: pathlib.Path     # docker, curl, id (root) and chown, first on PATH
     home: pathlib.Path
 
@@ -284,6 +284,7 @@ def stand_in_install(tmp_path):
     folder = tmp_path / "deploy"
     (folder / "stalwart").mkdir(parents=True)
     shutil.copy(DEPLOY / "install.sh", folder / "install.sh")
+    shutil.copy(DEPLOY / "install-common.sh", folder / "install-common.sh")
     _program(folder / "stalwart" / "provision.sh", STAND_IN_PROVISION)
     (folder / ".env").write_text(STAND_IN_ENV)
     stand_ins = tmp_path / "bin"
