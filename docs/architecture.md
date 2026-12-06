@@ -93,8 +93,8 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
     items, and no model servers on this machine. See [People in one program](security.md#people-in-one-program).
   - `front` (`mm-server/src/front.rs`) answers every request in people mode, before any person's App: the perimeter's
     checks that need no one signed in, the sign-in's own routes (`/auth/login`, `/auth/callback`, `/auth/logout`), the
-    session the request's cookie names, and then that person's App through `serve::answer_with`, with their session's
-    CSRF token as its guard. Without a session the API answers the `sign-in` problem (401) and a page is sent to sign in.
+    session the request's cookie names, the install's admin routes (`/api/admin/*`, `routes::admin`) for an admin's
+    session, and then that person's App through `serve::answer_with`, with their session's CSRF token as its guard. Without a session the API answers the `sign-in` problem (401) and a page is sent to sign in.
     `Front::watch` checks each signed-in person is still there every minute, and `reconcile`
     (`mm-server/src/reconcile.rs`) keeps the folders in step with Stalwart's directory as the install starts and
     nightly.
