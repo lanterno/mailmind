@@ -17,7 +17,9 @@
 //! now is taken away, so `DIR` holds this install's people alone.
 //!
 //! Each prints only table names, counts, sizes and verdicts, never a person's id or a path, and exits 0 when it did
-//! what was asked (for every person), 1 when it couldn't (for any), and 2 when there was nothing to work on.
+//! what was asked (for every person), 1 when it couldn't (for any) or couldn't start (its settings, its seams, the
+//! install's key file), and 2 only when there was nothing to work on: a backup takes 2 as no one's database yet, so
+//! what stopped it from looking is never said as 2.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -54,14 +56,14 @@ pub fn main(args: &[String]) -> ExitCode {
         Ok(seams) => seams,
         Err(said) => {
             eprintln!("mailmind-server: {said}");
-            return ExitCode::from(Verdict::CannotRun.code());
+            return ExitCode::from(Verdict::Problem.code());
         }
     };
     match run(args, &environment, &seams, &mut out) {
         Ok(verdict) => ExitCode::from(verdict.code()),
         Err(said) => {
             eprintln!("mailmind-server: {said}");
-            ExitCode::from(Verdict::CannotRun.code())
+            ExitCode::from(Verdict::Problem.code())
         }
     }
 }
