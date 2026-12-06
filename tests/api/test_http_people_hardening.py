@@ -10,8 +10,10 @@ refuses, a session's idle time and lifetime, the rate limits on the sign-in and 
 test_http_people*.py, test_http_sign_in.py and test_http_admin.py hold what they say.
 """
 import io
+import random
 import zipfile
 from datetime import timedelta
+from email import message_from_bytes, policy
 from urllib.parse import urlencode
 
 import pytest
@@ -35,6 +37,8 @@ ONLY_PROVISIONED = "this webmail reads only the mailbox you signed in with"
 PROVISIONED_REFUSED = "this mailbox is the install's: its server and sign-in can't be changed"
 # mm-server, routes/admin.rs: CACHED, how long what the directory said of who is an admin is kept, in seconds.
 ADMIN_CACHED = 60
+# mm-server, routes/export.rs: CHUNK, how much of a download is read at a time.
+CHUNK = 262_144
 
 
 @pytest.fixture
@@ -52,12 +56,13 @@ def install(tiny_build, tmp_path_factory):
         yield server
 
 
-def delivered(webmail, browsers, subject, sender="lin@example.test", headers=None):
+def delivered(webmail, browsers, subject, sender="lin@example.test", headers=None, raw=None):
     """A message for each of `browsers`' people ({email: browser}), synced into each one's App: its copy in each INBOX,
-    as a request names one, opened so its body is stored."""
+    as a request names one, opened so its body is stored. `raw` ({email: bytes}) gives a person's message whole."""
     copies = {}
     for email, browser in browsers.items():
-        webmail.imap.deliver(email, "INBOX", message(email, subject, sender=sender, headers=headers))
+        given = (raw or {}).get(email) or message(email, subject, sender=sender, headers=headers)
+        webmail.imap.deliver(email, "INBOX", given)
         synced(webmail, browser)
         item = next(i for i in inbox(browser, email) if i["subject"] == subject)
         copies[email] = {"key": item["key"], "account": email, "folder": "INBOX", "uid": item["uid"]}
@@ -90,8 +95,21 @@ def test_an_export_holds_the_persons_own_mail_alone_and_leaves_nothing_behind(we
     assert b"For Ada alone" in held and b"Bob" not in held
     # No snapshot of a person's database, whose key is the install's to derive.
     assert ada.get("/api/export").status == 400
-    # The archive was made in her folder and went once it was read: nothing of it stays in anyone's.
-    webmail.settle()
+    # The archive was made in her folder and went as its last chunk was read, before the answer was whole: nothing of
+    # it stays in anyone's, with no waiting.
+    assert list((webmail.home / "people").rglob("mm-export-*")) == []
+
+
+def test_an_export_of_many_chunks_leaves_nothing_behind_once_it_is_whole(webmail):
+    ada = signed_in(webmail, ADA)
+    big = message_from_bytes(message(ADA, "The scans"), policy=policy.default)
+    # Bytes that don't compress: the zip is more than one of the chunks a download is read in (routes/export.rs).
+    big.add_attachment(random.Random(7).randbytes(3 * CHUNK), maintype="application", subtype="octet-stream",
+                       filename="scans.bin")
+    delivered(webmail, {ADA: ada}, "The scans", raw={ADA: bytes(big)})
+    archive = ada.get("/api/export/archive?format=eml")
+    assert archive.status == 200 and len(archive.body) > 2 * CHUNK, archive
+    # Its folder went as its last chunk was read, before the answer was whole.
     assert list((webmail.home / "people").rglob("mm-export-*")) == []
 
 
