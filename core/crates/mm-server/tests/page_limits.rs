@@ -21,6 +21,9 @@ fn a_limit_is_the_constant_its_use_case_enforces() {
     assert_eq!(limit("undo_send_shortest"), Some(5));
     assert_eq!(limit("undo_send_longest"), Some(60));
     assert_eq!(limit("ai_daily_limit_usd"), Some(1000));
+    assert_eq!(limit("retention_days_fewest"), Some(u64::from(mm_server::install_config::RETENTION_FLOOR)));
+    assert_eq!(limit("retention_days_fewest"), Some(7));
+    assert_eq!(limit("retention_days_most"), Some(3650));
 }
 
 #[test]
