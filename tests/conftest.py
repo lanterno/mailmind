@@ -27,16 +27,10 @@ import stored
 _home = os.environ.get("MAILMIND_HOME", "")
 # What a developer exported reaches no test, so each starts from the defaults: every variable of MailMind's, the ones the
 # harness hands a server it starts (MAILMIND_TEST_*, which a fixture sets for its test) among them, and the AI provider's.
-# The modes the whole suite is meant to pass under either way are the exception, so `MAILMIND_WARM_FOLDERS=1` runs it
-# with warm folders, and so are the Stalwart `just test-stalwart` names (MAILMIND_STALWART_*, support/stalwart.py) and
-# the install CI's install job made (MAILMIND_INSTALL*, tests/install), which are the harness's to name and no server's
-# to read.
-_MODES = {"MAILMIND_POOL", "MAILMIND_WARM_FOLDERS"}
-_HARNESS = ("MAILMIND_STALWART_", "MAILMIND_INSTALL")
-_PROVIDER = ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")
-for _variable in [name for name in os.environ if name.startswith("MAILMIND_") or name in _PROVIDER]:
-    if _variable not in _MODES and not _variable.startswith(_HARNESS):
-        os.environ.pop(_variable, None)
+# The modes the whole suite is meant to pass under either way and the harness's own names are the exception
+# (guard.scrubbed says which).
+for _variable in [name for name in os.environ if guard.scrubbed(name)]:
+    os.environ.pop(_variable, None)
 os.environ["TZ"] = "UTC"            # "today" and local times must not depend on the machine
 # The database key, for this process and every program a test starts: no test reaches the Keychain (the tripwire
 # refuses its program), and each database a test makes is encrypted with this.

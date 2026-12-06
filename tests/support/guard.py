@@ -43,6 +43,24 @@ PROGRAMS = ("claude", "op", "security")
 # llama.cpp, vLLM, Jan, GPT4All), on loopback or anywhere: a test asks a model server only through a fake on a port of its own.
 MODEL_SERVER_PORTS = frozenset({11434, 1234, 8080, 8000, 1337, 4891})
 
+# What a developer exported that conftest.py leaves for the tests, of MailMind's variables and the AI provider's: the
+# modes the whole suite is meant to pass under either way, so `MAILMIND_WARM_FOLDERS=1` runs it with warm folders, the
+# `just test-stalwart` names (MAILMIND_STALWART_*, support/stalwart.py) and the two CI's install job sets
+# (tests/install). These are the harness's to name and no server's to read: an install's are named one by one, as
+# MAILMIND_INSTALL_KEY_FILE is a server's and shares their prefix.
+KEPT_MODES = frozenset({"MAILMIND_POOL", "MAILMIND_WARM_FOLDERS"})
+KEPT_HARNESS = frozenset({"MAILMIND_INSTALL", "MAILMIND_INSTALL_ADMIN_FILE"})
+KEPT_HARNESS_PREFIX = "MAILMIND_STALWART_"
+PROVIDER_VARIABLES = ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")
+
+
+def scrubbed(name):
+    """Whether conftest.py takes the variable `name` a developer exported out of the tests' environment."""
+    if not (name.startswith("MAILMIND_") or name in PROVIDER_VARIABLES):
+        return False
+    return not (name in KEPT_MODES or name in KEPT_HARNESS or name.startswith(KEPT_HARNESS_PREFIX))
+
+
 violations = []
 _loud = False                                           # say each refusal on standard error too (install's `loud`)
 _busy = threading.local()
