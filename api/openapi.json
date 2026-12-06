@@ -191,7 +191,7 @@
         "type": "null"
        }
       ],
-      "description": "`gmail`, `imap`, `proton` or `gentlemail`; left out, `imap`. Another is refused in the use case's own words\n(`account.validate_new`), as is anything but text.",
+      "description": "`gmail`, `imap`, `proton` or `gentlemail` (`AccountType`); left out, `imap`. `install` is refused: only a\nwebmail sign-in provisions one. Another is refused in the use case's own words (`account.validate_new`), as\nis anything but text.",
       "title": "Type"
      }
     },
@@ -796,6 +796,18 @@
     ],
     "title": "AccountSync",
     "type": "object"
+   },
+   "AccountType": {
+    "description": "An account's type (`account::validate_new`): `gmail`, `imap`, `proton`, `gentlemail` (macOS only), or `install`,\nthe mailbox a webmail install provisions for the person signed in, which only that sign-in writes.",
+    "enum": [
+     "gmail",
+     "imap",
+     "proton",
+     "gentlemail",
+     "install"
+    ],
+    "title": "AccountType",
+    "type": "string"
    },
    "Addressee": {
     "additionalProperties": false,
@@ -2632,7 +2644,7 @@
       "title": "Ref"
      },
      "style": {
-      "description": "`keychain`, `op`, `env` or `proton_bridge`; another, or none, is no credential.",
+      "description": "`keychain`, `op`, `env` or `proton_bridge` (`CredentialStyle`); another, or none, is no credential. `session`\nis refused: only a webmail sign-in writes one. A webmail person's Directory refuses every style.",
       "title": "Style",
       "type": "string"
      },
@@ -2650,7 +2662,7 @@
    },
    "CredentialShown": {
     "additionalProperties": false,
-    "description": "`CredentialRef.masked`: its style, whether it's set, and at most a pointer to it, a Keychain item's name, an op reference\nor a variable's name. `in_file` is there, true, where the only password the account has is one mailmind.config.json\nholds itself, which MailMind never uses (`credential::masked_of`): `set` is false.",
+    "description": "`CredentialRef.masked`: its style, whether it's set, and at most a pointer to it, a Keychain item's name, an op reference\nor a variable's name. `in_file` is there, true, where the only password the account has is one mailmind.config.json\nholds itself, which MailMind never uses (`credential::masked_of`): `set` is false.\nA webmail person's provisioned mailbox shows `session`, always set.",
     "properties": {
      "in_file": {
       "title": "In File",
@@ -2717,6 +2729,18 @@
     ],
     "title": "CredentialShown",
     "type": "object"
+   },
+   "CredentialStyle": {
+    "description": "How an account logs in (`credential::Style`): a password kept in the Keychain (`keychain`), a 1Password reference\n(`op`), an environment variable's name (`env`), the Proton Bridge's password (`proton_bridge`), or `session`, a\nwebmail person's sign-in to the install's mailbox, which no request may write.",
+    "enum": [
+     "keychain",
+     "op",
+     "env",
+     "proton_bridge",
+     "session"
+    ],
+    "title": "CredentialStyle",
+    "type": "string"
    },
    "DayCost": {
     "additionalProperties": false,
@@ -11723,6 +11747,132 @@
      "ok"
     ],
     "title": "SentNow",
+    "type": "object"
+   },
+   "ShellCan": {
+    "additionalProperties": false,
+    "description": "What the shell may offer, as its use cases do it: add an account (`Directory::adds_accounts`), keep the Proton\nBridge's password, find a model on this machine, keep a person's own AI key, choose an AI provider, and download the\ndatabase itself (`/api/export`). Where one is false its use case refuses it in its own words,\nbut for a model on this machine, which is looked for and never found, and a provider, which reaches only where the\ninstall says.",
+    "properties": {
+     "add_accounts": {
+      "title": "Add Accounts",
+      "type": "boolean"
+     },
+     "choose_ai_provider": {
+      "title": "Choose Ai Provider",
+      "type": "boolean"
+     },
+     "download_database": {
+      "title": "Download Database",
+      "type": "boolean"
+     },
+     "local_models": {
+      "title": "Local Models",
+      "type": "boolean"
+     },
+     "own_ai_key": {
+      "title": "Own Ai Key",
+      "type": "boolean"
+     },
+     "proton_bridge": {
+      "title": "Proton Bridge",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "add_accounts",
+     "proton_bridge",
+     "local_models",
+     "own_ai_key",
+     "choose_ai_provider",
+     "download_database"
+    ],
+    "title": "ShellCan",
+    "type": "object"
+   },
+   "Shelled": {
+    "additionalProperties": false,
+    "description": "The shell the page runs in (`routes::shell`): `desktop`, a person's own machine, or `webmail`, an install signed in\nto through its mail server; who is signed in to it (null on the desktop); the account types and credential styles a\nperson meets there; what it may offer; where a person's secrets are kept (`keychain`, the machine's own, or `sealed`,\non the server under the install's key); and the install's mail server's admin page (null on the desktop).",
+    "properties": {
+     "account_types": {
+      "items": {
+       "$ref": "#/components/schemas/AccountType"
+      },
+      "title": "Account Types",
+      "type": "array"
+     },
+     "can": {
+      "$ref": "#/components/schemas/ShellCan"
+     },
+     "credential_styles": {
+      "items": {
+       "$ref": "#/components/schemas/CredentialStyle"
+      },
+      "title": "Credential Styles",
+      "type": "array"
+     },
+     "secrets_kept": {
+      "enum": [
+       "keychain",
+       "sealed"
+      ],
+      "title": "Secrets Kept",
+      "type": "string"
+     },
+     "shell": {
+      "enum": [
+       "desktop",
+       "webmail"
+      ],
+      "title": "Shell",
+      "type": "string"
+     },
+     "signed_in": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SignedIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "stalwart_admin_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Stalwart Admin Url"
+     }
+    },
+    "required": [
+     "shell",
+     "signed_in",
+     "account_types",
+     "credential_styles",
+     "can",
+     "secrets_kept",
+     "stalwart_admin_url"
+    ],
+    "title": "Shelled",
+    "type": "object"
+   },
+   "SignedIn": {
+    "additionalProperties": false,
+    "description": "Who is signed in to a webmail install: the address they signed in with.",
+    "properties": {
+     "email": {
+      "title": "Email",
+      "type": "string"
+     }
+    },
+    "required": [
+     "email"
+    ],
+    "title": "SignedIn",
     "type": "object"
    },
    "Snippet": {
@@ -29567,6 +29717,134 @@
      }
     },
     "summary": "Sender Images"
+   }
+  },
+  "/api/shell": {
+   "get": {
+    "operationId": "shell_api_shell_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Shelled"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    },
+    "summary": "Shelled"
    }
   },
   "/api/snippets": {
