@@ -1,0 +1,51 @@
+# The webmail's image, published for the installs our team looks after: ghcr.io/lanterno/mailmind-server, tagged with
+# the release's tag (v1.2.3) and `latest`. An install takes it by naming it in deploy/.env (MAILMIND_IMAGE) and running
+# deploy/install.sh again (docs/installing.md). It runs when a release's tag is pushed, and by hand for a tag that is.
+# x86-64 only for now: most servers are, and an ARM64 server builds the image from the repo.
+
+name: image
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish (ghcr.io/lanterno/mailmind-server)
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build it, as checks.yml's image job does
+        run: docker build -f deploy/Dockerfile -t mailmind-server:release .
+
+      # The token is the workflow's own, on standard input, never on a command line.
+      - name: Publish it with the release's tag and as latest
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          image=ghcr.io/lanterno/mailmind-server
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          for name in "$image:$TAG" "$image:latest"; do
+            docker tag mailmind-server:release "$name"
+            docker push "$name"
+          done
+          docker logout ghcr.io
