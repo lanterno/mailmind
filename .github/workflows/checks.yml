@@ -1,7 +1,8 @@
 # What `just verify` runs that the served and clients workflows don't: the lint of the tests, every test but the
 # browser's (the API suite against the server as a program, and the harness's own), the IMAP session's contract on a
 # real server (which `just verify` leaves to this job: it needs Docker), the page's checks and its Vitest suites,
-# mailmind-server itself run away from the repo on Linux, and the audit of every lockfile. Each is a job of its own, side by side, so one failing never hides another.
+# the webmail's image built and run on Linux, and the audit of every lockfile. Each is a job of its own, side by side,
+# so one failing never hides another.
 # The audit also runs each Monday, since a lockfile that hasn't changed can still pin something newly known to be
 # vulnerable.
 #
@@ -144,80 +145,63 @@ jobs:
   # The tests run the server as mm-served. This is mailmind-server itself, as `just run` builds it, copied with the
   # page's build to a folder away from the repo, as an install on a Linux server would hold them: it must serve the
   # page MAILMIND_WEB_DIR names, answer a route and stop at a SIGTERM with 0.
-  server:
-    name: server (mailmind-server away from the repo, on Linux)
+  image:
+    name: image (the webmail's image on Linux, on a sealed install key)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Rust, as core/rust-toolchain.toml pins it
-        working-directory: core
-        run: rustup toolchain install
-
-      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
-        with:
-          tool: just@1.59.0
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: core
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "26"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: The page and the server, as `just run` builds them
-        run: just build-web _server
-
-      # The page's build leaves the repo, so the server can find it only where MAILMIND_WEB_DIR says. Linux has no
-      # Keychain, so its secrets, the database key first, are sealed with the install key MAILMIND_INSTALL_KEY_FILE names,
-      # as a webmail install keeps them; the second start finds the key the first one sealed.
-      - name: Away from the repo, it serves the page and a route, then stops, and starts again on its sealed key
+      - name: The install's compose file reads
         run: |
           set -euo pipefail
-          away="$RUNNER_TEMP/away"
-          mkdir -p "$away/home"
-          cp core/target/release/mailmind-server "$away/"
-          mv web/dist "$away/page"
-          cd "$away"
-          (umask 077 && openssl rand -hex 32 > install-key)
-          start() {
-            : > said.txt
-            MAILMIND_INSTALL_KEY_FILE="$away/install-key" MAILMIND_HOME="$away/home" MAILMIND_WEB_DIR="$away/page" \
-              ./mailmind-server 8721 2> said.txt &
-            server=$!
+          : > deploy/install-key
+          docker compose -f deploy/compose.yaml config --quiet
+          rm deploy/install-key
+
+      - name: The image, as deploy/Dockerfile builds it
+        run: docker build -f deploy/Dockerfile -t mailmind-server:ci .
+
+      # As compose.yaml runs it: the host's network, a read-only root, the install key as a secret only MailMind's user
+      # reads. Linux has no Keychain, so the database key is sealed with the install key; the second start finds it.
+      - name: It serves the page and a route, stops, and starts again on its sealed key
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/install-key"
+          (umask 077 && openssl rand -hex 32 > "$key")
+          sudo chown 10001:10001 "$key"
+          sudo chmod 400 "$key"
+          docker run -d --name mailmind --network host --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true -e MAILMIND_INSTALL_KEY_FILE=/run/secrets/install-key \
+            -v "$key:/run/secrets/install-key:ro" -v mailmind-data:/data mailmind-server:ci
+          trap 'docker logs mailmind || true' ERR
+          started() {
             for _ in $(seq 120); do
-              grep -q "^MailMind at http://127.0.0.1:8721" said.txt && return 0
-              kill -0 "$server" 2> /dev/null || { cat said.txt; exit 1; }
+              [ "$(docker logs mailmind 2>&1 | grep -c '^MailMind at http://127.0.0.1:8721')" -ge "$1" ] && return 0
+              [ "$(docker inspect -f '{{.State.Running}}' mailmind)" = true ] || return 1
               sleep 0.5
             done
-            cat said.txt
-            exit 1
+            return 1
           }
-          stop() {
-            kill -TERM "$server"
-            status=0
-            wait "$server" || status=$?
-            [ "$status" -eq 0 ] || { echo "it ended with $status"; cat said.txt; exit 1; }
+          stopped() {
+            docker stop -t 10 mailmind > /dev/null
+            [ "$(docker inspect -f '{{.State.ExitCode}}' mailmind)" = 0 ]
           }
-          trap 'kill "$server" 2> /dev/null || true' EXIT
-          start
-          curl -fsS http://127.0.0.1:8721/ | grep -qi '<!doctype html' || { echo "no page at /"; exit 1; }
+          started 1
+          curl -fsS http://127.0.0.1:8721/ | grep -qi '<!doctype html'
           # The API answers only the page's own requests, which a browser marks so.
           curl -fsS -H 'Sec-Fetch-Site: same-origin' http://127.0.0.1:8721/api/accounts \
             | python3 -c 'import json, sys; json.load(sys.stdin)'
-          stop
-          [ -f home/sealed/database-key ] || { echo "no sealed database key"; exit 1; }
-          [ "$(stat -c %a home/sealed/database-key)" = 600 ] || { echo "the sealed key is open to others"; exit 1; }
-          start
+          stopped
+          docker run --rm -v mailmind-data:/data --entrypoint stat mailmind-server:ci -c '%a %u' /data/sealed/database-key \
+            | grep -qx '600 10001'
+          docker start mailmind > /dev/null
+          started 2
           curl -fsS -H 'Sec-Fetch-Site: same-origin' http://127.0.0.1:8721/api/accounts > /dev/null
-          stop
+          stopped
 
   audit:
     name: audit (every lockfile)
