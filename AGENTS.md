@@ -17,6 +17,7 @@ just e2e [-m feature]             # the end-to-end scenarios: the page on the se
 just mm up page                   # drive that page by hand, a verb at a time (`just mm shown`, `just mm down`)
 just core-verify                  # the Rust crates: format, clippy with warnings as errors, their tests
 just test-dovecot                 # mm-imap's session contract against Dovecot in Docker, then against the fake IMAP server
+just test-stalwart                # Stalwart in Docker, provisioned as an install is, then the tests marked stalwart against it
 just demo [port]                  # the whole app on fictional mail and fake servers: nothing of yours is read or changed
 just dev [port]                   # read-only: writes nothing to a mail server, no background sync
 just run [port]                   # build the page and the server, then the real thing (default http://127.0.0.1:8721)
@@ -29,6 +30,7 @@ core/target/release/mailmind-server db check-upgrade       # try the next start'
 core/target/release/mailmind-server db compact             # give back the room deleted mail left in the database file
 core/target/release/mailmind-server db rethread            # regroup every stored copy into conversations
 core/target/release/mailmind-server page-limits            # the limits the page holds a person to, as `just gen-api` writes them
+core/target/release/mailmind-server seal ITEM              # seal one of an install's secrets from standard input (install.sh runs it)
 ```
 
 There is no other command line: accounts and their passwords, an AI provider's key, AI mode, rules, sweeps and an export
