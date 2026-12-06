@@ -1,28 +1,80 @@
-# A customer's install: its Stalwart mail server, and MailMind's webmail beside it, on one Linux server.
-# docs/installing.md says how our team sets one up; deploy/install.sh does it. Run from this folder.
+# A customer's install: its Stalwart mail server, and MailMind's webmail beside it, behind Caddy, on one Linux server.
+# docs/installing.md says how our team sets one up; deploy/install.sh does it, with the names deploy/.env gives
+# (.env.example lists them). Run from this folder.
 #
 # Stalwart sends and receives the customer's mail and holds its accounts. MailMind is the webmail its people read
-# that mail in, and the Mac, iPhone and Android apps reach Stalwart directly. Stalwart's admin page (8080) answers on
-# this machine only, as Stalwart advises, and so does MailMind, which listens on 127.0.0.1: both are reached over an
-# SSH tunnel until the install has its HTTPS name (#97).
+# that mail in, and the Mac, iPhone and Android apps reach Stalwart directly. All three run on the host's network, so
+# what each binds is what the internet sees, and nothing is published through Docker:
+#   Caddy      80 and 443, every address: the certificates for the HTTPS names, the webmail and Stalwart's web names
+#   Stalwart   25, 465 and 993, every address: mail from other servers, sending and IMAP, over its own certificate
+#              127.0.0.1:8080: MailMind's back channel (sign-in, the API key), and the admin's SSH tunnel
+#              127.0.0.1:8081: Caddy's way in for Stalwart's names, with a PROXY v2 header on each connection
+#              127.0.0.1:8443: HTTPS, unused, off 443
+#   MailMind   127.0.0.1:8721: the webmail, which Caddy serves by its name
+# deploy/stalwart/provision.sh binds Stalwart's listeners so (`network`) while the install provisions it.
 
 name: mailmind
+
+# Every service logs to Docker's local driver, rotated, so no log outgrows the disk.
+x-logging: &logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: "5"
 
 services:
   stalwart:
     image: stalwartlabs/stalwart:v1.2.3@sha256:73444fbe4c57f17dd63eb0b602c3377d46089fc6887730e8eede34d7108d3191
     init: true
     restart: unless-stopped
-    ports:
-      - "25:25" # mail from other servers
-      - "465:465" # sending, over TLS
-      - "587:587" # sending, with STARTTLS
-      - "993:993" # IMAP, over TLS
-      - "443:443" # HTTPS: JMAP, autoconfig, the admin page once set up, the ACME challenge
-      - "127.0.0.1:8080:8080" # the setup wizard and recovery: this machine only
+    network_mode: host
+    read_only: true
+    tmpfs:
+      - /tmp
+    # It runs as its own user, and binds 25, 465 and 993 through the file capability its binary carries
+    # (cap_net_bind_service=ep): the bounding set keeps that one capability and no other. No no-new-privileges here,
+    # unlike the other services: it would void that file capability, as Stalwart is started by Docker's init, and
+    # Stalwart couldn't bind its ports.
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    environment:
+      # The image's health check asks 443 first, which is Caddy's here.
+      STALWART_HEALTHCHECK_URL: http://127.0.0.1:8080/healthz/live
     volumes:
       - stalwart-etc:/etc/stalwart
       - stalwart-data:/var/lib/stalwart
+    logging: *logging
+
+  # The same Stalwart while install.sh provisions it, and only then: bridged, with only its 8080 published, on this
+  # machine's loopback, and with the recovery admin provision.sh signs in as. This is the one place
+  # STALWART_RECOVERY_ADMIN reaches: install.sh writes stalwart-recovery.env for it, removes the service and the file
+  # once done, and checks that no container's environment names it. The service above never has it. Bridged, it binds
+  # its ports in a network of its own, with no capability, so no-new-privileges holds it too.
+  stalwart-provision:
+    image: stalwartlabs/stalwart:v1.2.3@sha256:73444fbe4c57f17dd63eb0b602c3377d46089fc6887730e8eede34d7108d3191
+    profiles:
+      - provision
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:${STALWART_PROVISION_PORT:-18080}:8080"
+    env_file:
+      - path: ./stalwart-recovery.env
+        required: true
+    volumes:
+      - stalwart-etc:/etc/stalwart
+      - stalwart-data:/var/lib/stalwart
+    logging: *logging
 
   mailmind:
     # The image our team publishes, named in .env (MAILMIND_IMAGE=ghcr.io/…:<version>); unset, built here from the repo.
@@ -32,8 +84,8 @@ services:
       dockerfile: deploy/Dockerfile
     init: true
     restart: unless-stopped
-    # The host's network, so the server's 127.0.0.1:8721 is the host's, which an SSH tunnel reaches, and Stalwart's
-    # ports are at 127.0.0.1 too.
+    # The host's network, so the server's 127.0.0.1:8721 is the host's, which Caddy reaches, and so is Stalwart's
+    # back channel at 127.0.0.1:8080.
     network_mode: host
     read_only: true
     tmpfs:
@@ -42,14 +94,49 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    pids_limit: 512
     environment:
       MAILMIND_INSTALL_KEY_FILE: /run/secrets/install-key
+      # The one name it answers over HTTPS, as Caddy passes it on.
+      MAILMIND_PUBLIC_NAME: ${WEBMAIL_NAME:?deploy/.env names no WEBMAIL_NAME}
     secrets:
       - install-key
     volumes:
       - mailmind-data:/data
     depends_on:
       - stalwart
+    logging: *logging
+
+  # The HTTPS names: their certificates, and one site to each (the Caddyfile says what passes). CI runs it on
+  # ci/Caddyfile.internal, which takes its certificates from Caddy's own authority.
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    network_mode: host
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      WEBMAIL_NAME: ${WEBMAIL_NAME:?deploy/.env names no WEBMAIL_NAME}
+      MAIL_NAME: ${MAIL_NAME:?deploy/.env names no MAIL_NAME}
+      STALWART_NAMES: >-
+        ${MAIL_NAME:?deploy/.env names no MAIL_NAME}, autoconfig.${MAIL_DOMAIN:?deploy/.env names no MAIL_DOMAIN},
+        autodiscover.${MAIL_DOMAIN:?deploy/.env names no MAIL_DOMAIN}, mta-sts.${MAIL_DOMAIN:?deploy/.env names no MAIL_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?deploy/.env names no ACME_EMAIL}
+    volumes:
+      - ${CADDYFILE:-./Caddyfile}:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - mailmind
+      - stalwart
+    logging: *logging
 
 secrets:
   # Made by install.sh, owned by MailMind's user (10001) and readable by it alone. The customer's admin keeps the only
@@ -61,3 +148,6 @@ volumes:
   stalwart-etc:
   stalwart-data:
   mailmind-data:
+  # Caddy's certificates and its ACME account: kept across restarts, so a restart asks Let's Encrypt for nothing.
+  caddy-data:
+  caddy-config:
