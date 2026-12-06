@@ -2,7 +2,8 @@
 //! serving the page `just build-web` built, or the build MAILMIND_WEB_DIR names. It keeps its secrets in the login
 //! Keychain, or sealed with the install's key in the data directory where MAILMIND_INSTALL_KEY_FILE names that key's
 //! file. It answers to MAILMIND_PUBLIC_NAME too, when that names it, as reached over https through a proxy on this
-//! machine. It makes the database if there is none and upgrades it if its version is behind, then runs until Ctrl-C's SIGINT or a SIGTERM stops it, which it does
+//! machine. With MAILMIND_SIGN_IN_ISSUER it is a webmail install's (people mode): people sign in through the install's
+//! mail server, and each is answered from an App of their own (`front`). It makes the database if there is none and upgrades it if its version is behind, then runs until Ctrl-C's SIGINT or a SIGTERM stops it, which it does
 //! as a quit does: it stops serving, waits briefly for the requests being answered, stops its background work, logs
 //! each kept IMAP connection out and exits 0.
 //! A second signal while it stops ends it at once. `mailmind-server db check-upgrade` tries the upgrade on a copy
@@ -16,12 +17,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mm_server::app::{Assembly, Mode};
-use mm_server::environment::Environment;
+use mm_server::environment::{Environment, SignInSettings};
+use mm_server::front::{Front, FrontParts, SignIn};
 use mm_server::logging;
+use mm_server::people::{People, PeopleParts};
 use mm_server::perimeter::Own;
+use mm_server::person_outside::Reach;
 use mm_server::real;
 use mm_server::workers::Workers;
-use mm_server::{App, Server};
+use mm_server::{App, Seams, Server};
 
 const DEFAULT_PORT: u16 = 8721;
 
@@ -92,11 +96,15 @@ async fn serve(port: u16) -> Result<(), String> {
     let dist = environment.page_folder()?;
     // Read before it listens, so a name it can't take stops it there; never logged.
     let public = environment.public_name()?;
-    // From here on the log goes to mailmind.log in the data folder too.
+    let people_mode = environment.people_mode()?;
+    // From here on the log goes to mailmind.log in the data folder too: once, for everyone it serves.
     logging::keep_in(&settings.home, environment.log_debug());
     let seams = real::seams_for(&environment, &settings)?;
     let server = Server::bind(port).await.map_err(|_| format!("can't listen on 127.0.0.1:{port}"))?;
     let port = server.port().map_err(|_| "can't tell which port it listens on")?;
+    if let Some(sign_in) = people_mode {
+        return serve_people(server, port, &environment, sign_in, seams).await;
+    }
     let assembly = Assembly { own: Own { port, public }, mode: Mode::Desktop };
     let app = Arc::new(App::assemble_with(&environment, &settings, dist, &assembly, &seams)?);
     // The background work: the change queue's worker and the jobs, which the served suites never start.
@@ -110,6 +118,49 @@ async fn serve(port: u16) -> Result<(), String> {
     server.run(app.clone(), stopped, Duration::from_secs(3)).await;
     workers.stop();
     app.kept.close();
+    Ok(())
+}
+
+/// A webmail install: the people in its data folder, each with an App of their own opened as it starts, behind the
+/// front that signs them in; until a signal, then every App closed as a quit closes one.
+async fn serve_people(
+    server: Server,
+    port: u16,
+    environment: &Environment,
+    sign_in: SignInSettings,
+    seams: Seams,
+) -> Result<(), String> {
+    let settings = environment.settings()?;
+    let key_file = environment.install_key_file()?.ok_or("people mode needs the install's key file")?;
+    let public = environment.public_name()?.ok_or("people mode needs a public name")?;
+    let secret = mm_server::front::client_secret(&*seams.keychain)?;
+    let parts = PeopleParts {
+        home: settings.home.clone(),
+        environment: environment.clone(),
+        install: seams.keychain.clone(),
+        key_file,
+        dist: environment.page_folder()?,
+        own: Own::with_public(port, public),
+        seams: seams.clone(),
+        workers: true,
+        reach: Reach::system([sign_in.mail_host.clone()]),
+    };
+    let people = Arc::new(People::open(parts)?);
+    let opening = people.clone();
+    let opened = tokio::task::spawn_blocking(move || opening.open_known()).await.unwrap_or(0);
+    let front = Arc::new(Front::new(FrontParts {
+        people: people.clone(),
+        sign_in: SignIn { issuer: sign_in.issuer, via: sign_in.via, client: sign_in.client, secret },
+        cookie: mm_server::sessions::COOKIE.to_owned(),
+        clock: seams.clock.clone(),
+        outside: seams.outside.clone(),
+    })?);
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let stop = Arc::new(stop);
+    stop_on_signals(&stop);
+    eprintln!("MailMind's webmail at http://127.0.0.1:{port}, behind its public name: {opened} people's mail open");
+    server.run(front, stopped, Duration::from_secs(3)).await;
+    let _ = tokio::task::spawn_blocking(move || people.close_all()).await;
     Ok(())
 }
 

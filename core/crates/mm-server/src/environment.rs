@@ -27,9 +27,28 @@ pub const INSTALL_KEY_FILE: &str = "MAILMIND_INSTALL_KEY_FILE";
 /// The name the server is served by over https from beyond this machine, through a proxy that holds its TLS
 /// (`perimeter::PublicName`): a host name with its port when that isn't 443. Unset or empty, loopback alone.
 pub const PUBLIC_NAME: &str = "MAILMIND_PUBLIC_NAME";
+/// The sign-in provider's issuer, its public origin as its ID tokens name it (`https://mail.<domain>`): set, the
+/// server is a webmail install's, serving many people who each sign in (people mode). Unset or empty, one App.
+pub const SIGN_IN_ISSUER: &str = "MAILMIND_SIGN_IN_ISSUER";
+/// The back channel the server reaches the provider on, a loopback listener nothing public reaches. Unset or empty,
+/// `DEFAULT_SIGN_IN_VIA`.
+pub const SIGN_IN_VIA: &str = "MAILMIND_SIGN_IN_VIA";
+/// The OAuth client id the provider knows this server by. Unset or empty, `DEFAULT_SIGN_IN_CLIENT`.
+pub const SIGN_IN_CLIENT: &str = "MAILMIND_SIGN_IN_CLIENT";
+/// The host each person's IMAP and SMTP reach, the install's mail server. Unset or empty, the issuer's host.
+pub const MAIL_HOST: &str = "MAILMIND_MAIL_HOST";
+/// The mail host's IMAP port, over TLS from the first byte. Unset or empty, 993.
+pub const MAIL_IMAP_PORT: &str = "MAILMIND_MAIL_IMAP_PORT";
+/// The mail host's SMTP submission port, over TLS from the first byte. Unset or empty, 465.
+pub const MAIL_SMTP_PORT: &str = "MAILMIND_MAIL_SMTP_PORT";
+
+/// Where the provider is reached from this machine when `SIGN_IN_VIA` says nowhere: Stalwart's loopback listener.
+pub const DEFAULT_SIGN_IN_VIA: &str = "http://127.0.0.1:8080";
+/// The client id when `SIGN_IN_CLIENT` says none: the one the install provisions.
+pub const DEFAULT_SIGN_IN_CLIENT: &str = "mailmind-webmail";
 
 /// Every variable the app reads, and what it is for.
-pub const VARIABLES: [(&str, &str); 20] = [
+pub const VARIABLES: [(&str, &str); 26] = [
     (HOME, "The data directory (settings). Unset, the repo root. It must exist."),
     (WEB_DIR, "The folder of the page's build the server serves. Unset, the repo's web/dist. It must exist."),
     (
@@ -40,6 +59,15 @@ pub const VARIABLES: [(&str, &str); 20] = [
         PUBLIC_NAME,
         "The name the server is served by over https, through a proxy holding its TLS. Unset, loopback alone.",
     ),
+    (
+        SIGN_IN_ISSUER,
+        "The sign-in provider's issuer, its public origin: set, people sign in and each has an App. Unset, one App.",
+    ),
+    (SIGN_IN_VIA, "Where the server reaches the sign-in provider, on loopback. Unset, http://127.0.0.1:8080."),
+    (SIGN_IN_CLIENT, "The OAuth client id the sign-in provider knows the server by. Unset, mailmind-webmail."),
+    (MAIL_HOST, "The host each person's IMAP and SMTP reach in people mode. Unset, the issuer's host."),
+    (MAIL_IMAP_PORT, "The mail host's IMAP port, TLS from the first byte. Unset, 993."),
+    (MAIL_SMTP_PORT, "The mail host's SMTP submission port, TLS from the first byte. Unset, 465."),
     ("MAILMIND_PROFILE", "How the process runs (profile): full, or read-only, which writes nothing outside."),
     ("MAILMIND_NOSYNC", "The older switch for the read-only profile, which wins over MAILMIND_PROFILE."),
     (
@@ -83,12 +111,19 @@ pub const PERSON_VARIABLES: [&str; 12] = [
 pub const PERSON_PROCESS_VARIABLES: [&str; 1] = ["TZ"];
 
 /// The variables in `VARIABLES` the install alone reads, which a person's App never sees: its paths and its names,
-/// and every secret (the database's key, the Claude API key, the Bridge's password and 1Password item).
-pub const INSTALL_ONLY: [&str; 8] = [
+/// and every secret (the database's key, the Claude API key, the Bridge's password and 1Password item), and how the
+/// install signs people in and where its mail server is.
+pub const INSTALL_ONLY: [&str; 14] = [
     HOME,
     WEB_DIR,
     INSTALL_KEY_FILE,
     PUBLIC_NAME,
+    SIGN_IN_ISSUER,
+    SIGN_IN_VIA,
+    SIGN_IN_CLIENT,
+    MAIL_HOST,
+    MAIL_IMAP_PORT,
+    MAIL_SMTP_PORT,
     DB_KEY,
     "MAILMIND_PROTON_BRIDGE_PASS",
     "MAILMIND_PROTON_OP_ITEM",
@@ -122,6 +157,45 @@ fn absolute(path: &str) -> std::io::Result<PathBuf> {
         }
     }
     Ok(out)
+}
+
+/// How a webmail install signs people in and where their mail is, as `Environment::sign_in` reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignInSettings {
+    /// The provider's issuer, its public origin, as its ID tokens name it.
+    pub issuer: String,
+    /// The back channel the server reaches the provider on.
+    pub via: String,
+    /// The OAuth client id the provider knows the server by.
+    pub client: String,
+    /// The host each person's IMAP and SMTP reach.
+    pub mail_host: String,
+    pub imap_port: u16,
+    pub smtp_port: u16,
+}
+
+/// The host of an origin as the issuer is written: `https://` and a host with an optional port, or `http://` and a
+/// loopback host, with nothing after it but an optional `/`. Lowered; None for anything else.
+fn origin_host(origin: &str) -> Option<String> {
+    let (tls, rest) = match origin.split_once("://")? {
+        (scheme, rest) if scheme.eq_ignore_ascii_case("https") => (true, rest),
+        (scheme, rest) if scheme.eq_ignore_ascii_case("http") => (false, rest),
+        _ => return None,
+    };
+    let authority = rest.strip_suffix('/').unwrap_or(rest);
+    if authority.is_empty() || authority.contains(['/', '?', '#', '@', ' ']) || !authority.is_ascii() {
+        return None;
+    }
+    let host = match authority.rsplit_once(':') {
+        Some((host, port)) if !host.contains(':') || host.ends_with(']') => {
+            port.parse::<u16>().ok().filter(|port| *port > 0)?;
+            host
+        }
+        _ => authority,
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    let loopback = host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    (!host.is_empty() && (tls || loopback)).then_some(host)
 }
 
 /// The environment as the process was given it, or as a caller says it is.
@@ -248,6 +322,50 @@ impl Environment {
         crate::perimeter::PublicName::parse(raw)
             .map(Some)
             .map_err(|why| format!("{PUBLIC_NAME} is not a public host name: {why}"))
+    }
+
+    /// How the install signs people in, from MAILMIND_SIGN_IN_ISSUER and the variables beside it: None when the
+    /// issuer is unset or empty, which is one App and no sign-in. The issuer must be an `https://` origin, or an
+    /// `http://` one on loopback (a test's); a port must be a whole number from 1 to 65535. A refusal names the
+    /// variable and says what is wrong, never what it holds.
+    pub fn sign_in(&self) -> Result<Option<SignInSettings>, String> {
+        let given = |name: &str| self.raw(name).map(str::trim).filter(|value| !value.is_empty());
+        let Some(issuer) = given(SIGN_IN_ISSUER) else { return Ok(None) };
+        let host = origin_host(issuer)
+            .ok_or_else(|| format!("{SIGN_IN_ISSUER} is not an https origin (https://mail.example.test)"))?;
+        let port = |name: &str, default: u16| match given(name) {
+            None => Ok(default),
+            Some(value) => value
+                .parse::<u16>()
+                .ok()
+                .filter(|port| *port > 0)
+                .ok_or_else(|| format!("{name} is not a port from 1 to 65535")),
+        };
+        Ok(Some(SignInSettings {
+            issuer: issuer.to_owned(),
+            via: given(SIGN_IN_VIA).unwrap_or(DEFAULT_SIGN_IN_VIA).to_owned(),
+            client: given(SIGN_IN_CLIENT).unwrap_or(DEFAULT_SIGN_IN_CLIENT).to_owned(),
+            mail_host: given(MAIL_HOST).map_or(host, str::to_owned),
+            imap_port: port(MAIL_IMAP_PORT, 993)?,
+            smtp_port: port(MAIL_SMTP_PORT, 465)?,
+        }))
+    }
+
+    /// People mode: how people sign in, when MAILMIND_SIGN_IN_ISSUER says they do. It needs the install's key
+    /// (MAILMIND_INSTALL_KEY_FILE), from which each person's is derived, and the public name people reach it by
+    /// (MAILMIND_PUBLIC_NAME), and it refuses MAILMIND_DB_KEY: each person's database has a key of its own.
+    pub fn people_mode(&self) -> Result<Option<SignInSettings>, String> {
+        let Some(sign_in) = self.sign_in()? else { return Ok(None) };
+        if self.install_key_file()?.is_none() {
+            return Err(format!("{SIGN_IN_ISSUER} needs {INSTALL_KEY_FILE}: each person's key is derived from it"));
+        }
+        if self.public_name()?.is_none() {
+            return Err(format!("{SIGN_IN_ISSUER} needs {PUBLIC_NAME}: people sign in by that name"));
+        }
+        if self.db_key().is_some() {
+            return Err(format!("{SIGN_IN_ISSUER} refuses {DB_KEY}: each person's database has a key of its own"));
+        }
+        Ok(Some(sign_in))
     }
 
     /// `raw` with a leading `~` read as the home folder's.

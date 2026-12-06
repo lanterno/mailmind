@@ -1,0 +1,781 @@
+//! The webmail's front: what answers every request in people mode, before any person's App does.
+//!
+//! People sign in through the install's mail server, Stalwart, as an OpenID provider (`mm_stalwart::oidc`), and each
+//! request is answered by the App of the person its session names. The front answers these itself:
+//! - `GET /auth/login[?next=/path]`: a sign-in begun. Its state, nonce, PKCE verifier and the page to come back to
+//!   (`next`, a path on this server and nothing else) go in short-lived cookies, and the browser goes to the
+//!   provider's authorization endpoint, on the issuer's public name.
+//! - `GET /auth/callback`: the provider's way back. The state must be the cookie's; the code is exchanged on the back
+//!   channel, the ID token checked, and the person it names (`PersonId`) bound to the address they first signed in
+//!   with (`People::bind`): a subject that comes back with another address is refused and nothing is opened. Their App
+//!   is opened, the session rotated (a new id, and the one the browser came with ended), and the browser sent on.
+//! - `POST /auth/logout`: the session ended, with its event streams, and the cookie cleared; then the provider's own
+//!   sign-out. Like every change the front answers itself, it must carry the session's CSRF token
+//!   (`perimeter::refuse_mutation`).
+//!
+//! Everything else needs a live session: without one the API answers 401 with the `sign-in` problem, which names
+//! where to sign in, and a page sends the browser to sign in, keeping the path to come back to. With one it is the
+//! person's App's to answer, through the same perimeter as ever, guarded by the session's CSRF token
+//! (`serve::answer_with`). An event stream is held by the session that opened it, and ends with it.
+//!
+//! Every so often (`LIVENESS_EVERY`) each person with a live session is asked of the provider (userinfo): one it
+//! refuses (disabled) or no longer knows has every session and stream ended and their App closed.
+//!
+//! The sign-in and its way back are rate limited for everyone at once: MailMind never reads X-Forwarded-For, so it
+//! can't tell who asks; the provider limits its own sign-in by the real address its proxy passes it. A burst of failed
+//! returns closes the way back for `BLOCKED_FOR`. The log says how a sign-in ended by its class alone: never who.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use axum::body::{Body, Bytes};
+use axum::http::{HeaderMap, HeaderValue, Method, Request, Response, header};
+use mm_kernel::log;
+use mm_kernel::seams::{Clock, Keychain, Outside, Secret};
+use mm_stalwart::oidc::{Client, Issuer, Liveness, OidcError, Pkce, Provider};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+use crate::answer;
+use crate::people::{BindRefused, People, PersonId, Unopened};
+use crate::perimeter::{self, Own, Refusal};
+use crate::problem;
+use crate::serve::{self, Guard};
+use crate::sessions::{RateLimit, Session, Sessions};
+
+const TAG: &str = "front";
+
+/// Where a sign-in begins.
+pub const LOGIN: &str = "/auth/login";
+/// Where the provider sends a browser back.
+pub const CALLBACK: &str = "/auth/callback";
+/// Where a person signs out.
+pub const LOGOUT: &str = "/auth/logout";
+/// The install's sealed item holding the OAuth client's secret (`mailmind-server seal oauth-client-secret`).
+pub const CLIENT_SECRET_ITEM: &str = "oauth-client-secret";
+/// How often each signed-in person is asked of the provider.
+pub const LIVENESS_EVERY: Duration = Duration::from_secs(60);
+/// How long the way back stays closed after a burst of failed returns.
+pub const BLOCKED_FOR: Duration = Duration::from_secs(60);
+/// How long a sign-in under way may take, its cookies' lifetime.
+const FLOW_SECONDS: u32 = 600;
+/// The longest `next` path kept.
+const NEXT_LONGEST: usize = 1024;
+/// An access token this close to its end is refreshed before it is used.
+const REFRESH_AHEAD: Duration = Duration::from_secs(60);
+
+/// The cookies a sign-in under way keeps, without their prefix.
+const STATE: &str = "mm_state";
+const NONCE: &str = "mm_nonce";
+const VERIFIER: &str = "mm_verifier";
+const NEXT: &str = "mm_next";
+
+/// How the install signs people in.
+#[derive(Debug)]
+pub struct SignIn {
+    /// The provider's issuer, its public origin.
+    pub issuer: String,
+    /// The back channel the server reaches it on.
+    pub via: String,
+    /// The client id it knows this server by.
+    pub client: String,
+    /// The client's secret.
+    pub secret: Secret,
+}
+
+/// What a front is made of.
+#[derive(Debug)]
+pub struct FrontParts {
+    pub people: Arc<People>,
+    pub sign_in: SignIn,
+    /// The session cookie's name: `sessions::COOKIE` in an install. One without the `__Host-` prefix (a test's) gives
+    /// the sign-in's own cookies none either.
+    pub cookie: String,
+    /// The process's clock and outside: the provider is reached on these, never on a person's.
+    pub clock: Arc<dyn Clock>,
+    pub outside: Arc<dyn Outside>,
+}
+
+/// The OAuth client's secret, from the install's sealed items.
+pub fn client_secret(install: &dyn Keychain) -> Result<Secret, String> {
+    install.find(CLIENT_SECRET_ITEM).ok().flatten().ok_or_else(|| {
+        format!("the OAuth client's secret isn't sealed: run `mailmind-server seal {CLIENT_SECRET_ITEM}`")
+    })
+}
+
+/// A signed-in person's tokens, for the liveness check.
+struct Held {
+    access: Secret,
+    refresh: Option<Secret>,
+    /// When the access token ends, in microseconds since the epoch, if the provider said.
+    ends: Option<i64>,
+}
+
+/// The webmail's front: the sign-in, the sessions, and each request handed to its person's App.
+pub struct Front {
+    people: Arc<People>,
+    sessions: Sessions,
+    issuer: Issuer,
+    client: Client,
+    clock: Arc<dyn Clock>,
+    outside: Arc<dyn Outside>,
+    /// The provider as discovery described it, once it has.
+    provider: Mutex<Option<Arc<Provider>>>,
+    /// The prefix of the sign-in's own cookies: `__Host-`, or none beside a test's session cookie.
+    prefix: &'static str,
+    /// Where the provider sends a browser once it signs out.
+    signed_out: String,
+    logins: RateLimit,
+    callbacks: RateLimit,
+    failures: RateLimit,
+    /// Until when the way back is closed, in microseconds since the epoch.
+    blocked_until: Mutex<i64>,
+    held: Mutex<HashMap<PersonId, Held>>,
+}
+
+impl fmt::Debug for Front {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Front").field("issuer", &self.issuer).finish_non_exhaustive()
+    }
+}
+
+/// Why a return from the provider didn't sign anyone in: its class, as the log says it, and its answer.
+#[derive(Clone, Copy, Debug)]
+struct Turned {
+    class: &'static str,
+    status: u16,
+    said: &'static str,
+}
+
+impl Turned {
+    const fn new(class: &'static str, status: u16, said: &'static str) -> Turned {
+        Turned { class, status, said }
+    }
+}
+
+const BAD_STATE: Turned =
+    Turned::new("bad_state", 400, "This sign-in has expired or wasn't begun here: sign in again.");
+const DECLINED: Turned = Turned::new("declined", 400, "The sign-in wasn't completed: sign in again.");
+const REMOVED: Turned = Turned::new("removed", 403, "This account's mail is no longer served here.");
+const IDENTITY_CHANGED: Turned = Turned::new(
+    "identity_changed",
+    403,
+    "This sign-in names an account whose mail here belongs to another address. Ask your admin.",
+);
+const NOT_KEPT: Turned = Turned::new("not_kept", 503, "Your mail couldn't be opened just now: try again shortly.");
+const NOT_OPENED: Turned = Turned::new("not_opened", 503, "Your mail couldn't be opened just now: try again shortly.");
+
+fn provider_turned(error: OidcError) -> Turned {
+    match error {
+        OidcError::InvalidGrant => Turned::new("invalid_grant", 400, "This sign-in has expired: sign in again."),
+        OidcError::InvalidClient => {
+            Turned::new("invalid_client", 502, "The mail server doesn't know this webmail. Ask your admin.")
+        }
+        OidcError::Unreachable(_) => {
+            Turned::new("unreachable", 502, "The mail server couldn't be reached: try again shortly.")
+        }
+        OidcError::Refused(_) => Turned::new("refused", 403, "The mail server's answer couldn't be trusted."),
+    }
+}
+
+impl Front {
+    /// A front for `parts.people`, signing them in through the provider `parts.sign_in` names. The people's names must
+    /// include a public one: the provider sends browsers back to it.
+    pub fn new(parts: FrontParts) -> Result<Front, String> {
+        let issuer = Issuer::new(&parts.sign_in.issuer, &parts.sign_in.via)
+            .map_err(|_| "the sign-in issuer must be https, and its back channel https or loopback".to_owned())?;
+        let public = parts.people.own().public.clone().ok_or("people sign in by a public name, and there is none")?;
+        let client = Client {
+            id: parts.sign_in.client.clone(),
+            secret: parts.sign_in.secret,
+            redirect: format!("{}{CALLBACK}", public.origin()),
+        };
+        let clock = parts.clock;
+        let limit = |burst, every| RateLimit::new(clock.clone(), burst, every);
+        Ok(Front {
+            people: parts.people,
+            sessions: Sessions::new(clock.clone(), &parts.cookie),
+            issuer,
+            client,
+            outside: parts.outside,
+            provider: Mutex::new(None),
+            prefix: if parts.cookie.starts_with("__Host-") { "__Host-" } else { "" },
+            signed_out: format!("{}/", public.origin()),
+            logins: limit(30, Duration::from_secs(2)),
+            callbacks: limit(30, Duration::from_secs(2)),
+            failures: limit(10, Duration::from_secs(6)),
+            blocked_until: Mutex::new(i64::MIN),
+            held: Mutex::new(HashMap::new()),
+            clock,
+        })
+    }
+
+    /// The people it serves.
+    pub fn people(&self) -> &Arc<People> {
+        &self.people
+    }
+
+    /// Their live sessions.
+    pub fn sessions(&self) -> &Sessions {
+        &self.sessions
+    }
+
+    /// The names every request must name.
+    pub fn own(&self) -> &Own {
+        self.people.own()
+    }
+
+    /// One request's answer: the perimeter's refusal, the front's own, or the App of the person its session names.
+    pub async fn answer(self: &Arc<Self>, request: Request<Body>) -> Response<Body> {
+        let path = serve::path_as_sent(request.uri());
+        let by_public_name = self.own().by_public_name(request.headers());
+        let mut response = self.answered(request, &path).await;
+        perimeter::add_answer_headers(response.headers_mut(), &path, by_public_name);
+        response
+    }
+
+    async fn answered(self: &Arc<Self>, request: Request<Body>, path: &str) -> Response<Body> {
+        let (parts, body) = request.into_parts();
+        let method = parts.method.clone();
+        let headers = &parts.headers;
+        let query = parts.uri.query();
+        // What needs no one signed in: the names, where the request came from and how much it carries.
+        let refusal = perimeter::refuse_host(headers, self.own())
+            .or_else(|| perimeter::refuse_cross_site(headers, path))
+            .or_else(|| perimeter::refuse_body(headers, serve::body_cap(&method, path)));
+        if let Some(refusal) = refusal {
+            return refused(refusal);
+        }
+        match path {
+            LOGIN if method == Method::GET => return self.login(query).await,
+            CALLBACK if method == Method::GET => return self.callback(headers, query).await,
+            LOGOUT if method == Method::POST => return self.logout(headers).await,
+            LOGIN | CALLBACK => return not_allowed("GET"),
+            LOGOUT => return not_allowed("POST"),
+            _ => {}
+        }
+        self.sessions.sweep();
+        let Some(id) = self.sessions.id_in(headers).map(str::to_owned) else {
+            return signed_out(&method, path, query);
+        };
+        let Some(session) = self.sessions.find(&id) else {
+            return signed_out(&method, path, query);
+        };
+        let Some(person) = PersonId::parse(&session.person) else {
+            self.sessions.end(&id);
+            return signed_out(&method, path, query);
+        };
+        let opened = match self.people.get(&person) {
+            Some(opened) => Ok(opened),
+            None => {
+                let (people, person) = (self.people.clone(), person.clone());
+                tokio::task::spawn_blocking(move || people.person(&person))
+                    .await
+                    .unwrap_or(Err(Unopened::Failed("panicked".into())))
+            }
+        };
+        let opened = match opened {
+            Ok(opened) => opened,
+            Err(Unopened::Removed) => {
+                self.sessions.end_person(&session.person);
+                return signed_out(&method, path, query);
+            }
+            Err(_) => return unavailable("Your mail couldn't be opened just now: try again shortly."),
+        };
+        let events = method == Method::GET && path == "/api/events";
+        let csrf = session.csrf;
+        let guard = Guard { own: self.people.own(), csrf: &csrf };
+        let request = Request::from_parts(parts, body);
+        let response = serve::answer_with(&opened.app, opened.routes.clone(), request, guard).await;
+        if events && response.status().is_success() {
+            return self.held_by(&id, response);
+        }
+        response
+    }
+
+    /// A change the front answers itself, refused unless it carries `session`'s CSRF token and comes from this
+    /// server's page: every one of them asks this before anything else.
+    fn refuse_change(&self, path: &str, headers: &HeaderMap, session: &Session) -> Option<Refusal> {
+        perimeter::refuse_mutation(path, headers, self.own(), &session.csrf)
+    }
+
+    /// `GET /auth/login`: a sign-in begun, and the browser sent to the provider.
+    async fn login(self: &Arc<Self>, query: Option<&str>) -> Response<Body> {
+        if let Err(wait) = self.logins.take() {
+            log::warning(TAG, "a sign-in was turned away", &[], Some("rate_limited"));
+            return too_many(wait.seconds());
+        }
+        let front = self.clone();
+        let provider = tokio::task::spawn_blocking(move || front.provider())
+            .await
+            .unwrap_or(Err(OidcError::Unreachable("Panicked")));
+        let provider = match provider {
+            Ok(provider) => provider,
+            Err(error) => {
+                log::warning(TAG, "a sign-in couldn't begin", &[], Some(provider_turned(error).class));
+                return unavailable("The mail server couldn't be reached: try again shortly.");
+            }
+        };
+        let (Ok(state), Ok(nonce), Ok(pkce)) =
+            (mm_stalwart::oidc::random_value(), mm_stalwart::oidc::random_value(), Pkce::generate())
+        else {
+            return unavailable("A sign-in couldn't begin just now: try again shortly.");
+        };
+        let next = query_value(query, "next").and_then(|next| next_path(&next).map(str::to_owned));
+        let mut response = redirect(302, &provider.authorize_url(&self.client, &state, &nonce, &pkce));
+        let cookies = response.headers_mut();
+        for (name, value) in [(STATE, state.as_str()), (NONCE, nonce.as_str()), (VERIFIER, pkce.verifier())] {
+            add_cookie(cookies, &self.flow_cookie(name, value));
+        }
+        match &next {
+            Some(next) => add_cookie(cookies, &self.flow_cookie(NEXT, next)),
+            None => add_cookie(cookies, &self.flow_clearing(NEXT)),
+        }
+        response
+    }
+
+    /// `GET /auth/callback`: the provider's way back, and someone signed in.
+    async fn callback(self: &Arc<Self>, headers: &HeaderMap, query: Option<&str>) -> Response<Body> {
+        let now = self.clock.now().micros();
+        let blocked_until = *self.blocked_until.lock().unwrap_or_else(PoisonError::into_inner);
+        if now < blocked_until {
+            log::warning(TAG, "a sign-in's return was turned away", &[], Some("blocked"));
+            let left = Duration::from_micros(u64::try_from(blocked_until - now).unwrap_or(0));
+            return self.with_flow_cleared(too_many(crate::sessions::Wait(left).seconds()));
+        }
+        if let Err(wait) = self.callbacks.take() {
+            log::warning(TAG, "a sign-in's return was turned away", &[], Some("rate_limited"));
+            return self.with_flow_cleared(too_many(wait.seconds()));
+        }
+        let next = cookie(headers, &self.flow_name(NEXT)).and_then(next_path).map(str::to_owned);
+        let signed_in = match self.returned(headers, query).await {
+            Ok(signed_in) => signed_in,
+            Err(turned) => return self.turned_away(turned),
+        };
+        let (person, tokens) = signed_in;
+        let begun = match self.sessions.rotate(self.sessions.id_in(headers), person.expose()) {
+            Ok(begun) => begun,
+            Err(_) => return self.with_flow_cleared(unavailable("A session couldn't begin: try again shortly.")),
+        };
+        let ends = tokens
+            .expires_in
+            .map(|seconds| now.saturating_add(i64::try_from(seconds).unwrap_or(i64::MAX).saturating_mul(1_000_000)));
+        let held = Held { access: tokens.access, refresh: tokens.refresh, ends };
+        self.held.lock().unwrap_or_else(PoisonError::into_inner).insert(person, held);
+        log::info(TAG, "someone signed in", &[]);
+        let mut response = match next.as_deref() {
+            None | Some("/") => redirect(303, "/"),
+            Some(next) => onward(next),
+        };
+        add_cookie(response.headers_mut(), &self.sessions.cookie(&begun.id));
+        self.with_flow_cleared(response)
+    }
+
+    /// The return checked, its code exchanged and its ID token verified, and the person it names bound and their App
+    /// opened: who signed in, with their tokens.
+    async fn returned(
+        self: &Arc<Self>,
+        headers: &HeaderMap,
+        query: Option<&str>,
+    ) -> Result<(PersonId, mm_stalwart::oidc::Tokens), Turned> {
+        if query_value(query, "error").is_some() {
+            return Err(DECLINED);
+        }
+        let state = query_value(query, "state").ok_or(BAD_STATE)?;
+        let kept = cookie(headers, &self.flow_name(STATE)).ok_or(BAD_STATE)?;
+        if kept.is_empty() || !same(state.as_bytes(), kept.as_bytes()) {
+            return Err(BAD_STATE);
+        }
+        if query_value(query, "iss").is_some_and(|iss| iss != self.issuer.issuer()) {
+            return Err(provider_turned(OidcError::Refused("callback_iss")));
+        }
+        let code = query_value(query, "code").filter(|code| !code.is_empty()).ok_or(BAD_STATE)?;
+        let nonce = cookie(headers, &self.flow_name(NONCE)).filter(|n| !n.is_empty()).ok_or(BAD_STATE)?.to_owned();
+        let verifier =
+            cookie(headers, &self.flow_name(VERIFIER)).filter(|v| !v.is_empty()).ok_or(BAD_STATE)?.to_owned();
+        let front = self.clone();
+        tokio::task::spawn_blocking(move || front.signed_in(&code, &nonce, Secret::new(verifier)))
+            .await
+            .unwrap_or(Err(NOT_OPENED))
+    }
+
+    /// The blocking half of a return: the exchange, the ID token, the binding and the App.
+    fn signed_in(
+        &self,
+        code: &str,
+        nonce: &str,
+        verifier: Secret,
+    ) -> Result<(PersonId, mm_stalwart::oidc::Tokens), Turned> {
+        let provider = self.provider().map_err(provider_turned)?;
+        let tokens =
+            provider.exchange_code(&self.client, code, &Pkce::from_verifier(verifier)).map_err(provider_turned)?;
+        let id_token = tokens.id_token.as_ref().ok_or(provider_turned(OidcError::Refused("id_token_missing")))?;
+        let jwks = provider.jwks().map_err(provider_turned)?;
+        let now = u64::try_from(self.clock.now().whole_seconds()).unwrap_or(0);
+        let claims =
+            provider.verify_id_token(&jwks, id_token.expose(), &self.client.id, nonce, now).map_err(provider_turned)?;
+        let person = self.people.id(self.issuer.issuer(), &claims.sub);
+        if self.people.removed(&person) {
+            return Err(REMOVED);
+        }
+        self.people.bind(&person, &claims.sub, &claims.email).map_err(|refused| match refused {
+            BindRefused::IdentityChanged => IDENTITY_CHANGED,
+            BindRefused::NotKept => NOT_KEPT,
+        })?;
+        match self.people.person(&person) {
+            Ok(_) => Ok((person, tokens)),
+            Err(Unopened::Removed) => Err(REMOVED),
+            Err(_) => Err(NOT_OPENED),
+        }
+    }
+
+    /// A return that signed no one in: logged by its class, counted towards closing the way back, and answered.
+    fn turned_away(&self, turned: Turned) -> Response<Body> {
+        log::warning(TAG, "a sign-in's return was refused", &[], Some(turned.class));
+        if self.failures.take().is_err() {
+            let until = self.clock.now().micros().saturating_add(i64::try_from(BLOCKED_FOR.as_micros()).unwrap_or(0));
+            *self.blocked_until.lock().unwrap_or_else(PoisonError::into_inner) = until;
+            log::warning(TAG, "the sign-in's way back is closed for a minute", &[], Some("too_many_failures"));
+        }
+        let mut document = problem::blank(turned.status, turned.said);
+        document["login"] = json!(LOGIN);
+        self.with_flow_cleared(answer::problem_document(turned.status, &document))
+    }
+
+    /// `POST /auth/logout`: the session and its streams ended, the cookie cleared, and the provider's sign-out.
+    async fn logout(self: &Arc<Self>, headers: &HeaderMap) -> Response<Body> {
+        let Some(id) = self.sessions.id_in(headers).map(str::to_owned) else {
+            return sign_in_problem();
+        };
+        let Some(session) = self.sessions.find(&id) else { return sign_in_problem() };
+        if let Some(refusal) = self.refuse_change(LOGOUT, headers, &session) {
+            return refused(refusal);
+        }
+        self.sessions.end(&id);
+        if !self.sessions.people().contains(&session.person)
+            && let Some(person) = PersonId::parse(&session.person)
+        {
+            self.held.lock().unwrap_or_else(PoisonError::into_inner).remove(&person);
+        }
+        log::info(TAG, "someone signed out", &[]);
+        let provider = self.provider.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let location = match provider.as_deref().and_then(Provider::end_session_endpoint) {
+            Some(end) => {
+                let mut url = end.to_owned();
+                url.push(if url.contains('?') { '&' } else { '?' });
+                url.push_str("client_id=");
+                url.push_str(&encoded(&self.client.id));
+                url.push_str("&post_logout_redirect_uri=");
+                url.push_str(&encoded(&self.signed_out));
+                url
+            }
+            None => "/".to_owned(),
+        };
+        let mut response = redirect(303, &location);
+        add_cookie(response.headers_mut(), &self.sessions.clearing_cookie());
+        response
+    }
+
+    /// The provider, as discovery describes it: asked once, and again after a failure. It blocks: call it off the
+    /// runtime.
+    fn provider(&self) -> Result<Arc<Provider>, OidcError> {
+        if let Some(provider) = self.provider.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+            return Ok(provider);
+        }
+        let provider = Arc::new(Provider::discover(self.issuer.clone(), self.outside.clone())?);
+        *self.provider.lock().unwrap_or_else(PoisonError::into_inner) = Some(provider.clone());
+        Ok(provider)
+    }
+
+    /// One round of the liveness check: each person with a live session asked of the provider, and every session and
+    /// stream of those it refuses or no longer knows ended and their App closed. How many people were ended.
+    pub async fn check_liveness(self: &Arc<Self>) -> usize {
+        self.sessions.sweep();
+        let mut ended = 0;
+        for person in self.sessions.people() {
+            let Some(id) = PersonId::parse(&person) else { continue };
+            let front = self.clone();
+            let asked = id.clone();
+            let verdict = tokio::task::spawn_blocking(move || front.alive(&asked)).await.ok().flatten();
+            if matches!(verdict, Some(Liveness::Refused | Liveness::Gone)) {
+                self.sessions.end_person(&person);
+                self.held.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+                let people = self.people.clone();
+                let _ = tokio::task::spawn_blocking(move || people.close(&id)).await;
+                ended += 1;
+            }
+        }
+        if ended > 0 {
+            log::info(
+                TAG,
+                "%(count)s people were signed out: the mail server no longer lets them in",
+                &[(log::Field::Count, &ended.to_string())],
+            );
+        }
+        ended
+    }
+
+    /// What the provider says of `id` now, with their access token refreshed first if it is about to end. None when
+    /// it can't be told (the provider unreachable, no token to ask with): nobody is signed out on a doubt.
+    fn alive(&self, id: &PersonId) -> Option<Liveness> {
+        let provider = self.provider().ok()?;
+        let (access, refresh, ends) = {
+            let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+            let held = held.get(id)?;
+            (copy(&held.access), held.refresh.as_ref().map(copy), held.ends)
+        };
+        let ahead = i64::try_from(REFRESH_AHEAD.as_micros()).unwrap_or(0);
+        let ending = ends.is_some_and(|ends| self.clock.now().micros().saturating_add(ahead) >= ends);
+        let access = if ending {
+            let refresh = refresh?;
+            match provider.refresh(&self.client, &refresh) {
+                Ok(tokens) => {
+                    let now = self.clock.now().micros();
+                    let ends = tokens.expires_in.map(|seconds| {
+                        now.saturating_add(i64::try_from(seconds).unwrap_or(i64::MAX).saturating_mul(1_000_000))
+                    });
+                    let access = copy(&tokens.access);
+                    let held = Held { access: tokens.access, refresh: tokens.refresh.or(Some(refresh)), ends };
+                    self.held.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), held);
+                    access
+                }
+                Err(OidcError::InvalidGrant) => return Some(Liveness::Gone),
+                Err(_) => return None,
+            }
+        } else {
+            access
+        };
+        provider.userinfo(&access).ok()
+    }
+
+    /// Check each signed-in person is still there every `every`, until the task is aborted.
+    pub fn watch(self: &Arc<Self>, every: Duration) -> tokio::task::JoinHandle<()> {
+        let front = self.clone();
+        tokio::spawn(async move {
+            let mut ticks = tokio::time::interval(every);
+            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            ticks.tick().await;
+            loop {
+                ticks.tick().await;
+                front.check_liveness().await;
+            }
+        })
+    }
+
+    /// An event stream's answer, relayed by a task the session `id` holds: it ends when the session does.
+    fn held_by(&self, id: &str, response: Response<Body>) -> Response<Body> {
+        let (parts, body) = response.into_parts();
+        let (sender, receiver) = mpsc::channel::<Result<Bytes, axum::Error>>(16);
+        let relaying = tokio::spawn(async move {
+            let mut frames = body.into_data_stream();
+            while let Some(frame) =
+                std::future::poll_fn(|cx| futures_core::Stream::poll_next(Pin::new(&mut frames), cx)).await
+            {
+                if sender.send(frame).await.is_err() {
+                    break;
+                }
+            }
+        });
+        self.sessions.hold_stream(id, relaying.abort_handle());
+        Response::from_parts(parts, Body::from_stream(Relayed(receiver)))
+    }
+
+    fn flow_name(&self, name: &str) -> String {
+        format!("{}{name}", self.prefix)
+    }
+
+    fn flow_cookie(&self, name: &str, value: &str) -> String {
+        format!("{}={value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age={FLOW_SECONDS}", self.flow_name(name))
+    }
+
+    fn flow_clearing(&self, name: &str) -> String {
+        format!("{}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0", self.flow_name(name))
+    }
+
+    /// `response` with the sign-in's cookies cleared: a return uses them once, whatever comes of it.
+    fn with_flow_cleared(&self, mut response: Response<Body>) -> Response<Body> {
+        for name in [STATE, NONCE, VERIFIER, NEXT] {
+            add_cookie(response.headers_mut(), &self.flow_clearing(name));
+        }
+        response
+    }
+}
+
+/// An event stream's frames as a relaying task hands them on: it ends when the task does.
+struct Relayed(mpsc::Receiver<Result<Bytes, axum::Error>>);
+
+impl futures_core::Stream for Relayed {
+    type Item = Result<Bytes, axum::Error>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.0.poll_recv(cx)
+    }
+}
+
+fn copy(secret: &Secret) -> Secret {
+    Secret::new(secret.expose().to_owned())
+}
+
+/// The two compared in time that depends on their lengths alone.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    let mut differ = u8::from(a.len() != b.len());
+    for (i, &x) in a.iter().enumerate() {
+        differ |= b.get(i).copied().unwrap_or(!x) ^ x;
+    }
+    std::hint::black_box(differ) == 0
+}
+
+/// A perimeter's refusal, as a problem document.
+fn refused(refusal: Refusal) -> Response<Body> {
+    answer::problem_document(refusal.status, &problem::blank(refusal.status, refusal.error))
+}
+
+/// What the API answers someone not signed in: the `sign-in` problem, naming where to sign in.
+pub fn sign_in_problem() -> Response<Body> {
+    let mut document = problem::blank(401, "Sign in to read your mail.");
+    document["type"] = json!("/problems/sign-in");
+    document["title"] = json!("Sign in");
+    document["login"] = json!(LOGIN);
+    no_store(answer::problem_document(401, &document))
+}
+
+/// What a request with no live session gets: the sign-in problem from the API, and a page's browser sent to sign in,
+/// to come back to it after.
+fn signed_out(method: &Method, path: &str, query: Option<&str>) -> Response<Body> {
+    if perimeter::is_api(path) || !(method == Method::GET || method == Method::HEAD) {
+        return sign_in_problem();
+    }
+    let asked = match query {
+        Some(query) => format!("{path}?{query}"),
+        None => path.to_owned(),
+    };
+    match next_path(&asked) {
+        Some("/") | None => redirect(302, LOGIN),
+        Some(next) => redirect(302, &format!("{LOGIN}?next={}", encoded(next))),
+    }
+}
+
+/// `path` if it may be where a sign-in comes back to: a path on this server, starting with one `/`, of printable
+/// ASCII with nothing a cookie or an HTML attribute couldn't hold as it is, and not the sign-in's own.
+fn next_path(path: &str) -> Option<&str> {
+    let fits = path.starts_with('/')
+        && !path.starts_with("//")
+        && path.len() <= NEXT_LONGEST
+        && path.bytes().all(|b| b.is_ascii_graphic() && !b"\\\"'<>;,`#".contains(&b))
+        && !path.starts_with("/auth/");
+    fits.then_some(path)
+}
+
+/// The cookie `name` a request carries.
+fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(named, _)| *named == name)
+        .map(|(_, value)| value)
+}
+
+/// The value `name` has in a query string, decoded (`+` a space), or None when it names none or its value isn't text.
+fn query_value(query: Option<&str>, name: &str) -> Option<String> {
+    query?
+        .split('&')
+        .filter_map(|pair| pair.split_once('=').or(Some((pair, ""))))
+        .find_map(|(named, value)| (decoded(named).as_deref() == Some(name)).then(|| decoded(value)).flatten())
+}
+
+fn decoded(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = text.get(i + 1..i + 3)?;
+                out.push(u8::from_str_radix(hex, 16).ok()?);
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            byte => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// `text` percent-encoded, all but RFC 3986's unreserved characters and `/`.
+fn encoded(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+fn add_cookie(headers: &mut HeaderMap, cookie: &str) {
+    if let Ok(value) = HeaderValue::from_str(cookie) {
+        headers.append(header::SET_COOKIE, value);
+    }
+}
+
+fn no_store(mut response: Response<Body>) -> Response<Body> {
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+/// A redirect to `location` with `status`, kept by no cache.
+fn redirect(status: u16, location: &str) -> Response<Body> {
+    let mut response = answer::bytes(status, "text/plain; charset=utf-8", Vec::new());
+    if let Ok(location) = HeaderValue::from_str(location) {
+        response.headers_mut().insert(header::LOCATION, location);
+    }
+    no_store(response)
+}
+
+/// After a sign-in, the page it began on: a page that goes there by itself. A redirect would reach it as a navigation
+/// from the provider's name, which the cross-site check refuses for any page but `/`; this one's is the webmail's own.
+/// `next` is `next_path`'s, so it holds no quote or angle bracket; its `&` is written as `&amp;`, so no character
+/// reference in it (`&#47;`, which would make `/&#47;elsewhere` another site's) is read as one.
+fn onward(next: &str) -> Response<Body> {
+    let next = next.replace('&', "&amp;");
+    let html = format!(
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0; \
+         url={next}\"><title>MailMind</title></head><body><p><a href=\"{next}\">Continue to your mail</a></p></body>\
+         </html>"
+    );
+    let mut response = answer::bytes(200, "text/html; charset=utf-8", html.into_bytes());
+    response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'"));
+    no_store(response)
+}
+
+fn not_allowed(allow: &'static str) -> Response<Body> {
+    let mut response = answer::problem_document(405, &problem::blank(405, "method not allowed"));
+    response.headers_mut().insert(header::ALLOW, HeaderValue::from_static(allow));
+    no_store(response)
+}
+
+fn too_many(seconds: u64) -> Response<Body> {
+    let mut response = answer::problem_document(429, &problem::blank(429, "Too many sign-ins at once: wait a minute."));
+    response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(seconds.max(1)));
+    no_store(response)
+}
+
+fn unavailable(said: &str) -> Response<Body> {
+    let document: Value = problem::blank(503, said);
+    no_store(answer::problem_document(503, &document))
+}

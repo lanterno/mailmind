@@ -31,7 +31,7 @@ use mm_kernel::errors::Fault;
 
 pub use csp::page_policy;
 pub use csrf::{refuse_mutation, token_matches};
-pub use fetch_metadata::{is_api, refuse_cross_site};
+pub use fetch_metadata::{NAVIGABLE, is_api, refuse_cross_site};
 pub use headers::{add_answer_headers, answer_headers, public_name_headers};
 pub use host::refuse_host;
 pub use limits::refuse_body;

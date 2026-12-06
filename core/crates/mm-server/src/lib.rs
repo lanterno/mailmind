@@ -23,6 +23,8 @@ pub mod cleanup_wiring;
 mod command_wiring;
 pub mod environment;
 pub mod events;
+// The webmail's front: sign-in through Stalwart, a session on every request, and each person's App behind it.
+pub mod front;
 pub mod gates;
 pub mod json;
 // Where the log goes: standard error, and mailmind.log in the data folder.

@@ -23,7 +23,7 @@ use tower_service::Service;
 
 use crate::answer;
 use crate::app::App;
-use crate::people::People;
+use crate::front::Front;
 use crate::perimeter;
 
 const TAG: &str = "http";
@@ -99,7 +99,7 @@ pub fn body_cap(method: &Method, path: &str) -> u64 {
 }
 
 /// The request's path as its request line sent it: for an absolute-form target, the whole of it before the query.
-fn path_as_sent(uri: &Uri) -> String {
+pub(crate) fn path_as_sent(uri: &Uri) -> String {
     if uri.scheme().is_none() && uri.authority().is_none() {
         return uri.path().to_owned();
     }
@@ -179,11 +179,11 @@ async fn answered(
 }
 
 /// What a server answers with: one App, the page's on this machine and the Mac app's; or the people a webmail
-/// install serves, each with an App of their own. People mode answers 503 to everything until its sign-in is served.
+/// install serves, each with an App of their own, through the front that signs them in (`front`).
 #[derive(Clone, Debug)]
 pub enum Serving {
     One(Arc<App>),
-    People(Arc<People>),
+    People(Arc<Front>),
 }
 
 impl From<Arc<App>> for Serving {
@@ -192,9 +192,9 @@ impl From<Arc<App>> for Serving {
     }
 }
 
-impl From<Arc<People>> for Serving {
-    fn from(people: Arc<People>) -> Serving {
-        Serving::People(people)
+impl From<Arc<Front>> for Serving {
+    fn from(front: Arc<Front>) -> Serving {
+        Serving::People(front)
     }
 }
 
@@ -216,7 +216,8 @@ impl Server {
     }
 
     /// Answer every connection with `serving` (an App, or the people an install serves) until `stop` says true; then
-    /// wait up to `grace` for the requests being answered.
+    /// wait up to `grace` for the requests being answered. People mode checks each signed-in person is still there
+    /// meanwhile (`Front::watch`).
     pub async fn run(self, serving: impl Into<Serving>, mut stop: watch::Receiver<bool>, grace: Duration) {
         match serving.into() {
             Serving::One(app) => {
@@ -231,26 +232,21 @@ impl Server {
                 let work = app.work.clone();
                 let _ = tokio::task::spawn_blocking(move || work.settle(grace)).await;
             }
-            Serving::People(people) => {
-                let answering = people.clone();
-                let accepting = tokio::spawn(accept(self.listener, people.own().port, move |request| {
-                    let people = answering.clone();
-                    async move { not_served_yet(&people, &request) }
+            Serving::People(front) => {
+                let answering = front.clone();
+                let accepting = tokio::spawn(accept(self.listener, front.own().port, move |request| {
+                    let front = answering.clone();
+                    async move { front.answer(request).await }
                 }));
+                let watching = front.watch(crate::front::LIVENESS_EVERY);
                 let _ = stop.wait_for(|stopped| *stopped).await;
                 accepting.abort();
+                watching.abort();
+                let people = front.people().clone();
                 let _ = tokio::task::spawn_blocking(move || people.settle(grace)).await;
             }
         }
     }
-}
-
-/// What people mode answers until its sign-in is served: 503, with the perimeter's headers.
-fn not_served_yet(people: &People, request: &Request<Body>) -> Response<Body> {
-    let path = path_as_sent(request.uri());
-    let mut response = answer::problem_document(503, &crate::problem::blank(503, "sign-in isn't served yet"));
-    perimeter::add_answer_headers(response.headers_mut(), &path, people.own().by_public_name(request.headers()));
-    response
 }
 
 /// Each connection, answered on a task of its own by `answering`.

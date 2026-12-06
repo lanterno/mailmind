@@ -4,6 +4,10 @@ use axum::http::HeaderMap;
 
 use super::{Refusal, header, lowered};
 
+/// The paths another site may send a browser to by a top-level GET navigation: the app itself, and the webmail's
+/// sign-in and the provider's way back to it (`front`).
+pub const NAVIGABLE: [&str; 3] = ["/", "/auth/login", "/auth/callback"];
+
 pub fn is_api(path: &str) -> bool {
     path == "/api" || path.starts_with("/api/")
 }
@@ -15,7 +19,8 @@ pub fn is_api(path: &str) -> bool {
 /// Under /api/ only same-origin passes: the page's own fetches, its event stream and its downloads. A request that
 /// says nothing (a browser too old to send the header, or not a browser) or comes from no page (a typed URL) is
 /// refused as well. The app itself, `/`, also opens from a typed or bookmarked URL, or from another site's link: a
-/// top-level visit does nothing, and its contents can't be read across origins.
+/// top-level visit does nothing, and its contents can't be read across origins. So do the webmail's sign-in and its
+/// return from the provider (`NAVIGABLE`), which a browser reaches by a top-level navigation from the provider's name.
 pub fn refuse_cross_site(headers: &HeaderMap, path: &str) -> Option<Refusal> {
     let site = lowered(headers, "sec-fetch-site");
     if is_api(path) {
@@ -32,7 +37,7 @@ pub fn refuse_cross_site(headers: &HeaderMap, path: &str) -> Option<Refusal> {
     if site.is_empty() || site == b"same-origin" || site == b"none" {
         return None;
     }
-    if path == "/"
+    if NAVIGABLE.contains(&path)
         && header(headers, "sec-fetch-mode") == Some(b"navigate")
         && header(headers, "sec-fetch-dest") == Some(b"document")
     {
