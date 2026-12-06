@@ -24,7 +24,8 @@
 //! Keychain's. Each person's App meets the world through `PersonOutside` over the tripwire, reaching the install's
 //! mail host and the fakes on loopback, by name alone (`Outside` is told no port), and resolving no other name. Its
 //! clock is frozen, no App runs workers, and the only lines it answers are `clock`, `settle` (every open App's
-//! requests), `check`, `open`, which answers `open <n>`: how many people's Apps are open, so a test can tell one
+//! requests), `work <job> <JSON>` (one pass of the job in every open App, answering the first that failed, or `ok`),
+//! `check`, `open`, which answers `open <n>`: how many people's Apps are open, so a test can tell one
 //! was closed, and `reconcile [start]`, which runs reconcile once (a nightly run, or the one as the install starts)
 //! against the directory of the issuer, with the API key the fake Keychain holds (`stalwart-api-key`), and answers
 //! `reconcile <JSON>`, what it did in counts. It never runs on its own.
@@ -283,6 +284,17 @@ fn serve_people(
                 let settling = people.clone();
                 let _ = runtime.block_on(runtime.spawn_blocking(move || settling.settle(mm_testworld::SETTLE)));
                 "ok".to_owned()
+            }
+            "work" => {
+                let (working, asked) = (people.clone(), argument.to_owned());
+                let worked = runtime.spawn_blocking(move || {
+                    let open = working.ids().into_iter().filter_map(|id| working.get(&id));
+                    open.map(|person| mm_testworld::jobs::work(&person.app, &asked)).find(|said| said != "ok")
+                });
+                match runtime.block_on(worked) {
+                    Ok(failed) => failed.unwrap_or_else(|| "ok".to_owned()),
+                    Err(_) => "failed work: panicked".to_owned(),
+                }
             }
             "check" => checked(tripwire),
             "open" => format!("open {}", people.ids().iter().filter(|id| people.get(id).is_some()).count()),
