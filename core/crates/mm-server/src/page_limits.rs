@@ -11,7 +11,7 @@ use mm_accounts::preferences;
 use serde_json::{Map, Value};
 
 /// Every limit, by the name the page knows it by, in the order the module lists them.
-pub fn limits() -> [(&'static str, u64); 11] {
+pub fn limits() -> [(&'static str, u64); 13] {
     [
         // the longest an AI service's URL may be
         ("ai_base_url_chars", mm_kernel::ai_provider::BASE_URL_MOST as u64),
@@ -29,6 +29,10 @@ pub fn limits() -> [(&'static str, u64); 11] {
         ("place_bytes", mm_store::places::MOST_BYTES as u64),
         // the places one /api/places may name: the page sends more as more requests
         ("places_at_once", mm_store::places::MOST_AT_ONCE as u64),
+        // the fewest days the install's admin may keep a removed person's mail
+        ("retention_days_fewest", u64::from(crate::install_config::RETENTION_FLOOR)),
+        // the most days they may keep it
+        ("retention_days_most", crate::routes::admin::RETENTION_MOST.unsigned_abs()),
         // the copies one /api/snooze may name: the page sends more as more requests
         ("snooze_copies", mm_attention::snoozing::BULK_CAP as u64),
         // the most seconds a person may set Undo Send's window to
