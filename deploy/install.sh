@@ -18,17 +18,31 @@
 #      refused Stalwart's account in step 4, which stops nothing: the install goes on, and ends with 3);
 #   9. the admin's password shown, once.
 # Once done it leaves its mark in Stalwart's own volume (/etc/stalwart/mailmind-provisioned) and deploy/.provisioned,
-# and a run after that updates: it pulls the image .env names (or builds the repo as it stands) and restarts what
-# changed. The mark in the volume is the server's record, so a run from a new clone of the repo finds the install too;
-# it then needs the install key the customer's admin keeps, put back at deploy/install-key, and never makes another. The secrets live only in a folder removed however this ends, and
-# none goes on a command line.
+# and a run after that updates. The mark in the volume is the server's record, so a run from a new clone of the repo
+# finds the install too; it then needs the install key the customer's admin keeps, put back at deploy/install-key, and
+# never makes another. The secrets live only in a folder removed however this ends, and none goes on a command line.
+#
+# An update takes the image .env names by its digest (MAILMIND_IMAGE=ghcr.io/lanterno/mailmind-server@sha256:…, as
+# each release's notes give it), or builds the repo as it stands when .env names none, and:
+#   1. backs the install up (backup.sh, which needs deploy/backup.env), with the version that runs, and stops if it
+#      can't;
+#   2. pulls the new version (or builds it);
+#   3. tries the new version's migrations on a copy of each person's database (`db check-upgrade --all-people`), and
+#      stops unless they pass, with the version before still running;
+#   4. starts what changed, and gives MailMind two minutes to answer its health check with 200;
+#   5. if it doesn't, goes back: MAILMIND_IMAGE as deploy/.env.previous has it (.env as the last install or update
+#      that came up left it), started again, and if that doesn't come up either, says how to restore the backup of
+#      step 1.
+# A restart signs everyone out of the webmail, as their sessions are in memory: they sign in again.
 # Whichever it does, once deploy/backup.env is there (backup.env.example), it switches the nightly backup on: backup.sh,
 # by systemd's mailmind-backup.timer; and once deploy/monitor.env is there (monitor.env.example), the watch: watch.sh,
 # every five minutes by mailmind-watch.timer.
 #
-# Exit codes: 0 done; 1 something it needs is missing, or a step failed (whatever the step's own exit code was); 2 refused: a Stalwart from before this install, or
-# one it stopped setting up half-way (no mark), or an install whose install key isn't at deploy/install-key; 3 installed, but the mail server's certificate isn't issued yet, or wasn't asked for as
-# Let's Encrypt refused Stalwart's account (what it says then is how to ask again).
+# Exit codes: 0 done; 1 something it needs is missing, or a step failed (whatever the step's own exit code was), an
+# update among them; 2 refused: a Stalwart from before this install, or one it stopped setting up half-way (no mark),
+# or an install whose install key isn't at deploy/install-key; 3 installed, but the mail server's certificate isn't
+# issued yet, or wasn't asked for as Let's Encrypt refused Stalwart's account (what it says then is how to ask again);
+# 4 the update didn't come up, and the version before runs again.
 set -Eeuo pipefail
 cd "$(dirname "$0")"
 umask 077
@@ -36,7 +50,7 @@ umask 077
 readonly PROJECT=mailmind
 # MailMind's user in its image: the install key is that user's to read, and nobody else's.
 readonly MAILMIND_UID=10001
-readonly EXIT_FAILED=1 EXIT_REFUSED=2 EXIT_NO_CERTIFICATE=3
+readonly EXIT_FAILED=1 EXIT_REFUSED=2 EXIT_NO_CERTIFICATE=3 EXIT_ROLLED_BACK=4
 # A step that fails ends the install with 1, never with the step's own code: a seal's 3 isn't EXIT_NO_CERTIFICATE.
 trap 'printf "install: a step failed (line %s): what it said above says why\n" "$LINENO" >&2; exit "$EXIT_FAILED"' ERR
 
@@ -52,10 +66,11 @@ docker compose version > /dev/null 2>&1 || fail "$EXIT_FAILED" "Docker's compose
 # --- The names, from deploy/.env ---------------------------------------------------------------------------------
 
 [ -f .env ] || touch .env
-# A setting's value in .env (the last line that sets it), without quotes around it. .env is read, never run.
+# A setting's value in .env, or in the file $2 (the last line that sets it), without quotes around it. .env is read,
+# never run.
 setting() {
   local value
-  value=$(sed -n "s/^$1=//p" .env | tail -1)
+  value=$(sed -n "s/^$1=//p" "${2:-.env}" | tail -1)
   value=${value#[\"\']}
   value=${value%[\"\']}
   printf '%s' "$value"
@@ -129,12 +144,15 @@ fi
 
 # --- The images ----------------------------------------------------------------------------------------------------
 
-if [ -n "$(setting MAILMIND_IMAGE)" ]; then
-  docker compose pull --quiet
-else
-  docker compose pull --quiet --ignore-buildable
-  docker compose build mailmind
-fi
+# The images compose.yaml runs: MailMind's as .env names it, or built from the repo as it stands when .env names none.
+images() {
+  if [ -n "$(setting MAILMIND_IMAGE)" ]; then
+    docker compose pull --quiet
+  else
+    docker compose pull --quiet --ignore-buildable
+    docker compose build mailmind
+  fi
+}
 
 # --- Whether this server holds an install --------------------------------------------------------------------------
 
@@ -186,9 +204,14 @@ SAID
 # sourced only then, so an install with no backup needs none of it.
 backups_on() {
   [ -f backup.env ] || return 0
-  # shellcheck source=backup-common.sh source-path=SCRIPTDIR
-  . ./backup-common.sh
+  backup_common
   backup_timer_on
+}
+
+# backup-common.sh, sourced once: what it declares is read-only.
+backup_common() {
+  # shellcheck source=backup-common.sh source-path=SCRIPTDIR
+  [ -n "${BACKUP_HOST:-}" ] || . ./backup-common.sh
 }
 
 # The watch (watch.sh), once deploy/monitor.env says how it reports (monitor.env.example): its systemd service and
@@ -216,13 +239,136 @@ watch_on() {
 
 # --- An update ---------------------------------------------------------------------------------------------------
 
+# The image MailMind runs as the update starts, under a name of this machine's own while it lasts: the backup's
+# snapshots are taken with it, and a build of the repo over it is undone from it.
+readonly BEFORE=mailmind-server:before-update
+# How many times, two seconds apart, MailMind is asked its health check after an update: two minutes.
+readonly HEALTH_TRIES=60
+
+# Whether MailMind's health check answers 200 within two minutes. It says 503 while it opens people's mail.
+healthy() {
+  local tries=0
+  until [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8721/healthz)" = 200 ]; do
+    tries=$((tries + 1))
+    [ "$tries" -lt "$HEALTH_TRIES" ] || return 1
+    sleep 2
+  done
+}
+
+# MAILMIND_IMAGE in .env set to $1, or taken out when $1 is empty: written over .env itself, which keeps its owner.
+image_back() {
+  local rest
+  rest=$(grep -v '^MAILMIND_IMAGE=' .env || true)
+  {
+    [ -z "$rest" ] || printf '%s\n' "$rest"
+    [ -z "$1" ] || printf 'MAILMIND_IMAGE=%s\n' "$1"
+  } > .env
+}
+
+# The id of the backup just taken (restic's), or nothing when it can't be read: backup-common.sh's restic, with the
+# repository's password in a folder of its own that goes at once.
+backup_taken() {
+  local run id=''
+  backup_common
+  run=$(backup_run_folder) || return 0
+  if backup_password "$run/password"; then
+    id=$(backup_restic backup "$run/password" snapshots --latest 1 --host "$BACKUP_HOST" --json 2> /dev/null \
+      | grep -o '"id":"[0-9a-f]\{64\}"' | tail -1 | cut -d'"' -f4) || id=''
+  fi
+  /bin/rm -rf "$run"
+  printf '%s' "$id"
+}
+
 if [ -e .provisioned ]; then
-  docker compose up -d
-  backups_on
-  watch_on
-  key_note
-  say "Updated: Stalwart, MailMind and Caddy run as compose.yaml says."
-  exit 0
+  image=$(setting MAILMIND_IMAGE)
+  if [ -n "$image" ] && [[ ! $image =~ ^[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+    fail "$EXIT_FAILED" "MAILMIND_IMAGE names no digest: $image. An update takes its image by its digest
+(ghcr.io/lanterno/mailmind-server@sha256:…, as the release's notes give it), so the version it goes back to if this
+one doesn't come up is the one that ran. Nothing was changed."
+  fi
+  [ -f backup.env ] || fail "$EXIT_FAILED" "an update backs the install up first, and deploy/backup.env isn't here
+(backup.env.example says what goes in it). Nothing was changed."
+  # The version to go back to: MAILMIND_IMAGE as the last install or update that came up had it (none: the repo).
+  previous_known=no
+  previous=''
+  if [ -f .env.previous ]; then
+    previous_known=yes
+    previous=$(setting MAILMIND_IMAGE .env.previous)
+  fi
+  before=$(docker compose ps -aq mailmind | sed -n 1p)
+  if [ -n "$before" ]; then
+    docker tag "$(docker inspect -f '{{.Image}}' "$before")" "$BEFORE"
+  fi
+
+  # MAILMIND_IMAGE back to the version before, and a build of the repo over it undone, so the next start is that one.
+  put_back() {
+    image_back "$previous"
+    if [ -z "$previous" ] && [ -n "$before" ]; then docker tag "$BEFORE" mailmind-server:local; fi
+  }
+
+  # 1. The backup, taken by the version that runs: its snapshots are of the databases as that version left them.
+  say "Backing up the install before the update…"
+  backed_up=0
+  if [ -n "$before" ]; then MAILMIND_IMAGE=$BEFORE ./backup.sh || backed_up=$?; else ./backup.sh || backed_up=$?; fi
+  [ "$backed_up" = 0 ] || fail "$EXIT_FAILED" "the backup before the update failed (backup.sh said why above). Nothing was changed."
+  taken=$(backup_taken)
+
+  # 2. The new version.
+  images
+
+  # 3. What its migrations do to each person's database, tried on a copy. 2 is no one's database yet.
+  checked=0
+  docker compose run --rm --no-deps -T mailmind db check-upgrade --all-people < /dev/null || checked=$?
+  case $checked in
+    0|2) ;;
+    *)
+      [ "$previous_known" = no ] || put_back
+      fail "$EXIT_FAILED" "the new version's migrations didn't pass their check on a copy of the databases (db
+check-upgrade said $checked): the version before still runs, and nothing was restarted."
+      ;;
+  esac
+
+  # 4. Started, and given two minutes to answer.
+  docker compose up -d || say "docker compose up didn't finish: the health check says whether MailMind came up."
+  after=$(docker compose ps -aq mailmind | sed -n 1p)
+  if healthy; then
+    cp .env .env.previous
+    docker image rm "$BEFORE" > /dev/null 2>&1 || true
+    backups_on
+    watch_on
+    key_note
+    say "Updated: Stalwart, MailMind and Caddy run as compose.yaml says."
+    if [ "$after" != "$before" ]; then
+      say "MailMind was restarted: everyone signs in to the webmail again, as their sessions were in memory."
+    fi
+    exit 0
+  fi
+
+  # 5. Back to the version before.
+  printf '%s\n' "install: MailMind didn't answer its health check within two minutes of the update. The last of its log:" >&2
+  docker compose logs --no-color --tail 40 mailmind >&2 || true
+  # The backup to restore is named by its id: a run of install.sh after this one takes another, of the databases as
+  # the new version left them.
+  restore="sudo ./restore.sh $taken"
+  if [ -z "$taken" ]; then
+    restore="sudo ./restore.sh <the id of the backup taken at $(cat .backed-up 2> /dev/null || true), which restic snapshots lists>"
+  fi
+  restore_steps="the new version's migrations may have changed the databases already, which the version before can't
+open: put the install back as the update's backup has it, which loses what came since, mail among it. In deploy/:
+  docker compose down
+  docker volume rm ${PROJECT}_stalwart-etc ${PROJECT}_stalwart-data ${PROJECT}_mailmind-data
+  $restore
+docker compose logs mailmind says why it didn't come up."
+  [ "$previous_known" = yes ] || fail "$EXIT_FAILED" "no record of the version before (deploy/.env.previous isn't here), so
+nothing was put back. Set MAILMIND_IMAGE in deploy/.env to the version that ran before (each release's notes give its
+digest), and run sudo ./install.sh again. If that doesn't come up either: $restore_steps"
+  say "Going back to the version before…"
+  put_back
+  docker compose up -d || true
+  healthy || fail "$EXIT_FAILED" "the version before didn't answer its health check either: $restore_steps"
+  printf '%s\n' "install: the update didn't come up, and the version before runs again: MAILMIND_IMAGE in deploy/.env names it as it was." \
+    "Everyone signs in to the webmail again, as their sessions were in memory." >&2
+  exit "$EXIT_ROLLED_BACK"
 fi
 
 # --- A first install ---------------------------------------------------------------------------------------------
@@ -234,6 +380,8 @@ set up again from scratch, which deletes its mail, its accounts and MailMind's d
   docker compose --profile provision down --volumes
 and then this script again."
 fi
+
+images
 
 # The containers of the provisioning Stalwart, however many there are.
 provisioning() { docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=stalwart-provision"; }
@@ -314,6 +462,8 @@ until curl -s -o /dev/null http://127.0.0.1:8080/healthz/live \
   [ "$tries" -le 300 ] || fail "$EXIT_FAILED" "Stalwart or MailMind didn't start: docker compose logs says why"
   sleep 1
 done
+# The version that came up, which the first update goes back to if its own doesn't.
+cp .env .env.previous
 backups_on
 watch_on
 
