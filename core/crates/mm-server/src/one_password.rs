@@ -182,6 +182,17 @@ impl OnePassword for OpCli {
     }
 }
 
+/// No 1Password at all, for a webmail person's App: every reference reads as one op couldn't read, and no program is
+/// ever started.
+#[derive(Debug)]
+pub(crate) struct NoOnePassword;
+
+impl OnePassword for NoOnePassword {
+    fn read(&self, _reference: &str) -> Result<Secret, Fault> {
+        Err(UNREAD)
+    }
+}
+
 /// Before the sync's first round, every account's 1Password credential read, so a long-running server needn't ask
 /// again: how many read is logged when any did.
 pub(crate) fn warm(directory: &Directory) {

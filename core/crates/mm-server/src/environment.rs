@@ -61,6 +61,36 @@ pub const VARIABLES: [(&str, &str); 20] = [
     (DB_KEY, "The key the database is encrypted with, 64 hex digits, in place of the Keychain's."),
 ];
 
+/// The variables a webmail person's App sees (`Environment::for_person`): how the process runs, never a secret, a
+/// path or a name the install answers to. Every other variable in `VARIABLES` is `INSTALL_ONLY`.
+pub const PERSON_VARIABLES: [&str; 12] = [
+    "MAILMIND_PROFILE",
+    "MAILMIND_NOSYNC",
+    "MAILMIND_POOL",
+    "MAILMIND_WARM_FOLDERS",
+    "MAILMIND_LOG_LEVEL",
+    "MAILMIND_RECONCILE_SECS",
+    "MAILMIND_EXPIRE_SECS",
+    "MAILMIND_NO_DRAFT_TICK",
+    "MAILMIND_NO_BATCHES",
+    "MAILMIND_NO_SCHEMA",
+    "MAILMIND_MODEL",
+    "ANTHROPIC_BASE_URL",
+];
+
+/// The variables in `VARIABLES` the install alone reads, which a person's App never sees: its paths and its names,
+/// and every secret (the database's key, the Claude API key, the Bridge's password and 1Password item).
+pub const INSTALL_ONLY: [&str; 8] = [
+    HOME,
+    WEB_DIR,
+    INSTALL_KEY_FILE,
+    PUBLIC_NAME,
+    DB_KEY,
+    "MAILMIND_PROTON_BRIDGE_PASS",
+    "MAILMIND_PROTON_OP_ITEM",
+    "ANTHROPIC_API_KEY",
+];
+
 /// A test's run alone, never a person's, so not in `VARIABLES` (the table the README lists): `paused` gives the app
 /// in a shell's process (`mm-host`) the test clock and paused jobs of `mm-testworld`, and only for a home with a
 /// keychain stand-in. Unset, the system's clock and jobs that run by themselves.
@@ -141,6 +171,15 @@ impl Environment {
 
     pub fn from_pairs<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Environment {
         Environment { vars: pairs.into_iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect() }
+    }
+
+    /// What a webmail person's App sees of this environment: the variables `PERSON_VARIABLES` names, and nothing
+    /// else. A secret, a path, a variable a credential would name, and anything a later variable adds is left out
+    /// unless it joins that list.
+    #[must_use]
+    pub fn for_person(&self) -> Environment {
+        let kept = self.vars.iter().filter(|(name, _)| PERSON_VARIABLES.contains(&name.as_str()));
+        Environment { vars: kept.map(|(name, value)| (name.clone(), value.clone())).collect() }
     }
 
     /// A variable as set, None when unset.

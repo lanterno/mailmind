@@ -83,6 +83,10 @@ impl Assembly {
 pub enum Mode {
     /// A person's own app on their own machine: the served page, or the Mac app's process.
     Desktop,
+    /// One webmail person's app in an install that serves many: it sees only the variables a person may
+    /// (`Environment::for_person`), and its Directory reads no 1Password, no variable a credential names and no
+    /// Proton Bridge password, so a credential of those styles is one this server doesn't read.
+    Person,
 }
 
 #[derive(Debug)]
@@ -196,25 +200,38 @@ impl App {
         assembly: &Assembly,
         seams: &Seams,
     ) -> Result<App, crate::database_version::NotStarted> {
-        let Assembly { own, mode: Mode::Desktop } = assembly;
+        let Assembly { own, mode } = assembly;
+        // A person's App sees only what a person may of the install's environment, whatever it was handed.
+        let for_person;
+        let environment = match mode {
+            Mode::Desktop => environment,
+            Mode::Person => {
+                for_person = environment.for_person();
+                &for_person
+            }
+        };
         let key: DbKey = crate::database_version::key(environment, &settings.db(), seams)?;
         let csrf = crate::perimeter::new_token().map_err(|_| "the system's random source failed")?;
         let config = Arc::new(ConfigFile::new(settings.config(), seams.outside.clone()));
-        // What 1Password gives this process, through the op PATH finds: an account's password, and the API key.
-        let op = Arc::new(mm_accounts::one_password::OpReads::new(Arc::new(crate::one_password::OpCli::new(
-            environment,
-            seams.outside.clone(),
-        ))));
+        // What 1Password gives this process, through the op PATH finds: an account's password, and the API key. A
+        // person's App has none, and starts no program.
+        let vault: Arc<dyn mm_accounts::ports::OnePassword> = match mode {
+            Mode::Desktop => Arc::new(crate::one_password::OpCli::new(environment, seams.outside.clone())),
+            Mode::Person => Arc::new(crate::one_password::NoOnePassword),
+        };
+        let op = Arc::new(mm_accounts::one_password::OpReads::new(vault));
         // What the Keychain gives the Assistant for its key, once for each version the config names, which the
         // Directory forgets as it keeps a key again or takes one out.
         let keychain_reads = Arc::new(mm_accounts::keychain_reads::KeychainReads::new(seams.keychain.clone()));
-        let directory = Arc::new(
-            Directory::new(config, seams.keychain.clone(), seams.clock.clone())
+        let directory = Directory::new(config, seams.keychain.clone(), seams.clock.clone())
+            .reading_keychain(keychain_reads.clone());
+        let directory = Arc::new(match mode {
+            Mode::Desktop => directory
                 .reading_op(op.clone())
-                .reading_keychain(keychain_reads.clone())
                 .reading_variables(Arc::new(environment.clone()))
                 .reading_bridge(environment.bridge()),
-        );
+            Mode::Person => directory,
+        });
         // A password the file holds itself is never used (`mm_accounts::directory::PLAINTEXT`): the app starts all
         // the same, each such account says so, and the log says it once, by their count alone.
         if let Ok(written @ 1..) = directory.passwords_in_file() {

@@ -9,6 +9,10 @@
 //! owner and its group can read, or anyone but its owner can write, is refused. The customer's admin holds the only
 //! other copy: nobody else can open a sealed item or the backups it keys.
 //!
+//! A webmail person's own App keeps its secrets apart from every other's (`open_for`): in their own folder, under a
+//! key derived from the install's for them alone (HKDF-SHA256, the person's id in its info), so an item sealed for one
+//! person doesn't open for another, even copied into their folder.
+//!
 //! What it says on failure is the seam's `KeychainProblem`, which names nothing it was asked or holds. An item's file
 //! is written whole beside it first and then put in its place, so a crash leaves the old item or the new one, never
 //! part of either. `put_new` puts it in place only where none is, so of two processes keeping one at once, the first's
@@ -22,6 +26,7 @@ use std::sync::Arc;
 
 use mm_kernel::seams::{Keychain, KeychainProblem, Outside, Secret, keepable_name, keepable_secret};
 use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
+use ring::hkdf;
 use zeroize::Zeroizing;
 
 /// The folder in the data directory that holds the sealed items.
@@ -30,12 +35,15 @@ pub const FOLDER: &str = "sealed";
 const FORMAT: u8 = 1;
 /// What the associated data starts with, before the item's name.
 const CONTEXT: &[u8] = b"mailmind sealed item\0";
+/// What a person's key's HKDF info starts with, before the person's id.
+const PERSON: &[u8] = b"mailmind person\0";
 
 /// Why an install's sealed secrets can't be opened, as the server says it on starting.
 const NOT_READ: &str = "the install key file can't be read";
 const NOT_A_KEY: &str = "the install key file doesn't hold a key: 64 hex digits";
 const TOO_OPEN: &str = "the install key file can be read by other users, or written by anyone but its owner";
 const NO_FOLDER: &str = "the data directory's sealed folder can't be made";
+const NO_PERSON: &str = "a person's key can't be derived from the install's";
 
 pub struct SealedKeychain {
     folder: PathBuf,
@@ -52,12 +60,30 @@ impl fmt::Debug for SealedKeychain {
 impl SealedKeychain {
     /// The sealed items in `home`'s `sealed` folder, which is made if there is none, under the key `key_file` holds.
     pub fn open(key_file: &Path, home: &Path, outside: Arc<dyn Outside>) -> Result<SealedKeychain, String> {
-        outside.open(key_file).map_err(|_| NOT_READ)?;
-        refuse_open_to_others(key_file)?;
-        let text = Zeroizing::new(fs::read(key_file).map_err(|_| NOT_READ)?);
-        let bytes = key_bytes(&text).ok_or(NOT_A_KEY)?;
-        let key = UnboundKey::new(&CHACHA20_POLY1305, &bytes[..]).map_err(|_| NOT_A_KEY)?;
-        let folder = home.join(FOLDER);
+        let install = install_key(key_file, &*outside)?;
+        let key = UnboundKey::new(&CHACHA20_POLY1305, &install[..]).map_err(|_| NOT_A_KEY)?;
+        SealedKeychain::at(home.join(FOLDER), key, outside)
+    }
+
+    /// A webmail person's sealed items, in `folder` (their `people/<id>/sealed`, made if there is none, in a folder
+    /// that must be there), under a key derived from the install's for `person` alone: HKDF-SHA256 of the install's
+    /// key, with no salt and the info `mailmind person\0` and the person's id.
+    pub fn open_for(
+        key_file: &Path,
+        folder: &Path,
+        person: &[u8],
+        outside: Arc<dyn Outside>,
+    ) -> Result<SealedKeychain, String> {
+        let install = install_key(key_file, &*outside)?;
+        let info = [PERSON, person].concat();
+        let info = [info.as_slice()];
+        let pseudorandom = hkdf::Salt::new(hkdf::HKDF_SHA256, &[]).extract(&install[..]);
+        let derived = pseudorandom.expand(&info, &CHACHA20_POLY1305).map_err(|_| NO_PERSON)?;
+        SealedKeychain::at(folder.to_path_buf(), UnboundKey::from(derived), outside)
+    }
+
+    /// The sealed items in `folder`, made if there is none, under `key`.
+    fn at(folder: PathBuf, key: UnboundKey, outside: Arc<dyn Outside>) -> Result<SealedKeychain, String> {
         outside.open(&folder).map_err(|_| NO_FOLDER)?;
         make_private_folder(&folder).map_err(|_| NO_FOLDER)?;
         Ok(SealedKeychain { folder, key: LessSafeKey::new(key), outside })
@@ -152,6 +178,15 @@ impl Keychain for SealedKeychain {
             Err(_) => Err(KeychainProblem),
         }
     }
+}
+
+/// The install's key, which `key_file` holds as 64 hex digits, in a file only its owner can write and only its
+/// owner and group read.
+fn install_key(key_file: &Path, outside: &dyn Outside) -> Result<Zeroizing<[u8; 32]>, String> {
+    outside.open(key_file).map_err(|_| NOT_READ)?;
+    refuse_open_to_others(key_file)?;
+    let text = Zeroizing::new(fs::read(key_file).map_err(|_| NOT_READ)?);
+    Ok(key_bytes(&text).ok_or(NOT_A_KEY)?)
 }
 
 fn aad(item: &str) -> Vec<u8> {
