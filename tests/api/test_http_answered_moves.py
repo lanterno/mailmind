@@ -14,6 +14,15 @@ from world_helpers import server_boxes
 RECEIPT = "ada-inbox-05-receipt.eml"
 
 
+def rename(world, who, old, new, special):
+    """`who`'s server keeps its folder `old` as `new` from now on, with what was in it, marked `special`."""
+    with world.server.lock:
+        boxes = world.server.accounts[who].mailboxes
+        box = boxes.pop(old)
+        box.name, box.special = new, special
+        boxes[new] = box
+
+
 def listed_in_inbox(app):
     return {(r["folder"], r["uid"]) for r in app.get(f"/api/messages?account={w.ADA}&folder=INBOX").json["items"]}
 
@@ -70,6 +79,32 @@ def test_a_move_the_server_refuses_after_its_answer_leaves_nothing_for_undo_and_
     assert app.post("/api/undo", {}).json == problems.not_found(empty=True)
     tray = app.get("/api/pending").json
     assert [(i["op"], i["state"], i["error"]) for i in tray["items"]] == [("archive", "error", "refused")]
+
+
+def test_marked_rows_with_no_folder_to_go_to_are_listed_again_told_once_and_leave_nothing_in_the_tray(app, world):
+    """An archive on an account with no Archive folder: the first try finds there is nowhere to go, and the rest are
+    given back without asking the server, as no Retry would find a folder either. One toast, not one a message."""
+    names = (RECEIPT, "ada-inbox-03-newsletter.eml", "ada-inbox-01-lunch.eml")
+    rename(world, w.ADA, "Archive", "Old mail", special="")
+    s = Stream(app)
+    s.frame()
+    since = world.mark()
+    rows = [world.copy(name) for name in names]
+    said = app.post("/api/bulk/file", {"verb": "archive", "rows": rows}).json
+    assert (said["count"], said["failed"]) == (3, 0)
+    app.settle()
+    assert app.post("/api/undo", {}).json == problems.not_found(empty=True)
+    app.post("/api/mute", world.copy("ada-inbox-04-ci.eml"))          # an event of its own, after whatever they told
+    told = []
+    while (frame := s.event().split("\n")[1:])[0] == "event: commands-changed":
+        told.append(frame)
+    s.close()
+    assert told == [["event: commands-changed", 'data: {"given_back": {"op": "archive", "why": "no_folder"}}']]
+    assert [c["command"] for c in world.server.commands[since:] if c["command"] == "LIST"] == ["LIST"]
+    assert [server_boxes(world, name) for name in names] == [[(w.ADA, "INBOX")]] * 3
+    assert {(r["folder"], r["uid"]) for r in rows} <= listed_in_inbox(app)
+    assert not stored.q("SELECT pk FROM messages WHERE pending_removal IS NOT NULL")
+    assert app.get("/api/pending").json["items"] == []
 
 
 def test_marked_rows_are_answered_before_their_tries_and_each_lands_after(app, world):
