@@ -5454,10 +5454,18 @@ export interface components {
             /** Validate Fail */
             validate_fail: number;
         };
-        /** PoolSlot */
+        /**
+         * PoolSlot
+         * @description One connection kept: its `lane` (`jobs`, lent to the jobs that hold the account's gate, or `background`, to the sync, a first scan's older mail and the folder rail), whether one is open there, how often it was lent and its age in seconds.
+         */
         PoolSlot: {
             /** Age */
             age: number | null;
+            /**
+             * Lane
+             * @enum {string}
+             */
+            lane: "jobs" | "background";
             /** Open */
             open: boolean;
             /** Uses */
@@ -5466,12 +5474,14 @@ export interface components {
         /**
          * PoolStats
          * @description `Pool.stats`, in counts and with no address: `target` says whether it serves every account (`all`), a list of them or
-         *     those that ask for it (`listed`) or none, and `slots` holds each connection kept, with no account named.
+         *     those that ask for it (`listed`) or none, and `slots` holds each connection kept, with no account named. `idle` counts the connections IDLE's workers keep, one an account.
          */
         PoolStats: {
             counters: components["schemas"]["PoolCounters"];
             /** Enabled */
             enabled: boolean;
+            /** Idle */
+            idle: number;
             /**
              * Ok
              * @constant
