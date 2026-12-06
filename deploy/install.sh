@@ -14,14 +14,16 @@
 #   5. the API key and the client secret sealed into MailMind's data (`mailmind-server seal`), with a new people salt;
 #   6. the provisioning Stalwart and the recovery admin's file removed, and checked gone from every container;
 #   7. everything started as compose.yaml runs it, Stalwart on the host's network with its listeners as provisioned;
-#   8. a wait for Let's Encrypt's certificate on the mail server's IMAP (unless STALWART_ACME=off);
+#   8. a wait for Let's Encrypt's certificate on the mail server's IMAP (unless STALWART_ACME=off, or Let's Encrypt
+#      refused Stalwart's account in step 4, which stops nothing: the install goes on, and ends with 3);
 #   9. the admin's password shown, once.
 # Once done it leaves deploy/.provisioned, and a run after that updates: it pulls the image .env names (or builds the
 # repo as it stands) and restarts what changed. The secrets live only in a folder removed however this ends, and
 # none goes on a command line.
 #
 # Exit codes: 0 done; 1 something it needs is missing or failed; 2 refused: a Stalwart from before this install
-# (no deploy/.provisioned); 3 installed, but the mail server's certificate isn't issued yet.
+# (no deploy/.provisioned); 3 installed, but the mail server's certificate isn't issued yet, or wasn't asked for as
+# Let's Encrypt refused Stalwart's account (what it says then is how to ask again).
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
@@ -180,7 +182,15 @@ export STALWART_URL="$url" MAIL_DOMAIN MAIL_NAME WEBMAIL_NAME ACME_EMAIL STALWAR
   RECOVERY_CREDS_FILE="$secrets/recovery"
 # The API key comes out on file descriptor 3, straight into the seal: it is never written down here.
 stalwart/provision.sh identity 3>&1 1>&2 | docker compose run --rm --no-deps -T mailmind seal stalwart-api-key
-stalwart/provision.sh network
+# provision.sh exits 8 when the listeners are bound but Let's Encrypt refused Stalwart's account: the install goes on.
+acme_refused=no
+network=0
+stalwart/provision.sh network || network=$?
+case $network in
+  0) ;;
+  8) acme_refused=yes ;;
+  *) exit "$network" ;;
+esac
 docker compose run --rm --no-deps -T mailmind seal oauth-client-secret < "$secrets/client-secret"
 docker compose run --rm --no-deps -T mailmind seal people-salt --random < /dev/null
 
@@ -201,7 +211,9 @@ done
 
 # Let's Encrypt's certificate for IMAP and SMTP, which Stalwart asks for at its start, through Caddy on port 80.
 certificate=issued
-if [ "$acme" = on ]; then
+if [ "$acme_refused" = yes ]; then
+  certificate=refused
+elif [ "$acme" = on ]; then
   certificate=waiting
   say "Waiting for $MAIL_NAME's certificate from Let's Encrypt (ten minutes at most)…"
   for _ in $(seq 60); do
@@ -225,6 +237,13 @@ Before anything else, sign in at https://$MAIL_NAME/admin and turn on two-factor
 The webmail is at https://$WEBMAIL_NAME.
 SAID
 
+if [ "$certificate" = refused ]; then
+  say "" "Let's Encrypt refused Stalwart's account (it may be down or limiting, or refuse ACME_EMAIL), so no certificate" \
+    "was asked for $MAIL_NAME: IMAP and SMTP present Stalwart's own. Once it answers, ask again in Stalwart's admin" \
+    "(https://$MAIL_NAME/admin): an ACME provider for Let's Encrypt (HTTP-01, contact $ACME_EMAIL), and the domain" \
+    "$MAIL_DOMAIN's certificate managed by it for $MAIL_NAME."
+  exit "$EXIT_NO_CERTIFICATE"
+fi
 if [ "$certificate" != issued ]; then
   say "" "The certificate for $MAIL_NAME is not yet issued: IMAP and SMTP present Stalwart's own until it is." \
     "Check that $MAIL_NAME points at this server and port 80 is open, then: docker compose logs stalwart | grep -i acme"

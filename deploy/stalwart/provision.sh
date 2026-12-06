@@ -10,7 +10,9 @@
 #                              or a run that stopped part-way) is refused with nothing sent, and is set up again from a
 #                              new data volume
 #   provision.sh network       binds Stalwart's listeners for the host's network and, with ACME on, asks Let's Encrypt
-#                              for the mail server's certificate; no reload: Stalwart takes it at its next start
+#                              for the mail server's certificate; no reload: Stalwart takes it at its next start. The
+#                              listeners are bound first, in a request of their own, so Let's Encrypt refusing its
+#                              account (down, limiting, or refusing ACME_EMAIL) leaves them bound and exits 8
 #
 # `identity` reads, from the environment:
 #   STALWART_URL         Stalwart's HTTP listener as this machine reaches it, e.g. http://127.0.0.1:8080
@@ -40,10 +42,11 @@
 #
 # Exit codes: 0 done; 2 usage; 3 a setting or secret file missing, or a secret file readable by others; 4 Stalwart
 # didn't answer, or answered other than 200; 5 Stalwart refused part of the request; 6 no API key came back, or file
-# descriptor 3 isn't open; 7 `identity` found the domain already there.
+# descriptor 3 isn't open; 7 `identity` found the domain already there; 8 `network` bound the listeners, but Stalwart
+# couldn't make its Let's Encrypt account or ask for the certificate.
 set -euo pipefail
 
-readonly EXIT_USAGE=2 EXIT_SETTING=3 EXIT_UNREACHABLE=4 EXIT_REFUSED=5 EXIT_NO_KEY=6 EXIT_SET_UP=7
+readonly EXIT_USAGE=2 EXIT_SETTING=3 EXIT_UNREACHABLE=4 EXIT_REFUSED=5 EXIT_NO_KEY=6 EXIT_SET_UP=7 EXIT_ACME=8
 readonly USING='"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"]'
 
 say() { printf 'provision: %s\n' "$*" >&2; }
@@ -104,13 +107,13 @@ jmap() {
   [ "$status" = 200 ] || fail "$EXIT_UNREACHABLE" "Stalwart answered $status to the JMAP request"
 }
 
-# Stops when Stalwart refused any part of the answer in $1, naming the methods and the kinds of refusal only: a
-# refusal's description can quote what was sent.
+# Stops, with the exit code $2 (5 unless given), when Stalwart refused any part of the answer in $1, naming the methods
+# and the kinds of refusal only: a refusal's description can quote what was sent.
 refused() {
-  local answer=$1 what
+  local answer=$1 code=${2:-$EXIT_REFUSED} what
   if grep -q '"notCreated"\|"notUpdated"\|"notDestroyed"\|\["error",' "$answer"; then
     what=$(grep -o '\["[^"]*/set"\|\["error"\|"type":"[A-Za-z]*"' "$answer" | tr -d '["' | sort -u | tr '\n' ' ')
-    fail "$EXIT_REFUSED" "Stalwart refused part of the request: $what"
+    fail "$code" "Stalwart refused part of the request: $what"
   fi
 }
 
@@ -265,18 +268,25 @@ network() {
     printf '{%s,"methodCalls":[' "$USING"
     printf '["x:NetworkListener/set",{"update":{%s},"create":{%s},"destroy":[%s]},"listeners"]' \
       "$update" "$create" "$destroy"
-    # Let's Encrypt's certificate for the mail server's name, which IMAP and SMTP present: Caddy holds the HTTPS names'
-    # own. Its HTTP-01 challenge reaches Stalwart through Caddy on port 80, which passes that path alone on.
-    if [ "$acme" = on ]; then
-      printf ',["x:AcmeProvider/set",{"create":{"letsencrypt":{"description":"Let%ss Encrypt",' "'"
+    printf ']}'
+  } | jmap "$tmp/recovery.curl" "$tmp/network.json"
+  refused "$tmp/network.json"
+
+  # Let's Encrypt's certificate for the mail server's name, which IMAP and SMTP present: Caddy holds the HTTPS names'
+  # own. Its HTTP-01 challenge reaches Stalwart through Caddy on port 80, which passes that path alone on. Stalwart
+  # makes its account with Let's Encrypt as the provider is made, so this is a request of its own, after the listeners.
+  if [ "$acme" = on ]; then
+    {
+      printf '{%s,"methodCalls":[' "$USING"
+      printf '["x:AcmeProvider/set",{"create":{"letsencrypt":{"description":"Let%ss Encrypt",' "'"
       printf '"directory":"https://acme-v02.api.letsencrypt.org/directory","challengeType":"Http01",'
       printf '"contact":{%s:true}}}},"acme"],' "$(json "$email")"
       printf '["x:Domain/set",{"update":{%s:{"certificateManagement":{"@type":"Automatic",' "$(json "$domain_id")"
       printf '"acmeProviderId":"#letsencrypt","subjectAlternativeNames":{%s:true}}}}},"certificate"]' "$(json "$mail_name")"
-    fi
-    printf ']}'
-  } | jmap "$tmp/recovery.curl" "$tmp/network.json"
-  refused "$tmp/network.json"
+      printf ']}'
+    } | jmap "$tmp/recovery.curl" "$tmp/acme.json" || exit "$EXIT_ACME"
+    refused "$tmp/acme.json" "$EXIT_ACME"
+  fi
   if [ "$acme" = on ]; then
     say "Stalwart's listeners are bound for the host's network, and $mail_name's certificate asked of Let's Encrypt, from its next start"
   else
