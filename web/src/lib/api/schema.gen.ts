@@ -1734,6 +1734,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shell": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Shelled */
+        get: operations["shell_api_shell_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/snippets": {
         parameters: {
             query?: never;
@@ -2419,8 +2436,9 @@ export interface components {
             trash?: string | null;
             /**
              * Type
-             * @description `gmail`, `imap`, `proton` or `gentlemail`; left out, `imap`. Another is refused in the use case's own words
-             *     (`account.validate_new`), as is anything but text.
+             * @description `gmail`, `imap`, `proton` or `gentlemail` (`AccountType`); left out, `imap`. `install` is refused: only a
+             *     webmail sign-in provisions one. Another is refused in the use case's own words (`account.validate_new`), as
+             *     is anything but text.
              */
             type?: string | null;
         };
@@ -2605,6 +2623,13 @@ export interface components {
             /** Trying Again */
             trying_again?: boolean | null;
         };
+        /**
+         * AccountType
+         * @description An account's type (`account::validate_new`): `gmail`, `imap`, `proton`, `gentlemail` (macOS only), or `install`,
+         *     the mailbox a webmail install provisions for the person signed in, which only that sign-in writes.
+         * @enum {string}
+         */
+        AccountType: "gmail" | "imap" | "proton" | "gentlemail" | "install";
         /**
          * Addressee
          * @description One of the people a message went to, as its To or Cc names them (`kernel.addressees`).
@@ -3170,7 +3195,8 @@ export interface components {
             ref?: string | string[];
             /**
              * Style
-             * @description `keychain`, `op`, `env` or `proton_bridge`; another, or none, is no credential.
+             * @description `keychain`, `op`, `env` or `proton_bridge` (`CredentialStyle`); another, or none, is no credential. `session`
+             *     is refused: only a webmail sign-in writes one. A webmail person's Directory refuses every style.
              */
             style?: string;
             /** Value */
@@ -3183,6 +3209,7 @@ export interface components {
          * @description `CredentialRef.masked`: its style, whether it's set, and at most a pointer to it, a Keychain item's name, an op reference
          *     or a variable's name. `in_file` is there, true, where the only password the account has is one mailmind.config.json
          *     holds itself, which MailMind never uses (`credential::masked_of`): `set` is false.
+         *     A webmail person's provisioned mailbox shows `session`, always set.
          */
         CredentialShown: {
             /** In File */
@@ -3198,6 +3225,14 @@ export interface components {
             /** Var */
             var?: string | null;
         };
+        /**
+         * CredentialStyle
+         * @description How an account logs in (`credential::Style`): a password kept in the Keychain (`keychain`), a 1Password reference
+         *     (`op`), an environment variable's name (`env`), the Proton Bridge's password (`proton_bridge`), or `session`, a
+         *     webmail person's sign-in to the install's mailbox, which no request may write.
+         * @enum {string}
+         */
+        CredentialStyle: "keychain" | "op" | "env" | "proton_bridge" | "session";
         /**
          * DayCost
          * @description `Gateway.usage`: a local day's calls and what they cost, in all and by feature.
@@ -6207,6 +6242,63 @@ export interface components {
              * @constant
              */
             ok: true;
+        };
+        /**
+         * ShellCan
+         * @description What the shell may offer, as its use cases do it: add an account (`Directory::adds_accounts`), keep the Proton
+         *     Bridge's password, find a model on this machine, keep a person's own AI key, choose an AI provider, and download the
+         *     database itself (`/api/export`). Where one is false its use case refuses it in its own words,
+         *     but for a model on this machine, which is looked for and never found, and a provider, which reaches only where the
+         *     install says.
+         */
+        ShellCan: {
+            /** Add Accounts */
+            add_accounts: boolean;
+            /** Choose Ai Provider */
+            choose_ai_provider: boolean;
+            /** Download Database */
+            download_database: boolean;
+            /** Local Models */
+            local_models: boolean;
+            /** Own Ai Key */
+            own_ai_key: boolean;
+            /** Proton Bridge */
+            proton_bridge: boolean;
+        };
+        /**
+         * Shelled
+         * @description The shell the page runs in (`routes::shell`): `desktop`, a person's own machine, or `webmail`, an install signed in
+         *     to through its mail server; who is signed in to it (null on the desktop); the account types and credential styles a
+         *     person meets there; what it may offer; where a person's secrets are kept (`keychain`, the machine's own, or `sealed`,
+         *     on the server under the install's key); and the install's mail server's admin page (null on the desktop).
+         */
+        Shelled: {
+            /** Account Types */
+            account_types: components["schemas"]["AccountType"][];
+            can: components["schemas"]["ShellCan"];
+            /** Credential Styles */
+            credential_styles: components["schemas"]["CredentialStyle"][];
+            /**
+             * Secrets Kept
+             * @enum {string}
+             */
+            secrets_kept: "keychain" | "sealed";
+            /**
+             * Shell
+             * @enum {string}
+             */
+            shell: "desktop" | "webmail";
+            signed_in: components["schemas"]["SignedIn"] | null;
+            /** Stalwart Admin Url */
+            stalwart_admin_url: string | null;
+        };
+        /**
+         * SignedIn
+         * @description Who is signed in to a webmail install: the address they signed in with.
+         */
+        SignedIn: {
+            /** Email */
+            email: string;
         };
         /** Snippet */
         Snippet: {
@@ -20129,6 +20221,125 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SenderImages"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Payment Required */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    shell_api_shell_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Shelled"];
                 };
             };
             /** @description Bad Request */
