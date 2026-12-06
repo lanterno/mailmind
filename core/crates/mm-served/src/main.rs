@@ -135,7 +135,7 @@ fn run() -> Result<(), String> {
         let serving = Serve { runtime, server, port, test_clock, tripwire: &tripwire };
         return serve_people(serving, &environment, sign_in, seams);
     }
-    let assembly = Assembly { own: Own { port, public }, mode: Mode::Desktop };
+    let assembly = Assembly { own: Own { port, public }, mode: Mode::Desktop, limit: None };
     let app = Arc::new(App::assemble_with(&environment, &settings, dist, &assembly, &seams)?);
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let serving = runtime.spawn(server.run(app.clone(), stopped, Duration::from_secs(3)));

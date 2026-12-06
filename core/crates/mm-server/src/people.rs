@@ -37,6 +37,7 @@ use ring::hmac;
 
 use crate::app::{App, Assembly, Mode, Seams};
 use crate::environment::{Environment, Settings};
+use crate::install_config::{AdminLimit, InstallConfig};
 use crate::install_tokens::TokenGrant;
 use crate::perimeter::Own;
 use crate::sealed_keychain::make_private_folder;
@@ -172,6 +173,8 @@ pub struct People {
     salt: hmac::Key,
     open: Mutex<HashMap<PersonId, Arc<OnceLock<Opened>>>>,
     signing_in: OnceLock<SigningIn>,
+    /// The install's own settings, which its admin sets: each person's AI limit among them.
+    install: Arc<InstallConfig>,
 }
 
 impl fmt::Debug for People {
@@ -189,7 +192,13 @@ impl People {
         make_private_folder(&root).map_err(|_| "the people's folder can't be made")?;
         let salt = salt(&*parts.install)?;
         let salt = hmac::Key::new(hmac::HMAC_SHA256, salt.expose().as_bytes());
-        Ok(People { root, parts, salt, open: Mutex::new(HashMap::new()), signing_in: OnceLock::new() })
+        let install = Arc::new(InstallConfig::new(&parts.home, parts.seams.outside.clone()));
+        Ok(People { root, parts, salt, open: Mutex::new(HashMap::new()), signing_in: OnceLock::new(), install })
+    }
+
+    /// The install's own settings, in its home's mailmind.config.json: what each person's App reads its AI limit from.
+    pub fn install_config(&self) -> &Arc<InstallConfig> {
+        &self.install
     }
 
     /// The names every App answers to.
@@ -299,7 +308,8 @@ impl People {
         let seams = crate::real::seams_for_person(&self.parts, &folder, id).map_err(Unopened::Failed)?;
         let environment = self.parts.environment.for_person().with_temporary(temporary);
         let settings = Settings { home: folder.clone() };
-        let assembly = Assembly { own: self.parts.own.clone(), mode: Mode::Person };
+        let limit = Some(AdminLimit::new(self.install.clone(), id.clone()));
+        let assembly = Assembly { own: self.parts.own.clone(), mode: Mode::Person, limit };
         let mut app = App::assemble_with(&environment, &settings, self.parts.dist.clone(), &assembly, &seams)
             .map_err(|not| Unopened::Failed(not.why))?;
         app.stalwart_admin_url = self.admin_url();

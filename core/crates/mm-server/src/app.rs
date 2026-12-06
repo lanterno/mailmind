@@ -64,17 +64,19 @@ pub struct Seams {
     pub local_ai: Arc<dyn mm_assistant::ports::LocalServers>,
 }
 
-/// How an app is assembled, beside its seams: the names it answers to and the mode it runs in.
+/// How an app is assembled, beside its seams: the names it answers to, the mode it runs in, and in a webmail
+/// person's the most their admin lets them spend on AI in a day (none: no cap but their own).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assembly {
     pub own: Own,
     pub mode: Mode,
+    pub limit: Option<crate::install_config::AdminLimit>,
 }
 
 impl Assembly {
     /// A person's own app on this machine, served on loopback at `port`.
     pub fn desktop(port: u16) -> Assembly {
-        Assembly { own: Own::loopback(port), mode: Mode::Desktop }
+        Assembly { own: Own::loopback(port), mode: Mode::Desktop, limit: None }
     }
 }
 
@@ -248,7 +250,7 @@ impl App {
         assembly: &Assembly,
         seams: &Seams,
     ) -> Result<App, crate::database_version::NotStarted> {
-        let Assembly { own, mode } = assembly;
+        let Assembly { own, mode, limit } = assembly;
         // A person's App sees only what a person may of the install's environment, whatever it was handed.
         let for_person;
         let environment = match mode {
@@ -391,6 +393,8 @@ impl App {
                 zone: zone.clone(),
                 local_ai: seams.local_ai.clone(),
                 person: matches!(mode, Mode::Person),
+                install_keys: matches!(mode, Mode::Person).then(|| seams.keychain.clone()),
+                limit: limit.clone(),
             },
             environment,
         );

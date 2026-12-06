@@ -1,4 +1,7 @@
 //! A person's preferences: what the Settings page shows and changes, read and written through the Directory.
+//!
+//! In a webmail person's App the daily AI limit they set is at most what their admin lets them spend
+//! (`Assistant::daily_limit_cap`): one above it is refused, and the limit each answer says is the one in force.
 
 use std::sync::Arc;
 
@@ -20,7 +23,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
 
 /// Every preference as it stands.
 async fn current(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
-    super::run(&app, &method, &uri, |app| app.directory.preferences()).await
+    super::run(&app, &method, &uri, |app| Ok(in_force(app, app.directory.preferences()?))).await
 }
 
 /// What changes: what a request doesn't name keeps what it was, so two tabs can each change their own.
@@ -35,7 +38,12 @@ async fn change(
         Ok(body) => changed(&body),
         Err(refused) => return *refused,
     };
-    super::run(&app, &method, &uri, move |app| app.directory.set_preferences(&asked?)).await
+    super::run(&app, &method, &uri, move |app| {
+        let asked = asked?;
+        within_cap(app, &asked)?;
+        Ok(in_force(app, app.directory.set_preferences(&asked)?))
+    })
+    .await
 }
 
 /// What a browser kept under its old keys, once, in the block's words.
@@ -51,10 +59,36 @@ async fn bring_in(
         Err(refused) => return *refused,
     };
     super::run(&app, &method, &uri, move |app| match held? {
-        Value::Object(held) => app.directory.import_preferences(&held),
+        Value::Object(held) => Ok(in_force(app, app.directory.import_preferences(&held)?)),
         _ => Err(Problem::bad_request().into()),
     })
     .await
+}
+
+/// What a person who may spend at most what their admin set is told of a daily limit above it.
+const OVER_CAP: &str = "That's more than your admin lets you spend on AI in a day.";
+
+/// Refused when `asked` sets a daily AI limit above what the person's admin lets them spend.
+fn within_cap(app: &App, asked: &Map<String, Value>) -> Result<(), Problem> {
+    let (Some(cap), Some(asked)) =
+        (app.assistant.daily_limit_cap(), asked.get(preferences::AI_DAILY_LIMIT).and_then(Value::as_f64))
+    else {
+        return Ok(());
+    };
+    if asked > cap {
+        return Err(Problem::refused(OVER_CAP));
+    }
+    Ok(())
+}
+
+/// The preferences' answer, its daily AI limit the one in force where the person's admin caps it.
+fn in_force(app: &App, mut answer: Value) -> Value {
+    if app.assistant.daily_limit_cap().is_some()
+        && let Some(said) = answer.get_mut("preferences").and_then(Value::as_object_mut)
+    {
+        said.insert(preferences::AI_DAILY_LIMIT.to_owned(), preferences::dollars(app.assistant.daily_limit_usd()));
+    }
+    answer
 }
 
 /// `ChangedPreferences`: each preference the body names, as its schema reads it, in the schema's order.

@@ -15,10 +15,15 @@
 //! Settings takes effect at once; a 1Password read is kept for the process as an account's password is, and a Keychain
 //! read for each version of the item the file names, forgotten as Settings keeps the key again or takes it out. The
 //! language model is made again only when what it was made for changes: the provider, its URL or its key.
+//!
+//! A webmail person's App (`Mode::Person`) has one key for each provider, the install's, read by its fixed name
+//! (`anthropic-api-key` for Claude) from the install's sealed items at each call, whatever the person's file names and
+//! whatever the environment holds, so a key the admin sets or clears reaches every App at once. It spends at most what
+//! the admin lets that person spend in a day (`AiConfig`).
 
 use std::sync::{Arc, Mutex};
 
-use mm_accounts::credential::{CredentialRef, Style, api_key_who, key_written_in};
+use mm_accounts::credential::{CredentialRef, Style, api_key_item, api_key_who, key_written_in};
 use mm_accounts::keychain_reads::KeychainReads;
 use mm_accounts::one_password::OpReads;
 use mm_accounts::ports::ConfigFile;
@@ -50,7 +55,7 @@ use mm_calendar::agenda::Agenda;
 use mm_discovery::query::QuerySpec;
 use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::errors::Fault;
-use mm_kernel::seams::{Clock, Outside, Secret};
+use mm_kernel::seams::{Clock, Keychain, Outside, Secret};
 use mm_kernel::zone::Zone;
 use mm_mailbox::fetching::{Fetching, FetchingParts};
 use mm_mailbox::folders::Folders;
@@ -66,6 +71,8 @@ use crate::wiring::AiConfig;
 
 const CONFIG: &str = providers::CONFIG;
 const ENVIRONMENT: &str = "ANTHROPIC_API_KEY";
+/// Where a webmail person's App finds its key: the install's sealed items.
+const INSTALL: &str = "the install";
 
 /// What a language model was made for: the provider, the URL it is reached at, its key, and the model in force. A
 /// new one is a new language model, so a breaker a refused key opened on the last is closed by another choice of
@@ -97,6 +104,8 @@ pub(crate) struct ApiEngine {
     /// Whether this is a webmail person's App, whose AI is reached only where the install says (`fixed_url`): the
     /// install's key never goes to a URL the person chose.
     person: bool,
+    /// In a webmail person's App, the keychain the install's AI keys are read from (`LayeredKeychain`), at each call.
+    install_keys: Option<Arc<dyn Keychain>>,
     made: Mutex<Option<(MadeFor, Arc<dyn LanguageModel>)>>,
 }
 
@@ -136,14 +145,21 @@ impl ApiEngine {
 
     /// Whether the key the config file names for `provider` is one written there itself, which is never used.
     fn key_in_file(&self, provider: AiProvider) -> bool {
-        self.file.read().is_ok_and(|raw| raw.get(api_key_who(provider)).is_some_and(key_written_in))
+        self.install_keys.is_none()
+            && self.file.read().is_ok_and(|raw| raw.get(api_key_who(provider)).is_some_and(key_written_in))
     }
 
     /// `provider`'s API key and where it was looked for, the key empty when there is none. The config file wins, so a
     /// MailMind-only key isn't shadowed by one the shell exports for other tools; only Claude's has the environment
     /// after it.
+    /// In a webmail person's App, the install's key for `provider` alone, by its fixed name.
     fn key(&self, provider: AiProvider) -> (Secret, &'static str) {
         let none = || Secret::new(String::new());
+        if let Some(install) = &self.install_keys {
+            let found = install.find(api_key_item(provider)).ok().flatten();
+            let key = found.map(|k| mm_kernel::text::strip(k.expose()).to_owned()).unwrap_or_default();
+            return (Secret::new(key), INSTALL);
+        }
         match self.config_key(provider) {
             Err(_) => (none(), CONFIG),
             Ok(Some(key)) => (key, CONFIG),
@@ -317,6 +333,10 @@ pub(crate) struct Parts {
     pub(crate) local_ai: Arc<dyn LocalServers>,
     /// Whether this is a webmail person's App (`Mode::Person`): its AI goes only where the install says.
     pub(crate) person: bool,
+    /// In a webmail person's App, where the install's AI keys are read: their keychain (`LayeredKeychain`).
+    pub(crate) install_keys: Option<Arc<dyn Keychain>>,
+    /// In a webmail person's App, the most their admin lets them spend on AI in a day.
+    pub(crate) limit: Option<crate::install_config::AdminLimit>,
 }
 
 /// Every AI call, and how AI stands.
@@ -351,6 +371,8 @@ pub struct Assistant {
     pub finder: Arc<Finder>,
     /// The AI in force, for the startup log's line.
     engine: Arc<ApiEngine>,
+    /// AI's settings: the daily limit in force, and the most a person may set (`AiConfig`).
+    settings: Arc<AiConfig>,
 }
 
 /// The API routes a hidden tab fetches on its own, which say nothing of someone being here.
@@ -388,6 +410,8 @@ impl Assistant {
             zone,
             local_ai,
             person,
+            install_keys,
+            limit,
         } = parts;
         let around = Arc::new(Surroundings::over(&database, folders.clone(), config.clone(), &outside, &clock, &zone));
         let engine = Arc::new(ApiEngine {
@@ -397,10 +421,17 @@ impl Assistant {
             outside,
             environment: environment.clone(),
             person,
+            install_keys,
             made: Mutex::new(None),
         });
-        let settings = Arc::new(AiConfig { file: config, environment_key: environment.anthropic_key().is_some() });
-        let budget = Arc::new(Budget { ledger: database.clone(), settings, clock: clock.clone(), zone: zone.clone() });
+        let settings =
+            Arc::new(AiConfig { file: config, environment_key: environment.anthropic_key().is_some(), admin: limit });
+        let budget = Arc::new(Budget {
+            ledger: database.clone(),
+            settings: settings.clone(),
+            clock: clock.clone(),
+            zone: zone.clone(),
+        });
         let usage = Arc::new(mm_assistant::usage::UsageReport::new(database.clone(), clock.clone(), zone.clone()));
         let governor = Arc::new(CostGovernor::new(budget.clone(), clock.clone()));
         let catalog = Arc::new(Catalog::new(engine.clone()));
@@ -465,7 +496,19 @@ impl Assistant {
             catalog,
             finder,
             engine,
+            settings,
         }
+    }
+
+    /// The most a person may set as their daily AI limit, in dollars: what their admin lets them spend, in a webmail
+    /// person's App; None elsewhere, where only the page's own bound holds.
+    pub fn daily_limit_cap(&self) -> Option<f64> {
+        self.settings.cap()
+    }
+
+    /// The daily AI limit in force, in dollars: the person's own, at most what their admin lets them spend.
+    pub fn daily_limit_usd(&self) -> f64 {
+        self.settings.dollars()
     }
 
     /// Someone is here, for the cost governor's presence gate on drafting ahead: any request to the API that got past

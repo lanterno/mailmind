@@ -115,7 +115,7 @@ fn assemble(mode: Mode) -> Assembled {
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
     };
     let settings = Settings { home: home.path().to_path_buf() };
-    let assembly = Assembly { own: Own::loopback(8721), mode };
+    let assembly = Assembly { own: Own::loopback(8721), mode, limit: None };
     let app = App::assemble_with(&install_environment(), &settings, home.path().join("dist"), &assembly, &seams)
         .map_err(|not| not.why)
         .unwrap();

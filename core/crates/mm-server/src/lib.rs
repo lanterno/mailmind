@@ -28,6 +28,8 @@ pub mod front;
 // A webmail person's tokens for their mailbox: refreshed one at a time, the rotated refresh token sealed before use.
 pub mod gates;
 pub mod install_tokens;
+// A webmail install's own settings, which its admin sets: each person's AI limit, how long a removed person is kept.
+pub mod install_config;
 pub mod json;
 // Where the log goes: standard error, and mailmind.log in the data folder.
 pub mod logging;

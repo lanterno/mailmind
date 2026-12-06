@@ -49,11 +49,33 @@ impl mm_mailbox::ports::AccountBook for KnownAccounts {
     }
 }
 
-/// AI's settings: the config file's, and whether the environment gives a key.
+/// AI's settings: the config file's, and whether the environment gives a key. In a webmail person's App, the daily
+/// limit in force is the person's own (the file's `ai_daily_limit_usd`) at most what their admin lets them spend
+/// (`admin`), and the admin's alone where the person set none.
 #[derive(Debug)]
 pub(crate) struct AiConfig {
     pub(crate) file: Arc<dyn mm_accounts::ports::ConfigFile>,
     pub(crate) environment_key: bool,
+    pub(crate) admin: Option<crate::install_config::AdminLimit>,
+}
+
+impl AiConfig {
+    /// The most this person may spend on AI in a day, as their admin set it: None outside a webmail person's App.
+    pub(crate) fn cap(&self) -> Option<f64> {
+        self.admin.as_ref().map(crate::install_config::AdminLimit::dollars)
+    }
+
+    /// The daily limit in force, in dollars.
+    pub(crate) fn dollars(&self) -> f64 {
+        let raw = self.file.read().unwrap_or_default();
+        let own = raw.get(mm_accounts::preferences::AI_DAILY_LIMIT);
+        let read = mm_assistant::limits::daily_limit_usd(own);
+        match (own, self.cap()) {
+            (Some(_), Some(cap)) => read.min(cap),
+            (None, Some(cap)) => cap,
+            (_, None) => read,
+        }
+    }
 }
 
 impl mm_assistant::ports::AiSettings for AiConfig {
@@ -62,6 +84,9 @@ impl mm_assistant::ports::AiSettings for AiConfig {
     }
 
     fn daily_limit(&self) -> Result<Option<serde_json::Value>, Fault> {
+        if self.admin.is_some() {
+            return Ok(Some(json!(self.dollars())));
+        }
         Ok(self.file.read()?.remove("ai_daily_limit_usd"))
     }
 }

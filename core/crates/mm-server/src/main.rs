@@ -106,7 +106,7 @@ async fn serve(port: u16) -> Result<(), String> {
     if let Some(sign_in) = people_mode {
         return serve_people(server, port, &environment, sign_in, seams).await;
     }
-    let assembly = Assembly { own: Own { port, public }, mode: Mode::Desktop };
+    let assembly = Assembly { own: Own { port, public }, mode: Mode::Desktop, limit: None };
     let app = Arc::new(App::assemble_with(&environment, &settings, dist, &assembly, &seams)?);
     // The background work: the change queue's worker and the jobs, which the served suites never start.
     let workers =
