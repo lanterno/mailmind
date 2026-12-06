@@ -15,7 +15,12 @@ its back channel alike. It answers:
 - GET /auth/userinfo with the access token as a bearer: who it was given to, 403 for an account disabled, 401 for one
   deleted or a token unknown or expired;
 - GET /auth/jwks.json: its one P-256 key, `kid` "default";
-- GET /auth/logout: back to `post_logout_redirect_uri`.
+- GET /auth/logout: back to `post_logout_redirect_uri`;
+- POST /jmap/ with the install's read-only API key (API_KEY) as a bearer: Stalwart's directory, as
+  mm-stalwart's `directory` lists it, `x:Account/query` a page at a time and `x:Account/get` of that page's ids, each
+  person a `User` with their roles (`{"@type": "User"}`, or the built-in Admin role's `{"@type": "Admin"}`), their own
+  permissions (`authenticate` taken away while they are disabled), the bytes their mail takes and their quota. An
+  account deleted is left out. Any other key is refused (401).
 
 The client registered is CLIENT, with SECRET and the one redirect URI `redirect` names. Where a sign-in goes back to is
 that URI; with `back_to` set (`send_back_to`), its origin is swapped for that one, as a name resolving to this machine
@@ -24,7 +29,8 @@ through the install's proxy would take a browser there: the suites reach the ser
 People: ada@ and bob@example.test (PEOPLE), with numeric subjects as Stalwart's are. ID tokens carry the times of
 `now()`, the served program's frozen clock. The control API, for a test: `disable` and `enable` an account, `delete` it,
 `expire_tokens` (every access and refresh token handed out so far, or one person's), `expire_access` (the access
-tokens alone), and `change_email` (a subject that comes back with another address). `holder` says whose mailbox an
+tokens alone), `change_email` (a subject that comes back with another address), `make_admin` (the built-in Admin
+role given) and `permit` (permissions of their own, the role left as it was). `holder` says whose mailbox an
 access token opens, which the fake IMAP and SMTP servers take token logins by. `requests` keeps each request's method and path, in order.
 """
 import base64
@@ -34,7 +40,7 @@ import json
 import secrets
 import socket
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -50,6 +56,9 @@ KID = "default"
 ACCESS_SECONDS = 3600
 ID_SECONDS = 900
 SCOPE = "openid offline_access urn:ietf:params:oauth:scope:mail"
+API_KEY = "stalwart-api-key-for-tests"              # fictional; the read-only API key the directory is listed with
+# Stalwart's alphabet for an account's id: the number its subject is, five bits a letter, the most significant first.
+ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz792013"
 
 
 @dataclass
@@ -60,12 +69,26 @@ class Person:
     password: str
     disabled: bool = False
     deleted: bool = False
+    roles: dict = field(default_factory=lambda: {"@type": "User"})
+    permissions: dict = field(default_factory=lambda: {"@type": "Inherit"})
+    used: int = 0
+    quota: int | None = None
 
 
 PEOPLE = {
     "ada@example.test": Person("2", "ada@example.test", "Ada Test", "ada-password-for-tests"),
     "bob@example.test": Person("4", "bob@example.test", "Bob Test", "bob-password-for-tests"),
 }
+
+
+def account_id(sub):
+    """The id Stalwart names the account whose subject is `sub` by."""
+    number, letters = int(sub), ""
+    while True:
+        letters = ID_ALPHABET[number % 32] + letters
+        number //= 32
+        if number == 0:
+            return letters
 
 
 def b64url(data):
@@ -81,6 +104,7 @@ class FakeOIDC:
 
     CLIENT = CLIENT
     SECRET = SECRET
+    API_KEY = API_KEY
 
     def __init__(self, redirect="https://webmail.example.test/auth/callback", now=_utc_now):
         self.redirect = redirect
@@ -183,6 +207,14 @@ class FakeOIDC:
         person.email = email
         self.people[email] = person
 
+    def make_admin(self, email):
+        """Give `email`'s account Stalwart's built-in Admin role."""
+        self.people[email].roles = {"@type": "Admin"}
+
+    def permit(self, email, permissions):
+        """Give `email`'s account `permissions` of its own (`{"sysAccountGet": True}`), its role left as it was."""
+        self.people[email].permissions = {"@type": "Merge", "enabledPermissions": dict(permissions)}
+
     def paths(self, method=None):
         """The paths asked, without their queries, in order: of `method`'s requests alone if it is given."""
         return [path.split("?")[0] for m, path in self.requests if method in (None, m)]
@@ -260,6 +292,8 @@ class FakeOIDC:
             return h._send(303, headers={"location": said["location"]})
         if path == "/auth/token":
             return h._send(*self._token(dict(parse_qsl(raw.decode("utf-8", "replace")))))
+        if path == "/jmap/":
+            return h._send(*self._jmap(h.headers.get("authorization", ""), raw))
         return h._send(404, {"type": "about:blank", "status": 404, "title": "Not Found"})
 
     def _form(self, query):
@@ -358,6 +392,36 @@ class FakeOIDC:
                          "detail": "You do not have enough permissions to access this resource."}
         return 200, {"sub": person.sub, "name": person.name, "preferred_username": person.email,
                      "email": person.email, "email_verified": True}
+
+    def _jmap(self, authorization, raw):
+        """The directory's page: the query's ids at its position, and the accounts they name."""
+        if not secrets.compare_digest(authorization, f"Bearer {API_KEY}"):
+            return 401, {"type": "about:blank", "status": 401, "title": "Unauthorized"}
+        try:
+            calls = {tag: (name, args) for name, args, tag in json.loads(raw or b"{}")["methodCalls"]}
+            query = calls["q"][1]
+            if calls["g"][0] != "x:Account/get":
+                raise KeyError("g")
+        except (ValueError, KeyError, TypeError):
+            return 400, {"type": "about:blank", "status": 400, "title": "Bad Request"}
+        people = sorted((p for p in self.people.values() if not p.deleted), key=lambda p: int(p.sub))
+        position, limit = int(query.get("position", 0)), int(query.get("limit", 100))
+        page = people[position:position + limit]
+        ids = [account_id(p.sub) for p in page]
+        listed = [self._account(p) for p in page]
+        return 200, {"methodResponses": [
+            ["x:Account/query", {"ids": ids, "position": position, "total": len(people), "queryState": "s1"}, "q"],
+            ["x:Account/get", {"list": listed, "notFound": [], "state": "s1"}, "g"],
+        ], "sessionState": "s1"}
+
+    @staticmethod
+    def _account(person):
+        permissions = person.permissions
+        if person.disabled:
+            permissions = {"@type": "Merge", "disabledPermissions": {"authenticate": True}}
+        return {"@type": "User", "id": account_id(person.sub), "emailAddress": person.email, "roles": person.roles,
+                "permissions": permissions, "usedDiskQuota": person.used,
+                "quotas": {} if person.quota is None else {"maxDiskQuota": person.quota}}
 
     def start(self):
         self._thread.start()

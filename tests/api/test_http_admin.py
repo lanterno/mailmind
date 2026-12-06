@@ -1,0 +1,191 @@
+"""The install's admin routes, against the served program in people mode (served.served_people) and the fake provider,
+which lists its people as Stalwart's directory does (fakes/oidc_server.py's JMAP): only a person holding Stalwart's
+built-in Admin role is answered, each change carries the session's CSRF token and is rate limited, a limit the admin
+sets reaches the person's App, the AI key set is never echoed, and the log names each change by its class alone.
+
+Who is an admin is kept for a minute (`CACHED`), and the served program's clock is frozen, so each test gives the roles
+before anyone asks."""
+import json
+
+import pytest
+
+import conftest
+import guard
+import served
+from app_client import AppClient
+from fakes.oidc_server import FakeOIDC
+
+ADA = "ada@example.test"
+BOB = "bob@example.test"
+PEOPLE = "/api/admin/people"
+LIMIT = "/api/admin/people/limit"
+AI_KEY = "/api/admin/ai-key"
+AI_KEY_CLEAR = "/api/admin/ai-key/clear"
+RETENTION = "/api/admin/retention"
+# mm-server, routes/admin.rs: POSTS_BURST, the changes a session may make at once.
+POSTS_BURST = 30
+KEY = "sk-ant-api03-admin-set-for-tests"            # fictional
+
+
+@pytest.fixture
+def webmail(tiny_build, tmp_path_factory):
+    # The install's read-only API key, sealed as install.sh seals it, which the directory is listed with.
+    guard.KEYCHAIN.add("stalwart-api-key", FakeOIDC.API_KEY, replace=True)
+    with served.served_people(tiny_build, tmp_path_factory, conftest.NOW, conftest._home) as server:
+        yield server
+
+
+def signed_in(webmail, email):
+    """A browser of its own on the same install, `email` signed in on it."""
+    browser = AppClient(webmail.port)
+    back = browser.sign_in(webmail.provider, email)
+    assert back.status == 303, back
+    return browser
+
+
+def admin(webmail):
+    """ada, given the built-in Admin role and signed in; bob signed in too, so both have their mail open."""
+    webmail.provider.make_admin(ADA)
+    webmail.sign_in(ADA)
+    return signed_in(webmail, BOB)
+
+
+def said(response):
+    """An answer's body as text."""
+    body = response.body
+    return json.dumps(body) if isinstance(body, (dict, list)) else bytes(body).decode("utf-8", "replace")
+
+
+def log_text(webmail):
+    with open(webmail.log_path, encoding="utf-8", errors="replace") as log:
+        return log.read()
+
+
+def test_someone_who_isnt_an_admin_is_refused_every_admin_route(webmail):
+    bob = signed_in(webmail, BOB)
+    assert bob.get(PEOPLE).status == 403
+    for path, body in ((LIMIT, {"email": BOB, "daily_limit_usd": 100}), (AI_KEY, {"key": KEY}),
+                       (AI_KEY_CLEAR, {}), (RETENTION, {"days": 7})):
+        refused = bob.post(path, body)
+        assert refused.status == 403, path
+        assert refused.headers.get("cache-control") == "no-store"
+    assert "anthropic-api-key" not in guard.KEYCHAIN.items()
+
+
+def test_a_person_with_account_permissions_alone_is_no_admin(webmail):
+    webmail.provider.permit(BOB, {"sysAccountGet": True, "sysAccountQuery": True, "sysAccountUpdate": True})
+    bob = signed_in(webmail, BOB)
+    assert bob.get(PEOPLE).status == 403
+    assert bob.post(RETENTION, {"days": 7}).status == 403
+
+
+def test_nobody_signed_in_is_sent_to_sign_in(webmail):
+    assert AppClient(webmail.port).get(PEOPLE).status == 401
+
+
+def test_an_admin_lists_everyone_the_directory_does(webmail):
+    admin(webmail)
+    webmail.provider.people[BOB].used = 2048
+    webmail.provider.people[BOB].quota = 104857600
+    listed = webmail.get(PEOPLE)
+    assert listed.status == 200
+    assert listed.headers.get("cache-control") == "no-store"
+    people = {person["email"]: person for person in listed.json["people"]}
+    assert set(people) == {ADA, BOB}
+    assert people[ADA]["admin"] is True and people[BOB]["admin"] is False
+    assert people[BOB]["opened"] is True and people[BOB]["disabled"] is False
+    assert (people[BOB]["used_bytes"], people[BOB]["quota_bytes"]) == (2048, 104857600)
+    assert people[ADA]["quota_bytes"] is None
+    assert people[BOB]["ai_spent_today_micros"] == 0
+    assert people[BOB]["ai_daily_limit_usd"] == 15.0
+    assert listed.json["complete"] is True
+    assert listed.json["retention_days"] == 30
+    assert listed.json["ai_key_set"] is False
+
+
+def test_a_change_without_the_sessions_token_or_with_another_persons_is_refused(webmail):
+    bob = admin(webmail)
+    assert webmail.post(RETENTION, {"days": 10}, headers={"X-CSRF-Token": ""}).status == 403
+    assert webmail.post(RETENTION, {"days": 10}, headers={"X-CSRF-Token": bob.csrf}).status == 403
+    assert webmail.post(RETENTION, {"days": 10}, headers={"Origin": "https://elsewhere.example.test"}).status == 403
+    assert webmail.get(PEOPLE).json["retention_days"] == 30
+    assert webmail.post(RETENTION, {"days": 10}).status == 200
+    assert webmail.get(PEOPLE).json["retention_days"] == 10
+
+
+def test_a_session_makes_thirty_changes_a_minute_then_waits(webmail):
+    admin(webmail)
+    for _ in range(POSTS_BURST):
+        assert webmail.post(RETENTION, {"days": 8}).status == 200
+    turned = webmail.post(RETENTION, {"days": 9})
+    assert turned.status == 429
+    assert int(turned.headers["retry-after"]) >= 1
+    assert webmail.get(PEOPLE).json["retention_days"] == 8
+    # Another admin session has a bucket of its own.
+    other = signed_in(webmail, ADA)
+    assert other.post(RETENTION, {"days": 9}).status == 200
+
+
+def test_a_limit_the_admin_sets_reaches_the_persons_app(webmail):
+    bob = admin(webmail)
+    assert bob.get("/api/preferences").json["preferences"]["ai_daily_limit_usd"] == 15.0
+    set_ = webmail.post(LIMIT, {"email": BOB, "daily_limit_usd": 2.5})
+    assert set_.status == 200 and set_.json["ai_daily_limit_usd"] == 2.5
+    assert bob.get("/api/preferences").json["preferences"]["ai_daily_limit_usd"] == 2.5
+    assert bob.post("/api/preferences", {"ai_daily_limit_usd": 5}).status == 400
+    people = {person["email"]: person for person in webmail.get(PEOPLE).json["people"]}
+    assert people[BOB]["ai_daily_limit_usd"] == 2.5 and people[ADA]["ai_daily_limit_usd"] == 15.0
+    # Back to the install's default; someone the directory doesn't list, and a limit that can't be one, refused.
+    assert webmail.post(LIMIT, {"email": BOB, "daily_limit_usd": None}).json["ai_daily_limit_usd"] == 15.0
+    assert webmail.post(LIMIT, {"email": "nobody@example.test", "daily_limit_usd": 3}).status == 404
+    assert webmail.post(LIMIT, {"email": BOB, "daily_limit_usd": 0}).status == 400
+    assert webmail.post(LIMIT, {"email": BOB}).status == 400
+
+
+def test_the_ai_key_set_is_sealed_and_never_echoed(webmail):
+    admin(webmail)
+    set_ = webmail.post(AI_KEY, {"key": KEY})
+    assert set_.status == 200 and set_.json == {"ok": True, "ai_key_set": True}
+    assert KEY not in said(set_)
+    assert guard.KEYCHAIN.items()["anthropic-api-key"] == KEY
+    listed = webmail.get(PEOPLE)
+    assert listed.json["ai_key_set"] is True and KEY not in said(listed)
+    assert webmail.post(AI_KEY, {"key": "two\nlines"}).status == 400
+    assert webmail.post(AI_KEY, {"key": ""}).status == 400
+    assert guard.KEYCHAIN.items()["anthropic-api-key"] == KEY
+    cleared = webmail.post(AI_KEY_CLEAR)
+    assert cleared.status == 200 and cleared.json == {"ok": True, "ai_key_set": False}
+    assert "anthropic-api-key" not in guard.KEYCHAIN.items()
+    assert KEY not in log_text(webmail)
+
+
+def test_a_waiting_period_under_seven_days_is_refused(webmail):
+    admin(webmail)
+    refused = webmail.post(RETENTION, {"days": 3})
+    assert refused.status == 400
+    assert webmail.post(RETENTION, {"days": 3651}).status == 400
+    assert webmail.get(PEOPLE).json["retention_days"] == 30
+    kept = webmail.post(RETENTION, {"days": 7})
+    assert kept.status == 200 and kept.json == {"ok": True, "retention_days": 7}
+
+
+def test_a_role_taken_away_is_seen_once_reconcile_lists_the_directory(webmail):
+    admin(webmail)
+    assert webmail.get(PEOPLE).status == 200
+    webmail.provider.people[ADA].roles = {"@type": "User"}
+    assert webmail.get(PEOPLE).status == 200, "what the directory said is kept for a minute"
+    webmail.reconcile()
+    assert webmail.get(PEOPLE).status == 403
+
+
+def test_the_log_names_each_change_by_its_class_and_no_address(webmail):
+    admin(webmail)
+    assert webmail.post(LIMIT, {"email": BOB, "daily_limit_usd": 4}).status == 200
+    assert webmail.post(AI_KEY, {"key": KEY}).status == 200
+    assert webmail.post(AI_KEY_CLEAR).status == 200
+    assert webmail.post(RETENTION, {"days": 14}).status == 200
+    log = log_text(webmail)
+    audit = [line.split("[admin] ", 1)[1] for line in log.splitlines() if "[admin] " in line]
+    assert audit == [f"an admin changed the install: {what}"
+                     for what in ("limit_set", "ai_key_set", "ai_key_cleared", "retention_set")]
+    assert "@example.test" not in log and KEY not in log

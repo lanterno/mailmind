@@ -84,7 +84,12 @@ def test_nobody_signed_in_reaches_any_route(webmail):
 
 def test_the_fronts_own_routes_need_no_session_but_sign_out_does(webmail):
     front = {(method, path) for method, path, _ in route_tables.front_routes()}
-    assert front == {("GET", "/auth/login"), ("GET", "/auth/callback"), ("POST", "/auth/logout")}
+    admin = {("GET", "/api/admin/people"), ("POST", "/api/admin/people/limit"), ("POST", "/api/admin/ai-key"),
+             ("POST", "/api/admin/ai-key/clear"), ("POST", "/api/admin/retention")}
+    assert front == {("GET", "/auth/login"), ("GET", "/auth/callback"), ("POST", "/auth/logout")} | admin
+    for method, path in sorted(admin):      # the admin routes are a signed-in admin's (test_http_admin.py)
+        status, headers, body = asked(webmail, method, path)
+        assert signed_out_rightly(method, path, status, headers, body), (method, path, status)
     status, headers, _ = asked(webmail, "GET", "/auth/login", {"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate"})
     assert status == 302 and headers["location"].startswith(webmail.provider.issuer + "/login?")
     status, _, _ = asked(webmail, "GET", "/auth/callback?state=forged&code=forged",
