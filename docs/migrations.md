@@ -68,8 +68,8 @@ The database's code is `mm-store` (`core/crates/mm-store`); `App::assemble` read
 - `mailmind-server db check-upgrade [--db PATH]` (`just db-check-upgrade`, `mm_store::upgrade_check`) migrates a read-only copy and
   prints only per-table row counts and integrity verdicts. A foreign-key problem the database
   already held (an orphaned body or summary from before foreign keys were on) is reported by
-  table and passes; one the migrations add fails. It exits 0 when every check passed, 1 when one didn't and 2 when
-  there was nothing it could check. The owner runs it on the real database before
+  table and passes; one the migrations add fails. It exits 0 when every check passed, 1 when one didn't or it couldn't
+  start (its settings, the install's key file), and 2 only when there was nothing it could check. The owner runs it on the real database before
   an upgrade; no agent does.
 - `mailmind-server db compact [--db PATH]` and `db rethread [--db PATH]` (`mm_store::maintenance`) change the database
   itself, and only one at this build's version: an older one is the next start's to upgrade first. `compact` is
