@@ -721,6 +721,18 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   left and what they spent on AI today; each one's daily AI limit ($15 unless the admin sets another); the install's
   Claude API key, which everyone's AI uses, sealed on the server and never shown again; and the waiting period. Each
   change carries the session's CSRF token, and the log says only its kind and a count.
+- **Each webmail install backs itself up every night,** to a Cloudflare R2 bucket of its own: Stalwart's mail, accounts
+  and settings, and a checked snapshot of each person's MailMind database, taken while it runs. restic encrypts it all
+  under a password derived from the install key, which only the customer's admin holds beside the server, so the
+  bucket's token opens nothing. 14 daily, 8 weekly and 12 monthly backups are kept, and a twentieth of them is read
+  back each month. `restore.sh` brings an install back into fresh volumes, checking each person's database before
+  anything starts; an update backs up first, checks its migrations on a copy and goes back to the version before if
+  the new one doesn't come up; and CI backs an install up and restores it on every run
+  ([docs/installing.md](docs/installing.md#backups), [docs/security.md](docs/security.md#a-webmail-installs-backups)).
+- **The install is watched every five minutes,** and what goes wrong reaches our team through healthchecks.io as fixed
+  codes, never a person or an address: the disk, the certificates, Caddy, Stalwart's IMAP and SMTP, MailMind's health
+  and its people whose mail won't sync, a refused look at Stalwart's accounts, a backup more than a day old, a panic.
+  `status.sh` says the same in sentences for the customer's admin ([docs/admin-guide.md](docs/admin-guide.md)).
 - **Your Bridge password goes only to Bridge.** Bridge's certificate is pinned the first
   time MailMind connects, so something else listening on its port while it's down gets no
   password, over IMAP or SMTP. A changed certificate shows in Settings, to trust or not.
