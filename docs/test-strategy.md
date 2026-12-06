@@ -76,7 +76,7 @@ runs: examples, recorded answers (`mm-compose/tests/fixtures/resume_oracle.json`
 (`mm-imap/tests/quoting.rs`). It has no property-testing library, no fuzzing and no benchmarks of its own.
 
 - **Property tests in Rust** (`proptest`) for every parser and every rule with an algebra: addresses, the search
-  grammar, threading, MIME and its parameters (ROADMAP #48), ICS and recurrence, relative times, the sanitizer's
+  grammar, threading, MIME and its parameters, ICS and recurrence, relative times, the sanitizer's
   invariants.
 - **Fuzz targets** (`cargo-fuzz`, under `core/fuzz/`) for whatever reads bytes from outside: an IMAP response, a MIME
   message, an ICS file, HTML and CSS bodies, a List-Unsubscribe header, the search grammar, Markdown, the served protocol.

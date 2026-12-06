@@ -51,12 +51,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   `bound::Names`), two tallies of a sender (`StoredTally`, `ContactMail::card`), two writers of the undo stack
   (`blocks::push_undo`, `mailbox_commands`), and three integer readers beside `mm_kernel::parsed::as_int` (`query::as_int`,
   `body::as_int`, `schema::number`). Keep one of each.
-- **The rarer broken MIME parameters** · low value · effort M · [#48](https://github.com/lanterno/mailmind/issues/48) — A scan of the `name` and
-  `filename` parameters found broken mail the core reads in ways worth a second look: a stray
-  quote in an earlier parameter, a value or name starting with a tspecial, `*` or `\`, an apostrophe in an unquoted value,
-  an unclosed comment in the type, and three two-byte boundary cases. Decide each by the RFCs and mail clients, and mend
-  the core where its reading isn't the sound one. Then save and reopen a draft built over each (no draft is known to
-  reopen differently yet).
 - **Maintenance the command line did** · low value · effort S · [#87](https://github.com/lanterno/mailmind/issues/87) — Nothing moves every account's
   password into the Keychain at once, says whether each credential resolves without a sync, or shows AI spending by
   day as a table. Decide which are wanted, as subcommands of `mailmind-server` (as `db compact` and `db rethread`

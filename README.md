@@ -191,6 +191,11 @@ and the AI provider you chose (Claude by default).
 - **An email attached to an email stays one file.** Its chip shows its real size, the download
   is the whole message as an `.eml`, and a forward carries it intact. Its text and its files
   aren't taken for the outer message's.
+- **Broken mail reads as a mail client reads it.** A part's parameters are read as RFC 822 lexes them: a stray quote
+  or a name that is none (`*name=`, `name"=`) names no file, so the part shows as the text it is, while a value
+  written without quotes (`name=/a.pdf`, `name=a'.pdf`, an encoded word) names the file as written. A comment in a
+  type is left out, closed or not, and a boundary of blanks alone splits at lines of two dashes, as an empty one does.
+  A draft saved with any such file opens again with it.
 - **Summarize this sender** — an AI summary of one sender's recent threads, from their contact card, on your click.
 - **Who wrote this, at a glance.** Opening a message shows who the sender is and how much you've written, and warns
   when Reply-To leaves their organisation. The warning sits outside the mail, where a message can't forge or hide it.
