@@ -112,46 +112,22 @@ def test_stalwart_s_issuer_is_its_public_name(install):
 
 # ── Registration ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-REGISTER = ["/auth/register", "/auth/register/", "//auth//register", "/AUTH/REGISTER", "/auth/%72egister",
-            "/auth/register?x", "/auth/%2fregister", "/auth/./register"]
-
-
 @pytest.mark.install
 @pytest.mark.parametrize("name", STALWART_NAMES)
 def test_registering_a_client_is_refused_at_every_spelling_and_makes_none(install, name):
-    asked = json.dumps({"redirect_uris": ["https://rebound.example.test/cb"], "client_name": "not ours"})
-    for path in REGISTER:
-        answer = install.curl(f"https://{name}{path}", at=install.outside, method="POST", body=asked)
+    for path, answer in install.register(name):
         assert answer.status == 403, (path, answer)
-    (_, clients, _), = install.admin_jmap([["x:OAuthClient/get", {"properties": ["clientId"]}, "c"]])
-    assert [client["clientId"] for client in clients["list"]] == [CLIENT_ID]
+    assert install.client_ids() == [CLIENT_ID]
 
 
 # ── Stalwart's API key, its back channel and PROXY ───────────────────────────────────────────────────────────────
 
 
-@pytest.fixture
-def api_key(install):
-    """The Authorization header of an API key made as install.sh's is (provision.sh): read-only, honoured from
-    127.0.0.1 alone. The install's own is sealed in MailMind's data, where no test reads it."""
-    (_, made, _), = install.admin_jmap([["x:ApiKey/set", {"create": {"key": {
-        "description": "the install's tests",
-        "permissions": {"@type": "Replace",
-                        "permissions": {"authenticate": True, "sysAccountGet": True, "sysAccountQuery": True}},
-        "allowedIps": {"127.0.0.1/32": True}}}}, "k"]])
-    key = made["created"]["key"]
-    yield "authorization: Bearer " + key["secret"]
-    install.admin_jmap([["x:ApiKey/set", {"destroy": [key["id"]]}, "d"]])
-
-
 @pytest.mark.install
 def test_the_api_key_answers_on_the_back_channel_and_nowhere_else(install, api_key):
-    calls = [["x:Account/query", {"filter": {}}, "q"]]
-    on_the_back_channel = install.jmap(calls, api_key)
+    on_the_back_channel, through_caddy, from_outside = install.api_key_asked(api_key)
     assert on_the_back_channel.status == 200, on_the_back_channel
-    through_caddy = install.jmap(calls, api_key, url=f"https://{MAIL}/jmap/", at=install.outside)
     assert through_caddy.status in (401, 403), through_caddy
-    from_outside = install.jmap(calls, api_key, url="http://mail.example.test:8080/jmap/", at=install.outside)
     assert from_outside.exit == 7, from_outside
 
 

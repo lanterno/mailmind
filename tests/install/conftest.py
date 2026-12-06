@@ -24,6 +24,10 @@ import pytest
 DEPLOY = pathlib.Path(__file__).resolve().parents[2] / "deploy"
 # Stalwart's back channel: MailMind's, and the admin's over an SSH tunnel.
 BACK_CHANNEL = "http://127.0.0.1:8080"
+MAIL = "mail.example.test"
+# Client registration, as a stranger would try it: every spelling Caddy and Stalwart must both refuse.
+REGISTER = ["/auth/register", "/auth/register/", "//auth//register", "/AUTH/REGISTER", "/auth/%72egister",
+            "/auth/register?x", "/auth/%2fregister", "/auth/./register"]
 
 
 def run(*args, check=True, timeout=60, **kwargs):
@@ -98,6 +102,25 @@ class Install:
     def environment(self, container):
         return json.loads(run("docker", "inspect", "-f", "{{json .Config.Env}}", container).stdout) or []
 
+    def register(self, name):
+        """(path, answer) for each spelling of OAuth client registration (REGISTER) posted to `name` from outside."""
+        asked = json.dumps({"redirect_uris": ["https://rebound.example.test/cb"], "client_name": "not ours"})
+        return [(path, self.curl(f"https://{name}{path}", at=self.outside, method="POST", body=asked))
+                for path in REGISTER]
+
+    def client_ids(self):
+        """The OAuth clients Stalwart knows, by id."""
+        (_, clients, _), = self.admin_jmap([["x:OAuthClient/get", {"properties": ["clientId"]}, "c"]])
+        return [client["clientId"] for client in clients["list"]]
+
+    def api_key_asked(self, api_key):
+        """(on the back channel, through Caddy, on the back channel's port from outside): the answers to one JMAP
+        request made with the API key header `api_key` each way."""
+        calls = [["x:Account/query", {"filter": {}}, "q"]]
+        return (self.jmap(calls, api_key),
+                self.jmap(calls, api_key, url=f"https://{MAIL}/jmap/", at=self.outside),
+                self.jmap(calls, api_key, url=f"http://{MAIL}:8080/jmap/", at=self.outside))
+
 
 def _outside():
     """The address this machine's packets leave from: a route lookup, which sends nothing."""
@@ -114,6 +137,20 @@ def install(tmp_path_factory):
                 cwd=DEPLOY)
     ca.write_text(found.stdout)
     return Install(ca=ca, outside=_outside(), admin_file=os.environ["MAILMIND_INSTALL_ADMIN_FILE"])
+
+
+@pytest.fixture
+def api_key(install):
+    """The Authorization header of an API key made as install.sh's is (provision.sh): read-only, honoured from
+    127.0.0.1 alone. The install's own is sealed in MailMind's data, where no test reads it."""
+    (_, made, _), = install.admin_jmap([["x:ApiKey/set", {"create": {"key": {
+        "description": "the install's tests",
+        "permissions": {"@type": "Replace",
+                        "permissions": {"authenticate": True, "sysAccountGet": True, "sysAccountQuery": True}},
+        "allowedIps": {"127.0.0.1/32": True}}}}, "k"]])
+    key = made["created"]["key"]
+    yield "authorization: Bearer " + key["secret"]
+    install.admin_jmap([["x:ApiKey/set", {"destroy": [key["id"]]}, "d"]])
 
 
 # ── install.sh on stand-ins, which runs everywhere ───────────────────────────────────────────────────────────────
