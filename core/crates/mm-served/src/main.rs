@@ -24,7 +24,8 @@
 //! Keychain's. Each person's App meets the world through `PersonOutside` over the tripwire, reaching the install's
 //! mail host and the fakes on loopback, by name alone (`Outside` is told no port), and resolving no other name. Its
 //! clock is frozen, no App runs workers, and the only lines it answers are `clock`, `settle` (every open App's
-//! requests) and `check`.
+//! requests), `check`, and `open`, which answers `open <n>`: how many people's Apps are open, so a test can tell one
+//! was closed.
 //!
 //! With MAILMIND_TEST_LIVE set it is `just demo`'s server instead (tests/support/demo.py): the system's clock in place
 //! of the frozen one (MAILMIND_TEST_NOW isn't read) and the background work started, as `mailmind-server` starts it,
@@ -279,6 +280,7 @@ fn serve_people(
                 "ok".to_owned()
             }
             "check" => checked(tripwire),
+            "open" => format!("open {}", people.ids().iter().filter(|id| people.get(id).is_some()).count()),
             other => format!("unknown command {other:?} in people mode"),
         };
         say(&answer);
