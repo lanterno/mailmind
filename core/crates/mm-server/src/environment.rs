@@ -326,13 +326,20 @@ impl Environment {
 
     /// How the install signs people in, from MAILMIND_SIGN_IN_ISSUER and the variables beside it: None when the
     /// issuer is unset or empty, which is one App and no sign-in. The issuer must be an `https://` origin, or an
-    /// `http://` one on loopback (a test's); a port must be a whole number from 1 to 65535. A refusal names the
-    /// variable and says what is wrong, never what it holds.
+    /// `http://` one on loopback (a test's), written as the provider writes its own (lower case, with no `/` at its
+    /// end): discovery's issuer, and every ID token's, must be it exactly. A port must be a whole number from 1 to
+    /// 65535. A refusal names the variable and says what is wrong, never what it holds.
     pub fn sign_in(&self) -> Result<Option<SignInSettings>, String> {
         let given = |name: &str| self.raw(name).map(str::trim).filter(|value| !value.is_empty());
         let Some(issuer) = given(SIGN_IN_ISSUER) else { return Ok(None) };
         let host = origin_host(issuer)
             .ok_or_else(|| format!("{SIGN_IN_ISSUER} is not an https origin (https://mail.example.test)"))?;
+        if issuer.ends_with('/') || issuer.bytes().any(|b| b.is_ascii_uppercase()) {
+            return Err(format!(
+                "{SIGN_IN_ISSUER} must be in lower case with no / at its end: the mail server's issuer is compared \
+                 with it exactly"
+            ));
+        }
         let port = |name: &str, default: u16| match given(name) {
             None => Ok(default),
             Some(value) => value
