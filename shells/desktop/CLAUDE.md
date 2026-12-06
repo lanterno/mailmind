@@ -25,7 +25,7 @@ just desktop bundle     # the installers for this system, under core/target/rele
 just desktop dev        # the app in debug, on the web shell's dev server
 just desktop check      # rustfmt and clippy on the app's Rust
 just desktop smoke      # the release app opens its list, scrolls nine tenths down and exits 0 once rows came
-just desktop measure    # macOS: launch to first rows and idle memory, on the release .app
+just desktop measure    # launch to first rows and idle memory; on Windows and Linux frame times too, judged
 ```
 
 ## Rules
@@ -42,4 +42,7 @@ just desktop measure    # macOS: launch to first rows and idle memory, on the re
 - **The page's title is a signal.** It changes once the first rows are in the DOM; `src-tauri/src/measure.rs`
   reports that with `MAILMIND_MEASURE` set, for `just desktop measure`. With `MAILMIND_MEASURE=scroll` it then
   scrolls the list from the webview itself and exits with what came (`just desktop smoke`, which CI runs on every
-  system). A window nobody sees, as on a locked Mac, may never scroll: run it with the screen on.
+  system). With `MAILMIND_MEASURE=frames` it scrolls a screen a frame, times 300 frames and exits with their 95th
+  percentile (`just desktop measure` on Windows and Linux, which CI runs and judges against `budgets.toml`'s
+  `[desktop]`). Each report also goes onto the end of the file `MAILMIND_MEASURE_LOG` names, as a Windows release
+  build has no standard error. A window nobody sees, as on a locked Mac, may never scroll: run it with the screen on.

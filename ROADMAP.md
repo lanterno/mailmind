@@ -65,9 +65,14 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   `ListKeysTests.testUnderANonLatinLayoutEachKeyIsTheOneItStandsOn` fails in some runs of the clients workflow's apple
   job (first on 29 November, two of three runs on 4 December) and passes on a Mac here. The job's "What each failing
   test found" step prints what the test found: read it off the next red run, then fix the test or the key handling.
-- **Measure the desktop app on Windows and Linux** · high value · effort S · [#12](https://github.com/lanterno/mailmind/issues/12) — CI shows only that their lists open and
-  scroll (`just desktop smoke`). Measure launch, idle memory and frame times on the runners, add budgets for each to
-  `budgets.toml`, and decide each platform's shell from them (see The desktop app).
+- **Measure the desktop app on Windows and Linux** · high value · effort S · [#12](https://github.com/lanterno/mailmind/issues/12) — `just desktop measure`
+  now measures launch to first rows, idle memory (the app's and its web view's own pages) and the 95th percentile of
+  frame times while scrolling a screen a frame, and the clients workflow's desktop job runs it on the Windows and Linux
+  runners, writing `windows_*` and `linux_*` numbers into its summary. Left: read them off the first run, add them to
+  `budgets.toml`'s `[desktop]` with a limit each (the owner's call: the Mac's are 800 ms and 200 MB), and decide each
+  platform's shell from them (see The desktop app). In Docker on an Apple silicon Mac, Linux under Xvfb idled at
+  202 MB (the app 53, WebKitWebProcess 129, WebKitNetworkProcess 21); its times there were taken under heavy load
+  and say nothing.
 - **A laid-out mail's own look in the page and on iPhone and iPad** · medium value · effort M · [#77](https://github.com/lanterno/mailmind/issues/77) — the Mac reader shows a
   mail its sender laid out on a white sheet in its own colours and type, wider, and drawn smaller when wider than the
   pane (`MailLook.isDesigned`, `FrameFit`). The page (`mailDoc.ts`) and the mobile reader keep one look and one measure.
