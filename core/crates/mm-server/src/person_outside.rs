@@ -9,7 +9,9 @@
 //! It reaches public hosts alone (`Reach`): a host's name is resolved, and one with any address on this machine, on a
 //! private network or one that only a cloud's machines reach is refused (`refused_address`): loopback, RFC 1918,
 //! CGNAT's 100.64/10, link-local (the metadata addresses 169.254.169.254 and fd00:ec2::254 among them), unique local,
-//! unspecified, broadcast and multicast. So a link in a person's mail (a one-click unsubscribe) or an AI provider's
+//! unspecified, broadcast and multicast, the blocks IANA keeps from the internet (192.0.0/24, the benchmarks'
+//! 198.18/15, the reserved 240/4 and IPv6's discard prefix), and an IPv6 address that carries a refused IPv4 one or goes
+//! through the install's own NAT64 (the local-use 64:ff9b:1::/48). So a link in a person's mail (a one-click unsubscribe) or an AI provider's
 //! address they typed reaches no service of the install's. The install's own mail host is reached whatever it
 //! resolves to: a person's IMAP and SMTP reach it alone, since they can add no other account. An allowed host is
 //! allowed on every port (`Outside` is told no port), so nothing else is ever allowed: not the back channel to the
@@ -92,8 +94,9 @@ fn bare(host: &str) -> String {
 }
 
 /// Whether a person's App may never reach `address`: one on this machine, on a private network, link-local (a
-/// cloud's metadata service among them), unique local, CGNAT's shared space, unspecified, broadcast or multicast; and
-/// an IPv6 address that carries one of those IPv4 addresses (mapped, compatible, NAT64 or 6to4).
+/// cloud's metadata service among them), unique local, CGNAT's shared space, unspecified, broadcast or multicast, or in
+/// a block IANA keeps from the internet; and an IPv6 address that carries one of those IPv4 addresses (mapped,
+/// compatible, translated, NAT64 or 6to4) or goes through a NAT64 of the install's own network.
 pub fn refused_address(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(v4) => refused_v4(v4),
@@ -102,7 +105,7 @@ pub fn refused_address(address: IpAddr) -> bool {
 }
 
 fn refused_v4(address: Ipv4Addr) -> bool {
-    let [a, b, ..] = address.octets();
+    let [a, b, c, d] = address.octets();
     address.is_loopback()
         || address.is_private()
         || address.is_link_local()
@@ -113,15 +116,24 @@ fn refused_v4(address: Ipv4Addr) -> bool {
         || a == 0
         // CGNAT's shared space, 100.64.0.0/10.
         || (a == 100 && (64..128).contains(&b))
+        // IETF protocol assignments, 192.0.0.0/24, but for the two anycast addresses in it that are global.
+        || ((a, b, c) == (192, 0, 0) && !matches!(d, 9 | 10))
+        // Benchmarking, 198.18.0.0/15, which some networks use as their own.
+        || (a == 198 && (b & 0xfe) == 18)
+        // Reserved, 240.0.0.0/4.
+        || a >= 240
 }
 
 fn refused_v6(address: Ipv6Addr) -> bool {
     let segments = address.segments();
     let carried = |high: u16, low: u16| Ipv4Addr::from((u32::from(high) << 16) | u32::from(low));
-    // An IPv4 address carried in it: mapped (::ffff:a.b.c.d) or compatible (::a.b.c.d), NAT64's (64:ff9b::/96) and
-    // 6to4's (2002:ab:cd::/16).
+    // An IPv4 address carried in it: mapped (::ffff:a.b.c.d) or compatible (::a.b.c.d), translated
+    // (::ffff:0:a.b.c.d), NAT64's well-known prefix (64:ff9b::/96) and 6to4's (2002:ab:cd::/16).
     if let Some(v4) = address.to_ipv4() {
         return refused_v4(v4) || address.is_loopback() || address.is_unspecified();
+    }
+    if segments[..6] == [0, 0, 0, 0, 0xffff, 0] {
+        return refused_v4(carried(segments[6], segments[7]));
     }
     if segments[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
         return refused_v4(carried(segments[6], segments[7]));
@@ -132,6 +144,10 @@ fn refused_v6(address: Ipv6Addr) -> bool {
     address.is_loopback()
         || address.is_unspecified()
         || address.is_multicast()
+        // NAT64's local-use prefix, 64:ff9b:1::/48: a translator on the install's own network, to wherever it says.
+        || segments[..3] == [0x64, 0xff9b, 0x1]
+        // The discard prefix, 100::/64.
+        || segments[..4] == [0x100, 0, 0, 0]
         // Unique local, fc00::/7 (fd00:ec2::254, a cloud's metadata service, among them).
         || (segments[0] & 0xfe00) == 0xfc00
         // Link-local, fe80::/10, and the old site-local, fec0::/10.
