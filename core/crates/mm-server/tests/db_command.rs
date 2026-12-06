@@ -476,4 +476,10 @@ fn the_program_snapshots_and_exits_with_the_verdict() {
     assert_eq!(code, Some(0), "{out}");
     assert!(out.starts_with("A snapshot of the database was taken and checked: "), "{out}");
     assert_eq!(program(home.path(), &["db", "snapshot"]).0, Some(2));
+    // A folder that can't be made is a snapshot not taken (1), never nothing to work on (2).
+    let file = home.path().join("a-file");
+    fs::write(&file, b"not a folder").unwrap();
+    let under_a_file = file.join("snapshots");
+    let (code, out) = program(home.path(), &["db", "snapshot", "--to", under_a_file.to_str().unwrap()]);
+    assert_eq!((code, out.as_str()), (Some(1), "The folder for the snapshots couldn't be made.\n"));
 }
