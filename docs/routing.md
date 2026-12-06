@@ -87,14 +87,23 @@ and 501 elsewhere. A mail body's frame (`body.html`) answers a failure as a docu
 `ApiError` (`web/src/lib/api/client.ts`): its `detail`, `type`, flags and the `problem` itself, and `refusalOf` says whether it is
 the server's no, a 4xx.
 
-In a webmail install (people mode) the front (`mm-server/src/front.rs`) answers every request first, and three paths
-are its own, which no `routes/` module holds and no App's router takes:
+In a webmail install (people mode) the front (`mm-server/src/front.rs`) answers every request first, and some paths
+are its own, which no App's router takes. Three are the sign-in's, which no `routes/` module holds:
 
 - `GET /auth/login[?next=/path]` begins a sign-in and sends the browser to the provider (302).
 - `GET /auth/callback` is the provider's way back: it signs the person in, opens their App and sends the browser on
   (303) to `next` or `/`. A return it refuses answers a problem document whose `login` names where to sign in again.
 - `POST /auth/logout` ends the session and sends the browser on to the provider's sign-out (303). It runs
   `perimeter::refuse_mutation` with the session's CSRF token first.
+
+The others are the install's admin routes under `/api/admin/` (`routes/admin.rs`), answered only for a session whose
+person the directory lists as an admin (403 for anyone else) and matched on their literal paths in `Admin::answer`
+rather than with `.route(`:
+
+- `GET /api/admin/people`: each person the directory lists, and the install's settings.
+- `POST /api/admin/people/limit`, `POST /api/admin/ai-key`, `POST /api/admin/ai-key/clear` and
+  `POST /api/admin/retention`: what a person may spend on AI in a day, the install's AI key, and how long a removed
+  person's mail is kept. Each runs `perimeter::refuse_mutation` with the session's CSRF token first.
 
 Any other method on these answers 405 with its `Allow`. Everything else goes to the App of the person the session
 names, through `serve::answer_with` with that session's guard, so it reaches the same router, perimeter and handlers
