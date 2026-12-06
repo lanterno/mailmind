@@ -264,19 +264,34 @@ each come back; a return uses its cookie once, whatever comes of it.
 ### CSRF on the front's own routes
 
 Every change the front answers itself runs `perimeter::refuse_mutation` with the session's CSRF token and this
-server's Origin, before anything else. Today that is `POST /auth/logout`, which is POST only (a GET answers 405). Its
-token may come in the `x-csrf-token` header or in a form's `csrf` field, since the page signs out with a form's POST so
-that the browser follows the answer on to the provider's sign-out. A token from another person's session is refused,
+server's Origin, before anything else: `POST /auth/logout` and the install's admin POSTs under `/api/admin/`
+(`routes::admin`), each POST only (a GET answers 405). The sign-out's token may come in the `x-csrf-token` header or in
+a form's `csrf` field, since the page signs out with a form's POST so that the browser follows the answer on to the
+provider's sign-out. A token from another person's session is refused,
 there and on every route of their App.
 
 ### Rate limits
 
-MailMind never reads `X-Forwarded-For`, so it can't tell who asks from where: its limits are for everyone at once.
+MailMind never reads `X-Forwarded-For`, so it can't tell who asks from where: its limits on the sign-in are for
+everyone at once.
 `GET /auth/login` and `GET /auth/callback` each take a token from a bucket shared by all (30 at once, one more every two
 seconds) and answer 429 past it. Failed returns that got as far as the provider take from a third (10, one every six
 seconds), and once it is empty the way back is closed for a minute (`front::BLOCKED_FOR`); a return with no sign-in's
 cookie, a state that isn't its cookie's or the provider's `error` costs nothing, so forged returns alone can't close it.
 Stalwart limits its own sign-in by the real address, which PROXY v2 passes it ([Networked use](#networked-use)).
+An admin's session may make 30 admin POSTs at once, one more every two seconds (`admin::POSTS_BURST`), each session
+from a bucket of its own, and gets 429 with `Retry-After` past it.
+
+### The admin routes
+
+The admin routes answer only a session whose person Stalwart's directory lists with its built-in Admin role and not
+disabled; no single `sys*` permission or custom role counts, and anyone else gets 403. What the directory said is kept
+a minute, and every listing replaces it, reconcile's too, so a role taken away is seen by the first listing that finds
+it. The install's AI key an admin sets is sealed among the install's items and never echoed. Each change is one line of
+the log naming its class (`limit_set`, `ai_key_set`, `ai_key_cleared`, `retention_set`): never an address, a person's
+amount or a key.
+
+### What the log says
 
 The log says how a sign-in ended by its class alone (`bad_state`, `identity_changed` and the like), and how many people
 reconcile or the liveness check signed out: never who.
