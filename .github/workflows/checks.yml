@@ -2,7 +2,7 @@
 # browser's (the API suite against the server as a program, and the harness's own), the IMAP session's contract on a
 # real server (which `just verify` leaves to this job: it needs Docker), the facts the webmail relies on in a real
 # Stalwart (Docker too), the page's checks and its Vitest suites,
-# the webmail's image built and run on Linux, and the audit of every lockfile. Each is a job of its own, side by side,
+# a customer's install made on Linux and its perimeter tested, and the audit of every lockfile. Each is a job of its own, side by side,
 # so one failing never hides another.
 # The audit also runs each Monday, since a lockfile that hasn't changed can still pin something newly known to be
 # vulnerable.
@@ -165,66 +165,87 @@ jobs:
       - name: The API's types match the schema document and the server's limits; tsc, ESLint and Vitest
         run: just check-web
 
-  # The tests run the server as mm-served. This is mailmind-server itself, as `just run` builds it, copied with the
-  # page's build to a folder away from the repo, as an install on a Linux server would hold them: it must serve the
-  # page MAILMIND_WEB_DIR names, answer a route and stop at a SIGTERM with 0.
-  image:
-    name: image (the webmail's image on Linux, on a sealed install key)
+  # A customer's install, as deploy/install.sh makes one on a Linux server, on example.test's names: Stalwart
+  # provisioned with no wizard and on the host's network, MailMind's image as deploy/Dockerfile builds it, and Caddy in
+  # front, with certificates from its own authority (ci/Caddyfile.internal) and none from Let's Encrypt
+  # (STALWART_ACME=off), as nothing here is public. Then what the install shows the internet (tests/install, marked
+  # install), and MailMind stopping at a SIGTERM with 0 and starting again on its sealed key.
+  install:
+    name: install (a customer's install on Linux, behind Caddy, and its perimeter)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: The install's compose file reads
-        run: |
-          set -euo pipefail
-          : > deploy/install-key
-          docker compose -f deploy/compose.yaml config --quiet
-          rm deploy/install-key
+      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        with:
+          tool: uv@0.13.5
+
+      - name: The tests' Python packages
+        run: uv sync --frozen
 
       - name: The image, as deploy/Dockerfile builds it
-        run: docker build -f deploy/Dockerfile -t mailmind-server:ci .
+        run: docker build -f deploy/Dockerfile -t mailmind-server:local .
 
-      # As compose.yaml runs it: the host's network, a read-only root, the install key as a secret only MailMind's user
-      # reads. Linux has no Keychain, so the database key is sealed with the install key; the second start finds it.
-      - name: It serves the page and a route, stops, and starts again on its sealed key
+      - name: The install's names, fictional
+        run: |
+          cat > deploy/.env << 'NAMES'
+          MAIL_DOMAIN=example.test
+          MAIL_NAME=mail.example.test
+          WEBMAIL_NAME=webmail.example.test
+          ACME_EMAIL=postmaster@example.test
+          STALWART_ACME=off
+          CADDYFILE=./ci/Caddyfile.internal
+          NAMES
+
+      # As our team installs a customer, asking nothing. The admin's password it shows once is kept for the tests
+      # alone, in a file of its own; the rest of what it said is printed.
+      - name: Install
         run: |
           set -euo pipefail
-          key="$RUNNER_TEMP/install-key"
-          (umask 077 && openssl rand -hex 32 > "$key")
-          sudo chown 10001:10001 "$key"
-          sudo chmod 400 "$key"
-          docker run -d --name mailmind --network host --read-only --tmpfs /tmp --cap-drop ALL \
-            --security-opt no-new-privileges:true -e MAILMIND_INSTALL_KEY_FILE=/run/secrets/install-key \
-            -v "$key:/run/secrets/install-key:ro" -v mailmind-data:/data mailmind-server:ci
-          trap 'docker logs mailmind || true' ERR
-          started() {
+          said="$RUNNER_TEMP/install.out"
+          # shellcheck disable=SC2024 # what it says goes to the runner's own file, not root's
+          (umask 077 && sudo INSTALL_NONINTERACTIVE=1 deploy/install.sh > "$said")
+          (umask 077 && sed -n 's/^  password: //p' "$said" | sed 's/^/admin:/' > "$RUNNER_TEMP/admin")
+          [ -s "$RUNNER_TEMP/admin" ]
+          grep -v '^  password: ' "$said"
+
+      - name: The install's perimeter (tests/install)
+        env:
+          MAILMIND_INSTALL: "1"
+          MAILMIND_INSTALL_ADMIN_FILE: ${{ runner.temp }}/admin
+        run: uv run pytest -m install tests/install --basetemp="$RUNNER_TEMP/pytest"
+
+      # Linux has no Keychain, so MailMind's database key is sealed with the install key; the second start finds it.
+      # The API answers only the page's own requests, which a browser marks so.
+      - name: MailMind stops at a SIGTERM with 0, and starts again on its sealed key
+        working-directory: deploy
+        run: |
+          set -euo pipefail
+          mailmind=$(docker compose ps -q mailmind)
+          answers() {
             for _ in $(seq 120); do
-              [ "$(docker logs mailmind 2>&1 | grep -c '^MailMind at http://127.0.0.1:8721')" -ge "$1" ] && return 0
-              [ "$(docker inspect -f '{{.State.Running}}' mailmind)" = true ] || return 1
+              curl -fsS -H 'Sec-Fetch-Site: same-origin' http://127.0.0.1:8721/api/accounts > /dev/null 2>&1 && return 0
               sleep 0.5
             done
             return 1
           }
-          stopped() {
-            docker stop -t 10 mailmind > /dev/null
-            [ "$(docker inspect -f '{{.State.ExitCode}}' mailmind)" = 0 ]
-          }
-          started 1
+          answers
           curl -fsS http://127.0.0.1:8721/ | grep -qi '<!doctype html'
-          # The API answers only the page's own requests, which a browser marks so.
-          curl -fsS -H 'Sec-Fetch-Site: same-origin' http://127.0.0.1:8721/api/accounts \
-            | python3 -c 'import json, sys; json.load(sys.stdin)'
-          stopped
-          docker run --rm -v mailmind-data:/data --entrypoint stat mailmind-server:ci -c '%a %u' /data/sealed/database-key \
+          docker compose stop -t 10 mailmind
+          [ "$(docker inspect -f '{{.State.ExitCode}}' "$mailmind")" = 0 ]
+          docker compose run --rm --no-deps -T --entrypoint stat mailmind -c '%a %u' /data/sealed/database-key \
             | grep -qx '600 10001'
-          docker start mailmind > /dev/null
-          started 2
-          curl -fsS -H 'Sec-Fetch-Site: same-origin' http://127.0.0.1:8721/api/accounts > /dev/null
-          stopped
+          docker compose start mailmind
+          answers
+
+      - name: What the install's programs printed
+        if: failure()
+        working-directory: deploy
+        run: docker compose logs --no-color --tail 300
 
   audit:
     name: audit (every lockfile)

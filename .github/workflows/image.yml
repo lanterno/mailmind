@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build it, as checks.yml's image job does
+      - name: Build it, as checks.yml's install job does
         run: docker build -f deploy/Dockerfile -t mailmind-server:release .
 
       # The token is the workflow's own, on standard input, never on a command line.

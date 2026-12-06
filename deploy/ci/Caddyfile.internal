@@ -1,0 +1,78 @@
+# deploy/Caddyfile as CI runs it: every certificate from Caddy's own authority, as nothing in CI is public, and the
+# rest the same. Two lines differ: `local_certs` and `skip_install_trust` below, and `tls internal` in place of the ACME
+# issuer for Stalwart's names. tests/install checks the rest is the same, line for line.
+
+{
+	local_certs
+	skip_install_trust
+	email {$ACME_EMAIL}
+	# Nothing on this machine reconfigures Caddy: a change is a restart.
+	admin off
+	# Caddy's own log, its errors among them: an error names the request it met, but never the code or state
+	# /auth/callback is given.
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					delete code
+					delete state
+				}
+			}
+		}
+	}
+	servers {
+		strict_sni_host on
+	}
+}
+
+(stalwart) {
+	reverse_proxy 127.0.0.1:8081 {
+		transport http {
+			proxy_protocol v2
+		}
+	}
+}
+
+{$WEBMAIL_NAME} {
+	reverse_proxy 127.0.0.1:8721 {
+		# The event stream: each event as it comes.
+		flush_interval -1
+		transport http {
+			versions 1.1
+			keepalive 15s
+		}
+	}
+}
+
+{$STALWART_NAMES} {
+	tls internal
+	# Caddy matches the path cleaned and unescaped, so /auth/%72egister, //auth//register, /AUTH/REGISTER and
+	# /auth/register/ are all this path.
+	@register path_regexp (?i)^/+auth/+register
+	handle @register {
+		respond 403
+	}
+	handle {
+		import stalwart
+	}
+}
+
+# Stalwart's HTTP-01 challenge for the mail server's certificate, which IMAP and SMTP present; the rest to HTTPS.
+http://{$MAIL_NAME} {
+	handle /.well-known/acme-challenge/* {
+		import stalwart
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
+}
+
+# Any other name.
+http:// {
+	respond 421
+}
+
+https:// {
+	respond 421
+}
