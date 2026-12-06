@@ -503,10 +503,17 @@ impl Front {
 
     /// `POST /auth/logout`: the session and its streams ended, the cookie cleared, and the provider's sign-out.
     async fn logout(self: &Arc<Self>, headers: &HeaderMap, body: Body) -> Response<Body> {
-        let Some(id) = self.sessions.id_in(headers).map(str::to_owned) else {
+        let session =
+            self.sessions.id_in(headers).map(str::to_owned).and_then(|id| Some((self.sessions.find(&id)?, id)));
+        let Some((session, id)) = session else {
+            // Signed out already: the page's form, a navigation, goes home, which sends it on to sign in.
+            if headers.get("sec-fetch-mode").is_some_and(|mode| mode.as_bytes() == b"navigate") {
+                let mut response = redirect(303, "/");
+                add_cookie(response.headers_mut(), &self.sessions.clearing_cookie());
+                return response;
+            }
             return sign_in_problem();
         };
-        let Some(session) = self.sessions.find(&id) else { return sign_in_problem() };
         let mut headers = headers.clone();
         if !headers.contains_key("x-csrf-token")
             && let Some(token) = form_token(&headers, body).await
