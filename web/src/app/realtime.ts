@@ -6,8 +6,10 @@ import { get } from "../lib/api/client";
 import type { GetAnswers } from "../lib/api/types";
 import { onNewMail, onSnoozeWake } from "../features/assistant/NewMail";
 import { onDraftReady } from "../features/compose/draftAhead";
+import { givenBackWords } from "../features/compose/tray";
 import type { ListData } from "../features/mailbox/data";
 import { createStore } from "../lib/store";
+import { toast } from "../lib/toast";
 import { shortAddress } from "../lib/text";
 import { currentRoute } from "./route";
 
@@ -110,7 +112,12 @@ export function useRealtime() {
       again("outbox");
       again("pending");
     });
-    es.addEventListener("commands-changed", () => again("pending"));
+    // A change given back says so: a move is answered once it is accepted, and its server may refuse it after.
+    es.addEventListener("commands-changed", (e) => {
+      again("pending");
+      const d = JSON.parse((e as MessageEvent<string>).data) as { given_back?: { op?: string; why?: string } };
+      if (d.given_back) toast(givenBackWords(d.given_back));
+    });
     es.addEventListener("tasks-changed", () => again("tasks"));
     es.addEventListener("draft-ready", (e) => onDraftReady((JSON.parse((e as MessageEvent<string>).data) as { key?: number }).key));
     es.addEventListener("hello", (e) => {

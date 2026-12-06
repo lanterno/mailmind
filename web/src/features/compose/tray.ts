@@ -19,6 +19,18 @@ export function heldWhy(p: Pick<Held, "state" | "error" | "attempts">, readOnly:
   return readOnly ? "waits for a full run" : p.attempts ? `tried ${p.attempts}×, trying again` : "once the server is back";
 }
 
+// What a change couldn't do, said when one is given back (the event stream's `given_back`).
+const COULDNT: Record<string, string> = {
+  archive: "archive", trash: "delete", junk: "mark junk", move: "move", flag: "change a flag",
+};
+
+// The words for a change given back: a move is answered as soon as it is accepted, so a server that refuses it later
+// says so here, and its message is listed where it was again. Why is the tray's.
+export function givenBackWords(given: { op?: string; why?: string }): string {
+  const what = COULDNT[given.op ?? ""] ?? "make a change";
+  return `Couldn’t ${what} — ${WHY[given.why ?? ""] ?? "couldn’t reach the server"}`;
+}
+
 // Why a draft is in the tray: kept on this Mac by a read-only save, which it leaves only when saved again with read only off;
 // or on its way to or off its server.
 export function draftWhy(d: Pick<Waiting, "kept" | "discarding" | "attempts">, readOnly: boolean): string {
