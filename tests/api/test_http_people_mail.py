@@ -4,11 +4,14 @@
 Each person who signs in has their mailbox provisioned there and reads it with their own token: their INBOX and no one
 else's. An access token the mail server no longer takes is refreshed and the login goes on, with no hold; a refresh the
 provider refuses (`invalid_grant`) ends the sign-in: the person's sessions end, their App closes and nothing logs in to
-their mailbox again until they sign in. A person adds no other account.
+their mailbox again until they sign in. A person sends through the mail server's SMTP with their own token too, refreshed
+when the server no longer takes it, and never a password. A person adds no other account.
 
 test_http_people_unsubscribe.py says what a person's App reaches beyond the mail server, and tests/stalwart/test_gates.py
 holds the same against Stalwart itself.
 """
+import email
+from datetime import timedelta
 from urllib.parse import urlencode
 
 import pytest
@@ -88,6 +91,34 @@ def test_a_grant_the_provider_ends_signs_the_person_out_and_nothing_logs_in_for_
     again = signed_in(webmail, ADA)
     synced(webmail, again)
     assert subjects(again, ADA) == ["Back again"]
+
+
+def sent(webmail, browser, subject):
+    """`subject` sent from Ada's page, and delivered by a pass of the outbox once the Undo Send window is over."""
+    r = browser.post("/api/send", {"account": ADA, "mode": "new", "to": ["Lin Mori <lin@example.test>"],
+                                   "subject": subject, "text": "The linen came in.", "idempotency_key": subject})
+    assert r.status == 200, r
+    webmail.clock.shift(timedelta(seconds=r.json["undo_seconds"] + 1))
+    webmail.work("outbox")
+
+
+def test_a_person_sends_with_their_own_token_refreshed_when_the_server_refuses_it(webmail):
+    ada = signed_in(webmail, ADA)
+    synced(webmail, ada)
+    sent(webmail, ada, "Fabric order")
+    assert [(m.user, m.mail_from, m.rcpts) for m in webmail.smtp.messages] == [
+        (ADA, ADA, ["lin@example.test"])]
+    assert email.message_from_bytes(webmail.smtp.messages[0].data)["Subject"] == "Fabric order"
+    assert webmail.smtp.token_logins == [("OAUTHBEARER", ADA)]
+    assert len(webmail.smtp.commands_for("AUTH")) == 1, "no password login"
+
+    asked = webmail.provider.paths("POST").count("/auth/token")
+    webmail.provider.expire_access(ADA)
+    sent(webmail, ada, "Fabric order, again")
+    assert [m.user for m in webmail.smtp.messages] == [ADA, ADA]
+    assert webmail.provider.paths("POST").count("/auth/token") == asked + 1, "the token was refreshed, once"
+    assert [who for _, who in webmail.smtp.token_logins] == [ADA, None, ADA], "the old token tried once, refused"
+    assert len(webmail.smtp.commands_for("AUTH")) == len(webmail.smtp.token_logins), "no password login"
 
 
 def test_a_person_adds_no_other_account(webmail):
