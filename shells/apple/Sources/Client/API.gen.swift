@@ -1081,10 +1081,12 @@ extension API {
         public var searchScope: SearchScope?
         public var singleKeys: Bool?
         public var theme: Theme?
+        /// The IANA name of the person's time zone, such as Europe/Lisbon, or "" for the server's own.
+        public var timeZone: String?
         public var undoSendSeconds: Int?
         public var weeklyReview: Bool?
 
-        public init(aiBaseUrl: String? = nil, aiDailyLimitUsd: Double? = nil, aiEnabled: Bool? = nil, aiModel: String? = nil, aiProvider: AiProvider? = nil, autoTidy: Bool? = nil, conversations: Bool? = nil, density: Density? = nil, draftAhead: Bool? = nil, draftTone: DraftTone? = nil, guideOffered: Bool? = nil, highContrast: Bool? = nil, mailColors: MailColors? = nil, morningBrief: Bool? = nil, notifyMeetings: Bool? = nil, notifyNewMail: Bool? = nil, quietFrom: String? = nil, quietHours: Bool? = nil, quietUntil: String? = nil, readFont: ReadFont? = nil, readSize: ReadSize? = nil, readWidth: ReadWidth? = nil, searchScope: SearchScope? = nil, singleKeys: Bool? = nil, theme: Theme? = nil, undoSendSeconds: Int? = nil, weeklyReview: Bool? = nil) {
+        public init(aiBaseUrl: String? = nil, aiDailyLimitUsd: Double? = nil, aiEnabled: Bool? = nil, aiModel: String? = nil, aiProvider: AiProvider? = nil, autoTidy: Bool? = nil, conversations: Bool? = nil, density: Density? = nil, draftAhead: Bool? = nil, draftTone: DraftTone? = nil, guideOffered: Bool? = nil, highContrast: Bool? = nil, mailColors: MailColors? = nil, morningBrief: Bool? = nil, notifyMeetings: Bool? = nil, notifyNewMail: Bool? = nil, quietFrom: String? = nil, quietHours: Bool? = nil, quietUntil: String? = nil, readFont: ReadFont? = nil, readSize: ReadSize? = nil, readWidth: ReadWidth? = nil, searchScope: SearchScope? = nil, singleKeys: Bool? = nil, theme: Theme? = nil, timeZone: String? = nil, undoSendSeconds: Int? = nil, weeklyReview: Bool? = nil) {
             self.aiBaseUrl = aiBaseUrl
             self.aiDailyLimitUsd = aiDailyLimitUsd
             self.aiEnabled = aiEnabled
@@ -1110,6 +1112,7 @@ extension API {
             self.searchScope = searchScope
             self.singleKeys = singleKeys
             self.theme = theme
+            self.timeZone = timeZone
             self.undoSendSeconds = undoSendSeconds
             self.weeklyReview = weeklyReview
         }
@@ -1140,6 +1143,7 @@ extension API {
             case searchScope = "search_scope"
             case singleKeys = "single_keys"
             case theme
+            case timeZone = "time_zone"
             case undoSendSeconds = "undo_send_seconds"
             case weeklyReview = "weekly_review"
         }
@@ -4266,10 +4270,12 @@ extension API {
         public var searchScope: SearchScope
         public var singleKeys: Bool
         public var theme: Theme
+        /// The IANA name of the person's time zone, such as Europe/Lisbon, or "" for the server's own.
+        public var timeZone: String
         public var undoSendSeconds: Int
         public var weeklyReview: Bool
 
-        public init(aiBaseUrl: String, aiDailyLimitUsd: Double, aiEnabled: Bool, aiModel: String, aiProvider: AiProvider, autoTidy: Bool, conversations: Bool, density: Density, draftAhead: Bool, draftTone: DraftTone, guideOffered: Bool, highContrast: Bool, mailColors: MailColors, morningBrief: Bool, notifyMeetings: Bool, notifyNewMail: Bool, quietFrom: String, quietHours: Bool, quietUntil: String, readFont: ReadFont, readSize: ReadSize, readWidth: ReadWidth, searchScope: SearchScope, singleKeys: Bool, theme: Theme, undoSendSeconds: Int, weeklyReview: Bool) {
+        public init(aiBaseUrl: String, aiDailyLimitUsd: Double, aiEnabled: Bool, aiModel: String, aiProvider: AiProvider, autoTidy: Bool, conversations: Bool, density: Density, draftAhead: Bool, draftTone: DraftTone, guideOffered: Bool, highContrast: Bool, mailColors: MailColors, morningBrief: Bool, notifyMeetings: Bool, notifyNewMail: Bool, quietFrom: String, quietHours: Bool, quietUntil: String, readFont: ReadFont, readSize: ReadSize, readWidth: ReadWidth, searchScope: SearchScope, singleKeys: Bool, theme: Theme, timeZone: String, undoSendSeconds: Int, weeklyReview: Bool) {
             self.aiBaseUrl = aiBaseUrl
             self.aiDailyLimitUsd = aiDailyLimitUsd
             self.aiEnabled = aiEnabled
@@ -4295,6 +4301,7 @@ extension API {
             self.searchScope = searchScope
             self.singleKeys = singleKeys
             self.theme = theme
+            self.timeZone = timeZone
             self.undoSendSeconds = undoSendSeconds
             self.weeklyReview = weeklyReview
         }
@@ -4325,6 +4332,7 @@ extension API {
             case searchScope = "search_scope"
             case singleKeys = "single_keys"
             case theme
+            case timeZone = "time_zone"
             case undoSendSeconds = "undo_send_seconds"
             case weeklyReview = "weekly_review"
         }
