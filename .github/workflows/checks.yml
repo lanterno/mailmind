@@ -184,12 +184,14 @@ jobs:
   # front, with certificates from its own authority (ci/Caddyfile.internal) and none from Let's Encrypt
   # (STALWART_ACME=off), as nothing here is public. Then what the install shows the internet (tests/install, marked
   # install), its people signing in and each reading only their own mail, MailMind stopping at a SIGTERM with 0 and
-  # starting again on its sealed key, the install backed up and restored from its backup, and its watch.
+  # starting again on its sealed key, the install backed up and restored from its backup, its watch, and its update,
+  # rolled back when the new version doesn't come up.
   install:
     name: install (a customer's install on Linux, behind Caddy, and its perimeter)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Each run of install.sh after the first is an update, which backs the install up and waits for it to come up.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -238,7 +240,7 @@ jobs:
         run: >-
           uv run pytest -m install tests/install --ignore=tests/install/test_people_e2e.py
           --ignore=tests/install/test_backup_drill.py --ignore=tests/install/test_watch.py
-          --basetemp="$RUNNER_TEMP/pytest"
+          --ignore=tests/install/test_update.py --basetemp="$RUNNER_TEMP/pytest"
 
       # Then its people: the admin makes them, mail reaches them, and each signs in through Stalwart, all by the install's
       # public names through Caddy, and reads only their own (tests/install/test_people_e2e.py).
@@ -304,6 +306,17 @@ jobs:
           (umask 077 && printf 'WATCH_CERT_DAYS=0\nWATCH_DISK_PERCENT=97\n' > deploy/monitor.env)
           sudo INSTALL_NONINTERACTIVE=1 deploy/install.sh
           uv run pytest -m install tests/install/test_watch.py --basetemp="$RUNNER_TEMP/pytest-watch"
+
+      # The update routine, as our team updates an install to a release: tests/install/test_update.py pushes the built
+      # image to a registry of its own on loopback, and runs install.sh with deploy/.env naming it by its digest (the
+      # image the install runs already), which backs up to the drill's folder, checks the migrations and comes up; then
+      # with an image whose health check never answers, which install.sh rolls back to the one before.
+      - name: The update and its rollback
+        timeout-minutes: 25
+        env:
+          MAILMIND_INSTALL: "1"
+          MAILMIND_INSTALL_ADMIN_FILE: ${{ runner.temp }}/admin
+        run: uv run pytest -m install tests/install/test_update.py --basetemp="$RUNNER_TEMP/pytest-update"
 
       - name: What the install's programs printed
         if: failure()
