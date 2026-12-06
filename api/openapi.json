@@ -2461,6 +2461,18 @@
        }
       ]
      },
+     "time_zone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The IANA name of the person's time zone, such as Europe/Lisbon, or \"\" for the server's own.",
+      "title": "Time Zone"
+     },
      "undo_send_seconds": {
       "anyOf": [
        {
@@ -9099,6 +9111,11 @@
      "theme": {
       "$ref": "#/components/schemas/Theme"
      },
+     "time_zone": {
+      "description": "The IANA name of the person's time zone, such as Europe/Lisbon, or \"\" for the server's own.",
+      "title": "Time Zone",
+      "type": "string"
+     },
      "undo_send_seconds": {
       "title": "Undo Send Seconds",
       "type": "integer"
@@ -9135,6 +9152,7 @@
      "ai_provider",
      "ai_model",
      "ai_base_url",
+     "time_zone",
      "ai_daily_limit_usd"
     ],
     "title": "Preferences",
