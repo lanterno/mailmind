@@ -4,12 +4,14 @@ On a real install (conftest.py says where it runs: CI's install job, whose backu
 place of the install's R2 bucket, and which ran install.sh again so it switched the timer on): a person's mail in
 Stalwart and a snippet only MailMind keeps, backed up through systemd as the timer would, the install's volumes removed,
 restore.sh run into fresh ones, and both back, with each person's database passing `db check-upgrade`, the nightly
-backup switched on again, and an address of the server the backup was taken on gone from Stalwart's allowed list.
+backup switched on again, .env kept as the version the next update goes back to, and an address of the server the
+backup was taken on gone from Stalwart's allowed list.
 
 Everywhere: the repository's password is HMAC-SHA256 of "mailmind-backup-v1" under the install key's 32 bytes, as the
 scripts say, and the three scripts pass shellcheck; and restore.sh, on stand-ins for docker, curl and provision.sh,
 puts this server's addresses on the restored Stalwart's allowed list before anything starts, through a provisioning
-Stalwart in recovery mode whose recovery admin is gone once it is done.
+Stalwart in recovery mode whose recovery admin is gone once it is done; and once the install is back, keeps .env as the
+version the next update goes back to, and switches the nightly backup and the watch on.
 """
 import hashlib
 import hmac
@@ -104,6 +106,12 @@ backup_restic() { shift 2; printf 'restic %s\\n' "$*" >> "$HOME/calls"; }
 backup_timer_on() { echo 'backup timer on' >> "$HOME/calls"; }
 """
 
+# install-common.sh as it is, but for the watch, switched on in words alone (its units are install.sh's to write).
+STAND_IN_INSTALL_COMMON = """# shellcheck shell=bash
+. ./install-common.real.sh
+watch_on() { echo 'watch on' >> "$HOME/calls"; }
+"""
+
 # This server's addresses, and what its mail server's name resolves to, from the documentation ranges: none of them
 # the server's the backup was taken on.
 STAND_IN_HOSTNAME = """#!/usr/bin/env bash
@@ -131,14 +139,16 @@ def _program(path, text):
 
 class StandInRestore:
     """A copy of deploy/restore.sh and install-common.sh in a new server's folder, with the install's .env, backup.env
-    and install key, on stand-ins for docker, curl, provision.sh, backup-common.sh and this server's addresses."""
+    and install key and no .env.previous, on stand-ins for docker, curl, provision.sh, backup-common.sh, the watch's
+    timer and this server's addresses."""
 
     def __init__(self, tmp_path):
         self.home = tmp_path
         self.folder = tmp_path / "deploy"
         (self.folder / "stalwart").mkdir(parents=True)
-        for script in ("restore.sh", "install-common.sh"):
-            shutil.copy(DEPLOY / script, self.folder / script)
+        shutil.copy(DEPLOY / "restore.sh", self.folder / "restore.sh")
+        shutil.copy(DEPLOY / "install-common.sh", self.folder / "install-common.real.sh")
+        (self.folder / "install-common.sh").write_text(STAND_IN_INSTALL_COMMON)
         _program(self.folder / "stalwart" / "provision.sh", STAND_IN_PROVISION)
         (self.folder / "backup-common.sh").write_text(STAND_IN_BACKUP_COMMON)
         (self.folder / ".env").write_text(RESTORE_ENV)
@@ -202,6 +212,16 @@ def test_the_restore_s_provisioning_stalwart_runs_in_recovery_mode_and_its_recov
     assert list(restore.home.glob("run.*")) == []
     secret = handed[0].partition(":")[2]
     assert secret and secret not in done.stdout + done.stderr
+
+
+def test_once_back_a_restore_keeps_env_as_the_version_an_update_goes_back_to_and_switches_the_timers_on(restore):
+    assert not (restore.folder / ".env.previous").exists()
+    done = restore.run()
+    assert done.returncode == 0, done.stderr
+    # The next update finds the version that runs, and goes back to it if its own doesn't come up.
+    assert (restore.folder / ".env.previous").read_text() == RESTORE_ENV
+    order = [restore.called(step) for step in ("docker compose up -d", "backup timer on", "watch on")]
+    assert None not in order and order == sorted(order), restore.calls()
 
 
 # ── on the install ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -295,12 +315,15 @@ def test_the_install_comes_back_from_its_backup_with_its_mail_and_its_people_s_d
     run("sudo", "systemctl", "disable", "--now", "mailmind-backup.timer")
     run("sudo", "rm", "-f", "/etc/systemd/system/mailmind-backup.timer", "/etc/systemd/system/mailmind-backup.service")
     run("sudo", "systemctl", "daemon-reload")
+    # Nor has it a record of the version that ran, which the next update goes back to.
+    run("sudo", "rm", "-f", str(DEPLOY / ".env.previous"))
 
     restored = run("sudo", str(DEPLOY / "restore.sh"), check=False, timeout=1200)
     assert restored.returncode == 0, restored.stdout + restored.stderr
     assert "Databases put back from their snapshots: " in restored.stdout
-    # The restore switched the nightly backup on again.
+    # The restore switched the nightly backup on again, and kept .env as the version the next update goes back to.
     assert run("systemctl", "is-enabled", "mailmind-backup.timer", check=False).stdout.strip() == "enabled"
+    assert run("sudo", "cmp", str(DEPLOY / ".env"), str(DEPLOY / ".env.previous"), check=False).returncode == 0
     checked = install.compose("run", "--rm", "--no-deps", "-T", "mailmind", "db", "check-upgrade", "--all-people",
                               check=False)
     assert checked.returncode == 0, checked.stdout + checked.stderr
