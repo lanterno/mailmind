@@ -240,7 +240,35 @@ fn the_program_exits_with_the_verdict() {
     let (code, out) = program(home.path(), &["db", "check-upgrade"]);
     assert_eq!(code, Some(0));
     assert!(out.ends_with("  every table kept its rows: yes\n"), "{out}");
-    assert_eq!(program(home.path(), &["db", "nonsense"]).0, Some(2));
+    assert_eq!(program(home.path(), &["db", "nonsense"]).0, Some(1));
+}
+
+/// The program asked of every person's database, over `install`'s home, with `key_file` as the install's key file.
+fn every_persons(install: &Install, key_file: Option<&Path>) -> Option<i32> {
+    let to = install.home.path().join("snapshots");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mailmind-server"));
+    command
+        .args(["db", "snapshot", "--all-people", "--to", to.to_str().unwrap()])
+        .env("MAILMIND_HOME", install.home.path())
+        .env_remove("MAILMIND_INSTALL_KEY_FILE")
+        .env_remove("MAILMIND_DB_KEY");
+    if let Some(key_file) = key_file {
+        command.env("MAILMIND_INSTALL_KEY_FILE", key_file);
+    }
+    command.output().unwrap().status.code()
+}
+
+#[test]
+fn the_program_says_2_only_for_no_ones_database_and_1_when_it_couldn_t_look() {
+    // backup.sh takes 2 as no one's database yet: what stops it from looking is never 2.
+    let empty = Install::new();
+    assert_eq!(every_persons(&empty, Some(&empty.key_file)), Some(2));
+    assert_eq!(every_persons(&empty, None), Some(1));
+    assert_eq!(every_persons(&empty, Some(&empty.home.path().join("no-such-key"))), Some(1));
+    let install = Install::new();
+    install.person(ADA, ADA_KEY);
+    assert_eq!(every_persons(&install, Some(&install.key_file)), Some(0));
+    assert_eq!(every_persons(&install, None), Some(1));
 }
 
 /// The rows of `muted` in the database at `path`, opened with `key`.
@@ -498,7 +526,7 @@ fn the_program_snapshots_and_exits_with_the_verdict() {
     let (code, out) = program(home.path(), &["db", "snapshot", "--to", to]);
     assert_eq!(code, Some(0), "{out}");
     assert!(out.starts_with("A snapshot of the database was taken and checked: "), "{out}");
-    assert_eq!(program(home.path(), &["db", "snapshot"]).0, Some(2));
+    assert_eq!(program(home.path(), &["db", "snapshot"]).0, Some(1));
     // A folder that can't be made is a snapshot not taken (1), never nothing to work on (2).
     let file = home.path().join("a-file");
     fs::write(&file, b"not a folder").unwrap();
