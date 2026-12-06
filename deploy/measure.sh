@@ -7,9 +7,12 @@
 #
 # Each line: when (UTC), MailMind's resident memory (VmRSS, kB) and its threads, the people with a folder in its data
 # (everyone who has signed in and not been removed, signed in now or not), Stalwart's memory and threads, and
-# MailMind's threads by name (`name:count`, between spaces), so a pool that grows with people shows by its name. budgets.toml's
-# [webmail] says what each signed-in person costs on the fakes (tests/perf/test_people_cost.py); this is the same on
-# real mail.
+# MailMind's threads by name (`name:count`, between spaces), so a pool that grows with people shows by its name.
+#
+# The people with data are not the people signed in: someone who signed in once last month is counted every minute.
+# budgets.toml's [webmail] says what each *signed-in* person costs on the fakes (an open App each,
+# tests/perf/test_people_cost.py), and this records no count of them, so dividing memory by people_with_data is not
+# that slope and understates it. It is the same measure on real mail only for its totals, memory and threads.
 #
 # It reads /proc and Docker's own records only: it writes nothing but its CSV, and nothing in it is a person's (a
 # thread's name is the program's, and people are only counted).
@@ -23,7 +26,7 @@ umask 077
 
 readonly PROJECT=mailmind
 readonly EXIT_FAILED=1
-readonly HEADER="time,mailmind_rss_kb,mailmind_threads,people,stalwart_rss_kb,stalwart_threads,mailmind_thread_names"
+readonly HEADER="time,mailmind_rss_kb,mailmind_threads,people_with_data,stalwart_rss_kb,stalwart_threads,mailmind_thread_names"
 
 fail() { printf 'measure: %s\n' "$*" >&2; exit "$EXIT_FAILED"; }
 
