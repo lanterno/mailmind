@@ -6,7 +6,9 @@
 //! empty while people are known here. One that leaves out more than one in five of the people known here (and more
 //! than one) is a large drop: the people it lists are seen to as below, and those it leaves out are left as they were,
 //! unless the admin has said the drop is real (`InstallConfig::accept_drop_until`, a day at most a week ahead). The
-//! watch code `reconcile_refused` is raised for the health check instead, until a run is trusted again.
+//! watch code `reconcile_refused` is raised for the health check instead, until a run is trusted again. A refused run
+//! is tried again a few times within the half hour (`retry_after`), so a mail server still starting doesn't hold it
+//! until the next night.
 //!
 //! A trusted listing, for each person with a folder here (a person is named in it by `People::id` of its `sub`):
 //! - Disabled: their sessions ended and their App closed; their folder kept. Re-enabled, they open again at their next
@@ -49,6 +51,8 @@ pub const NIGHTLY_HOUR: i64 = 3;
 pub const JITTER: Duration = Duration::from_secs(30 * 60);
 /// How many absences in a row, the last on a later day than the first, tombstone a person.
 const ABSENCES: u32 = 2;
+/// How many times a refused run is tried again before the next night's.
+pub const RETRIES: u32 = 4;
 /// The furthest ahead an admin's acceptance of a large drop may name a day and still count.
 const ACCEPT_DAYS: i64 = 7;
 const DAY: i64 = 86_400;
@@ -327,11 +331,23 @@ impl Reconcile {
         );
     }
 
+    /// `run`, and again after each refusal as `retry_after` says.
+    async fn run_retrying(self: &Arc<Self>, run: Run) {
+        for attempt in 0.. {
+            let running = self.clone();
+            let done = tokio::task::spawn_blocking(move || running.run(run)).await;
+            let refused = done.map_or(true, |done| done.refused.is_some());
+            match retry_after(attempt).filter(|_| refused) {
+                Some(wait) => tokio::time::sleep(wait).await,
+                None => return,
+            }
+        }
+    }
+
     /// The run as the install starts, then each night's until the task is aborted.
     pub fn nightly(self: Arc<Self>) -> tokio::task::JoinHandle<()> {
         tokio::spawn(async move {
-            let starting = self.clone();
-            let _ = tokio::task::spawn_blocking(move || starting.run(Run::Start)).await;
+            self.run_retrying(Run::Start).await;
             loop {
                 let mut drawn = [0u8; 8];
                 let jitter = match getrandom::fill(&mut drawn) {
@@ -339,11 +355,16 @@ impl Reconcile {
                     Err(_) => 0,
                 };
                 tokio::time::sleep(until_next(self.people.seams().clock.now(), Duration::from_secs(jitter))).await;
-                let running = self.clone();
-                let _ = tokio::task::spawn_blocking(move || running.run(Run::Nightly)).await;
+                self.run_retrying(Run::Nightly).await;
             }
         })
     }
+}
+
+/// How long to wait before trying again a run refused after `attempt` tries again (0 for the first run): 2, 4, 8 and
+/// 16 minutes, then None, and the run waits for the next night.
+pub fn retry_after(attempt: u32) -> Option<Duration> {
+    (attempt < RETRIES).then(|| Duration::from_secs(120 << attempt))
 }
 
 /// How long from `now` until the next 03:00 UTC after it, and `jitter` past that.
