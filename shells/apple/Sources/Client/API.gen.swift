@@ -4217,30 +4217,35 @@ extension API {
         }
     }
 
+    /// One connection kept: its `lane` (`jobs`, lent to the jobs that hold the account's gate, or `background`, to the sync, a first scan's older mail and the folder rail), whether one is open there, how often it was lent and its age in seconds.
     public struct PoolSlot: Codable, Hashable, Sendable {
         public var age: Double?
+        public var lane: String
         public var `open`: Bool
         public var uses: Int
 
-        public init(age: Double? = nil, `open`: Bool, uses: Int) {
+        public init(age: Double? = nil, lane: String, `open`: Bool, uses: Int) {
             self.age = age
+            self.lane = lane
             self.`open` = `open`
             self.uses = uses
         }
     }
 
     /// `Pool.stats`, in counts and with no address: `target` says whether it serves every account (`all`), a list of them or
-    /// those that ask for it (`listed`) or none, and `slots` holds each connection kept, with no account named.
+    /// those that ask for it (`listed`) or none, and `slots` holds each connection kept, with no account named. `idle` counts the connections IDLE's workers keep, one an account.
     public struct PoolStats: Codable, Hashable, Sendable {
         public var counters: PoolCounters
         public var enabled: Bool
+        public var idle: Int
         public var ok: Bool
         public var slots: [PoolSlot]
         public var target: String
 
-        public init(counters: PoolCounters, enabled: Bool, ok: Bool, slots: [PoolSlot], target: String) {
+        public init(counters: PoolCounters, enabled: Bool, idle: Int, ok: Bool, slots: [PoolSlot], target: String) {
             self.counters = counters
             self.enabled = enabled
+            self.idle = idle
             self.ok = ok
             self.slots = slots
             self.target = target
