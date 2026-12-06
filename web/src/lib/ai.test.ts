@@ -109,6 +109,13 @@ describe("what leaves this Mac", () => {
     expect(aiSends(sends("compatible", "http://localhost:11434/v1", { model: "gpt-oss:120b-cloud", cloud: true }))).toBe(CLOUD);
     expect(aiSends(sends("local", "", { model: "gpt-oss:120b-cloud", cloud: true, draftAhead: true }))).toBe(`${CLOUD} ${AHEAD}`);
   });
+  it("says in the webmail that attachments never leave the server, at length and in short, with no Mac named", () => {
+    expect(aiSends(sends("anthropic"), true)).toBe(SENDS.replace("this Mac.", "the server."));
+    expect(aiSends(sends("anthropic", "", { draftAhead: true }), true)).toBe(`${SENDS.replace("this Mac.", "the server.")} ${AHEAD}`);
+    expect(aiSendsInShort(sends("anthropic"), true)).toBe("The sender, subject and opening text of each message in your Inbox go to "
+      + "Anthropic automatically, and more when you ask for something. Attachments never leave the server.");
+    expect(aiSends(sends("openai"), true)).not.toContain("Mac");
+  });
   it("names the model chosen when the cloud's model has no name yet, as the Mac app does", () => {
     expect(aiSends(sends("local", "", { model: "", cloud: true }))).toBe("The model chosen runs in Ollama’s cloud, so what is summarized goes to Ollama’s servers.");
   });

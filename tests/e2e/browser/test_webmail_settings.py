@@ -89,3 +89,6 @@ def test_the_ai_tab_offers_no_provider_key_or_model_on_the_install_machine(page)
     expect(dialog.get_by_text("A model on this Mac")).to_have_count(0)
     expect(dialog.get_by_role("button", name="Look again")).to_have_count(0)
     expect(connection).not_to_contain_text(MAC_WORDS)
+    # What AI mode sends, under its switch, names the server the person signs in to, not a Mac.
+    expect(dialog.locator("#aiSends")).to_contain_text("Attachments never leave the server.")
+    expect(dialog).not_to_contain_text(MAC_WORDS)
