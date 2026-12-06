@@ -1,9 +1,13 @@
-//! Each account's connection kept between the jobs that hold its gate (#5): a person's reads and changes, Undo, the
-//! body backfill, reconcile, a sweep and the outbox's copies reuse one login rather than each making its own.
+//! Each account's connections kept between the jobs that use them (#5, #54): a person's reads and changes, Undo, the
+//! body backfill, reconcile, a sweep and the outbox's copies reuse one login, and the background sync, a first scan's
+//! older mail and the folder rail another, rather than each making its own.
 //!
-//! - It is lent only to a job holding the account's gate (`Gates::holds`), so no two jobs use it at once, and only
-//!   once at a time: a job's second session, and every job that holds no gate (the sync, a first scan's older mail,
-//!   the folder rail), gets a connection of its own, logged out after, as before.
+//! - Each account has two places (`Lane`). The jobs' connection is lent only to a job holding the account's gate
+//!   (`Gates::holds`); the background's to any session opened without it (the sync, a first scan's older mail, the
+//!   folder rail), so a long sync never keeps a person's next job waiting for its connection, nor a job the sync. Each
+//!   is lent once at a time, so no two sessions use one at once. A session that finds its own lent takes the
+//!   background's where a job holding the gate asks and that one is free; else it gets a connection of its own,
+//!   logged out after, as before. IDLE keeps one of its own, outside these (`realtime`).
 //! - It is checked before each lending. One that has served long enough for its provider (`Keeping`: ten minutes or
 //!   200 lendings; on Proton Bridge, which allows few connections and drops them sooner, 90 seconds or 40), or that
 //!   doesn't answer a NOOP within `CHECK_SECONDS`, is closed and a new one opened: a server's idle timeout, which
@@ -22,10 +26,10 @@
 //!   as it comes back rather than kept.
 //! - One lost, or failing otherwise, while lent is closed and not kept.
 //! - A wake or a change of network (`woke`) closes them all at once, saying nothing to servers that may be gone; a
-//!   change to an account, or its removal (`forget`), closes its own; and a quit (`close`) logs them all out together,
-//!   waiting `QUIT_SECONDS` at most.
+//!   change to an account, or its removal (`forget`), closes both of its own; and a quit (`close`) logs them all out
+//!   together, waiting `QUIT_SECONDS` at most.
 //!
-//! What it counts, and how each connection stands, is `stats`: counts and ages, never an account.
+//! What it counts, and how each connection stands, is `stats`: counts, ages and lanes, never an account.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -82,6 +86,28 @@ pub trait KeptAccounts: Send + Sync + fmt::Debug {
     fn keeping(&self, account: &str) -> Result<Option<Keeping>, Fault>;
 }
 
+/// Which of an account's two connections kept: the jobs', or the background's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Lane {
+    /// Lent only to a job holding the account's gate.
+    Jobs,
+    /// Lent to a session opened without the gate, or to a job's second one.
+    Background,
+}
+
+impl Lane {
+    /// Its name, as `/api/debug/pool` says it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Lane::Jobs => "jobs",
+            Lane::Background => "background",
+        }
+    }
+}
+
+/// Where a connection is kept: an account's lane.
+type Place = (String, Lane);
+
 /// A connection kept, and what is known of it.
 struct Kept {
     server: Box<dyn MailServer>,
@@ -108,7 +134,7 @@ impl Kept {
     }
 }
 
-/// An account's place for its kept connection.
+/// An account's place for one of its kept connections.
 #[derive(Default)]
 struct Slot {
     /// A job has it now, or holds the place to open it.
@@ -124,7 +150,7 @@ fn locked<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 /// What a lending's return needs to know: whether the connection may be kept.
 #[derive(Default)]
 struct Shared {
-    slots: Mutex<HashMap<String, Arc<Slot>>>,
+    slots: Mutex<HashMap<Place, Arc<Slot>>>,
     generation: AtomicU64,
     closed: AtomicBool,
     counts: Mutex<Counts>,
@@ -146,6 +172,7 @@ pub struct Counts {
 /// How one account's place stands, with no account named.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SlotStats {
+    pub lane: Lane,
     /// A connection is kept there, or lent.
     pub open: bool,
     pub lendings: u32,
@@ -166,8 +193,8 @@ impl Shared {
     }
 }
 
-/// Sessions on each account's server, as `opener` opens them, with the connection kept between the jobs that hold
-/// the account's gate.
+/// Sessions on each account's server, as `opener` opens them, with two connections kept for each account: one
+/// between the jobs that hold its gate, one between the sessions opened without it (`Lane`).
 pub struct KeptServers {
     opener: Arc<dyn MailServers>,
     gates: Arc<dyn Gates>,
@@ -198,16 +225,16 @@ impl KeptServers {
         KeptServers { opener, gates, accounts, clock, shared: Arc::default() }
     }
 
-    fn slot(&self, account: &str) -> Arc<Slot> {
-        locked(&self.shared.slots).entry(account.to_owned()).or_default().clone()
+    fn slot(&self, place: &Place) -> Arc<Slot> {
+        locked(&self.shared.slots).entry(place.clone()).or_default().clone()
     }
 
     /// `slot`, made for a lending that keeps nothing, goes again, unless it keeps or lends a connection now.
-    fn let_go(&self, account: &str, slot: &Arc<Slot>) {
+    fn let_go(&self, place: &Place, slot: &Arc<Slot>) {
         let mut slots = locked(&self.shared.slots);
         let idle = !slot.lent.load(Ordering::SeqCst) && locked(&slot.kept).is_none();
-        if idle && slots.get(account).is_some_and(|now| Arc::ptr_eq(now, slot)) {
-            slots.remove(account);
+        if idle && slots.get(place).is_some_and(|now| Arc::ptr_eq(now, slot)) {
+            slots.remove(place);
         }
     }
 
@@ -264,13 +291,21 @@ impl KeptServers {
         }
     }
 
-    /// `account` changed, or was removed: its connection, logged in as it was, is logged out now, or as it comes back
-    /// if it is lent or a job is opening it now. None is kept for it until a job opens one after.
+    /// `account` changed, or was removed: its connections, logged in as it was, are logged out now, or as each comes
+    /// back if it is lent or a job is opening it now. None is kept for it until a job opens one after.
     pub fn forget(&self, account: &str) {
-        let slot = locked(&self.shared.slots).remove(account);
-        let held = slot.and_then(|slot| locked(&slot.kept).take());
-        if let Some(kept) = held {
-            kept.close(true);
+        let slots: Vec<Arc<Slot>> = {
+            let mut slots = locked(&self.shared.slots);
+            [Lane::Jobs, Lane::Background]
+                .iter()
+                .filter_map(|&lane| slots.remove(&(account.to_owned(), lane)))
+                .collect()
+        };
+        for slot in slots {
+            let held = locked(&slot.kept).take();
+            if let Some(kept) = held {
+                kept.close(true);
+            }
         }
     }
 
@@ -302,23 +337,25 @@ impl KeptServers {
         }
     }
 
-    /// What it has done, and how each account's connection stands, in the accounts' order of address.
+    /// What it has done, and how each account's connections stand, in the accounts' order of address, the jobs'
+    /// before the background's.
     pub fn stats(&self) -> KeptStats {
         let now = self.clock.now().micros();
-        let slots: BTreeMap<String, Arc<Slot>> =
-            locked(&self.shared.slots).iter().map(|(account, slot)| (account.clone(), slot.clone())).collect();
+        let slots: BTreeMap<Place, Arc<Slot>> =
+            locked(&self.shared.slots).iter().map(|(place, slot)| (place.clone(), slot.clone())).collect();
         let slots = slots
-            .values()
-            .map(|slot| {
+            .iter()
+            .map(|((_, lane), slot)| {
                 let lent = slot.lent.load(Ordering::SeqCst);
                 let kept = locked(&slot.kept);
                 match kept.as_ref() {
                     Some(kept) => SlotStats {
+                        lane: *lane,
                         open: true,
                         lendings: kept.lendings,
                         age: Some(now.saturating_sub(kept.born) as f64 / 1e6),
                     },
-                    None => SlotStats { open: lent, lendings: 0, age: None },
+                    None => SlotStats { lane: *lane, open: lent, lendings: 0, age: None },
                 }
             })
             .collect();
@@ -328,51 +365,60 @@ impl KeptServers {
 
 impl MailServers for KeptServers {
     fn open(&self, account: &str, timeout_seconds: u64) -> Result<Box<dyn MailServer>, ServerError> {
-        if self.shared.closed.load(Ordering::SeqCst) || !self.gates.holds(account) {
+        if self.shared.closed.load(Ordering::SeqCst) {
             return self.opener.open(account, timeout_seconds);
         }
-        // The account's slot before its keeping: a removal (`forget`) from now on takes this slot away, and what this
-        // lending opens is logged out as it comes back; one before it took the account out of the configuration first,
-        // so there is nothing to keep.
-        let slot = self.slot(account);
-        let keeping = match self.accounts.keeping(account) {
-            Ok(Some(keeping)) => keeping,
-            Ok(None) => {
-                self.let_go(account, &slot);
-                return self.opener.open(account, timeout_seconds);
+        // A job holding the gate has the jobs' connection, or the background's where its own is out; any other session
+        // the background's alone, so it never holds the one a person's next job waits for.
+        let lanes: &[Lane] =
+            if self.gates.holds(account) { &[Lane::Jobs, Lane::Background] } else { &[Lane::Background] };
+        for &lane in lanes {
+            // The slot before the account's keeping: a removal (`forget`) from now on takes this slot away, and what
+            // this lending opens is logged out as it comes back; one before it took the account out of the
+            // configuration first, so there is nothing to keep.
+            let place = (account.to_owned(), lane);
+            let slot = self.slot(&place);
+            let keeping = match self.accounts.keeping(account) {
+                Ok(Some(keeping)) => keeping,
+                Ok(None) => {
+                    self.let_go(&place, &slot);
+                    return self.opener.open(account, timeout_seconds);
+                }
+                Err(fault) => {
+                    self.let_go(&place, &slot);
+                    return Err(ServerError::Failed(fault));
+                }
+            };
+            if slot.lent.swap(true, Ordering::SeqCst) {
+                // Out already: the next lane, if any.
+                continue;
             }
-            Err(fault) => {
-                self.let_go(account, &slot);
-                return Err(ServerError::Failed(fault));
-            }
-        };
-        if slot.lent.swap(true, Ordering::SeqCst) {
-            // This job has it already: a session of its own beside it.
-            return self.opener.open(account, timeout_seconds);
+            return match self.take(&slot, account, keeping, timeout_seconds) {
+                Ok(kept) => Ok(Box::new(Lent {
+                    kept: Some(kept),
+                    place,
+                    slot,
+                    shared: self.shared.clone(),
+                    selected: false,
+                    dirty: false,
+                    retire: false,
+                })),
+                Err(e) => {
+                    slot.lent.store(false, Ordering::SeqCst);
+                    Err(e)
+                }
+            };
         }
-        match self.take(&slot, account, keeping, timeout_seconds) {
-            Ok(kept) => Ok(Box::new(Lent {
-                kept: Some(kept),
-                account: account.to_owned(),
-                slot,
-                shared: self.shared.clone(),
-                selected: false,
-                dirty: false,
-                retire: false,
-            })),
-            Err(e) => {
-                slot.lent.store(false, Ordering::SeqCst);
-                Err(e)
-            }
-        }
+        // Each is out: a session of its own beside them.
+        self.opener.open(account, timeout_seconds)
     }
 }
 
-/// The kept connection, lent to one job until it logs out or drops it.
+/// A kept connection, lent to one session until it logs out or drops it.
 struct Lent {
     /// None once it has gone back.
     kept: Option<Kept>,
-    account: String,
+    place: Place,
     slot: Arc<Slot>,
     shared: Arc<Shared>,
     /// A folder is selected in this lending.
@@ -453,7 +499,7 @@ impl Lent {
         let shared = &self.shared;
         let closing = shared.closed.load(Ordering::SeqCst)
             || kept.generation != shared.generation.load(Ordering::SeqCst)
-            || !locked(&shared.slots).get(&self.account).is_some_and(|now| Arc::ptr_eq(now, &self.slot));
+            || !locked(&shared.slots).get(&self.place).is_some_and(|now| Arc::ptr_eq(now, &self.slot));
         if kept.folder.is_none() || closing {
             return;
         }
@@ -473,7 +519,7 @@ impl Lent {
         if kept.generation != self.shared.generation.load(Ordering::SeqCst) {
             return Err((kept, false));
         }
-        let still = slots.get(&self.account).is_some_and(|now| Arc::ptr_eq(now, &self.slot));
+        let still = slots.get(&self.place).is_some_and(|now| Arc::ptr_eq(now, &self.slot));
         if self.retire || self.shared.closed.load(Ordering::SeqCst) || !still {
             return Err((kept, true));
         }

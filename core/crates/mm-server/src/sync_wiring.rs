@@ -18,7 +18,7 @@ use crate::login_wiring::ImapLogin;
 
 /// Sessions on each account's server (`ImapLogin::open`), logged in as `login` logs in, which a login its server
 /// refused waits out. In a read-only process each opens folders read-only and sends no write. Each is probed once it
-/// has been quiet a minute, since the one kept for an account's jobs sits quiet between them (`mm_mailbox::kept`).
+/// has been quiet a minute, since those kept for an account sit quiet between their sessions (`mm_mailbox::kept`).
 #[derive(Debug)]
 pub(crate) struct ImapServers {
     pub(crate) login: Arc<ImapLogin>,

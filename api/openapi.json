@@ -8949,6 +8949,7 @@
    },
    "PoolSlot": {
     "additionalProperties": false,
+    "description": "One connection kept: its `lane` (`jobs`, lent to the jobs that hold the account's gate, or `background`, to the sync, a first scan's older mail and the folder rail), whether one is open there, how often it was lent and its age in seconds.",
     "properties": {
      "age": {
       "anyOf": [
@@ -8961,6 +8962,14 @@
       ],
       "title": "Age"
      },
+     "lane": {
+      "enum": [
+       "jobs",
+       "background"
+      ],
+      "title": "Lane",
+      "type": "string"
+     },
      "open": {
       "title": "Open",
       "type": "boolean"
@@ -8971,6 +8980,7 @@
      }
     },
     "required": [
+     "lane",
      "open",
      "uses",
      "age"
@@ -8980,7 +8990,7 @@
    },
    "PoolStats": {
     "additionalProperties": false,
-    "description": "`Pool.stats`, in counts and with no address: `target` says whether it serves every account (`all`), a list of them or\nthose that ask for it (`listed`) or none, and `slots` holds each connection kept, with no account named.",
+    "description": "`Pool.stats`, in counts and with no address: `target` says whether it serves every account (`all`), a list of them or\nthose that ask for it (`listed`) or none, and `slots` holds each connection kept, with no account named. `idle` counts the connections IDLE's workers keep, one an account.",
     "properties": {
      "counters": {
       "$ref": "#/components/schemas/PoolCounters"
@@ -8988,6 +8998,10 @@
      "enabled": {
       "title": "Enabled",
       "type": "boolean"
+     },
+     "idle": {
+      "title": "Idle",
+      "type": "integer"
      },
      "ok": {
       "const": true,
@@ -9016,7 +9030,8 @@
      "enabled",
      "target",
      "counters",
-     "slots"
+     "slots",
+     "idle"
     ],
     "title": "PoolStats",
     "type": "object"

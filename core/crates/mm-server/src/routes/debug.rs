@@ -67,15 +67,20 @@ async fn health(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Respon
     .await
 }
 
-/// How the IMAP connections kept stand. The Rust server keeps every account's, whatever
-/// `MAILMIND_POOL` or an account's `"pool"` asks (`mm_mailbox::kept`): on, for all, with what it has counted and how
-/// each connection stands, no account named.
+/// How the IMAP connections kept stand. The Rust server keeps every account's, whatever `MAILMIND_POOL` or an
+/// account's `"pool"` asks (`mm_mailbox::kept`): on, for all, with what it has counted and how each connection stands,
+/// in its lane (`jobs` for those holding the account's gate, `background` for the sync, the older mail and the folder
+/// rail), and how many IDLE connections its workers keep, one an account; no account named.
 async fn pool(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
     super::run(&app, &method, &uri, |app| {
         let stats = app.kept.stats();
         let counts = stats.counts;
-        let slots: Vec<_> =
-            stats.slots.iter().map(|slot| json!({"open": slot.open, "uses": slot.lendings, "age": slot.age})).collect();
+        let slots: Vec<_> = stats
+            .slots
+            .iter()
+            .map(|slot| json!({"lane": slot.lane.name(), "open": slot.open, "uses": slot.lendings, "age": slot.age}))
+            .collect();
+        let idle = app.realtime.watching().iter().filter(|(_, running)| *running).count();
         Ok(json!({
             "ok": true,
             "enabled": true,
@@ -87,6 +92,7 @@ async fn pool(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response
                 "discard_dirty": counts.discard_dirty,
             },
             "slots": slots,
+            "idle": idle,
         }))
     })
     .await

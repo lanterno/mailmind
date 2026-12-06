@@ -10,7 +10,7 @@ use mm_mailbox::digest::NotSyncing;
 use mm_mailbox::ingest::SyncError;
 use mm_mailbox::opening_ports::InboxSync;
 use mm_mailbox::ports::{Accounts, MailSession, MailSessions, SessionError};
-use mm_mailbox::session::ServerError;
+use mm_mailbox::session::{MailServers, ServerError};
 use mm_mailbox::syncing::{AccountSync, Syncing};
 use serde_json::{Value, json};
 
@@ -140,28 +140,16 @@ impl mm_discovery::ports::AccountNames for KnownAccounts {
     }
 }
 
-/// Sessions over mm-imap, logged in with what the Directory keeps for each account as `login` logs in
-/// (`ImapLogin::open`), which a login its server refused waits out.
+/// The folder rail's sessions: each account's background connection kept (`mm_mailbox::kept`), borrowed for a LIST and
+/// its STATUSes and given back, or the jobs' where the job asking holds the account's gate; a session of its own, logged
+/// out after, only where both are out.
 #[derive(Debug)]
-pub(crate) struct ImapSessions {
-    pub(crate) login: Arc<crate::login_wiring::ImapLogin>,
-}
+pub(crate) struct KeptSessions(pub(crate) Arc<mm_mailbox::kept::KeptServers>);
 
-impl MailSessions for ImapSessions {
+impl MailSessions for KeptSessions {
     fn open(&self, account: &str) -> Result<Box<dyn MailSession>, SessionError> {
-        let failed = SessionError::Failed;
-        let account = self.login.directory.get(account).map_err(failed)?.ok_or(failed(Fault::new("UnknownAccount")))?;
-        #[cfg(target_os = "macos")]
-        if matches!(account.kind.as_str(), "gentlemail") {
-            return Ok(Box::new(crate::gentlemail_session::Session::open(
-                &account,
-                &self.login.directory,
-                self.login.outside.clone(),
-                self.login.database.clone(),
-                TIMEOUT,
-            )?));
-        }
-        Ok(Box::new(self.login.open(&account, TIMEOUT)?))
+        let session: Box<dyn MailSession> = MailServers::open(&*self.0, account, TIMEOUT.as_secs())?;
+        Ok(session)
     }
 }
 

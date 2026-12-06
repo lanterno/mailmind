@@ -44,7 +44,7 @@ use crate::page::Page;
 use crate::perimeter::Own;
 use crate::serve::Work;
 use crate::sync_wiring::{DirectoryAccounts, ImapServers, RuleBookClassifier};
-use crate::wiring::{CurationPlans, ImapSessions, KnownAccounts, ListedAccounts, LiveSync, MailboxSyncs};
+use crate::wiring::{CurationPlans, KeptSessions, KnownAccounts, ListedAccounts, LiveSync, MailboxSyncs};
 use crate::workers::Jobs;
 
 /// Where the app reads the time and its secrets, and what it asks before it opens a file or reaches a host.
@@ -381,8 +381,8 @@ impl App {
             None => own_zone,
         };
         let gates: Arc<dyn Gates> = Arc::new(AccountGates::new());
-        // Every session on a mail server but the sync's, IDLE's and the folder rail's: each account's connection is kept
-        // for the jobs that hold its gate, and every other session logs in and out as it always did.
+        // Every session on a mail server but IDLE's, which keeps one of its own: each account keeps one connection for
+        // the jobs that hold its gate and one for the sessions that don't (the sync, the older mail, the folder rail).
         let kept = Arc::new(mm_mailbox::kept::KeptServers::new(mm_mailbox::kept::KeptParts {
             opener: Arc::new(ImapServers { login: login.clone(), read_only: environment.read_only() }),
             gates: gates.clone(),
@@ -390,7 +390,7 @@ impl App {
             clock: seams.clock.clone(),
         }));
         kept_heard.tell(&kept);
-        let sessions = Arc::new(ImapSessions { login: login.clone() });
+        let sessions = Arc::new(KeptSessions(kept.clone()));
         let folders = Arc::new(Folders::new(
             Arc::new(KnownAccounts(directory.clone())),
             sessions.clone(),
