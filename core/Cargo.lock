@@ -1141,6 +1141,7 @@ dependencies = [
  "mm-oneclick",
  "mm-openai",
  "mm-smtp",
+ "mm-stalwart",
  "mm-store",
  "rcgen",
  "ring",
