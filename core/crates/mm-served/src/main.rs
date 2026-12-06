@@ -16,13 +16,23 @@
 //! records); at the end of its input it stops. `clock`, `work`, `settle` and `events` are `mm_testworld`'s, which the
 //! Mac app's host answers for a test's home too. Standard output is the protocol's alone: the server's log goes to standard error, which the suite keeps.
 //!
+//! With MAILMIND_SIGN_IN_ISSUER set it is a webmail install's server (people mode), as `mailmind-server` is with it:
+//! people sign in through the provider the issuer names (the suites' fake, tests/fakes/oidc_server.py) and each is
+//! answered from an App of their own, in `people/<id>` under MAILMIND_HOME, behind the front. As there, it needs
+//! MAILMIND_INSTALL_KEY_FILE (each person's key is derived from it) and MAILMIND_PUBLIC_NAME, and refuses
+//! MAILMIND_DB_KEY. The install's own items (the OAuth client's secret, the salt of people's ids) are the fake
+//! Keychain's. Each person's App meets the world through `PersonOutside` over the tripwire, reaching the install's
+//! mail host and the fakes on loopback, by name alone (`Outside` is told no port), and resolving no other name. Its
+//! clock is frozen, no App runs workers, and the only lines it answers are `clock`, `settle` (every open App's
+//! requests) and `check`.
+//!
 //! With MAILMIND_TEST_LIVE set it is `just demo`'s server instead (tests/support/demo.py): the system's clock in place
 //! of the frozen one (MAILMIND_TEST_NOW isn't read) and the background work started, as `mailmind-server` starts it,
 //! behind the same tripwire and fake Keychain. It writes `ready <port>`, answers no command, stops at the end of its
 //! input, and says each thing the tripwire refused on standard error as `Tripwire: ...`.
 
 use std::io::{BufRead, Write};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -30,10 +40,13 @@ use std::time::Duration;
 
 use mm_kernel::seams::Clock;
 use mm_server::app::{Assembly, Mode};
-use mm_server::environment::{Environment, repo_root};
+use mm_server::environment::{Environment, SignInSettings, repo_root};
+use mm_server::front::{Front, FrontParts, SignIn};
 use mm_server::local_ai::LocalModelServers;
 use mm_server::mail_hosts::SystemMailHosts;
+use mm_server::people::{People, PeopleParts};
 use mm_server::perimeter::Own;
+use mm_server::person_outside::{Reach, Resolve};
 use mm_server::real::{StandardError, SystemClock};
 use mm_server::workers::Workers;
 use mm_server::{App, Seams, Server};
@@ -117,6 +130,11 @@ fn run() -> Result<(), String> {
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|_| "no runtime")?;
     let server = runtime.block_on(Server::bind(port)).map_err(|_| format!("can't listen on 127.0.0.1:{port}"))?;
     let port = server.port().map_err(|_| "can't tell which port it listens on")?;
+    if let Some(sign_in) = environment.people_mode()? {
+        let test_clock = test_clock.ok_or("people mode runs on the frozen clock, never MAILMIND_TEST_LIVE's")?;
+        let serving = Serve { runtime, server, port, test_clock, tripwire: &tripwire };
+        return serve_people(serving, &environment, sign_in, seams);
+    }
     let assembly = Assembly { own: Own { port, public }, mode: Mode::Desktop };
     let app = Arc::new(App::assemble_with(&environment, &settings, dist, &assembly, &seams)?);
     let (stop, stopped) = tokio::sync::watch::channel(false);
@@ -152,15 +170,7 @@ fn run() -> Result<(), String> {
             continue;
         }
         let answer = match command {
-            "check" => {
-                let found = tripwire.take();
-                if found.is_empty() {
-                    "ok".to_owned()
-                } else {
-                    let listed = Value::Array(found.into_iter().map(Value::String).collect());
-                    format!("problems {}", mm_server::json::dumps(&listed))
-                }
-            }
+            "check" => checked(&tripwire),
             "unsanitized" => sanitizer.answer(argument),
             "asked" => {
                 let asked = mm_server::asked::taken()
@@ -176,6 +186,107 @@ fn run() -> Result<(), String> {
     let _ = stop.send(true);
     let _ = runtime.block_on(serving);
     // A request still waiting on a mail server is cut off past a second's grace.
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    Ok(())
+}
+
+/// The `check` line's answer: `ok`, or what the tripwire refused since it was last asked.
+fn checked(tripwire: &Tripwire) -> String {
+    let found = tripwire.take();
+    if found.is_empty() {
+        return "ok".to_owned();
+    }
+    let listed = Value::Array(found.into_iter().map(Value::String).collect());
+    format!("problems {}", mm_server::json::dumps(&listed))
+}
+
+/// The names a person's App resolves in a test: none. A host it reaches is one its `Reach` allows by name, or an
+/// address, which the tripwire judges; a name is never looked up, so no test asks this computer's nameservers.
+#[derive(Debug)]
+struct NoLookups;
+
+impl Resolve for NoLookups {
+    fn resolve(&self, _host: &str) -> std::io::Result<Vec<IpAddr>> {
+        Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+    }
+}
+
+/// What people mode serves on: the runtime, the listening server and its port, the frozen clock and the tripwire.
+struct Serve<'a> {
+    runtime: tokio::runtime::Runtime,
+    server: Server,
+    port: u16,
+    test_clock: Arc<TestClock>,
+    tripwire: &'a Tripwire,
+}
+
+/// People mode: the people in the home, behind the front that signs them in through the provider `sign_in` names,
+/// answering the protocol's lines until its input ends; then every App closed. No App runs workers.
+fn serve_people(
+    serve: Serve<'_>,
+    environment: &Environment,
+    sign_in: SignInSettings,
+    seams: Seams,
+) -> Result<(), String> {
+    let Serve { runtime, server, port, test_clock, tripwire } = serve;
+    let settings = environment.settings()?;
+    let key_file = environment.install_key_file()?.ok_or("people mode needs the install's key file")?;
+    let public = environment.public_name()?.ok_or("people mode needs a public name")?;
+    let dist = PathBuf::from(environment.raw("MAILMIND_TEST_DIST").ok_or("MAILMIND_TEST_DIST isn't set")?);
+    let secret = mm_server::front::client_secret(&*seams.keychain)?;
+    // The install's mail host, and the loopback names the suites' fakes listen on: a test's allowance, never an
+    // install's, by name alone, since `Outside` is told no port.
+    let allowed = [sign_in.mail_host.clone(), "127.0.0.1".to_owned(), "localhost".to_owned(), "::1".to_owned()];
+    let parts = PeopleParts {
+        home: settings.home.clone(),
+        environment: environment.clone(),
+        install: seams.keychain.clone(),
+        key_file,
+        dist,
+        own: Own::with_public(port, public),
+        seams: seams.clone(),
+        workers: false,
+        reach: Reach::new(allowed, Arc::new(NoLookups)),
+    };
+    let people = Arc::new(People::open(parts)?);
+    let opening = people.clone();
+    let _ = runtime.block_on(runtime.spawn_blocking(move || opening.open_known()));
+    let front = Arc::new(Front::new(FrontParts {
+        people: people.clone(),
+        sign_in: SignIn { issuer: sign_in.issuer, via: sign_in.via, client: sign_in.client, secret },
+        cookie: mm_server::sessions::COOKIE.to_owned(),
+        clock: seams.clock.clone(),
+        outside: seams.outside.clone(),
+    })?);
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let serving = runtime.spawn(server.run(front, stopped, Duration::from_secs(3)));
+    say(&format!("ready {port}"));
+
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        let (command, argument) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
+        let answer = match command {
+            "clock" => match parse_iso(argument) {
+                Some(moment) => {
+                    test_clock.move_to(moment);
+                    "ok".to_owned()
+                }
+                None => "failed clock: not a time".to_owned(),
+            },
+            "settle" => {
+                let settling = people.clone();
+                let _ = runtime.block_on(runtime.spawn_blocking(move || settling.settle(mm_testworld::SETTLE)));
+                "ok".to_owned()
+            }
+            "check" => checked(tripwire),
+            other => format!("unknown command {other:?} in people mode"),
+        };
+        say(&answer);
+    }
+    let _ = stop.send(true);
+    let _ = runtime.block_on(serving);
+    let closing = people.clone();
+    let _ = runtime.block_on(runtime.spawn_blocking(move || closing.close_all()));
     runtime.shutdown_timeout(Duration::from_secs(1));
     Ok(())
 }
