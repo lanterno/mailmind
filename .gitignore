@@ -1,5 +1,8 @@
 # === Local secrets & per-user config — never commit ===
 mailmind.config.json*
+# An install's key, which install.sh makes, and the image it names
+deploy/install-key*
+deploy/.env
 
 # === Learned rules (personal keep/block lists; regenerated at runtime) ===
 mailmind_rules.json

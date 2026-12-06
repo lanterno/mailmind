@@ -1,0 +1,63 @@
+# A customer's install: its Stalwart mail server, and MailMind's webmail beside it, on one Linux server.
+# docs/installing.md says how our team sets one up; deploy/install.sh does it. Run from this folder.
+#
+# Stalwart sends and receives the customer's mail and holds its accounts. MailMind is the webmail its people read
+# that mail in, and the Mac, iPhone and Android apps reach Stalwart directly. Stalwart's admin page (8080) answers on
+# this machine only, as Stalwart advises, and so does MailMind, which listens on 127.0.0.1: both are reached over an
+# SSH tunnel until the install has its HTTPS name (#97).
+
+name: mailmind
+
+services:
+  stalwart:
+    image: stalwartlabs/stalwart:v1.2.3@sha256:73444fbe4c57f17dd63eb0b602c3377d46089fc6887730e8eede34d7108d3191
+    init: true
+    restart: unless-stopped
+    ports:
+      - "25:25" # mail from other servers
+      - "465:465" # sending, over TLS
+      - "587:587" # sending, with STARTTLS
+      - "993:993" # IMAP, over TLS
+      - "443:443" # HTTPS: JMAP, autoconfig, the admin page once set up, the ACME challenge
+      - "127.0.0.1:8080:8080" # the setup wizard and recovery: this machine only
+    volumes:
+      - stalwart-etc:/etc/stalwart
+      - stalwart-data:/var/lib/stalwart
+
+  mailmind:
+    # The image our team publishes, named in .env (MAILMIND_IMAGE=ghcr.io/…:<version>); unset, built here from the repo.
+    image: ${MAILMIND_IMAGE:-mailmind-server:local}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    init: true
+    restart: unless-stopped
+    # The host's network, so the server's 127.0.0.1:8721 is the host's, which an SSH tunnel reaches, and Stalwart's
+    # ports are at 127.0.0.1 too.
+    network_mode: host
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MAILMIND_INSTALL_KEY_FILE: /run/secrets/install-key
+    secrets:
+      - install-key
+    volumes:
+      - mailmind-data:/data
+    depends_on:
+      - stalwart
+
+secrets:
+  # Made by install.sh, owned by MailMind's user (10001) and readable by it alone. The customer's admin keeps the only
+  # other copy: we keep none.
+  install-key:
+    file: ./install-key
+
+volumes:
+  stalwart-etc:
+  stalwart-data:
+  mailmind-data:
