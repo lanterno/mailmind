@@ -55,7 +55,7 @@ describe("what the admin types", () => {
   });
 
   it("refuses a limit at or under nothing, past the server's most, or not a number, in the server's terms", () => {
-    for (const typed of ["0", "-5", "0.001", String(LIMITS.ai_daily_limit_usd + 1), "ten", "1e999"]) {
+    for (const typed of ["0", "-5", "0.001", String(LIMITS.ai_daily_limit_usd + 1), "ten", "1e999", "40e", "-", "1e-"]) {
       const read = limitFrom(typed);
       expect(read.ok, typed).toBe(false);
       if (!read.ok) expect(read.why).toBe(`A daily AI limit is a number of dollars above 0 and at most ${LIMITS.ai_daily_limit_usd}.`);

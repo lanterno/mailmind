@@ -111,8 +111,9 @@ describe("the admin page", () => {
   it("lets each person's daily AI limit be changed, empty where they have the install's default", () => {
     const html = page();
     const ada = rowOf(html, "ada@example.test"), bob = rowOf(html, "bob@example.test");
-    expect(ada).toMatch(/<input id="admLimit-ada@example.test" type="number"[^>]*placeholder="15" value=""/);
-    expect(bob).toMatch(/<input id="admLimit-bob@example.test" type="number"[^>]*max="1000"[^>]*value="40"/);
+    // A text field: a number field says "" for what it can't read ("40e"), which would set the install's default.
+    expect(ada).toMatch(/<input id="admLimit-ada@example.test" type="text" inputMode="decimal"[^>]*placeholder="15" value=""/);
+    expect(bob).toMatch(/<input id="admLimit-bob@example.test" type="text"[^>]*value="40"/);
     expect(bob).toContain("Daily AI limit for bob@example.test, in dollars");
   });
 
