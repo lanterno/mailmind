@@ -175,8 +175,10 @@ jobs:
       - name: The page and the server, as `just run` builds them
         run: just build-web _server
 
-      # The page's build leaves the repo, so the server can find it only where MAILMIND_WEB_DIR says.
-      - name: Away from the repo, it serves the page and a route, then stops
+      # The page's build leaves the repo, so the server can find it only where MAILMIND_WEB_DIR says. Linux has no
+      # Keychain, so its secrets, the database key first, are sealed with the install key MAILMIND_INSTALL_KEY_FILE names,
+      # as a webmail install keeps them; the second start finds the key the first one sealed.
+      - name: Away from the repo, it serves the page and a route, then stops, and starts again on its sealed key
         run: |
           set -euo pipefail
           away="$RUNNER_TEMP/away"
@@ -184,25 +186,38 @@ jobs:
           cp core/target/release/mailmind-server "$away/"
           mv web/dist "$away/page"
           cd "$away"
-          : > said.txt
-          MAILMIND_DB_KEY="$(openssl rand -hex 32)" MAILMIND_HOME="$away/home" MAILMIND_WEB_DIR="$away/page" \
-            ./mailmind-server 8721 2> said.txt &
-          server=$!
+          (umask 077 && openssl rand -hex 32 > install-key)
+          start() {
+            : > said.txt
+            MAILMIND_INSTALL_KEY_FILE="$away/install-key" MAILMIND_HOME="$away/home" MAILMIND_WEB_DIR="$away/page" \
+              ./mailmind-server 8721 2> said.txt &
+            server=$!
+            for _ in $(seq 120); do
+              grep -q "^MailMind at http://127.0.0.1:8721" said.txt && return 0
+              kill -0 "$server" 2> /dev/null || { cat said.txt; exit 1; }
+              sleep 0.5
+            done
+            cat said.txt
+            exit 1
+          }
+          stop() {
+            kill -TERM "$server"
+            status=0
+            wait "$server" || status=$?
+            [ "$status" -eq 0 ] || { echo "it ended with $status"; cat said.txt; exit 1; }
+          }
           trap 'kill "$server" 2> /dev/null || true' EXIT
-          for _ in $(seq 120); do
-            grep -q "^MailMind at http://127.0.0.1:8721" said.txt && break
-            kill -0 "$server" 2> /dev/null || { cat said.txt; exit 1; }
-            sleep 0.5
-          done
-          grep -q "^MailMind at http://127.0.0.1:8721" said.txt || { cat said.txt; exit 1; }
+          start
           curl -fsS http://127.0.0.1:8721/ | grep -qi '<!doctype html' || { echo "no page at /"; exit 1; }
           # The API answers only the page's own requests, which a browser marks so.
           curl -fsS -H 'Sec-Fetch-Site: same-origin' http://127.0.0.1:8721/api/accounts \
             | python3 -c 'import json, sys; json.load(sys.stdin)'
-          kill -TERM "$server"
-          status=0
-          wait "$server" || status=$?
-          [ "$status" -eq 0 ] || { echo "it ended with $status"; cat said.txt; exit 1; }
+          stop
+          [ -f home/sealed/database-key ] || { echo "no sealed database key"; exit 1; }
+          [ "$(stat -c %a home/sealed/database-key)" = 600 ] || { echo "the sealed key is open to others"; exit 1; }
+          start
+          curl -fsS -H 'Sec-Fetch-Site: same-origin' http://127.0.0.1:8721/api/accounts > /dev/null
+          stop
 
   audit:
     name: audit (every lockfile)
