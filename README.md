@@ -1046,6 +1046,7 @@ Syncing, summaries, the expiry rules and the reconcile run by themselves while t
 | `MAILMIND_NO_SCHEMA=1` | Ask the model for free-form JSON instead of using structured-output schemas — a fallback for models without structured output. |
 | `MAILMIND_PROTON_BRIDGE_PASS` | Proton Bridge password (highest precedence) |
 | `MAILMIND_PROTON_OP_ITEM` | 1Password item id holding the Bridge password |
+| `MAILMIND_INSTALL_KEY_FILE` | The file holding a webmail install's key, 64 hex digits, on a server with no Keychain (Linux). Set, the secrets MailMind would keep in the Keychain, the database key among them, are sealed with it in the data directory's `sealed` folder. A systemd unit hands it as a credential, a container as a secret. Only its owner may write it, and other users may not read it. Unset, the login Keychain. |
 | `MAILMIND_DB_KEY` | The key the database is encrypted with, as 64 hex digits, in place of the one in the Keychain. For the tests, the demo and a computer with no Keychain; set, the Keychain is never asked. Anyone who has it can read your database, so keep it out of shell profiles and history. |
 
 A switch (`MAILMIND_NOSYNC`, the `MAILMIND_NO_*` ones, and `MAILMIND_WARM_FOLDERS` when

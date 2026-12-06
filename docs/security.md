@@ -148,9 +148,20 @@ Keychain access goes through `login_keychain` and `/usr/bin/security`: a secret 
 never on a command line another program can read, and each write is read back, since `security -i` doesn't say when one
 failed. A key is made only where the Keychain holds none and there is no database yet (`database_version::key`): a
 database that is there with no key stays unread, since a key made for it would open nothing. MailMind writes no secret
-to a file, log or terminal.
+to a log or terminal, nor to a file in the clear.
 `MAILMIND_DB_KEY` (64 hex digits) stands in for the Keychain: for the tests, a demo's home
 and a computer with no Keychain.
+
+A webmail install runs on a Linux server, which has no login Keychain. There, `MAILMIND_INSTALL_KEY_FILE` names a file
+holding the install's key (64 hex digits), which the service manager hands the program: a systemd credential, or a
+container's secret. What MailMind would keep in the Keychain (the database key, an account's password, the AI key) is
+then kept in the data directory's `sealed` folder instead (`sealed_keychain`), one file for each item, readable by the
+service's user alone. Each is ChaCha20-Poly1305 under the install's key, with the item's name as associated data, so a
+file copied under another item's name, cut short or changed opens nothing. Each is written whole beside its place and then
+moved there, and `put_new` puts one in place with a hard link, so of two starts making the database key, the first's is
+kept. A key file that other users can read, or anyone but its owner can write, stops the start. Our team installs each
+customer, and the customer's admin holds the only copy of the install's key beside the server's: we keep none, so only
+the customer can open its sealed items, and the backups the database key encrypts.
 
 A database the key doesn't open is never opened as it is: SQLCipher can't tell a wrong key from a file that isn't
 encrypted, so a plaintext database and a key that doesn't fit are both `KeyDoesNotFit` (`Store::keyed`), and nothing is

@@ -90,7 +90,8 @@ The docs below say why. These are the ones a change can break without noticing:
 - **The database is encrypted.** Open a database file only through `mm_store::Store`, which keys it before anything reads
   it. A person's data goes in the database (a table, or a `documents` row), never in a new file beside it.
 - **Secrets.** Only `mm-server/src/login_keychain.rs` touches the login Keychain, through `/usr/bin/security` with the secret on
-  standard input, behind `mm_kernel::seams::Keychain`. A secret never goes on a command line, into a log line or into an
+  standard input, behind `mm_kernel::seams::Keychain`. On a server with no Keychain, `sealed_keychain.rs` stands behind the
+  same seam, sealing each secret with the install's key (`MAILMIND_INSTALL_KEY_FILE`). A secret never goes on a command line, into a log line or into an
   error message. `mailmind.config.json` never holds one: a credential names a Keychain item, an op reference, a variable
   or the Bridge password. Tests use the `fake_keychain` stand-in, never the real Keychain.
 - **Migrations are append-only.** A schema change is a new `Migration` at the end of `mm_store::migrate::MIGRATIONS`. Never edit
