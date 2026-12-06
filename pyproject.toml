@@ -14,9 +14,11 @@ package = false
 
 [dependency-groups]
 # What the tests run on: pytest drives the server as a program, Playwright the page in Chromium, sqlcipher3 reads and
-# seeds a test's database (tests/support/stored.py), and trustme makes the fake mail servers' certificates.
+# seeds a test's database (tests/support/stored.py), trustme makes the fake mail servers' certificates, and
+# cryptography signs the fake sign-in provider's ID tokens (tests/fakes/oidc_server.py).
 dev = [
     "axe-playwright-python>=0.1.8",
+    "cryptography>=50.0.2",
     "pip-audit>=2.10.1",
     "playwright>=1.64.1",
     "pytest>=9.2.0",
