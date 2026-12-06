@@ -209,6 +209,13 @@ impl People {
         Some(InstallMail { host: sign_in.mail_host, imap_port: sign_in.imap_port, smtp_port: sign_in.smtp_port })
     }
 
+    /// The install's mail server's admin page, on the issuer's public origin (`/admin`): where the install's admin
+    /// adds and removes people. None when the install signs no one in.
+    pub fn admin_url(&self) -> Option<String> {
+        let sign_in = self.parts.environment.sign_in().ok().flatten()?;
+        Some(format!("{}/admin", sign_in.issuer))
+    }
+
     /// Whether each App's background work runs: a test that runs its jobs by hand says no.
     pub fn working(&self) -> bool {
         self.parts.workers
@@ -293,8 +300,9 @@ impl People {
         let environment = self.parts.environment.for_person().with_temporary(temporary);
         let settings = Settings { home: folder.clone() };
         let assembly = Assembly { own: self.parts.own.clone(), mode: Mode::Person };
-        let app = App::assemble_with(&environment, &settings, self.parts.dist.clone(), &assembly, &seams)
+        let mut app = App::assemble_with(&environment, &settings, self.parts.dist.clone(), &assembly, &seams)
             .map_err(|not| Unopened::Failed(not.why))?;
+        app.stalwart_admin_url = self.admin_url();
         let app = Arc::new(app);
         self.bind_tokens(id, &folder, &app);
         let routes = crate::routes::router(app.clone());

@@ -39,6 +39,8 @@ mod calendar;
 mod assistant;
 // What a person keeps in the login Keychain from Settings: the Claude API key and the Bridge's password.
 mod keychain;
+// The shell the page runs in, and what it may offer there.
+mod shell;
 
 use std::sync::Arc;
 
@@ -82,6 +84,8 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(assistant::routes())
         // What a person keeps in the login Keychain.
         .merge(keychain::routes())
+        // The shell the page runs in.
+        .merge(shell::routes())
         .fallback(no_route)
         .method_not_allowed_fallback(no_route)
         .with_state(app)

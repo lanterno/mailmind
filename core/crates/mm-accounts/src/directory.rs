@@ -59,6 +59,25 @@ pub enum Provisioned {
 
 /// What a Directory that keeps a person to their provisioned mailbox tells a request to add another.
 pub const ONLY_PROVISIONED: &str = "this webmail reads only the mailbox you signed in with";
+/// What a webmail person's Directory tells a credential of a style it doesn't offer: a 1Password reference, a
+/// variable, the Proton Bridge's password or a password to keep.
+pub const STYLE_NOT_HERE: &str = "this webmail signs in to your mailbox for you: it takes no other credential";
+/// What a webmail person's Directory tells a request to keep or take out the Proton Bridge's password.
+pub const NO_BRIDGE: &str = "this webmail reaches no Proton Bridge";
+/// What a Directory whose AI keys are the install's tells a request to keep or take out one.
+pub const INSTALL_KEYS: &str = "this webmail's AI key is the install's, which its admin keeps";
+/// The account types a person may add on their own machine (`validate_new`'s, but the install's): GentleMail on macOS
+/// alone.
+#[cfg(target_os = "macos")]
+const ADDED_TYPES: &[&str] = &["gmail", "imap", "proton", "gentlemail"];
+#[cfg(not(target_os = "macos"))]
+const ADDED_TYPES: &[&str] = &["gmail", "imap", "proton"];
+/// The credential styles a person may choose on their own machine (`credential_from`'s).
+const CHOSEN_STYLES: &[&str] = &["keychain", "op", "env", "proton_bridge"];
+/// What a webmail person's Directory holds: the install's mailbox, logged in to with their sign-in.
+const PROVISIONED_TYPES: &[&str] = &[account::INSTALL_TYPE];
+const SESSION_STYLES: &[&str] = &["session"];
+
 /// What a request to remove the install's own mailbox is told.
 pub const PROVISIONED_KEPT: &str = "this mailbox is the one you signed in with, and can't be removed here";
 
@@ -128,6 +147,8 @@ pub struct Directory {
     tokens: Option<Arc<dyn AccessTokens>>,
     /// A webmail person's Directory holds their provisioned mailbox alone: no account is added by hand.
     provisioned_only: bool,
+    /// A webmail person's AI keys are the install's, read and never kept or taken out here.
+    install_keys: bool,
 }
 
 impl Directory {
@@ -143,6 +164,7 @@ impl Directory {
             bridge: Bridge::default(),
             tokens: None,
             provisioned_only: false,
+            install_keys: false,
         }
     }
 
@@ -152,10 +174,41 @@ impl Directory {
     }
 
     /// The Directory of a webmail person, who has only the mailbox provisioned for them: adding an account is
-    /// refused.
+    /// refused, as are a credential of any style a person would choose and the Proton Bridge's password.
     #[must_use]
     pub fn provisioned_only(self) -> Directory {
         Directory { provisioned_only: true, ..self }
+    }
+
+    /// The Directory of a webmail person, whose AI keys are the install's: keeping or taking out one is refused.
+    #[must_use]
+    pub fn keys_from_install(self) -> Directory {
+        Directory { install_keys: true, ..self }
+    }
+
+    /// Whether a person may add an account here.
+    pub fn adds_accounts(&self) -> bool {
+        !self.provisioned_only
+    }
+
+    /// The account types a person meets here: those they may add, or a webmail person's provisioned mailbox's.
+    pub fn account_types(&self) -> &'static [&'static str] {
+        if self.provisioned_only { PROVISIONED_TYPES } else { ADDED_TYPES }
+    }
+
+    /// The credential styles an account logs in with here: those a person may choose, or a webmail person's sign-in.
+    pub fn credential_styles(&self) -> &'static [&'static str] {
+        if self.provisioned_only { SESSION_STYLES } else { CHOSEN_STYLES }
+    }
+
+    /// Whether the Proton Bridge's password may be kept here.
+    pub fn keeps_bridge_password(&self) -> bool {
+        !self.provisioned_only
+    }
+
+    /// Whether a person keeps their own AI providers' keys here.
+    pub fn keeps_api_keys(&self) -> bool {
+        !self.install_keys
     }
 
     /// The Directory, reading a 1Password credential through `op`, which the Assistant's key shares.
@@ -556,6 +609,10 @@ impl Directory {
         // A provisioned mailbox is reached as the install says, and no other account becomes one.
         account::refuse_provisioned_changes(entry, asked)?;
         account::refuse_install_type(entry, asked)?;
+        // A webmail person chooses no credential: their mailbox logs in with their sign-in.
+        if self.provisioned_only && asked.get("credential").is_some_and(truthy) {
+            return Err(Problem::refused(STYLE_NOT_HERE).into());
+        }
         let before = entry.clone();
         let old = before.get("credential");
         account::apply_fields(entry, asked)?;
@@ -752,6 +809,9 @@ impl Directory {
     /// with it; one with a space or a line break inside is refused, as is a secret the Keychain can't hold. A Keychain
     /// that won't keep it is `Unreachable`, the file left as it was.
     pub fn set_api_key(&self, provider: AiProvider, typed: Secret) -> Result<(), Failure> {
+        if self.install_keys {
+            return Err(Problem::refused(INSTALL_KEYS).into());
+        }
         let typed = Secret::new(mm_kernel::text::strip(typed.expose()).to_owned());
         if ai_provider::key_spaced(typed.expose()) {
             return Err(Problem::refused(ai_provider::KEY_SPACED).into());
@@ -772,6 +832,9 @@ impl Directory {
     /// (`clear_api_key`): with Claude's, AI is off unless the environment gives a key. A Keychain that won't let go of
     /// the item is `Unreachable`, the file left as it was.
     pub fn clear_api_key(&self, provider: AiProvider) -> Result<(), Failure> {
+        if self.install_keys {
+            return Err(Problem::refused(INSTALL_KEYS).into());
+        }
         let (item, who) = (credential::api_key_item(provider), credential::api_key_who(provider));
         let _writing = writing(&self.write)?;
         let mut raw = self.file.read()?;
@@ -797,6 +860,9 @@ impl Directory {
     /// next login looks again. A secret the Keychain can't hold is refused, and a Keychain that won't keep it is
     /// `Unreachable`.
     pub fn set_bridge_password(&self, typed: Secret) -> Result<(), Failure> {
+        if self.provisioned_only {
+            return Err(Problem::refused(NO_BRIDGE).into());
+        }
         if !keepable_secret(typed.expose()) {
             return Err(Problem::refused(UNPRINTABLE).into());
         }
@@ -810,6 +876,9 @@ impl Directory {
     /// Take the Bridge's password out of the Keychain, and let go of the one this process found. A Keychain that
     /// won't is `Unreachable`.
     pub fn clear_bridge_password(&self) -> Result<(), Failure> {
+        if self.provisioned_only {
+            return Err(Problem::refused(NO_BRIDGE).into());
+        }
         self.discard(bridge::ITEM).map_err(|_| {
             Problem::new(Kind::Unreachable, "The Keychain didn't let go of the password. Is the login keychain locked?")
         })?;

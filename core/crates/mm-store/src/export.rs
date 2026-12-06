@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use mm_kernel::errors::Fault;
+use mm_kernel::errors::{Failure, Fault, Problem};
 use mm_kernel::seams::{Clock, Moment, Outside};
 use mm_kernel::when::civil;
 use rusqlite::Connection;
@@ -43,7 +43,13 @@ pub struct Exports {
     clock: Arc<dyn Clock>,
     /// Where a download's folder is made: the system's folder for temporary files.
     temporary: PathBuf,
+    /// Whether the database itself may be downloaded: not a webmail person's, whose key is the install's to derive and
+    /// opens nowhere they could take it.
+    snapshots: bool,
 }
+
+/// What a snapshot asked of an App that makes none is told.
+pub const NO_SNAPSHOT: &str = "this webmail's database opens only on its server: export your mail as a zip instead";
 
 /// A file to send, and the folder made for it, which goes when this does.
 #[derive(Debug)]
@@ -88,7 +94,18 @@ impl Exports {
         clock: Arc<dyn Clock>,
         temporary: PathBuf,
     ) -> Exports {
-        Exports { database, outside, clock, temporary }
+        Exports { database, outside, clock, temporary, snapshots: true }
+    }
+
+    /// The same, making no snapshot of the database (`snapshot` refuses): a webmail person's.
+    #[must_use]
+    pub fn without_snapshots(self) -> Exports {
+        Exports { snapshots: false, ..self }
+    }
+
+    /// Whether a snapshot of the database is made here.
+    pub fn snapshots(&self) -> bool {
+        self.snapshots
     }
 
     /// What an export would hold, as a dry run: for each account and folder, how many messages and how many of
@@ -185,8 +202,16 @@ impl Exports {
 
     /// A consistent snapshot of the database, its log checkpointed into it first, encrypted with the database's key:
     /// it opens on this computer, or wherever that key is given (MAILMIND_DB_KEY). SQLite's online backup copies it
-    /// page for page into a file keyed as the database is, and writes nothing to the database itself.
-    pub fn snapshot(&self) -> Result<Download, Fault> {
+    /// page for page into a file keyed as the database is, and writes nothing to the database itself. Refused where
+    /// no snapshot is made (`without_snapshots`).
+    pub fn snapshot(&self) -> Result<Download, Failure> {
+        if !self.snapshots {
+            return Err(Problem::refused(NO_SNAPSHOT).into());
+        }
+        Ok(self.snapshot_made()?)
+    }
+
+    fn snapshot_made(&self) -> Result<Download, Fault> {
         let name = format!("mailmind-{}.db", stamp(self.clock.now()));
         let mut download = self.folder(&self.temporary, "application/octet-stream", name)?;
         // Made readable by its owner only, and closed again: SQLite opens it next.

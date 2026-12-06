@@ -89,6 +89,42 @@ pub enum Mode {
     Person,
 }
 
+/// The shell a person meets the app in, which the page asks (`/api/shell`) to know what it may offer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shell {
+    /// Their own machine: the served page, or the Mac app.
+    Desktop,
+    /// A webmail install, signed in to through its mail server.
+    Webmail,
+}
+
+impl Shell {
+    pub fn name(self) -> &'static str {
+        match self {
+            Shell::Desktop => "desktop",
+            Shell::Webmail => "webmail",
+        }
+    }
+}
+
+/// Where the app keeps a person's secrets, which the page's words name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecretsKept {
+    /// The machine's own Keychain: the login Keychain on a Mac, the device's on a phone.
+    Keychain,
+    /// Sealed on the server under the install's key (`MAILMIND_INSTALL_KEY_FILE`).
+    Sealed,
+}
+
+impl SecretsKept {
+    pub fn name(self) -> &'static str {
+        match self {
+            SecretsKept::Keychain => "keychain",
+            SecretsKept::Sealed => "sealed",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct App {
     /// The port it is served on.
@@ -180,6 +216,13 @@ pub struct App {
     pub tokens: Option<Arc<crate::install_tokens::InstallTokens>>,
     /// Who hears of an account's change: its logins, IDLE and its kept connection. A provisioning tells them.
     pub account_events: Arc<dyn mm_accounts::ports::AccountEvents>,
+    /// The shell it is met in: the webmail for a person's App (`Mode::Person`).
+    pub shell: Shell,
+    /// Where its secrets are kept.
+    pub secrets_kept: SecretsKept,
+    /// The install's mail server's own admin page, which its admin adds and removes people on: set by `People` as
+    /// a webmail person's App opens, None on the desktop.
+    pub stalwart_admin_url: Option<String>,
 }
 
 impl App {
@@ -216,6 +259,11 @@ impl App {
             }
         };
         let key: DbKey = crate::database_version::key(environment, &settings.db(), seams)?;
+        // A person's secrets are sealed on the server in a webmail install, or wherever the install's key is given.
+        let secrets_kept = match (mode, environment.install_key_file()) {
+            (Mode::Desktop, Ok(None)) => SecretsKept::Keychain,
+            _ => SecretsKept::Sealed,
+        };
         let csrf = crate::perimeter::new_token().map_err(|_| "the system's random source failed")?;
         let config = Arc::new(ConfigFile::new(settings.config(), seams.outside.clone()));
         // What 1Password gives this process, through the op PATH finds: an account's password, and the API key. A
@@ -240,7 +288,9 @@ impl App {
         };
         let access_tokens = install_tokens.clone().map(|tokens| tokens as Arc<dyn mm_accounts::ports::AccessTokens>);
         let directory = Arc::new(match (mode, &access_tokens) {
-            (Mode::Person, Some(tokens)) => directory.reading_tokens(tokens.clone()).provisioned_only(),
+            (Mode::Person, Some(tokens)) => {
+                directory.reading_tokens(tokens.clone()).provisioned_only().keys_from_install()
+            }
             _ => directory
                 .reading_op(op.clone())
                 .reading_variables(Arc::new(environment.clone()))
@@ -423,6 +473,7 @@ impl App {
                 live_sync: live_sync.clone(),
                 zone: zone.clone(),
                 image_senders: image_senders.clone(),
+                snapshots: *mode == Mode::Desktop,
             },
             environment,
             seams,
@@ -666,6 +717,12 @@ impl App {
             profile: environment.profile(),
             tokens: install_tokens,
             account_events,
+            shell: match mode {
+                Mode::Desktop => Shell::Desktop,
+                Mode::Person => Shell::Webmail,
+            },
+            secrets_kept,
+            stalwart_admin_url: None,
         })
     }
 }

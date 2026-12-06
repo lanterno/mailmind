@@ -59,9 +59,9 @@ async fn snapshot(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Resp
         let app = app.clone();
         tokio::task::spawn_blocking(move || app.reading.exports.snapshot()).await
     };
-    match made.unwrap_or(Err(Fault::new("Panicked"))) {
+    match made.unwrap_or(Err(Failure::Fault(Fault::new("Panicked")))) {
         Ok(download) => sent(download),
-        Err(fault) => answer::failure(&Failure::Fault(fault), method.as_str(), uri.path()),
+        Err(failure) => answer::failure(&failure, method.as_str(), uri.path()),
     }
 }
 

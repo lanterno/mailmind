@@ -124,6 +124,10 @@ impl Connections {
         // Its IMAP host, by which the words name its provider.
         let host: Option<String>;
         let tried = match draft {
+            // A webmail person adds no account, so a draft's servers are never tried for them.
+            Some(_) if !self.directory.adds_accounts() => {
+                return Err(Problem::refused(crate::directory::ONLY_PROVISIONED).into());
+            }
             Some(Value::Object(draft)) => {
                 kind = draft.get("type").map_or(Some("imap"), Value::as_str).map(str::to_owned);
                 host = draft.get("host").and_then(Value::as_str).map(str::to_owned);

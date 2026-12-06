@@ -49,11 +49,25 @@ pub(crate) struct Adapters {
     pub(crate) zone: Arc<dyn mm_kernel::zone::Zone>,
     /// The senders whose images load without asking, which a message opened says of its own.
     pub(crate) image_senders: Arc<mm_mailbox::image_senders::ImageSenders>,
+    /// Whether the database itself may be downloaded: not by a webmail person (`Exports::without_snapshots`).
+    pub(crate) snapshots: bool,
 }
 
 impl Reading {
     pub(crate) fn assemble(made: Adapters, environment: &Environment, seams: &Seams) -> Reading {
-        let Adapters { accounts, database, syncs, ai, folders, invites, fetch, live_sync, zone, image_senders } = made;
+        let Adapters {
+            accounts,
+            database,
+            syncs,
+            ai,
+            folders,
+            invites,
+            fetch,
+            live_sync,
+            zone,
+            image_senders,
+            snapshots,
+        } = made;
         let clock = seams.clock.clone();
         let opening = MessageOpening {
             drafts: Drafts::new(database.clone(), Arc::new(DraftsFolder(folders)), clock.clone()),
@@ -61,6 +75,7 @@ impl Reading {
             invites,
         };
         let exports = Exports::new(database.clone(), seams.outside.clone(), clock.clone(), environment.temporary());
+        let exports = if snapshots { exports } else { exports.without_snapshots() };
         exports.sweep_left_behind();
         Reading {
             exports,

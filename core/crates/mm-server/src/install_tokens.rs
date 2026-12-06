@@ -177,6 +177,11 @@ impl InstallTokens {
         self.bound.set(Bound { grant, email, signed_out }).is_ok()
     }
 
+    /// The address the tokens are bound to: who signed in. None until `bind`.
+    pub fn email(&self) -> Option<&str> {
+        self.bound.get().map(|bound| bound.email.as_str())
+    }
+
     /// Who hears that the grant is gone: the account's logins, through `events`.
     pub(crate) fn tell(&self, directory: &Arc<Directory>, logins: Arc<Logins>, events: Arc<dyn AccountEvents>) {
         let _ = self.told.set(Told { directory: Arc::downgrade(directory), logins, events });
