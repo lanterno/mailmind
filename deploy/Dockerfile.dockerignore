@@ -1,0 +1,11 @@
+# What the image's build may see, and nothing else: the repo's root holds a developer's own database, config, log and
+# backups, which no image may carry.
+*
+!core/Cargo.toml
+!core/Cargo.lock
+!core/crates/
+!web/
+core/target/
+web/node_modules/
+web/dist/
+**/.DS_Store
