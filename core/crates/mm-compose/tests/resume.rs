@@ -7,8 +7,13 @@
 //! multipart whose boundary is empty.
 #![allow(clippy::unwrap_used)]
 
-use mm_compose::builder::thread_ids;
+use std::sync::Mutex;
+
+use mm_compose::attachments;
+use mm_compose::builder::{build_message, thread_ids};
 use mm_compose::resume;
+use mm_compose::spec::{Attachment, Draws, MessageSpec, Minting};
+use mm_kernel::seams::Moment;
 use serde_json::{Value, json};
 
 /// The oracle's text for bytes: each character one byte.
@@ -81,4 +86,95 @@ fn an_attached_email_comes_back_as_it_was_sent() {
     assert_eq!((files[0].filename.as_str(), files[0].content_type.as_str()), ("Inner.eml", "message/rfc822"));
     // Its bytes as written, but for the line end before the delimiter, which is the delimiter's (RFC 2046).
     assert_eq!(files[0].size, inner.len() - 2);
+}
+
+#[derive(Debug)]
+struct Counting(Mutex<u64>);
+
+impl Draws for Counting {
+    fn number(&self) -> u64 {
+        let mut n = self.0.lock().unwrap();
+        *n += 0x0101_0101_0101_0101;
+        *n
+    }
+}
+
+/// A draft holding these files, built as a save builds it.
+fn draft_with(files: Vec<Attachment>) -> Vec<u8> {
+    let spec = MessageSpec {
+        account: "ada@example.test".to_owned(),
+        account_name: "Ada Lin".to_owned(),
+        to: vec!["bo@example.test".to_owned()],
+        subject: "Fwd: Swatches".to_owned(),
+        text: "Have a look.".to_owned(),
+        attachments: files,
+        ..MessageSpec::default()
+    };
+    let draws = Counting(Mutex::new(0));
+    build_message(&spec, true, Minting { now: Moment::from_micros(0), pid: 1, draws: &draws }).unwrap().raw
+}
+
+#[test]
+fn a_forward_of_broken_parameters_reopens_with_the_files_it_took() {
+    // Each part's parameters break one of the rarer ways (#48): a forward takes along what the core offers as a file,
+    // and a draft saved with those files opens again with each, named and typed as it was.
+    let cases: [(&str, &[&str]); 12] = [
+        ("Content-Type: text/html; charset=\"\"gbk\"; name=a.pdf", &[]),
+        ("Content-Type: text/html; c\"harset=x; name=a.pdf", &[]),
+        ("Content-Type: text/html; charset=x;\" name=a.pdf", &[]),
+        ("Content-Type: text/html; *name=a.pdf", &[]),
+        ("Content-Type: text/html; name\"=a.pdf", &[]),
+        ("Content-Type: text/html; name=/a.pdf", &["/a.pdf"]),
+        ("Content-Type: text/html; name=a'.pdf", &["a'.pdf"]),
+        ("Content-Type: text/html; name==?utf-8?Q?r=C3=A9.pdf?=", &["r\u{e9}.pdf"]),
+        ("Content-Type: text/html(; name=a.pdf", &[]),
+        ("Content-Type: text/html; name=a.pdf\r\nContent-Disposition: inline(", &[]),
+        ("Content-Type: text/html\r\nContent-Disposition: attachment (scanned)", &["attachment"]),
+        ("Content-Type: text/html\r\nContent-Disposition: attachment; filename=\"a\\\"b; c.pdf\"", &["a\"b; c.pdf"]),
+    ];
+    for (headers, names) in cases {
+        let raw = format!(
+            "From: Bo <bo@example.test>\r\nTo: ada@example.test\r\nSubject: Swatches\r\nMIME-Version: 1.0\r\n\
+             Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nSee.\r\n\
+             --b\r\n{headers}\r\n\r\n<b>x</b>\r\n--b--\r\n"
+        );
+        let taken = attachments::extract(Some(raw.as_bytes()));
+        let taken_names: Vec<&str> = taken.iter().map(|file| file.filename.as_str()).collect();
+        assert_eq!(taken_names, names, "{headers:?}");
+        let kinds: Vec<_> = taken.iter().map(|file| (file.filename.clone(), file.content_type.clone())).collect();
+        let (files, inline) = resume::resume_files(&draft_with(taken)).unwrap();
+        assert_eq!(inline, 0, "{headers:?}");
+        let reopened: Vec<_> = files.into_iter().map(|file| (file.filename, file.content_type)).collect();
+        assert_eq!(reopened, kinds, "{headers:?}");
+    }
+}
+
+#[test]
+fn a_draft_reopens_with_files_named_the_ways_a_parameter_breaks() {
+    // A save writes each name in quotes, so a quote, a backslash, a `;`, a tspecial, a `*` or a `'` comes back as it
+    // was.
+    let names = [
+        "a\"b; c.pdf",
+        "\\a.pdf",
+        "(a).pdf",
+        "a'.pdf",
+        "a'b'.pdf",
+        "/a.pdf",
+        "*a.pdf",
+        "=?a.pdf",
+        "name=a.pdf",
+        "\"a.pdf",
+    ];
+    let files = names
+        .iter()
+        .map(|name| Attachment {
+            filename: (*name).to_owned(),
+            content_type: "application/pdf".to_owned(),
+            data: b"%PDF".to_vec(),
+            ..Attachment::default()
+        })
+        .collect();
+    let (reopened, _) = resume::resume_files(&draft_with(files)).unwrap();
+    let reopened: Vec<&str> = reopened.iter().map(|file| file.filename.as_str()).collect();
+    assert_eq!(reopened, names);
 }
