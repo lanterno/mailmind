@@ -409,7 +409,10 @@ async fn draft_ahead(State(app): State<Arc<App>>, request: Request) -> Response<
         Ok(read) => read,
         Err(problem) => return refused(problem),
     };
-    let kick = crate::perimeter::token_matches(&headers, &app.csrf);
+    let kick = match crate::perimeter::token(request.extensions()) {
+        Ok(token) => crate::perimeter::token_matches(&headers, token),
+        Err(fault) => return answer::failure(&Failure::Fault(fault), method.as_str(), uri.path()),
+    };
     ai(&app, (&method, &uri, &headers), ("error", "draft-ahead failed"), move |app| {
         let Some(pk) = app.attention.message_pk(key, folder.as_deref(), uid)? else {
             return Ok(answer::json(200, &json!({"ok": true, "status": "none"})));

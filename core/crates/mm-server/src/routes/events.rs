@@ -5,13 +5,13 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderMap, HeaderValue, Method, Response, StatusCode, Uri, header};
+use axum::http::{Extensions, HeaderMap, HeaderValue, Method, Response, StatusCode, Uri, header};
 use axum::routing::get;
 use mm_kernel::errors::{Failure, Fault};
 
 use crate::app::App;
 use crate::events::TabStream;
-use crate::{answer, problem};
+use crate::{answer, perimeter, problem};
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new().route("/api/events", get(events))
@@ -19,12 +19,22 @@ pub(super) fn routes() -> Router<Arc<App>> {
 
 /// A tab that reconnects resumes after the Last-Event-ID its EventSource sends (read as Latin-1, as a header is), or
 /// gets one resync.
-async fn events(State(app): State<Arc<App>>, method: Method, uri: Uri, headers: HeaderMap) -> Response<Body> {
+/// Its hello names the edition of the page the request's token is in (`perimeter::token`).
+async fn events(
+    State(app): State<Arc<App>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    extensions: Extensions,
+) -> Response<Body> {
     let last: Option<String> =
         headers.get("last-event-id").map(|id| id.as_bytes().iter().map(|&b| char::from(b)).collect());
-    let build = {
-        let app = app.clone();
-        tokio::task::spawn_blocking(move || app.page.edition(&app.csrf)).await.unwrap_or(Err(Fault::new("Panicked")))
+    let build = match perimeter::token(&extensions) {
+        Ok(token) => {
+            let (app, token) = (app.clone(), token.to_owned());
+            tokio::task::spawn_blocking(move || app.page.edition(&token)).await.unwrap_or(Err(Fault::new("Panicked")))
+        }
+        Err(fault) => Err(fault),
     };
     let build = match build {
         Ok(build) => build,

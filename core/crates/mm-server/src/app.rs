@@ -91,7 +91,9 @@ pub struct App {
     pub port: u16,
     /// The names it answers to, which the Host and Origin checks name.
     pub own: Own,
-    /// This run's CSRF token, which the page carries and every POST must.
+    /// This run's secret: the CSRF token `serve::answer` guards with, and the key of the cleanup's and a sweep's
+    /// confirm tokens. A route never reads it for the request's token, which a session's guard may name instead
+    /// (`perimeter::token`).
     pub csrf: String,
     pub page: Page,
     pub directory: Arc<Directory>,

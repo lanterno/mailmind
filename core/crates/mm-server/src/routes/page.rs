@@ -1,4 +1,4 @@
-//! The app's page, with this run's token in it, and its files. These open from a typed URL or another site's link,
+//! The app's page, with the request's token in it (`perimeter::token`), and its files. These open from a typed URL or another site's link,
 //! so they are no part of the API.
 //!
 //! A place's own URL (`/p/<id>`) opens the app holding the route the place keeps (`mm_store::places`), and a link
@@ -9,7 +9,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderMap, HeaderValue, Method, Response, StatusCode, Uri, header};
+use axum::http::{Extensions, HeaderMap, HeaderValue, Method, Response, StatusCode, Uri, header};
 use axum::routing::get;
 use mm_kernel::errors::{Failure, Fault};
 
@@ -47,21 +47,29 @@ pub(super) fn routes() -> Router<Arc<App>> {
 }
 
 /// The app, or how to make one: only a build holds it.
-async fn page(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
-    let built = tokio::task::spawn_blocking(move || app.page.page(&app.csrf, None));
+async fn page(State(app): State<Arc<App>>, method: Method, uri: Uri, extensions: Extensions) -> Response<Body> {
+    let token = match perimeter::token(&extensions) {
+        Ok(token) => token.to_owned(),
+        Err(fault) => return answer::failure(&Failure::Fault(fault), method.as_str(), uri.path()),
+    };
+    let built = tokio::task::spawn_blocking(move || app.page.page(&token, None));
     the_app(built.await.unwrap_or(Err(Fault::new("Panicked"))), &method, &uri)
 }
 
 /// The app at a place, holding the route its id names, which opening it marks used. An id that names none, or no
 /// longer does, is the app with no place, which opens at home. The id is the path's last part as sent.
-async fn place(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
+async fn place(State(app): State<Arc<App>>, method: Method, uri: Uri, extensions: Extensions) -> Response<Body> {
+    let token = match perimeter::token(&extensions) {
+        Ok(token) => token.to_owned(),
+        Err(fault) => return answer::failure(&Failure::Fault(fault), method.as_str(), uri.path()),
+    };
     let place = uri.path().strip_prefix("/p/").unwrap_or_default().to_owned();
     let built = tokio::task::spawn_blocking(move || {
         if !app.page.is_built() {
             return Ok(None);
         }
         let route = app.places.opened(&place)?;
-        app.page.page(&app.csrf, route.as_deref())
+        app.page.page(&token, route.as_deref())
     });
     the_app(built.await.unwrap_or(Err(Fault::new("Panicked"))), &method, &uri)
 }
@@ -98,7 +106,7 @@ fn the_app(built: Result<Option<String>, Fault>, method: &Method, uri: &Uri) -> 
             let mut answer = answer::bytes(200, "text/html; charset=utf-8", html.into_bytes());
             let headers = answer.headers_mut();
             headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(perimeter::page_policy()));
-            // It holds this run's token.
+            // It holds the request's token: this run's, or a session's.
             headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             answer
         }

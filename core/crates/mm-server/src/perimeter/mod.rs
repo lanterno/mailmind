@@ -13,6 +13,10 @@
 //! A server with a public name (`Own::with_public`) is reached by it through a proxy on this machine that holds its
 //! TLS: a request by that name must say so in its Host, and its Origin, when sent, must be `https://` and the name.
 //! Its answers carry `public_name_headers` too: HSTS, and on the page no-store.
+//!
+//! The CSRF token a request is checked against is the one its `Guard` names (`serve::answer_with`): this run's for
+//! the page on 127.0.0.1, a session's once someone signs in. The serve layer puts it in the request's extensions as a
+//! `Token`, and a route that writes it into the page or reads it reads it there (`token`), never the App's own.
 
 mod csp;
 mod csrf;
@@ -22,7 +26,8 @@ mod host;
 mod limits;
 mod own;
 
-use axum::http::HeaderMap;
+use axum::http::{Extensions, HeaderMap};
+use mm_kernel::errors::Fault;
 
 pub use csp::page_policy;
 pub use csrf::{refuse_mutation, token_matches};
@@ -31,6 +36,16 @@ pub use headers::{add_answer_headers, answer_headers, public_name_headers};
 pub use host::refuse_host;
 pub use limits::refuse_body;
 pub use own::{Own, PublicName};
+
+/// The CSRF token the request was checked against, which the serve layer puts in its extensions.
+#[derive(Clone, Debug)]
+pub struct Token(pub String);
+
+/// The CSRF token the request carries in its extensions. A request that skipped the serve layer carries none, and is
+/// refused: there is no fallback to the App's own token.
+pub fn token(extensions: &Extensions) -> Result<&str, Fault> {
+    extensions.get::<Token>().map(|Token(token)| token.as_str()).ok_or(Fault::new("NoCsrfToken"))
+}
 
 /// What a check answers when a request may not go on: its status, and what a person is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

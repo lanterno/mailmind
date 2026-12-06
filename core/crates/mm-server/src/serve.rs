@@ -106,29 +106,58 @@ fn path_as_sent(uri: &Uri) -> String {
     whole.split_once('?').map_or(whole.clone(), |(path, _)| path.to_owned())
 }
 
+/// What a request is checked against: the server it must name (its Host, and its Origin), and the CSRF token a POST
+/// must carry and the page it opens is given. The App's own (`App::own`, `App::csrf`) for the page on 127.0.0.1; a
+/// session's once someone has signed in by a public name.
+#[derive(Clone, Copy, Debug)]
+pub struct Guard<'a> {
+    pub own: &'a perimeter::Own,
+    pub csrf: &'a str,
+}
+
 /// One request's answer: the perimeter's refusal, a 401 by the public name, or the route's answer, with the
 /// perimeter's headers added. The
 /// accept loop calls it with each request a connection reads, and an in-process caller (`mm-host`) with one of its
-/// own making, so both pass the same perimeter and the same routes.
+/// own making, so both pass the same perimeter and the same routes. It guards with the App's own Host and token, and
+/// signs no one in, so a request by the public name is refused.
 pub async fn answer(app: &App, routes: Router, request: Request<Body>) -> Response<Body> {
+    let guard = Guard { own: &app.own, csrf: &app.csrf };
+    answered(app, routes, request, guard, false).await
+}
+
+/// One request's answer, checked against `guard` rather than the App's own: what a session layer calls for someone
+/// it has signed in, with their session's token. The route reads the guard's token from the request (`Token`).
+pub async fn answer_with(app: &App, routes: Router, request: Request<Body>, guard: Guard<'_>) -> Response<Body> {
+    answered(app, routes, request, guard, true).await
+}
+
+async fn answered(
+    app: &App,
+    routes: Router,
+    mut request: Request<Body>,
+    guard: Guard<'_>,
+    signed_in: bool,
+) -> Response<Body> {
     let _running = app.work.start();
     let method = request.method().clone();
     let path = path_as_sent(request.uri());
     let headers = request.headers();
-    let by_public_name = app.own.by_public_name(headers);
+    let by_public_name = guard.own.by_public_name(headers);
     let refusal = if method == Method::GET || method == Method::HEAD {
-        perimeter::refuse_get(&path, headers, &app.own)
+        perimeter::refuse_get(&path, headers, guard.own)
     } else {
-        perimeter::refuse_post(&path, headers, &app.own, &app.csrf, body_cap(&method, &path))
+        perimeter::refuse_post(&path, headers, guard.own, guard.csrf, body_cap(&method, &path))
     };
     let origin_form = request.uri().scheme().is_none() && request.uri().authority().is_none();
     let mut response = match refusal {
         Some(refusal) => {
             answer::problem_document(refusal.status, &crate::problem::blank(refusal.status, refusal.error))
         }
-        // By the public name a request must come from someone signed in, and nothing here signs anyone in yet (#98):
-        // it fails closed, whatever it asks for.
-        None if by_public_name => answer::problem_document(401, &crate::problem::blank(401, "sign in first")),
+        // By the public name a request must come from someone signed in: without a session layer it fails closed,
+        // whatever it asks for.
+        None if by_public_name && !signed_in => {
+            answer::problem_document(401, &crate::problem::blank(401, "sign in first"))
+        }
         // Only GET and POST have routes, and only a path that starts with `/` can match one.
         None if !(method == Method::GET || method == Method::POST) || !origin_form => {
             answer::no_route(method.as_str(), &path)
@@ -136,6 +165,7 @@ pub async fn answer(app: &App, routes: Router, request: Request<Body>) -> Respon
         None => {
             // Someone is here: a request past the perimeter, for the cost governor's presence gate.
             app.assistant.touched(&path);
+            request.extensions_mut().insert(perimeter::Token(guard.csrf.to_owned()));
             let mut routes = routes;
             match crate::asked::within(method.as_str(), &path, routes.call(request)).await {
                 Ok(response) => response,
