@@ -54,11 +54,15 @@ each with one line:
 
 The server runs without the workers that would sync and sweep on their own, so an answer depends only on what the suite
 sends: requests, and a worker's pass when it says (`work`).
+
+`served_people` starts it as a webmail install's instead (people mode): MAILMIND_SIGN_IN_ISSUER names the suite's fake
+provider (fakes/oidc_server.py), and its home holds only the install's key and the people who sign in, each in a folder
+of their own with a database of their own (no MAILMIND_DB_KEY). Nobody is signed in as it starts: a test signs a person
+in (`sign_in`, app_client.py), and its requests then carry their session. It answers `clock`, `settle` and `check`.
 """
 import contextlib
 import json
 import os
-import re
 import select
 import subprocess
 import time
@@ -66,13 +70,14 @@ import time
 import canaries
 import ports
 import schema_document
-from app_client import AppClient
+from app_client import CSRF_META, AppClient
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SERVER = os.path.join(ROOT, "core", "target", "debug", "mm-served")
 BUILD_IT = "cargo build --manifest-path core/Cargo.toml -p mm-served"
-CSRF_META = re.compile(r'<meta name="csrf" content="([^"]+)"')
+# The name a webmail install the suites start is reached by from beyond this machine; they reach it on loopback.
+PUBLIC_NAME = "webmail.example.test"
 
 
 def command():
@@ -105,13 +110,14 @@ class Served(AppClient):
     """The program, started with `start` and stopped with `stop`; requests as AppClient sends them, with the CSRF token the
     page it served carries."""
 
-    def __init__(self, env, now, local_clock, log_path):
+    def __init__(self, env, now, local_clock, log_path, provider=None):
         super().__init__(0)
         self.env = env
         self.log_path = log_path
         self.proc = None
         self.csrf = None
         self.clock = ServerClock(self, local_clock, now)
+        self.provider = provider        # in people mode, the fake provider people sign in through; else None
 
     def start(self, port=0):
         # A port of the suite's own, never one the system hands out, so a restart finds it still free (ports.py).
@@ -125,6 +131,12 @@ class Served(AppClient):
             raise AssertionError(f"the server didn't start: {ready!r}; {self.output()}")
         self.port = int(ready.split()[1])
         self.origin = f"http://127.0.0.1:{self.port}"
+        if self.provider is not None:
+            # People mode: nobody is signed in, and the page asks to sign in first. A restart signs everyone out.
+            self.provider.send_back_to(self.origin)
+            self.cookies.clear()
+            self.csrf = None
+            return self
         page = self.get("/")
         found = CSRF_META.search(page.body.decode("utf-8", "replace")) if isinstance(page.body, bytes) else None
         if found is None:
@@ -177,6 +189,10 @@ class Served(AppClient):
     def request(self, method, path, body=None, headers=None):
         # The token this server's page carries.
         return super().request(method, path, body, {"X-CSRF-Token": self.csrf, **(headers or {})})
+
+    def sign_in(self, email, password=None, next_path=None, provider=None):
+        """`email` signed in through the fake provider this server signs people in through (app_client.py's)."""
+        return super().sign_in(provider or self.provider, email, password, next_path)
 
     def asked(self):
         """Each name a route read of a request since the last call, as {(method, path, "body" or "query", name)}."""
@@ -270,6 +286,50 @@ def serving(request, world, dist, tmp_path_factory, now, guarded, extra=None):
             schema_document.verify()        # each JSON answer the test got fits api/openapi.json
         finally:
             server.stop()
+
+
+@contextlib.contextmanager
+def served_people(dist, tmp_path_factory, now, guarded, extra=None):
+    """A suite's webmail install: the server started in people mode over a home of its own, serving the page built in
+    `dist`, with its clock frozen at `now`, signing people in through a fake provider (fakes/oidc_server.py) that
+    starts with it and is the server's `.provider`; then settled, checked and stopped, as `serving`'s is. Its home holds
+    the install's key (MAILMIND_INSTALL_KEY_FILE), and the fake Keychain the OAuth client's secret, as an install's
+    sealed items would; MAILMIND_DB_KEY is left out, as each person's database has a key of its own. `extra` is more of
+    its environment. The suite's conftest shares the Keychain stand-in's file with the server (`share_keychain`)."""
+    import secrets
+    import guard
+    import time_machine
+    from fakes.oidc_server import FakeOIDC
+    folder = tmp_path_factory.mktemp("webmail")
+    home = folder / "home"
+    home.mkdir()
+    key_file = home / "install-key"
+    fd = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    with os.fdopen(fd, "w") as f:
+        f.write(secrets.token_hex(32) + "\n")
+    guard.KEYCHAIN.add("oauth-client-secret", FakeOIDC.SECRET, replace=True)
+    log = folder / "server.log"
+    canaries.log_file(log)
+    with time_machine.travel(now, tick=False) as local:
+        server = None
+        with FakeOIDC(redirect=f"https://{PUBLIC_NAME}/auth/callback", now=lambda: server.clock.now) as provider:
+            env = {**os.environ, "MAILMIND_HOME": str(home), "MAILMIND_TEST_DIST": str(dist),
+                   "MAILMIND_TEST_GUARDED": guarded, "MAILMIND_SIGN_IN_ISSUER": provider.issuer,
+                   "MAILMIND_SIGN_IN_VIA": provider.issuer, "MAILMIND_SIGN_IN_CLIENT": FakeOIDC.CLIENT,
+                   "MAILMIND_PUBLIC_NAME": PUBLIC_NAME, "MAILMIND_INSTALL_KEY_FILE": str(key_file), **(extra or {})}
+            env.pop("MAILMIND_DB_KEY", None)
+            env.setdefault("MAILMIND_TEST_LOCAL_AI", "")       # set and empty: no model server on this Mac is asked
+            server = Served(env, now, local, log, provider=provider)
+            server.home = home
+            server.start()
+            schema_document.violations.clear()
+            try:
+                yield server
+                server.settle()
+                server.check()
+                schema_document.verify()        # each JSON answer the test got fits api/openapi.json
+            finally:
+                server.stop()
 
 
 def share_keychain(tmp_path_factory, monkeypatch):

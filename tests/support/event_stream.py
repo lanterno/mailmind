@@ -1,5 +1,6 @@
 """The live event stream, /api/events, read over a raw socket as EventSource would: a GET without the CSRF header, which
-EventSource can't send. Its body comes in chunks (HTTP/1.1's chunked transfer), read a frame at a time.
+EventSource can't send, with the cookies the client keeps (a webmail person's session), which it does send. Its body
+comes in chunks (HTTP/1.1's chunked transfer), read a frame at a time.
 
 The served suites' tests of the stream read it here.
 """
@@ -12,8 +13,12 @@ CONNECTION_HEADERS = {"connection", "keep-alive", "transfer-encoding", "date", "
 class Stream:
     def __init__(self, app, **headers):
         self.sock = socket.create_connection(("127.0.0.1", app.port), timeout=10)
-        h = {"Host": f"127.0.0.1:{app.port}", "Accept": "text/event-stream", "Sec-Fetch-Site": "same-origin",
-             **headers}
+        h = {"Host": f"127.0.0.1:{app.port}", "Accept": "text/event-stream", "Sec-Fetch-Site": "same-origin"}
+        # The cookies the client keeps, a signed-in person's session among them, as EventSource sends them.
+        cookie = app.cookie_header() if hasattr(app, "cookie_header") else None
+        if cookie:
+            h["Cookie"] = cookie
+        h.update(headers)
         self.sock.sendall(("GET /api/events HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in h.items())
                            + "\r\n").encode())
         self.f = self.sock.makefile("rb")
