@@ -17,12 +17,14 @@
 #   8. a wait for Let's Encrypt's certificate on the mail server's IMAP (unless STALWART_ACME=off, or Let's Encrypt
 #      refused Stalwart's account in step 4, which stops nothing: the install goes on, and ends with 3);
 #   9. the admin's password shown, once.
-# Once done it leaves deploy/.provisioned, and a run after that updates: it pulls the image .env names (or builds the
-# repo as it stands) and restarts what changed. The secrets live only in a folder removed however this ends, and
+# Once done it leaves its mark in Stalwart's own volume (/etc/stalwart/mailmind-provisioned) and deploy/.provisioned,
+# and a run after that updates: it pulls the image .env names (or builds the repo as it stands) and restarts what
+# changed. The mark in the volume is the server's record, so a run from a new clone of the repo finds the install too;
+# it then needs the install key the customer's admin keeps, put back at deploy/install-key, and never makes another. The secrets live only in a folder removed however this ends, and
 # none goes on a command line.
 #
-# Exit codes: 0 done; 1 something it needs is missing or failed; 2 refused: a Stalwart from before this install
-# (no deploy/.provisioned); 3 installed, but the mail server's certificate isn't issued yet, or wasn't asked for as
+# Exit codes: 0 done; 1 something it needs is missing or failed; 2 refused: a Stalwart from before this install, or
+# one it stopped setting up half-way (no mark), or an install whose install key isn't at deploy/install-key; 3 installed, but the mail server's certificate isn't issued yet, or wasn't asked for as
 # Let's Encrypt refused Stalwart's account (what it says then is how to ask again).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -86,7 +88,41 @@ provision_port=${provision_port:-18080}
 [[ $provision_port =~ ^[0-9]+$ ]] || fail "$EXIT_FAILED" "STALWART_PROVISION_PORT isn't a port"
 chmod 600 .env
 
-# --- The install key and the images ------------------------------------------------------------------------------
+# --- The images ----------------------------------------------------------------------------------------------------
+
+if [ -n "$(setting MAILMIND_IMAGE)" ]; then
+  docker compose pull --quiet
+else
+  docker compose pull --quiet --ignore-buildable
+  docker compose build mailmind
+fi
+
+# --- Whether this server holds an install --------------------------------------------------------------------------
+
+# The mark a finished install leaves in Stalwart's volume, beside its config.json.
+readonly MARK=/etc/stalwart/mailmind-provisioned
+# Whether Stalwart's volume holds the mark. A volume that can't be read stops the install: it says nothing either way.
+marked() {
+  local found=0
+  docker volume inspect "${PROJECT}_stalwart-etc" > /dev/null 2>&1 || return 1
+  docker compose run --rm --no-deps -T --entrypoint sh stalwart -c "test -e $MARK" < /dev/null > /dev/null 2>&1 || found=$?
+  case $found in
+    0) return 0 ;;
+    1) return 1 ;;
+    *) fail "$EXIT_FAILED" "Stalwart's volume couldn't be read for the install's mark: docker compose logs says why" ;;
+  esac
+}
+
+if [ ! -e .provisioned ] && marked; then
+  touch .provisioned
+fi
+if [ -e .provisioned ] && [ ! -e install-key ]; then
+  fail "$EXIT_REFUSED" "this server holds a working install, and deploy/install-key isn't here (a new clone of the repo?).
+Never set it up again: that deletes its mail, its accounts and MailMind's data. Put the customer's admin's copy of the
+install key at deploy/install-key (owned by $MAILMIND_UID, mode 0400), and run this again."
+fi
+
+# --- The install key -----------------------------------------------------------------------------------------------
 
 made_key=no
 if [ ! -e install-key ]; then
@@ -95,13 +131,6 @@ if [ ! -e install-key ]; then
   chmod 400 install-key.new
   mv install-key.new install-key
   made_key=yes
-fi
-
-if [ -n "$(setting MAILMIND_IMAGE)" ]; then
-  docker compose pull --quiet
-else
-  docker compose pull --quiet --ignore-buildable
-  docker compose build mailmind
 fi
 
 key_note() {
@@ -126,9 +155,9 @@ fi
 # --- A first install ---------------------------------------------------------------------------------------------
 
 if docker volume inspect "${PROJECT}_stalwart-data" > /dev/null 2>&1; then
-  fail "$EXIT_REFUSED" "this server already holds a Stalwart that this script didn't finish setting up (no deploy/.provisioned):
-an install from before Stalwart was provisioned here, or one that stopped half-way. It is set up again from scratch,
-which deletes its mail, its accounts and MailMind's data: in deploy/, run
+  fail "$EXIT_REFUSED" "this server already holds a Stalwart that this script didn't finish setting up (its volume holds no
+mark of a finished install): an install from before Stalwart was provisioned here, or one that stopped half-way. It is
+set up again from scratch, which deletes its mail, its accounts and MailMind's data: in deploy/, run
   docker compose --profile provision down --volumes
 and then this script again."
 fi
@@ -199,6 +228,7 @@ recovery_admin_gone
 
 docker compose up -d
 recovery_admin_gone
+docker compose run --rm --no-deps -T --entrypoint sh stalwart -c "umask 077 && : > $MARK" < /dev/null
 touch .provisioned
 
 # Stalwart's back channel and MailMind, before anything is said to be ready.
