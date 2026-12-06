@@ -211,6 +211,10 @@ fn every_person(
         say(&format!("{removed} removed people's databases were left as they are."));
     }
     if with_database.is_empty() {
+        // The snapshots of people gone go even when no one is left.
+        if let (true, Some(folder)) = (snapshots, &asked.to) {
+            say_taken_away(take_away_others(folder, &[]), say);
+        }
         say("No person's database to work on.");
         return Ok(Verdict::CannotRun);
     }
@@ -236,13 +240,16 @@ fn every_person(
     }
     if let (true, Some(folder)) = (snapshots, &asked.to) {
         let kept: Vec<&PersonId> = with_database.iter().map(|(id, _, _)| id).collect();
-        let gone = take_away_others(folder, &kept);
-        if gone > 0 {
-            say(&format!("{gone} snapshots of people with no database now were taken away."));
-        }
+        say_taken_away(take_away_others(folder, &kept), say);
     }
     say(&format!("{total} people: {} done, {failed} not.", total - failed));
     Ok(if failed == 0 { Verdict::Passed } else { Verdict::Problem })
+}
+
+fn say_taken_away(gone: usize, say: &mut dyn FnMut(&str)) {
+    if gone > 0 {
+        say(&format!("{gone} snapshots of people with no database now were taken away."));
+    }
 }
 
 /// Take away every person's snapshot in `folder` (`<id>.db` and `<id>.db.part`) but those of `kept`: how many went.
