@@ -119,13 +119,15 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 ## The webmail
 
 Decided on 2026-12-06: one MailMind program on each customer's own server, beside its Stalwart mail server, serving
-all of that customer's people, each with their own encrypted database. People sign in through Stalwart, and the
-customer's admin adds and removes people in Stalwart's own admin page, with no step by us. The first customer pilots it.
-The phases run in order, each with a gate it must pass.
+all of that customer's people, each with their own encrypted database. It is sold as a service, and our team installs
+it (docs/installing.md): on the customer's server for most, on one we run for a customer we host, never shared between
+customers. People sign in through Stalwart, and the customer's admin adds and removes people in Stalwart's own admin
+page, with no step by us. The first customer pilots it. The phases run in order, each with a gate it must pass.
 
-- **Run on Linux** · high value · effort S · [#96](https://github.com/lanterno/mailmind/issues/96) — `MAILMIND_WEB_DIR`
-  and CI's `server` job are done. Left: a key for each person's database and the install's secrets kept without a
-  Keychain, and a container image.
+- **Run on Linux** · high value · effort S · [#96](https://github.com/lanterno/mailmind/issues/96) — the install key
+  sealing its secrets, the image (`deploy/Dockerfile`), the compose file with Stalwart and `deploy/install.sh` are done,
+  and CI builds and runs the image. Left: the gate, one person's MailMind on a Linux server against a test Stalwart,
+  reached over an SSH tunnel.
 - **Answer on one public name over HTTPS** · high value · effort S · [#97](https://github.com/lanterno/mailmind/issues/97)
   — the perimeter accepts one configured name behind a proxy that holds the certificate. Waits on #96.
 - **Sign in through Stalwart, and many people in one program** · high value · effort M ·
