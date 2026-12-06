@@ -29,6 +29,8 @@ core/target/release/mailmind-server [port]                 # the server as last 
 core/target/release/mailmind-server db check-upgrade       # try the next start's migrations on a copy; counts and checks
 core/target/release/mailmind-server db compact             # give back the room deleted mail left in the database file
 core/target/release/mailmind-server db rethread            # regroup every stored copy into conversations
+core/target/release/mailmind-server db snapshot --to DIR    # a checked copy of the database, taken while the server runs
+core/target/release/mailmind-server db … --all-people       # any db command, on every webmail person's database in turn
 core/target/release/mailmind-server page-limits            # the limits the page holds a person to, as `just gen-api` writes them
 core/target/release/mailmind-server seal ITEM              # seal one of an install's secrets from standard input (install.sh runs it)
 ```
