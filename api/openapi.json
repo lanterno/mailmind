@@ -6103,6 +6103,93 @@
     "title": "HandedOver",
     "type": "object"
    },
+   "Health": {
+    "additionalProperties": false,
+    "description": "How the server fares (`routes::health`), in counts and fixed codes, never anything of a person's: `ok` when no watch\ncode is raised; how many people's mail is open (1 on the desktop) and how many of those have an account that isn't\nsyncing well; how many sessions are kept (0 on the desktop); the process's resident memory in KiB and its threads, as\nLinux says them (null elsewhere); and the watch codes raised.",
+    "properties": {
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "people_open": {
+      "title": "People Open",
+      "type": "integer"
+     },
+     "people_sync_failing": {
+      "title": "People Sync Failing",
+      "type": "integer"
+     },
+     "rss_kib": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rss Kib"
+     },
+     "sessions": {
+      "title": "Sessions",
+      "type": "integer"
+     },
+     "threads": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Threads"
+     },
+     "watch": {
+      "items": {
+       "enum": [
+        "reconcile_refused"
+       ],
+       "type": "string"
+      },
+      "title": "Watch",
+      "type": "array"
+     }
+    },
+    "required": [
+     "ok",
+     "people_open",
+     "people_sync_failing",
+     "sessions",
+     "rss_kib",
+     "threads",
+     "watch"
+    ],
+    "title": "Health",
+    "type": "object"
+   },
+   "HealthStarting": {
+    "additionalProperties": false,
+    "description": "A webmail install still opening its people's mail as it starts: the health check's 503.",
+    "properties": {
+     "ok": {
+      "const": false,
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "starting": {
+      "const": true,
+      "title": "Starting",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok",
+     "starting"
+    ],
+    "title": "HealthStarting",
+    "type": "object"
+   },
    "HeldPreferences": {
     "description": "What a browser kept under its old keys, once, in the block's words. Any value: one no preference can be is left out, since\nnobody asked for it to be refused.",
     "properties": {
@@ -34785,6 +34872,55 @@
      }
     },
     "summary": "Page"
+   }
+  },
+  "/healthz": {
+   "get": {
+    "description": "Whether the server is up and how it fares, for what watches it on its own machine: answered on a loopback name alone (by the public name 403) and with no session. A webmail install's front answers it itself, from every App it holds, and 503 until it has opened its people's mail as it starts; the desktop's server from its one App.",
+    "operationId": "healthz_healthz_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Health"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "405": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Method Not Allowed"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HealthStarting"
+        }
+       }
+      },
+      "description": "Service Unavailable: the install is starting."
+     }
+    },
+    "summary": "Healthz"
    }
   },
   "/m/{place}": {
