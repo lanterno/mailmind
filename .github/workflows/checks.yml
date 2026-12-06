@@ -184,7 +184,7 @@ jobs:
   # front, with certificates from its own authority (ci/Caddyfile.internal) and none from Let's Encrypt
   # (STALWART_ACME=off), as nothing here is public. Then what the install shows the internet (tests/install, marked
   # install), its people signing in and each reading only their own mail, MailMind stopping at a SIGTERM with 0 and
-  # starting again on its sealed key, and the install backed up and restored from its backup.
+  # starting again on its sealed key, the install backed up and restored from its backup, and its watch.
   install:
     name: install (a customer's install on Linux, behind Caddy, and its perimeter)
     if: github.event_name != 'schedule'
@@ -237,6 +237,7 @@ jobs:
           MAILMIND_INSTALL_ADMIN_FILE: ${{ runner.temp }}/admin
         run: >-
           uv run pytest -m install tests/install --ignore=tests/install/test_people_e2e.py
+          --ignore=tests/install/test_backup_drill.py --ignore=tests/install/test_watch.py
           --basetemp="$RUNNER_TEMP/pytest"
 
       # Then its people: the admin makes them, mail reaches them, and each signs in through Stalwart, all by the install's
@@ -288,12 +289,29 @@ jobs:
           sudo INSTALL_NONINTERACTIVE=1 deploy/install.sh
           uv run pytest -m install tests/install/test_backup_drill.py --basetemp="$RUNNER_TEMP/pytest-drill"
 
+      # The watch, as install.sh switches it on once monitor.env is there: no healthchecks.io check here, and a
+      # certificate reported only once it has ended (WATCH_CERT_DAYS=0), as Caddy's own authority signs the webmail's
+      # for twelve hours; and a disk reported only once it is 97% full, as the runner's comes mostly full of its own
+      # tools. tests/install/test_watch.py finds no code on the settled install, then mailmind_down with MailMind
+      # stopped.
+      - name: The watch
+        timeout-minutes: 15
+        env:
+          MAILMIND_INSTALL: "1"
+          MAILMIND_INSTALL_ADMIN_FILE: ${{ runner.temp }}/admin
+        run: |
+          set -euo pipefail
+          (umask 077 && printf 'WATCH_CERT_DAYS=0\nWATCH_DISK_PERCENT=97\n' > deploy/monitor.env)
+          sudo INSTALL_NONINTERACTIVE=1 deploy/install.sh
+          uv run pytest -m install tests/install/test_watch.py --basetemp="$RUNNER_TEMP/pytest-watch"
+
       - name: What the install's programs printed
         if: failure()
         working-directory: deploy
         run: |
           docker compose logs --no-color --tail 300
           sudo journalctl -u mailmind-backup.service --no-pager --lines 100 || true
+          sudo journalctl -u mailmind-watch.service --no-pager --lines 100 || true
 
   audit:
     name: audit (every lockfile)
