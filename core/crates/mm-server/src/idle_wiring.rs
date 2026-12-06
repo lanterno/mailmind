@@ -6,6 +6,9 @@
 //!   no gate: a sync asked for while one runs makes that one go round again.
 //! - An account added, changed or removed brings the workers in line (`Realtime::reconcile`), after its logins have
 //!   heard of it, so a worker started for a new password finds its login no longer held.
+//! - A connection logged in with a webmail person's token is retired and opened again at least every
+//!   `SESSION_LONGEST` (`Realtime::renew`, which fails nothing), as long as such an account is watched: the mail
+//!   server doesn't cut an IDLE already open when the person is disabled.
 //! - `mailmind-server` starts them in `Workers::start`, unless the process only reads: the read-only profile runs no
 //!   background sync, and IDLE's news is one. A stop interrupts each worker's IDLE, and each logs out. `mm-served`
 //!   starts none.
@@ -15,6 +18,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use mm_accounts::credential::{CredentialRef, Style};
 use mm_accounts::ports::{AccountChange, AccountEvents};
 use mm_accounts::{Account, Directory};
 use mm_kernel::errors::Fault;
@@ -154,16 +158,27 @@ pub(crate) fn realtime(
     realtime
 }
 
+/// Whether any account logs in with a webmail person's token.
+fn by_token(directory: &Directory) -> bool {
+    directory.accounts().is_ok_and(|accounts| {
+        accounts.iter().any(|account| CredentialRef::parse(Some(&account.credential)).style == Some(Style::Session))
+    })
+}
+
 /// `Workers::start`'s: IDLE's workers started on a thread that then waits for the workers' stop, which stops them and
-/// waits for each to log out.
+/// waits for each to log out. Every `SESSION_LONGEST` meanwhile, the connections are renewed when an account logs in
+/// with a token.
 pub(crate) fn watch(app: &Arc<App>, stop: &Arc<Stop>) -> Option<JoinHandle<()>> {
-    let (realtime, stop) = (app.realtime.clone(), stop.clone());
+    let (realtime, stop, directory) = (app.realtime.clone(), stop.clone(), app.directory.clone());
     let stopped = Arc::new(Kick::default());
     stop.wakes(stopped.clone());
     let watching = move || {
         realtime.start(Pace::default());
         while !stop.is_set() {
-            stopped.wait(Duration::from_secs(3600));
+            stopped.wait(crate::kept_wiring::SESSION_LONGEST);
+            if !stop.is_set() && by_token(&directory) {
+                realtime.renew();
+            }
         }
         realtime.stop();
         realtime.join();

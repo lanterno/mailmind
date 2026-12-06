@@ -8,8 +8,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use mm_accounts::directory::Pin;
-use mm_accounts::ports::ConfigFile;
+use mm_accounts::directory::{LoginSecret, Pin};
+use mm_accounts::ports::{AccessTokens, ConfigFile};
 use mm_accounts::{Directory, account, preferences, tls_pin};
 use mm_attention::followups::{FollowUp, FollowUps, PENDING, SENT};
 use mm_attention::ports::{AttentionBook, FollowUpChange};
@@ -59,7 +59,8 @@ impl Drop for Open {
 }
 
 /// The wire: each account's SMTP server, as only its configuration names it (`SmtpTransport`). A loopback server's
-/// certificate is checked against its pin before the password is read or sent.
+/// certificate is checked against its pin before the secret is read or sent. A webmail person's mailbox logs in with
+/// their access token; one the server refuses is told to their tokens, and the login tried once more with a fresh one.
 #[derive(Debug)]
 pub(crate) struct SmtpTransport {
     pub(crate) config: Arc<dyn ConfigFile>,
@@ -69,6 +70,14 @@ pub(crate) struct SmtpTransport {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) database: Arc<Database>,
     pub(crate) read_only: bool,
+    /// A webmail person's tokens; None on the desktop.
+    pub(crate) tokens: Option<Arc<dyn AccessTokens>>,
+}
+
+/// How a login for a send went: in, its token refused (which a fresh one may cure), or not sent.
+enum LoggedIn {
+    In(mm_smtp::Session),
+    TokenRefused(NotSent),
 }
 
 /// A port as the configuration gives one: a number, or digits as text, whatever space is around them.
@@ -111,16 +120,37 @@ impl Transport for SmtpTransport {
         let starttls = account::truthy(&endpoint.starttls);
         let said = |e: mm_smtp::Error| NotSent { said: e.said(), permanent: e.permanent(), unanswered: e.unanswered() };
         let reached = mm_smtp::Endpoint { host: &host, port, starttls, loopback };
-        let server = mm_smtp::Server::connect(&*self.outside, reached, SMTP_TIMEOUT).map_err(said)?;
-        if loopback {
-            let seen = tls_pin::fingerprint(server.certificate());
-            let pin = self.directory.tls_pin(&account.email, &tls_pin::endpoint(&host, port), &seen);
-            if !matches!(pin, Ok(Pin::Kept | Pin::NoAccount)) {
-                return Err(SEND_FAILED);
+        let log_in = || -> Result<LoggedIn, NotSent> {
+            let server = mm_smtp::Server::connect(&*self.outside, reached, SMTP_TIMEOUT).map_err(said)?;
+            if loopback {
+                let seen = tls_pin::fingerprint(server.certificate());
+                let pin = self.directory.tls_pin(&account.email, &tls_pin::endpoint(&host, port), &seen);
+                if !matches!(pin, Ok(Pin::Kept | Pin::NoAccount)) {
+                    return Err(SEND_FAILED);
+                }
             }
-        }
-        let password = self.directory.password(&account).map_err(|_| SEND_FAILED)?;
-        let mut session = server.login(&account.email, &password).map_err(said)?;
+            match self.directory.login_secret(&account).map_err(|_| SEND_FAILED)? {
+                LoginSecret::Password(password) => {
+                    server.login(&account.email, &password).map(LoggedIn::In).map_err(said)
+                }
+                LoginSecret::Bearer(token) => match server.login_bearer(&account.email, &token) {
+                    Ok(session) => Ok(LoggedIn::In(session)),
+                    Err(e @ mm_smtp::Error::Auth(_)) => Ok(LoggedIn::TokenRefused(said(e))),
+                    Err(e) => Err(said(e)),
+                },
+            }
+        };
+        let mut session = match log_in()? {
+            LoggedIn::In(session) => session,
+            LoggedIn::TokenRefused(refused) => {
+                let Some(tokens) = &self.tokens else { return Err(refused) };
+                tokens.refused(&account.email);
+                match log_in()? {
+                    LoggedIn::In(session) => session,
+                    LoggedIn::TokenRefused(refused) => return Err(refused),
+                }
+            }
+        };
         let sent = session.send(&account.email, envelope, raw, before_dot).map_err(said);
         session.quit();
         sent
@@ -582,6 +612,8 @@ pub(crate) struct Parts {
     pub(crate) heard: Arc<Heard>,
     /// Attention's follow-ups, which a reply marking its original answered settles at once.
     pub(crate) follow_ups: Arc<FollowUps>,
+    /// A webmail person's tokens, which a send logs in with; None on the desktop.
+    pub(crate) tokens: Option<Arc<dyn AccessTokens>>,
 }
 
 /// Compose's use cases, bound.
@@ -627,6 +659,7 @@ impl Compose {
                 outside: parts.outside,
                 database: parts.database.clone(),
                 read_only: parts.read_only,
+                tokens: parts.tokens,
             }),
             copies: copies.clone(),
             accounts: accounts.clone(),

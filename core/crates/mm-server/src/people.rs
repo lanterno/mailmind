@@ -14,6 +14,9 @@
 //! subject the provider handed out again (after a restore, say) never opens someone else's mail.
 //!
 //! Each App is opened once, however many ask at once (`person`), and its background work started; `close` stops it.
+//! Once the front has said how people sign in (`sign_in_with`), each App opens with its person's tokens bound
+//! (`InstallTokens`): refreshed from the refresh token sealed in their folder, and, should the provider end their grant,
+//! their sessions ended and their App closed.
 //! A folder with a tombstone (`removed`) is never opened. Nothing here writes the log's file: the process does that
 //! once, for everyone (`logging::keep_in`).
 
@@ -26,6 +29,7 @@ use std::time::Duration;
 
 use axum::Router;
 use mm_accounts::credential::api_key_item;
+use mm_accounts::directory::InstallMail;
 use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::log::{self, Field};
 use mm_kernel::seams::{Keychain, KeychainProblem, Secret};
@@ -33,6 +37,7 @@ use ring::hmac;
 
 use crate::app::{App, Assembly, Mode, Seams};
 use crate::environment::{Environment, Settings};
+use crate::install_tokens::TokenGrant;
 use crate::perimeter::Own;
 use crate::sealed_keychain::make_private_folder;
 use crate::workers::Workers;
@@ -147,12 +152,26 @@ impl Person {
 
 type Opened = Result<Arc<Person>, Unopened>;
 
+/// How people sign in, as the front says once: the grant their tokens are refreshed through, and what is done when
+/// the provider ends a person's grant (their sessions ended, their App closed), which must not wait for their App.
+pub struct SigningIn {
+    pub grant: Arc<dyn TokenGrant>,
+    pub signed_out: Arc<dyn Fn(&PersonId) + Send + Sync>,
+}
+
+impl fmt::Debug for SigningIn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SigningIn").field("grant", &self.grant).finish_non_exhaustive()
+    }
+}
+
 /// The people an install serves, and the Apps open for them.
 pub struct People {
     root: PathBuf,
     parts: PeopleParts,
     salt: hmac::Key,
     open: Mutex<HashMap<PersonId, Arc<OnceLock<Opened>>>>,
+    signing_in: OnceLock<SigningIn>,
 }
 
 impl fmt::Debug for People {
@@ -170,12 +189,29 @@ impl People {
         make_private_folder(&root).map_err(|_| "the people's folder can't be made")?;
         let salt = salt(&*parts.install)?;
         let salt = hmac::Key::new(hmac::HMAC_SHA256, salt.expose().as_bytes());
-        Ok(People { root, parts, salt, open: Mutex::new(HashMap::new()) })
+        Ok(People { root, parts, salt, open: Mutex::new(HashMap::new()), signing_in: OnceLock::new() })
     }
 
     /// The names every App answers to.
     pub fn own(&self) -> &Own {
         &self.parts.own
+    }
+
+    /// How people sign in, said once by the front before any App opens with tokens: false when it was said already.
+    pub fn sign_in_with(&self, signing_in: SigningIn) -> bool {
+        self.signing_in.set(signing_in).is_ok()
+    }
+
+    /// Where the install's own mail server is (MAILMIND_MAIL_HOST, MAILMIND_MAIL_IMAP_PORT, MAILMIND_MAIL_SMTP_PORT),
+    /// which each person's mailbox is provisioned at: None when the install signs no one in.
+    pub fn install_mail(&self) -> Option<InstallMail> {
+        let sign_in = self.parts.environment.sign_in().ok().flatten()?;
+        Some(InstallMail { host: sign_in.mail_host, imap_port: sign_in.imap_port, smtp_port: sign_in.smtp_port })
+    }
+
+    /// Whether each App's background work runs: a test that runs its jobs by hand says no.
+    pub fn working(&self) -> bool {
+        self.parts.workers
     }
 
     /// The id of whom `issuer` names `subject`.
@@ -255,16 +291,34 @@ impl People {
         make_private_folder(&temporary).map_err(|_| Unopened::Failed("a person's folder can't be made".into()))?;
         let seams = crate::real::seams_for_person(&self.parts, &folder, id).map_err(Unopened::Failed)?;
         let environment = self.parts.environment.for_person().with_temporary(temporary);
-        let settings = Settings { home: folder };
+        let settings = Settings { home: folder.clone() };
         let assembly = Assembly { own: self.parts.own.clone(), mode: Mode::Person };
         let app = App::assemble_with(&environment, &settings, self.parts.dist.clone(), &assembly, &seams)
             .map_err(|not| Unopened::Failed(not.why))?;
         let app = Arc::new(app);
+        self.bind_tokens(id, &folder, &app);
         let routes = crate::routes::router(app.clone());
         let workers = self.parts.workers.then(|| {
             Workers::start(&app, environment.read_only(), environment.reconcile_secs(), environment.expire_secs())
         });
         Ok(Arc::new(Person { app, routes, workers: Mutex::new(workers), closing: AtomicBool::new(false) }))
+    }
+
+    /// `app`'s tokens bound to the address `id`'s folder is bound to, refreshed through the front's grant. Unbound
+    /// (every login then needs a sign-in) when the front hasn't said how people sign in, or the folder is bound to no
+    /// one.
+    fn bind_tokens(&self, id: &PersonId, folder: &Path, app: &App) {
+        let (Some(signing_in), Some(tokens)) = (self.signing_in.get(), &app.tokens) else { return };
+        let Some(email) = crate::real::person_keychain(&self.parts, folder, id)
+            .ok()
+            .and_then(|sealed| sealed.find(IDENTITY_ITEM).ok().flatten())
+            .and_then(|kept| read_identity(kept.expose()))
+            .map(|(_, email)| email)
+        else {
+            return;
+        };
+        let (signed_out, id) = (signing_in.signed_out.clone(), id.clone());
+        tokens.bind(signing_in.grant.clone(), &email, Box::new(move || signed_out(&id)));
     }
 
     /// `id`'s App if it is open, without opening it.

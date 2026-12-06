@@ -10,6 +10,14 @@ use mm_accounts::tls_pin::is_loopback;
 use mm_kernel::errors::Fault;
 use mm_mailbox::kept::{Keeping, KeptAccounts, KeptServers};
 
+/// The longest a connection logged in with a webmail person's token may serve: a token lasts an hour, and the mail
+/// server doesn't cut a connection already open when the person is disabled (`DISABLED_IDLE_IS_CUT` in
+/// tests/stalwart/test_harness.py), so each is retired and opened again, with a fresh token, inside the hour.
+pub(crate) const SESSION_LONGEST: std::time::Duration = std::time::Duration::from_secs(55 * 60);
+
+// A kept connection already serves no longer than this, whatever its login: IDLE's are retired in `idle_wiring`.
+const _: () = assert!(Keeping::USUAL.seconds <= SESSION_LONGEST.as_secs() as i64);
+
 /// How long `account`'s connection may serve: Proton Bridge's, or a server like it on this machine reached with
 /// STARTTLS, sooner.
 pub fn keeping_of(account: &Account) -> Keeping {

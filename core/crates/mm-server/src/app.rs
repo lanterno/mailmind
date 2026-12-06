@@ -175,6 +175,11 @@ pub struct App {
     pub backfill: mm_mailbox::backfill::Backfill,
     /// How the process runs, `full` or `read-only`, as the debug routes say.
     pub profile: &'static str,
+    /// A webmail person's tokens for their mailbox, which their session credential logs in with: bound to them as
+    /// their App opens (`People`), and given new ones at each sign-in. None on the desktop.
+    pub tokens: Option<Arc<crate::install_tokens::InstallTokens>>,
+    /// Who hears of an account's change: its logins, IDLE and its kept connection. A provisioning tells them.
+    pub account_events: Arc<dyn mm_accounts::ports::AccountEvents>,
 }
 
 impl App {
@@ -225,12 +230,21 @@ impl App {
         let keychain_reads = Arc::new(mm_accounts::keychain_reads::KeychainReads::new(seams.keychain.clone()));
         let directory = Directory::new(config, seams.keychain.clone(), seams.clock.clone())
             .reading_keychain(keychain_reads.clone());
-        let directory = Arc::new(match mode {
-            Mode::Desktop => directory
+        // A webmail person's mailbox logs in with their tokens, kept in their own sealed items; they have that
+        // mailbox alone.
+        let install_tokens = match mode {
+            Mode::Desktop => None,
+            Mode::Person => {
+                Some(Arc::new(crate::install_tokens::InstallTokens::new(seams.keychain.clone(), seams.clock.clone())))
+            }
+        };
+        let access_tokens = install_tokens.clone().map(|tokens| tokens as Arc<dyn mm_accounts::ports::AccessTokens>);
+        let directory = Arc::new(match (mode, &access_tokens) {
+            (Mode::Person, Some(tokens)) => directory.reading_tokens(tokens.clone()).provisioned_only(),
+            _ => directory
                 .reading_op(op.clone())
                 .reading_variables(Arc::new(environment.clone()))
                 .reading_bridge(environment.bridge()),
-            Mode::Person => directory,
         });
         // A password the file holds itself is never used (`mm_accounts::directory::PLAINTEXT`): the app starts all
         // the same, each such account says so, and the log says it once, by their count alone.
@@ -275,6 +289,9 @@ impl App {
         // And then each account's kept connection, closed when it changes or goes.
         let kept_heard = crate::kept_wiring::KeptHeard::over(idle_heard.clone());
         let account_events: Arc<dyn mm_accounts::ports::AccountEvents> = kept_heard.clone();
+        if let Some(tokens) = &install_tokens {
+            tokens.tell(&directory, logins.clone(), account_events.clone());
+        }
         let database = Arc::new(Database::new(settings.db(), key, seams.outside.clone()));
         let login = Arc::new(crate::login_wiring::ImapLogin {
             directory: directory.clone(),
@@ -283,6 +300,7 @@ impl App {
             logins: logins.clone(),
             events: account_events.clone(),
             unreached: (!environment.read_only()).then(|| live_sync.clone()),
+            tokens: access_tokens.clone(),
         });
         crate::database_version::ready(&database, &*seams.clock)?;
         // What a GentleMail account's connection kept in a plain file of its own before migration 53, carried in.
@@ -536,7 +554,7 @@ impl App {
         let connections = mm_accounts::connections::Connections::new(
             directory.clone(),
             Arc::new(probe),
-            account_events,
+            account_events.clone(),
             seams.clock.clone(),
         )
         .keeping_mail(Arc::new(crate::account_wiring::KeptMail {
@@ -561,6 +579,7 @@ impl App {
             stats: stats.clone(),
             heard: Arc::new(Heard { hub: events.clone(), stats: stats.clone(), folders: folders.clone() }),
             follow_ups: attention.follow_ups.clone(),
+            tokens: access_tokens,
         });
         // A sender's cleanup, a sweep and expiry, which file as the Screener does; a mailto: unsubscribe goes through
         // Compose's outbox.
@@ -645,6 +664,8 @@ impl App {
             warming,
             backfill,
             profile: environment.profile(),
+            tokens: install_tokens,
+            account_events,
         })
     }
 }

@@ -147,8 +147,7 @@ async fn serve_people(
         reach: Reach::system([sign_in.mail_host.clone()]),
     };
     let people = Arc::new(People::open(parts)?);
-    let opening = people.clone();
-    let opened = tokio::task::spawn_blocking(move || opening.open_known()).await.unwrap_or(0);
+    // The front first: it tells the people how they sign in, so each App opened from here has its person's tokens.
     let front = Arc::new(Front::new(FrontParts {
         people: people.clone(),
         sign_in: SignIn { issuer: sign_in.issuer, via: sign_in.via, client: sign_in.client, secret },
@@ -156,6 +155,8 @@ async fn serve_people(
         clock: seams.clock.clone(),
         outside: seams.outside.clone(),
     })?);
+    let opening = people.clone();
+    let opened = tokio::task::spawn_blocking(move || opening.open_known()).await.unwrap_or(0);
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let stop = Arc::new(stop);
     stop_on_signals(&stop);

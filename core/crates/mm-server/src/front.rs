@@ -9,7 +9,9 @@
 //! - `GET /auth/callback`: the provider's way back. The state must be the one its cookie keeps; the code is exchanged on the back
 //!   channel, the ID token checked, and the person it names (`PersonId`) bound to the address they first signed in
 //!   with (`People::bind`): a subject that comes back with another address is refused and nothing is opened. Their App
-//!   is opened, the session rotated (a new id, and the one the browser came with ended), and the browser sent on.
+//!   is opened and given the person's tokens (`InstallTokens`, their refresh token sealed in their folder), their
+//!   mailbox provisioned at the install's mail server (`Directory::provision`, MAILMIND_MAIL_HOST and its ports) and
+//!   synced, the session rotated (a new id, and the one the browser came with ended), and the browser sent on.
 //! - `POST /auth/logout`: the session ended, with its event streams, and the cookie cleared; then the provider's own
 //!   sign-out. Like every change the front answers itself, it must carry the session's CSRF token and this server's
 //!   Origin (`perimeter::refuse_mutation`). The token may come in a `csrf` field of a form's body as well as in the
@@ -21,8 +23,10 @@
 //! person's App's to answer, through the same perimeter as ever, guarded by the session's CSRF token
 //! (`serve::answer_with`). An event stream is held by the session that opened it, and ends with it.
 //!
-//! Every so often (`LIVENESS_EVERY`) each person with a live session is asked of the provider (userinfo): one it
-//! refuses (disabled) or no longer knows has every session and stream ended and their App closed.
+//! Every so often (`LIVENESS_EVERY`) each person with a live session is asked of the provider (userinfo), with the
+//! access token their App's tokens hold (refreshed first when it nears its end): one it refuses (disabled) or no
+//! longer knows, or whose grant it ended, has every session and stream ended and their App closed. A grant the
+//! provider ends while the App refreshes for a login does the same at once (`People::sign_in_with`).
 //!
 //! The sign-in and its way back are rate limited for everyone at once: MailMind never reads X-Forwarded-For, so it
 //! can't tell who asks; the provider limits its own sign-in by the real address its proxy passes it. A burst of failed
@@ -32,7 +36,6 @@
 //! counting, so a stranger can't close the way back for everyone with forged returns alone. The log says how a
 //! sign-in ended by its class alone: never who.
 
-use std::collections::HashMap;
 use std::fmt;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -49,7 +52,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
 use crate::answer;
-use crate::people::{BindRefused, People, PersonId, Unopened};
+use crate::install_tokens::{Grant, SIGN_IN_NEEDED};
+use crate::people::{BindRefused, People, Person, PersonId, SigningIn, Unopened};
 use crate::perimeter::{self, Own, Refusal};
 use crate::problem;
 use crate::serve::{self, Guard};
@@ -75,8 +79,6 @@ const FLOW_SECONDS: u32 = 600;
 const LOGOUT_FORM_LONGEST: usize = 4096;
 /// The longest `next` path kept.
 const NEXT_LONGEST: usize = 1024;
-/// An access token this close to its end is refreshed before it is used.
-const REFRESH_AHEAD: Duration = Duration::from_secs(60);
 
 /// The start of the name of the cookie a sign-in under way keeps, without its prefix; a tag of its state follows.
 const FLOW: &str = "mm_flow_";
@@ -114,24 +116,13 @@ pub fn client_secret(install: &dyn Keychain) -> Result<Secret, String> {
     })
 }
 
-/// A signed-in person's tokens, for the liveness check.
-struct Held {
-    access: Secret,
-    refresh: Option<Secret>,
-    /// When the access token ends, in microseconds since the epoch, if the provider said.
-    ends: Option<i64>,
-}
-
 /// The webmail's front: the sign-in, the sessions, and each request handed to its person's App.
 pub struct Front {
     people: Arc<People>,
-    sessions: Sessions,
-    issuer: Issuer,
-    client: Client,
+    sessions: Arc<Sessions>,
+    /// The provider and this server's client, which every person's tokens are refreshed through too.
+    grant: Arc<Grant>,
     clock: Arc<dyn Clock>,
-    outside: Arc<dyn Outside>,
-    /// The provider as discovery described it, once it has.
-    provider: Mutex<Option<Arc<Provider>>>,
     /// The prefix of the sign-in's own cookies: `__Host-`, or none beside a test's session cookie.
     prefix: &'static str,
     /// Where the provider sends a browser once it signs out.
@@ -141,12 +132,11 @@ pub struct Front {
     failures: RateLimit,
     /// Until when the way back is closed, in microseconds since the epoch.
     blocked_until: Mutex<i64>,
-    held: Mutex<HashMap<PersonId, Held>>,
 }
 
 impl fmt::Debug for Front {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Front").field("issuer", &self.issuer).finish_non_exhaustive()
+        f.debug_struct("Front").field("issuer", self.grant.issuer()).finish_non_exhaustive()
     }
 }
 
@@ -190,7 +180,8 @@ fn provider_turned(error: OidcError) -> Turned {
 }
 
 impl Front {
-    /// A front for `parts.people`, signing them in through the provider `parts.sign_in` names. The people's names must
+    /// A front for `parts.people`, signing them in through the provider `parts.sign_in` names, and telling the people
+    /// how (`People::sign_in_with`), so each App opened from now on has its person's tokens. The people's names must
     /// include a public one: the provider sends browsers back to it.
     pub fn new(parts: FrontParts) -> Result<Front, String> {
         let issuer = Issuer::new(&parts.sign_in.issuer, &parts.sign_in.via)
@@ -203,20 +194,29 @@ impl Front {
         };
         let clock = parts.clock;
         let limit = |burst, every| RateLimit::new(clock.clone(), burst, every);
+        let grant = Arc::new(Grant::new(issuer, client, parts.outside));
+        let sessions = Arc::new(Sessions::new(clock.clone(), &parts.cookie));
+        // A grant the provider ends as an App refreshes: every session and stream of theirs ended now, and their App
+        // closed on a thread of its own, since what asks may be one of the App's own threads.
+        let (ending, people) = (sessions.clone(), Arc::downgrade(&parts.people));
+        let signed_out = move |id: &PersonId| {
+            ending.end_person(id.expose());
+            if let Some(people) = people.upgrade() {
+                let id = id.clone();
+                let _ = std::thread::Builder::new().name("signed-out".to_owned()).spawn(move || people.close(&id));
+            }
+        };
+        parts.people.sign_in_with(SigningIn { grant: grant.clone(), signed_out: Arc::new(signed_out) });
         Ok(Front {
             people: parts.people,
-            sessions: Sessions::new(clock.clone(), &parts.cookie),
-            issuer,
-            client,
-            outside: parts.outside,
-            provider: Mutex::new(None),
+            sessions,
+            grant,
             prefix: if parts.cookie.starts_with("__Host-") { "__Host-" } else { "" },
             signed_out: format!("{}/", public.origin()),
             logins: limit(30, Duration::from_secs(2)),
             callbacks: limit(30, Duration::from_secs(2)),
             failures: limit(10, Duration::from_secs(6)),
             blocked_until: Mutex::new(i64::MIN),
-            held: Mutex::new(HashMap::new()),
             clock,
         })
     }
@@ -333,7 +333,7 @@ impl Front {
             return unavailable("A sign-in couldn't begin just now: try again shortly.");
         };
         let next = query_value(query, "next").and_then(|next| next_path(&next).map(str::to_owned));
-        let mut response = redirect(302, &provider.authorize_url(&self.client, &state, &nonce, &pkce));
+        let mut response = redirect(302, &provider.authorize_url(self.grant.client(), &state, &nonce, &pkce));
         // Each value is base64url, which holds no `.`, but for `next`, which goes last.
         let kept = format!("{state}.{nonce}.{}.{}", pkce.verifier(), next.as_deref().unwrap_or_default());
         add_cookie(
@@ -373,16 +373,10 @@ impl Front {
             Ok(signed_in) => signed_in,
             Err(turned) => return self.turned_away(turned, true, flow),
         };
-        let (person, tokens) = signed_in;
-        let begun = match self.sessions.rotate(self.sessions.id_in(headers), person.expose()) {
+        let begun = match self.sessions.rotate(self.sessions.id_in(headers), signed_in.expose()) {
             Ok(begun) => begun,
             Err(_) => return with_flow_cleared(flow, unavailable("A session couldn't begin: try again shortly.")),
         };
-        let ends = tokens
-            .expires_in
-            .map(|seconds| now.saturating_add(i64::try_from(seconds).unwrap_or(i64::MAX).saturating_mul(1_000_000)));
-        let held = Held { access: tokens.access, refresh: tokens.refresh, ends };
-        self.held.lock().unwrap_or_else(PoisonError::into_inner).insert(person, held);
         log::info(TAG, "someone signed in", &[]);
         let mut response = match next.as_deref() {
             None | Some("/") => redirect(303, "/"),
@@ -408,7 +402,7 @@ impl Front {
         if kept_state.is_empty() || !same(state.as_bytes(), kept_state.as_bytes()) {
             return Err(BAD_STATE);
         }
-        if query_value(query, "iss").is_some_and(|iss| iss != self.issuer.issuer()) {
+        if query_value(query, "iss").is_some_and(|iss| iss != self.grant.issuer().issuer()) {
             return Err(provider_turned(OidcError::Refused("callback_iss")));
         }
         let code = query_value(query, "code").filter(|code| !code.is_empty()).ok_or(BAD_STATE)?;
@@ -423,23 +417,18 @@ impl Front {
         })
     }
 
-    /// The blocking half of a return: the exchange, the ID token, the binding and the App. Who signed in, with their
-    /// tokens.
-    fn signed_in(
-        &self,
-        code: &str,
-        nonce: &str,
-        verifier: Secret,
-    ) -> Result<(PersonId, mm_stalwart::oidc::Tokens), Turned> {
-        let provider = self.provider().map_err(provider_turned)?;
-        let tokens =
-            provider.exchange_code(&self.client, code, &Pkce::from_verifier(verifier)).map_err(provider_turned)?;
+    /// The blocking half of a return: the exchange, the ID token, the binding and the App, given the person's tokens,
+    /// their mailbox provisioned and its sync set going. Who signed in.
+    fn signed_in(&self, code: &str, nonce: &str, verifier: Secret) -> Result<PersonId, Turned> {
+        let provider = self.grant.provider().map_err(provider_turned)?;
+        let client = self.grant.client();
+        let tokens = provider.exchange_code(client, code, &Pkce::from_verifier(verifier)).map_err(provider_turned)?;
         let id_token = tokens.id_token.as_ref().ok_or(provider_turned(OidcError::Refused("id_token_missing")))?;
         let jwks = provider.jwks().map_err(provider_turned)?;
         let now = u64::try_from(self.clock.now().whole_seconds()).unwrap_or(0);
         let claims =
-            provider.verify_id_token(&jwks, id_token.expose(), &self.client.id, nonce, now).map_err(provider_turned)?;
-        let person = self.people.id(self.issuer.issuer(), &claims.sub);
+            provider.verify_id_token(&jwks, id_token.expose(), &client.id, nonce, now).map_err(provider_turned)?;
+        let person = self.people.id(self.grant.issuer().issuer(), &claims.sub);
         if self.people.removed(&person) {
             return Err(REMOVED);
         }
@@ -447,11 +436,37 @@ impl Front {
             BindRefused::IdentityChanged => IDENTITY_CHANGED,
             BindRefused::NotKept => NOT_KEPT,
         })?;
-        match self.people.person(&person) {
-            Ok(_) => Ok((person, tokens)),
-            Err(Unopened::Removed) => Err(REMOVED),
-            Err(_) => Err(NOT_OPENED),
+        let opened = match self.people.person(&person) {
+            Ok(opened) => opened,
+            Err(Unopened::Removed) => return Err(REMOVED),
+            Err(_) => return Err(NOT_OPENED),
+        };
+        self.mailbox(&opened, &claims.email, tokens)?;
+        Ok(person)
+    }
+
+    /// `email`'s mailbox in their App: `tokens` given to it (their refresh token sealed), the mailbox provisioned at
+    /// the install's mail server, and its sync set going, off this thread, as the App's background work runs.
+    fn mailbox(&self, opened: &Person, email: &str, tokens: mm_stalwart::oidc::Tokens) -> Result<(), Turned> {
+        let app = &opened.app;
+        if let Some(held) = &app.tokens {
+            held.signed_in(tokens).map_err(|fault| {
+                log::warning(TAG, "a sign-in's tokens couldn't be kept", &[], Some(fault.class));
+                NOT_KEPT
+            })?;
         }
+        let Some(mail) = self.people.install_mail() else { return Ok(()) };
+        app.directory.provision(email, &mail, &*app.account_events).map_err(|_| {
+            log::warning(TAG, "a person's mailbox couldn't be provisioned", &[], Some("not_provisioned"));
+            NOT_KEPT
+        })?;
+        if self.people.working() {
+            let (syncing, email) = (app.syncing.clone(), mm_kernel::text::strip(email).to_owned());
+            let _ = std::thread::Builder::new()
+                .name("first-sync".to_owned())
+                .spawn(move || syncing.sync_guarded(Some(std::collections::BTreeSet::from([email]))));
+        }
+        Ok(())
     }
 
     /// A return that signed no one in: logged by its class, counted towards closing the way back when it got as far as
@@ -485,19 +500,14 @@ impl Front {
             return refused(refusal);
         }
         self.sessions.end(&id);
-        if !self.sessions.people().contains(&session.person)
-            && let Some(person) = PersonId::parse(&session.person)
-        {
-            self.held.lock().unwrap_or_else(PoisonError::into_inner).remove(&person);
-        }
         log::info(TAG, "someone signed out", &[]);
-        let provider = self.provider.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let provider = self.grant.known();
         let location = match provider.as_deref().and_then(Provider::end_session_endpoint) {
             Some(end) => {
                 let mut url = end.to_owned();
                 url.push(if url.contains('?') { '&' } else { '?' });
                 url.push_str("client_id=");
-                url.push_str(&encoded(&self.client.id));
+                url.push_str(&encoded(&self.grant.client().id));
                 url.push_str("&post_logout_redirect_uri=");
                 url.push_str(&encoded(&self.signed_out));
                 url
@@ -512,12 +522,7 @@ impl Front {
     /// The provider, as discovery describes it: asked once, and again after a failure. It blocks: call it off the
     /// runtime.
     fn provider(&self) -> Result<Arc<Provider>, OidcError> {
-        if let Some(provider) = self.provider.lock().unwrap_or_else(PoisonError::into_inner).clone() {
-            return Ok(provider);
-        }
-        let provider = Arc::new(Provider::discover(self.issuer.clone(), self.outside.clone())?);
-        *self.provider.lock().unwrap_or_else(PoisonError::into_inner) = Some(provider.clone());
-        Ok(provider)
+        self.grant.provider()
     }
 
     /// One round of the liveness check: each person with a live session asked of the provider, and every session and
@@ -532,7 +537,6 @@ impl Front {
             let verdict = tokio::task::spawn_blocking(move || front.alive(&asked)).await.ok().flatten();
             if matches!(verdict, Some(Liveness::Refused | Liveness::Gone)) {
                 self.sessions.end_person(&person);
-                self.held.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
                 let people = self.people.clone();
                 let _ = tokio::task::spawn_blocking(move || people.close(&id)).await;
                 ended += 1;
@@ -548,37 +552,18 @@ impl Front {
         ended
     }
 
-    /// What the provider says of `id` now, with their access token refreshed first if it is about to end. None when
-    /// it can't be told (the provider unreachable, no token to ask with): nobody is signed out on a doubt.
+    /// What the provider says of `id` now, asked with the access token their App's tokens hold, refreshed first if it
+    /// is about to end: `Gone` when their grant is. None when it can't be told (the provider unreachable, their App
+    /// not open, no token for another reason): nobody is signed out on a doubt.
     fn alive(&self, id: &PersonId) -> Option<Liveness> {
         let provider = self.provider().ok()?;
-        let (access, refresh, ends) = {
-            let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-            let held = held.get(id)?;
-            (copy(&held.access), held.refresh.as_ref().map(copy), held.ends)
-        };
-        let ahead = i64::try_from(REFRESH_AHEAD.as_micros()).unwrap_or(0);
-        let ending = ends.is_some_and(|ends| self.clock.now().micros().saturating_add(ahead) >= ends);
-        let access = if ending {
-            let refresh = refresh?;
-            match provider.refresh(&self.client, &refresh) {
-                Ok(tokens) => {
-                    let now = self.clock.now().micros();
-                    let ends = tokens.expires_in.map(|seconds| {
-                        now.saturating_add(i64::try_from(seconds).unwrap_or(i64::MAX).saturating_mul(1_000_000))
-                    });
-                    let access = copy(&tokens.access);
-                    let held = Held { access: tokens.access, refresh: tokens.refresh.or(Some(refresh)), ends };
-                    self.held.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), held);
-                    access
-                }
-                Err(OidcError::InvalidGrant) => return Some(Liveness::Gone),
-                Err(_) => return None,
-            }
-        } else {
-            access
-        };
-        provider.userinfo(&access).ok()
+        let person = self.people.get(id)?;
+        let tokens = person.app.tokens.as_ref()?;
+        match tokens.access() {
+            Ok(access) => provider.userinfo(&access).ok(),
+            Err(fault) if fault == SIGN_IN_NEEDED => Some(Liveness::Gone),
+            Err(_) => None,
+        }
     }
 
     /// Check each signed-in person is still there every `every`, until the task is aborted.
@@ -648,10 +633,6 @@ impl futures_core::Stream for Relayed {
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         self.0.poll_recv(cx)
     }
-}
-
-fn copy(secret: &Secret) -> Secret {
-    Secret::new(secret.expose().to_owned())
 }
 
 /// The `csrf` field of a form's body (`application/x-www-form-urlencoded`, at most `LOGOUT_FORM_LONGEST` bytes), or

@@ -25,7 +25,9 @@ pub mod environment;
 pub mod events;
 // The webmail's front: sign-in through Stalwart, a session on every request, and each person's App behind it.
 pub mod front;
+// A webmail person's tokens for their mailbox: refreshed one at a time, the rotated refresh token sealed before use.
 pub mod gates;
+pub mod install_tokens;
 pub mod json;
 // Where the log goes: standard error, and mailmind.log in the data folder.
 pub mod logging;

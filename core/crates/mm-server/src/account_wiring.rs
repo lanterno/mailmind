@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mm_accounts::account;
-use mm_accounts::directory::Pin;
+use mm_accounts::directory::{LoginSecret, Pin};
 use mm_accounts::draft::Draft;
 use mm_accounts::ports::{AccountMail, ConfigFile, LoginProbe, LoginTrouble};
 use mm_accounts::{Account, tls_pin};
@@ -93,15 +93,34 @@ fn port_of(value: &Value) -> Option<u16> {
 
 impl ServerProbe {
     /// A login at `host`:`port` for `email` and a QUIT, as the outbox's would go (`compose_wiring::SmtpTransport`): a
-    /// loopback server's certificate is checked against the pin kept for the address, if one is, before the password
-    /// is read or sent.
+    /// loopback server's certificate is checked against the pin kept for the address, if one is, before the secret
+    /// is read or sent. A token the server refused is told to the tokens, and the login tried once more.
     fn smtp_login(
         &self,
         email: &str,
-        (host, port, starttls): (&str, u16, bool),
-        password: impl FnOnce() -> Result<Secret, LoginTrouble>,
+        endpoint: (&str, u16, bool),
+        secret: impl Fn() -> Result<LoginSecret, LoginTrouble>,
         timeout: Duration,
     ) -> Result<(), LoginTrouble> {
+        let tokens = self.login.tokens.as_ref();
+        match self.smtp_attempt(email, endpoint, &secret, timeout) {
+            Err(Refused::Token) => {
+                if let Some(tokens) = tokens {
+                    tokens.refused(email);
+                }
+                self.smtp_attempt(email, endpoint, &secret, timeout).map_err(Refused::trouble)
+            }
+            done => done.map_err(Refused::trouble),
+        }
+    }
+
+    fn smtp_attempt(
+        &self,
+        email: &str,
+        (host, port, starttls): (&str, u16, bool),
+        secret: &impl Fn() -> Result<LoginSecret, LoginTrouble>,
+        timeout: Duration,
+    ) -> Result<(), Refused> {
         let loopback = tls_pin::is_loopback(host);
         let endpoint = mm_smtp::Endpoint { host, port, starttls, loopback };
         let server = mm_smtp::Server::connect(&*self.login.outside, endpoint, timeout).map_err(smtp_trouble)?;
@@ -109,11 +128,39 @@ impl ServerProbe {
             let seen = tls_pin::fingerprint(server.certificate());
             let pinned = self.login.directory.tls_pin(email, &tls_pin::endpoint(host, port), &seen);
             if pinned.map_err(|fault| LoginTrouble(fault.class))? == Pin::Other {
-                return Err(LoginTrouble("TLSPinMismatch"));
+                return Err(LoginTrouble("TLSPinMismatch").into());
             }
         }
-        server.login(email, &password()?).map_err(smtp_trouble)?.quit();
+        let session = match secret()? {
+            LoginSecret::Password(password) => server.login(email, &password).map_err(smtp_trouble)?,
+            LoginSecret::Bearer(token) => server.login_bearer(email, &token).map_err(|e| match e {
+                mm_smtp::Error::Auth(_) => Refused::Token,
+                e => Refused::Other(smtp_trouble(e)),
+            })?,
+        };
+        session.quit();
         Ok(())
+    }
+}
+
+/// How an SMTP test login went wrong: its token refused, which a fresh one may cure, or any other trouble.
+enum Refused {
+    Token,
+    Other(LoginTrouble),
+}
+
+impl Refused {
+    fn trouble(self) -> LoginTrouble {
+        match self {
+            Refused::Token => LoginTrouble(crate::login_wiring::TOKEN_REFUSED),
+            Refused::Other(trouble) => trouble,
+        }
+    }
+}
+
+impl From<LoginTrouble> for Refused {
+    fn from(trouble: LoginTrouble) -> Refused {
+        Refused::Other(trouble)
     }
 }
 
@@ -148,7 +195,7 @@ impl LoginProbe for ServerProbe {
         // A host that isn't text is one no lookup finds.
         let host = draft.host.as_deref().ok_or(LoginTrouble("NameNotResolved"))?;
         let email = draft.email.as_deref().unwrap_or_default();
-        let password = || Ok(Secret::new(draft.password.expose().to_owned()));
+        let password = || Ok(LoginSecret::Password(Secret::new(draft.password.expose().to_owned())));
         let mut session = self.login.session_for(email, (host, draft.port, draft.starttls), password, timeout)?;
         session.logout();
         Ok(())
@@ -165,8 +212,8 @@ impl LoginProbe for ServerProbe {
         let host = endpoint.host.as_str().map(str::to_owned).ok_or(LoginTrouble("NameNotResolved"))?;
         let port = port_of(&endpoint.port).ok_or(LoginTrouble(mm_accounts::draft::BAD_SMTP_PORT))?;
         let starttls = account::truthy(&endpoint.starttls);
-        let password = || self.login.directory.password(account).map_err(|fault| LoginTrouble(fault.class));
-        self.smtp_login(&account.email, (&host, port, starttls), password, timeout)
+        let secret = || self.login.directory.login_secret(account).map_err(|fault| LoginTrouble(fault.class));
+        self.smtp_login(&account.email, (&host, port, starttls), secret, timeout)
     }
 
     fn draft_outgoing(&self, draft: &Draft, timeout: Duration) -> Result<(), LoginTrouble> {
@@ -175,7 +222,7 @@ impl LoginProbe for ServerProbe {
         }
         let host = draft.smtp_host.as_deref().ok_or(LoginTrouble("NameNotResolved"))?;
         let email = draft.email.as_deref().unwrap_or_default();
-        let password = || Ok(Secret::new(draft.password.expose().to_owned()));
+        let password = || Ok(LoginSecret::Password(Secret::new(draft.password.expose().to_owned())));
         self.smtp_login(email, (host, draft.smtp_port, draft.smtp_starttls), password, timeout)
     }
 }

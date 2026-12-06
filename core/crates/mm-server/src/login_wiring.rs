@@ -4,19 +4,25 @@
 //! (`mm_accounts::logins`): nothing is sent, and it fails as the refusal did, so each caller does as it did then. A
 //! connection that couldn't be made is told to the sync (`Syncing::unreached`), which says so at once when the trouble
 //! may pass and its own sync isn't the one asking.
+//!
+//! A webmail person's mailbox logs in with their access token (`LoginSecret::Bearer`), not a password. A token the
+//! server refuses (`LoginTokenRefused`) is told to their tokens, and the login tried once more with a fresh one.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use mm_accounts::directory::Pin;
+use mm_accounts::directory::{LoginSecret, Pin};
 use mm_accounts::login_hold;
 use mm_accounts::logins::Logins;
-use mm_accounts::ports::{AccountChange, AccountEvents, LoginTrouble};
+use mm_accounts::ports::{AccessTokens, AccountChange, AccountEvents, LoginTrouble};
 use mm_accounts::{Account, Directory, tls_pin};
 use mm_kernel::errors::Fault;
-use mm_kernel::seams::{Outside, Secret};
+use mm_kernel::seams::Outside;
 use mm_mailbox::ports::SessionError;
 use mm_mailbox::session::ServerError;
+
+/// What `mm_imap` says of a token the server refused: a fresh one may cure it.
+pub(crate) const TOKEN_REFUSED: &str = "LoginTokenRefused";
 
 /// Why a login didn't go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +80,9 @@ pub(crate) struct ImapLogin {
     /// Who hears that a server couldn't be reached: the sync, which says so at once. None in a process that only reads,
     /// whose sync never runs on its own to see the server back.
     pub(crate) unreached: Option<Arc<crate::wiring::LiveSync>>,
+    /// A webmail person's tokens, told of a token the server refused; None on the desktop, which logs in with
+    /// passwords alone.
+    pub(crate) tokens: Option<Arc<dyn AccessTokens>>,
 }
 
 impl ImapLogin {
@@ -94,8 +103,8 @@ impl ImapLogin {
     /// login's does: a refusal is published (CredentialsRejected), and a login that works ends the hold.
     pub(crate) fn try_login(&self, account: &Account, timeout: Duration) -> Result<mm_imap::Session, Trouble> {
         let (host, port) = account.imap_server().ok_or(Trouble::Fault(Fault::new("NoImapServer")))?;
-        let password = || self.directory.password(account).map_err(Trouble::Fault);
-        match self.session_for(&account.email, (&host, port, account.starttls), password, timeout) {
+        let secret = || self.directory.login_secret(account).map_err(Trouble::Fault);
+        match self.session_for(&account.email, (&host, port, account.starttls), secret, timeout) {
             Ok(session) => {
                 self.logins.accepted(&account.email);
                 Ok(session)
@@ -111,12 +120,31 @@ impl ImapLogin {
 
     /// A session at `host`:`port` for `email`, saved or not, as a draft is tried: nothing is asked of
     /// a hold, or told of how it went. The certificate is pinned for the account saved under that address, if one
-    /// is (a draft's may name none), and the password is read only once the server has passed.
+    /// is (a draft's may name none), and the secret is read only once the server has passed. A token the server
+    /// refused is told to the tokens, and the login tried once more with the fresh one `secret` then gives.
     pub(crate) fn session_for(
         &self,
         email: &str,
+        endpoint: (&str, u16, bool),
+        secret: impl Fn() -> Result<LoginSecret, Trouble>,
+        timeout: Duration,
+    ) -> Result<mm_imap::Session, Trouble> {
+        match self.attempt(email, endpoint, &secret, timeout) {
+            Err(Trouble::Imap(mm_imap::Error::Unreachable(TOKEN_REFUSED))) if self.tokens.is_some() => {
+                if let Some(tokens) = &self.tokens {
+                    tokens.refused(email);
+                }
+                self.attempt(email, endpoint, &secret, timeout)
+            }
+            done => done,
+        }
+    }
+
+    fn attempt(
+        &self,
+        email: &str,
         (host, port, starttls): (&str, u16, bool),
-        password: impl FnOnce() -> Result<Secret, Trouble>,
+        secret: &impl Fn() -> Result<LoginSecret, Trouble>,
         timeout: Duration,
     ) -> Result<mm_imap::Session, Trouble> {
         let loopback = tls_pin::is_loopback(host);
@@ -129,6 +157,10 @@ impl ImapLogin {
                 return Err(Trouble::PinMismatch);
             }
         }
-        server.login(email, &password()?).map_err(Trouble::Imap)
+        match secret()? {
+            LoginSecret::Password(password) => server.login(email, &password),
+            LoginSecret::Bearer(token) => server.authenticate(email, &token),
+        }
+        .map_err(Trouble::Imap)
     }
 }
