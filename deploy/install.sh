@@ -294,10 +294,12 @@ docker compose run --rm --no-deps -T --entrypoint sh stalwart -c "umask 077 && :
 touch .provisioned
 
 # Stalwart's back channel and MailMind, before anything is said to be ready.
+# MailMind's port answers while it still opens people's mail: its health check says 503 until everyone's is open.
 tries=0
-until curl -s -o /dev/null http://127.0.0.1:8080/healthz/live && curl -s -o /dev/null http://127.0.0.1:8721/; do
+until curl -s -o /dev/null http://127.0.0.1:8080/healthz/live \
+  && [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8721/healthz)" = 200 ]; do
   tries=$((tries + 1))
-  [ "$tries" -le 120 ] || fail "$EXIT_FAILED" "Stalwart or MailMind didn't start: docker compose logs says why"
+  [ "$tries" -le 300 ] || fail "$EXIT_FAILED" "Stalwart or MailMind didn't start: docker compose logs says why"
   sleep 1
 done
 backups_on
