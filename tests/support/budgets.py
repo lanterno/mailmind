@@ -16,6 +16,11 @@ entries are written as `name=value` lines by the script that measures them (MEAS
     python tests/support/budgets.py judge apple build/measure/budgets.txt
 
 judges such a file against the section: it prints each entry's verdict and exits 1 when one is over or wasn't measured.
+A section several systems measure names each entry for its system (`[desktop]`'s `linux_first_rows_ms`), and
+
+    python tests/support/budgets.py judge desktop results.txt linux_
+
+judges only the entries whose names start with `linux_`.
 """
 import math
 import os
@@ -152,12 +157,18 @@ def verdicts(section_entries, values):
 
 
 def main(argv):
-    if len(argv) != 3 or argv[0] != "judge":
-        sys.exit("usage: budgets.py judge SECTION RESULTS")
+    if len(argv) not in (3, 4) or argv[0] != "judge":
+        sys.exit("usage: budgets.py judge SECTION RESULTS [PREFIX]")
     section, results = argv[1], argv[2]
-    entries = load().get(section)
-    if not entries:
+    prefix = argv[3] if len(argv) == 4 else ""
+    budgets = load()
+    if section not in budgets:
         sys.exit(f"budgets.toml has no [{section}]")
+    entries = {name: entry for name, entry in budgets[section].items() if name.startswith(prefix)}
+    if not entries:
+        # A system measured before its budgets are written: its numbers are printed above, to be recorded with limits.
+        print(f"budgets.toml's [{section}] has no entry named {prefix}... yet: nothing to judge these numbers against")
+        return 0
     rows = verdicts(entries, read_results(results))
     print(f"{'[' + section + ']':<26} {'limit':>9} {'measured':>10}  verdict")
     for name, limit, value, verdict in rows:
