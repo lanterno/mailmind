@@ -253,6 +253,49 @@ fn a_drop_of_more_than_one_in_five_does_nothing() {
     assert!(!world.refused());
 }
 
+/// The install's settings saying `json` in its `install` block.
+fn install_settings(world: &World, json: &str) {
+    fs::write(
+        world.dir.path().join("home").join("mailmind.config.json"),
+        format!(r#"{{"accounts": [], "install": {json}}}"#),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_large_drop_still_closes_the_disabled_and_the_admin_may_accept_it() {
+    let world = World::new(&["1", "2", "3", "4"]);
+    // Two of four deleted at once: more than one, the floor for four.
+    let mut disabled = person("3");
+    disabled.disabled = true;
+    world.listed.set(whole(vec![disabled.clone(), person("4")]));
+    let done = world.run();
+    assert_eq!((done.refused, done.disabled, done.absent), (Some("large_drop"), 1, 0));
+    assert!(world.refused());
+    assert!(!world.open("3"), "the disabled are closed whatever the drop");
+    assert!(world.open("1") && world.open("2"));
+    assert!(world.marks().is_empty());
+
+    // An acceptance for a day gone by, or too far ahead, counts for nothing.
+    for until in ["2026-11-01", "2026-11-10"] {
+        install_settings(&world, &format!(r#"{{"accept_drop_until": "{until}"}}"#));
+        assert_eq!(world.run().refused, Some("large_drop"), "{until}");
+    }
+    // The admin says the drop is real through tomorrow: the two are marked, then removed the next day.
+    install_settings(&world, r#"{"accept_drop_until": "2026-11-03"}"#);
+    let marked = world.run();
+    assert_eq!((marked.refused, marked.absent), (None, 2));
+    assert!(!world.refused());
+    world.days_later(1);
+    let removed = world.run();
+    assert_eq!((removed.refused, removed.removed), (None, 2));
+    assert!(world.people.removed(&world.id("1")) && world.people.removed(&world.id("2")));
+    assert!(world.open("4"));
+    // With them gone, the next nights are trusted without it.
+    world.days_later(1);
+    assert_eq!(world.run().refused, None);
+}
+
 #[test]
 fn one_person_of_one_may_drop_but_not_into_an_empty_listing() {
     let world = World::new(&["1"]);
