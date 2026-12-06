@@ -139,7 +139,7 @@ onto this one. Whatever came after that backup, mail included, is not in it. You
   (`sudo chown 10001 deploy/install-key && sudo chmod 0400 deploy/install-key`).
 
 On a new server, first point the names in DNS (`mail.`, `webmail.` and the rest) at it. On this server, first delete
-what is there, which deletes everything since the backup: `cd deploy && sudo docker compose down --volumes`. Then:
+what is there, which deletes everything since the backup: `(cd deploy && sudo docker compose down --volumes)`. Then:
 
 ```bash
 sudo deploy/restore.sh
