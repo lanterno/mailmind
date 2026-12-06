@@ -107,7 +107,8 @@ function PersonRow({ p, fallback }: { p: Person; fallback: number }) {
   );
 }
 
-// A person's daily AI limit: dollars, or empty for the install's default.
+// A person's daily AI limit: dollars, or empty for the install's default. A text field, so what was typed is what
+// limitFrom reads: a number field says "" for what it can't read ("40e"), which would read as the install's default.
 function LimitField({ p, fallback }: { p: Person; fallback: number }) {
   const qc = useQueryClient();
   const was = limitShown(p, fallback);
@@ -140,11 +141,8 @@ function LimitField({ p, fallback }: { p: Person; fallback: number }) {
       <span className="adm-cur" aria-hidden="true">$</span>
       <input
         id={id}
-        type="number"
+        type="text"
         inputMode="decimal"
-        min="0.01"
-        max={LIMITS.ai_daily_limit_usd}
-        step="0.01"
         value={typed}
         placeholder={`${fallback}`}
         onChange={(e) => setTyped(e.target.value)}
