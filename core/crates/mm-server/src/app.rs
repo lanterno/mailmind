@@ -41,6 +41,7 @@ use crate::filing_wiring::{AroundRounds, CurationFiling, FilingFlags, MuteRevers
 use crate::gates::AccountGates;
 use crate::heard::Heard;
 use crate::page::Page;
+use crate::perimeter::Own;
 use crate::serve::Work;
 use crate::sync_wiring::{DirectoryAccounts, ImapServers, RuleBookClassifier};
 use crate::wiring::{CurationPlans, ImapSessions, KnownAccounts, ListedAccounts, LiveSync, MailboxSyncs};
@@ -63,10 +64,33 @@ pub struct Seams {
     pub local_ai: Arc<dyn mm_assistant::ports::LocalServers>,
 }
 
+/// How an app is assembled, beside its seams: the names it answers to and the mode it runs in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Assembly {
+    pub own: Own,
+    pub mode: Mode,
+}
+
+impl Assembly {
+    /// A person's own app on this machine, served on loopback at `port`.
+    pub fn desktop(port: u16) -> Assembly {
+        Assembly { own: Own::loopback(port), mode: Mode::Desktop }
+    }
+}
+
+/// The mode an app runs in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// A person's own app on their own machine: the served page, or the Mac app's process.
+    Desktop,
+}
+
 #[derive(Debug)]
 pub struct App {
-    /// The port it is served on, which the Host and Origin checks name.
+    /// The port it is served on.
     pub port: u16,
+    /// The names it answers to, which the Host and Origin checks name.
+    pub own: Own,
     /// This run's CSRF token, which the page carries and every POST must.
     pub csrf: String,
     pub page: Page,
@@ -158,6 +182,19 @@ impl App {
         port: u16,
         seams: &Seams,
     ) -> Result<App, crate::database_version::NotStarted> {
+        App::assemble_with(environment, settings, dist, &Assembly::desktop(port), seams)
+    }
+
+    /// The app over the data in `settings.home`, serving the page built in `dist`, as `assembly` says: the names it
+    /// answers to and the mode it runs in. It fails as `assemble` does.
+    pub fn assemble_with(
+        environment: &Environment,
+        settings: &Settings,
+        dist: PathBuf,
+        assembly: &Assembly,
+        seams: &Seams,
+    ) -> Result<App, crate::database_version::NotStarted> {
+        let Assembly { own, mode: Mode::Desktop } = assembly;
         let key: DbKey = crate::database_version::key(environment, &settings.db(), seams)?;
         let csrf = crate::perimeter::new_token().map_err(|_| "the system's random source failed")?;
         let config = Arc::new(ConfigFile::new(settings.config(), seams.outside.clone()));
@@ -544,7 +581,8 @@ impl App {
             batches: !environment.no_batches(),
         });
         Ok(App {
-            port,
+            port: own.port,
+            own: own.clone(),
             csrf,
             page: Page::new(PageFiles::new(dist, seams.outside.clone())),
             directory,

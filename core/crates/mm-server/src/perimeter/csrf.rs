@@ -2,7 +2,7 @@
 
 use axum::http::HeaderMap;
 
-use super::{Refusal, header, lowered, origin, refuse_cross_site, refuse_host};
+use super::{Own, Refusal, header, lowered, refuse_cross_site, refuse_host};
 
 /// The request carries the page's CSRF token, compared in constant time: how long the comparison takes depends on
 /// the token's length alone, never on where the two first differ. A token that isn't ASCII is a wrong one.
@@ -18,14 +18,14 @@ pub fn token_matches(headers: &HeaderMap, token: &str) -> bool {
 
 /// A POST must pass the host and cross-site checks, carry the CSRF token and carry this server's Origin: a browser
 /// sends one with every POST, the page's own fetches included.
-pub fn refuse_mutation(path: &str, headers: &HeaderMap, port: u16, token: &str) -> Option<Refusal> {
-    if let Some(refusal) = refuse_host(headers, port).or_else(|| refuse_cross_site(headers, path)) {
+pub fn refuse_mutation(path: &str, headers: &HeaderMap, own: &Own, token: &str) -> Option<Refusal> {
+    if let Some(refusal) = refuse_host(headers, own).or_else(|| refuse_cross_site(headers, path)) {
         return Some(refusal);
     }
     if !token_matches(headers, token) {
         return Some(Refusal { status: 403, error: "bad or missing CSRF token" });
     }
-    if !origin::is_own(&lowered(headers, "origin"), port) {
+    if !own.is_own_origin(&lowered(headers, "origin")) {
         return Some(Refusal { status: 403, error: "origin required" });
     }
     None

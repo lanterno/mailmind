@@ -16,7 +16,7 @@ mod fetch_metadata;
 mod headers;
 mod host;
 mod limits;
-mod origin;
+mod own;
 
 use axum::http::HeaderMap;
 
@@ -26,6 +26,7 @@ pub use fetch_metadata::{is_api, refuse_cross_site};
 pub use headers::{add_answer_headers, answer_headers};
 pub use host::refuse_host;
 pub use limits::refuse_body;
+pub use own::{Own, PublicName};
 
 /// What a check answers when a request may not go on: its status, and what a person is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,13 +47,13 @@ fn lowered(headers: &HeaderMap, name: &str) -> Vec<u8> {
 }
 
 /// A GET (or HEAD) must name this server and come from its page.
-pub fn refuse_get(path: &str, headers: &HeaderMap, port: u16) -> Option<Refusal> {
-    refuse_host(headers, port).or_else(|| refuse_cross_site(headers, path))
+pub fn refuse_get(path: &str, headers: &HeaderMap, own: &Own) -> Option<Refusal> {
+    refuse_host(headers, own).or_else(|| refuse_cross_site(headers, path))
 }
 
 /// Any other method: the size cap first, then the host, where it came from, the token and the Origin.
-pub fn refuse_post(path: &str, headers: &HeaderMap, port: u16, token: &str, cap: u64) -> Option<Refusal> {
-    refuse_body(headers, cap).or_else(|| refuse_mutation(path, headers, port, token))
+pub fn refuse_post(path: &str, headers: &HeaderMap, own: &Own, token: &str, cap: u64) -> Option<Refusal> {
+    refuse_body(headers, cap).or_else(|| refuse_mutation(path, headers, own, token))
 }
 
 /// This run's CSRF token, which the page carries and every POST must: 32 bytes from the operating system's random
