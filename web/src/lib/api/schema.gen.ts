@@ -2199,7 +2199,7 @@ export interface paths {
         put?: never;
         /**
          * Logout
-         * @description Sign out: it carries the session's CSRF token and this server's Origin. The session and its event streams end, the cookie is cleared, and the browser goes to the provider's own sign-out. A GET answers 405. Answered by a webmail install's front (`front`), never by a person's App: `x-front` leaves it out of the routes a single App serves.
+         * @description Sign out: it carries the session's CSRF token, in the `x-csrf-token` header or a form's `csrf` field, and this server's Origin. The session and its event streams end, the cookie is cleared, and the browser goes to the provider's own sign-out: the page signs out with a form's POST, as only a top-level navigation follows that on. A GET answers 405. Answered by a webmail install's front (`front`), never by a person's App: `x-front` leaves it out of the routes a single App serves.
          */
         post: operations["logout_auth_logout_post"];
         delete?: never;
@@ -23669,7 +23669,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @description The session's CSRF token, as the page's `csrf` meta tag holds it. */
+                    csrf?: string;
+                };
+            };
+        };
         responses: {
             /** @description See Other: to the provider's sign-out, which comes back to the webmail. */
             303: {
