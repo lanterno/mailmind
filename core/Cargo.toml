@@ -72,6 +72,9 @@ rustls = { version = "=0.23.46", default-features = false, features = ["ring", "
 rustls-native-certs = "=0.8.5"
 # Certificates a test makes (mm-net's tests): a root, and what it signs for a loopback server, so verified TLS is
 # tested against a root the test trusts and never the system's.
+# The install's sealed secrets on a server with no Keychain (mm-server's sealed_keychain): ChaCha20-Poly1305. Already
+# in the lock through rustls, at the same version.
+ring = "=0.17.14"
 rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "ring"] }
 serde = { version = "1", features = ["derive"] }
 # TCP keepalive on an IMAP connection that waits in IDLE (mm-net), so one a sleep or a change of network left dead is

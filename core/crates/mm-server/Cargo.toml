@@ -44,12 +44,16 @@ mm-claude.workspace = true
 mm-openai.workspace = true
 # RFC 8058's one-click unsubscribe POST.
 mm-oneclick.workspace = true
+# Each secret the install keeps where there is no Keychain, sealed with its key.
+ring.workspace = true
 # An answer's JSON in the order its fields were written, as Python's dicts keep theirs.
 serde_json = { workspace = true, features = ["preserve_order"] }
 sha2.workspace = true
 # Ctrl-C's SIGINT and a SIGTERM, which stop `mailmind-server` as a quit does (#56).
 tokio = { workspace = true, features = ["signal"] }
 tower-service.workspace = true
+# The install's key and its file's text, wiped once dropped.
+zeroize.workspace = true
 
 [features]
 # Each name a route asks of a request's body or query string, recorded for the served suites (`mm_server::asked`):
@@ -68,7 +72,6 @@ workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 base64 = "0.22.1"
 serde.workspace = true
-zeroize.workspace = true
 mail-builder = "0.4"
 mail-parser.workspace = true
 
