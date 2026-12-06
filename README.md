@@ -693,9 +693,19 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
 - **The webmail answers on one public name over HTTPS.** A customer's install ([docs/installing.md](docs/installing.md))
   serves MailMind at one name, `webmail.<domain>`, through Caddy on the same server, which holds the certificates.
   MailMind answers that name and no other, never reads `X-Forwarded-*`, sends HSTS, keeps the page out of every cache,
-  and answers 401 until sign-in through Stalwart comes. Stalwart's own web names reach it with the visitor's real
-  address (PROXY v2 on loopback alone), its back channel and API key never leave the server, nobody can register an
+  and answers nothing but the sign-in to someone not signed in. Stalwart's own web names reach it with the visitor's
+  real address (PROXY v2 on loopback alone), its back channel and API key never leave the server, nobody can register an
   OAuth client, and no access log is kept ([docs/security.md](docs/security.md#networked-use)).
+- **Sign in to the webmail through your mail server.** People sign in with their mail address and password at the
+  install's Stalwart, on its own login page, and MailMind never sees the password: it gets a token for that person
+  alone, and logs in to their IMAP and SMTP with it. A session lasts until it goes 12 hours unused or 14 days old, or
+  until Sign out, which signs out of Stalwart too; one the mail server stops letting in, as when the admin disables
+  them, ends within a minute. Where a session ended, the page goes to sign in and comes back to where it was.
+- **Many people in one program, each kept apart.** One MailMind serves all of an install's people, each with a folder,
+  an encrypted database and keys of their own, so one person's request reaches only their own mail and settings. A
+  person's MailMind reaches only their own mail server and public hosts, never another service on the server, and a
+  sign-in that names an account once bound to another address opens nothing
+  ([docs/security.md](docs/security.md#people-in-one-program)).
 - **Your Bridge password goes only to Bridge.** Bridge's certificate is pinned the first
   time MailMind connects, so something else listening on its port while it's down gets no
   password, over IMAP or SMTP. A changed certificate shows in Settings, to trust or not.
