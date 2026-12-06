@@ -150,11 +150,11 @@ fn without_an_issuer_there_is_no_sign_in_and_with_one_the_rest_have_defaults() {
     use mm_server::environment::SignInSettings;
     assert_eq!(Environment::default().sign_in(), Ok(None));
     assert_eq!(Environment::from_pairs([("MAILMIND_SIGN_IN_ISSUER", " ")]).sign_in(), Ok(None));
-    let read = Environment::from_pairs([("MAILMIND_SIGN_IN_ISSUER", "https://Mail.Example.Test")]).sign_in();
+    let read = Environment::from_pairs([("MAILMIND_SIGN_IN_ISSUER", "https://mail.example.test")]).sign_in();
     assert_eq!(
         read,
         Ok(Some(SignInSettings {
-            issuer: "https://Mail.Example.Test".into(),
+            issuer: "https://mail.example.test".into(),
             via: "http://127.0.0.1:8080".into(),
             client: "mailmind-webmail".into(),
             mail_host: "mail.example.test".into(),
@@ -163,7 +163,7 @@ fn without_an_issuer_there_is_no_sign_in_and_with_one_the_rest_have_defaults() {
         }))
     );
     let given = Environment::from_pairs([
-        ("MAILMIND_SIGN_IN_ISSUER", "https://mail.example.test:8443/"),
+        ("MAILMIND_SIGN_IN_ISSUER", "https://mail.example.test:8443"),
         ("MAILMIND_SIGN_IN_VIA", "http://127.0.0.1:18080"),
         ("MAILMIND_SIGN_IN_CLIENT", "webmail-test"),
         ("MAILMIND_MAIL_HOST", "127.0.0.1"),
@@ -188,6 +188,12 @@ fn an_issuer_that_isnt_an_https_origin_or_a_port_that_isnt_one_is_refused_naming
         let refused = Environment::from_pairs([("MAILMIND_SIGN_IN_ISSUER", issuer)]).sign_in().unwrap_err();
         assert!(refused.starts_with("MAILMIND_SIGN_IN_ISSUER is not an https origin"), "{refused}");
         assert!(!refused.contains("mail.example.test/path"), "{refused}");
+    }
+    // Discovery's issuer must be the one given exactly, so one written otherwise than a provider writes its own,
+    // which no discovery would match, is refused at the start rather than at every sign-in.
+    for issuer in ["https://mail.example.test/", "https://Mail.Example.Test", "HTTPS://mail.example.test"] {
+        let refused = Environment::from_pairs([("MAILMIND_SIGN_IN_ISSUER", issuer)]).sign_in().unwrap_err();
+        assert!(refused.starts_with("MAILMIND_SIGN_IN_ISSUER must be in lower case with no / at its end"), "{refused}");
     }
     // A test's issuer on loopback may be plain http.
     assert!(Environment::from_pairs([("MAILMIND_SIGN_IN_ISSUER", "http://127.0.0.1:18080")]).sign_in().is_ok());
