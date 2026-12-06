@@ -44,6 +44,8 @@ mm-claude.workspace = true
 mm-openai.workspace = true
 # RFC 8058's one-click unsubscribe POST.
 mm-oneclick.workspace = true
+# The webmail's sign-in through Stalwart's OpenID provider, and whether a signed-in person is still there.
+mm-stalwart.workspace = true
 # Each secret the install keeps where there is no Keychain, sealed with its key.
 ring.workspace = true
 # An answer's JSON in the order its fields were written, as Python's dicts keep theirs.
