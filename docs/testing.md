@@ -84,14 +84,44 @@ the browser's endpoints are on its origin, ES256 ID tokens with the key `default
 token that rotates each time (a superseded one, once its successor is used, ends that sign-in alone), OAUTHBEARER and
 XOAUTH2 on IMAP and submission (a token opens its own person's mailbox whatever user it names), a disabled person
 refused userinfo, IMAP and submission (and whether Stalwart cuts their open IDLE, `DISABLED_IDLE_IS_CUT`), the API key
-paging every account and reading roles but changing none, and what each spelling of `/auth/register` answers. The
-harness's secrets are throwaway files in a temp folder of its own, in `MAILMIND_STALWART_*` (`tests/support/stalwart.py`
-lists them; `tests/conftest.py` lets them through), and the container and the folder go as the run ends. A run that
+paging every account and reading roles but changing none, and what each spelling of `/auth/register` answers
+(`test_harness.py`). The rest hold MailMind to those facts, and so are the gates people mode passes on a real Stalwart:
+`test_gates.py` runs the served program in people mode against it (its back channel Stalwart's published HTTP port, its
+mail host 127.0.0.1, where the loopback pin takes Stalwart's own certificate), and a person the admin makes signs in and
+reads the mail sent to them, one the admin disables is signed out and refused, and each reads only their own;
+`test_directory.py` pins what `mm-stalwart`'s directory reads with the API key (the accounts a page at a time, roles,
+quotas, the `sub` a token names); and `test_reconcile.py` has a person deleted from Stalwart marked absent by one run
+and removed by the next on a later day, and a disabled one's App closed with their folder kept. The recipe builds
+`mm-served` first for those. The harness's secrets are throwaway files in a temp folder of its own, in
+`MAILMIND_STALWART_*` (`tests/support/stalwart.py` lists them; `tests/conftest.py` lets them through), and the
+container and the folder go as the run ends. A run that
 doesn't ask with `-m stalwart` leaves the tests out, and they skip with no Stalwart named. The one setting the harness
 changes from an install's is where the API key is honoured from, Docker's bridge rather than 127.0.0.1: what an
 install alone can prove (its listeners, the proxy in front, host networking) is the install's tests', on Linux in CI.
 Run it for a change in `provision.sh`, the Stalwart image, or anything the webmail asks of Stalwart; CI's `stalwart`
 job runs it.
+
+A customer's install — `tests/install` holds what `deploy/install.sh` makes, and its tests that reach one are marked
+`install`: a run leaves them out unless it asks with `-m install`, and they skip unless `MAILMIND_INSTALL=1` says an
+install is on this machine, with `MAILMIND_INSTALL_ADMIN_FILE` naming a file (0600) holding the customer's admin as
+`admin:password`, which the install showed once (`tests/install/conftest.py`). Only CI's `install` job makes one, on an
+Ubuntu runner: it builds the image, writes `deploy/.env` with example.test's names (`STALWART_ACME=off`;
+`CADDYFILE=./ci/Caddyfile.internal`, whose certificates are Caddy's own authority's; `MAILMIND_MAIL_HOST=127.0.0.1`,
+where the webmail pins Stalwart's own certificate on loopback), runs `INSTALL_NONINTERACTIVE=1 deploy/install.sh` as
+root, keeps the admin's password for the tests alone, and then runs, a step each: the perimeter (`-m install
+tests/install` without the three below: the names Caddy answers and refuses, registration shut, the API key and the
+PROXY listener out of reach from outside, the listeners where the install binds them, no code in Caddy's output, the
+recovery admin gone, and a browser sent to Stalwart's sign-in by its public name), the install end to end
+(`test_people_e2e.py`: the admin makes people, mail reaches them, each signs in through Caddy and reads only their
+own, Sign out ends that session alone), MailMind stopped with a SIGTERM and started again on its sealed secrets, the
+backup and restore drill (`test_backup_drill.py`), and the watch (`test_watch.py`). Those proofs run on Linux alone: they
+need what only an install has, Stalwart, MailMind and Caddy on the host's network, 25, 465 and 993 bound on every
+address, the PROXY v2 header Caddy adds, a request from the machine's outward address, systemd's timers. Docker Desktop's
+host network isn't Linux's, so on a Mac `just test-stalwart` proves what doesn't depend on it, and the rest waits for
+CI. The tests in the same files that read the install's files or run its scripts on stand-ins for `docker`, `curl` and
+the like (install.sh's exit codes and `.env`, compose's variables, the watch's codes, shellcheck over the scripts) aren't
+marked, and `just test` runs them everywhere; `test_measure.py` reads `/proc`, so it skips off Linux. For a change in
+`deploy/`, the image, or what the webmail answers through Caddy, the `install` job is the test that counts.
 
 The composer's send-time checks and reopen helpers are `web/src/features/compose/sendGuard.ts` and `draftResume.ts`, free of DOM
 and `state` references, with Vitest suites beside them. The send guard's reads `tests/fixtures/send_guard_words.json`.
