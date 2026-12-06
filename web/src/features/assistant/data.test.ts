@@ -113,12 +113,17 @@ describe("the weekly review", () => {
   });
   it("is written on opening when none is stored, since you asked by opening it", async () => {
     the.get.mockResolvedValue({ missing: true });
-    the.post.mockResolvedValue(review);
+    // Held until the test answers it: an answer given at once may land inside the render's act (Query tells of it on
+    // a timer, act waits a task out), and the review's loading would never be seen.
+    let finish!: (v: object) => void;
+    the.post.mockReturnValue(new Promise((done) => void (finish = done)));
     const r = await renderHook(() => useReview(true), { client: testClient() });
+    await waitFor(() => expect(posted()).toEqual([["/api/review", true]]));
     expect(r.result.loading).toBe(true);
+    expect(r.result.review).toBeUndefined();
+    await act(async () => finish(review));
     await waitFor(() => expect(r.result.review).toEqual(review));
     expect(r.result.loading).toBe(false);
-    expect(posted()).toEqual([["/api/review", true]]);
   });
   it("shows nothing of the old one while it is written again", async () => {
     the.get.mockResolvedValue(review);
