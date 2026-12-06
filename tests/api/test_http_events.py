@@ -49,8 +49,10 @@ def run_of(frame):
 
 
 def test_a_stream_answers_as_an_event_stream(app, golden):
-    # What EventSource holds a server to: the type, no caching, and the first frame telling it how long to wait.
+    # What EventSource holds a server to: the type, no caching, and the first frame telling it how long to wait. A proxy
+    # in front (the webmail's nginx) is told not to buffer it, or its frames would wait for the buffer to fill.
     s = Stream(app)
+    assert s.headers["x-accel-buffering"] == "no"
     golden.note("status and headers", {"status": s.status, "headers": {k: v for k, v in s.headers.items()
                                                                        if k not in CONNECTION_HEADERS}})
     golden.note("first frame", s.frame())
