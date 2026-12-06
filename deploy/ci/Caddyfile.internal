@@ -36,6 +36,9 @@
 
 {$WEBMAIL_NAME} {
 	reverse_proxy 127.0.0.1:8721 {
+		# The address the request came from, which MailMind limits the sign-in by: set on every request, so a
+		# browser's own X-MailMind-Client never passes.
+		header_up X-MailMind-Client {remote_host}
 		# The event stream: each event as it comes.
 		flush_interval -1
 		transport http {

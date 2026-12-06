@@ -13,7 +13,8 @@
 #   `log`, in the global options, is Caddy's own log, which drops that code from the errors it writes.
 # - Nothing upstreams 127.0.0.1:8080, Stalwart's back channel: its API key and recovery admin answer there.
 # - No `encode`: MailMind's event stream must reach the browser as it is written.
-# MailMind never reads X-Forwarded-*, which Caddy sets.
+# MailMind never reads X-Forwarded-*, which Caddy sets: it limits the sign-in by X-MailMind-Client, which the webmail
+# site sets to the address each request came from, replacing any a browser sent.
 # ci/Caddyfile.internal is this file with Caddy's own certificate authority: keep the two alike.
 
 {
@@ -48,6 +49,9 @@
 
 {$WEBMAIL_NAME} {
 	reverse_proxy 127.0.0.1:8721 {
+		# The address the request came from, which MailMind limits the sign-in by: set on every request, so a
+		# browser's own X-MailMind-Client never passes.
+		header_up X-MailMind-Client {remote_host}
 		# The event stream: each event as it comes.
 		flush_interval -1
 		transport http {
