@@ -21,7 +21,7 @@
 //!   and its referrer policy is `same-origin` (`PAGE_REFERRER_POLICY`), so the form's POST carries its Origin.
 //!
 //! - `GET /healthz`: the health check (`routes::health`), on a loopback name alone and with no session: how many
-//!   people's mail is open, how many sessions are kept, what the process holds and the watch codes raised; 503 until
+//!   people's mail is open, how many couldn't be opened as it started, how many sessions are kept, what the process holds and the watch codes raised; 503 until
 //!   the install says it has started (`started`).
 //!
 //! - `/api/admin/*`: the install's admin routes (`routes::admin`), for a session whose person the directory lists with
@@ -396,6 +396,7 @@ impl Front {
         let failing = opened.iter().filter(|person| health::sync_healthy(&person.app) == Some(false)).count();
         let fared = Fared {
             people_open: opened.len(),
+            people_unopened: self.people.unopened(),
             people_sync_failing: failing,
             sessions: self.sessions.count(),
             watch: self.people.watch(),

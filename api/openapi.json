@@ -6117,7 +6117,7 @@
    },
    "Health": {
     "additionalProperties": false,
-    "description": "How the server fares (`routes::health`), in counts and fixed codes, never anything of a person's: `ok` when no watch\ncode is raised; how many people's mail is open (1 on the desktop) and how many of those have an account that isn't\nsyncing well; how many sessions are kept (0 on the desktop); the process's resident memory in KiB and its threads, as\nLinux says them (null elsewhere); and the watch codes raised.",
+    "description": "How the server fares (`routes::health`), in counts and fixed codes, never anything of a person's: `ok` when no watch\ncode is raised; how many people's mail is open (1 on the desktop) and how many of those have an account that isn't\nsyncing well; how many people's mail couldn't be opened as the install started (0 on the desktop); how many sessions\nare kept (0 on the desktop); the process's resident memory in KiB and its threads, as Linux says them (null\nelsewhere); and the watch codes raised.",
     "properties": {
      "ok": {
       "title": "Ok",
@@ -6129,6 +6129,10 @@
      },
      "people_sync_failing": {
       "title": "People Sync Failing",
+      "type": "integer"
+     },
+     "people_unopened": {
+      "title": "People Unopened",
       "type": "integer"
      },
      "rss_kib": {
@@ -6171,6 +6175,7 @@
     "required": [
      "ok",
      "people_open",
+     "people_unopened",
      "people_sync_failing",
      "sessions",
      "rss_kib",

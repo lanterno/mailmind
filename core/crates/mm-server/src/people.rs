@@ -28,7 +28,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
@@ -186,6 +186,8 @@ pub struct People {
     install: Arc<InstallConfig>,
     /// What the install's health check should look at: fixed codes, never a person's.
     watch: Mutex<BTreeSet<&'static str>>,
+    /// How many people's mail couldn't be opened as the install started (`open_known`).
+    unopened: AtomicUsize,
 }
 
 impl fmt::Debug for People {
@@ -212,6 +214,7 @@ impl People {
             signing_in: OnceLock::new(),
             install,
             watch: Mutex::new(BTreeSet::new()),
+            unopened: AtomicUsize::new(0),
         })
     }
 
@@ -274,6 +277,12 @@ impl People {
     /// What the install's health check should look at now: fixed codes, in order.
     pub fn watch(&self) -> Vec<&'static str> {
         self.watch.lock().unwrap_or_else(PoisonError::into_inner).iter().copied().collect()
+    }
+
+    /// How many people's mail couldn't be opened as the install started, which the health check says: an update's
+    /// rollback reads it, since a database a later version has migrated opens for no earlier one.
+    pub fn unopened(&self) -> usize {
+        self.unopened.load(Ordering::SeqCst)
     }
 
     /// Raise `code` for the health check, or with `raised` false lower it.
@@ -421,7 +430,8 @@ impl People {
     }
 
     /// Open every person's App but those removed or in conflict with the directory, as the install starts: how many
-    /// opened. Those that didn't are logged by their count alone, and are tried again as each signs in.
+    /// opened. Those that didn't are logged by their count alone, kept for the health check (`unopened`), and are tried
+    /// again as each signs in.
     pub fn open_known(&self) -> usize {
         let (mut opened, mut failed) = (0usize, 0usize);
         for id in self.ids().iter().filter(|id| !self.removed(id) && !self.conflicted(id)) {
@@ -430,6 +440,7 @@ impl People {
                 Err(_) => failed += 1,
             }
         }
+        self.unopened.store(failed, Ordering::SeqCst);
         if failed > 0 {
             log::warning(
                 TAG,

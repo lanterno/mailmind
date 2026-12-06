@@ -4,9 +4,11 @@
 //! before it looks for one (`front`), from every App it holds; the desktop's server from its one App, here.
 //!
 //! The answer is counts and fixed codes, never anything of a person's: `ok` (no watch code raised), how many people's
-//! mail is open and how many of those have an account that isn't syncing well, how many sessions are kept, the
-//! process's resident memory in KiB and its threads (`process_stats`, null where unknown), and `watch`, the codes
-//! raised (`reconcile_refused` among them). A front still opening its people's mail answers 503.
+//! mail is open and how many of those have an account that isn't syncing well, how many people's mail couldn't be
+//! opened as the install started (an update reads it: a database a later version migrated opens for no earlier one),
+//! how many sessions are kept, the process's resident memory in KiB and its threads (`process_stats`, null where
+//! unknown), and `watch`, the codes raised (`reconcile_refused` among them). A front still opening its people's mail
+//! answers 503.
 
 use std::sync::Arc;
 
@@ -38,13 +40,15 @@ async fn healthz(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Respo
 
 fn one(app: &App, outside: &dyn Outside) -> Value {
     let failing = usize::from(sync_healthy(app) == Some(false));
-    Fared { people_open: 1, people_sync_failing: failing, sessions: 0, watch: Vec::new() }.to_json(outside)
+    Fared { people_open: 1, people_unopened: 0, people_sync_failing: failing, sessions: 0, watch: Vec::new() }
+        .to_json(outside)
 }
 
 /// How the server fares, in counts and fixed codes.
 #[derive(Clone, Debug, Default)]
 pub struct Fared {
     pub people_open: usize,
+    pub people_unopened: usize,
     pub people_sync_failing: usize,
     pub sessions: usize,
     pub watch: Vec<&'static str>,
@@ -57,6 +61,7 @@ impl Fared {
         json!({
             "ok": self.watch.is_empty(),
             "people_open": self.people_open,
+            "people_unopened": self.people_unopened,
             "people_sync_failing": self.people_sync_failing,
             "sessions": self.sessions,
             "rss_kib": stats.rss_kib,
