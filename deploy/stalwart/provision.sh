@@ -13,6 +13,10 @@
 #                              for the mail server's certificate; no reload: Stalwart takes it at its next start. The
 #                              listeners are bound first, in a request of their own, so Let's Encrypt refusing its
 #                              account (down, limiting, or refusing ACME_EMAIL) leaves them bound and exits 8
+#   provision.sh allowed       puts WEBMAIL_FROM's addresses on Stalwart's allowed list in place of those it put there
+#                              before (each with the reason "MailMind's webmail"; any other is left), and reloads the
+#                              list: restore.sh runs it on a restored Stalwart, whose list names the addresses of the
+#                              server its backup was taken on
 #
 # `identity` reads, from the environment:
 #   STALWART_URL         Stalwart's HTTP listener as this machine reaches it, e.g. http://127.0.0.1:8080
@@ -28,6 +32,8 @@
 #   ADMIN_PASSWORD_FILE  a file holding the admin's password
 #   CLIENT_SECRET_FILE   a file holding the OAuth client's secret
 #   RECOVERY_CREDS_FILE  a file holding STALWART_RECOVERY_ADMIN's name:password, which this signs in to Stalwart with
+#
+# `allowed` reads STALWART_URL, RECOVERY_CREDS_FILE and WEBMAIL_FROM as `identity` does.
 #
 # `network` reads STALWART_URL and RECOVERY_CREDS_FILE as `identity` does, and STALWART_ACME (on, the default, or off);
 # with ACME on, MAIL_DOMAIN, MAIL_NAME and ACME_EMAIL (Let's Encrypt's contact for the certificate) too. It leaves
@@ -52,12 +58,14 @@ set -euo pipefail
 
 readonly EXIT_USAGE=2 EXIT_SETTING=3 EXIT_UNREACHABLE=4 EXIT_REFUSED=5 EXIT_NO_KEY=6 EXIT_SET_UP=7 EXIT_ACME=8
 readonly USING='"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"]'
+# The reason each of the webmail's addresses is on Stalwart's allowed list with, which `allowed` finds them by.
+readonly WEBMAIL_REASON="MailMind's webmail"
 
 say() { printf 'provision: %s\n' "$*" >&2; }
 fail() { local code=$1; shift; say "$*"; exit "$code"; }
 
 usage() {
-  echo "usage: $0 config-json | identity | network   (the comment at the top says what each reads)" >&2
+  echo "usage: $0 config-json | identity | network | allowed   (the comment at the top says what each reads)" >&2
   exit "$EXIT_USAGE"
 }
 
@@ -94,6 +102,25 @@ json() {
   printf '"%s"' "$s"
 }
 
+# WEBMAIL_FROM, checked: networks separated by commas (127.0.0.1/32 when unset).
+webmail_from() {
+  local from
+  from=$(setting WEBMAIL_FROM 127.0.0.1/32)
+  [[ $from =~ ^[0-9A-Fa-f.:/]+(,[0-9A-Fa-f.:/]+)*$ ]] || fail "$EXIT_SETTING" "WEBMAIL_FROM is networks separated by commas"
+  printf '%s' "$from"
+}
+
+# The networks $1 (WEBMAIL_FROM's) as the objects x:AllowedIp/set's create takes, from0, from1 and on.
+allowed_ips() {
+  local networks network allowed='' n=0
+  IFS=, read -ra networks <<< "$1"
+  for network in "${networks[@]}"; do
+    allowed+="${allowed:+,}\"from$n\":{\"address\":$(json "$network"),\"reason\":$(json "$WEBMAIL_REASON")}"
+    n=$((n + 1))
+  done
+  printf '%s' "$allowed"
+}
+
 # curl's credentials, in a 0600 file it reads with --config: a value as a curl config string, quotes included.
 curl_string() {
   local s=$1
@@ -122,15 +149,14 @@ refused() {
 }
 
 identity() {
-  local domain mail_name webmail_name admin net from networks network allowed='' n=0 admin_password client_secret recovery tmp
+  local domain mail_name webmail_name admin net from admin_password client_secret recovery tmp
   STALWART_URL=$(setting STALWART_URL)
   domain=$(setting MAIL_DOMAIN)
   mail_name=$(setting MAIL_NAME)
   webmail_name=$(setting WEBMAIL_NAME)
   admin=$(setting ADMIN_NAME admin)
   net=$(setting API_KEY_NET 127.0.0.1/32)
-  from=$(setting WEBMAIL_FROM 127.0.0.1/32)
-  [[ $from =~ ^[0-9A-Fa-f.:/]+(,[0-9A-Fa-f.:/]+)*$ ]] || fail "$EXIT_SETTING" "WEBMAIL_FROM is networks separated by commas"
+  from=$(webmail_from)
   admin_password=$(secret ADMIN_PASSWORD_FILE)
   client_secret=$(secret CLIENT_SECRET_FILE)
   recovery=$(secret RECOVERY_CREDS_FILE)
@@ -152,12 +178,6 @@ identity() {
   if [ -n "$(id_of "$domain" "$(named "$tmp/found.json" 'x:Domain/get')")" ]; then
     fail "$EXIT_SET_UP" "Stalwart already holds $domain, so nothing was sent: identity sets up a new Stalwart once, and one a run stopped part-way through is set up again from a new data volume"
   fi
-
-  IFS=, read -ra networks <<< "$from"
-  for network in "${networks[@]}"; do
-    allowed+="${allowed:+,}\"from$n\":{\"address\":$(json "$network"),\"reason\":\"MailMind's webmail\"}"
-    n=$((n + 1))
-  done
 
   # One request: the domain and the server's name, the admin, MailMind's client, the OIDC provider's signature, the
   # registration endpoint shut, the webmail's addresses never banned, the log to standard output, and a reload so all
@@ -181,7 +201,7 @@ identity() {
     printf '["x:OidcProvider/set",{"update":{"singleton":{"signatureAlgorithm":"es256"}}},"oidc"],'
     printf '["x:Http/set",{"update":{"singleton":{"allowedEndpoints":{"match":{"0":{"if":%s,"then":"403"}},"else":"200"}}}},"http"],' \
       "$(json "starts_with(to_lowercase(path), '/auth/register')")"
-    printf '["x:AllowedIp/set",{"create":{%s}},"allowed"],' "$allowed"
+    printf '["x:AllowedIp/set",{"create":{%s}},"allowed"],' "$(allowed_ips "$from")"
     printf '["x:Tracer/set",{"create":{"stdout":{"@type":"Stdout","enable":true,"level":"info","ansi":false}}},"tracer"],'
     printf '["x:Action/set",{"create":{"reload":{"@type":"ReloadSettings"},"allowed":{"@type":"ReloadBlockedIps"}}},"reload"]'
     printf ']}'
@@ -308,9 +328,45 @@ network() {
   fi
 }
 
+# The webmail's addresses on the allowed list, WEBMAIL_FROM's in place of those put there before: the old ones destroyed
+# first, in a call of their own, as Stalwart makes before it destroys and refuses an address it holds already.
+allowed() {
+  local from recovery tmp object id gone=''
+  STALWART_URL=$(setting STALWART_URL)
+  from=$(webmail_from)
+  recovery=$(secret RECOVERY_CREDS_FILE)
+  case $recovery in ?*:?*) ;; *) fail "$EXIT_SETTING" "RECOVERY_CREDS_FILE must hold name:password";; esac
+
+  tmp=$(umask 077 && mktemp -d)
+  # shellcheck disable=SC2064 # $tmp is fixed now, and must be removed however this ends
+  trap "/bin/rm -rf '$tmp'" EXIT
+  (umask 077 && printf 'user = %s\n' "$(curl_string "$recovery")" > "$tmp/recovery.curl")
+
+  printf '{%s,"methodCalls":[["x:AllowedIp/get",{"properties":["reason"]},"found"]]}' "$USING" \
+    | jmap "$tmp/recovery.curl" "$tmp/found.json"
+  refused "$tmp/found.json"
+  # Each entry is a flat {"reason":…,"id":…} object, the two in either order.
+  while IFS= read -r object; do
+    case $object in *"\"reason\":$(json "$WEBMAIL_REASON")"*) ;; *) continue ;; esac
+    id=$(printf '%s' "$object" | sed -n 's/.*"id":"\([A-Za-z0-9]*\)".*/\1/p')
+    if [ -n "$id" ]; then gone+="${gone:+,}$(json "$id")"; fi
+  done < <(tr -d '\r\n' < "$tmp/found.json" | grep -o '{[^{}]*}' || true)
+
+  {
+    printf '{%s,"methodCalls":[' "$USING"
+    printf '["x:AllowedIp/set",{"destroy":[%s]},"gone"],' "$gone"
+    printf '["x:AllowedIp/set",{"create":{%s}},"allowed"],' "$(allowed_ips "$from")"
+    printf '["x:Action/set",{"create":{"allowed":{"@type":"ReloadBlockedIps"}}},"reload"]'
+    printf ']}'
+  } | jmap "$tmp/recovery.curl" "$tmp/allowed.json"
+  refused "$tmp/allowed.json"
+  say "Stalwart's allowed list holds the webmail's addresses: $from"
+}
+
 case ${1:-} in
   config-json) [ $# -eq 1 ] || usage; config_json ;;
   identity) [ $# -eq 1 ] || usage; identity ;;
   network) [ $# -eq 1 ] || usage; network ;;
+  allowed) [ $# -eq 1 ] || usage; allowed ;;
   *) usage ;;
 esac
