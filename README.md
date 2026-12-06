@@ -690,6 +690,12 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   value before it reaches the mail server, so a message whose ID hides a line break can't slip
   in a command of its own. Its answers tell the browser to keep them from other sites and out of
   caches, and the page carries a content security policy that lets only its own scripts run.
+- **The webmail answers on one public name over HTTPS.** A customer's install ([docs/installing.md](docs/installing.md))
+  serves MailMind at one name, `webmail.<domain>`, through Caddy on the same server, which holds the certificates.
+  MailMind answers that name and no other, never reads `X-Forwarded-*`, sends HSTS, keeps the page out of every cache,
+  and answers 401 until sign-in through Stalwart comes. Stalwart's own web names reach it with the visitor's real
+  address (PROXY v2 on loopback alone), its back channel and API key never leave the server, nobody can register an
+  OAuth client, and no access log is kept ([docs/security.md](docs/security.md#networked-use)).
 - **Your Bridge password goes only to Bridge.** Bridge's certificate is pinned the first
   time MailMind connects, so something else listening on its port while it's down gets no
   password, over IMAP or SMTP. A changed certificate shows in Settings, to trust or not.
