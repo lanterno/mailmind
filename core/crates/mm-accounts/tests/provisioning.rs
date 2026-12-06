@@ -12,6 +12,7 @@ use mm_accounts::credential::{CredentialRef, Style, credential_from};
 use mm_accounts::directory::{InstallMail, LoginSecret, Provisioned};
 use mm_accounts::login_words::{Whose, said_for};
 use mm_accounts::ports::{AccessTokens, AccountChange, AccountEvents, ConfigFile, LoginTrouble};
+use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::errors::{Failure, Fault};
 use mm_kernel::seams::{Clock, Keychain, KeychainProblem, Moment, Secret};
 use serde_json::{Map, Value, json};
@@ -381,4 +382,55 @@ fn a_sign_in_that_ended_says_to_sign_in_again() {
         assert!(said.says.contains("Sign in again"), "{}", said.says);
         assert_eq!(said.link, None);
     }
+}
+
+#[test]
+fn a_webmail_person_meets_their_mailbox_and_their_sign_in_alone() {
+    let World { directory, .. } = world(json!([]));
+    assert!(directory.adds_accounts() && directory.keeps_bridge_password() && directory.keeps_api_keys());
+    assert_eq!(directory.credential_styles(), ["keychain", "op", "env", "proton_bridge"]);
+    assert!(directory.account_types().starts_with(&["gmail", "imap", "proton"]));
+    let directory = directory.provisioned_only().keys_from_install();
+    assert!(!directory.adds_accounts() && !directory.keeps_bridge_password() && !directory.keeps_api_keys());
+    assert_eq!(directory.account_types(), ["install"]);
+    assert_eq!(directory.credential_styles(), ["session"]);
+}
+
+#[test]
+fn a_webmail_person_chooses_no_credential_for_an_account_written_by_hand() {
+    let world = world(json!([{"email": "bea@example.test", "type": "imap", "host": "imap.example.test",
+                              "credential": {"keychain": "mailmind-bea@example.test", "version": 1}}]));
+    let World { directory, file, keychain, .. } = world;
+    let directory = directory.provisioned_only();
+    let styles = [
+        json!({"style": "op", "ref": "op://x/y/z"}),
+        json!({"style": "env", "var": "BEA"}),
+        json!({"style": "proton_bridge"}),
+        json!({"style": "keychain", "value": "pw-0000"}),
+    ];
+    for credential in styles {
+        let edit = asked(json!({"email": "bea@example.test", "credential": credential}));
+        let said = directory.update_account("bea@example.test", &edit).unwrap_err();
+        assert_eq!(refused(said), mm_accounts::directory::STYLE_NOT_HERE);
+    }
+    assert_eq!(entries(&file)[0]["credential"]["keychain"], json!("mailmind-bea@example.test"));
+    assert!(keychain.items.lock().unwrap().is_empty());
+    // Its alias is theirs to change.
+    let edit = asked(json!({"email": "bea@example.test", "alias": "Bea"}));
+    assert_eq!(directory.update_account("bea@example.test", &edit).unwrap().unwrap()["alias"], json!("Bea"));
+}
+
+#[test]
+fn a_webmail_person_keeps_no_bridge_password_and_no_ai_key() {
+    let World { directory, file, keychain, .. } = world(json!([]));
+    let directory = directory.provisioned_only().keys_from_install();
+    let said = directory.set_bridge_password(Secret::new("pw-0000".into())).unwrap_err();
+    assert_eq!(refused(said), mm_accounts::directory::NO_BRIDGE);
+    assert_eq!(refused(directory.clear_bridge_password().unwrap_err()), mm_accounts::directory::NO_BRIDGE);
+    let said = directory.set_api_key(AiProvider::Anthropic, Secret::new("sk-ant-test-0000".into())).unwrap_err();
+    assert_eq!(refused(said), mm_accounts::directory::INSTALL_KEYS);
+    let said = directory.clear_api_key(AiProvider::Anthropic).unwrap_err();
+    assert_eq!(refused(said), mm_accounts::directory::INSTALL_KEYS);
+    assert!(keychain.items.lock().unwrap().is_empty() && keychain.deleted.lock().unwrap().is_empty());
+    assert_eq!(file.0.lock().unwrap().len(), 1, "the file holds its accounts alone");
 }
