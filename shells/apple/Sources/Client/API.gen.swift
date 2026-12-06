@@ -2816,6 +2816,51 @@ extension API {
         static let required: Set<String> = ["in_reply_to", "references", "tail_text"]
     }
 
+    /// How the server fares (`routes::health`), in counts and fixed codes, never anything of a person's: `ok` when no watch
+    /// code is raised; how many people's mail is open (1 on the desktop) and how many of those have an account that isn't
+    /// syncing well; how many sessions are kept (0 on the desktop); the process's resident memory in KiB and its threads, as
+    /// Linux says them (null elsewhere); and the watch codes raised.
+    public struct Health: Codable, Hashable, Sendable {
+        public var ok: Bool
+        public var peopleOpen: Int
+        public var peopleSyncFailing: Int
+        public var rssKib: Int?
+        public var sessions: Int
+        public var threads: Int?
+        public var watch: [String]
+
+        public init(ok: Bool, peopleOpen: Int, peopleSyncFailing: Int, rssKib: Int? = nil, sessions: Int, threads: Int? = nil, watch: [String]) {
+            self.ok = ok
+            self.peopleOpen = peopleOpen
+            self.peopleSyncFailing = peopleSyncFailing
+            self.rssKib = rssKib
+            self.sessions = sessions
+            self.threads = threads
+            self.watch = watch
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case ok
+            case peopleOpen = "people_open"
+            case peopleSyncFailing = "people_sync_failing"
+            case rssKib = "rss_kib"
+            case sessions
+            case threads
+            case watch
+        }
+    }
+
+    /// A webmail install still opening its people's mail as it starts: the health check's 503.
+    public struct HealthStarting: Codable, Hashable, Sendable {
+        public var ok: Bool
+        public var starting: Bool
+
+        public init(ok: Bool, starting: Bool) {
+            self.ok = ok
+            self.starting = starting
+        }
+    }
+
     /// What a browser kept under its old keys, once, in the block's words. Any value: one no preference can be is left out, since
     /// nobody asked for it to be refused.
     public struct HeldPreferences: Codable, Hashable, Sendable {
