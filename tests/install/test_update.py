@@ -2,8 +2,9 @@
 
 Everywhere, on stand-ins for docker, curl, backup.sh and backup-common.sh: the install is backed up with the version
 that runs before anything is pulled, the new version's migrations are tried before it starts, and a version that never
-answers its health check is rolled back to the one deploy/.env.previous names; when that one doesn't come up either,
-what it says names the backup to restore. And install.sh passes shellcheck.
+answers its health check, or that can't open mail the version before opened, is rolled back to the one
+deploy/.env.previous names; when that one doesn't come up either, or can't open mail it opened before the update (a
+database the update's version migrated), what it says names the backup to restore. And install.sh passes shellcheck.
 
 On a real install (conftest.py says where it runs: CI's install job, after the backup drill and the watch, so
 backup.env names a folder on the runner): the built image, pushed to a registry of the test's own on loopback, is
@@ -67,12 +68,22 @@ esac
 exit 0
 """
 
-# curl: MailMind's health check answers 200, but 000 while the image running is one of BROKEN's.
+# curl: MailMind's health check answers 200, but 000 while the image running is one of BROKEN's. Its people_unopened
+# is BEFORE_UNOPENED in the container that ran before the update (c0), and once started again as UNOPENED says for
+# the image running ("<image>=<count> ...", 0 for one it doesn't name).
 STAND_IN_CURL = """#!/usr/bin/env bash
+running=$(cat "$HOME/running")
 case " ${BROKEN:-} " in
-  *" $(cat "$HOME/running") "*) printf 000; exit 7 ;;
+  *" $running "*) printf 000; exit 7 ;;
 esac
-printf 200
+unopened=${BEFORE_UNOPENED:-0}
+if [ "$(cat "$HOME/container")" != c0 ]; then
+  unopened=0
+  for each in ${UNOPENED:-}; do
+    [ "${each%=*}" != "$running" ] || unopened=${each##*=}
+  done
+fi
+printf '{"ok":true,"people_open":3,"people_unopened":%s,"sessions":0,"watch":[]}\\n200' "$unopened"
 """
 
 # backup.sh: written down with the image it was handed, and ending with BACKUP_EXIT.
@@ -273,6 +284,34 @@ def test_when_the_version_before_doesn_t_come_up_either_it_names_the_update_s_ba
     assert "docker volume rm mailmind_stalwart-etc mailmind_stalwart-data mailmind_mailmind-data" in done.stderr
     assert f"sudo ./restore.sh {SNAPSHOT}\n" in done.stderr
     assert update.ups() == 2
+
+
+def test_a_version_that_can_t_open_mail_the_version_before_opened_is_rolled_back(update):
+    done = update.run(UNOPENED=f"{NEW}=2")
+    assert done.returncode == 4, done.stderr
+    assert "couldn't open 2 more people's mail than the version before" in done.stderr
+    assert "the version before runs again" in done.stderr
+    assert update.running == OLD
+    assert _image(update.env.read_text()) == OLD
+    assert "docker image rm mailmind-server:before-update" not in update.calls()
+
+
+def test_when_the_version_before_can_t_open_mail_it_opened_before_it_names_the_update_s_backup_to_restore(update):
+    # The update's version never answered, after migrating some people's databases, which the version before can't open.
+    done = update.run(BROKEN=NEW, UNOPENED=f"{OLD}=3")
+    assert done.returncode == 1, done.stderr
+    assert "the version before came up, but couldn't open 3 more people's mail than it did\nbefore the update" in done.stderr
+    assert "docker volume rm mailmind_stalwart-etc mailmind_stalwart-data mailmind_mailmind-data" in done.stderr
+    assert f"sudo ./restore.sh {SNAPSHOT}\n" in done.stderr
+    assert "the version before runs again" not in done.stderr
+    assert update.running == OLD
+
+
+def test_people_whose_mail_couldn_t_be_opened_before_the_update_don_t_stop_it(update):
+    done = update.run(BEFORE_UNOPENED=1, UNOPENED=f"{NEW}=1")
+    assert done.returncode == 0, done.stderr
+    assert update.running == NEW
+    assert _image(update.previous.read_text()) == NEW
 
 
 def test_a_backup_whose_id_can_t_be_read_is_named_by_its_time(update):
