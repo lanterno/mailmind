@@ -417,6 +417,10 @@ fn a_token_refused_twice_is_the_logins_refusal_and_tried_no_more() {
     assert_eq!(mailbox.sync(), "LoginTokenRefused");
     assert_eq!(imap.sent().len(), 2);
     assert_eq!(mailbox.endpoint.refreshes().len(), 1);
+    // The login is held back: the next sync sends nothing and refreshes nothing, and still says to sign in again.
+    assert_eq!(mailbox.sync(), "LoginTokenRefused");
+    assert_eq!(imap.sent().len(), 2);
+    assert_eq!(mailbox.endpoint.refreshes().len(), 1);
 }
 
 // Behind the front: a fake provider on loopback, as Stalwart 1.2.3 answers.
