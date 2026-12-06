@@ -3,7 +3,8 @@
 //! Keychain, or sealed with the install's key in the data directory where MAILMIND_INSTALL_KEY_FILE names that key's
 //! file. It answers to MAILMIND_PUBLIC_NAME too, when that names it, as reached over https through a proxy on this
 //! machine. With MAILMIND_SIGN_IN_ISSUER it is a webmail install's (people mode): people sign in through the install's
-//! mail server, and each is answered from an App of their own (`front`). It makes the database if there is none and upgrades it if its version is behind, then runs until Ctrl-C's SIGINT or a SIGTERM stops it, which it does
+//! mail server, and each is answered from an App of their own (`front`), and its people are kept in step with that
+//! server's directory as it starts and nightly (`reconcile`). It makes the database if there is none and upgrades it if its version is behind, then runs until Ctrl-C's SIGINT or a SIGTERM stops it, which it does
 //! as a quit does: it stops serving, waits briefly for the requests being answered, stops its background work, logs
 //! each kept IMAP connection out and exits 0.
 //! A second signal while it stops ends it at once. `mailmind-server db check-upgrade` tries the upgrade on a copy
@@ -21,10 +22,11 @@ use mm_server::app::{Assembly, Mode};
 use mm_server::environment::{Environment, SignInSettings};
 use mm_server::front::{Front, FrontParts, SignIn};
 use mm_server::logging;
-use mm_server::people::{People, PeopleParts};
+use mm_server::people::{People, PeopleParts, PersonId};
 use mm_server::perimeter::Own;
 use mm_server::person_outside::Reach;
 use mm_server::real;
+use mm_server::reconcile::{PeopleDirectory, Reconcile};
 use mm_server::workers::Workers;
 use mm_server::{App, Seams, Server};
 
@@ -135,6 +137,7 @@ async fn serve_people(
     let key_file = environment.install_key_file()?.ok_or("people mode needs the install's key file")?;
     let public = environment.public_name()?.ok_or("people mode needs a public name")?;
     let secret = mm_server::front::client_secret(&*seams.keychain)?;
+    let sign_in_directory = (sign_in.issuer.clone(), sign_in.via.clone());
     let parts = PeopleParts {
         home: settings.home.clone(),
         environment: environment.clone(),
@@ -157,13 +160,42 @@ async fn serve_people(
     })?);
     let opening = people.clone();
     let opened = tokio::task::spawn_blocking(move || opening.open_known()).await.unwrap_or(0);
+    let reconciling = Arc::new(reconcile(&front, &sign_in_directory, &seams));
+    let nightly = reconciling.nightly();
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let stop = Arc::new(stop);
     stop_on_signals(&stop);
     eprintln!("MailMind's webmail at http://127.0.0.1:{port}, behind its public name: {opened} people's mail open");
     server.run(front, stopped, Duration::from_secs(3)).await;
+    nightly.abort();
     let _ = tokio::task::spawn_blocking(move || people.close_all()).await;
     Ok(())
+}
+
+/// Reconcile for `front`'s people against the directory of the issuer `named` (the issuer and its back channel),
+/// listed with the install's sealed API key. Without the key, or with a directory that can't be made, every run is
+/// refused, which the health check shows.
+fn reconcile(front: &Arc<Front>, named: &(String, String), seams: &Seams) -> Reconcile {
+    let (issuer, via) = named;
+    let key = seams.keychain.find(mm_server::reconcile::API_KEY_ITEM).ok().flatten();
+    if key.is_none() {
+        mm_kernel::log::warning(
+            "reconcile",
+            "the mail server's API key isn't sealed: people won't be reconciled",
+            &[],
+            Some("no_api_key"),
+        );
+    }
+    let directory = key.and_then(|key| {
+        let named = mm_stalwart::oidc::Issuer::new(issuer, via).ok()?;
+        let directory = mm_stalwart::directory::Directory::new(&named, key, seams.outside.clone()).ok()?;
+        Some(Arc::new(directory) as Arc<dyn PeopleDirectory>)
+    });
+    let ending = front.clone();
+    let end_sessions = Arc::new(move |id: &PersonId| {
+        ending.sessions().end_person(id.expose());
+    });
+    Reconcile::new(front.people().clone(), directory, issuer, end_sessions)
 }
 
 /// Ctrl-C's SIGINT and a SIGTERM say `stop`; a second while it stops ends the process at once, as the signal would

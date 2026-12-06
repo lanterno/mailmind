@@ -19,8 +19,13 @@
 //! their sessions ended and their App closed.
 //! A folder with a tombstone (`removed`) is never opened. Nothing here writes the log's file: the process does that
 //! once, for everyone (`logging::keep_in`).
+//!
+//! Reconcile (`reconcile`) keeps the folders in step with the install's directory: it marks a person absent
+//! (`absent`), tombstones one absent twice, marks one whose address no longer matches what their folder is bound to
+//! (`identity_conflict`, which `open_known` leaves closed), and deletes a tombstoned folder once its days are up. What
+//! it finds in doubt it raises as a watch code (`watch`), which the install's health check reads.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,6 +57,10 @@ pub const SALT_ITEM: &str = "people-salt";
 pub const IDENTITY_ITEM: &str = "identity";
 /// The file in a person's folder that says they were removed: their folder is never opened again.
 pub const REMOVED: &str = "removed";
+/// The file in a person's folder that says reconcile found them missing from the directory, and since when.
+pub const ABSENT: &str = "absent";
+/// The file in a person's folder that says the directory names another address for them than their folder is bound to.
+pub const IDENTITY_CONFLICT: &str = "identity_conflict";
 /// How long a close waits for the requests a person's App is answering.
 const GRACE: Duration = Duration::from_secs(3);
 /// The bytes of the HMAC an id keeps.
@@ -175,6 +184,8 @@ pub struct People {
     signing_in: OnceLock<SigningIn>,
     /// The install's own settings, which its admin sets: each person's AI limit among them.
     install: Arc<InstallConfig>,
+    /// What the install's health check should look at: fixed codes, never a person's.
+    watch: Mutex<BTreeSet<&'static str>>,
 }
 
 impl fmt::Debug for People {
@@ -193,7 +204,15 @@ impl People {
         let salt = salt(&*parts.install)?;
         let salt = hmac::Key::new(hmac::HMAC_SHA256, salt.expose().as_bytes());
         let install = Arc::new(InstallConfig::new(&parts.home, parts.seams.outside.clone()));
-        Ok(People { root, parts, salt, open: Mutex::new(HashMap::new()), signing_in: OnceLock::new(), install })
+        Ok(People {
+            root,
+            parts,
+            salt,
+            open: Mutex::new(HashMap::new()),
+            signing_in: OnceLock::new(),
+            install,
+            watch: Mutex::new(BTreeSet::new()),
+        })
     }
 
     /// The install's own settings, in its home's mailmind.config.json: what each person's App reads its AI limit from.
@@ -237,8 +256,44 @@ impl People {
         PersonId(hex(&tag.as_ref()[..ID_BYTES]))
     }
 
-    fn folder(&self, id: &PersonId) -> PathBuf {
+    /// `id`'s folder, `people/<id>`, whether it exists or not.
+    pub fn folder(&self, id: &PersonId) -> PathBuf {
         self.root.join(id.expose())
+    }
+
+    /// The process's clock and outside, which reconcile dates its marks by and writes them through.
+    pub fn seams(&self) -> &Seams {
+        &self.parts.seams
+    }
+
+    /// What the install's health check should look at now: fixed codes, in order.
+    pub fn watch(&self) -> Vec<&'static str> {
+        self.watch.lock().unwrap_or_else(PoisonError::into_inner).iter().copied().collect()
+    }
+
+    /// Raise `code` for the health check, or with `raised` false lower it.
+    pub fn set_watch(&self, code: &'static str, raised: bool) {
+        let mut watch = self.watch.lock().unwrap_or_else(PoisonError::into_inner);
+        if raised {
+            watch.insert(code);
+        } else {
+            watch.remove(code);
+        }
+    }
+
+    /// Whether the directory named another address for `id` than their folder is bound to, when reconcile last looked.
+    pub fn conflicted(&self, id: &PersonId) -> bool {
+        self.folder(id).join(IDENTITY_CONFLICT).symlink_metadata().is_ok()
+    }
+
+    /// The subject and address `id`'s folder is bound to, or None when it is bound to no one or can't be read.
+    pub fn bound_to(&self, id: &PersonId) -> Option<(String, String)> {
+        let folder = self.folder(id);
+        if !folder.is_dir() {
+            return None;
+        }
+        let sealed = crate::real::person_keychain(&self.parts, &folder, id).ok()?;
+        read_identity(sealed.find(IDENTITY_ITEM).ok()??.expose())
     }
 
     /// Whether `id` was removed: their folder holds a tombstone.
@@ -350,11 +405,11 @@ impl People {
         ids_in(&self.root)
     }
 
-    /// Open every person's App but those removed, as the install starts: how many opened. Those that didn't are
-    /// logged by their count alone, and are tried again as each signs in.
+    /// Open every person's App but those removed or in conflict with the directory, as the install starts: how many
+    /// opened. Those that didn't are logged by their count alone, and are tried again as each signs in.
     pub fn open_known(&self) -> usize {
         let (mut opened, mut failed) = (0usize, 0usize);
-        for id in self.ids().iter().filter(|id| !self.removed(id)) {
+        for id in self.ids().iter().filter(|id| !self.removed(id) && !self.conflicted(id)) {
             match self.person(id) {
                 Ok(_) => opened += 1,
                 Err(_) => failed += 1,

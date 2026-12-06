@@ -47,6 +47,8 @@ pub mod serve;
 // The people a webmail install serves, each in a folder and an App of their own; and what each App may touch.
 pub mod people;
 pub mod person_outside;
+// The people kept in step with the install's directory: as it starts and nightly, doing nothing on a listing in doubt.
+pub mod reconcile;
 // Webmail sign-in sessions, in memory, and the rate limits on them and on the sign-in.
 pub mod sessions;
 mod sync_wiring;
