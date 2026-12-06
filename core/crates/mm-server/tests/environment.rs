@@ -106,7 +106,9 @@ fn a_persons_environment_keeps_only_the_variables_a_person_may_see() {
     for name in PERSON_VARIABLES {
         assert_eq!(person.raw(name), Some("set"), "{name}");
     }
-    for name in INSTALL_ONLY.into_iter().chain(["PATH", "HOME", "TZ", "ADA_PASSWORD"]) {
+    // The install's zone, which the person's App takes for theirs where they chose none.
+    assert_eq!(person.zone(), Some("Europe/Berlin"));
+    for name in INSTALL_ONLY.into_iter().chain(["PATH", "HOME", "ADA_PASSWORD"]) {
         assert_eq!(person.raw(name), None, "{name}");
     }
     assert!(person.db_key().is_none() && person.anthropic_key().is_none());
