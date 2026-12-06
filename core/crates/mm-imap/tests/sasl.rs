@@ -30,6 +30,9 @@ const XOAUTH2: &str = "dXNlcj1hZGFAZXhhbXBsZS50ZXN0AWF1dGg9QmVhcmVyIHRvay1hZGEBA
 /// RFC 7628's error challenge: `{"status":"invalid_token"}`, base64'd.
 const CHALLENGE: &str = "+ eyJzdGF0dXMiOiJpbnZhbGlkX3Rva2VuIn0=\r\n";
 const BOTH: &str = "IMAP4rev1 SASL-IR AUTH=PLAIN AUTH=OAUTHBEARER AUTH=XOAUTH2";
+/// A reply that resets the connection: the server waits for the client's next line and closes with it unread, which
+/// the kernel answers with a reset rather than a close.
+const RESET: &str = "reset";
 
 /// The loopback and nothing else.
 #[derive(Debug)]
@@ -50,7 +53,8 @@ impl Outside for Loopback {
 }
 
 /// A server for one connection that greets with `capabilities` and answers the lines it reads with `replies` in
-/// turn, each a whole response (lines ending CRLF), or `None` to close the connection with nothing said. Once the
+/// turn, each a whole response (lines ending CRLF), or `None` to close the connection with nothing said (`RESET` to
+/// reset it). Once the
 /// replies are spent it waits for the client to go. It hands back the lines it read.
 struct Scripted {
     port: u16,
@@ -90,6 +94,10 @@ impl Scripted {
                 return;
             }
             for reply in replies {
+                if reply.as_deref() == Some(RESET) {
+                    let _ = io.get_ref().sock.peek(&mut [0u8; 1]);
+                    return;
+                }
                 let mut line = Vec::new();
                 if io.read_until(b'\n', &mut line).unwrap_or(0) == 0 {
                     return;
@@ -202,6 +210,18 @@ fn the_server_closing_the_connection_after_authenticate_is_a_refused_token() {
     // And where it closes after the error challenge rather than saying NO.
     let (went, _) = Scripted::start(BOTH, &[Some(CHALLENGE), None]).authenticate(USER, TOKEN);
     assert_eq!(went, Err(Error::Unreachable("LoginTokenRefused")));
+}
+
+#[test]
+fn a_connection_lost_otherwise_is_lost_and_no_word_on_the_token() {
+    // Closed before the server asked for the token, which was never sent.
+    let (went, heard) = Scripted::start("IMAP4rev1 AUTH=OAUTHBEARER", &[None]).authenticate(USER, TOKEN);
+    assert_eq!(went, Err(Error::Unreachable("ConnectionLost")));
+    assert_eq!(heard, ["MM1 AUTHENTICATE OAUTHBEARER"]);
+    // Reset, as a restart or a proxy between does, rather than closed.
+    let (went, heard) = Scripted::start(BOTH, &[Some(RESET)]).authenticate(USER, TOKEN);
+    assert_eq!(went, Err(Error::Unreachable("ConnectionLost")));
+    assert!(heard.is_empty());
 }
 
 #[test]
