@@ -3268,6 +3268,11 @@ export interface components {
             /** Single Keys */
             single_keys?: boolean | null;
             theme?: components["schemas"]["Theme"] | null;
+            /**
+             * Time Zone
+             * @description The IANA name of the person's time zone, such as Europe/Lisbon, or "" for the server's own.
+             */
+            time_zone?: string | null;
             /** Undo Send Seconds */
             undo_send_seconds?: number | null;
             /** Weekly Review */
@@ -5523,6 +5528,11 @@ export interface components {
             /** Single Keys */
             single_keys: boolean;
             theme: components["schemas"]["Theme"];
+            /**
+             * Time Zone
+             * @description The IANA name of the person's time zone, such as Europe/Lisbon, or "" for the server's own.
+             */
+            time_zone: string;
             /** Undo Send Seconds */
             undo_send_seconds: number;
             /** Weekly Review */

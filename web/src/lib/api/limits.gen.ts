@@ -43,5 +43,6 @@ export const PREFERENCE_DEFAULTS = {
   ai_provider: "anthropic",
   ai_model: "",
   ai_base_url: "",
+  time_zone: "",
   ai_daily_limit_usd: 15.0,
 } as const;
