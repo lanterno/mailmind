@@ -81,7 +81,9 @@ def test_a_guarded_post_changes_nothing_on_the_server(app, world):
     since = world.mark()
     receipt = world.copy("ada-inbox-05-receipt.eml")
     assert app.post("/api/trash", receipt, headers={"X-CSRF-Token": None}).status == 403
+    app.settle()
     assert app.post("/api/archive", receipt, headers={"Host": "evil.example.test"}).status == 403
+    app.settle()
     assert world.writes(since) == []
     assert world.where("ada-inbox-05-receipt.eml")["server"] == [[w.ADA, "INBOX", 5, []]]
 

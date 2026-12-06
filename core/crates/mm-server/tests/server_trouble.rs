@@ -10,6 +10,7 @@ mod stand_in;
 use mm_kernel::errors::Problem;
 use mm_kernel::seams::Keychain;
 use mm_mailbox::bodies::FOLDER_GONE;
+use mm_mailbox::filing::Accepting;
 use mm_mailbox::ingest::SyncError;
 use mm_mailbox::lists::Paging;
 use mm_mailbox::session::{NO_SUCH_FOLDER, ServerError};
@@ -47,6 +48,13 @@ fn status(answer: &Value) -> &str {
     answer["status"].as_str().unwrap_or_default()
 }
 
+/// What a person hears of a move, then its try, as the route runs it once that answer has gone.
+fn answered(w: &World, filed: (Value, Accepting)) -> Value {
+    let (said, accepting) = filed;
+    w.app.filing.try_accepted(accepting);
+    said
+}
+
 /// The commands that changed mail on the server, as it heard them, in order.
 fn changes_heard(w: &World, mark: usize) -> Vec<String> {
     let changing = ["UID STORE", "UID COPY", "UID MOVE", "UID EXPUNGE"];
@@ -66,10 +74,12 @@ fn changes_made_while_the_server_is_away_go_once_in_order_when_it_is_back() {
     let pk = |uid| w.pk(ADA, "INBOX", uid);
     let filing = &w.app.filing;
     assert_eq!(status(&filing.set_flags(pk(1), &[("seen", true)], Some("m-1")).unwrap()), "queued");
-    assert_eq!(status(&filing.file("archive", pk(1), None, Some("m-2"), None).unwrap()), "queued");
+    assert_eq!(status(&answered(&w, filing.file("archive", pk(1), None, Some("m-2"), None).unwrap())), "accepted");
     assert_eq!(status(&filing.set_flags(pk(2), &[("flagged", true)], Some("m-3")).unwrap()), "queued");
-    assert_eq!(status(&filing.file("trash", pk(2), None, Some("m-4"), None).unwrap()), "queued");
-    assert_eq!(status(&filing.move_to(pk(3), "Plans", None, Some("m-5")).unwrap()), "queued");
+    assert_eq!(status(&answered(&w, filing.file("trash", pk(2), None, Some("m-4"), None).unwrap())), "accepted");
+    assert_eq!(status(&answered(&w, filing.move_to(pk(3), "Plans", None, Some("m-5")).unwrap())), "accepted");
+    let tray = w.app.commands.list_open(50).unwrap();
+    assert_eq!((&tray["waiting"], &tray["stuck"]), (&json!(5), &json!(0)), "each try found no server, and waits");
     assert_eq!(listed(&w), [4], "what was filed has left the list while it waits");
     assert_eq!(w.imap.ids_in(ADA, "INBOX").len(), 4, "and nothing reached the server");
 
@@ -105,8 +115,8 @@ fn a_message_another_client_expunged_while_its_move_waited_is_done_with_and_move
     let w = synced();
     w.imap.away(true);
     assert_eq!(
-        status(&w.app.filing.file("archive", w.pk(ADA, "INBOX", 2), None, Some("m-1"), None).unwrap()),
-        "queued"
+        status(&answered(&w, w.app.filing.file("archive", w.pk(ADA, "INBOX", 2), None, Some("m-1"), None).unwrap())),
+        "accepted"
     );
     w.imap.expunge(ADA, "INBOX", 2);
     w.imap.away(false);
@@ -124,7 +134,8 @@ fn a_message_another_client_expunged_while_its_move_waited_is_done_with_and_move
 fn a_move_into_a_folder_another_client_deleted_gives_the_message_back() {
     let w = synced();
     w.imap.away(true);
-    assert_eq!(status(&w.app.filing.move_to(w.pk(ADA, "INBOX", 3), "Plans", None, Some("m-1")).unwrap()), "queued");
+    let moved = w.app.filing.move_to(w.pk(ADA, "INBOX", 3), "Plans", None, Some("m-1")).unwrap();
+    assert_eq!(status(&answered(&w, moved)), "accepted");
     assert_eq!(listed(&w), [1, 2, 4]);
     w.imap.delete_folder(ADA, "Plans");
     w.imap.away(false);
@@ -145,7 +156,7 @@ fn a_message_another_client_expunged_while_open_still_reads_and_filing_it_moves_
     w.imap.expunge(ADA, "INBOX", 1);
     assert_eq!(w.app.reading.bodies.message_body(pk, false).unwrap()["ok"], true, "what was kept still reads");
     // Filed now, it is done with: nothing moves, nothing waits.
-    let filed = w.app.filing.file("archive", pk, None, Some("m-1"), None);
+    let filed = w.app.filing.file("archive", pk, None, Some("m-1"), None).map(|filed| answered(&w, filed));
     assert!(w.imap.ids_in(ADA, "Archive").is_empty(), "{filed:?}");
     let mark = w.imap.mark();
     later(&w);
@@ -307,7 +318,8 @@ fn a_change_queued_for_a_folder_another_client_deleted_is_given_back_saying_its_
     let w = synced();
     assert_eq!(plans_total(&w), 0, "opened once, so its sync state is stored");
     w.imap.away(true);
-    assert_eq!(status(&w.app.filing.move_to(w.pk(ADA, "INBOX", 3), "Plans", None, Some("m-1")).unwrap()), "queued");
+    let moved = w.app.filing.move_to(w.pk(ADA, "INBOX", 3), "Plans", None, Some("m-1")).unwrap();
+    assert_eq!(status(&answered(&w, moved)), "accepted");
     assert_eq!(listed(&w), [1, 2, 4]);
     w.imap.delete_folder(ADA, "Plans");
     w.imap.away(false);

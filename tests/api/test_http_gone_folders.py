@@ -114,7 +114,8 @@ def test_a_message_opened_from_a_folder_another_client_deleted_says_so_and_leave
 def test_a_move_queued_into_a_folder_another_client_deleted_is_given_back_saying_its_folder_went(app, world):
     world.server.drop("SELECT", user=w.ADA)
     moved = app.post("/api/move", {**world.copy(LUNCH), "to": "Archive", "mutation_id": "m-gone"}).json
-    assert moved["status"] == "queued"
+    app.settle()
+    assert moved["status"] == "accepted"                                  # its try, after the answer, finds no server
     assert world.where(LUNCH)["db"] == []                                  # on its way
     deleted_elsewhere(world)
     assert "Archive" not in on_rail(app)
@@ -134,6 +135,7 @@ CONFIRM = "ada-inbox-02-lunch-confirm.eml"
 def filed_into_clients(app, world, name):
     """`name` moved into Ada's Clients, which MailMind never synced: the row it keeps there is all it stores of it."""
     assert app.post("/api/move", {**world.copy(name), "to": "Clients"}).status == 200
+    app.settle()
     [row] = world.where(name)["db"]
     assert row["folder"] == "Clients"
     return {"key": world.key(name), "folder": "Clients", "uid": row["uid"]}

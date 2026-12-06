@@ -1,7 +1,8 @@
 //! The change queue's tries, as its worker and a click make them, when one panics: it is an attempt that failed
 //! (`Panic`), so its row never stays claimed until a restart with its message hidden; it is tried again after its
-//! back-off, its message is listed again at its last attempt, and the rest of the pass still applies. A world of
-//! stand-ins; every address is fictional.
+//! back-off, its message is listed again at its last attempt, and the rest of the pass still applies. And a try a
+//! person was answered before (`submit_after_answer`): it waits behind what a person waits for on the gate, and one
+//! that won't happen goes to the tray, told, as the worker's does. A world of stand-ins; every address is fictional.
 
 #![allow(clippy::unwrap_used)]
 
@@ -11,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use mm_kernel::errors::{Fault, PANIC, READ_ONLY};
 use mm_kernel::seams::{Clock, Moment};
-use mm_mailbox::command::{Accepted, Command, Message};
+use mm_mailbox::command::{Accepted, Command, Message, Outcome};
 use mm_mailbox::command_ports::{CommandStore, MoveAccount, MoveAccounts, NewCommand, Tokens, Tx, UndoRow};
 use mm_mailbox::commands::{CommandParts, MailCommands};
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait};
@@ -23,6 +24,8 @@ use serde_json::{Value, json};
 /// An account whose change panics as it is tried, as a malformed answer could make it.
 const PANICS: &str = "panics@example.test";
 const ADA: &str = "ada@example.test";
+/// An account removed since its change was accepted.
+const GONE: &str = "gone@example.test";
 const NOW: i64 = 1_793_620_800;
 
 #[derive(Debug, Default)]
@@ -35,6 +38,8 @@ struct World {
     /// The messages a change that applied took out of the store.
     deleted: Mutex<Vec<i64>>,
     said: Mutex<Vec<MailboxEvent>>,
+    /// The priority of each job run on a gate, in order.
+    gated: Mutex<Vec<Priority>>,
     /// The clock, in seconds.
     now: AtomicI64,
 }
@@ -335,7 +340,8 @@ impl Tx for World {
 impl MoveAccounts for World {
     fn move_account(&self, email: &str) -> Result<Option<MoveAccount>, Fault> {
         assert_ne!(email, PANICS, "a panic whose words could quote mail");
-        unreachable!("only a change that has reached its server is tried here")
+        assert_eq!(email, GONE, "only a change that has reached its server, or whose account is gone, is tried here");
+        Ok(None)
     }
 
     fn emails(&self) -> Result<Vec<String>, Fault> {
@@ -351,7 +357,8 @@ impl MailServers for World {
 
 /// Every account's gate, always free.
 impl Gates for World {
-    fn run(&self, _account: &str, _priority: Priority, _wait: Wait, job: &mut dyn FnMut()) -> Result<(), Refused> {
+    fn run(&self, _account: &str, priority: Priority, _wait: Wait, job: &mut dyn FnMut()) -> Result<(), Refused> {
+        self.gated.lock().unwrap().push(priority);
         job();
         Ok(())
     }
@@ -473,7 +480,15 @@ fn a_try_that_panics_at_its_last_attempt_lists_its_message_again() {
     );
     assert_eq!(*world.listed_again.lock().unwrap(), [1]);
     assert_eq!(world.hidden.lock().unwrap().get(&1), None);
-    assert_eq!(world.said(), [MailboxEvent::Restored { id: 1, account: PANICS.to_owned() }]);
+    assert_eq!(
+        world.said(),
+        [MailboxEvent::Restored {
+            id: 1,
+            account: PANICS.to_owned(),
+            kind: "trash".to_owned(),
+            why: "Panic".to_owned()
+        }]
+    );
 }
 
 #[test]
@@ -487,4 +502,38 @@ fn a_click_whose_try_panics_leaves_the_change_to_the_worker_at_once() {
     let left = world.row(1);
     assert_eq!((left.state.as_str(), left.next_attempt_at, left.attempts), ("queued", 0, 0));
     assert_eq!(world.hidden.lock().unwrap().get(&1), Some(&vec![10]));
+}
+
+#[test]
+fn a_try_after_the_answer_waits_behind_what_a_person_waits_for_and_one_that_wont_happen_goes_to_the_tray_told() {
+    let world = World::new();
+    world.trash(1, GONE, 10, false, 0);
+    let claimed = world.claim(1).unwrap();
+    let accepted = Accepted { id: Some(1), account: GONE.to_owned(), created: true, undoable: true, claimed };
+    assert_eq!(commands(&world).submit_after_answer(&accepted), Ok(Outcome::Removed));
+    assert_eq!(*world.gated.lock().unwrap(), [Priority::AfterUser], "the next message's body is read first");
+    // No one waits on its answer: it stays for the tray, given up on, its message listed again, and the clients told.
+    let given_up = world.row(1);
+    assert_eq!((given_up.state.as_str(), given_up.last_error.as_deref()), ("error", Some("account removed")));
+    assert_eq!(*world.listed_again.lock().unwrap(), [1]);
+    assert_eq!(world.hidden.lock().unwrap().get(&1), None);
+    assert_eq!(
+        world.said(),
+        [MailboxEvent::Restored {
+            id: 1,
+            account: GONE.to_owned(),
+            kind: "trash".to_owned(),
+            why: "account removed".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn a_click_whose_try_it_waits_for_goes_first_on_the_gate() {
+    let world = World::new();
+    world.trash(1, PANICS, 10, false, 0);
+    let claimed = world.claim(1).unwrap();
+    let accepted = Accepted { id: Some(1), account: PANICS.to_owned(), created: true, undoable: true, claimed };
+    assert_eq!(commands(&world).submit(&accepted), Err(PANIC));
+    assert_eq!(*world.gated.lock().unwrap(), [Priority::Interactive]);
 }

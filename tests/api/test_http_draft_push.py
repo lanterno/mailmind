@@ -48,6 +48,7 @@ def test_the_push_job_waits_its_turn_while_another_job_holds_the_account(app, wo
     app.clock.shift(timedelta(minutes=2))
     world.server.hold("UID MOVE", user=w.ADA)
     filed = threading.Thread(target=lambda: app.post("/api/archive", world.copy("ada-inbox-05-receipt.eml")))
+    app.settle()
     filed.start()
     assert world.server.held()               # the archive holds Ada's account, waiting for its server
     # It lets go a moment after the job asks: a job that only asked whenever the account was free found it taken.

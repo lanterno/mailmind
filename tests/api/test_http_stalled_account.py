@@ -40,12 +40,14 @@ def test_a_server_that_never_answers_holds_up_no_other_accounts_clicks_syncs_or_
     hung.start()
     try:
         assert wait_until(lambda: world.server.commands_for(w.BEA, "EXAMINE")), "Bea's open never reached her server"
-        # A click.
+        # A click, and its try after the answer (Bea's open is still being answered, so nothing settles).
         filed = app.post("/api/archive", world.copy(RECEIPT))
-        assert (filed.status, filed.json["msg"], server_boxes(world, RECEIPT)) == (200, "archived", [(w.ADA, "Archive")])
+        assert (filed.status, filed.json["msg"]) == (200, "archived")
+        assert wait_until(lambda: server_boxes(world, RECEIPT) == [(w.ADA, "Archive")], timeout=10)
         # A change that had to queue, and the pass of the worker that carries it.
         world.server.drop("UID MOVE", user=w.ADA)
-        assert app.post("/api/trash", world.copy(NEWSLETTER)).json["status"] == "queued"
+        assert app.post("/api/trash", world.copy(NEWSLETTER)).json["status"] == "accepted"
+        assert wait_until(lambda: queued(w.ADA), timeout=10), "its try left it to the worker"
         app.work("commands")
         assert (server_boxes(world, NEWSLETTER), queued(w.ADA)) == ([(w.ADA, "Trash")], [])
         # A sync of new mail.
@@ -66,7 +68,9 @@ def test_a_server_that_never_answers_holds_up_no_other_accounts_clicks_syncs_or_
 def test_a_queued_change_goes_while_an_older_one_waits_on_another_accounts_server_that_never_answers(app, world):
     for account, name in ((w.BEA, BEAS), (w.ADA, RECEIPT)):       # Bea's first: the worker goes oldest first
         world.server.drop("SELECT", user=account)
-        assert app.post("/api/archive", world.copy(name)).json["status"] == "queued"
+        assert app.post("/api/archive", world.copy(name)).json["status"] == "accepted"
+        app.settle()
+        assert queued(account), "its try found no server"
     since = world.mark()
     world.server.stall("SELECT", user=w.BEA)                     # from here on Bea's server says nothing
     worker = threading.Thread(target=app.work, args=("commands",), name="the-worker's-pass", daemon=True)

@@ -136,12 +136,15 @@ def test_a_queued_move_the_server_refuses_tells_the_open_tabs(app, world):
     s.frame()
     world.server.drop("SELECT", user=w.ADA)
     assert app.post("/api/archive", {**world.copy("ada-inbox-05-receipt.eml"),
-                                     "mutation_id": "m-no"}).json["status"] == "queued"
+                                     "mutation_id": "m-no"}).json["status"] == "accepted"
+    app.settle()                                                               # its try, which finds no server
     assert s.event().split("\n")[1:] == ["event: outbox", "data: {}"]         # the tray shows it
     world.server.fail("UID MOVE", user=w.ADA)
     world.server.fail("UID COPY", user=w.ADA)
     app.work("commands")
-    assert s.event().split("\n")[1:] == ["event: commands-changed", "data: {}"]
+    # The clients read it all again, and say the server refused the archive.
+    assert s.event().split("\n")[1:] == ["event: commands-changed",
+                                          'data: {"given_back": {"op": "archive", "why": "refused"}}']
     s.close()
 
 
@@ -150,19 +153,21 @@ def test_a_queued_move_that_lands_tells_the_open_tabs(app, world):
     s.frame()
     world.server.drop("SELECT", user=w.ADA)
     r = app.post("/api/archive", {**world.copy("ada-inbox-05-receipt.eml"), "mutation_id": "m-tabs"}).json
-    assert r["status"] == "queued"
+    app.settle()
+    assert r["status"] == "accepted"
     assert s.event().split("\n")[1:] == ["event: outbox", "data: {}"]         # the tray shows it
     app.work("commands")
     assert s.event().split("\n")[1:] == ["event: commands-changed", "data: {}"]
     s.close()
 
 
-def test_a_conversation_filed_within_the_request_tells_the_open_tabs_once(app, world):
-    # Its moves landed before the answer, so no worker tells of them: the request does, once for the conversation, and a
+def test_a_conversation_filed_tells_the_open_tabs_once(app, world):
+    # Its moves are tried after the answer, by no worker: that try tells of them, once for the conversation, and a
     # client that reads its counts again on the stream doesn't keep them stale.
     s = Stream(app)
     s.frame()
     said = app.post("/api/thread/archive", world.copy("ada-inbox-02-lunch-confirm.eml")).json
+    app.settle()
     assert (said["msg"], said["count"], said["queued"]) == ("filed", 2, 0)
     assert s.event().split("\n")[1:] == ["event: commands-changed", "data: {}"]
     app.post("/api/mute", world.copy(READ_THREAD))       # what is told next: nothing came between
@@ -170,10 +175,11 @@ def test_a_conversation_filed_within_the_request_tells_the_open_tabs_once(app, w
     s.close()
 
 
-def test_a_message_filed_within_the_request_tells_the_open_tabs(app, world):
+def test_a_message_filed_tells_the_open_tabs_once_its_try_lands(app, world):
     s = Stream(app)
     s.frame()
     assert app.post("/api/archive", world.copy("ada-inbox-05-receipt.eml")).json["msg"] == "archived"
+    app.settle()
     assert s.event().split("\n")[1:] == ["event: commands-changed", "data: {}"]
     app.post("/api/mute", world.copy(READ_THREAD))
     assert s.event().split("\n")[1] == "event: mute"

@@ -259,7 +259,7 @@ def test_a_reply_saved_once_goes_out_after_its_originals_row_went(page, app, wor
     # Filed from another tab: its row follows the copy to the Archive once the server holds the move. Then another
     # client deletes it there, and once a reconcile finds it gone no folder stored has a copy.
     assert app.post("/api/archive", world.copy(LUNCH[1])).status == 200
-    app.work("commands")
+    app.settle()                                           # its try, after the answer
     [filed] = world.where(LUNCH[1])["db"]
     assert filed["folder"] == "Archive"
     with world.server.lock:

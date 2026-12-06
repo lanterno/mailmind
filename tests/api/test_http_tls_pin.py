@@ -108,7 +108,9 @@ def test_a_move_while_the_certificate_is_wrong_waits_in_the_queue_and_no_login_i
     pin(app, world, w.ADA, imap(world), WRONG)
     since = world.mark()
     r = app.post("/api/archive", {**world.copy(RECEIPT), "mutation_id": "m-1"})
-    assert r.status == 200 and r.json["status"] == "queued", r.json
+    app.settle()
+    assert r.status == 200 and r.json["status"] == "accepted", r.json
+    assert app.get("/api/pending").json["waiting"] == 1                    # its try sent nothing, and it waits
     app.work("commands")
     assert logins(world) == 0 and world.writes(since) == []
     assert [box for _, box, _, _ in world.where(RECEIPT)["server"]] == ["INBOX"]

@@ -17,6 +17,7 @@ def act(app, golden, world, label, path, body, *names):
     of the corpus messages `names` is now."""
     since = world.mark()
     r = golden.record(label, app.post(path, body))
+    app.settle()                                   # a move's try runs after its answer
     golden.note(f"{label}: server writes", world.writes(since))
     for name in names:
         golden.note(f"{label}: where {name} is", world.where(name))
@@ -82,6 +83,7 @@ def test_trash_on_each_provider_and_undo(app, golden, world):
 def test_undoing_a_proton_trash_brings_unread_mail_back_unread(app, world):
     name = "bea-inbox-01-client.eml"                       # unread in Bea's INBOX
     assert app.post("/api/trash", {**world.copy(name)}).json["ok"]
+    app.settle()
     assert app.post("/api/undo", {}).json["ok"]
     where = world.where(name)
     assert [(box, flags) for _, box, _, flags in where["server"]] == [("INBOX", [])]
@@ -91,6 +93,7 @@ def test_undoing_a_proton_trash_brings_unread_mail_back_unread(app, world):
 def test_undoing_a_proton_trash_of_read_mail_leaves_it_read(app, world):
     name = "bea-inbox-02-security.eml"                     # read in Bea's INBOX
     assert app.post("/api/trash", {**world.copy(name)}).json["ok"]
+    app.settle()
     assert app.post("/api/undo", {}).json["ok"]
     where = world.where(name)
     assert [(box, flags) for _, box, _, flags in where["server"]] == [("INBOX", ["\\Seen"])]
@@ -101,6 +104,7 @@ def test_trash_and_undo_elsewhere_neither_read_nor_change_seen(app, world):
     name = "ada-inbox-01-lunch.eml"                        # on a server that leaves flags alone
     copy, since = world.copy(name), world.mark()
     assert app.post("/api/trash", copy).json["ok"]
+    app.settle()
     assert app.post("/api/undo", {}).json["ok"]
     sent = [c["line"].split(" ", 1)[1] for c in world.server.commands[since:]]
     # No STORE: a kept connection's ENABLE CONDSTORE, sent as it opened, is none. The one flags read is the trash's,

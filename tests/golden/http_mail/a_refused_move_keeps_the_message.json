@@ -1,14 +1,14 @@
 [
  {
   "body": {
-   "detail": "the server refused the archive",
-   "status": 409,
-   "title": "Conflict",
-   "type": "/problems/conflict"
+   "msg": "archived",
+   "ok": true,
+   "status": "accepted",
+   "undoable": true
   },
   "headers": {
    "cache-control": "no-store",
-   "content-type": "application/problem+json",
+   "content-type": "application/json",
    "cross-origin-opener-policy": "same-origin",
    "cross-origin-resource-policy": "same-origin",
    "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
@@ -17,7 +17,7 @@
    "x-frame-options": "DENY"
   },
   "request": "archive refused by the server",
-  "status": 409
+  "status": 200
  },
  {
   "note": "archive refused by the server: server writes",

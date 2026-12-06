@@ -1,9 +1,9 @@
 [
  {
   "body": {
-   "msg": "queued",
+   "msg": "archived",
    "ok": true,
-   "status": "queued",
+   "status": "accepted",
    "undoable": true
   },
   "headers": {

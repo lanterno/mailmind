@@ -48,6 +48,7 @@ def test_what_went_a_month_ago_is_let_go(app, world):
     said_of(early_key)
     gone_from_the_server(app, world, early)
     assert app.post("/api/archive", world.copy("ada-inbox-09-rfc2047-folded.eml")).status == 200
+    app.settle()
     archived_early = finished()
     assert len(archived_early) == 1
 
@@ -55,6 +56,7 @@ def test_what_went_a_month_ago_is_let_go(app, world):
     app.clock.shift(timedelta(days=29))
     gone_from_the_server(app, world, late)
     assert app.post("/api/archive", world.copy("ada-inbox-12-scam.eml")).status == 200
+    app.settle()
     archived = finished()
     assert len(archived) == 2
     app.work("forget")
@@ -75,6 +77,7 @@ def test_a_key_whose_copy_came_back_is_kept_however_old(app, world):
     key = world.key(name)
     said_of(key)
     assert app.post("/api/archive", world.copy(name)).status == 200
+    app.settle()
     [(account, archive)] = [(copy[0], copy[1]) for copy in world.where(name)["server"]]
     app.work("sync", account, archive)
     app.clock.shift(timedelta(days=90))

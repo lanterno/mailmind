@@ -3,6 +3,7 @@
   "body": {
    "msg": "archived",
    "ok": true,
+   "status": "accepted",
    "undoable": true
   },
   "headers": {
@@ -53,6 +54,7 @@
   "body": {
    "msg": "archived",
    "ok": true,
+   "status": "accepted",
    "undoable": true
   },
   "headers": {

@@ -35,6 +35,7 @@ def archived_while_away(app, world, name, account):
     it waits to try again, its wait not yet out. How many tries it has had."""
     world.server.drop("UID MOVE", user=account, times=2)
     assert app.post("/api/archive", world.copy(name)).status == 200
+    app.settle()
     app.work("commands")
     app.work("commands")
     [tries] = queued(account)

@@ -44,6 +44,7 @@ def a_store_of_every_kind(app, world):
     assert app.post("/api/mute", world.copy(CONFIRM)).status == 200
     world.server.drop("UID MOVE", user=w.ADA)              # the archive can't reach the server: it waits in the queue
     assert app.post("/api/archive", world.copy(NEWSLETTER)).status == 200
+    app.settle()
 
 
 def listed(app, folder, account=w.ADA):
@@ -74,6 +75,7 @@ def test_a_folder_never_synced_keeps_the_servers_count_though_mailmind_filed_mai
     for n in (1, 2):
         world.server.deliver(w.ADA, "Clients", raw.replace(b"Message-ID: <", b"Message-ID: <client%d." % n))
     assert app.post("/api/move", {**world.copy(RECEIPT), "to": "Clients"}).status == 200
+    app.settle()
     clients = next(f for f in folder_counts(app)["folders"] if f["name"] == "Clients")
     assert (clients["total"], clients["unseen"]) == (3, 3)       # the server's, not the one row MailMind keeps
     app.work("sync", w.ADA, "Clients")
@@ -125,6 +127,7 @@ def test_what_needs_you_is_the_inboxs_and_the_brief_is_written_from_it(app, worl
     assert brief["narrative"] != QUIET and brief.get("missing")
     # Filed, a message that needs you leaves the digest with it, wherever it is kept now.
     assert app.post("/api/archive", world.copy(INVITE)).status == 200
+    app.settle()
     assert needs_you(app.get("/api/digest").json) == [world.key(CONFIRM)]
 
 

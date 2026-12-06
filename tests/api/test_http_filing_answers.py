@@ -14,6 +14,7 @@ def boxes(world, name):
 
 def test_marked_rows_are_archived_together(app, world):
     r = app.post("/api/bulk/file", {"verb": "archive", "rows": [world.copy(RECEIPT), world.copy(LUNCH[0])]})
+    app.settle()
     assert r.status == 200, r.json
     assert (r.json["ok"], r.json["count"], r.json["failed"], r.json["partial"]) == (True, 2, 0, False)
     assert r.json["undoable"]

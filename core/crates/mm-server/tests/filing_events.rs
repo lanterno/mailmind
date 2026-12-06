@@ -1,6 +1,6 @@
-//! What a filing request tells the open tabs, against an IMAP server on loopback: moves that land within the request
-//! are told once, as `commands-changed`, however many messages it moved, since no worker will tell of them; one the
-//! worker has is the tray's, and the worker tells of it once it lands.
+//! What a person's filing tells the open tabs, against an IMAP server on loopback: nothing as it is answered, then its
+//! moves' tries, which land after that answer, told once, as `commands-changed`, however many messages it moved, since
+//! no worker will tell of them; one the worker has is the tray's, and the worker tells of it once it lands.
 
 #![allow(clippy::unwrap_used)]
 
@@ -62,25 +62,30 @@ fn runtime() -> tokio::runtime::Runtime {
 }
 
 #[test]
-fn a_conversation_filed_within_the_request_tells_the_open_tabs_once() {
+fn a_conversation_filed_tells_the_open_tabs_once_its_tries_land() {
     let w = synced();
     let runtime = runtime();
     let _entered = runtime.enter();
     let mut tab = TabStream::new(w.app.events.listen(None).unwrap(), "b1");
-    let said = w.app.filing.file_thread("archive", w.pk(ADA, "INBOX", 1), None, None, None).unwrap();
+    let (said, accepting) = w.app.filing.file_thread("archive", w.pk(ADA, "INBOX", 1), None, None, None).unwrap();
     assert_eq!((&said["msg"], &said["count"], &said["queued"]), (&json!("filed"), &json!(3), &json!(0)));
+    assert!(w.imap.ids_in(ADA, "Archive").is_empty(), "answered before any try");
+    assert!(heard(&mut tab).is_empty());
+    w.app.filing.try_accepted(accepting);
     assert_eq!(w.imap.ids_in(ADA, "Archive").len(), 3);
     assert_eq!(heard(&mut tab), ["commands-changed"]);
 }
 
 #[test]
-fn a_message_filed_within_the_request_tells_the_open_tabs() {
+fn a_message_filed_tells_the_open_tabs_once_its_try_lands() {
     let w = synced();
     let runtime = runtime();
     let _entered = runtime.enter();
     let mut tab = TabStream::new(w.app.events.listen(None).unwrap(), "b1");
-    let said = w.app.filing.file("archive", w.pk(ADA, "INBOX", 2), None, None, None).unwrap();
-    assert_eq!(said["msg"], "archived");
+    let (said, accepting) = w.app.filing.file("archive", w.pk(ADA, "INBOX", 2), None, None, None).unwrap();
+    assert_eq!((&said["msg"], &said["status"]), (&json!("archived"), &json!("accepted")));
+    assert!(heard(&mut tab).is_empty());
+    w.app.filing.try_accepted(accepting);
     assert_eq!(heard(&mut tab), ["commands-changed"]);
 }
 
@@ -91,8 +96,9 @@ fn rows_filed_together_tell_the_open_tabs_once() {
     let _entered = runtime.enter();
     let mut tab = TabStream::new(w.app.events.listen(None).unwrap(), "b1");
     let rows: Vec<_> = [2, 3].map(|uid| ((key(&w, uid), "INBOX".to_owned(), Some(i64::from(uid))), false)).to_vec();
-    let said = w.app.filing.file_many("archive", &rows, None, None).unwrap();
+    let (said, accepting) = w.app.filing.file_many("archive", &rows, None, None).unwrap();
     assert_eq!((&said["count"], &said["queued"]), (&json!(2), &json!(0)));
+    w.app.filing.try_accepted(accepting);
     assert_eq!(heard(&mut tab), ["commands-changed"]);
 }
 
@@ -103,8 +109,10 @@ fn a_move_the_worker_has_is_the_trays_and_tells_of_no_landing() {
     let _entered = runtime.enter();
     let mut tab = TabStream::new(w.app.events.listen(None).unwrap(), "b1");
     w.imap.away(true);
-    let said = w.app.filing.file_thread("archive", w.pk(ADA, "INBOX", 1), None, None, None).unwrap();
-    assert_eq!((&said["msg"], &said["queued"]), (&json!("queued"), &json!(3)));
+    let (said, accepting) = w.app.filing.file_thread("archive", w.pk(ADA, "INBOX", 1), None, None, None).unwrap();
+    assert_eq!((&said["msg"], &said["queued"]), (&json!("filed"), &json!(0)), "nothing was tried before the answer");
+    w.app.filing.try_accepted(accepting);
+    assert_eq!(w.app.commands.list_open(50).unwrap()["waiting"], 3);
     let topics = heard(&mut tab);
     assert_eq!(topics.iter().filter(|t| *t == "outbox").count(), 3, "{topics:?}");
     assert!(!topics.iter().any(|t| t == "commands-changed"), "{topics:?}");

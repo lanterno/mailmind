@@ -33,6 +33,7 @@ def test_mail_filed_is_found_at_once_under_the_folder_and_uid_it_has_there(app, 
         world.server.add_folder(w.ADA, CLIENTS)          # a folder never synced
         body = {**body, "to": CLIENTS}
     assert app.post(f"/api/{verb}", body).status == 200
+    app.settle()
     [(_, box, uid, _)] = world.where(RECEIPT)["server"]
     assert box == folder
     assert stored(world, RECEIPT) == [(folder, uid)]
@@ -47,6 +48,7 @@ def test_undo_from_one_window_leaves_the_other_windows_move_in_place(app, world)
     second = "ada-inbox-03-newsletter.eml"
     for name, group in [(RECEIPT, "first-window"), (second, "second-window")]:
         assert app.post("/api/archive", {**world.copy(name), "undo_group": group}).json["undoable"]
+        app.settle()
     assert app.post("/api/undo", {"group": "first-window"}).json["ok"]
     assert [folder for folder, _ in stored(world, RECEIPT)] == ["INBOX"]
     assert [folder for folder, _ in stored(world, second)] == ["Archive"]
@@ -58,6 +60,7 @@ def test_undo_from_one_window_leaves_the_other_windows_move_in_place(app, world)
 
 def test_gmails_archive_is_found_at_once_in_all_mail(app, world):
     assert app.post("/api/archive", world.copy(PARCEL)).status == 200
+    app.settle()
     [(_, box, uid, _)] = world.where(PARCEL)["server"]
     assert box == ALL_MAIL
     assert stored(world, PARCEL) == [(ALL_MAIL, uid)]
@@ -75,6 +78,7 @@ def test_a_move_the_worker_applies_is_found_under_its_folder_too(app, world):
 
 def test_a_filing_undone_is_back_in_the_inbox_and_gone_from_where_it_went(app, world):
     assert app.post("/api/archive", world.copy(RECEIPT)).status == 200
+    app.settle()
     assert app.post("/api/undo", {}).json["ok"]
     [(_, box, uid, _)] = world.where(RECEIPT)["server"]
     assert box == "INBOX"

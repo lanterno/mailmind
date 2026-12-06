@@ -34,6 +34,7 @@ def test_a_receipt_deleted_or_marked_junk_leaves_the_paper_trail(app, world, ver
     [(_, box, uid, _)] = world.where(RECEIPT)["server"]
     assert found(app, "is:receipt", lane="papertrail") == [(box, uid)]
     assert app.post(f"/api/{verb}", world.copy(RECEIPT)).status == 200
+    app.settle()
     [(_, box, uid, _)] = world.where(RECEIPT)["server"]
     assert box == folder
     assert found(app, "is:receipt", lane="papertrail") == []
@@ -49,6 +50,7 @@ def test_a_receipt_deleted_or_marked_junk_leaves_the_paper_trail(app, world, ver
 
 def test_a_receipt_archived_stays_on_the_paper_trail(app, world):
     assert app.post("/api/archive", world.copy(RECEIPT)).status == 200
+    app.settle()
     [(_, box, uid, _)] = world.where(RECEIPT)["server"]
     assert found(app, "is:receipt", lane="papertrail") == [(box, uid)]
 

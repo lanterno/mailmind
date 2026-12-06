@@ -23,6 +23,7 @@ def rename(world, who, old, new, special=None):
 def test_a_trash_goes_to_the_folder_list_marks_trash_and_its_undo_brings_it_back(app, world):
     rename(world, w.ADA, "Trash", "Deleted Messages")
     assert app.post("/api/trash", {**world.copy(LUNCH)}).json["ok"]
+    app.settle()
     assert server_boxes(world, LUNCH) == [(w.ADA, "Deleted Messages")]
     assert app.post("/api/undo", {}).json["ok"]
     assert server_boxes(world, LUNCH) == [(w.ADA, "INBOX")]
@@ -31,6 +32,7 @@ def test_a_trash_goes_to_the_folder_list_marks_trash_and_its_undo_brings_it_back
 def test_with_no_folder_marked_trash_one_whose_name_says_so_is_found(app, world):
     rename(world, w.ADA, "Trash", "Deleted Messages", special="")
     assert app.post("/api/trash", {**world.copy(LUNCH)}).json["ok"]
+    app.settle()
     assert server_boxes(world, LUNCH) == [(w.ADA, "Deleted Messages")]
 
 
@@ -38,6 +40,7 @@ def test_a_localised_gmails_trash_is_found(app, world):
     rename(world, w.CY, "[Gmail]/Trash", "[Google Mail]/Papierkorb")
     name = "cy-inbox-03-unrelated.eml"
     assert app.post("/api/trash", {**world.copy(name)}).json["ok"]
+    app.settle()
     assert (w.CY, "[Google Mail]/Papierkorb") in server_boxes(world, name)
     assert app.post("/api/undo", {}).json["ok"]
     assert (w.CY, "[Google Mail]/Papierkorb") not in server_boxes(world, name)

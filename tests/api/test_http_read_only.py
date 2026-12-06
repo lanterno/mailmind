@@ -188,6 +188,7 @@ def test_an_undo_that_would_reach_a_server_is_refused_and_waits_for_a_full_run(a
                                             In_Reply_To=lunch["message_id"]))           # unread: the mute marks it read
     assert app.post("/api/mute", world.copy(LUNCH)).json["ok"]
     assert app.post("/api/archive", world.copy(RECEIPT)).status == 200
+    app.settle()
     app.work("commands")
     read_only(app)
     shown, where = inbox(app), world.where(RECEIPT)["server"]
@@ -211,6 +212,7 @@ def test_a_group_only_partly_undone_says_how_many_wait_for_a_full_run(app, world
     """A group whose snooze goes back here, and whose archive a full run applied would ask its server: the answer says
     one went back and one waits for a full run, which an Undo here would only be refused again for (#61)."""
     assert app.post("/api/archive", {**world.copy(RECEIPT), "undo_group": "ug-61"}).json["msg"] == "archived"
+    app.settle()
     snoozed = app.post("/api/snooze", {"copies": [world.copy(NEWSLETTER)], "preset": "tomorrow", "undo_group": "ug-61"})
     assert snoozed.status == 200, snoozed.json
     assert world.key(NEWSLETTER) not in [k for k, *_ in inbox(app)]

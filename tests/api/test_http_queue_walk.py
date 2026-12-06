@@ -187,8 +187,9 @@ class Walk:
         self.mutation += 1
         self.allow(name, dest)
         got = self.app.post(path, {**copy, **more, "mutation_id": f"m-{self.mutation}"})
+        self.app.settle()                             # its try, after the answer
         self.say(f"POST {path} {name} {more or ''} -> {got.status} {got.json.get('status') or got.json.get('msg')}")
-        # Filed or the worker has it, gone, or the server said no.
+        # Accepted, its try after the answer; gone; or, read only, refused.
         assert got.status in (200, 404, 409), got.json
 
     def file_the_conversation(self):
@@ -201,6 +202,7 @@ class Walk:
             self.allow(member, OPS[op])
         got = self.app.post(f"/api/thread/{op}", {**copy, "mutation_id": f"t-{self.mutation}",
                                                   "undo_group": f"walk-{self.seed}-{self.mutation}"})
+        self.app.settle()
         self.say(f"POST /api/thread/{op} {name} -> {got.status} "
                  f"{ {k: got.json.get(k) for k in ('count', 'failed', 'queued')} }")
         assert got.status in (200, 404, 409), got.json
@@ -460,7 +462,8 @@ def test_a_move_the_server_made_unheard_is_put_back(app, world, has_move, way_ou
     else:
         world.server.without.add("MOVE")
         world.server.drop("UID EXPUNGE", user=w.ADA)              # copied, and flagged \Deleted where it was
-    assert app.post("/api/junk", world.copy(RECEIPT)).json["status"] == "queued"
+    assert app.post("/api/junk", world.copy(RECEIPT)).json["status"] == "accepted"
+    app.settle()
     if way_out == "undo":
         assert app.post("/api/undo", {}).json["ok"]
     else:
@@ -474,10 +477,12 @@ def test_a_move_the_server_made_unheard_is_put_back(app, world, has_move, way_ou
 def test_an_undo_leaves_listed_the_copy_it_left_behind(app, world):
     world.server.without.add("MOVE")
     world.server.drop("UID STORE", user=w.ADA)                    # the copy lands in Archive, and the move stops there
-    assert app.post("/api/archive", world.copy(RECEIPT)).json["status"] == "queued"
+    assert app.post("/api/archive", world.copy(RECEIPT)).json["status"] == "accepted"
+    app.settle()
     [waiting] = app.get("/api/pending").json["items"]
     assert app.post("/api/pending/discard", {"id": waiting["id"]}).json["ok"]
     assert app.post("/api/archive", world.copy(RECEIPT)).json["msg"] == "archived"      # and a second copy with it
+    app.settle()
     app.work("sync", w.ADA, "Archive")
     assert app.post("/api/undo", {}).json["ok"]                   # one of the two goes back
     app.work("sync", w.ADA, "Archive")
@@ -494,7 +499,8 @@ PARCEL = "cy-inbox-03-unrelated.eml"                               # Cy's accoun
 def test_a_gmail_archive_the_server_made_unheard_is_put_back(app, world, way_out):
     before = world.where(PARCEL)
     world.server.drop_after("UID STORE", user=w.CY)               # \Inbox comes off, and the answer never comes
-    assert app.post("/api/archive", world.copy(PARCEL)).json["status"] == "queued"
+    assert app.post("/api/archive", world.copy(PARCEL)).json["status"] == "accepted"
+    app.settle()
     assert "INBOX" not in [box for _, box, _, _ in world.where(PARCEL)["server"]]
     if way_out == "undo":
         assert app.post("/api/undo", {}).json["ok"]
@@ -510,6 +516,7 @@ def test_a_flag_change_on_its_way_shows_on_a_copy_undo_read_back_as_its_folder_s
     """Undo reads its copy back without moving the folder's watermark, so the folder's next sync stores it again: the flag
     change still on its way stays on its row, not the flags the server has before it lands."""
     assert app.post("/api/trash", world.copy(RECEIPT)).json["msg"] == "trashed"
+    app.settle()
     assert app.post("/api/undo", {}).json["ok"]
     [back] = world.where(RECEIPT)["db"]
     world.server.drop_after("SELECT", user=w.ADA)                 # the flag's try gets no answer
@@ -526,6 +533,7 @@ def test_an_original_a_refused_expunge_left_flagged_deleted_isnt_listed_beside_t
     world.server.without.add("MOVE")
     world.server.fail("UID EXPUNGE", user=w.ADA)                  # copied, and flagged \Deleted where it was
     assert app.post("/api/archive", world.copy(RECEIPT)).json["msg"] == "archived"
+    app.settle()
     assert app.post("/api/undo", {}).json["ok"]
     app.work("sync", w.ADA, "INBOX")
     [(_, uid, flags)] = [(box, uid, flags) for _, box, uid, flags in world.where(RECEIPT)["server"]

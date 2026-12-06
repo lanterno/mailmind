@@ -136,6 +136,7 @@ def test_a_message_brought_back_by_undo_isnt_new(app, world):
     filter_on(app, "from:lin@example.test", star=True)
     key = stored(uid)["message_key"]
     assert app.post("/api/archive", {"key": key, "folder": "INBOX", "uid": uid}).status == 200
+    app.settle()
     app.work("commands")
     assert app.post("/api/undo", {}).status == 200
     app.work("commands")

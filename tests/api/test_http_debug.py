@@ -122,6 +122,7 @@ def test_the_health_counts_what_waits_in_each_queue_by_its_state(app, golden, wo
     mail is carried at once."""
     golden.record("with nothing going on", no_address(app.get("/api/debug/health")))
     assert app.post("/api/archive", world.copy("ada-inbox-05-receipt.eml")).json["ok"]
+    app.settle()
     assert send(app).json["ok"]
     saved = autosave(app)
     assert saved.json["ok"] and not saved.json["pushed"]

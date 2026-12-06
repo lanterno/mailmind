@@ -204,6 +204,7 @@ def test_a_brief_read_later_leaves_out_a_message_filed_since(app, world, ai):
     [group] = app.get("/api/briefing").json["groups"]
     assert (group["count"], [m["folder"] for m in group["messages"]]) == (1, ["INBOX"])
     assert app.post("/api/archive", world.copy(name)).status == 200
+    app.settle()
     app.work("commands")
     [group] = app.get("/api/briefing").json["groups"]
     assert (group["count"], group["messages"]) == (0, [])
@@ -398,6 +399,7 @@ def test_since_you_last_looked_and_the_brief_read_the_inbox_alone(app, world, ai
     drafted, filed or deleted since goes to no provider, and nor does what triage summarized before it was filed."""
     triaged(app, ai)
     assert app.post("/api/archive", world.copy("bea-inbox-01-client.eml")).status == 200        # summarized, then filed
+    app.settle()
     app.work("commands")
     for folder, name, subject in (("Sent", "ada-sent-01-lunch-reply.eml", "Sent just now"),
                                   ("Trash", "ada-trash-01-promo.eml", "Trashed just now")):

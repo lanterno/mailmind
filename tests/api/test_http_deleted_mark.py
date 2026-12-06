@@ -27,6 +27,7 @@ def test_a_message_flagged_deleted_lands_unmarked_where_it_was_filed(app, world,
         body = {**body, "to": CLIENTS}
     world.server_flags(RECEIPT, "\\Deleted", "\\Flagged")
     assert app.post(f"/api/{verb}", body).status == 200
+    app.settle()
     [(_, box, uid, flags)] = world.where(RECEIPT)["server"]
     assert (box, flags) == (folder, ["\\Flagged"])
     assert [(r["folder"], r["uid"]) for r in world.where(RECEIPT)["db"]] == [(folder, uid)]
@@ -45,6 +46,7 @@ def test_an_undo_of_one_flagged_deleted_brings_it_back_unmarked_and_listed_once(
         body = {**body, "to": CLIENTS}
     world.server_flags(RECEIPT, "\\Deleted", "\\Flagged")
     assert app.post(f"/api/{verb}", body).status == 200
+    app.settle()
     undone = app.post("/api/undo", {})
     assert undone.status == 200, undone.json
     live = [(box, uid, flags) for _, box, uid, flags in world.where(RECEIPT)["server"] if "\\Deleted" not in flags]

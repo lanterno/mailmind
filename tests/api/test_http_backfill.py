@@ -148,6 +148,7 @@ def test_mail_on_its_way_out_is_left_alone(app, world):
     only_these_without_a_body(app, world, RECEIPT)
     world.server.drop("UID MOVE", user=w.ADA)              # the archive can't reach the server: it waits in the queue
     assert app.post("/api/archive", world.copy(RECEIPT)).status == 200
+    app.settle()
     assert rows("SELECT pending_removal IS NOT NULL AS going FROM messages WHERE pk=?", world.pk(RECEIPT)) == [
         {"going": 1}]
     since = world.mark()

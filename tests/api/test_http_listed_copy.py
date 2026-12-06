@@ -46,6 +46,7 @@ def test_one_its_folder_doesnt_list_is_not_found(app, world):
 
 def test_a_message_filed_is_found_under_the_folder_and_uid_it_has_there(app, world):
     assert app.post("/api/archive", world.copy(RECEIPT)).status == 200
+    app.settle()
     [(_, folder, uid, _)] = world.where(RECEIPT)["server"]
     assert asked(app, account=w.ADA, folder=folder, uid=uid).json["row"]["key"] == world.key(RECEIPT)
 

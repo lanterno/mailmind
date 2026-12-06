@@ -18,8 +18,10 @@ fn archived_while_away() -> World {
     w.app.syncing.sync_once();
     w.app.folders.of_account(ADA).unwrap();
     w.imap.away(true);
-    let filed = w.app.filing.file("archive", w.pk(ADA, "INBOX", 1), None, Some("m-1"), None).unwrap();
-    assert_eq!(filed["status"], "queued");
+    let (filed, accepting) = w.app.filing.file("archive", w.pk(ADA, "INBOX", 1), None, Some("m-1"), None).unwrap();
+    assert_eq!(filed["status"], "accepted");
+    // Its try, after the answer, finds no server, and leaves it to the worker.
+    w.app.filing.try_accepted(accepting);
     w.app.commands.drain().unwrap();
     assert!(archived(&w).is_empty());
     w
