@@ -91,7 +91,7 @@ enum StatusFixtures {
              "morning_brief": false, "notify_meetings": \(meetings), "notify_new_mail": \(newMail),
              "quiet_from": "\(from)", "quiet_hours": \(quiet), "quiet_until": "\(until)", "read_font": "sans",
              "read_size": "m", "read_width": "medium", "search_scope": "all", "single_keys": true, "theme": "day",
-             "undo_send_seconds": 10, "weekly_review": false}
+             "time_zone": "", "undo_send_seconds": 10, "weekly_review": false}
             """)
     }
 
