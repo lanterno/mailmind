@@ -44,8 +44,9 @@ extension API {
         public var starttls: Bool?
         public var stripSpaces: Bool?
         public var trash: String?
-        /// `gmail`, `imap`, `proton` or `gentlemail`; left out, `imap`. Another is refused in the use case's own words
-        /// (`account.validate_new`), as is anything but text.
+        /// `gmail`, `imap`, `proton` or `gentlemail` (`AccountType`); left out, `imap`. `install` is refused: only a
+        /// webmail sign-in provisions one. Another is refused in the use case's own words (`account.validate_new`), as
+        /// is anything but text.
         public var type: String?
 
         public init(alias: String? = nil, credential: CredentialAsked? = nil, disabled: Bool? = nil, email: String? = nil, host: String? = nil, port: Int? = nil, signature: String? = nil, smtpHost: String? = nil, smtpPort: Int? = nil, smtpStarttls: Bool? = nil, starttls: Bool? = nil, stripSpaces: Bool? = nil, trash: String? = nil, type: String? = nil) {
@@ -352,6 +353,16 @@ extension API {
             case total
             case tryingAgain = "trying_again"
         }
+    }
+
+    /// An account's type (`account::validate_new`): `gmail`, `imap`, `proton`, `gentlemail` (macOS only), or `install`,
+    /// the mailbox a webmail install provisions for the person signed in, which only that sign-in writes.
+    public enum AccountType: String, Codable, Hashable, Sendable, CaseIterable {
+        case gmail
+        case imap
+        case proton
+        case gentlemail
+        case install
     }
 
     /// One of the people a message went to, as its To or Cc names them (`kernel.addressees`).
@@ -1181,7 +1192,8 @@ extension API {
     /// missing what its style needs is refused in the use case's own words.
     public struct CredentialAsked: Codable, Hashable, Sendable {
         public var ref: CredentialAskedRef?
-        /// `keychain`, `op`, `env` or `proton_bridge`; another, or none, is no credential.
+        /// `keychain`, `op`, `env` or `proton_bridge` (`CredentialStyle`); another, or none, is no credential. `session`
+        /// is refused: only a webmail sign-in writes one. A webmail person's Directory refuses every style.
         public var style: String?
         public var value: String?
         public var `var`: String?
@@ -1201,6 +1213,7 @@ extension API {
     /// `CredentialRef.masked`: its style, whether it's set, and at most a pointer to it, a Keychain item's name, an op reference
     /// or a variable's name. `in_file` is there, true, where the only password the account has is one mailmind.config.json
     /// holds itself, which MailMind never uses (`credential::masked_of`): `set` is false.
+    /// A webmail person's provisioned mailbox shows `session`, always set.
     public struct CredentialShown: Codable, Hashable, Sendable {
         public var inFile: Bool?
         public var item: String?
@@ -1226,6 +1239,17 @@ extension API {
             case style
             case `var`
         }
+    }
+
+    /// How an account logs in (`credential::Style`): a password kept in the Keychain (`keychain`), a 1Password reference
+    /// (`op`), an environment variable's name (`env`), the Proton Bridge's password (`proton_bridge`), or `session`, a
+    /// webmail person's sign-in to the install's mailbox, which no request may write.
+    public enum CredentialStyle: String, Codable, Hashable, Sendable, CaseIterable {
+        case keychain
+        case op
+        case env
+        case protonBridge = "proton_bridge"
+        case session
     }
 
     /// `Gateway.usage`: a local day's calls and what they cost, in all and by feature.
@@ -5570,6 +5594,85 @@ extension API {
         }
     }
 
+    /// What the shell may offer, as its use cases do it: add an account (`Directory::adds_accounts`), keep the Proton
+    /// Bridge's password, find a model on this machine, keep a person's own AI key, choose an AI provider, and download the
+    /// database itself (`/api/export`). Where one is false its use case refuses it in its own words,
+    /// but for a model on this machine, which is looked for and never found, and a provider, which reaches only where the
+    /// install says.
+    public struct ShellCan: Codable, Hashable, Sendable {
+        public var addAccounts: Bool
+        public var chooseAiProvider: Bool
+        public var downloadDatabase: Bool
+        public var localModels: Bool
+        public var ownAiKey: Bool
+        public var protonBridge: Bool
+
+        public init(addAccounts: Bool, chooseAiProvider: Bool, downloadDatabase: Bool, localModels: Bool, ownAiKey: Bool, protonBridge: Bool) {
+            self.addAccounts = addAccounts
+            self.chooseAiProvider = chooseAiProvider
+            self.downloadDatabase = downloadDatabase
+            self.localModels = localModels
+            self.ownAiKey = ownAiKey
+            self.protonBridge = protonBridge
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case addAccounts = "add_accounts"
+            case chooseAiProvider = "choose_ai_provider"
+            case downloadDatabase = "download_database"
+            case localModels = "local_models"
+            case ownAiKey = "own_ai_key"
+            case protonBridge = "proton_bridge"
+        }
+    }
+
+    /// The shell the page runs in (`routes::shell`): `desktop`, a person's own machine, or `webmail`, an install signed in
+    /// to through its mail server; who is signed in to it (null on the desktop); the account types and credential styles a
+    /// person meets there; what it may offer; where a person's secrets are kept (`keychain`, the machine's own, or `sealed`,
+    /// on the server under the install's key); and the install's mail server's admin page (null on the desktop).
+    public struct Shelled: Codable, Hashable, Sendable {
+        public var accountTypes: [AccountType]
+        public var can: ShellCan
+        public var credentialStyles: [CredentialStyle]
+        public var secretsKept: String
+        public var shell: String
+        public var signedIn: SignedIn?
+        public var stalwartAdminUrl: String?
+
+        public init(accountTypes: [AccountType], can: ShellCan, credentialStyles: [CredentialStyle], secretsKept: String, shell: String, signedIn: SignedIn? = nil, stalwartAdminUrl: String? = nil) {
+            self.accountTypes = accountTypes
+            self.can = can
+            self.credentialStyles = credentialStyles
+            self.secretsKept = secretsKept
+            self.shell = shell
+            self.signedIn = signedIn
+            self.stalwartAdminUrl = stalwartAdminUrl
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case accountTypes = "account_types"
+            case can
+            case credentialStyles = "credential_styles"
+            case secretsKept = "secrets_kept"
+            case shell
+            case signedIn = "signed_in"
+            case stalwartAdminUrl = "stalwart_admin_url"
+        }
+    }
+
+    /// Who is signed in to a webmail install: the address they signed in with.
+    public struct SignedIn: Codable, Hashable, Sendable {
+        public var email: String
+
+        public init(email: String) {
+            self.email = email
+        }
+
+        /// The keys it names, and those it requires, which a union's decoding goes by.
+        static let named: Set<String> = ["email"]
+        static let required: Set<String> = ["email"]
+    }
+
     public struct Snippet: Codable, Hashable, Sendable {
         public var text: String
         public var trigger: String
@@ -7482,6 +7585,8 @@ extension API {
         public enum Search {}
         /// GET /api/sender/images
         public enum SenderImages {}
+        /// GET /api/shell
+        public enum Shell {}
         /// GET /api/snippets
         public enum Snippets {}
         /// GET /api/snooze/presets
@@ -7901,6 +8006,11 @@ extension API.Get.Search: GetRoute {
 extension API.Get.SenderImages: GetRoute {
     public static let path = "/api/sender/images"
     public typealias Answer = API.ImageSenders
+}
+
+extension API.Get.Shell: GetRoute {
+    public static let path = "/api/shell"
+    public typealias Answer = API.Shelled
 }
 
 extension API.Get.Snippets: GetRoute {
