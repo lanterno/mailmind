@@ -82,3 +82,16 @@ fn the_page_folders_variable_is_declared() {
     let names: Vec<&str> = mm_server::environment::VARIABLES.iter().map(|(name, _)| *name).collect();
     assert!(names.contains(&"MAILMIND_WEB_DIR"), "{names:?}");
 }
+
+#[test]
+fn mailmind_public_name_is_declared_and_read_strictly_saying_nothing_of_its_value() {
+    use mm_server::environment::{PUBLIC_NAME, VARIABLES};
+    assert!(VARIABLES.iter().any(|(name, _)| *name == PUBLIC_NAME));
+    assert_eq!(Environment::default().public_name(), Ok(None));
+    assert_eq!(Environment::from_pairs([(PUBLIC_NAME, "")]).public_name(), Ok(None));
+    let named = Environment::from_pairs([(PUBLIC_NAME, "WebMail.Example.Test:443")]).public_name().unwrap().unwrap();
+    assert_eq!((named.authority(), named.origin()), ("webmail.example.test", "https://webmail.example.test"));
+    let refused = Environment::from_pairs([(PUBLIC_NAME, "https://secretive.example.test")]).public_name().unwrap_err();
+    assert!(refused.starts_with("MAILMIND_PUBLIC_NAME is not a public host name"), "{refused}");
+    assert!(!refused.contains("secretive"), "{refused}");
+}

@@ -6,12 +6,20 @@ test_http_post_guards.py a few routes end to end.
 The routes are the server's own, so a refusal is told from a route's answer by what it says: the perimeter's 403 with its own
 words, as a problem document of no type of the app's. An honest request reaching each route shows those words are the
 perimeter's, and none of the refused ones changes anything on the mail server.
+
+A server with a public name (MAILMIND_PUBLIC_NAME, `named_app`) is walked as well: by that name every route answers 401
+until sign-in exists, with HSTS; a wrong name, or a right one with the wrong Origin, is refused on every route; and
+loopback still reaches its route.
 """
 import http.client
 import json
 
+import pytest
+
+import conftest
 import problems
 import route_tables
+import served
 from fixtures import tiny_build
 
 BAD_HOST = "bad host/origin"
@@ -62,8 +70,9 @@ def routes(method=None):
 
 
 class Answer:
-    def __init__(self, status, content_type, body):
+    def __init__(self, status, content_type, body, headers=None):
         self.status, self.content_type, self.body = status, content_type, body
+        self.headers = {name.lower(): value for name, value in (headers or [])}
 
     def problem(self):
         """The problem document it is, or None."""
@@ -110,7 +119,8 @@ def knock(app, method, path, headers):
         conn.request(method, path, body=body, headers=sent)
         r = conn.getresponse()
         content_type = r.getheader("content-type") or ""
-        return Answer(r.status, content_type, b"" if content_type.startswith("text/event-stream") else r.read())
+        answered = b"" if content_type.startswith("text/event-stream") else r.read()
+        return Answer(r.status, content_type, answered, r.getheaders())
     finally:
         conn.close()
 
@@ -213,3 +223,71 @@ def test_what_no_route_matches_is_refused_just_the_same(app):
     assert knock(app, "GET", "/no-such-page", {}).no_route()
     put = knock(app, "PUT", "/api/no-such-route", {"Origin": app.origin})
     assert (put.status, put.problem()) == (501, problems.blank(501, "not implemented"))
+
+
+PUBLIC = "webmail.example.test"
+PUBLIC_ORIGIN = f"https://{PUBLIC}"
+HSTS = "max-age=31536000"
+SIGN_IN_FIRST = problems.blank(401, "sign in first")
+
+
+@pytest.fixture
+def named_app(request, world, tiny_build, tmp_path_factory):
+    """The server as `app` is, but served by PUBLIC over https too, as a proxy on this machine would reach it."""
+    with served.serving(request, world, tiny_build, tmp_path_factory, conftest.NOW, conftest._home,
+                        {"MAILMIND_PUBLIC_NAME": PUBLIC}) as server:
+        yield server
+
+
+def by_the_public_name():
+    """What the page served by the public name sends: its Host, and its https Origin."""
+    return {"Host": PUBLIC, "Origin": PUBLIC_ORIGIN}
+
+
+def wrong_names(port):
+    """A wrong name, or the right one with the wrong Origin: (what it is, its headers, the refusal)."""
+    return [("the name by http", {"Host": PUBLIC, "Origin": f"http://{PUBLIC}"}, BAD_HOST),
+            ("the name on the server's port", {"Host": f"{PUBLIC}:{port}", "Origin": f"{PUBLIC_ORIGIN}:{port}"}, BAD_HOST),
+            ("the name with a trailing dot", {"Host": f"{PUBLIC}.", "Origin": PUBLIC_ORIGIN}, BAD_HOST),
+            ("a sibling name", {"Host": "other.example.test", "Origin": "https://other.example.test"}, BAD_HOST),
+            ("a name below it", {"Host": f"mail.{PUBLIC}", "Origin": f"https://mail.{PUBLIC}"}, BAD_HOST),
+            ("a rebound name", {"Host": "rebound.example.test", "Origin": PUBLIC_ORIGIN}, BAD_HOST),
+            ("another site's Origin", {"Host": PUBLIC, "Origin": "https://evil.example.test"}, BAD_HOST),
+            ("the name with loopback's Origin", {"Host": PUBLIC, "Origin": f"http://127.0.0.1:{port}"}, BAD_HOST),
+            ("loopback with the name's Origin", {"Origin": PUBLIC_ORIGIN}, BAD_HOST)]
+
+
+def test_by_a_public_name_a_wrong_name_is_refused_on_every_route(named_app, world):
+    since = world.mark()
+    walk = [*routes(), ("GET", "/api/no-such-route"), ("POST", "/api/no-such-route")]
+    assert refusals(named_app, walk, wrong_names(named_app.port)) == []
+    assert world.writes(since) == []
+
+
+def test_without_a_public_name_that_name_is_refused_on_every_route(app, world):
+    since = world.mark()
+    assert refusals(app, routes(), [("a name it hasn't", by_the_public_name(), BAD_HOST)]) == []
+    assert world.writes(since) == []
+
+
+def test_an_honest_request_by_the_public_name_gets_401_with_hsts_until_sign_in_exists(named_app, world):
+    """Nothing signs anyone in yet (#98), so by the public name every route fails closed."""
+    since = world.mark()
+    wrong = [(method, path, r) for method, path in [*routes(), ("GET", "/no-such-page")]
+             if (r := knock(named_app, method, path, by_the_public_name())).problem() != SIGN_IN_FIRST
+             or r.status != 401 or r.headers.get("strict-transport-security") != HSTS]
+    assert wrong == []
+    page = knock(named_app, "GET", "/", by_the_public_name())
+    assert page.headers.get("cache-control") == "no-store"
+    refused = knock(named_app, "GET", "/api/accounts", {"Host": "rebound.example.test"})
+    assert refused.status == 403 and "strict-transport-security" not in refused.headers
+    assert world.writes(since) == []
+
+
+def test_with_a_public_name_loopback_still_reaches_its_route(named_app):
+    missed = [(method, path, r) for method, path in routes()
+              if (r := knock(named_app, method, path, {})).refused_by_the_perimeter() or r.no_route() or r.status == 401
+              or r.status >= 500 or "strict-transport-security" in r.headers]
+    assert missed == []
+    assert knock(named_app, "GET", f"/api/{ODDLY['GET']}", {}).from_a_route()
+    assert knock(named_app, "POST", f"/api/{ODDLY['POST']}", {}).from_a_route()

@@ -203,3 +203,142 @@ fn a_runs_token_is_32_random_bytes_in_url_safe_base64() {
     assert!(one.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
     assert_ne!(one, two);
 }
+
+const PUBLIC: &str = "webmail.example.test";
+
+/// The names of a server on this machine at `PORT`, served by `PUBLIC` over https too.
+fn public() -> Own {
+    Own::with_public(PORT, perimeter::PublicName::parse(PUBLIC).unwrap())
+}
+
+#[test]
+fn a_public_name_passes_over_https_alone() {
+    let honest = [("Host", PUBLIC), ("Origin", "https://webmail.example.test")];
+    assert_eq!(perimeter::refuse_host(&headers(&honest), &public()), None);
+    assert_eq!(perimeter::refuse_host(&headers(&[("Host", "WebMail.Example.Test")]), &public()), None);
+    assert!(public().by_public_name(&headers(&honest)));
+    let cases: [&[(&str, &str)]; 10] = [
+        &[("Host", PUBLIC), ("Origin", "http://webmail.example.test")],
+        &[("Host", "webmail.example.test:8721")],
+        &[("Host", PUBLIC), ("Origin", "https://webmail.example.test:8721")],
+        &[("Host", "webmail.example.test.")],
+        &[("Host", "other.example.test")],
+        &[("Host", "mail.webmail.example.test")],
+        &[("Host", "rebound.example.test"), ("Origin", "https://webmail.example.test")],
+        &[("Host", PUBLIC), ("Origin", "https://rebound.example.test")],
+        // A page by one name never speaks for the other.
+        &[("Host", PUBLIC), ("Origin", "http://127.0.0.1:8721")],
+        &[("Host", OWN), ("Origin", "https://webmail.example.test")],
+    ];
+    for sent in cases {
+        assert_eq!(perimeter::refuse_host(&headers(sent), &public()), refused("bad host/origin"), "{sent:?}");
+    }
+    // Loopback still passes, and isn't the public name.
+    let loopback = [("Host", OWN), ("Origin", "http://127.0.0.1:8721")];
+    assert_eq!(perimeter::refuse_host(&headers(&loopback), &public()), None);
+    assert!(!public().by_public_name(&headers(&loopback)));
+    // A POST by the public name needs its https Origin.
+    let mut post = vec![("Host", PUBLIC), ("Sec-Fetch-Site", "same-origin"), ("X-CSRF-Token", TOKEN)];
+    assert_eq!(perimeter::refuse_mutation("/api/seen", &headers(&post), &public(), TOKEN), refused("origin required"));
+    post.push(("Origin", "https://webmail.example.test"));
+    assert_eq!(perimeter::refuse_mutation("/api/seen", &headers(&post), &public(), TOKEN), None);
+}
+
+#[test]
+fn a_public_name_on_a_port_of_its_own_is_named_with_it() {
+    let own = Own::with_public(PORT, perimeter::PublicName::parse("webmail.example.test:8443").unwrap());
+    let honest = [("Host", "webmail.example.test:8443"), ("Origin", "https://webmail.example.test:8443")];
+    assert_eq!(perimeter::refuse_host(&headers(&honest), &own), None);
+    assert_eq!(perimeter::refuse_host(&headers(&[("Host", PUBLIC)]), &own), refused("bad host/origin"));
+}
+
+#[test]
+fn without_a_public_name_that_name_is_refused() {
+    for sent in [
+        &[("Host", PUBLIC)][..],
+        &[("Host", PUBLIC), ("Origin", "https://webmail.example.test")][..],
+        &[("Host", OWN), ("Origin", "https://webmail.example.test")][..],
+    ] {
+        assert_eq!(perimeter::refuse_host(&headers(sent), &own()), refused("bad host/origin"), "{sent:?}");
+    }
+    assert!(!own().by_public_name(&headers(&[("Host", PUBLIC)])));
+}
+
+#[test]
+fn hsts_and_no_store_go_only_with_the_public_name() {
+    let added = |path: &str, by_public_name: bool| {
+        let mut set = HeaderMap::new();
+        perimeter::add_answer_headers(&mut set, path, by_public_name);
+        set
+    };
+    for path in ["/", "/api/folders", "/assets/app.js"] {
+        assert!(!added(path, false).contains_key("strict-transport-security"), "{path}");
+        assert_eq!(added(path, true)["strict-transport-security"], "max-age=31536000", "{path}");
+    }
+    assert!(!added("/", false).contains_key("cache-control"));
+    assert_eq!(added("/", true)["cache-control"], "no-store");
+    assert!(!added("/assets/app.js", true).contains_key("cache-control"), "the page's files are the same for all");
+    assert_eq!(added("/api/folders", true)["cache-control"], "no-store");
+    // A route's own cache-control stays its own.
+    let mut set = HeaderMap::new();
+    set.insert("cache-control", HeaderValue::from_static("no-cache"));
+    perimeter::add_answer_headers(&mut set, "/", true);
+    assert_eq!(set["cache-control"], "no-cache");
+}
+
+#[test]
+fn a_public_name_is_read_strictly() {
+    let taken = [
+        ("webmail.example.test", "webmail.example.test"),
+        ("WebMail.Example.TEST", "webmail.example.test"),
+        ("webmail.example.test:443", "webmail.example.test"),
+        ("webmail.example.test:8443", "webmail.example.test:8443"),
+        ("mail-1.example.test", "mail-1.example.test"),
+        ("a.b.c.example.test", "a.b.c.example.test"),
+    ];
+    for (given, authority) in taken {
+        let name = perimeter::PublicName::parse(given).unwrap();
+        assert_eq!(name.authority(), authority, "{given}");
+        assert_eq!(name.origin(), format!("https://{authority}"), "{given}");
+    }
+    let long_label = format!("{}.example.test", "a".repeat(64));
+    let too_long = format!("{}example.test", "abcdefghi.".repeat(25));
+    let refused = [
+        "",
+        "https://webmail.example.test",
+        "http://webmail.example.test",
+        "webmail.example.test/",
+        "webmail.example.test/inbox",
+        "webmail.example.test?x",
+        "person@webmail.example.test",
+        "webmail.example.test.",
+        "*.example.test",
+        "webmail",
+        "localhost",
+        "webmail.localhost",
+        "127.0.0.1",
+        "10.0.0.1:443",
+        "[::1]",
+        "::1",
+        "1.2.3.400",
+        "webm\u{e4}il.example.test",
+        "web mail.example.test",
+        "web_mail.example.test",
+        "-webmail.example.test",
+        "webmail-.example.test",
+        "webmail..example.test",
+        ".example.test",
+        "webmail.example.test:",
+        "webmail.example.test:0",
+        "webmail.example.test:0443",
+        "webmail.example.test:+443",
+        "webmail.example.test:65536",
+        "webmail.example.test:https",
+        "webmail.example.test:443:443",
+        long_label.as_str(),
+        too_long.as_str(),
+    ];
+    for given in refused {
+        assert!(perimeter::PublicName::parse(given).is_err(), "{given:?} was taken");
+    }
+}

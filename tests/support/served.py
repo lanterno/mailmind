@@ -239,14 +239,15 @@ class Served(AppClient):
 
 
 @contextlib.contextmanager
-def serving(request, world, dist, tmp_path_factory, now, guarded):
+def serving(request, world, dist, tmp_path_factory, now, guarded, extra=None):
     """A suite's `app`: the server started over this test's world, serving the page built in `dist`, with its clock
     frozen at `now` and the world's folder syncs handed to it, then settled, checked and stopped as the test ends. What
     its own checks refused during the test fails the test, as does a JSON answer that doesn't fit the schema
     api/openapi.json gives its route and status (schema_document.py), and its tripwire guards `guarded` as well as the
     repo root.
     A test that asks for `ai` has the key in the server's environment before it starts, one that asks for `dns` the
-    fake nameserver's address, and one that asks for `local_ai` the fake model servers on this Mac.
+    fake nameserver's address, and one that asks for `local_ai` the fake model servers on this Mac. `extra` is more of
+    its environment: MAILMIND_PUBLIC_NAME, say.
 
     `now` and `guarded` come from the suite's conftest, which imports tests/conftest.py as pytest collects it: imported
     here, during a test, it would run again and clear the environment the session set up."""
@@ -255,7 +256,7 @@ def serving(request, world, dist, tmp_path_factory, now, guarded):
         if named in request.fixturenames:
             request.getfixturevalue(named)
     env = {**os.environ, "MAILMIND_HOME": str(world.dir), "MAILMIND_TEST_DIST": str(dist),
-           "MAILMIND_TEST_GUARDED": guarded}
+           "MAILMIND_TEST_GUARDED": guarded, **(extra or {})}
     log = tmp_path_factory.mktemp("server") / "server.log"
     canaries.log_file(log)                  # the world's canaries are never in what the server says
     with time_machine.travel(now, tick=False) as local:
