@@ -1,7 +1,9 @@
 //! What the process holds, as `/proc/self` says it on Linux, and nothing elsewhere.
 
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
+use mm_kernel::log::{self, Line, Sink};
 use mm_kernel::seams::{Outside, Tripped};
 use mm_server::process_stats::{self, ProcessStats};
 
@@ -61,4 +63,45 @@ fn only_linux_says_what_the_process_holds_and_only_through_outside() {
     } else {
         assert_eq!(read, None);
     }
+}
+
+/// A line the log is given: its tag, its message and its named fields.
+type Said = (&'static str, &'static str, Vec<(String, String)>);
+
+/// Each line the log is given.
+#[derive(Debug, Default)]
+struct Kept(Mutex<Vec<Said>>);
+
+#[derive(Debug)]
+struct Keeping(Arc<Kept>);
+
+impl Sink for Keeping {
+    fn write(&self, line: &Line<'_>) {
+        let fields = line.fields.iter().map(|(f, v)| (f.name().to_owned(), (*v).to_owned())).collect();
+        self.0.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((line.tag, line.message, fields));
+    }
+}
+
+#[test]
+fn the_process_line_says_counts_alone_and_only_where_they_are_known() {
+    let kept = Arc::new(Kept::default());
+    log::install(Box::new(Keeping(kept.clone())));
+    process_stats::log_now(&Shut, 3);
+    process_stats::log_now(&Open, 3);
+    let lines = kept.0.lock().unwrap().clone();
+    if !cfg!(target_os = "linux") {
+        assert!(lines.is_empty(), "{lines:?}");
+        return;
+    }
+    // What /proc refuses says nothing; what it gives says one line.
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let (tag, message, fields) = &lines[0];
+    assert_eq!(*tag, "process");
+    let names: Vec<&str> = fields.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["rss_kib", "threads", "files", "people"]);
+    for (name, value) in fields {
+        assert!(message.contains(&format!("%({name})s")), "{message} names no {name}");
+        assert!(value.parse::<u64>().is_ok(), "{name}={value}");
+    }
+    assert_eq!(fields[3].1, "3");
 }
