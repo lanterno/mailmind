@@ -78,6 +78,10 @@ pub const PERSON_VARIABLES: [&str; 12] = [
     "ANTHROPIC_BASE_URL",
 ];
 
+/// The process's own variables, outside `VARIABLES`, that a webmail person's App sees too: `TZ`, the zone the install
+/// runs in, which a person's App takes for theirs where they chose none.
+pub const PERSON_PROCESS_VARIABLES: [&str; 1] = ["TZ"];
+
 /// The variables in `VARIABLES` the install alone reads, which a person's App never sees: its paths and its names,
 /// and every secret (the database's key, the Claude API key, the Bridge's password and 1Password item).
 pub const INSTALL_ONLY: [&str; 8] = [
@@ -173,12 +177,14 @@ impl Environment {
         Environment { vars: pairs.into_iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect() }
     }
 
-    /// What a webmail person's App sees of this environment: the variables `PERSON_VARIABLES` names, and nothing
-    /// else. A secret, a path, a variable a credential would name, and anything a later variable adds is left out
+    /// What a webmail person's App sees of this environment: the variables `PERSON_VARIABLES` and
+    /// `PERSON_PROCESS_VARIABLES` name, and nothing else. A secret, a path, a variable a credential would name, and anything a later variable adds is left out
     /// unless it joins that list.
     #[must_use]
     pub fn for_person(&self) -> Environment {
-        let kept = self.vars.iter().filter(|(name, _)| PERSON_VARIABLES.contains(&name.as_str()));
+        let kept = self.vars.iter().filter(|(name, _)| {
+            PERSON_VARIABLES.contains(&name.as_str()) || PERSON_PROCESS_VARIABLES.contains(&name.as_str())
+        });
         Environment { vars: kept.map(|(name, value)| (name.clone(), value.clone())).collect() }
     }
 
