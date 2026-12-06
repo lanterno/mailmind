@@ -128,13 +128,10 @@ page, with no step by us. The first customer pilots it. The phases run in order,
   sealing its secrets, the image (`deploy/Dockerfile`), the compose file with Stalwart and `deploy/install.sh` are done,
   and CI builds and runs the image. Left: the gate, one person's MailMind on a Linux server against a test Stalwart,
   reached over an SSH tunnel.
-- **Sign in through Stalwart, and many people in one program** · high value · effort M ·
-  [#98](https://github.com/lanterno/mailmind/issues/98) — sessions, and each request answered from that person's
-  MailMind (`serve::answer`) and no other. Waits on #96.
 - **The customer's admin adds and removes people alone** · high value · effort M ·
   [#99](https://github.com/lanterno/mailmind/issues/99) — a MailMind opened at first sign-in, a token login to Stalwart
   (OAUTHBEARER, shared with #47), removal and a nightly check, an admin page, the customer's AI key with a limit per
-  person. Waits on #98.
+  person. Waits on #96.
 - **A week's pilot at the first customer** · high value · effort S ·
   [#100](https://github.com/lanterno/mailmind/issues/100) — memory and threads per person measured, the data folders
   in the backups. Waits on #99 and the customer's mail server.
