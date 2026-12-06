@@ -30,7 +30,9 @@ def test_chromium_signs_in_through_the_provider_and_keeps_the_session_cookie(chr
         page.fill("input[name=accountName]", "ada@example.test")
         page.fill("input[name=accountSecret]", provider.people["ada@example.test"].password)
         page.click("button[type=submit]")
-        page.wait_for_url(webmail.origin + "/")
+        # Back on the webmail's page, which may already have put its place in the URL (`/p/<id>`).
+        home = webmail.origin + "/"
+        page.wait_for_url(lambda url: url.startswith(home))
         cookies = {c["name"]: c for c in ctx.cookies(webmail.origin)}
         assert SESSION in cookies, f"Chromium kept no session cookie: {sorted(cookies)}"
         assert cookies[SESSION]["secure"] and cookies[SESSION]["httpOnly"]
@@ -40,8 +42,10 @@ def test_chromium_signs_in_through_the_provider_and_keeps_the_session_cookie(chr
         assert token and token != "__CSRF_TOKEN__"
         asked = page.evaluate("async () => (await fetch('/api/accounts')).status")
         assert asked == 200
-        # A reload keeps them signed in: the cookie stuck.
+        # A reload keeps them signed in: the cookie stuck, so the page isn't sent to sign in again.
         page.reload()
-        assert page.url == webmail.origin + "/"
+        assert page.url.startswith(home) and not page.url.startswith(home + "auth/"), page.url
+        assert not page.url.startswith(provider.issuer + "/"), page.url
+        assert page.evaluate("async () => (await fetch('/api/accounts')).status") == 200
     finally:
         ctx.close()
