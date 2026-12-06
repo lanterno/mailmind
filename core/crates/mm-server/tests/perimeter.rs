@@ -3,11 +3,16 @@
 #![allow(clippy::unwrap_used)]
 
 use axum::http::{HeaderMap, HeaderName, HeaderValue};
-use mm_server::perimeter::{self, Refusal};
+use mm_server::perimeter::{self, Own, Refusal};
 
 const PORT: u16 = 8721;
 const OWN: &str = "127.0.0.1:8721";
 const TOKEN: &str = "the-token";
+
+/// The names of a server on this machine at `PORT`.
+fn own() -> Own {
+    Own::loopback(PORT)
+}
 
 fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
     let mut map = HeaderMap::new();
@@ -38,12 +43,12 @@ fn refused(error: &'static str) -> Option<Refusal> {
 #[test]
 fn this_servers_own_host_passes_in_any_case() {
     for host in [OWN, "localhost:8721", "LOCALHOST:8721"] {
-        assert_eq!(perimeter::refuse_host(&headers(&[("Host", host)]), PORT), None, "{host}");
+        assert_eq!(perimeter::refuse_host(&headers(&[("Host", host)]), &own()), None, "{host}");
         let origin = format!("http://{}", host.to_lowercase());
-        assert_eq!(perimeter::refuse_host(&headers(&[("Host", host), ("Origin", &origin)]), PORT), None);
+        assert_eq!(perimeter::refuse_host(&headers(&[("Host", host), ("Origin", &origin)]), &own()), None);
     }
     assert_eq!(
-        perimeter::refuse_host(&headers(&[("Host", OWN), ("Origin", "")]), PORT),
+        perimeter::refuse_host(&headers(&[("Host", OWN), ("Origin", "")]), &own()),
         None,
         "an empty Origin is none"
     );
@@ -61,7 +66,7 @@ fn any_other_host_or_origin_is_refused() {
         &[("Host", OWN), ("Origin", "null")],
     ];
     for sent in cases {
-        assert_eq!(perimeter::refuse_host(&headers(sent), PORT), refused("bad host/origin"), "{sent:?}");
+        assert_eq!(perimeter::refuse_host(&headers(sent), &own()), refused("bad host/origin"), "{sent:?}");
     }
 }
 
@@ -122,46 +127,49 @@ fn a_body_is_judged_by_its_declared_length() {
 fn a_post_needs_the_host_then_the_token_then_the_origin() {
     let mut ok = posted();
     ok.push(("X-CSRF-Token", TOKEN));
-    assert_eq!(perimeter::refuse_mutation("/api/seen", &headers(&ok), PORT, TOKEN), None);
+    assert_eq!(perimeter::refuse_mutation("/api/seen", &headers(&ok), &own(), TOKEN), None);
     let rebound = headers(&[("Host", "evil.example.test"), ("X-CSRF-Token", "nope")]);
-    assert_eq!(perimeter::refuse_mutation("/api/seen", &rebound, PORT, TOKEN), refused("bad host/origin"));
+    assert_eq!(perimeter::refuse_mutation("/api/seen", &rebound, &own(), TOKEN), refused("bad host/origin"));
     let unmarked = headers(&[("Host", OWN), ("X-CSRF-Token", TOKEN)]);
     assert_eq!(
-        perimeter::refuse_mutation("/api/seen", &unmarked, PORT, TOKEN),
+        perimeter::refuse_mutation("/api/seen", &unmarked, &own(), TOKEN),
         refused("same-origin request required")
     );
     for token in [None, Some("nope"), Some("the-tokenx"), Some("the-toke"), Some("")] {
         let mut sent = posted();
         sent.extend(token.map(|t| ("X-CSRF-Token", t)));
         assert_eq!(
-            perimeter::refuse_mutation("/api/seen", &headers(&sent), PORT, TOKEN),
+            perimeter::refuse_mutation("/api/seen", &headers(&sent), &own(), TOKEN),
             refused("bad or missing CSRF token"),
             "{token:?}"
         );
     }
     let mut no_origin = page();
     no_origin.push(("X-CSRF-Token", TOKEN));
-    assert_eq!(perimeter::refuse_mutation("/api/send", &headers(&no_origin), PORT, TOKEN), refused("origin required"));
+    assert_eq!(
+        perimeter::refuse_mutation("/api/send", &headers(&no_origin), &own(), TOKEN),
+        refused("origin required")
+    );
 }
 
 #[test]
 fn a_token_that_isnt_ascii_is_wrong_like_any_other() {
     let mut sent = headers(&posted());
     sent.insert("x-csrf-token", HeaderValue::from_bytes(b"t\xe9st").unwrap());
-    assert_eq!(perimeter::refuse_mutation("/api/seen", &sent, PORT, TOKEN), refused("bad or missing CSRF token"));
+    assert_eq!(perimeter::refuse_mutation("/api/seen", &sent, &own(), TOKEN), refused("bad or missing CSRF token"));
     assert!(!perimeter::token_matches(&sent, "t\u{e9}st"), "a token is its bytes as sent, never decoded");
 }
 
 #[test]
 fn a_post_is_judged_by_its_size_before_its_guards_and_a_get_by_its_host_first() {
     let big = headers(&[("Host", "evil.example.test"), ("Content-Length", "1001")]);
-    assert_eq!(perimeter::refuse_post("/api/seen", &big, PORT, TOKEN, 1000).map(|r| r.status), Some(413));
+    assert_eq!(perimeter::refuse_post("/api/seen", &big, &own(), TOKEN, 1000).map(|r| r.status), Some(413));
     let rebound = headers(&[("Host", "evil.example.test")]);
-    assert_eq!(perimeter::refuse_post("/api/seen", &rebound, PORT, TOKEN, 1000).map(|r| r.status), Some(403));
+    assert_eq!(perimeter::refuse_post("/api/seen", &rebound, &own(), TOKEN, 1000).map(|r| r.status), Some(403));
     let both = headers(&[("Host", "evil.example.test"), ("Sec-Fetch-Site", "cross-site")]);
-    assert_eq!(perimeter::refuse_get("/api/digest", &both, PORT), refused("bad host/origin"));
+    assert_eq!(perimeter::refuse_get("/api/digest", &both, &own()), refused("bad host/origin"));
     let cross = headers(&[("Host", OWN), ("Sec-Fetch-Site", "cross-site")]);
-    assert_eq!(perimeter::refuse_get("/api/digest", &cross, PORT), refused("cross-site request"));
+    assert_eq!(perimeter::refuse_get("/api/digest", &cross, &own()), refused("cross-site request"));
 }
 
 #[test]
