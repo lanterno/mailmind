@@ -136,7 +136,10 @@ onto this one. Whatever came after that backup, mail included, is not in it. You
 - `deploy/backup.env`, where the backups are: on a lost server it is lost too, and we make you a new one, as the
   bucket is ours;
 - your copy of the install key at `deploy/install-key`, owned by user 10001 and readable by it alone
-  (`sudo chown 10001 deploy/install-key && sudo chmod 0400 deploy/install-key`).
+  (`sudo chown 10001 deploy/install-key && sudo chmod 0400 deploy/install-key`);
+- on a lost server, `deploy/monitor.env`, which our team makes you again (it says where the watch reports to us):
+  without it the restore still runs, but nothing watches the install until it is there and `sudo deploy/install.sh`
+  has run once more.
 
 On a new server, first point the names in DNS (`mail.`, `webmail.` and the rest) at it. On this server, first delete
 what is there, which deletes everything since the backup: `(cd deploy && sudo docker compose down --volumes)`. Then:
@@ -146,9 +149,11 @@ sudo deploy/restore.sh
 ```
 
 It restores the latest backup (or the one whose id you name after it), checks each person's database before anything
-starts, starts everything and switches the nightly backup on again. It ends with 0 when restored, 1 when something it
-needs is missing or a step failed, and 2 when it refuses because the install's data is still there. Everyone signs in
-again.
+starts, and puts this server's addresses on Stalwart's allowed list in place of the old server's, so Stalwart never
+bans the address every person's webmail reaches it from. Then it starts everything, switches the nightly backup on
+again (and the watch, once `deploy/monitor.env` is there), and keeps the version that runs as the one the next update
+goes back to. It ends with 0 when restored, 1 when something it needs is missing or a step failed, and 2 when it
+refuses because the install's data is still there. Everyone signs in again.
 
 ## What a person sees
 

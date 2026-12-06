@@ -230,13 +230,19 @@ backup has finished in 26 hours.
 `sudo deploy/restore.sh [snapshot]` brings the install back from the latest backup, or the one whose id is named (an
 update that couldn't go back prints the id of the backup it took). It needs, in a clone of the repo:
 `deploy/.env` with the install's names as they were, `deploy/backup.env` (a new token, if the server was lost), and the
-customer's admin's copy of the install key at `deploy/install-key`, owned by user 10001, mode 0400. It goes into fresh
-volumes only: on a new server, with the names in DNS moved to it first, or on this one after
+customer's admin's copy of the install key at `deploy/install-key`, owned by user 10001, mode 0400; and on a lost
+server, `deploy/monitor.env` made again from [monitor.env.example](../deploy/monitor.env.example) with the watch's
+ping URL, as the watch stays off without it (once it is there, `sudo deploy/install.sh` switches the watch on). It
+goes into fresh volumes only: on a new server, with the names in DNS moved to it first, or on this one after
 `docker compose down --volumes` in `deploy/`, which deletes everything since the backup. It puts each person's
-snapshot back as their database, checks the next start's migrations on them, starts everything, waits for Stalwart
-and MailMind to answer, and switches the nightly backup on. Mail that came after the backup is not in it. Everyone
-signs in again. It ends with 0 when restored, 1 when something it needs is missing or a step failed, and 2 when it
-refuses because the install's volumes are there.
+snapshot back as their database and checks the next start's migrations on them. The restored Stalwart's allowed list
+names the addresses of the server the backup was taken on, so it puts this server's there in their place
+(`provision.sh allowed`, with the addresses a first install computes), through the provisioning Stalwart in Stalwart's
+recovery mode, which answers on its loopback port alone, with a recovery admin made for that step and removed after it.
+Then it starts everything, waits for Stalwart and MailMind to answer, keeps `.env` as `deploy/.env.previous` (the
+version the next update goes back to), and switches the nightly backup on, and the watch once `monitor.env` is there.
+Mail that came after the backup is not in it. Everyone signs in again. It ends with 0 when restored, 1 when something
+it needs is missing or a step failed, and 2 when it refuses because the install's volumes are there.
 
 ### The quarterly restore drill
 
@@ -250,7 +256,8 @@ team restores its latest backup on a scratch server of our own, and records the 
    sealed token and would sync their real mail, and the restored Stalwart would send what its queue held again.
 2. A clone of the repo; `deploy/.env` as the install's, but with `MAILMIND_MAIL_HOST=127.0.0.1`, so each person's
    MailMind reaches the restored Stalwart; `deploy/backup.env` with a token made for the drill, and no
-   `HC_BACKUP_URL`; and the install key, asked of the customer's admin, which proves their copy is the right one.
+   `HC_BACKUP_URL`; no `deploy/monitor.env`, so the scratch server never reports to the install's check; and the
+   install key, asked of the customer's admin, which proves their copy is the right one.
 3. `sudo deploy/restore.sh`, which must end with 0; then at once `systemctl disable --now mailmind-backup.timer`, so
    the scratch server never backs up into the install's bucket.
 4. `curl -s http://127.0.0.1:8721/healthz`: `people_unopened` 0, and `people_open` what the install's own says.
