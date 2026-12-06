@@ -29,9 +29,11 @@
 #   2. pulls the new version (or builds it);
 #   3. tries the new version's migrations on a copy of each person's database (`db check-upgrade --all-people`), and
 #      stops unless they pass, with the version before still running;
-#   4. starts what changed, and gives MailMind two minutes to answer its health check with 200;
+#   4. starts what changed, and gives MailMind two minutes to answer its health check with 200, with no more people
+#      whose mail it couldn't open as it started than the version before had (the check's people_unopened);
 #   5. if it doesn't, goes back: MAILMIND_IMAGE as deploy/.env.previous has it (.env as the last install or update
-#      that came up left it), started again, and if that doesn't come up either, says how to restore the backup of
+#      that came up left it), started again, and if that doesn't come up either, or can't open someone's mail the
+#      version before had open (a database the new version migrated already), says how to restore the backup of
 #      step 1.
 # A restart signs everyone out of the webmail, as their sessions are in memory: they sign in again.
 # Whichever it does, once deploy/backup.env is there (backup.env.example), it switches the nightly backup on: backup.sh,
@@ -245,14 +247,31 @@ readonly BEFORE=mailmind-server:before-update
 # How many times, two seconds apart, MailMind is asked its health check after an update: two minutes.
 readonly HEALTH_TRIES=60
 
-# Whether MailMind's health check answers 200 within two minutes. It says 503 while it opens people's mail.
+# MailMind's health check, asked once: `answered`, its status (000 when nothing answered), and `unopened`, how many
+# people's mail it couldn't open as it started (people_unopened; 0 when it doesn't say: a version from before it said
+# is taken at its 200 alone).
+fared() {
+  local said
+  said=$(curl -s -m 3 -w '\n%{http_code}' http://127.0.0.1:8721/healthz 2> /dev/null || true)
+  answered=${said##*$'\n'}
+  unopened=0
+  if [[ $said =~ \"people_unopened\":\ *([0-9]+) ]]; then unopened=${BASH_REMATCH[1]}; fi
+}
+
+# Whether MailMind came up: 0 when its health check answers 200 within two minutes (503 while it opens people's mail)
+# with no more people whose mail it couldn't open than the version that ran before the update (`unopened_before`); 1
+# when it never answered; 2 when there are more, as when a database's migrations failed, or the version before is back
+# over a database the update's version migrated already, which it can't open.
 healthy() {
   local tries=0
-  until [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8721/healthz)" = 200 ]; do
+  fared
+  until [ "$answered" = 200 ]; do
     tries=$((tries + 1))
     [ "$tries" -lt "$HEALTH_TRIES" ] || return 1
     sleep 2
+    fared
   done
+  [ "$unopened" -le "$unopened_before" ] || return 2
 }
 
 # MAILMIND_IMAGE in .env set to $1, or taken out when $1 is empty: written over .env itself, which keeps its owner.
@@ -306,6 +325,11 @@ one doesn't come up is the one that ran. Nothing was changed."
     if [ -z "$previous" ] && [ -n "$before" ]; then docker tag "$BEFORE" mailmind-server:local; fi
   }
 
+  # How many people's mail the version that runs couldn't open as it started: no version after the update may leave
+  # more unopened.
+  fared
+  unopened_before=$unopened
+
   # 1. The backup, taken by the version that runs: its snapshots are of the databases as that version left them.
   say "Backing up the install before the update…"
   backed_up=0
@@ -331,7 +355,9 @@ check-upgrade said $checked): the version before still runs, and nothing was res
   # 4. Started, and given two minutes to answer.
   docker compose up -d || say "docker compose up didn't finish: the health check says whether MailMind came up."
   after=$(docker compose ps -aq mailmind | sed -n 1p)
-  if healthy; then
+  came_up=0
+  healthy || came_up=$?
+  if [ "$came_up" = 0 ]; then
     cp .env .env.previous
     docker image rm "$BEFORE" > /dev/null 2>&1 || true
     backups_on
@@ -345,7 +371,11 @@ check-upgrade said $checked): the version before still runs, and nothing was res
   fi
 
   # 5. Back to the version before.
-  printf '%s\n' "install: MailMind didn't answer its health check within two minutes of the update. The last of its log:" >&2
+  if [ "$came_up" = 1 ]; then
+    printf '%s\n' "install: MailMind didn't answer its health check within two minutes of the update. The last of its log:" >&2
+  else
+    printf '%s\n' "install: MailMind came up after the update, but couldn't open $((unopened - unopened_before)) more people's mail than the version before. The last of its log:" >&2
+  fi
   docker compose logs --no-color --tail 40 mailmind >&2 || true
   # The backup to restore is named by its id: a run of install.sh after this one takes another, of the databases as
   # the new version left them.
@@ -365,7 +395,14 @@ digest), and run sudo ./install.sh again. If that doesn't come up either: $resto
   say "Going back to the version before…"
   put_back
   docker compose up -d || true
-  healthy || fail "$EXIT_FAILED" "the version before didn't answer its health check either: $restore_steps"
+  back=0
+  healthy || back=$?
+  case $back in
+    0) ;;
+    1) fail "$EXIT_FAILED" "the version before didn't answer its health check either: $restore_steps" ;;
+    *) fail "$EXIT_FAILED" "the version before came up, but couldn't open $((unopened - unopened_before)) more people's mail than it did
+before the update: $restore_steps" ;;
+  esac
   printf '%s\n' "install: the update didn't come up, and the version before runs again: MAILMIND_IMAGE in deploy/.env names it as it was." \
     "Everyone signs in to the webmail again, as their sessions were in memory." >&2
   exit "$EXIT_ROLLED_BACK"
