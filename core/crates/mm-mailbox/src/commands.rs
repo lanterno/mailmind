@@ -410,7 +410,8 @@ impl MailCommands {
     /// A try at a change whose asker was answered once it was accepted, as `submit` tries one, but behind what a
     /// person waits for on the gate (`Priority::AfterUser`): the next message's body is read first. No one hears what
     /// became of it from here, so a change that won't happen is the worker's kind of refusal: to error, for the tray,
-    /// its message listed again (`give_back`), and `MailboxEvent::Restored` told, which the clients read.
+    /// its message listed again (`give_back`), and `MailboxEvent::Restored` told, which the clients read. Its undo
+    /// entry goes, as when someone waits: the Undo its asker was offered has nothing left to reverse.
     pub fn submit_after_answer(&self, accepted: &Accepted) -> Result<Outcome, Fault> {
         self.try_accepted(accepted, Told::Later)
     }
@@ -468,7 +469,11 @@ impl MailCommands {
                 Told::Now => command_ports::write(&*self.store, |tx| self.forget(tx, row))?,
                 Told::Later => {
                     let why = command::why_given_up(outcome);
-                    self.restore(row, why)?;
+                    // Its asker was offered an Undo, and is told now that it never happened: nothing to reverse.
+                    command_ports::write(&*self.store, |tx| {
+                        Self::restore_within(tx, row, why)?;
+                        Self::forget_undo(tx, row)
+                    })?;
                     self.events.publish(given_back(row, why));
                     log::warning(
                         TAG,
@@ -676,10 +681,13 @@ impl MailCommands {
     /// A change that won't happen, and no one is waiting to hear: to error, for the tray, and the local row as the
     /// server has it.
     fn restore(&self, row: &Command, why: &str) -> Result<(), Fault> {
-        command_ports::write(&*self.store, |tx| {
-            tx.attempt_failed(row.id, true, row.attempts + 1, 0, why)?;
-            Self::give_back(tx, row)
-        })
+        command_ports::write(&*self.store, |tx| Self::restore_within(tx, row, why))
+    }
+
+    /// `restore`, in the caller's block.
+    fn restore_within(tx: &dyn Tx, row: &Command, why: &str) -> Result<(), Fault> {
+        tx.attempt_failed(row.id, true, row.attempts + 1, 0, why)?;
+        Self::give_back(tx, row)
     }
 
     // ── the worker ──
