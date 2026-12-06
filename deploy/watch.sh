@@ -150,15 +150,18 @@ body=${answer%$'\n'*}
 if [ "$status" != 200 ]; then
   raise mailmind_down
 else
-  failing=$(printf '%s' "$body" | grep -o '"people_sync_failing":[0-9]*' | head -1 | cut -d: -f2 || true)
+  # The server writes its JSON with a space after each colon and comma (mm_server::json::dumps); either is taken.
+  failing=$(printf '%s' "$body" | grep -oE '"people_sync_failing": *[0-9]+' | head -1 | grep -oE '[0-9]+$' || true)
   if [[ $failing =~ ^[0-9]+$ ]] && [ "$failing" -gt 0 ]; then raise "sync_failing=$failing"; fi
   # /healthz's own codes, each a fixed word; anything else in its list is passed over.
-  listed=$(printf '%s' "$body" | grep -o '"watch":\[[^]]*\]' | head -1 || true)
-  listed=${listed#\"watch\":[}
+  listed=$(printf '%s' "$body" | grep -oE '"watch": *\[[^]]*\]' | head -1 || true)
+  listed=${listed#*\[}
   listed=${listed%]}
   IFS=, read -ra raised <<< "$listed"
   for code in ${raised[@]+"${raised[@]}"}; do
     code=${code//\"/}
+    code=${code#"${code%%[! ]*}"}
+    code=${code%"${code##*[! ]}"}
     if [[ $code =~ ^[a-z_]+$ ]]; then raise "$code"; fi
   done
 fi
