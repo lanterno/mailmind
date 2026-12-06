@@ -130,11 +130,14 @@ page, with no step by us. The first customer pilots it. The phases run in order,
   and CI builds and runs the image. Left: the gate, one person's MailMind on a Linux server against a test Stalwart,
   reached over an SSH tunnel.
 - **A week's pilot at the first customer** · high value · effort S ·
-  [#100](https://github.com/lanterno/mailmind/issues/100) — memory and threads per person measured, the data folders
-  in the backups. Waits on #96 and the customer's mail server.
-- **Harden before everyone is invited** · high value · effort S · [#101](https://github.com/lanterno/mailmind/issues/101)
-  — a security review of what the internet reaches, an install guide and update routine the admin follows alone,
-  monitoring. Waits on #100.
+  [#100](https://github.com/lanterno/mailmind/issues/100) — two people use the webmail beside the Mac app for a week,
+  the customer's admin adds the next person alone, and `deploy/measure.sh` records memory and threads on the
+  customer's server, to set how many people one install holds. Its gate: a week of daily use with no lost or misfiled
+  mail; then everyone at the first customer is invited. Waits on #96 and the customer's mail server.
+- **The webmail's backups can be deleted from the install** · medium value · effort S ·
+  [#102](https://github.com/lanterno/mailmind/issues/102) — the token on the server can delete every backup in the
+  install's R2 bucket, as restic's prune needs, and so can whoever holds root there. An R2 retention lock with pruning
+  that respects it, or a second copy our team holds, which the install's token can't reach.
 
 ## The desktop app
 
