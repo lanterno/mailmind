@@ -3,13 +3,19 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod common;
+
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
+use axum::body::Body;
+use axum::http::{HeaderValue, Request};
 use futures_core::Stream;
 use mm_kernel::events::{Events, Topic};
 use mm_server::events::{Hub, MAX_LISTENERS, RING, TabStream};
+use mm_server::perimeter::Own;
+use mm_server::serve::{self, Guard};
 use serde_json::json;
 
 /// What the stream has ready now, without waiting: None when it would wait.
@@ -139,4 +145,33 @@ fn no_more_than_eight_streams_are_open_at_once() {
     assert_eq!(hub.listening(), MAX_LISTENERS);
     open.pop();
     assert!(hub.listen(None).is_some());
+}
+
+#[test]
+fn a_streams_hello_names_the_edition_of_the_page_its_guard_gave() {
+    let (app, _home) = common::assembled::assembled(8721);
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    let own = Own::loopback(8721);
+    let hello = |token: Option<&str>| {
+        let mut asked = Request::builder().uri("/api/events").body(Body::empty()).unwrap();
+        asked.headers_mut().insert("host", HeaderValue::from_static("127.0.0.1:8721"));
+        asked.headers_mut().insert("sec-fetch-site", HeaderValue::from_static("same-origin"));
+        let routes = mm_server::routes::router(app.clone());
+        runtime.block_on(async {
+            let answered = match token {
+                Some(csrf) => serve::answer_with(&app, routes, asked, Guard { own: &own, csrf }).await,
+                None => serve::answer(&app, routes, asked).await,
+            };
+            assert_eq!(answered.status(), 200);
+            let mut frames = answered.into_body().into_data_stream();
+            let first = std::future::poll_fn(|cx| Pin::new(&mut frames).poll_next(cx)).await.unwrap().unwrap();
+            String::from_utf8(first.to_vec()).unwrap()
+        })
+    };
+    let said = |token: &str| format!("data: {{\"build\": \"{}\"}}", app.page.edition(token).unwrap());
+    let theirs = hello(Some("a-session-token"));
+    assert!(theirs.contains(&said("a-session-token")), "{theirs}");
+    assert!(!theirs.contains(&said(&app.csrf)), "{theirs}");
+    let the_runs = hello(None);
+    assert!(the_runs.contains(&said(&app.csrf)), "{the_runs}");
 }

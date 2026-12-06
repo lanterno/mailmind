@@ -1,9 +1,15 @@
-//! The perimeter's checks, each on its own.
+//! The perimeter's checks, each on its own; then a guard as `serve` applies it, and the token it hands the routes.
 
 #![allow(clippy::unwrap_used)]
 
-use axum::http::{HeaderMap, HeaderName, HeaderValue};
+mod common;
+
+use axum::body::Body;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, Response};
+use common::assembled::assembled;
 use mm_server::perimeter::{self, Own, Refusal};
+use mm_server::serve::{self, Guard};
+use tower_service::Service;
 
 const PORT: u16 = 8721;
 const OWN: &str = "127.0.0.1:8721";
@@ -340,5 +346,91 @@ fn a_public_name_is_read_strictly() {
     ];
     for given in refused {
         assert!(perimeter::PublicName::parse(given).is_err(), "{given:?} was taken");
+    }
+}
+
+/// A request of `method` on `path` with `pairs` for its headers.
+fn request(method: &str, path: &str, pairs: &[(&str, &str)]) -> Request<Body> {
+    let mut request = Request::builder().method(method).uri(path).body(Body::empty()).unwrap();
+    *request.headers_mut() = headers(pairs);
+    request
+}
+
+/// An answer's status and its body as text.
+fn whole(response: Response<Body>) -> (u16, String) {
+    let status = response.status().as_u16();
+    let body = runtime().block_on(axum::body::to_bytes(response.into_body(), 1 << 20)).unwrap();
+    (status, String::from_utf8(body.to_vec()).unwrap())
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap()
+}
+
+#[test]
+fn a_session_guard_checks_its_own_token_and_never_the_apps() {
+    let (app, _home) = assembled(PORT);
+    let runtime = runtime();
+    let own = own();
+    let guard = Guard { own: &own, csrf: TOKEN };
+    let routes = mm_server::routes::router(app.clone());
+    let posting = |token: &str| {
+        let mut sent = posted();
+        sent.push(("X-CSRF-Token", token));
+        let asked = request("POST", "/api/no-such-route", &sent);
+        whole(runtime.block_on(serve::answer_with(&app, routes.clone(), asked, guard)))
+    };
+    let (status, body) = posting(&app.csrf);
+    assert_eq!(status, 403);
+    assert!(body.contains("bad or missing CSRF token"), "{body}");
+    // The session's own token passes the perimeter, to the route (none here).
+    assert_eq!(posting(TOKEN).0, 404);
+    // And through `answer`, the App's own still guards, as before.
+    let mut sent = posted();
+    sent.push(("X-CSRF-Token", TOKEN));
+    let asked = request("POST", "/api/no-such-route", &sent);
+    assert_eq!(whole(runtime.block_on(serve::answer(&app, routes.clone(), asked))).0, 403);
+}
+
+#[test]
+fn the_page_carries_the_token_its_guard_names() {
+    let (app, _home) = assembled(PORT);
+    let runtime = runtime();
+    let routes = mm_server::routes::router(app.clone());
+    let own = own();
+    let asked = request("GET", "/", &[("Host", OWN)]);
+    let guard = Guard { own: &own, csrf: TOKEN };
+    let (status, page) = whole(runtime.block_on(serve::answer_with(&app, routes.clone(), asked, guard)));
+    assert_eq!(status, 200);
+    assert!(page.starts_with(&format!("<meta name=\"csrf\" content=\"{TOKEN}\">")), "{page}");
+    assert!(page.contains(&app.page.edition(TOKEN).unwrap()), "{page}");
+    let asked = request("GET", "/", &[("Host", OWN)]);
+    let (_, page) = whole(runtime.block_on(serve::answer(&app, routes.clone(), asked)));
+    assert!(page.starts_with(&format!("<meta name=\"csrf\" content=\"{}\">", app.csrf)), "{page}");
+    // By a public name, a session's guard that names it lets the page through, with no sign-in asked; the App's own
+    // names none, so `answer` refuses that Host.
+    let public = public();
+    let by_name = [("Host", PUBLIC)];
+    let guard = Guard { own: &public, csrf: TOKEN };
+    let asked = request("GET", "/", &by_name);
+    let (status, page) = whole(runtime.block_on(serve::answer_with(&app, routes.clone(), asked, guard)));
+    assert_eq!(status, 200);
+    assert!(page.starts_with(&format!("<meta name=\"csrf\" content=\"{TOKEN}\">")), "{page}");
+    let asked = request("GET", "/", &by_name);
+    assert_eq!(whole(runtime.block_on(serve::answer(&app, routes.clone(), asked))).0, 403);
+}
+
+#[test]
+fn a_request_that_skipped_the_guard_is_refused_by_the_routes_that_read_its_token() {
+    let (app, _home) = assembled(PORT);
+    let runtime = runtime();
+    for path in ["/", "/p/abc", "/api/events", "/api/ai/draft-ahead?key=1"] {
+        let mut routes = mm_server::routes::router(app.clone());
+        let asked = request("GET", path, &[("Host", OWN), ("Sec-Fetch-Site", "same-origin")]);
+        let answered = runtime.block_on(routes.call(asked)).unwrap();
+        let (status, body) = whole(answered);
+        assert_eq!(status, 500, "{path}: {body}");
+        assert!(body.contains("request failed"), "{path}: {body}");
+        assert!(!body.contains(&app.csrf), "{path}: {body}");
     }
 }

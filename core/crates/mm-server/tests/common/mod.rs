@@ -1,7 +1,10 @@
 //! What the server's tests that log in share: a loopback server's TLS, and an SMTP server on loopback that lets any
-//! login in, where a test of an account logs in once its IMAP server has.
+//! login in, where a test of an account logs in once its IMAP server has; and an App to answer requests through
+//! `serve` with no socket (`assembled`).
 
 #![allow(clippy::unwrap_used, dead_code)]
+
+pub mod assembled;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
