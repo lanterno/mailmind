@@ -115,30 +115,38 @@ pub(super) fn empty_param(raw: &[u8], name: &str) -> Option<EmptyParam> {
 }
 
 /// The bytes of a raw Content-Type or Content-Disposition value to replace, and what with, for mail-parser to read its
-/// parameters by the rules here. A vertical tab, a form feed or one of the separators `\x1c` to `\x1f` is white space
-/// ([`is_blank`]), and mail-parser keeps them: one at either edge of a parameter's name, but for a name that names no
-/// parameter ([`unread_name`]), or after a boundary, which is stripped on the right, becomes a space. That strip takes
-/// blanks inside a boundary's quotes too, where mail-parser keeps them: the closing quote moves back over them. A
-/// blank at the start of a value, at the end of any other or inside either stays, but for a value of such blanks alone
-/// that a quote or a special cuts short ([`cut_short`]).
+/// parameters by the rules here. A parameter list is read as RFC 822 lexes it: a quote opens a quoted string wherever
+/// it stands. So a parameter whose name is none ([`names_nothing`]) is dropped, and so is everything after a value
+/// that a stray quote swallowed ([`swallowed`]): either becomes spaces. A vertical tab, a form feed or one of the
+/// separators `\x1c` to `\x1f` is white space ([`is_blank`]), and mail-parser keeps them: one at either edge of a
+/// parameter's name, or after a boundary, which is stripped on the right, becomes a space. That strip takes blanks
+/// inside a boundary's quotes too, where mail-parser keeps them: the closing quote moves back over them. A blank at the
+/// start of a value, at the end of any other or inside either stays, but for a value of such blanks alone that a quote
+/// or a special cuts short ([`cut_short`]).
 pub(super) fn param_replacements(raw: &[u8]) -> Vec<(usize, u8)> {
     let mut replaced = Vec::new();
     for param in params(raw) {
         let Some(text) = raw.get(param.clone()) else { continue };
         let equals = text.iter().position(|&byte| byte == b'=').map_or(param.end, |equals| param.start + equals);
         let name = raw.get(param.start..equals).unwrap_or_default();
-        let lead = if unread_name(name) { 0 } else { name.iter().take_while(|&&byte| is_blank(byte)).count() };
+        if names_nothing(name) {
+            replaced.extend(blanked(raw, param));
+            continue;
+        }
+        let end = swallowed(raw, equals + 1..param.end).unwrap_or(param.end);
+        replaced.extend(blanked(raw, end..param.end));
+        let lead = name.iter().take_while(|&&byte| is_blank(byte)).count();
         let trail = name.iter().rev().take_while(|&&byte| is_blank(byte)).count().min(name.len() - lead);
         let mut edges: Vec<usize> = (param.start..param.start + lead).chain(equals - trail..equals).collect();
         let bare_name = name.get(lead..name.len() - trail).unwrap_or_default();
-        let value = raw.get(equals + 1..param.end).unwrap_or_default();
+        let value = raw.get(equals + 1..end).unwrap_or_default();
         let blanks = value.iter().rev().take_while(|&&byte| is_blank(byte)).count();
-        let cut = cut_short(raw, equals + 1..param.end);
+        let cut = cut_short(raw, equals + 1..end);
         if !cut.is_empty() {
             replaced.extend(cut);
         } else if bare_name.eq_ignore_ascii_case(b"boundary") && blanks < value.len() {
-            edges.extend(param.end - blanks..param.end);
-            replaced.extend(closing_quote_moved(raw, equals + 1..param.end));
+            edges.extend(end - blanks..end);
+            replaced.extend(closing_quote_moved(raw, equals + 1..end));
         }
         let spaces = edges.into_iter().filter(|&at| raw.get(at).copied().is_some_and(kept_by_mail_parser));
         replaced.extend(spaces.map(|at| (at, b' ')));
@@ -146,15 +154,78 @@ pub(super) fn param_replacements(raw: &[u8]) -> Vec<(usize, u8)> {
     replaced
 }
 
+/// Whether a parameter's name, what comes before its `=`, is no parameter's name, so the parameter is dropped. Read
+/// as RFC 822 lexes it, a name is a token, then RFC 2231's `*`, section and `*` if it has them: one a quote is in
+/// (`c"harset`, `" name`, `name"`), one a `*` starts (`*name`) and one with a special or a byte no token holds is none
+/// of them. mail-parser reads past such bytes, `name"=a.pdf` naming the file `a.pdf`, where a mail client names none and
+/// the part is the body its type makes it. A name with a comment in it is left to mail-parser, which reads past the
+/// comment as RFC 822 does, and so is one of blanks alone. A name blanks start that mail-parser keeps, then a space or
+/// a tab, is none ([`unread_name`]).
+fn names_nothing(name: &[u8]) -> bool {
+    if unread_name(name) {
+        return true;
+    }
+    let lead = name.iter().take_while(|&&byte| is_blank(byte)).count();
+    let trail = name.iter().rev().take_while(|&&byte| is_blank(byte)).count();
+    let bare = name.get(lead..name.len().saturating_sub(trail)).unwrap_or_default();
+    if bare.is_empty() || bare.contains(&b'(') {
+        return false;
+    }
+    let star = bare.iter().position(|&byte| byte == b'*').unwrap_or(bare.len());
+    let (token, extension) = bare.split_at(star);
+    let section = extension.get(1..).unwrap_or_default();
+    let digits = section.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let extension_ok = extension.is_empty() || matches!(section.get(digits..), Some(b"" | b"*"));
+    token.is_empty() || !token.iter().all(|&byte| is_token_byte(byte)) || !extension_ok
+}
+
+/// Whether a byte may be in an RFC 2045 token: a printable ASCII byte that is no tspecial. A `*` is one too, but
+/// [`names_nothing`] reads it as RFC 2231's.
+fn is_token_byte(byte: u8) -> bool {
+    (b'!'..=b'~').contains(&byte) && !b"()<>@,;:\\\"/[]?=*".contains(&byte)
+}
+
+/// Where a value ends when a stray quote after its start swallowed the `;` that ends it, and the parameters after it:
+/// just after the closing quote of a value in quotes, or at a quote in a value that isn't, which opens a quoted string
+/// there as RFC 822 lexes it. What follows is junk in quotes, and `charset=""gbk"; name=a.pdf` names no file, as a
+/// mail client reads it. mail-parser opens a quoted string only at a value's start and reads on to the next `;`, which
+/// names the part `a.pdf`. None when no `;` is swallowed.
+fn swallowed(raw: &[u8], value: Range<usize>) -> Option<usize> {
+    let bytes = raw.get(value.clone())?;
+    if !bytes.contains(&b';') {
+        return None;
+    }
+    let lead = bytes.iter().take_while(|&&byte| is_blank(byte)).count();
+    let end = if bytes.get(lead) == Some(&b'"') {
+        let mut escaped = false;
+        let close = bytes.iter().enumerate().skip(lead + 1).position(|(_, &byte)| {
+            let closes = !escaped && byte == b'"';
+            escaped = !escaped && byte == b'\\';
+            closes
+        })?;
+        lead + 1 + close + 1
+    } else {
+        bytes.iter().position(|&byte| byte == b'"')?
+    };
+    bytes.get(end..)?.contains(&b';').then_some(value.start + end)
+}
+
+/// Replacements that make spaces of the bytes in `range` but its line breaks, which keep a header's folds.
+fn blanked(raw: &[u8], range: Range<usize>) -> impl Iterator<Item = (usize, u8)> {
+    range.filter(|&at| raw.get(at).is_some_and(|&byte| !matches!(byte, b' ' | b'\r' | b'\n'))).map(|at| (at, b' '))
+}
+
 /// Whether a name names no parameter: one that starts with blanks mail-parser keeps, no space or tab before them,
-/// then a space or a tab and the rest of the name, as `;\x0b name=`. The name's token is those blanks alone, and no
-/// `=` comes after it, so the parameter is dropped, as mail-parser drops it once the blanks stay. After a space or a
-/// tab, `; \x0bname=`, they are white space with it, and the name is read.
+/// then a space or a tab, folded or not, and the rest of the name, as `;\x0b name=`. The name's token is those blanks
+/// alone, and no `=` comes after it, so the parameter is dropped. After a space or a tab, `; \x0bname=`, they are white
+/// space with it, and the name is read.
 fn unread_name(name: &[u8]) -> bool {
     let blanks = name.iter().take_while(|&&byte| kept_by_mail_parser(byte)).count();
     let rest = name.get(blanks..).unwrap_or_default();
+    let unfolded = rest.strip_prefix(b"\r").unwrap_or(rest);
+    let unfolded = unfolded.strip_prefix(b"\n").unwrap_or(unfolded);
     blanks > 0
-        && rest.first().is_some_and(|&byte| byte == b' ' || byte == b'\t')
+        && unfolded.first().is_some_and(|&byte| byte == b' ' || byte == b'\t')
         && rest.iter().any(|&byte| !is_blank(byte))
 }
 
@@ -170,10 +241,7 @@ fn cut_short(raw: &[u8], value: Range<usize>) -> Vec<(usize, u8)> {
     if blanks == 0 || !bytes.get(blanks).is_some_and(|&byte| ends_a_token(byte)) {
         return Vec::new();
     }
-    (value.start + blanks..value.end)
-        .filter(|&at| raw.get(at).is_some_and(|&byte| !matches!(byte, b' ' | b'\r' | b'\n')))
-        .map(|at| (at, b' '))
-        .collect()
+    blanked(raw, value.start + blanks..value.end).collect()
 }
 
 /// Whether a byte ends the token that is a parameter's value where mail-parser reads on: a quote, a space, a tab, one
@@ -253,12 +321,15 @@ fn kept_by_mail_parser(byte: u8) -> bool {
 }
 
 /// Where each parameter of a raw header value lies, split at each `;` outside quotes, the value before the first left
-/// out.
+/// out. A quote opens or closes a quoted string wherever it stands, as RFC 822 lexes it, and a backslash in one
+/// escapes the byte after it.
 fn params(raw: &[u8]) -> impl Iterator<Item = Range<usize>> {
-    let (mut start, mut quoted) = (0, false);
+    let (mut start, mut quoted, mut escaped) = (0, false, false);
     let mut segments = Vec::new();
     for (at, &byte) in raw.iter().enumerate() {
         match byte {
+            _ if escaped => escaped = false,
+            b'\\' if quoted => escaped = true,
             b'"' => quoted = !quoted,
             b';' if !quoted => {
                 segments.push(start..at);

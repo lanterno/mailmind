@@ -316,11 +316,12 @@ type Replacement = (usize, u8);
 /// The bytes in the message's own parts that mail-parser would read otherwise than `reading` says. A name or a type
 /// is renamed, its first byte an X: a part that names its Content-Type or Content-Transfer-Encoding again, of which
 /// the first counts, and a part mail-parser reads as a multipart or an attached email, whose type is none, being
-/// without exactly one `/`: such a part is text/plain, as RFC 2045 has it. And white space at the edges of a
-/// parameter of the first Content-Type or Content-Disposition, which mail-parser keeps, goes
-/// ([`header::param_replacements`]): with it a boundary or a charset after a vertical tab is lost, and so is a
-/// boundary with a blank before its closing quote, a file name after a vertical tab, and the body of a part whose
-/// name a vertical tab and a quote start.
+/// without exactly one `/`: such a part is text/plain, as RFC 2045 has it. And the parameters of the first
+/// Content-Type or Content-Disposition are read as RFC 822 lexes them ([`header::param_replacements`]): a parameter
+/// whose name is none, or that a stray quote swallowed, goes, where mail-parser would name a file after it, and white
+/// space at a parameter's edges, which mail-parser keeps, goes too: with it a boundary or a charset after a vertical
+/// tab is lost, and so is a boundary with a blank before its closing quote, a file name after a vertical tab, and the
+/// body of a part whose name a vertical tab and a quote start.
 fn replacements(raw: &[u8], message: &Message<'_>) -> Vec<Replacement> {
     let mut replaced = Vec::new();
     for part in message.root().parts() {
