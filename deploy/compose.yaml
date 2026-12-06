@@ -178,6 +178,37 @@ services:
       - backup-cache:/cache
     logging: *logging
 
+  # The same restic as restore.sh runs it, into the three volumes (fresh ones), writable here: it puts back each file
+  # with its owner and mode, which takes CHOWN, FOWNER and DAC_OVERRIDE, and no more.
+  restore:
+    image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+    profiles:
+      - restore
+    entrypoint: ["/usr/bin/restic"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - path: ./backup.env
+        required: true
+    environment:
+      RESTIC_PASSWORD_FILE: /run/backup/password
+      RESTIC_CACHE_DIR: /cache
+    volumes:
+      - stalwart-etc:/volumes/stalwart-etc
+      - stalwart-data:/volumes/stalwart-data
+      - mailmind-data:/volumes/mailmind-data
+      - backup-cache:/cache
+    logging: *logging
+
 secrets:
   # Made by install.sh, owned by MailMind's user (10001) and readable by it alone. The customer's admin keeps the only
   # other copy: we keep none.
