@@ -6,7 +6,9 @@ skip unless MAILMIND_INSTALL=1 says an install is here. MAILMIND_INSTALL_ADMIN_F
 customer's admin as `admin:password`, which install.sh showed once and the job kept for these tests alone.
 
 Everything that reaches the install from the machine's own outward address goes through curl or another program, as
-a request from outside would: the tripwire keeps pytest's own process on loopback.
+a request from outside would: the tripwire keeps pytest's own process on loopback. From there, a `Browser` is the
+webmail's by its public name through Caddy, and support/stalwart.py's `Stalwart.behind` the install's Stalwart by
+its own, as `Install.route` reaches both on 127.0.0.1.
 """
 import base64
 import json
@@ -21,9 +23,13 @@ from dataclasses import dataclass
 
 import pytest
 
+import stalwart as sw
+from app_client import AppClient, Response
+
 DEPLOY = pathlib.Path(__file__).resolve().parents[2] / "deploy"
 # Stalwart's back channel: MailMind's, and the admin's over an SSH tunnel.
 BACK_CHANNEL = "http://127.0.0.1:8080"
+WEBMAIL = "webmail.example.test"
 MAIL = "mail.example.test"
 # Client registration, as a stranger would try it: every spelling Caddy and Stalwart must both refuse.
 REGISTER = ["/auth/register", "/auth/register/", "//auth//register", "/AUTH/REGISTER", "/auth/%72egister",
@@ -120,6 +126,54 @@ class Install:
         return (self.jmap(calls, api_key),
                 self.jmap(calls, api_key, url=f"https://{MAIL}/jmap/", at=self.outside),
                 self.jmap(calls, api_key, url=f"http://{MAIL}:8080/jmap/", at=self.outside))
+
+    @property
+    def route(self):
+        """How the install's public names are reached from this process: Caddy on 127.0.0.1, its authority trusted."""
+        return sw.Route("127.0.0.1", str(self.ca))
+
+    def browser(self):
+        """A browser of its own on the webmail, by its public name, no cookie kept yet."""
+        return Browser(self.route)
+
+    def stalwart(self):
+        """The install's Stalwart by its public name through Caddy, asked as the customer's admin."""
+        return sw.Stalwart.behind(self.route, self.admin_file)
+
+
+class Browser(AppClient):
+    """A browser on the install's webmail, by its public name through Caddy (`route`): the cookies it is given kept and
+    sent back, its session's among them, and the CSRF token its page carries sent with each request once it has one.
+    app_client.AppClient's own navigate, page_token and sign_out work on it as on the served program."""
+
+    def __init__(self, route):
+        self.route = route
+        self.origin = f"https://{WEBMAIL}"
+        self.csrf = None
+        self.cookies = {}
+
+    def request(self, method, path, body=None, headers=None):
+        h = {"Sec-Fetch-Site": "same-origin", "X-CSRF-Token": self.csrf, "Cookie": self.cookie_header()}
+        data = None
+        if method == "POST":
+            h["Origin"] = self.origin
+            h["Content-Type"] = "application/json"
+            data = body if isinstance(body, bytes) else json.dumps(body if body is not None else {}).encode()
+        h.update(headers or {})
+        h = {k: v for k, v in h.items() if v is not None}
+        conn = self.route.connect(WEBMAIL, timeout=60)
+        try:
+            conn.request(method, path, body=data, headers=h)
+            r = conn.getresponse()
+            payload = r.read()
+            hdrs = {k.lower(): v for k, v in r.getheaders()}
+            self._keep(r.msg.get_all("Set-Cookie") or [])
+        finally:
+            conn.close()
+        parsed = payload
+        if payload and hdrs.get("content-type", "").startswith(("application/json", "application/problem+json")):
+            parsed = json.loads(payload)
+        return Response(r.status, hdrs, parsed)
 
 
 def _outside():
