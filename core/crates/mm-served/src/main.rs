@@ -24,8 +24,10 @@
 //! Keychain's. Each person's App meets the world through `PersonOutside` over the tripwire, reaching the install's
 //! mail host and the fakes on loopback, by name alone (`Outside` is told no port), and resolving no other name. Its
 //! clock is frozen, no App runs workers, and the only lines it answers are `clock`, `settle` (every open App's
-//! requests), `check`, and `open`, which answers `open <n>`: how many people's Apps are open, so a test can tell one
-//! was closed.
+//! requests), `check`, `open`, which answers `open <n>`: how many people's Apps are open, so a test can tell one
+//! was closed, and `reconcile [start]`, which runs reconcile once (a nightly run, or the one as the install starts)
+//! against the directory of the issuer, with the API key the fake Keychain holds (`stalwart-api-key`), and answers
+//! `reconcile <JSON>`, what it did in counts. It never runs on its own.
 //!
 //! With MAILMIND_TEST_LIVE set it is `just demo`'s server instead (tests/support/demo.py): the system's clock in place
 //! of the frozen one (MAILMIND_TEST_NOW isn't read) and the background work started, as `mailmind-server` starts it,
@@ -49,6 +51,7 @@ use mm_server::people::{People, PeopleParts};
 use mm_server::perimeter::Own;
 use mm_server::person_outside::{Reach, Resolve};
 use mm_server::real::{StandardError, SystemClock};
+use mm_server::reconcile::{Reconcile, Run};
 use mm_server::workers::Workers;
 use mm_server::{App, Seams, Server};
 use serde_json::Value;
@@ -235,6 +238,7 @@ fn serve_people(
     let public = environment.public_name()?.ok_or("people mode needs a public name")?;
     let dist = PathBuf::from(environment.raw("MAILMIND_TEST_DIST").ok_or("MAILMIND_TEST_DIST isn't set")?);
     let secret = mm_server::front::client_secret(&*seams.keychain)?;
+    let (issuer, via) = (sign_in.issuer.clone(), sign_in.via.clone());
     // The install's mail host, and the loopback names the suites' fakes listen on: a test's allowance, never an
     // install's, by name alone, since `Outside` is told no port.
     let allowed = [sign_in.mail_host.clone(), "127.0.0.1".to_owned(), "localhost".to_owned(), "::1".to_owned()];
@@ -259,6 +263,7 @@ fn serve_people(
         clock: seams.clock.clone(),
         outside: seams.outside.clone(),
     })?);
+    let reconcile = Arc::new(Reconcile::for_front(&front, &issuer, &via, &seams));
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let serving = runtime.spawn(server.run(front, stopped, Duration::from_secs(3)));
     say(&format!("ready {port}"));
@@ -281,6 +286,14 @@ fn serve_people(
             }
             "check" => checked(tripwire),
             "open" => format!("open {}", people.ids().iter().filter(|id| people.get(id).is_some()).count()),
+            "reconcile" => {
+                let run = if argument == "start" { Run::Start } else { Run::Nightly };
+                let reconciling = reconcile.clone();
+                match runtime.block_on(runtime.spawn_blocking(move || reconciling.run(run))) {
+                    Ok(done) => format!("reconcile {}", mm_server::json::dumps(&done.to_json())),
+                    Err(_) => "failed reconcile".to_owned(),
+                }
+            }
             other => format!("unknown command {other:?} in people mode"),
         };
         say(&answer);
