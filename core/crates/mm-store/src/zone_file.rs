@@ -1,8 +1,11 @@
 //! The person's zone, as the C library finds it: the file `TZ` names, or the rule it writes out; with `TZ` unset, the
 //! system's own (`/etc/localtime`). A zone that can't be read is UTC's.
+//!
+//! A webmail person's zone is the one they chose (`ChosenZone`): the zone file their preference names, or the server's
+//! own while they name none. It changes as they change it, with their App open.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use mm_kernel::seams::Outside;
 use mm_kernel::zone::{Rule, Tzif, Utc, Zone};
@@ -36,5 +39,56 @@ pub fn person_zone(tz: Option<&str>, outside: &dyn Outside) -> Arc<dyn Zone> {
     match Rule::parse(name) {
         Some(rule) => Arc::new(rule),
         None => Arc::new(Utc),
+    }
+}
+
+/// The zone file of the IANA name `name` (`Europe/Lisbon`), None where the system has none by that name or the name
+/// isn't one: empty, absolute, or climbing out of the zone files.
+pub fn named(name: &str, outside: &dyn Outside) -> Option<Tzif> {
+    let named = !name.is_empty()
+        && !name.starts_with('/')
+        && name.split('/').all(|part| !part.is_empty() && part != "." && part != "..");
+    if !named {
+        return None;
+    }
+    read(&Path::new(ZONEINFO).join(name), outside)
+}
+
+/// The zone a person chose, which they may change while their App is open: every use case handed it reads the new one
+/// from then on. While they have chosen none, it is the server's own (`person_zone`).
+#[derive(Debug)]
+pub struct ChosenZone {
+    own: Arc<dyn Zone>,
+    chosen: RwLock<Option<Arc<dyn Zone>>>,
+}
+
+impl ChosenZone {
+    /// The server's own zone `own`, until a person chooses another.
+    pub fn new(own: Arc<dyn Zone>) -> ChosenZone {
+        ChosenZone { own, chosen: RwLock::new(None) }
+    }
+
+    /// From now on, the zone `name` names (`named`), or the server's own for "" and for a name the system has no zone
+    /// file of. Whether it found that zone.
+    pub fn choose(&self, name: &str, outside: &dyn Outside) -> bool {
+        let found = named(name, outside).map(|zone| Arc::new(zone) as Arc<dyn Zone>);
+        let chose = found.is_some();
+        if let Ok(mut chosen) = self.chosen.write() {
+            *chosen = found;
+        }
+        chose
+    }
+
+    fn now(&self) -> Arc<dyn Zone> {
+        match self.chosen.read() {
+            Ok(chosen) => chosen.clone().unwrap_or_else(|| self.own.clone()),
+            Err(_) => self.own.clone(),
+        }
+    }
+}
+
+impl Zone for ChosenZone {
+    fn offset_at(&self, utc: i64) -> i64 {
+        self.now().offset_at(utc)
     }
 }

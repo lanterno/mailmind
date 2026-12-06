@@ -2,6 +2,9 @@
 //!
 //! In a webmail person's App the daily AI limit they set is at most what their admin lets them spend
 //! (`Assistant::daily_limit_cap`): one above it is refused, and the limit each answer says is the one in force.
+//!
+//! A time zone is refused unless the system has a zone file by its name. A webmail person's App reads the clock in the
+//! one they keep from the moment it is kept (`App::chosen_zone`).
 
 use std::sync::Arc;
 
@@ -41,7 +44,10 @@ async fn change(
     super::run(&app, &method, &uri, move |app| {
         let asked = asked?;
         within_cap(app, &asked)?;
-        Ok(in_force(app, app.directory.set_preferences(&asked)?))
+        known_zone(app, &asked)?;
+        let answer = app.directory.set_preferences(&asked)?;
+        follow_zone(app, &answer);
+        Ok(in_force(app, answer))
     })
     .await
 }
@@ -59,7 +65,11 @@ async fn bring_in(
         Err(refused) => return *refused,
     };
     super::run(&app, &method, &uri, move |app| match held? {
-        Value::Object(held) => Ok(in_force(app, app.directory.import_preferences(&held)?)),
+        Value::Object(held) => {
+            let answer = app.directory.import_preferences(&held)?;
+            follow_zone(app, &answer);
+            Ok(in_force(app, answer))
+        }
         _ => Err(Problem::bad_request().into()),
     })
     .await
@@ -81,6 +91,33 @@ fn within_cap(app: &App, asked: &Map<String, Value>) -> Result<(), Problem> {
     Ok(())
 }
 
+/// What a time zone the system has no zone file of is told.
+const UNKNOWN_ZONE: &str = "That isn\u{2019}t a time zone this server knows.";
+
+/// Refused when `asked` names a time zone the system has no zone file of. "" is the server's own, always known; a
+/// name no zone can have is the Directory's to refuse, in its words.
+fn known_zone(app: &App, asked: &Map<String, Value>) -> Result<(), Problem> {
+    let Some(name) = asked.get(preferences::TIME_ZONE).and_then(Value::as_str) else {
+        return Ok(());
+    };
+    if name.is_empty() || !preferences::is_zone_name(name) {
+        return Ok(());
+    }
+    if mm_store::zone_file::named(name, &*app.outside).is_none() {
+        return Err(Problem::refused(UNKNOWN_ZONE));
+    }
+    Ok(())
+}
+
+/// A webmail person's App, in the zone their preferences now keep.
+fn follow_zone(app: &App, answer: &Value) {
+    let Some(chosen) = &app.chosen_zone else {
+        return;
+    };
+    let name = answer.get("preferences").and_then(|p| p.get(preferences::TIME_ZONE)).and_then(Value::as_str);
+    chosen.choose(name.unwrap_or_default(), &*app.outside);
+}
+
 /// The preferences' answer, its daily AI limit the one in force where the person's admin caps it.
 fn in_force(app: &App, mut answer: Value) -> Value {
     if app.assistant.daily_limit_cap().is_some()
@@ -99,7 +136,9 @@ fn changed(body: &Map<String, Value>) -> Result<Map<String, Value>, Problem> {
             Kind::Seconds(_) => schema::optional(body, name, schema::number, &mut dumped)?,
             Kind::Choice(_, words) => schema::optional(body, name, |v| schema::choice(v, words), &mut dumped)?,
             Kind::Flag(_) => schema::optional(body, name, schema::flag, &mut dumped)?,
-            Kind::Time(_) | Kind::Model | Kind::BaseUrl => schema::optional(body, name, schema::text, &mut dumped)?,
+            Kind::Time(_) | Kind::Model | Kind::BaseUrl | Kind::Zone => {
+                schema::optional(body, name, schema::text, &mut dumped)?
+            }
             Kind::Dollars => schema::optional(body, name, schema::dollars, &mut dumped)?,
         }
     }

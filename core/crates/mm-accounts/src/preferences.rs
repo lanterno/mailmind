@@ -15,6 +15,10 @@
 //! on this Mac (`local`) is at an address on this Mac, or at its usual one: a server elsewhere is `compatible`, over
 //! https. AI mode the file doesn't set is on when there is a key to ask with: one the file names for any provider, or
 //! Claude's in ANTHROPIC_API_KEY. So whoever set Claude up keeps AI, and a fresh install starts with AI mode off.
+//!
+//! A person's time zone is one too: the IANA name their browser gives (`Europe/Lisbon`), or "" for the server's own. A
+//! webmail person's App reads the clock in it; on a person's own machine the machine's zone stands. Only its shape is
+//! judged here: whether the system has that zone is the server's to ask.
 
 use mm_kernel::ai_provider::{self, AiProvider};
 use mm_kernel::errors::Problem;
@@ -49,6 +53,8 @@ pub enum Kind {
     Model,
     /// Where an AI provider is, or "" for its usual address: a URL `ai_provider::base_url` takes.
     BaseUrl,
+    /// A time zone's IANA name, or "" for the server's own: up to `ZONE_MOST` of `A-Za-z0-9_+-` in parts split by `/`.
+    Zone,
 }
 
 /// The longest model name a person may give, in characters.
@@ -62,9 +68,13 @@ pub const AI_MODEL: &str = "ai_model";
 pub const AI_BASE_URL: &str = "ai_base_url";
 /// Replies drafted ahead for important mail, in the background and on viewing a message.
 pub const DRAFT_AHEAD: &str = "draft_ahead";
+/// The person's time zone, as their browser names it.
+pub const TIME_ZONE: &str = "time_zone";
+/// The longest time zone name a person may give, in characters: the longest IANA name is about half of it.
+pub const ZONE_MOST: usize = 64;
 
 /// Every preference the block may hold, in the order the page is told them, and what it is with nothing said.
-const DEFAULTS: [(&str, Kind); 26] = [
+const DEFAULTS: [(&str, Kind); 27] = [
     ("undo_send_seconds", Kind::Seconds(SEND_WINDOW.0)),
     ("density", Kind::Choice("comfortable", &["comfortable", "cozy", "compact"])),
     ("high_contrast", Kind::Flag(false)),
@@ -97,6 +107,8 @@ const DEFAULTS: [(&str, Kind); 26] = [
     (AI_PROVIDER, Kind::Choice("anthropic", &AiProvider::IDS)),
     (AI_MODEL, Kind::Model),
     (AI_BASE_URL, Kind::BaseUrl),
+    // the zone a webmail person's App reads the clock in, as their browser names it: "" for the server's own
+    (TIME_ZONE, Kind::Zone),
 ];
 
 /// The names a change may name and what each is, in the order a request's schema declares them: every preference,
@@ -128,6 +140,7 @@ fn refusal(name: &str) -> String {
              password, query or fragment.",
             ai_provider::BASE_URL_MOST
         ),
+        TIME_ZONE => "That isn\u{2019}t a time zone\u{2019}s name, such as Europe/Lisbon.".to_owned(),
         _ => format!("That can\u{2019}t be the {name} setting."),
     }
 }
@@ -155,6 +168,18 @@ fn is_model(text: &str) -> bool {
     text.chars().count() <= MODEL_MOST && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:/@+-".contains(&b))
 }
 
+/// A time zone's IANA name as a browser gives one: parts of `A-Za-z0-9_+-` split by `/`, none empty, the first not a
+/// sign, so it never climbs out of the zone files or names a rule (`EST5EDT,M3.2.0,M11.1.0` has a comma) in their
+/// place. "" is the server's own zone.
+pub fn is_zone_name(text: &str) -> bool {
+    text.is_empty()
+        || (text.len() <= ZONE_MOST
+            && !text.starts_with(['+', '-'])
+            && text
+                .split('/')
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"_+-".contains(&b))))
+}
+
 /// Whether `value` can be the preference `name`, as a request or a file edited by hand may say it.
 fn takes(name: &str, value: &Value) -> bool {
     if name == AI_DAILY_LIMIT {
@@ -170,6 +195,7 @@ fn takes(name: &str, value: &Value) -> bool {
         Some(Kind::Flag(_)) => value.is_boolean(),
         Some(Kind::Model) => value.as_str().is_some_and(is_model),
         Some(Kind::BaseUrl) => value.as_str().is_some_and(|v| v.is_empty() || ai_provider::base_url(v).is_some()),
+        Some(Kind::Zone) => value.as_str().is_some_and(is_zone_name),
         Some(Kind::Dollars) | None => false,
     }
 }
@@ -208,7 +234,7 @@ pub fn read(raw: &Map<String, Value>, key_in_environment: bool) -> Map<String, V
                 Kind::Seconds(seconds) => Value::from(*seconds),
                 Kind::Choice(word, _) | Kind::Time(word) => Value::from(*word),
                 Kind::Flag(flag) => Value::Bool(*flag),
-                Kind::Model | Kind::BaseUrl => Value::from(""),
+                Kind::Model | Kind::BaseUrl | Kind::Zone => Value::from(""),
                 Kind::Dollars => Value::Null,
             });
             ((*name).to_owned(), value)

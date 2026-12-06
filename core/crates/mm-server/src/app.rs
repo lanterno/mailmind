@@ -227,6 +227,9 @@ pub struct App {
     /// The install's mail server's own admin page, which its admin adds and removes people on: set by `People` as
     /// a webmail person's App opens, None on the desktop.
     pub stalwart_admin_url: Option<String>,
+    /// The zone a webmail person chose, which every use case of their App reads the clock in: a change to their
+    /// `time_zone` preference changes it at once. None on the desktop, which is in the machine's own zone.
+    pub chosen_zone: Option<Arc<mm_store::zone_file::ChosenZone>>,
 }
 
 impl App {
@@ -360,8 +363,23 @@ impl App {
         // What a GentleMail account's connection kept in a plain file of its own before migration 53, carried in.
         #[cfg(target_os = "macos")]
         crate::gentlemail::import_old_ids(&directory, &database);
-        // Discovery's, Curation's and Attention's, in the person's own zone.
-        let zone = mm_store::zone_file::person_zone(environment.zone(), &*seams.outside);
+        // Discovery's, Curation's and Attention's, in the person's own zone: the machine's (`TZ`), or the one a
+        // webmail person's preference names, which they may change with their App open.
+        let own_zone = mm_store::zone_file::person_zone(environment.zone(), &*seams.outside);
+        let chosen_zone = match mode {
+            Mode::Desktop => None,
+            Mode::Person => {
+                let chosen = Arc::new(mm_store::zone_file::ChosenZone::new(own_zone.clone()));
+                if let Some(name) = chosen_zone_name(&directory) {
+                    chosen.choose(&name, &*seams.outside);
+                }
+                Some(chosen)
+            }
+        };
+        let zone: Arc<dyn mm_kernel::zone::Zone> = match &chosen_zone {
+            Some(chosen) => chosen.clone(),
+            None => own_zone,
+        };
         let gates: Arc<dyn Gates> = Arc::new(AccountGates::new());
         // Every session on a mail server but the sync's, IDLE's and the folder rail's: each account's connection is kept
         // for the jobs that hold its gate, and every other session logs in and out as it always did.
@@ -730,6 +748,14 @@ impl App {
             },
             secrets_kept,
             stalwart_admin_url: None,
+            chosen_zone,
         })
     }
+}
+
+/// The time zone a person's preferences name, None where they name none.
+fn chosen_zone_name(directory: &Directory) -> Option<String> {
+    let preferences = directory.preferences().ok()?;
+    let name = preferences.get("preferences")?.get(mm_accounts::preferences::TIME_ZONE)?.as_str()?;
+    (!name.is_empty()).then(|| name.to_owned())
 }
