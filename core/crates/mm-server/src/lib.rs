@@ -52,6 +52,8 @@ mod account_wiring;
 #[cfg(target_os = "ios")]
 mod ios_keychain;
 pub mod login_keychain;
+// The install's secrets sealed with its key, on a server with no Keychain (a webmail install).
+pub mod sealed_keychain;
 // A domain's mail servers, asked of a nameserver.
 pub mod mail_hosts;
 // The model servers running on this Mac, asked for their models.

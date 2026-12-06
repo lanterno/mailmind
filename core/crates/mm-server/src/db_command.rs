@@ -28,7 +28,15 @@ pub fn main(args: &[String]) -> ExitCode {
         let mut stdout = std::io::stdout().lock();
         let _ = writeln!(stdout, "{line}");
     };
-    match run(args, &Environment::of_process(), &crate::real::seams(), &mut out) {
+    let environment = Environment::of_process();
+    let seams = match environment.settings().and_then(|settings| crate::real::seams_for(&environment, &settings)) {
+        Ok(seams) => seams,
+        Err(said) => {
+            eprintln!("mailmind-server: {said}");
+            return ExitCode::from(Verdict::CannotRun.code());
+        }
+    };
+    match run(args, &environment, &seams, &mut out) {
         Ok(verdict) => ExitCode::from(verdict.code()),
         Err(said) => {
             eprintln!("mailmind-server: {said}");

@@ -1,6 +1,7 @@
 //! The seams as `mailmind-server` runs: the system's clock, nothing between the app and its files, hosts and
 //! programs, the sanitizer itself, the system's nameservers, and the model servers MailMind knows of. Its Keychain is
-//! the login Keychain (`login_keychain`). Where the log goes is `logging`'s.
+//! the login Keychain (`login_keychain`), or on a server with none the install's sealed items (`sealed_keychain`).
+//! Where the log goes is `logging`'s.
 
 use std::io::Write;
 use std::path::Path;
@@ -13,8 +14,10 @@ use mm_kernel::seams::{Clock, Moment, Outside, Tripped};
 use mm_mailbox::ports::Sanitizer;
 
 use crate::app::Seams;
+use crate::environment::{Environment, Settings};
 #[cfg(not(target_os = "ios"))]
 use crate::login_keychain::LoginKeychain;
+use crate::sealed_keychain::SealedKeychain;
 
 /// The seams `mailmind-server` runs on. Nothing in it reads the environment to choose them.
 pub fn seams() -> Seams {
@@ -29,6 +32,17 @@ pub fn seams() -> Seams {
         mail_hosts: Arc::new(crate::mail_hosts::SystemMailHosts::new(Arc::new(Unguarded))),
         local_ai: Arc::new(crate::local_ai::LocalModelServers::known(Arc::new(Unguarded))),
     }
+}
+
+/// `seams()`, with the install's sealed items in the Keychain's place when MAILMIND_INSTALL_KEY_FILE names its key's
+/// file: a webmail install on a server with no Keychain.
+pub fn seams_for(environment: &Environment, settings: &Settings) -> Result<Seams, String> {
+    let mut seams = seams();
+    if let Some(key_file) = environment.install_key_file()? {
+        let sealed = SealedKeychain::open(&key_file, &settings.home, seams.outside.clone())?;
+        seams.keychain = Arc::new(sealed);
+    }
+    Ok(seams)
 }
 
 /// The system's clock.

@@ -20,11 +20,19 @@ pub const DB_KEY: &str = "MAILMIND_DB_KEY";
 /// The folder of the page's build that `mailmind-server` serves. Unset or empty, the repo's `web/dist`. A server
 /// copied off the machine that built it needs it, since the repo's path is the build's.
 pub const WEB_DIR: &str = "MAILMIND_WEB_DIR";
+/// The file holding the install's key, 64 hex digits, on a server with no Keychain: the secrets MailMind keeps are
+/// sealed with it in the data directory's `sealed` folder (`sealed_keychain`). A systemd unit hands it as a
+/// credential, a container as a secret. Unset or empty, the login Keychain.
+pub const INSTALL_KEY_FILE: &str = "MAILMIND_INSTALL_KEY_FILE";
 
 /// Every variable the app reads, and what it is for.
-pub const VARIABLES: [(&str, &str); 18] = [
+pub const VARIABLES: [(&str, &str); 19] = [
     (HOME, "The data directory (settings). Unset, the repo root. It must exist."),
     (WEB_DIR, "The folder of the page's build the server serves. Unset, the repo's web/dist. It must exist."),
+    (
+        INSTALL_KEY_FILE,
+        "The file holding the install's key, which seals its secrets where there is no Keychain. Unset, the Keychain.",
+    ),
     ("MAILMIND_PROFILE", "How the process runs (profile): full, or read-only, which writes nothing outside."),
     ("MAILMIND_NOSYNC", "The older switch for the read-only profile, which wins over MAILMIND_PROFILE."),
     (
@@ -149,15 +157,34 @@ impl Environment {
 
     /// The directory variable `name` names, made absolute: None when it is unset or empty, and a refusal naming it
     /// when it names no directory.
+    /// The file MAILMIND_INSTALL_KEY_FILE names, read as MAILMIND_HOME is, or None when it is unset or empty. It must be
+    /// a file. What it holds is read by `sealed_keychain`, never here.
+    pub fn install_key_file(&self) -> Result<Option<PathBuf>, String> {
+        let raw = self.raw(INSTALL_KEY_FILE).unwrap_or_default();
+        if raw.is_empty() {
+            return Ok(None);
+        }
+        let file = absolute(&self.expand_home(raw)).map_err(|_| format!("{INSTALL_KEY_FILE} is not a file"))?;
+        if !file.is_file() {
+            return Err(format!("{INSTALL_KEY_FILE} is not a file: {}", file.display()));
+        }
+        Ok(Some(file))
+    }
+
+    /// `raw` with a leading `~` read as the home folder's.
+    fn expand_home(&self, raw: &str) -> String {
+        match (raw.strip_prefix('~'), self.raw("HOME")) {
+            (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => format!("{home}{rest}"),
+            _ => raw.to_owned(),
+        }
+    }
+
     fn folder(&self, name: &str) -> Result<Option<PathBuf>, String> {
         let raw = self.raw(name).unwrap_or_default();
         if raw.is_empty() {
             return Ok(None);
         }
-        let expanded = match (raw.strip_prefix('~'), self.raw("HOME")) {
-            (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => format!("{home}{rest}"),
-            _ => raw.to_owned(),
-        };
+        let expanded = self.expand_home(raw);
         let folder = absolute(&expanded).map_err(|_| format!("{name} is not a directory: {expanded}"))?;
         if !folder.is_dir() {
             return Err(format!("{name} is not a directory: {}", folder.display()));
