@@ -87,4 +87,20 @@ and 501 elsewhere. A mail body's frame (`body.html`) answers a failure as a docu
 `ApiError` (`web/src/lib/api/client.ts`): its `detail`, `type`, flags and the `problem` itself, and `refusalOf` says whether it is
 the server's no, a 4xx.
 
+In a webmail install (people mode) the front (`mm-server/src/front.rs`) answers every request first, and three paths
+are its own, which no `routes/` module holds and no App's router takes:
+
+- `GET /auth/login[?next=/path]` begins a sign-in and sends the browser to the provider (302).
+- `GET /auth/callback` is the provider's way back: it signs the person in, opens their App and sends the browser on
+  (303) to `next` or `/`. A return it refuses answers a problem document whose `login` names where to sign in again.
+- `POST /auth/logout` ends the session and sends the browser on to the provider's sign-out (303). It runs
+  `perimeter::refuse_mutation` with the session's CSRF token first.
+
+Any other method on these answers 405 with its `Allow`. Everything else goes to the App of the person the session
+names, through `serve::answer_with` with that session's guard, so it reaches the same router, perimeter and handlers
+as on a computer. With no live session, an `/api/` path or any method but GET and HEAD answers 401 with the `sign-in`
+problem (`/problems/sign-in`, its `login` naming `/auth/login`), and a page's GET is sent to `/auth/login?next=` the
+path it asked for. The front's routes are in the schema document like the rest, marked `x-front`, and the served
+suites' walks over the route table leave them out (`tests/support/route_tables.py`).
+
 Consequence: to find a route, grep the literal path.
