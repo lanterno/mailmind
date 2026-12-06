@@ -408,7 +408,8 @@ impl MailCommands {
     }
 
     /// A try at a change whose asker was answered once it was accepted, as `submit` tries one, but behind what a
-    /// person waits for on the gate (`Priority::AfterUser`): the next message's body is read first. No one hears what
+    /// person waits for on the gate (`Priority::AfterUser`): a body read already waiting for the gate goes first, but
+    /// one asked once this try holds the gate waits for its exchange with the server to end. No one hears what
     /// became of it from here, so a change that won't happen is the worker's kind of refusal: to error, for the tray,
     /// its message listed again (`give_back`), and `MailboxEvent::Restored` told, which the clients read. Its undo
     /// entry goes, as when someone waits: the Undo its asker was offered has nothing left to reverse. One with no
