@@ -38,6 +38,9 @@ pub mod real;
 pub mod routes;
 pub mod schema;
 pub mod serve;
+// The people a webmail install serves, each in a folder and an App of their own; and what each App may touch.
+pub mod people;
+pub mod person_outside;
 // Webmail sign-in sessions, in memory, and the rate limits on them and on the sign-in.
 pub mod sessions;
 mod sync_wiring;
@@ -98,4 +101,4 @@ mod backfill_wiring;
 
 pub use app::{App, Seams};
 pub use database_version::{FailureKind, NotStarted, on_the_command_line};
-pub use serve::{Server, Work};
+pub use serve::{Server, Serving, Work};

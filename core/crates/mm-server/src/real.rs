@@ -17,6 +17,8 @@ use crate::app::Seams;
 use crate::environment::{Environment, Settings};
 #[cfg(not(target_os = "ios"))]
 use crate::login_keychain::LoginKeychain;
+use crate::people::{LayeredKeychain, PeopleParts, PersonId};
+use crate::person_outside::PersonOutside;
 use crate::sealed_keychain::SealedKeychain;
 
 /// The seams `mailmind-server` runs on. Nothing in it reads the environment to choose them.
@@ -43,6 +45,29 @@ pub fn seams_for(environment: &Environment, settings: &Settings) -> Result<Seams
         seams.keychain = Arc::new(sealed);
     }
     Ok(seams)
+}
+
+/// A webmail person's seams, made from the process's (`parts.seams`): the clock, the sanitizer and the nameservers
+/// as they are, an `Outside` that keeps them to their own folder (`PersonOutside`), a keychain that reads the install's
+/// AI keys and keeps everything else in their own sealed items (`LayeredKeychain`), and no model server on this machine.
+pub fn seams_for_person(parts: &PeopleParts, folder: &Path, id: &PersonId) -> Result<Seams, String> {
+    let base = &parts.seams;
+    let outside = PersonOutside::new(base.outside.clone(), folder.to_path_buf(), parts.dist.clone());
+    let own = person_keychain(parts, folder, id)?;
+    Ok(Seams {
+        clock: base.clock.clone(),
+        outside: Arc::new(outside),
+        keychain: Arc::new(LayeredKeychain::new(parts.install.clone(), Arc::new(own))),
+        sanitizer: base.sanitizer.clone(),
+        mail_hosts: base.mail_hosts.clone(),
+        local_ai: Arc::new(crate::local_ai::NoLocalServers),
+    })
+}
+
+/// A webmail person's own sealed items, in their folder's `sealed`, under the key derived from the install's for them.
+pub fn person_keychain(parts: &PeopleParts, folder: &Path, id: &PersonId) -> Result<SealedKeychain, String> {
+    let sealed = folder.join(crate::sealed_keychain::FOLDER);
+    SealedKeychain::open_for(&parts.key_file, &sealed, id.expose().as_bytes(), parts.seams.outside.clone())
 }
 
 /// The system's clock.

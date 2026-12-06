@@ -128,6 +128,9 @@ fn absolute(path: &str) -> std::io::Result<PathBuf> {
 #[derive(Clone, Default)]
 pub struct Environment {
     vars: HashMap<String, String>,
+    /// The folder for temporary files a webmail person's App is given in place of the process's
+    /// (`with_temporary`): their own, never the one every person shares.
+    temporary: Option<PathBuf>,
 }
 
 /// Names only: a value may be a secret (the database's key, the Claude API key, a variable a credential names).
@@ -170,22 +173,34 @@ impl Environment {
             vars: std::env::vars_os()
                 .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
                 .collect(),
+            temporary: None,
         }
     }
 
     pub fn from_pairs<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Environment {
-        Environment { vars: pairs.into_iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect() }
+        Environment { vars: pairs.into_iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect(), temporary: None }
     }
 
     /// What a webmail person's App sees of this environment: the variables `PERSON_VARIABLES` and
     /// `PERSON_PROCESS_VARIABLES` name, and nothing else. A secret, a path, a variable a credential would name, and anything a later variable adds is left out
-    /// unless it joins that list.
+    /// unless it joins that list. The folder for temporary files `with_temporary` gave it stays.
     #[must_use]
     pub fn for_person(&self) -> Environment {
         let kept = self.vars.iter().filter(|(name, _)| {
             PERSON_VARIABLES.contains(&name.as_str()) || PERSON_PROCESS_VARIABLES.contains(&name.as_str())
         });
-        Environment { vars: kept.map(|(name, value)| (name.clone(), value.clone())).collect() }
+        Environment {
+            vars: kept.map(|(name, value)| (name.clone(), value.clone())).collect(),
+            temporary: self.temporary.clone(),
+        }
+    }
+
+    /// This environment with `folder` for its temporary files, whatever TMPDIR says: a webmail person's own
+    /// (`people/<id>/tmp`), so no person's export is written where another's App could find it.
+    #[must_use]
+    pub fn with_temporary(mut self, folder: PathBuf) -> Environment {
+        self.temporary = Some(folder);
+        self
     }
 
     /// A variable as set, None when unset.
@@ -269,8 +284,12 @@ impl Environment {
         }
     }
 
-    /// The folder for temporary files: the first of TMPDIR, TEMP and TMP that names a folder, else `/tmp`.
+    /// The folder for temporary files: the one `with_temporary` gave, else the first of TMPDIR, TEMP and TMP that
+    /// names a folder, else `/tmp`.
     pub fn temporary(&self) -> PathBuf {
+        if let Some(folder) = &self.temporary {
+            return folder.clone();
+        }
         ["TMPDIR", "TEMP", "TMP"]
             .iter()
             .filter_map(|name| self.raw(name).filter(|v| !v.is_empty()))

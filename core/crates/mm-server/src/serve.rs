@@ -23,6 +23,7 @@ use tower_service::Service;
 
 use crate::answer;
 use crate::app::App;
+use crate::people::People;
 use crate::perimeter;
 
 const TAG: &str = "http";
@@ -177,6 +178,26 @@ async fn answered(
     response
 }
 
+/// What a server answers with: one App, the page's on this machine and the Mac app's; or the people a webmail
+/// install serves, each with an App of their own. People mode answers 503 to everything until its sign-in is served.
+#[derive(Clone, Debug)]
+pub enum Serving {
+    One(Arc<App>),
+    People(Arc<People>),
+}
+
+impl From<Arc<App>> for Serving {
+    fn from(app: Arc<App>) -> Serving {
+        Serving::One(app)
+    }
+}
+
+impl From<Arc<People>> for Serving {
+    fn from(people: Arc<People>) -> Serving {
+        Serving::People(people)
+    }
+}
+
 /// A listening socket on 127.0.0.1 and the app it serves.
 #[derive(Debug)]
 pub struct Server {
@@ -194,25 +215,55 @@ impl Server {
         Ok(self.listener.local_addr()?.port())
     }
 
-    /// Answer every connection with `app` until `stop` says true; then wait up to `grace` for the requests being
-    /// answered.
-    pub async fn run(self, app: Arc<App>, mut stop: watch::Receiver<bool>, grace: Duration) {
-        let accepting = tokio::spawn(accept(self.listener, app.clone()));
-        let _ = stop.wait_for(|stopped| *stopped).await;
-        accepting.abort();
-        let work = app.work.clone();
-        let _ = tokio::task::spawn_blocking(move || work.settle(grace)).await;
+    /// Answer every connection with `serving` (an App, or the people an install serves) until `stop` says true; then
+    /// wait up to `grace` for the requests being answered.
+    pub async fn run(self, serving: impl Into<Serving>, mut stop: watch::Receiver<bool>, grace: Duration) {
+        match serving.into() {
+            Serving::One(app) => {
+                let routes = crate::routes::router(app.clone());
+                let answering = app.clone();
+                let accepting = tokio::spawn(accept(self.listener, app.port, move |request| {
+                    let (app, routes) = (answering.clone(), routes.clone());
+                    async move { answer(&app, routes, request).await }
+                }));
+                let _ = stop.wait_for(|stopped| *stopped).await;
+                accepting.abort();
+                let work = app.work.clone();
+                let _ = tokio::task::spawn_blocking(move || work.settle(grace)).await;
+            }
+            Serving::People(people) => {
+                let answering = people.clone();
+                let accepting = tokio::spawn(accept(self.listener, people.own().port, move |request| {
+                    let people = answering.clone();
+                    async move { not_served_yet(&people, &request) }
+                }));
+                let _ = stop.wait_for(|stopped| *stopped).await;
+                accepting.abort();
+                let _ = tokio::task::spawn_blocking(move || people.settle(grace)).await;
+            }
+        }
     }
 }
 
-/// Each connection, answered on a task of its own.
-async fn accept(listener: TcpListener, app: Arc<App>) {
-    let routes = crate::routes::router(app.clone());
+/// What people mode answers until its sign-in is served: 503, with the perimeter's headers.
+fn not_served_yet(people: &People, request: &Request<Body>) -> Response<Body> {
+    let path = path_as_sent(request.uri());
+    let mut response = answer::problem_document(503, &crate::problem::blank(503, "sign-in isn't served yet"));
+    perimeter::add_answer_headers(response.headers_mut(), &path, people.own().by_public_name(request.headers()));
+    response
+}
+
+/// Each connection, answered on a task of its own by `answering`.
+async fn accept<F, Answered>(listener: TcpListener, port: u16, answering: F)
+where
+    F: Fn(Request<Body>) -> Answered + Clone + Send + Sync + 'static,
+    Answered: Future<Output = Response<Body>> + Send + 'static,
+{
     loop {
         let stream = match listener.accept().await {
             Ok((stream, _)) => stream,
             Err(e) => {
-                let port = app.port.to_string();
+                let port = port.to_string();
                 log::warning(
                     TAG,
                     "a connection on %(port)s wasn't accepted",
@@ -224,11 +275,11 @@ async fn accept(listener: TcpListener, app: Arc<App>) {
                 continue;
             }
         };
-        let (app, routes) = (app.clone(), routes.clone());
+        let answering = answering.clone();
         tokio::spawn(async move {
             let service = service_fn(move |request: Request<Incoming>| {
-                let (app, routes) = (app.clone(), routes.clone());
-                async move { Ok::<_, Infallible>(answer(&app, routes, request.map(Body::new)).await) }
+                let answered = answering(request.map(Body::new));
+                async move { Ok::<_, Infallible>(answered.await) }
             });
             let _ = http1::Builder::new()
                 .timer(TokioTimer::new())
