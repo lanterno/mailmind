@@ -274,6 +274,11 @@ impl Connection {
             return Ok(true);
         }
         let user = self.user.clone();
+        // A server that can't take the account's login for now serves none of its connections either: each ends at its
+        // next command, unanswered, so a connection kept from before is found gone and a new one's login refused.
+        if self.held().unavailable.contains(&user) {
+            return Ok(false);
+        }
         // Which of the account's FETCHes this is, if it is one.
         let ordinal = {
             let mut state = self.held();
@@ -543,6 +548,24 @@ fn a_first_sync_stores_the_newest_500_then_the_rest_newest_first_and_says_how_fa
     assert!(fetches.iter().all(|c| !c.ends_with("(BODY.PEEK[])")), "a whole message was fetched");
     assert_eq!(fetches.iter().filter(|c| c.ends_with("(UID BODY.PEEK[]<0.65536>)")).count(), 24);
     assert_eq!(w.snippet(ADA, 3), "Note 3 says hello.");
+}
+
+#[test]
+fn a_first_scans_older_mail_is_read_on_the_syncs_login() {
+    let imap = Imap::start();
+    imap.add(ADA, notes(1, 1200));
+    let w = world(imap, &[ADA]);
+    w.reads_older();
+    w.app.syncing.sync_once();
+    assert!(!w.app.syncing.read_older().unwrap());
+    w.app.syncing.sync_once();
+    assert_eq!(w.stored(ADA), range(1, 1200));
+    // The sync, the older mail's read and the next sync: one connection, the background's, logged in once.
+    let kept = w.app.kept.stats();
+    assert_eq!((kept.counts.created, kept.counts.reused), (1, 2));
+    let lanes: Vec<&str> = kept.slots.iter().map(|slot| slot.lane.name()).collect();
+    assert_eq!(lanes, ["background"]);
+    assert!(w.imap.sent(ADA, "LOGOUT").is_empty());
 }
 
 #[test]

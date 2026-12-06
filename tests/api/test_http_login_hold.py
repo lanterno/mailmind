@@ -66,10 +66,12 @@ def test_while_a_login_is_held_back_the_account_reads_as_it_did_when_refused(app
 
 def test_another_account_goes_on(app, world):
     world.server.fail("LOGIN", REFUSED, user=w.ADA, times=None)
-    before = logins(world, w.BEA)
+    before = len(world.server.commands_for(w.BEA, "EXAMINE"))
     sync(app)
     sync(app)
-    assert logins(world, w.BEA) == before + 2 and health(app, w.BEA)["healthy"]
+    # Each of Bea's syncs read her Inbox, on the connection the first logged in and the second found kept.
+    assert len(world.server.commands_for(w.BEA, "EXAMINE")) == before + 2 and health(app, w.BEA)["healthy"]
+    assert logins(world, w.BEA) == 1
 
 
 def test_a_bad_answer_to_login_is_a_refusal_too(app, world):

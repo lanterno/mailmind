@@ -1,5 +1,6 @@
-//! Each account's connection kept between the jobs that hold its gate (#5), over servers that write down what each
-//! connection was asked: lent only to a job holding the gate and only once at a time, checked with a NOOP before each
+//! Each account's connections kept (#5, #54), over servers that write down what each connection was asked: the jobs'
+//! lent only to a job holding the gate, the background's to the sessions that hold none, each only once at a time,
+//! and a session that finds each it may have out on one of its own; checked with a NOOP before each
 //! lending, replaced when it has served long enough for its provider, closed when it fails, on a wake, when its
 //! account changes and on a quit; a lending that starts with no folder selected, and ends with UNSELECT where the
 //! server offers it; CONDSTORE enabled for the first job that asks for it; and a folder made, renamed or deleted on it,
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant};
 use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Moment};
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait, on_gate};
-use mm_mailbox::kept::{Counts, Keeping, KeptAccounts, KeptParts, KeptServers, QUIT_SECONDS, SlotStats};
+use mm_mailbox::kept::{Counts, Keeping, KeptAccounts, KeptParts, KeptServers, Lane, QUIT_SECONDS, SlotStats};
 use mm_mailbox::ports::{MailSession, SessionError};
 use mm_mailbox::roles::Folder;
 use mm_mailbox::session::{Headers, Landed, MailServer, MailServers, Search, Selected, ServerError};
@@ -336,7 +337,7 @@ fn one_job_after_another_on_an_accounts_gate_uses_one_connection() {
         ]
     );
     assert_eq!(k.kept.stats().counts, Counts { created: 1, reused: 2, validate_fail: 0, discard_dirty: 0 });
-    assert_eq!(k.kept.stats().slots, [SlotStats { open: true, lendings: 3, age: Some(0.0) }]);
+    assert_eq!(k.kept.stats().slots, [SlotStats { lane: Lane::Jobs, open: true, lendings: 3, age: Some(0.0) }]);
 }
 
 #[test]
@@ -351,29 +352,96 @@ fn each_account_keeps_its_own() {
     assert_eq!(ada, ["1 BODY 2", "2 BODY 2"]);
 }
 
+/// `work` on a session of `account`'s opened without its gate, as the sync, the older mail and the folder rail open
+/// theirs, which logs out after.
+fn background<T>(k: &Keeper, account: &str, work: impl FnOnce(&mut dyn MailServer) -> T) -> T {
+    let mut s = k.kept.open(account, 30).unwrap();
+    let answer = work(&mut *s);
+    s.logout();
+    answer
+}
+
 #[test]
-fn a_session_opened_without_the_gate_logs_in_and_out_as_before() {
+fn sessions_opened_without_the_gate_share_the_background_connection() {
     let k = keeper();
-    for uid in [1, 2] {
-        let mut s = k.kept.open(ADA, 30).unwrap();
-        read(&mut *s, uid).unwrap();
-        s.logout();
-    }
-    assert_eq!(k.opened(), 2);
+    background(&k, ADA, |s| read(s, 1).unwrap());
+    background(&k, ADA, |s| read(s, 2).unwrap());
+    assert_eq!(k.opened(), 1);
     assert_eq!(
         k.log(0),
         [
             "1 LOGIN ada@example.test 30",
+            "1 ENABLE",
             "1 SELECT INBOX",
             "1 BODY 1",
-            "1 LOGOUT",
-            "2 LOGIN ada@example.test 30",
-            "2 SELECT INBOX",
-            "2 BODY 2",
-            "2 LOGOUT"
+            "1 TIMEOUT 10",
+            "1 NOOP",
+            "1 TIMEOUT 30",
+            "1 SELECT INBOX",
+            "1 BODY 2",
         ]
     );
-    assert_eq!(k.kept.stats().counts, Counts::default());
+    assert_eq!(k.kept.stats().counts, Counts { created: 1, reused: 1, validate_fail: 0, discard_dirty: 0 });
+    assert_eq!(k.kept.stats().slots, [SlotStats { lane: Lane::Background, open: true, lendings: 2, age: Some(0.0) }]);
+}
+
+#[test]
+fn a_session_without_the_gate_never_borrows_the_jobs_connection_nor_a_job_the_backgrounds() {
+    let k = keeper();
+    k.job(ADA, |s| read(s, 1).unwrap());
+    // The jobs' connection sits free, but a session holding no gate has the background's: a long sync never keeps
+    // a person's next job waiting for its connection.
+    background(&k, ADA, |s| read(s, 2).unwrap());
+    assert_eq!(k.opened(), 2);
+    // And each goes on with its own.
+    k.job(ADA, |s| read(s, 3).unwrap());
+    background(&k, ADA, |s| read(s, 4).unwrap());
+    assert_eq!(k.opened(), 2);
+    let bodies: Vec<String> = k.log(0).into_iter().filter(|l| l.contains("BODY")).collect();
+    assert_eq!(bodies, ["1 BODY 1", "2 BODY 2", "1 BODY 3", "2 BODY 4"]);
+    assert!(!k.log(0).iter().any(|l| l.ends_with("LOGOUT")));
+    let lanes: Vec<(Lane, u32)> = k.kept.stats().slots.iter().map(|slot| (slot.lane, slot.lendings)).collect();
+    assert_eq!(lanes, [(Lane::Jobs, 2), (Lane::Background, 2)], "the jobs' before the background's");
+}
+
+#[test]
+fn a_job_and_a_sync_running_together_each_have_their_own_kept_connection() {
+    let k = keeper();
+    // The sync, holding no gate, has the background's connection while a job runs on the gate.
+    let mut sync = k.kept.open(ADA, 30).unwrap();
+    sync.select("INBOX", true).unwrap();
+    k.job(ADA, |s| read(s, 1).unwrap());
+    sync.search(Search::All).unwrap();
+    sync.logout();
+    k.job(ADA, |s| read(s, 2).unwrap());
+    background(&k, ADA, |s| read(s, 3).unwrap());
+    assert_eq!(k.opened(), 2);
+    assert!(!k.log(0).iter().any(|l| l.ends_with("LOGOUT")));
+}
+
+#[test]
+fn a_second_session_without_the_gate_while_the_first_is_out_is_its_own_and_logs_out() {
+    let k = keeper();
+    let mut sync = k.kept.open(ADA, 30).unwrap();
+    sync.select("INBOX", true).unwrap();
+    // The older mail's read, say, while the Inbox's sync has the background's connection.
+    background(&k, ADA, |s| read(s, 1).unwrap());
+    sync.logout();
+    assert_eq!(k.opened(), 2);
+    assert_eq!(k.log(0).last().unwrap(), "2 LOGOUT");
+    // The one kept serves the next.
+    background(&k, ADA, |s| read(s, 2).unwrap());
+    assert_eq!(k.opened(), 2);
+}
+
+#[test]
+fn an_account_the_configuration_no_longer_holds_keeps_no_background_connection_either() {
+    let k = keeper();
+    background(&k, GONE, |s| read(s, 1).unwrap());
+    background(&k, GONE, |s| read(s, 1).unwrap());
+    assert_eq!(k.opened(), 2);
+    assert_eq!(k.log(0).iter().filter(|l| l.ends_with("LOGOUT")).count(), 2);
+    assert!(k.kept.stats().slots.is_empty());
 }
 
 #[test]
@@ -437,16 +505,19 @@ fn an_account_removed_as_a_job_opens_its_connection_keeps_none() {
 }
 
 #[test]
-fn a_second_session_in_one_job_is_its_own_and_logs_out() {
+fn a_second_session_in_one_job_borrows_the_background_connection_and_a_third_is_its_own() {
     let k = keeper();
     k.job(ADA, |s| {
         s.select("Drafts", false).unwrap();
         let mut other = k.kept.open(ADA, 60).unwrap();
         other.select("INBOX", true).unwrap();
+        let mut third = k.kept.open(ADA, 60).unwrap();
+        third.select("Archive", true).unwrap();
+        third.logout();
         other.logout();
         s.append("Drafts", b"x", &[], None).unwrap();
     });
-    assert_eq!(k.opened(), 2);
+    assert_eq!(k.opened(), 3);
     assert_eq!(
         k.log(0),
         [
@@ -454,27 +525,35 @@ fn a_second_session_in_one_job_is_its_own_and_logs_out() {
             "1 ENABLE",
             "1 SELECT Drafts",
             "2 LOGIN ada@example.test 60",
+            "2 ENABLE",
             "2 SELECT INBOX",
-            "2 LOGOUT",
+            "3 LOGIN ada@example.test 60",
+            "3 SELECT Archive",
+            "3 LOGOUT",
             "1 APPEND Drafts",
         ]
     );
+    // The background's, kept, serves a session without the gate next.
+    background(&k, ADA, |s| read(s, 1).unwrap());
+    assert_eq!(k.opened(), 3);
 }
 
 #[test]
 fn a_connection_still_out_after_its_job_is_never_lent_to_the_next() {
     let k = keeper();
     let mut out = on_gate(&*k.gates, ADA, Priority::Interactive, Wait::Ever, || k.kept.open(ADA, 60).unwrap()).unwrap();
-    // The next job, on another thread, while the first job's session is still held.
+    // The next job, on another thread, while the first job's session is still held: it has the background's.
     std::thread::scope(|scope| {
         scope.spawn(|| k.job(ADA, |s| read(s, 2).unwrap())).join().unwrap();
     });
     assert_eq!(k.opened(), 2);
     out.select("INBOX", true).unwrap();
     out.logout();
-    assert!(k.log(0).contains(&"2 LOGOUT".to_owned()), "the second job's own connection logged out");
+    assert!(!k.log(0).iter().any(|l| l.ends_with("LOGOUT")), "each is kept");
     // Back now: the next job has it.
+    let mark = k.mark();
     k.job(ADA, |s| read(s, 3).unwrap());
+    assert_eq!(k.log(mark).last().unwrap(), "1 BODY 3");
     assert_eq!(k.opened(), 2);
 }
 
@@ -764,6 +843,47 @@ fn an_account_changed_or_removed_has_its_connection_logged_out() {
 }
 
 #[test]
+fn an_account_changed_or_removed_has_its_background_connection_logged_out_too() {
+    let k = keeper();
+    k.job(ADA, |s| read(s, 1).unwrap());
+    background(&k, ADA, |s| read(s, 1).unwrap());
+    background(&k, BEA, |s| read(s, 1).unwrap());
+    let mark = k.mark();
+    k.kept.forget(ADA);
+    let mut closed = k.log(mark);
+    closed.sort();
+    assert_eq!(closed, ["1 LOGOUT", "1 TIMEOUT 3", "2 LOGOUT", "2 TIMEOUT 3"]);
+    assert_eq!(k.kept.stats().slots.len(), 1, "Bea's alone");
+    // One out as its account goes is logged out as it comes back.
+    let mut sync = k.kept.open(BEA, 30).unwrap();
+    k.kept.forget(BEA);
+    let mark = k.mark();
+    sync.logout();
+    assert_eq!(k.log(mark), ["3 TIMEOUT 3", "3 LOGOUT"]);
+    assert!(k.kept.stats().slots.is_empty());
+}
+
+#[test]
+fn a_wake_and_a_quit_close_the_background_connections_too() {
+    let k = keeper();
+    background(&k, ADA, |s| read(s, 1).unwrap());
+    let mark = k.mark();
+    k.kept.woke();
+    assert_eq!(k.log(mark), ["1 SHUTDOWN"]);
+    background(&k, ADA, |s| read(s, 1).unwrap());
+    k.job(ADA, |s| read(s, 1).unwrap());
+    let mark = k.mark();
+    k.kept.close();
+    let mut closed = k.log(mark);
+    closed.sort();
+    assert_eq!(closed, ["2 LOGOUT", "2 TIMEOUT 3", "3 LOGOUT", "3 TIMEOUT 3"]);
+    // Nothing is kept after.
+    let mark = k.mark();
+    background(&k, ADA, |s| read(s, 2).unwrap());
+    assert_eq!(k.log(mark), ["4 LOGIN ada@example.test 30", "4 SELECT INBOX", "4 BODY 2", "4 LOGOUT"]);
+}
+
+#[test]
 fn a_quit_logs_each_connection_out_and_keeps_none_after() {
     let k = keeper();
     k.job(ADA, |s| read(s, 1).unwrap());
@@ -821,7 +941,10 @@ fn what_it_counts_names_no_account() {
     // In the accounts' order: Ada's, then Bea's.
     assert_eq!(
         stats.slots,
-        [SlotStats { open: true, lendings: 2, age: Some(2.0) }, SlotStats { open: true, lendings: 1, age: Some(7.0) }]
+        [
+            SlotStats { lane: Lane::Jobs, open: true, lendings: 2, age: Some(2.0) },
+            SlotStats { lane: Lane::Jobs, open: true, lendings: 1, age: Some(7.0) }
+        ]
     );
     assert!(!format!("{stats:?}").contains("example.test"));
 }

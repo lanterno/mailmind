@@ -63,6 +63,8 @@ def test_an_access_token_the_server_refuses_is_refreshed_and_the_login_goes_on(w
     synced(webmail, ada)
     asked = webmail.provider.paths("POST").count("/auth/token")
     webmail.provider.expire_access(ADA)
+    # The connection her sync kept ends, as one does once it has served its time, so the next sync logs in again.
+    webmail.imap.end_connections(ADA)
     webmail.imap.deliver(ADA, "INBOX", message(ADA, "After the refresh"))
     synced(webmail, ada)
     assert subjects(ada, ADA) == ["After the refresh"]
@@ -79,6 +81,7 @@ def test_a_grant_the_provider_ends_signs_the_person_out_and_nothing_logs_in_for_
     synced(webmail, ada)
     assert webmail.open_apps() == 2
     webmail.provider.expire_tokens(ADA)         # her access and refresh tokens alike: the refresh is invalid_grant
+    webmail.imap.end_connections(ADA)           # and the connection her sync kept ends, so the next sync logs in
     synced(webmail, ada)
     assert ada.get("/api/accounts").status == 401, "her sessions ended"
     assert webmail.open_apps() == 1, "her App closed; bob's didn't"

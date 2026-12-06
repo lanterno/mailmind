@@ -19,10 +19,19 @@ from fixtures import world as w
 
 THREE_MINUTES = 180     # seconds: domain.sync_health.SHOWS_AFTER_SECONDS; the suite imports nothing of the server's
 
-TROUBLE = pytest.mark.parametrize(
-    "trouble", [lambda server, times: server.drop("LOGIN", user=w.ADA, times=times),
-                lambda server, times: server.fail("LOGIN", "NO [UNAVAILABLE] busy", user=w.ADA, times=times)],
-    ids=["a lost connection", "a server busy for now"])
+def lost(server, times):
+    """Ada's connections end, as a sleep or a change of network leaves them, and her next `times` logins are lost."""
+    server.end_connections(w.ADA)
+    server.drop("LOGIN", user=w.ADA, times=times)
+
+
+def busy(server, times):
+    """Ada's connections end, and her server can't take her next `times` logins for now."""
+    server.end_connections(w.ADA)
+    server.fail("LOGIN", "NO [UNAVAILABLE] busy", user=w.ADA, times=times)
+
+
+TROUBLE = pytest.mark.parametrize("trouble", [lost, busy], ids=["a lost connection", "a server busy for now"])
 
 
 def sync(app):
@@ -270,6 +279,8 @@ def test_a_try_that_fails_changes_nothing_says_nothing_and_counts_no_failed_sync
 
 def test_a_try_asks_nothing_of_a_server_that_answers_or_turned_the_password_down(app, world):
     sync(app)
+    # Her connection kept ends, and the server turns her password down as she logs in again.
+    world.server.end_connections(w.ADA)
     world.server.fail("LOGIN", "NO [AUTHENTICATIONFAILED] invalid credentials", user=w.ADA)
     sync(app)
     assert status(app)["health"] == "error"

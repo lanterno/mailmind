@@ -197,14 +197,24 @@ fn the_debug_route_says_how_the_kept_connections_stand() {
     let host = host(folder.path(), &imap);
     job(&host, "First");
     job(&host, "Again");
-    let answer = host.request("GET", "/api/debug/pool", b"");
-    assert_eq!(answer.status, 200);
-    let pool: Value = serde_json::from_slice(&answer.body).unwrap();
+    let pool = || {
+        let answer = host.request("GET", "/api/debug/pool", b"");
+        assert_eq!(answer.status, 200);
+        assert!(!String::from_utf8_lossy(&answer.body).contains("example.test"), "no account named");
+        serde_json::from_slice::<Value>(&answer.body).unwrap()
+    };
+    // The sync the host started as it opened kept the background's connection, beside the jobs'.
+    let kept = |pool: &Value, lane: &str| pool["slots"].as_array().unwrap().iter().find(|s| s["lane"] == lane).cloned();
+    until(|| kept(&pool(), "background").is_some_and(|slot| slot["uses"].as_u64() >= Some(1)));
+    let pool = pool();
     assert_eq!((&pool["enabled"], &pool["target"]), (&json!(true), &json!("all")));
-    assert_eq!(pool["counters"], json!({"created": 1, "reused": 1, "validate_fail": 0, "discard_dirty": 0}));
-    let [slot] = pool["slots"].as_array().unwrap().as_slice() else { panic!("{pool}") };
-    assert_eq!((&slot["open"], &slot["uses"]), (&json!(true), &json!(2)));
-    assert!(slot["age"].as_f64().unwrap() >= 0.0);
-    assert!(!String::from_utf8_lossy(&answer.body).contains("example.test"), "no account named");
+    let [first, second] = pool["slots"].as_array().unwrap().as_slice() else { panic!("{pool}") };
+    assert_eq!((&first["lane"], &second["lane"]), (&json!("jobs"), &json!("background")));
+    assert_eq!((&first["open"], &first["uses"]), (&json!(true), &json!(2)));
+    assert!(first["age"].as_f64().unwrap() >= 0.0);
+    let counters = &pool["counters"];
+    assert_eq!((&counters["created"], &counters["discard_dirty"]), (&json!(2), &json!(0)), "{pool}");
+    // IDLE's connections, one an account at most.
+    assert!(pool["idle"].as_u64().is_some_and(|idle| idle <= 1), "{pool}");
     host.close();
 }

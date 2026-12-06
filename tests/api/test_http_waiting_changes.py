@@ -46,6 +46,7 @@ def archived_while_away(app, world, name, account):
 def test_a_change_made_while_the_server_was_away_goes_once_a_sync_of_it_works(app, world):
     sync(app)
     archived_while_away(app, world, ADAS, w.ADA)
+    world.server.end_connections(w.ADA)            # the connection the sync kept goes with it
     world.server.drop("LOGIN", user=w.ADA)
     sync(app)                                      # still away: the change waits on
     app.work("commands")

@@ -266,6 +266,7 @@
     "reused": 0,
     "validate_fail": 0
    },
+   "idle": 0,
    "ok": true,
    "slots": []
   },

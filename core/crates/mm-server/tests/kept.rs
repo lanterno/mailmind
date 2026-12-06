@@ -1,6 +1,6 @@
-//! Each account's IMAP connection kept on the Rust server (#5), against a server on loopback that writes down what
-//! each connection was asked: the jobs on an account's gate log in once between them, whatever use case runs them,
-//! and every session holding no gate logs in and out as before; a connection the server ended while it sat is replaced
+//! Each account's IMAP connections kept on the Rust server (#5, #54), against a server on loopback that writes down
+//! what each connection was asked: the jobs on an account's gate log in once between them, whatever use case runs
+//! them, and the sync, the older mail and the folder rail once between them, on a connection of their own; a connection the server ended while it sat is replaced
 //! with no job failing; a wake closes them; an account's change or removal, and a quit, log its connection out; a
 //! folder made, renamed or deleted shares the login, and one renamed that the connection had selected logs it out; a
 //! job's folder is left with UNSELECT where the server offers it, and CONDSTORE enabled only for a job that reads by
@@ -68,8 +68,9 @@ fn messages_opened_and_one_fetched_ahead_share_one_login() {
     let w = world(imap, &[ADA], &[]);
     w.app.syncing.sync_once();
     let synced = logins(&w, ADA).len();
-    // The sync holds no gate: it logged in and out.
-    assert_eq!(w.imap.sent(ADA, "LOGOUT").len(), synced);
+    // The sync holds no gate: its connection, the background's, is kept for the next sync, not lent to a job.
+    assert_eq!(synced, 1);
+    assert!(w.imap.sent(ADA, "LOGOUT").is_empty());
     for uid in [1, 2] {
         let opened = w.app.reading.bodies.message_body(w.pk(ADA, "INBOX", uid), false).unwrap();
         assert!(opened["ok"].as_bool().unwrap(), "{opened}");
@@ -86,20 +87,56 @@ fn messages_opened_and_one_fetched_ahead_share_one_login() {
         .collect();
     assert_eq!(fetched.len(), 3);
     assert!(fetched.iter().all(|on| *on == fetched[0]), "{fetched:?}");
-    assert_eq!(w.imap.sent(ADA, "LOGOUT").len(), synced);
+    assert!(w.imap.sent(ADA, "LOGOUT").is_empty());
 }
 
 #[test]
-fn a_session_holding_no_gate_logs_in_and_out_as_before() {
+fn sessions_holding_no_gate_share_the_background_login() {
     let w = world(inboxes(), &[ADA], &[]);
     for _ in 0..2 {
         let mut s = w.app.kept.open(ADA, 60).unwrap();
         s.select("INBOX", true).unwrap();
         s.logout();
     }
+    assert_eq!(logins(&w, ADA).len(), 1);
+    assert!(w.imap.sent(ADA, "LOGOUT").is_empty());
+    assert_eq!(w.imap.sent(ADA, "NOOP").len(), 1);
+}
+
+/// The connection each command `account` was sent that starts with `start` came on, in order.
+fn on(w: &World, account: &str, start: &str) -> Vec<usize> {
+    w.imap.sent_on(account, start).into_iter().map(|(connection, _)| connection).collect()
+}
+
+#[test]
+fn the_sync_and_the_folder_rail_share_one_login_and_the_jobs_keep_theirs() {
+    let w = world(inboxes(), &[ADA, BEA], &[]);
+    for _ in 0..3 {
+        w.app.syncing.sync_once();
+    }
+    // The folder rail, read afresh each time.
+    for _ in 0..2 {
+        w.app.folders.invalidate(Some(ADA)).unwrap();
+        let rail = w.app.folders.of_account(ADA).unwrap();
+        assert!(rail.folders.iter().any(|(f, _)| f.name == "Archive"), "{:?}", rail.folders);
+    }
+    // Before, each sync and each read of the rail logged in and out for itself: five logins of Ada's.
+    let background = logins(&w, ADA);
+    assert_eq!(background.len(), 1, "{background:?}");
+    assert_eq!(on(&w, ADA, "LIST"), [background[0], background[0]]);
+    assert!(on(&w, ADA, "EXAMINE").iter().chain(&on(&w, ADA, "SELECT")).all(|c| *c == background[0]));
+    // A person's jobs have a connection of their own beside it, which no sync holds up.
+    job(&w, ADA, 1);
+    job(&w, ADA, 2);
+    let both = logins(&w, ADA);
+    assert_eq!(both.len(), 2);
+    assert!(on(&w, ADA, "UID FETCH").contains(&both[1]));
+    w.app.syncing.sync_once();
     assert_eq!(logins(&w, ADA).len(), 2);
-    assert_eq!(w.imap.sent(ADA, "LOGOUT").len(), 2);
-    assert!(w.imap.sent(ADA, "NOOP").is_empty());
+    assert!(w.imap.sent(ADA, "LOGOUT").is_empty());
+    assert_eq!(logins(&w, BEA).len(), 1, "Bea's syncs kept their own");
+    let lanes: Vec<&str> = w.app.kept.stats().slots.iter().map(|slot| slot.lane.name()).collect();
+    assert_eq!(lanes, ["jobs", "background", "background"], "Ada's two, then Bea's");
 }
 
 #[test]
@@ -152,10 +189,12 @@ fn an_account_removed_with_its_mail_has_its_connection_logged_out_and_keeps_none
     let removed = w.app.connections.delete(&asked).unwrap();
     assert_eq!(removed["mail_deleted"], json!(3));
     assert!(w.imap.sent_on(ADA, "LOGOUT").iter().any(|(on, _)| *on == kept_on));
-    until(|| w.imap.open() == 1);
-    assert_eq!(w.app.kept.stats().slots.len(), 1, "Bea's alone");
+    // And the sync's, kept too.
+    assert_eq!(w.imap.sent(ADA, "LOGOUT").len(), 2);
+    until(|| w.imap.open() == 2);
+    assert_eq!(w.app.kept.stats().slots.len(), 2, "Bea's alone");
     job(&w, BEA, 2);
-    assert_eq!(logins(&w, BEA).len(), 2, "the sync's, then the one kept");
+    assert_eq!(logins(&w, BEA).len(), 2, "the sync's, then the jobs'");
 }
 
 #[test]

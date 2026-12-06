@@ -1138,6 +1138,16 @@ class FakeIMAPServer:
         self._unstalled.set()
         self._let_go.set()
 
+    def end_connections(self, user=None):
+        """End every open connection logged in as `user` (any, with none), unannounced, as a sleep, a change of
+        network or a server restarting leaves them: a connection the app kept is found gone at its next command."""
+        for s in list(self._sessions):
+            if user is None or (s.acct is not None and s.acct.user == user):
+                try:
+                    s.sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
     def commands_for(self, user=None, command=None):
         """The recorded commands, optionally for one account and one command name."""
         return [c for c in self.commands
