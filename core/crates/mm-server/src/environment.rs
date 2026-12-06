@@ -24,14 +24,21 @@ pub const WEB_DIR: &str = "MAILMIND_WEB_DIR";
 /// sealed with it in the data directory's `sealed` folder (`sealed_keychain`). A systemd unit hands it as a
 /// credential, a container as a secret. Unset or empty, the login Keychain.
 pub const INSTALL_KEY_FILE: &str = "MAILMIND_INSTALL_KEY_FILE";
+/// The name the server is served by over https from beyond this machine, through a proxy that holds its TLS
+/// (`perimeter::PublicName`): a host name with its port when that isn't 443. Unset or empty, loopback alone.
+pub const PUBLIC_NAME: &str = "MAILMIND_PUBLIC_NAME";
 
 /// Every variable the app reads, and what it is for.
-pub const VARIABLES: [(&str, &str); 19] = [
+pub const VARIABLES: [(&str, &str); 20] = [
     (HOME, "The data directory (settings). Unset, the repo root. It must exist."),
     (WEB_DIR, "The folder of the page's build the server serves. Unset, the repo's web/dist. It must exist."),
     (
         INSTALL_KEY_FILE,
         "The file holding the install's key, which seals its secrets where there is no Keychain. Unset, the Keychain.",
+    ),
+    (
+        PUBLIC_NAME,
+        "The name the server is served by over https, through a proxy holding its TLS. Unset, loopback alone.",
     ),
     ("MAILMIND_PROFILE", "How the process runs (profile): full, or read-only, which writes nothing outside."),
     ("MAILMIND_NOSYNC", "The older switch for the read-only profile, which wins over MAILMIND_PROFILE."),
@@ -169,6 +176,18 @@ impl Environment {
             return Err(format!("{INSTALL_KEY_FILE} is not a file: {}", file.display()));
         }
         Ok(Some(file))
+    }
+
+    /// MAILMIND_PUBLIC_NAME, read strictly (`PublicName::parse`): None when it is unset or empty, and a refusal naming
+    /// the variable and saying what is wrong, never what it holds, when it is no public name.
+    pub fn public_name(&self) -> Result<Option<crate::perimeter::PublicName>, String> {
+        let raw = self.raw(PUBLIC_NAME).unwrap_or_default();
+        if raw.is_empty() {
+            return Ok(None);
+        }
+        crate::perimeter::PublicName::parse(raw)
+            .map(Some)
+            .map_err(|why| format!("{PUBLIC_NAME} is not a public host name: {why}"))
     }
 
     /// `raw` with a leading `~` read as the home folder's.

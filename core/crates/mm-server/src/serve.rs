@@ -106,7 +106,8 @@ fn path_as_sent(uri: &Uri) -> String {
     whole.split_once('?').map_or(whole.clone(), |(path, _)| path.to_owned())
 }
 
-/// One request's answer: the perimeter's refusal, or the route's answer, with the perimeter's headers added. The
+/// One request's answer: the perimeter's refusal, a 401 by the public name, or the route's answer, with the
+/// perimeter's headers added. The
 /// accept loop calls it with each request a connection reads, and an in-process caller (`mm-host`) with one of its
 /// own making, so both pass the same perimeter and the same routes.
 pub async fn answer(app: &App, routes: Router, request: Request<Body>) -> Response<Body> {
@@ -114,6 +115,7 @@ pub async fn answer(app: &App, routes: Router, request: Request<Body>) -> Respon
     let method = request.method().clone();
     let path = path_as_sent(request.uri());
     let headers = request.headers();
+    let by_public_name = app.own.by_public_name(headers);
     let refusal = if method == Method::GET || method == Method::HEAD {
         perimeter::refuse_get(&path, headers, &app.own)
     } else {
@@ -124,6 +126,9 @@ pub async fn answer(app: &App, routes: Router, request: Request<Body>) -> Respon
         Some(refusal) => {
             answer::problem_document(refusal.status, &crate::problem::blank(refusal.status, refusal.error))
         }
+        // By the public name a request must come from someone signed in, and nothing here signs anyone in yet (#98):
+        // it fails closed, whatever it asks for.
+        None if by_public_name => answer::problem_document(401, &crate::problem::blank(401, "sign in first")),
         // Only GET and POST have routes, and only a path that starts with `/` can match one.
         None if !(method == Method::GET || method == Method::POST) || !origin_form => {
             answer::no_route(method.as_str(), &path)
@@ -138,7 +143,7 @@ pub async fn answer(app: &App, routes: Router, request: Request<Body>) -> Respon
             }
         }
     };
-    perimeter::add_answer_headers(response.headers_mut(), &path);
+    perimeter::add_answer_headers(response.headers_mut(), &path, by_public_name);
     response
 }
 

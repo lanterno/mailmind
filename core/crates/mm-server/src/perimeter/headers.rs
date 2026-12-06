@@ -35,14 +35,28 @@ const API_HEADERS: [(&str, &str); 7] = [
     ("cache-control", "no-store"),
 ];
 
+/// What an answer by the public name carries besides: a browser that has been there over https goes there over https
+/// alone for a year. Only the public name is served over https, so a loopback answer never says it.
+const BY_PUBLIC_NAME: [(&str, &str); 1] = [("strict-transport-security", "max-age=31536000")];
+
+/// By the public name the page holds a person's token, and a browser or a cache others share mustn't keep it.
+const PAGE_BY_PUBLIC_NAME: [(&str, &str); 2] = [BY_PUBLIC_NAME[0], ("cache-control", "no-store")];
+
 /// The headers every answer to `path` carries, as (name, value) pairs.
 pub fn answer_headers(path: &str) -> &'static [(&'static str, &'static str)] {
     if is_api(path) { &API_HEADERS } else { &ANSWER_HEADERS }
 }
 
-/// Add to `headers` each of those for `path` the answer didn't set itself.
-pub fn add_answer_headers(headers: &mut HeaderMap, path: &str) {
-    for &(name, value) in answer_headers(path) {
+/// What an answer to `path` carries besides when the request named the server by its public name.
+pub fn public_name_headers(path: &str) -> &'static [(&'static str, &'static str)] {
+    if path == "/" { &PAGE_BY_PUBLIC_NAME } else { &BY_PUBLIC_NAME }
+}
+
+/// Add to `headers` each of those for `path` the answer didn't set itself, and, when the request named the server by
+/// its public name, each of those `public_name_headers` names.
+pub fn add_answer_headers(headers: &mut HeaderMap, path: &str, by_public_name: bool) {
+    let public: &[(&str, &str)] = if by_public_name { public_name_headers(path) } else { &[] };
+    for &(name, value) in answer_headers(path).iter().chain(public) {
         let name = HeaderName::from_static(name);
         if !headers.contains_key(&name) {
             headers.insert(name, HeaderValue::from_static(value));

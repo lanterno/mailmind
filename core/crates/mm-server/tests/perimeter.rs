@@ -179,7 +179,7 @@ fn every_answer_says_what_its_body_is_and_no_cache_keeps_the_apis() {
     assert!(names("/api/folders").contains(&"cache-control") && names("/api").contains(&"cache-control"));
     let mut set = HeaderMap::new();
     set.insert("x-frame-options", HeaderValue::from_static("SAMEORIGIN"));
-    perimeter::add_answer_headers(&mut set, "/api/x");
+    perimeter::add_answer_headers(&mut set, "/api/x", false);
     assert_eq!(set["x-frame-options"], "SAMEORIGIN", "a header the answer set is its own");
     assert_eq!(set["x-content-type-options"], "nosniff");
     assert_eq!(set["cache-control"], "no-store");

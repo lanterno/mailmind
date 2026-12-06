@@ -9,6 +9,10 @@
 //!
 //! The API answers only the page's own requests, which browsers mark `Sec-Fetch-Site: same-origin`. Every answer, a
 //! refusal included, carries the headers `answer_headers` names, and the page the policy `page_policy` writes.
+//!
+//! A server with a public name (`Own::with_public`) is reached by it through a proxy on this machine that holds its
+//! TLS: a request by that name must say so in its Host, and its Origin, when sent, must be `https://` and the name.
+//! Its answers carry `public_name_headers` too: HSTS, and on the page no-store.
 
 mod csp;
 mod csrf;
@@ -23,7 +27,7 @@ use axum::http::HeaderMap;
 pub use csp::page_policy;
 pub use csrf::{refuse_mutation, token_matches};
 pub use fetch_metadata::{is_api, refuse_cross_site};
-pub use headers::{add_answer_headers, answer_headers};
+pub use headers::{add_answer_headers, answer_headers, public_name_headers};
 pub use host::refuse_host;
 pub use limits::refuse_body;
 pub use own::{Own, PublicName};

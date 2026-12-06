@@ -29,9 +29,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mm_kernel::seams::Clock;
+use mm_server::app::{Assembly, Mode};
 use mm_server::environment::{Environment, repo_root};
 use mm_server::local_ai::LocalModelServers;
 use mm_server::mail_hosts::SystemMailHosts;
+use mm_server::perimeter::Own;
 use mm_server::real::{StandardError, SystemClock};
 use mm_server::workers::Workers;
 use mm_server::{App, Seams, Server};
@@ -76,6 +78,7 @@ fn run() -> Result<(), String> {
         Some(frozen) => frozen.clone(),
         None => Arc::new(SystemClock),
     };
+    let public = environment.public_name()?;
     let dist = PathBuf::from(environment.raw("MAILMIND_TEST_DIST").ok_or("MAILMIND_TEST_DIST isn't set")?);
     let port = match environment.raw("MAILMIND_TEST_PORT").filter(|p| !p.is_empty()) {
         Some(port) => port.parse::<u16>().map_err(|_| "MAILMIND_TEST_PORT isn't a port")?,
@@ -114,7 +117,8 @@ fn run() -> Result<(), String> {
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|_| "no runtime")?;
     let server = runtime.block_on(Server::bind(port)).map_err(|_| format!("can't listen on 127.0.0.1:{port}"))?;
     let port = server.port().map_err(|_| "can't tell which port it listens on")?;
-    let app = Arc::new(App::assemble(&environment, &settings, dist, port, &seams)?);
+    let assembly = Assembly { own: Own { port, public }, mode: Mode::Desktop };
+    let app = Arc::new(App::assemble_with(&environment, &settings, dist, &assembly, &seams)?);
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let serving = runtime.spawn(server.run(app.clone(), stopped, Duration::from_secs(3)));
     let Some(test_clock) = test_clock else {

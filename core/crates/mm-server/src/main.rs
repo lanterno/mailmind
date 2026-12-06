@@ -1,7 +1,8 @@
 //! `mailmind-server [port]`: the Rust server on 127.0.0.1 (default port 8721), over the data MAILMIND_HOME names,
 //! serving the page `just build-web` built, or the build MAILMIND_WEB_DIR names. It keeps its secrets in the login
 //! Keychain, or sealed with the install's key in the data directory where MAILMIND_INSTALL_KEY_FILE names that key's
-//! file. It makes the database if there is none and upgrades it if its version is behind, then runs until Ctrl-C's SIGINT or a SIGTERM stops it, which it does
+//! file. It answers to MAILMIND_PUBLIC_NAME too, when that names it, as reached over https through a proxy on this
+//! machine. It makes the database if there is none and upgrades it if its version is behind, then runs until Ctrl-C's SIGINT or a SIGTERM stops it, which it does
 //! as a quit does: it stops serving, waits briefly for the requests being answered, stops its background work, logs
 //! each kept IMAP connection out and exits 0.
 //! A second signal while it stops ends it at once. `mailmind-server db check-upgrade` tries the upgrade on a copy
@@ -14,8 +15,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use mm_server::app::{Assembly, Mode};
 use mm_server::environment::Environment;
 use mm_server::logging;
+use mm_server::perimeter::Own;
 use mm_server::real;
 use mm_server::workers::Workers;
 use mm_server::{App, Server};
@@ -87,12 +90,15 @@ async fn serve(port: u16) -> Result<(), String> {
     let environment = Environment::of_process();
     let settings = environment.settings()?;
     let dist = environment.page_folder()?;
+    // Read before it listens, so a name it can't take stops it there; never logged.
+    let public = environment.public_name()?;
     // From here on the log goes to mailmind.log in the data folder too.
     logging::keep_in(&settings.home, environment.log_debug());
     let seams = real::seams_for(&environment, &settings)?;
     let server = Server::bind(port).await.map_err(|_| format!("can't listen on 127.0.0.1:{port}"))?;
     let port = server.port().map_err(|_| "can't tell which port it listens on")?;
-    let app = Arc::new(App::assemble(&environment, &settings, dist, port, &seams)?);
+    let assembly = Assembly { own: Own { port, public }, mode: Mode::Desktop };
+    let app = Arc::new(App::assemble_with(&environment, &settings, dist, &assembly, &seams)?);
     // The background work: the change queue's worker and the jobs, which the served suites never start.
     let workers =
         Workers::start(&app, environment.read_only(), environment.reconcile_secs(), environment.expire_secs());
