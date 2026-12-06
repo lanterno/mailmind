@@ -304,10 +304,25 @@ def served_people(dist, tmp_path_factory, now, guarded, extra=None):
     the install's key (MAILMIND_INSTALL_KEY_FILE), and the fake Keychain the OAuth client's secret, as an install's
     sealed items would; MAILMIND_DB_KEY is left out, as each person's database has a key of its own. `extra` is more of
     its environment. The suite's conftest shares the Keychain stand-in's file with the server (`share_keychain`)."""
-    import secrets
-    import guard
     import time_machine
     from fakes.oidc_server import FakeOIDC
+    with time_machine.travel(now, tick=False) as local:
+        server = {}
+        with FakeOIDC(redirect=f"https://{PUBLIC_NAME}/auth/callback", now=lambda: server["it"].clock.now) as provider:
+            with served_install(dist, tmp_path_factory, now, guarded, provider, provider.issuer, FakeOIDC.SECRET,
+                                local, extra) as server["it"]:
+                yield server["it"]
+
+
+@contextlib.contextmanager
+def served_install(dist, tmp_path_factory, now, guarded, provider, via, client_secret, local=None, extra=None):
+    """The server started in people mode over a home of its own, as `served_people` has it, signing people in through
+    `provider`: anything with the `issuer` it names and `send_back_to`, told the server's origin as it starts (the fake
+    provider, or Stalwart in tests/stalwart). `via` is its back channel (MAILMIND_SIGN_IN_VIA), and `client_secret` the
+    OAuth client's, which the fake Keychain holds as an install's sealed item would. `local` is this process's
+    time_machine traveller, moved with the server's clock, or None for a run whose own clock goes on as it does."""
+    import secrets
+    import guard
     folder = tmp_path_factory.mktemp("webmail")
     home = folder / "home"
     home.mkdir()
@@ -315,29 +330,26 @@ def served_people(dist, tmp_path_factory, now, guarded, extra=None):
     fd = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
     with os.fdopen(fd, "w") as f:
         f.write(secrets.token_hex(32) + "\n")
-    guard.KEYCHAIN.add("oauth-client-secret", FakeOIDC.SECRET, replace=True)
+    guard.KEYCHAIN.add("oauth-client-secret", client_secret, replace=True)
     log = folder / "server.log"
     canaries.log_file(log)
-    with time_machine.travel(now, tick=False) as local:
-        server = None
-        with FakeOIDC(redirect=f"https://{PUBLIC_NAME}/auth/callback", now=lambda: server.clock.now) as provider:
-            env = {**os.environ, "MAILMIND_HOME": str(home), "MAILMIND_TEST_DIST": str(dist),
-                   "MAILMIND_TEST_GUARDED": guarded, "MAILMIND_SIGN_IN_ISSUER": provider.issuer,
-                   "MAILMIND_SIGN_IN_VIA": provider.issuer, "MAILMIND_SIGN_IN_CLIENT": FakeOIDC.CLIENT,
-                   "MAILMIND_PUBLIC_NAME": PUBLIC_NAME, "MAILMIND_INSTALL_KEY_FILE": str(key_file), **(extra or {})}
-            env.pop("MAILMIND_DB_KEY", None)
-            env.setdefault("MAILMIND_TEST_LOCAL_AI", "")       # set and empty: no model server on this Mac is asked
-            server = Served(env, now, local, log, provider=provider)
-            server.home = home
-            server.start()
-            schema_document.violations.clear()
-            try:
-                yield server
-                server.settle()
-                server.check()
-                schema_document.verify()        # each JSON answer the test got fits api/openapi.json
-            finally:
-                server.stop()
+    env = {**os.environ, "MAILMIND_HOME": str(home), "MAILMIND_TEST_DIST": str(dist),
+           "MAILMIND_TEST_GUARDED": guarded, "MAILMIND_SIGN_IN_ISSUER": provider.issuer,
+           "MAILMIND_SIGN_IN_VIA": via, "MAILMIND_SIGN_IN_CLIENT": "mailmind-webmail",
+           "MAILMIND_PUBLIC_NAME": PUBLIC_NAME, "MAILMIND_INSTALL_KEY_FILE": str(key_file), **(extra or {})}
+    env.pop("MAILMIND_DB_KEY", None)
+    env.setdefault("MAILMIND_TEST_LOCAL_AI", "")       # set and empty: no model server on this Mac is asked
+    server = Served(env, now, local, log, provider=provider)
+    server.home = home
+    server.start()
+    schema_document.violations.clear()
+    try:
+        yield server
+        server.settle()
+        server.check()
+        schema_document.verify()        # each JSON answer the test got fits api/openapi.json
+    finally:
+        server.stop()
 
 
 def share_keychain(tmp_path_factory, monkeypatch):
