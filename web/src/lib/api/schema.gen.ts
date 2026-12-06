@@ -2365,6 +2365,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/healthz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Healthz
+         * @description Whether the server is up and how it fares, for what watches it on its own machine: answered on a loopback name alone (by the public name 403) and with no session. A webmail install's front answers it itself, from every App it holds, and 503 until it has opened its people's mail as it starts; the desktop's server from its one App.
+         */
+        get: operations["healthz_healthz_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/m/{place}": {
         parameters: {
             query?: never;
@@ -4423,6 +4443,45 @@ export interface components {
             references: string;
             /** Tail Text */
             tail_text: string;
+        };
+        /**
+         * Health
+         * @description How the server fares (`routes::health`), in counts and fixed codes, never anything of a person's: `ok` when no watch
+         *     code is raised; how many people's mail is open (1 on the desktop) and how many of those have an account that isn't
+         *     syncing well; how many sessions are kept (0 on the desktop); the process's resident memory in KiB and its threads, as
+         *     Linux says them (null elsewhere); and the watch codes raised.
+         */
+        Health: {
+            /** Ok */
+            ok: boolean;
+            /** People Open */
+            people_open: number;
+            /** People Sync Failing */
+            people_sync_failing: number;
+            /** Rss Kib */
+            rss_kib: number | null;
+            /** Sessions */
+            sessions: number;
+            /** Threads */
+            threads: number | null;
+            /** Watch */
+            watch: "reconcile_refused"[];
+        };
+        /**
+         * HealthStarting
+         * @description A webmail install still opening its people's mail as it starts: the health check's 503.
+         */
+        HealthStarting: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: false;
+            /**
+             * Starting
+             * @constant
+             */
+            starting: true;
         };
         /**
          * HeldPreferences
@@ -24791,6 +24850,53 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    healthz_healthz_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Health"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Service Unavailable: the install is starting. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthStarting"];
                 };
             };
         };
