@@ -692,8 +692,9 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   caches, and the page carries a content security policy that lets only its own scripts run.
 - **The webmail answers on one public name over HTTPS.** A customer's install ([docs/installing.md](docs/installing.md))
   serves MailMind at one name, `webmail.<domain>`, through Caddy on the same server, which holds the certificates.
-  MailMind answers that name and no other, never reads `X-Forwarded-*`, sends HSTS, keeps the page out of every cache,
-  and answers nothing but the sign-in to someone not signed in. Stalwart's own web names reach it with the visitor's
+  MailMind answers that name and no other, never reads `X-Forwarded-*`, limits the sign-in by the visitor's address,
+  which Caddy names, sends HSTS, keeps the page out of every cache, and answers nothing but the sign-in to someone not
+  signed in. Stalwart's own web names reach it with the visitor's
   real address (PROXY v2 on loopback alone), its back channel and API key never leave the server, nobody can register an
   OAuth client, and no access log is kept ([docs/security.md](docs/security.md#networked-use)).
 - **Sign in to the webmail through your mail server.** People sign in with their mail address and password at the

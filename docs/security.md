@@ -156,7 +156,9 @@ nothing:
   `PublicName::parse`): a request by it must carry it in its Host, and its Origin, when sent, must be `https://` and
   the name (`Own::is_origin_of`), so a page by the loopback names never speaks for the public one or the other way
   round. MailMind still binds only 127.0.0.1, and never reads `X-Forwarded-*`, which Caddy sets: it trusts the Host it
-  is given because only Caddy, on this machine, reaches it, and Caddy passes on no Host it doesn't hold.
+  is given because only Caddy, on this machine, reaches it, and Caddy passes on no Host it doesn't hold. For the same
+  reason it trusts `X-MailMind-Client`, the address a request came from, which the webmail's site sets on every
+  request (`header_up`), replacing any a browser sent; it limits the sign-in by it ([Rate limits](#rate-limits)).
 - **Fail closed without a session.** `serve::answer` signs no one in, so by the public name it answers 401
   (`sign in first`, in `serve::answered`) whatever is asked. With `MAILMIND_SIGN_IN_ISSUER` set the server is in people
   mode, and the front (`front`) answers every request instead: someone signs in through Stalwart, and their request is
@@ -169,12 +171,10 @@ nothing:
   with `flush_interval -1` and no `encode`, so each event reaches the browser as it is written.
 - **PROXY v2 only on 127.0.0.1:8081.** Caddy reaches Stalwart's web names only there, opening each connection with a
   PROXY v2 header, which that listener takes from 127.0.0.1 alone (its trusted network). Stalwart so sees the address a
-  request came from, which its own login limits and bans go by; MailMind keeps no limit by address, as it sees none.
-  Its limits on the sign-in and its way back are for everyone at once (`front`), so they shield the provider, not any
-  one person: a return that never got as far as the provider (no sign-in's cookie, a state that isn't its cookie's, the
-  provider's `error`) is refused without counting towards closing the way back, and only codes or ID tokens the
-  provider's answer failed count. Keeping one address from draining those shared limits is the proxy's and
-  Stalwart's to do, as they see the address.
+  request came from, which its own login limits and bans go by. MailMind's sign-in, which Stalwart never sees on the
+  webmail's name, is limited by the address Caddy names in `X-MailMind-Client` (`front`), so one address that drains
+  its own buckets, or closes the way back to itself with failed returns, turns no one else away
+  ([Rate limits](#rate-limits)).
   A PROXY header sent from outside reaches nothing: 443 is Caddy's, and 8081 is on loopback.
 - **The back channel stays on loopback.** Stalwart's plain HTTP listener, 127.0.0.1:8080, is MailMind's way in (sign-in
   and the API key) and the admin's SSH tunnel; nothing in the Caddyfile upstreams it, and CI checks that none does.
@@ -274,12 +274,16 @@ there and on every route of their App.
 
 ### Rate limits
 
-MailMind never reads `X-Forwarded-For`, so it can't tell who asks from where: its limits on the sign-in are for
-everyone at once.
-`GET /auth/login` and `GET /auth/callback` each take a token from a bucket shared by all (30 at once, one more every two
-seconds) and answer 429 past it. Failed returns that got as far as the provider take from a third (10, one every six
-seconds), and once it is empty the way back is closed for a minute (`front::BLOCKED_FOR`); a return with no sign-in's
-cookie, a state that isn't its cookie's or the provider's `error` costs nothing, so forged returns alone can't close it.
+MailMind never reads `X-Forwarded-For`: its limits on the sign-in go by the address Caddy names in `X-MailMind-Client`
+(`front::CLIENT`), set on every request to the webmail so a browser's own never reaches MailMind. An IPv6 address counts
+by its /64, an IPv4 one mapped into IPv6 as itself, and a request naming none (one from this machine) by one key all
+such share. `GET /auth/login` and `GET /auth/callback` each take a token from that address's bucket (30 at once, one
+more every two seconds) and answer 429 past it, so forged returns spend only their own address's. Failed returns that
+got as far as the provider take from a third bucket of that address's (10, one every six seconds), and once it is empty
+the way back is closed to that address for a minute (`front::BLOCKED_FOR`); a return with no sign-in's cookie, a state
+that isn't its cookie's or the provider's `error` never counts. A return that passes those checks also takes from one
+bucket for every address together before the provider is asked (`front::EXCHANGES_BURST`, 300 at once, one more every
+200 ms), far more than one address may spend, which shields the provider's token endpoint from many addresses at once.
 Stalwart limits its own sign-in by the real address, which PROXY v2 passes it ([Networked use](#networked-use)).
 An admin's session may make 30 admin POSTs at once, one more every two seconds (`admin::POSTS_BURST`), each session
 from a bucket of its own, and gets 429 with `Retry-After` past it.
