@@ -21,6 +21,8 @@ ADA = "ada@example.test"
 BOB = "bob@example.test"
 LOGIN = "/auth/login"
 SIGN_IN = "/problems/sign-in"
+# What needs no session: the health check, on loopback alone (test_http_healthz.py).
+HEALTH = ("GET", "/healthz")
 
 
 @pytest.fixture
@@ -76,6 +78,10 @@ def test_nobody_signed_in_reaches_any_route(webmail):
     wrong = []
     for method, path in walk:
         status, headers, body = asked(webmail, method, path)
+        if (method, path) == HEALTH:
+            if status != 200 or json.loads(body)["sessions"] != 0:
+                wrong.append((method, path, status, headers.get("location"), body[:80]))
+            continue
         if not signed_out_rightly(method, path, status, headers, body):
             wrong.append((method, path, status, headers.get("location"), body[:80]))
     assert wrong == []

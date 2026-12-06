@@ -68,6 +68,8 @@ WEBMAIL = {
     ("GET", "/api/export/plan"): ALLOWED,
     # The shell itself.
     ("GET", "/api/shell"): ALLOWED,
+    # The health check: the front's, on loopback, with no session (test_http_healthz.py).
+    ("GET", "/healthz"): ALLOWED,
     # The rest is their mail, as on the desktop.
     **{(method, path): ALLOWED for method, path in [
         ("POST", "/api/archive"), ("GET", "/api/audit"), ("POST", "/api/bulk/file"), ("POST", "/api/bulk/move"),

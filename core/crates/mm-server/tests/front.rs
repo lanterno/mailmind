@@ -842,3 +842,50 @@ fn a_request_by_another_name_or_from_another_site_is_refused_before_any_session(
     );
     assert_eq!(installed.ask(back).status(), 400);
 }
+
+/// A request for the health check by a loopback name, as what watches an install asks it.
+fn health_check() -> Request<Body> {
+    Request::builder().method(Method::GET).uri("/healthz").header("host", "127.0.0.1:8721").body(Body::empty()).unwrap()
+}
+
+#[test]
+fn the_health_check_answers_503_until_the_install_has_started_then_counts_with_no_session() {
+    let installed = Installed::new();
+    let starting = installed.ask(health_check());
+    assert_eq!(starting.status(), 503);
+    assert_eq!(
+        serde_json::from_str::<Value>(&installed.body(starting)).unwrap(),
+        json!({"ok": false, "starting": true})
+    );
+    installed.front.started();
+    let ada = installed.signed_in();
+    let answered = installed.ask(health_check());
+    assert_eq!(answered.status(), 200);
+    assert_eq!(header(&answered, "cache-control").as_deref(), Some("no-store"));
+    let body = installed.body(answered);
+    assert!(!body.contains('@'), "{body}");
+    let fared: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((fared["ok"].clone(), fared["people_open"].clone()), (json!(true), json!(1)));
+    assert_eq!((fared["sessions"].clone(), fared["watch"].clone()), (json!(1), json!([])));
+    // With her session's cookie it is the same answer: the front never hands it to her App.
+    let mut hers = health_check();
+    hers.headers_mut().insert("cookie", format!("{COOKIE}={ada}").parse().unwrap());
+    assert_eq!(installed.ask(hers).status(), 200);
+}
+
+#[test]
+fn the_health_check_answers_on_a_loopback_name_alone_and_to_a_get_alone() {
+    let installed = Installed::new();
+    installed.front.started();
+    let by_public_name = request(Method::GET, "/healthz", &[], &[]);
+    assert_eq!(installed.ask(by_public_name).status(), 403);
+    let mut rebound = health_check();
+    rebound.headers_mut().insert("host", "rebound.example.test".parse().unwrap());
+    assert_eq!(installed.ask(rebound).status(), 403);
+    let mut posted = health_check();
+    *posted.method_mut() = Method::POST;
+    assert_eq!(installed.ask(posted).status(), 405);
+    let mut head = health_check();
+    *head.method_mut() = Method::HEAD;
+    assert_eq!(installed.ask(head).status(), 405);
+}

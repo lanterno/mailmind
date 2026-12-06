@@ -15,6 +15,9 @@ loopback still reaches its route.
 Each walk runs twice: on the server as one person's (`app`), and as a webmail install's in people mode with ada signed
 in (served.served_people), where the front hands each request to her App with her session's CSRF token. There the
 public name is walked too: a wrong one is refused on every route, and the right one reaches each route, with HSTS.
+
+The health check (`HEALTH`) is the one route a public name never reaches, in either: it answers on loopback alone, with
+no session, so by the public name it is refused in its own words, and the walks by that name leave it to its own row.
 test_http_people.py walks the routes with no one signed in.
 """
 import hashlib
@@ -38,6 +41,9 @@ PERIMETER = {BAD_HOST, CROSS_SITE, NOT_THE_PAGE, NO_ORIGIN, BAD_TOKEN}
 
 # A route the walk names by a value that is there, so the route's own "not found" can't be taken for no route at all.
 THERE = {"/assets/1": "/" + tiny_build.SCRIPT}
+# The route that answers on loopback alone, and what it says by the public name.
+HEALTH = ("GET", "/healthz")
+LOOPBACK_ALONE = "the health check answers on this machine alone"
 
 
 def image(site):
@@ -320,7 +326,7 @@ def test_without_a_public_name_that_name_is_refused_on_every_route(app, world):
 def test_an_honest_request_by_the_public_name_gets_401_with_hsts_until_sign_in_exists(named_app, world):
     """Nothing signs anyone in yet (#98), so by the public name every route fails closed."""
     since = world.mark()
-    wrong = [(method, path, r) for method, path in [*routes(), ("GET", "/no-such-page")]
+    wrong = [(method, path, r) for method, path in [*routes(), ("GET", "/no-such-page")] if (method, path) != HEALTH
              if (r := knock(named_app, method, path, by_the_public_name())).problem() != SIGN_IN_FIRST
              or r.status != 401 or r.headers.get("strict-transport-security") != HSTS]
     assert wrong == []
@@ -354,9 +360,21 @@ def test_in_people_mode_a_wrong_name_is_refused_on_every_route(webmail):
 
 
 def test_in_people_mode_the_public_name_reaches_every_route_with_hsts(webmail):
-    missed = [(method, path, r) for method, path in routes()
+    missed = [(method, path, r) for method, path in routes() if (method, path) != HEALTH
               if (r := knock(webmail, method, path, by_the_public_name())).refused_by_the_perimeter() or r.no_route()
               or r.status == 401 or r.headers.get("location", "").startswith("/auth/") or r.status >= 500 or r.headers.get("strict-transport-security") != HSTS]
     assert missed == []
     assert knock(webmail, "GET", f"/api/{ODDLY['GET']}", by_the_public_name()).from_a_route()
     assert knock(webmail, "POST", f"/api/{ODDLY['POST']}", by_the_public_name()).from_a_route()
+
+
+@pytest.mark.parametrize("serving", ["named_app", "webmail"])
+def test_the_health_check_answers_by_a_loopback_name_alone(request, serving):
+    """By the public name it is refused, with HSTS, whoever asks; by loopback it answers, a session or none."""
+    server = request.getfixturevalue(serving)
+    refused = knock(server, *HEALTH, by_the_public_name())
+    assert (refused.status, refused.problem()) == (403, problems.blank(403, LOOPBACK_ALONE))
+    assert refused.headers.get("strict-transport-security") == HSTS
+    for headers in ({}, {"Cookie": None, "X-CSRF-Token": None}, {"Host": f"localhost:{server.port}"}):
+        answered = knock(server, *HEALTH, headers)
+        assert answered.status == 200 and answered.headers.get("cache-control") == "no-store", headers
