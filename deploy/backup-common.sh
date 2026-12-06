@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # What backup.sh and restore.sh share, sourced by both from this folder (deploy/): backup.env's settings, the
-# repository's password, and restic run in compose.yaml's `backup` or `restore` service. Never run on its own.
+# repository's password, and restic run in compose.yaml's `backup` or `restore` service; and the nightly backup's timer,
+# which install.sh and restore.sh switch on. Never run on its own.
 #
 # The repository's password is HMAC-SHA256 of "mailmind-backup-v1" under the install key (deploy/install-key, 64 hex
 # digits: the 32 bytes they write), as 64 hex digits. It is made here from the key with openssl's SHA-256 alone, so the
@@ -89,4 +90,27 @@ backup_restic() {
   # shellcheck disable=SC2086 # $mount is one --volume=… without spaces, or nothing
   docker compose --profile "$service" run --rm --no-deps -T $mount \
     --volume="$password:$BACKUP_PASSWORD_IN:ro" "$service" "$@" < /dev/null
+}
+
+# The nightly backup (backup.sh), once deploy/backup.env names where it goes: its systemd service and timer written for
+# this folder, and the timer on. Without backup.env, nothing; without systemd, said. The script that sources this gives
+# it `say`, `fail` and EXIT_FAILED.
+backup_timer_on() {
+  local here unit
+  [ -f backup.env ] || return 0
+  chmod 600 backup.env
+  if ! command -v systemctl > /dev/null; then
+    say "deploy/backup.env is here, but this server has no systemd: run deploy/backup.sh each night some other way."
+    return 0
+  fi
+  here=$(pwd -P)
+  [[ $here =~ ^/[A-Za-z0-9._/-]+$ ]] || fail "$EXIT_FAILED" "the nightly backup's units can't name this folder: $here"
+  for unit in mailmind-backup.service mailmind-backup.timer; do
+    sed "s|@DEPLOY@|$here|g" "systemd/$unit" > "/etc/systemd/system/$unit.new"
+    chmod 644 "/etc/systemd/system/$unit.new"
+    mv "/etc/systemd/system/$unit.new" "/etc/systemd/system/$unit"
+  done
+  systemctl daemon-reload
+  systemctl enable --now mailmind-backup.timer 2> /dev/null
+  say "The nightly backup is on (systemctl list-timers mailmind-backup.timer says when it runs next)."
 }

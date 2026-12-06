@@ -181,26 +181,13 @@ SAID
   fi
 }
 
-# The nightly backup (backup.sh), once deploy/backup.env names where it goes: its systemd service and timer written
-# for this folder, and the timer on. Without backup.env, nothing; without systemd, said.
+# The nightly backup (backup.sh), once deploy/backup.env names where it goes: backup-common.sh's backup_timer_on,
+# sourced only then, so an install with no backup needs none of it.
 backups_on() {
-  local here unit
   [ -f backup.env ] || return 0
-  chmod 600 backup.env
-  if ! command -v systemctl > /dev/null; then
-    say "deploy/backup.env is here, but this server has no systemd: run deploy/backup.sh each night some other way."
-    return 0
-  fi
-  here=$(pwd -P)
-  [[ $here =~ ^/[A-Za-z0-9._/-]+$ ]] || fail "$EXIT_FAILED" "the nightly backup's units can't name this folder: $here"
-  for unit in mailmind-backup.service mailmind-backup.timer; do
-    sed "s|@DEPLOY@|$here|g" "systemd/$unit" > "/etc/systemd/system/$unit.new"
-    chmod 644 "/etc/systemd/system/$unit.new"
-    mv "/etc/systemd/system/$unit.new" "/etc/systemd/system/$unit"
-  done
-  systemctl daemon-reload
-  systemctl enable --now mailmind-backup.timer 2> /dev/null
-  say "The nightly backup is on (systemctl list-timers mailmind-backup.timer says when it runs next)."
+  # shellcheck source=backup-common.sh source-path=SCRIPTDIR
+  . ./backup-common.sh
+  backup_timer_on
 }
 
 # --- An update ---------------------------------------------------------------------------------------------------

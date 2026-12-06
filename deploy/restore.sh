@@ -12,7 +12,8 @@
 #      and not the live databases they were taken of;
 #   5. checks what the next start's migrations do to each person's database (`db check-upgrade --all-people`), and
 #      stops unless it passes;
-#   6. starts everything as compose.yaml runs it, and waits for Stalwart and MailMind to answer.
+#   6. starts everything as compose.yaml runs it, and waits for Stalwart and MailMind to answer;
+#   7. switches the nightly backup on, as install.sh does (backup-common.sh's backup_timer_on).
 # The volumes keep install.sh's mark, so install.sh afterwards updates this install, and never sets it up again. People
 # sign in again: their sessions were in memory.
 #
@@ -121,4 +122,6 @@ until curl -s -o /dev/null http://127.0.0.1:8080/healthz/live \
   [ "$tries" -le 300 ] || fail "$EXIT_FAILED" "Stalwart or MailMind didn't start: docker compose logs says why"
   sleep 1
 done
+# The nightly backup on again: a restore onto a new server has no timer yet.
+backup_timer_on
 say "Restored: Stalwart, MailMind and Caddy run as compose.yaml says, on the backup's data. People sign in again."
