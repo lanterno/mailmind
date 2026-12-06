@@ -11,6 +11,7 @@ test_http_people_unsubscribe.py says what a person's App reaches beyond the mail
 holds the same against Stalwart itself.
 """
 import email
+import email.policy
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -19,7 +20,8 @@ import pytest
 import conftest
 import install_mail
 import problems
-from install_mail import ADA, BOB, message, signed_in, subjects, synced
+from fictional_pdf import a_pdf
+from install_mail import ADA, BOB, inbox, message, signed_in, subjects, synced
 
 # core/crates/mm-accounts/src/directory.rs: what a webmail person adding an account is told.
 ONLY_PROVISIONED = "this webmail reads only the mailbox you signed in with"
@@ -132,3 +134,20 @@ def test_a_person_adds_no_other_account(webmail):
     assert (r.status, r.json) == (400, problems.refused(ONLY_PROVISIONED))
     assert [a["email"] for a in ada.get("/api/accounts").json["accounts"]] == [ADA]
     assert password_logins(webmail) == [], "nothing tried the other account"
+
+
+def test_a_persons_pdf_previews_as_its_pages_drawn(webmail):
+    """A person's App starts no program of the world's (`PersonOutside`); what draws a PDF is the server started again
+    by itself, so a person's PDF previews as anyone's does."""
+    sent = email.message_from_bytes(message(ADA, "The invoice"), policy=email.policy.default)
+    sent.add_attachment(a_pdf(pages=2), maintype="application", subtype="pdf", filename="invoice.pdf")
+    webmail.imap.deliver(ADA, "INBOX", bytes(sent))
+    ada = signed_in(webmail, ADA)
+    synced(webmail, ada)
+    [item] = inbox(ada, ADA)
+    copy = {"key": item["key"], "folder": "INBOX", "uid": item["uid"]}
+    [part] = ada.get("/api/message/body?" + urlencode(copy)).json["attachments"]
+    r = ada.get("/api/message/attachment/preview.html?" + urlencode({**copy, "part_id": part["part_id"]}))
+    assert r.status == 200, r
+    body = r.body.decode()
+    assert body.count('<img alt="Page ') == 2 and "data:image/png;base64," in body

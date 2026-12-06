@@ -1,10 +1,12 @@
 """A preview of a stranger's attachment (GET /api/message/attachment/preview.html): only a raster image gets past it, told
-by its bytes, in a document that can run nothing and reach nothing; anything else is a note saying so, and never its
-own bytes. What names no copy or no part, and a failure, are documents under the same policy.
+by its bytes, or a PDF's first pages as the server drew them, in a document that can run nothing and reach nothing;
+anything else is a note saying so, and never its own bytes. What names no copy or no part, and a failure, are documents
+under the same policy.
 
-core/crates/mm-content/tests/frame.rs holds how an image is told by its bytes and the document a preview is, and
-core/crates/mm-discovery/tests/documents.rs which files the Document Hub offers a preview of; here the route is held to
-its refusals and its headers, from a message delivered to the world's server.
+core/crates/mm-content/tests/frame.rs holds how an image is told by its bytes and the document a preview is,
+core/crates/mm-content/tests/pdf.rs and core/crates/mm-server/tests/pdf_pages.rs how a PDF is drawn and the child that
+draws it, and core/crates/mm-discovery/tests/documents.rs which files the Document Hub offers a preview of; here the
+route is held to its refusals and its headers, from a message delivered to the world's server.
 """
 import base64
 import re
@@ -14,6 +16,7 @@ from email.message import EmailMessage
 import pytest
 
 import stored
+from fictional_pdf import a_pdf
 from fixtures import world as w
 from server_constants import PAGE_POLICY
 
@@ -33,8 +36,10 @@ NO_PREVIEW = "This file can’t be previewed. Download it to see it."
 PREVIEW_FAILED = "Couldn’t load this file."
 # mm-mailbox, bodies.rs: PREVIEW_NOT_REACHED, when the file's mail server didn't answer.
 PREVIEW_NOT_REACHED = "Couldn’t load this file: its mail server didn’t answer in time. Try again in a moment."
-# mm-mailbox, bodies.rs: PREVIEW_MAX_BYTES, the most a preview holds of one image.
+# mm-mailbox, bodies.rs: PREVIEW_MAX_BYTES, the most a preview holds of one image, and the largest PDF it draws.
 PREVIEW_MAX_BYTES = 10 << 20
+# mm-content, pdf.rs: PAGES, the most pages a PDF's preview draws.
+PAGES = 3
 
 
 def with_a_file(app, world, data, filename="photo.png", maintype="image", subtype="png"):
@@ -201,11 +206,67 @@ def test_a_file_that_gets_no_preview_downloads_as_a_file_that_nothing_may_run(ap
     assert r.headers["x-content-type-options"] == "nosniff" and r.headers["x-frame-options"] == "DENY"
 
 
-def test_the_hub_offers_a_preview_only_of_an_image_of_those_kinds(app, world):
+def test_the_hub_offers_a_preview_only_of_an_image_of_those_kinds_or_a_pdf(app, world):
     png = with_a_file(app, world, PNG)
     svg = with_a_file(app, world, SVG, "logo.svg", "image", "svg+xml")
-    pdf = with_a_file(app, world, b"%PDF-1.4 x", "a.pdf", "application", "pdf")
+    pdf = with_a_file(app, world, a_pdf(), "a.pdf", "application", "pdf")
     named = {d["filename"]: d for d in app.get("/api/documents?limit=1000").json["docs"]}
     assert named["photo.png"]["preview"] == "/api/message/attachment/preview.html?" + urllib.parse.urlencode(png)
-    assert named["logo.svg"]["preview"] is None and named["a.pdf"]["preview"] is None
-    assert svg["uid"] != pdf["uid"]
+    assert named["a.pdf"]["preview"] == "/api/message/attachment/preview.html?" + urllib.parse.urlencode(pdf)
+    assert named["logo.svg"]["preview"] is None and svg["uid"] != pdf["uid"]
+
+
+def pictures(body):
+    """The pages a preview's document shows, each a PNG's bytes, in order."""
+    found = re.findall(r'<img alt="Page (\d+)" src="data:image/png;base64,([A-Za-z0-9+/=]+)">', body)
+    assert [int(n) for n, _ in found] == list(range(1, len(found) + 1))
+    return [base64.b64decode(data) for _, data in found]
+
+
+def drawn_width(png):
+    assert png.startswith(b"\x89PNG\r\n\x1a\n") and png[12:16] == b"IHDR"
+    return int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+
+
+def test_a_pdf_comes_as_its_pages_drawn_and_nothing_of_its_own(app, world):
+    pdf = a_pdf(pages=2, width=200, height=260)
+    r = preview(app, with_a_file(app, world, pdf, "invoice.pdf", "application", "pdf"))
+    assert r.status == 200 and r.headers["content-type"] == "text/html; charset=utf-8"
+    assert r.headers["content-security-policy"] == THE_POLICY and r.headers["x-frame-options"] == "SAMEORIGIN"
+    body = r.body.decode()
+    pages = pictures(body)
+    assert len(pages) == 2 and body.count("<img") == 2
+    assert drawn_width(pages[0]) == (800, 1040)             # 200 by 260 points, drawn four times over at most
+    assert NO_PREVIEW not in body and "Download it to see the rest" not in body
+    assert "<script" not in body.lower() and "<embed" not in body and "<object" not in body and "<iframe" not in body
+    assert base64.b64encode(pdf[:30]).decode() not in body and "%PDF" not in body
+
+
+def test_a_long_pdf_draws_its_first_pages_and_says_how_many_more(app, world):
+    r = preview(app, with_a_file(app, world, a_pdf(pages=5), "report.pdf", "application", "pdf"))
+    body = r.body.decode()
+    assert r.status == 200 and len(pictures(body)) == PAGES
+    assert f"Pages 1–{PAGES} of 5. Download it to see the rest." in body
+
+
+def test_a_pdf_is_its_bytes_and_not_what_the_sender_called_it(app, world):
+    for filename, maintype, subtype in (("scan.png", "image", "png"), ("notes", "application", "octet-stream")):
+        r = preview(app, with_a_file(app, world, a_pdf(), filename, maintype, subtype))
+        assert r.status == 200 and len(pictures(r.body.decode())) == 1, filename
+
+
+@pytest.mark.parametrize("data", [
+    b"%PDF-1.7\n" + b"\x00" * 64,                         # a signature and nothing a reader can take for a PDF
+    a_pdf()[:120],                                       # cut short before its first page
+    b" " + a_pdf(),                                      # a PDF's signature anywhere but the start is no PDF
+    a_pdf().replace(b"/Count 1", b"/Count 0").replace(b"/Kids [3 0 R]", b"/Kids []"),   # no page to draw
+], ids=["only a signature", "cut short", "after a space", "no pages"])
+def test_a_pdf_that_wont_draw_is_a_note(app, world, data):
+    assert a_note(preview(app, with_a_file(app, world, data, "broken.pdf", "application", "pdf")))
+
+
+def test_too_large_a_pdf_is_a_note_and_is_never_drawn(app, world):
+    pdf = a_pdf()
+    over = pdf + b"%" * (PREVIEW_MAX_BYTES + 1 - len(pdf))
+    r = preview(app, with_a_file(app, world, over, "huge.pdf", "application", "pdf"))
+    assert a_note(r) and len(r.body) < 1000

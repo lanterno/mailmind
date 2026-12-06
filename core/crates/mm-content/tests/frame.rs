@@ -1,6 +1,7 @@
-//! A body as the document its frame loads, and an image as the document its preview loads.
+//! A body as the document its frame loads, and an image or a PDF's pages drawn as the document its preview loads.
 
-use mm_content::frame::{base64, escape, image_type, of_html, of_image, of_text};
+use mm_content::frame::{base64, escape, image_type, of_html, of_image, of_pages, of_text};
+use mm_content::pdf::Pages;
 
 const HEAD: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><base target=\"_blank\"></head>";
 
@@ -48,4 +49,25 @@ fn a_preview_carries_its_image() {
     let doc = of_image(b"GIF89a", "image/gif");
     assert!(doc.starts_with("<!doctype html>"));
     assert!(doc.ends_with("<body><img alt=\"\" src=\"data:image/gif;base64,R0lGODlh\"></body></html>"));
+}
+
+fn pages(shown: u8, count: usize) -> Pages {
+    Pages { pictures: (0..shown).map(|n| vec![0x89, b'P', b'N', b'G', n]).collect(), count }
+}
+
+#[test]
+fn a_pdfs_pages_are_each_a_picture_in_the_document() {
+    let doc = of_pages(&pages(2, 2));
+    assert!(doc.starts_with("<!doctype html>"));
+    assert!(doc.contains(&format!("<img alt=\"Page 1\" src=\"data:image/png;base64,{}\">", base64(b"\x89PNG\x00"))));
+    assert!(doc.contains(&format!("<img alt=\"Page 2\" src=\"data:image/png;base64,{}\">", base64(b"\x89PNG\x01"))));
+    assert_eq!(doc.matches("<img").count(), 2);
+    assert!(!doc.contains("<p>"), "every page is shown, so nothing is said of the rest");
+    assert!(!doc.contains("<script") && !doc.contains("src=\"http") && !doc.contains("url("));
+}
+
+#[test]
+fn a_pdf_with_more_pages_says_how_many_the_download_holds() {
+    assert!(of_pages(&pages(3, 12)).contains("<p>Pages 1\u{2013}3 of 12. Download it to see the rest.</p>"));
+    assert!(of_pages(&pages(1, 4)).contains("<p>Page 1 of 4. Download it to see the rest.</p>"));
 }

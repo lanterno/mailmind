@@ -21,3 +21,8 @@ pdf = ["dep:hayro"]
 
 [lints]
 workspace = true
+
+# How a PDF is drawn: only with the renderer, which `cargo test --workspace` builds with since mm-server turns it on.
+[[test]]
+name = "pdf"
+required-features = ["pdf"]

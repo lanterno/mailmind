@@ -9,6 +9,7 @@ import pytest
 from axe_playwright_python.sync_playwright import Axe
 from playwright.sync_api import expect
 
+from fictional_pdf import a_pdf
 from fixtures import world as w
 
 pytestmark = pytest.mark.browser
@@ -128,12 +129,35 @@ def test_an_image_previews_in_place_in_a_frame_that_can_do_nothing(page, app, wo
     clean(page)
 
 
-def test_a_file_that_isnt_an_image_offers_no_preview(page, app, world):
-    a_stored_file(app, world, b"%PDF-1.4 x", "paper.pdf", "application", "pdf")
-    a_stored_file(app, world, b'<svg xmlns="http://www.w3.org/2000/svg"/>', "logo.svg", "image", "svg+xml")
+def test_a_pdf_previews_in_place_as_its_pages_drawn_in_a_frame_that_can_do_nothing(page, app, world):
+    a_stored_file(app, world, a_pdf(pages=4), "paper.pdf", "application", "pdf")
     docs(page)
-    expect(page.locator(".doc-row", has_text="paper.pdf")).to_have_count(1)
-    expect(page.get_by_role("button", name=re.compile("Preview"))).to_have_count(0)
+    button = page.get_by_role("button", name="Preview paper.pdf")
+    with page.pw.expect_response(re.compile(r"/api/message/attachment/preview\.html")) as answer:
+        button.click()
+    assert answer.value.status == 200
+    frame = page.locator("iframe.doc-preview")
+    expect(frame).to_have_attribute("sandbox", "")
+    expect(frame).to_have_attribute("title", "Preview of paper.pdf")
+    assert page.pw.evaluate("document.querySelector('iframe.doc-preview').contentDocument") is None   # no origin to share
+    inside = page.frame_locator("iframe.doc-preview")
+    expect(inside.get_by_role("img", name="Page 1")).to_be_visible(timeout=10000)
+    expect(inside.locator("img")).to_have_count(3)
+    expect(inside.get_by_text("Pages 1–3 of 4. Download it to see the rest.")).to_be_visible()
+    width = inside.get_by_role("img", name="Page 1").evaluate("i => i.naturalWidth")
+    assert width > 0, "the page was drawn, not a broken picture"
+    clean(page)
+
+
+def test_a_file_that_isnt_an_image_or_a_pdf_offers_no_preview(page, app, world):
+    a_stored_file(app, world, b'<svg xmlns="http://www.w3.org/2000/svg"/>', "logo.svg", "image", "svg+xml")
+    a_stored_file(app, world, b"PK\x03\x04 not much of an archive", "files.zip", "application", "zip")
+    docs(page)
+    for name in ("logo.svg", "files.zip"):
+        row = page.locator(".doc-row", has_text=name)
+        expect(row).to_have_count(1)
+        expect(row.get_by_role("link", name=f"Download {name}")).to_have_count(1)
+        expect(row.get_by_role("button", name=re.compile("Preview"))).to_have_count(0)
     clean(page)
 
 
@@ -298,7 +322,7 @@ def test_a_file_opens_its_mail_and_downloads_from_its_link(page, app, world):
     row = page.locator(".doc-row", has_text="invoice.pdf")
     link = row.get_by_role("link", name="Download invoice.pdf")
     expect(link).to_have_attribute("download", "invoice.pdf")
-    row.get_by_role("button").click()
+    row.get_by_role("button", name=re.compile(r"^invoice\.pdf")).click()      # the file, and not its preview
     expect(page.locator(".rd-subj")).to_have_text("Your receipt for order 1042")
     expect(row).to_be_visible()                                 # the Hub stays beside what it opened
     assert "/documents?" in page.where()

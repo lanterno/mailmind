@@ -36,11 +36,17 @@ fn what_kind_of_file_by_type_and_by_name() {
 }
 
 #[test]
-fn a_preview_is_offered_for_an_image_by_its_type_or_its_name_where_the_type_says_nothing() {
+fn a_preview_is_offered_for_an_image_or_a_pdf_by_its_type_or_its_name_where_the_type_says_nothing() {
     assert!(previewable("image/PNG; name=x", "x"));
     assert!(previewable("application/octet-stream", "a.jpeg"));
     assert!(!previewable("image/svg+xml", "a.svg"));
-    assert!(!previewable("application/pdf", "a.png"));
+    assert!(previewable("application/pdf", "a.png"));
+    assert!(previewable("Application/PDF; name=\"x\"", "x"));
+    assert!(previewable("application/octet-stream", "Plan.PDF"));
+    assert!(previewable("", "plan.pdf"));
+    assert!(!previewable("application/octet-stream", "pdf"));
+    assert!(!previewable("application/x-pdf-ish", "a.doc"));
+    assert!(!previewable("application/msword", "a.pdf"));
 }
 
 #[test]
