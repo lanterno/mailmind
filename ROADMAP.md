@@ -34,12 +34,16 @@ L = a week-plus.
   [#53](https://github.com/lanterno/mailmind/issues/53) — A first scan reads every message's first 64 KiB
   (`mm_mailbox::ingest::HEAD_BYTES`) for its preview, mail past 30 days too, which nothing summarizes unasked and whose
   preview needs far less. Read a smaller opening there, and leave the rest to the backfill or to opening it.
-- **The Mac and iPhone apps' words for a move the server refuses after its answer** · low value · effort S ·
-  [#80](https://github.com/lanterno/mailmind/issues/80) — a move is answered once it is accepted and tried after
-  (`Filing::try_accepted`), and a refusal then comes as `commands-changed` with `given_back: {op, why}`, which the page
-  says in a toast (`givenBackWords`). The Mac app (`Verbs`' `comeBack`, `Composing`'s event loop) and the iPhone app
-  (`MobileMail`) read their lists and the outbox panel again, which says why, but say nothing at the moment: have them
-  say it as the page does.
+- **A move's try that yields to the next message's body, and the Mac and iPhone apps' words for a later refusal** ·
+  low value · effort S · [#80](https://github.com/lanterno/mailmind/issues/80) — a move is answered once it is
+  accepted and tried after (`Filing::try_accepted`), behind a body read already waiting for the account's gate
+  (`Priority::AfterUser`). A body asked a moment after the answer, once the try has taken the free gate, still waits
+  for the try's whole exchange with the server (`MailCommands::submit_after_answer`), which the page's prefetch of the
+  next two bodies (`prefetchNext`) mostly hides: have the try yield to a person's read that comes just after it, and
+  test that the body comes back first with the move's try held. A refusal then comes as `commands-changed` with
+  `given_back: {op, why}`, which the page says in a toast (`givenBackWords`). The Mac app (`Verbs`' `comeBack`,
+  `Composing`'s event loop) and the iPhone app (`MobileMail`) read their lists and the outbox panel again, which says
+  why, but say nothing at the moment: have them say it as the page does.
 - **A new database's key refused once on CI's Linux** · low value · effort S ·
   [#70](https://github.com/lanterno/mailmind/issues/70) — `Store::open` on a new file failed with SQLCipher's catch-all
   keying error once, with four other tests keying databases beside it. Find what can fail when several connections are
@@ -181,5 +185,6 @@ implementation.
    ([#96](https://github.com/lanterno/mailmind/issues/96)); then the phases after it in order.
 2. **Developer ID signing** (medium) — the Mac app signed and notarized
    ([#42](https://github.com/lanterno/mailmind/issues/42)), which a developer with an Apple account is doing.
-3. **The Mac and iPhone apps' words for a move refused after its answer** (low) — the page says so in a toast; the
-   apps show it only in the outbox panel ([#80](https://github.com/lanterno/mailmind/issues/80)).
+3. **The rest of answering a move once accepted** (low) — its try still holds up a body asked just after it, and the
+   Mac and iPhone apps show a later refusal only in the outbox panel, where the page says so in a toast
+   ([#80](https://github.com/lanterno/mailmind/issues/80)).

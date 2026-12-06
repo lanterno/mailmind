@@ -13,8 +13,9 @@
   `/api/bulk/*`) is answered once it is accepted, never once the server has answered: the answer has the verb's word,
   `status: accepted` and whether Undo can take it back, and `Filing::try_accepted` tries it after, as work the request
   set going (`Work::spawn`, which a stop and a test's `settle` wait for). That try (`MailCommands::submit_after_answer`)
-  waits behind what a person waits for on the gate (`Priority::AfterUser`), so the next message's body is read first,
-  and tells what became of it through the events the clients read: a landing as `commands-changed`, a wait as
+  waits behind what a person waits for on the gate (`Priority::AfterUser`), so a body read already waiting for the gate
+  goes first; one asked once the try has taken a free gate still waits for the try's exchange with the server (#80
+  keeps that open). It tells what became of it through the events the clients read: a landing as `commands-changed`, a wait as
   `outbox` (the tray), and a refusal as `commands-changed` with `given_back: {op, why}`, the tray's words, which the
   page says in a toast. A flag change, a plan's moves, a sweep, Tidy's run and a block's trash still wait for their try
   (`MailCommands::submit`).
@@ -22,7 +23,10 @@
   someone waits for (`Outcome::wont_happen`: `refused`, `no_folder` or a removed account) leaves nothing behind: they
   hear of it, the message is as it was, and the undo entry and the row go. Where nobody is waiting, on the worker and
   in a try after its answer, a refusal, a give-up or a removed account puts the row in `error`, for the tray, gives the
-  message back (`give_back`) and publishes `MailboxEvent::Restored`, saying the change's kind and why. Undo of a move not yet applied gives it back too, and so does a Discard. One a try may have reached
+  message back (`give_back`) and publishes `MailboxEvent::Restored`, saying the change's kind and why. A try after its
+  answer also takes the move's undo entry off, since its asker is told it never happened, and a `no_folder` there
+  leaves nothing in the tray, as no Retry would find a folder: once one of a request's moves meets it, the rest of that
+  account's are given back with no server asked (`MailCommands::forgo`), and the one event is all that is told. Undo of a move not yet applied gives it back too, and so does a Discard. One a try may have reached
   the server with (`begun`, its answer lost) is put back there first (`MailCommands::withdraw`, `ServerOps::put_back`):
   moved back if it moved, or its original's `\Deleted` taken off and the try's copy removed if only that far, and
   listed only where the server has it. A server that can't be asked leaves the change waiting (Discard's 502).
