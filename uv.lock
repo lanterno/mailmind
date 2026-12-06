@@ -436,6 +436,7 @@ source = { virtual = "." }
 [package.dev-dependencies]
 dev = [
     { name = "axe-playwright-python" },
+    { name = "cryptography" },
     { name = "pip-audit" },
     { name = "playwright" },
     { name = "pytest" },
@@ -455,6 +456,7 @@ release = [
 [package.metadata.requires-dev]
 dev = [
     { name = "axe-playwright-python", specifier = ">=0.1.8" },
+    { name = "cryptography", specifier = ">=50.0.2" },
     { name = "pip-audit", specifier = ">=2.10.1" },
     { name = "playwright", specifier = ">=1.64.1" },
     { name = "pytest", specifier = ">=9.2.0" },
