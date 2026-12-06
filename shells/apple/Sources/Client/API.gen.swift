@@ -376,6 +376,150 @@ extension API {
         }
     }
 
+    /// Whether the install's AI key is set now; never the key.
+    public struct AdminAiKey: Codable, Hashable, Sendable {
+        public var aiKeySet: Bool
+        public var ok: Bool
+
+        public init(aiKeySet: Bool, ok: Bool) {
+            self.aiKeySet = aiKeySet
+            self.ok = ok
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case aiKeySet = "ai_key_set"
+            case ok
+        }
+    }
+
+    /// The install's AI key, as typed or pasted: one line, at most 512 characters.
+    public struct AdminAiKeyBody: Codable, Hashable, Sendable {
+        public var key: String
+
+        public init(key: String) {
+            self.key = key
+        }
+    }
+
+    /// Whose daily AI limit, by their address, and the dollars it is (above 0, at most 1000), or null for the install's default.
+    public struct AdminLimitBody: Codable, Hashable, Sendable {
+        public var dailyLimitUsd: Double?
+        public var email: String
+
+        public init(dailyLimitUsd: Double? = nil, email: String) {
+            self.dailyLimitUsd = dailyLimitUsd
+            self.email = email
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case dailyLimitUsd = "daily_limit_usd"
+            case email
+        }
+    }
+
+    /// The person's daily AI limit now in force, in dollars.
+    public struct AdminLimitSet: Codable, Hashable, Sendable {
+        public var aiDailyLimitUsd: Double
+        public var ok: Bool
+
+        public init(aiDailyLimitUsd: Double, ok: Bool) {
+            self.aiDailyLimitUsd = aiDailyLimitUsd
+            self.ok = ok
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case aiDailyLimitUsd = "ai_daily_limit_usd"
+            case ok
+        }
+    }
+
+    /// The install's people as its directory lists them (`complete` false when the listing couldn't be had whole), what everyone may spend on AI in a day unless the admin set otherwise, how many days a removed person's mail is kept, and whether the install's AI key is set.
+    public struct AdminPeople: Codable, Hashable, Sendable {
+        public var aiDailyLimitUsdDefault: Double
+        public var aiKeySet: Bool
+        public var complete: Bool
+        public var people: [AdminPerson]
+        public var retentionDays: Int
+
+        public init(aiDailyLimitUsdDefault: Double, aiKeySet: Bool, complete: Bool, people: [AdminPerson], retentionDays: Int) {
+            self.aiDailyLimitUsdDefault = aiDailyLimitUsdDefault
+            self.aiKeySet = aiKeySet
+            self.complete = complete
+            self.people = people
+            self.retentionDays = retentionDays
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case aiDailyLimitUsdDefault = "ai_daily_limit_usd_default"
+            case aiKeySet = "ai_key_set"
+            case complete
+            case people
+            case retentionDays = "retention_days"
+        }
+    }
+
+    /// One person the install's directory lists (`routes::admin`): their address, whether they hold the built-in Admin role or are disabled, whether their mail is open here now, whether every account of theirs syncs well (null while their mail isn't open, or holds no account), the bytes their mail takes and may take (null: no limit of its own), what their AI cost today in micro-dollars (null while their mail isn't open) and the most they may spend on AI in a day.
+    public struct AdminPerson: Codable, Hashable, Sendable {
+        public var admin: Bool
+        public var aiDailyLimitUsd: Double
+        public var aiSpentTodayMicros: Int?
+        public var disabled: Bool
+        public var email: String
+        public var opened: Bool
+        public var quotaBytes: Int?
+        public var syncHealthy: Bool?
+        public var usedBytes: Int
+
+        public init(admin: Bool, aiDailyLimitUsd: Double, aiSpentTodayMicros: Int? = nil, disabled: Bool, email: String, opened: Bool, quotaBytes: Int? = nil, syncHealthy: Bool? = nil, usedBytes: Int) {
+            self.admin = admin
+            self.aiDailyLimitUsd = aiDailyLimitUsd
+            self.aiSpentTodayMicros = aiSpentTodayMicros
+            self.disabled = disabled
+            self.email = email
+            self.opened = opened
+            self.quotaBytes = quotaBytes
+            self.syncHealthy = syncHealthy
+            self.usedBytes = usedBytes
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case admin
+            case aiDailyLimitUsd = "ai_daily_limit_usd"
+            case aiSpentTodayMicros = "ai_spent_today_micros"
+            case disabled
+            case email
+            case opened
+            case quotaBytes = "quota_bytes"
+            case syncHealthy = "sync_healthy"
+            case usedBytes = "used_bytes"
+        }
+    }
+
+    /// How many days a removed person's mail is kept now.
+    public struct AdminRetention: Codable, Hashable, Sendable {
+        public var ok: Bool
+        public var retentionDays: Int
+
+        public init(ok: Bool, retentionDays: Int) {
+            self.ok = ok
+            self.retentionDays = retentionDays
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case ok
+            case retentionDays = "retention_days"
+        }
+    }
+
+    /// How many days a removed person's mail is kept: 7 to 3650.
+    public struct AdminRetentionBody: Codable, Hashable, Sendable {
+        public var days: Int
+
+        public init(days: Int) {
+            self.days = days
+        }
+    }
+
     public struct AiCosts: Codable, Hashable, Sendable {
         public var batch: Batch
         public var days: [DayCost]
@@ -7503,6 +7647,8 @@ extension API {
         public enum AccountsBridgePassword {}
         /// GET /api/accounts/preset
         public enum AccountsPreset {}
+        /// GET /api/admin/people
+        public enum AdminPeople {}
         /// GET /api/ai/draft-ahead
         public enum AiDraftAhead {}
         /// GET /api/ai/key
@@ -7624,6 +7770,14 @@ extension API {
         public enum AccountsTest {}
         /// POST /api/accounts/trust-cert
         public enum AccountsTrustCert {}
+        /// POST /api/admin/ai-key
+        public enum AdminAiKey {}
+        /// POST /api/admin/ai-key/clear
+        public enum AdminAiKeyClear {}
+        /// POST /api/admin/people/limit
+        public enum AdminPeopleLimit {}
+        /// POST /api/admin/retention
+        public enum AdminRetention {}
         /// POST /api/ai/ask
         public enum AiAsk {}
         /// POST /api/ai/do-confirm
@@ -7801,6 +7955,11 @@ extension API.Get.AccountsBridgePassword: GetRoute {
 extension API.Get.AccountsPreset: GetRoute {
     public static let path = "/api/accounts/preset"
     public typealias Answer = API.PresetFound
+}
+
+extension API.Get.AdminPeople: GetRoute {
+    public static let path = "/api/admin/people"
+    public typealias Answer = API.AdminPeople
 }
 
 extension API.Get.AiDraftAhead: GetRoute {
@@ -8103,6 +8262,30 @@ extension API.Post.AccountsTrustCert: PostRoute {
     public static let path = "/api/accounts/trust-cert"
     public typealias Answer = API.Trusted
     public typealias Body = API.NamesAnAccount
+}
+
+extension API.Post.AdminAiKey: PostRoute {
+    public static let path = "/api/admin/ai-key"
+    public typealias Answer = API.AdminAiKey
+    public typealias Body = API.AdminAiKeyBody
+}
+
+extension API.Post.AdminAiKeyClear: PostRoute {
+    public static let path = "/api/admin/ai-key/clear"
+    public typealias Answer = API.AdminAiKey
+    public typealias Body = API.NoBody
+}
+
+extension API.Post.AdminPeopleLimit: PostRoute {
+    public static let path = "/api/admin/people/limit"
+    public typealias Answer = API.AdminLimitSet
+    public typealias Body = API.AdminLimitBody
+}
+
+extension API.Post.AdminRetention: PostRoute {
+    public static let path = "/api/admin/retention"
+    public typealias Answer = API.AdminRetention
+    public typealias Body = API.AdminRetentionBody
 }
 
 extension API.Post.AiAsk: PostRoute {
