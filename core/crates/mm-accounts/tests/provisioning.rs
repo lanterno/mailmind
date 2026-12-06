@@ -207,6 +207,18 @@ fn provisioning_follows_the_install_when_its_ports_move() {
 }
 
 #[test]
+fn a_trash_its_person_named_stands_when_the_installs_ports_move() {
+    let world = world(json!([]));
+    provisioned(&world);
+    let edit = asked(json!({"email": "ada@example.test", "trash": "Deleted Items"}));
+    world.directory.update_account("ada@example.test", &edit).unwrap();
+    let moved = InstallMail { imap_port: 1993, ..mail() };
+    assert_eq!(world.directory.provision("ada@example.test", &moved, &world.heard).unwrap(), Provisioned::Changed);
+    assert_eq!(entries(&world.file)[0]["port"], json!(1993));
+    assert_eq!(world.directory.get("ada@example.test").unwrap().unwrap().trash, "Deleted Items");
+}
+
+#[test]
 fn provisioning_takes_over_an_entry_added_by_hand_and_lets_its_password_go() {
     let world = world(json!([{"email": "ada@example.test", "type": "imap", "host": "imap.example.test",
                               "trash": "Trash", "tls_pins": {"imap.example.test:993": "ab"},
