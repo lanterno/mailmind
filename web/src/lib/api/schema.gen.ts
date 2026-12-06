@@ -240,6 +240,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/ai-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Ai Key
+         * @description The install's AI key, sealed among the install's items, where every person's App reads it at its next call. It is never echoed. Only for a session whose person the directory lists with Stalwart's built-in Admin role (asked again after 60 seconds, or at once when any listing sees it change), and not disabled; anyone else is answered 403, and someone signed out 401. Never cached. It carries the session's CSRF token and this server's Origin, and a session makes at most 30 of the admin's changes a minute (then 429). The log says the change's class, never who it was for or what was set. Answered by a webmail install's front (`routes::admin`), never by a person's App: `x-front` leaves it out of the routes a single App serves.
+         */
+        post: operations["admin_ai_key_api_admin_ai_key_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/ai-key/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Ai Key Clear
+         * @description The install's AI key taken out: every person's AI is off until another is set. Only for a session whose person the directory lists with Stalwart's built-in Admin role (asked again after 60 seconds, or at once when any listing sees it change), and not disabled; anyone else is answered 403, and someone signed out 401. Never cached. It carries the session's CSRF token and this server's Origin, and a session makes at most 30 of the admin's changes a minute (then 429). The log says the change's class, never who it was for or what was set. Answered by a webmail install's front (`routes::admin`), never by a person's App: `x-front` leaves it out of the routes a single App serves.
+         */
+        post: operations["admin_ai_key_clear_api_admin_ai_key_clear_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin People
+         * @description Each person the install's directory lists, and the install's settings. Only for a session whose person the directory lists with Stalwart's built-in Admin role (asked again after 60 seconds, or at once when any listing sees it change), and not disabled; anyone else is answered 403, and someone signed out 401. Never cached. Answered by a webmail install's front (`routes::admin`), never by a person's App: `x-front` leaves it out of the routes a single App serves.
+         */
+        get: operations["admin_people_api_admin_people_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/people/limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Limit
+         * @description What one person, named by their address, may spend on AI in a day: their App holds to it from its next call. Null goes back to the install's default. Only for a session whose person the directory lists with Stalwart's built-in Admin role (asked again after 60 seconds, or at once when any listing sees it change), and not disabled; anyone else is answered 403, and someone signed out 401. Never cached. It carries the session's CSRF token and this server's Origin, and a session makes at most 30 of the admin's changes a minute (then 429). The log says the change's class, never who it was for or what was set. Answered by a webmail install's front (`routes::admin`), never by a person's App: `x-front` leaves it out of the routes a single App serves.
+         */
+        post: operations["admin_limit_api_admin_people_limit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Retention
+         * @description How many days a removed person's mail is kept before it is deleted: at least 7 (fewer is refused) and at most 3650. Only for a session whose person the directory lists with Stalwart's built-in Admin role (asked again after 60 seconds, or at once when any listing sees it change), and not disabled; anyone else is answered 403, and someone signed out 401. Never cached. It carries the session's CSRF token and this server's Origin, and a session makes at most 30 of the admin's changes a minute (then 429). The log says the change's class, never who it was for or what was set. Answered by a webmail install's front (`routes::admin`), never by a person's App: `x-front` leaves it out of the routes a single App serves.
+         */
+        post: operations["admin_retention_api_admin_retention_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/ask": {
         parameters: {
             query?: never;
@@ -2639,6 +2739,102 @@ export interface components {
             addr: string;
             /** Name */
             name: string | null;
+        };
+        /**
+         * AdminAiKey
+         * @description Whether the install's AI key is set now; never the key.
+         */
+        AdminAiKey: {
+            /** Ai Key Set */
+            ai_key_set: boolean;
+            /** Ok */
+            ok: boolean;
+        };
+        /**
+         * AdminAiKeyBody
+         * @description The install's AI key, as typed or pasted: one line, at most 512 characters.
+         */
+        AdminAiKeyBody: {
+            /** Key */
+            key: string;
+        };
+        /**
+         * AdminLimitBody
+         * @description Whose daily AI limit, by their address, and the dollars it is (above 0, at most 1000), or null for the install's default.
+         */
+        AdminLimitBody: {
+            /** Daily Limit Usd */
+            daily_limit_usd: number | null;
+            /** Email */
+            email: string;
+        };
+        /**
+         * AdminLimitSet
+         * @description The person's daily AI limit now in force, in dollars.
+         */
+        AdminLimitSet: {
+            /** Ai Daily Limit Usd */
+            ai_daily_limit_usd: number;
+            /** Ok */
+            ok: boolean;
+        };
+        /**
+         * AdminPeople
+         * @description The install's people as its directory lists them (`complete` false when the listing couldn't be had whole), what everyone may spend on AI in a day unless the admin set otherwise, how many days a removed person's mail is kept, and whether the install's AI key is set.
+         */
+        AdminPeople: {
+            /** Ai Daily Limit Usd Default */
+            ai_daily_limit_usd_default: number;
+            /** Ai Key Set */
+            ai_key_set: boolean;
+            /** Complete */
+            complete: boolean;
+            /** People */
+            people: components["schemas"]["AdminPerson"][];
+            /** Retention Days */
+            retention_days: number;
+        };
+        /**
+         * AdminPerson
+         * @description One person the install's directory lists (`routes::admin`): their address, whether they hold the built-in Admin role or are disabled, whether their mail is open here now, whether every account of theirs syncs well (null while their mail isn't open, or holds no account), the bytes their mail takes and may take (null: no limit of its own), what their AI cost today in micro-dollars (null while their mail isn't open) and the most they may spend on AI in a day.
+         */
+        AdminPerson: {
+            /** Admin */
+            admin: boolean;
+            /** Ai Daily Limit Usd */
+            ai_daily_limit_usd: number;
+            /** Ai Spent Today Micros */
+            ai_spent_today_micros: number | null;
+            /** Disabled */
+            disabled: boolean;
+            /** Email */
+            email: string;
+            /** Opened */
+            opened: boolean;
+            /** Quota Bytes */
+            quota_bytes: number | null;
+            /** Sync Healthy */
+            sync_healthy: boolean | null;
+            /** Used Bytes */
+            used_bytes: number;
+        };
+        /**
+         * AdminRetention
+         * @description How many days a removed person's mail is kept now.
+         */
+        AdminRetention: {
+            /** Ok */
+            ok: boolean;
+            /** Retention Days */
+            retention_days: number;
+        };
+        /**
+         * AdminRetentionBody
+         * @description How many days a removed person's mail is kept: 7 to 3650.
+         */
+        AdminRetentionBody: {
+            /** Days */
+            days: number;
         };
         /** AiCosts */
         AiCosts: {
@@ -8820,6 +9016,442 @@ export interface operations {
             };
             /** @description Bad Gateway */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    admin_ai_key_api_admin_ai_key_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAiKeyBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAiKey"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    admin_ai_key_clear_api_admin_ai_key_clear_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAiKey"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    admin_people_api_admin_people_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPeople"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    admin_limit_api_admin_people_limit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminLimitBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLimitSet"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    admin_retention_api_admin_retention_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminRetentionBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRetention"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
