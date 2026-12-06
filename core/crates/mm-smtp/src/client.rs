@@ -15,12 +15,14 @@ use crate::wire::{Broke, Reply, Wire};
 /// How many challenges AUTH answers before it gives up on the server.
 const MAXCHALLENGE: u32 = 5;
 
-/// The AUTH mechanisms spoken here, in order of preference. CRAM-MD5 isn't one: it would need an MD5 the crate doesn't
-/// have.
+/// The AUTH mechanisms spoken here: PLAIN then LOGIN for a password, OAUTHBEARER then XOAUTH2 for a token, each pair
+/// in order of preference. CRAM-MD5 isn't one: it would need an MD5 the crate doesn't have.
 #[derive(Clone, Copy)]
 enum Mechanism {
     Plain,
     Login,
+    OAuthBearer,
+    XOAuth2,
 }
 
 impl Mechanism {
@@ -28,6 +30,8 @@ impl Mechanism {
         match self {
             Mechanism::Plain => "PLAIN",
             Mechanism::Login => "LOGIN",
+            Mechanism::OAuthBearer => "OAUTHBEARER",
+            Mechanism::XOAuth2 => "XOAUTH2",
         }
     }
 }
@@ -166,13 +170,43 @@ impl<S: Read + Write> Client<S> {
         Err(last)
     }
 
-    /// One mechanism's AUTH, with an initial response: PLAIN's `\0user\0password`, or LOGIN's user; then each
-    /// challenge answered, PLAIN's with the same and LOGIN's with the password (the initial response counts as the
-    /// first answer). 235, or 503 (already logged in), is a login.
-    fn auth(&mut self, mechanism: Mechanism, user: &str, password: &Secret) -> Result<(), Error> {
+    /// The login with an OAuth access token: OAUTHBEARER if the server offers it, else XOAUTH2, else `Error::Failed`.
+    /// Only one is tried, since a token one refuses the other refuses too. 235 is a login; a refusal (535 for a token
+    /// the server won't take, 550 for an account disabled, as Stalwart answers) is `Error::Auth`. The token goes only
+    /// in AUTH's line, and each buffer that held it is wiped once it is sent.
+    pub fn login_bearer(&mut self, user: &str, token: &Secret) -> Result<(), Error> {
+        let Some(offered) = self.feature("auth") else {
+            return Err(Error::Failed);
+        };
+        let offered: Vec<&str> = offered.split(latin1_space).filter(|m| !m.is_empty()).collect();
+        let Some(mechanism) =
+            [Mechanism::OAuthBearer, Mechanism::XOAuth2].into_iter().find(|m| offered.contains(&m.name()))
+        else {
+            return Err(Error::Failed);
+        };
+        let token_bytes = token.expose().as_bytes();
+        if !user.bytes().all(|b| b.is_ascii_graphic())
+            || token_bytes.is_empty()
+            || !token_bytes.iter().all(|b| b.is_ascii_graphic())
+        {
+            return Err(Error::Unsendable);
+        }
+        self.auth(mechanism, user, token)
+    }
+
+    /// One mechanism's AUTH, with an initial response: PLAIN's `\0user\0password`, LOGIN's user, or a token
+    /// mechanism's credentials (`bearer`); then each challenge answered: PLAIN's with the same, LOGIN's with the
+    /// password, OAUTHBEARER's error challenge with a lone ^A (RFC 7628) and XOAUTH2's with an empty line, so the server
+    /// can give its refusal (the initial response counts as the first answer). 235, or 503 (already logged in), is a
+    /// login.
+    fn auth(&mut self, mechanism: Mechanism, user: &str, secret: &Secret) -> Result<(), Error> {
         let first = match mechanism {
-            Mechanism::Plain => encoded_line("AUTH PLAIN ", plain(user, password).expose().as_bytes()),
+            Mechanism::Plain => encoded_line("AUTH PLAIN ", plain(user, secret).expose().as_bytes()),
             Mechanism::Login => encoded_line("AUTH LOGIN ", user.as_bytes()),
+            Mechanism::OAuthBearer => {
+                encoded_line("AUTH OAUTHBEARER ", bearer(mechanism, user, secret).expose().as_bytes())
+            }
+            Mechanism::XOAuth2 => encoded_line("AUTH XOAUTH2 ", bearer(mechanism, user, secret).expose().as_bytes()),
         };
         let mut reply = self.exchange(first.expose().as_bytes())?;
         drop(first);
@@ -180,8 +214,10 @@ impl<S: Read + Write> Client<S> {
         while reply.code == 334 {
             challenges += 1;
             let answer = match mechanism {
-                Mechanism::Plain => encoded_line("", plain(user, password).expose().as_bytes()),
-                Mechanism::Login => encoded_line("", password.expose().as_bytes()),
+                Mechanism::Plain => encoded_line("", plain(user, secret).expose().as_bytes()),
+                Mechanism::Login => encoded_line("", secret.expose().as_bytes()),
+                Mechanism::OAuthBearer => encoded_line("", b"\x01"),
+                Mechanism::XOAuth2 => encoded_line("", b""),
             };
             reply = self.exchange(answer.expose().as_bytes())?;
             if challenges > MAXCHALLENGE {
@@ -355,6 +391,33 @@ fn plain(user: &str, password: &Secret) -> Secret {
     payload.push_str(user);
     payload.push('\0');
     payload.push_str(password.expose());
+    Secret::new(payload)
+}
+
+/// A token mechanism's credentials, in a buffer wiped when it is dropped: OAUTHBEARER's GS2 header naming `user` (its
+/// `,` and `=` escaped as RFC 7628 asks), or XOAUTH2's `user=`; then `auth=Bearer <token>`, each field ended by ^A and
+/// the whole by another.
+fn bearer(mechanism: Mechanism, user: &str, token: &Secret) -> Secret {
+    let token = token.expose();
+    let mut payload = String::with_capacity(user.len() * 3 + token.len() + 24);
+    if matches!(mechanism, Mechanism::OAuthBearer) {
+        payload.push_str("n,a=");
+        for c in user.chars() {
+            match c {
+                ',' => payload.push_str("=2C"),
+                '=' => payload.push_str("=3D"),
+                c => payload.push(c),
+            }
+        }
+        payload.push_str(",\x01");
+    } else {
+        payload.push_str("user=");
+        payload.push_str(user);
+        payload.push('\x01');
+    }
+    payload.push_str("auth=Bearer ");
+    payload.push_str(token);
+    payload.push_str("\x01\x01");
     Secret::new(payload)
 }
 

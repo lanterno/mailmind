@@ -59,6 +59,13 @@ impl Server {
         self.client.login(user, password)?;
         Ok(Session { client: self.client })
     }
+
+    /// Log in with an OAuth access token, by OAUTHBEARER or XOAUTH2 as the server offers them. A token refused, or an
+    /// account disabled, is `Error::Auth`.
+    pub fn login_bearer(mut self, user: &str, token: &Secret) -> Result<Session, Error> {
+        self.client.login_bearer(user, token)?;
+        Ok(Session { client: self.client })
+    }
 }
 
 /// A logged-in connection.
