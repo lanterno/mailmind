@@ -1,7 +1,11 @@
 use std::fmt;
+use std::sync::{Mutex, PoisonError};
+use std::thread;
+use std::time::Duration;
 
 use mm_kernel::Refusal;
 use mm_kernel::seams::Secret;
+use rusqlite::Connection;
 use zeroize::Zeroizing;
 
 /// The key that opens a database: 32 bytes, which the platform's key store hands over. It never prints, and its
@@ -47,8 +51,15 @@ impl DbKey {
         Secret::new(text)
     }
 
+    /// Key `conn` with this key, once SQLCipher is active in this process (`active`). Every connection the store
+    /// opens is keyed here.
+    pub(crate) fn apply(&self, conn: &Connection) -> rusqlite::Result<()> {
+        active()?;
+        conn.execute_batch(&self.pragma())
+    }
+
     /// The statement that keys a connection: the raw key, so SQLCipher derives nothing from it.
-    pub(crate) fn pragma(&self) -> Zeroizing<String> {
+    fn pragma(&self) -> Zeroizing<String> {
         let mut text = Zeroizing::new(String::with_capacity(80));
         text.push_str("PRAGMA key = \"x'");
         for byte in self.0.iter() {
@@ -64,6 +75,56 @@ impl fmt::Debug for DbKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("DbKey(..)")
     }
+}
+
+/// Whether SQLCipher has been seen active in this process. It never stops being, once it is.
+static ACTIVE: Mutex<bool> = Mutex::new(false);
+
+/// How many times to look for SQLCipher active, a millisecond apart: it takes milliseconds to activate.
+const TRIES: u32 = 5000;
+
+/// Wait until SQLCipher is active in this process, so that a key given to a connection is taken (#70).
+///
+/// SQLCipher activates itself as SQLite starts, the first time a process opens a connection: it sets up its crypto
+/// provider and seeds its random source (`sqlcipher_extra_init`). But SQLite counts itself started before that is
+/// done, and runs it outside its own lock, so a second thread that opens a connection meanwhile goes straight on, and
+/// keying that connection fails with SQLCipher's catch-all words about `PRAGMA key`: SQLCipher refuses a key until
+/// it is active. It was seen on Linux, where OpenSSL's first random bytes take long enough, with several databases
+/// keyed at once as a process started.
+///
+/// So until a key has been taken, keying waits here, one thread at a time, and keys a connection in memory first.
+/// The thread that opened the process's first connection ran the activation as it opened it, so for that thread the
+/// key is taken at once; another thread that came here while the activation was still running tries again each
+/// millisecond until it is done. An activation that never finishes (its crypto provider refused) is a storage error
+/// in words of its own, and the next keying tries again. The browser's build has one thread, which ran the
+/// activation as it opened its first connection, so there nothing is waited for.
+fn active() -> rusqlite::Result<()> {
+    let mut active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
+    if *active {
+        return Ok(());
+    }
+    for tried in 1..=TRIES {
+        if probe().is_ok() {
+            *active = true;
+            return Ok(());
+        }
+        if tried == TRIES || cfg!(target_arch = "wasm32") {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    Err(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
+        Some("the database's encryption did not start".into()),
+    ))
+}
+
+/// A connection in memory keyed and read, which only an active SQLCipher does. Its key is never written anywhere.
+fn probe() -> rusqlite::Result<()> {
+    let conn = Connection::open_in_memory()?;
+    conn.execute_batch(&DbKey::from_bytes([0; 32]).pragma())?;
+    conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))?;
+    Ok(())
 }
 
 fn digit(c: u8) -> Result<u8, Refusal> {

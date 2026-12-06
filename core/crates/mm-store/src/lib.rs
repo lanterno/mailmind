@@ -149,7 +149,7 @@ impl Store {
     }
 
     fn keyed(conn: Connection, key: &DbKey, on_disk: bool) -> Result<Store, Refusal> {
-        conn.execute_batch(&key.pragma()).map_err(storage)?;
+        key.apply(&conn).map_err(storage)?;
         // How long to wait for a lock another connection holds, set before anything reads the file: the first read
         // and the journal's pragmas can meet one too (a connection that closes last checkpoints the log under an
         // exclusive lock), and they wait as every block does, not the driver's own five seconds.

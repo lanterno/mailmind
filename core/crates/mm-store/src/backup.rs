@@ -89,7 +89,7 @@ fn checked(dest: &Path, key: &DbKey) -> bool {
 /// the database was busy.
 fn copy(c: &Connection, dest: &Path, key: &DbKey) -> rusqlite::Result<()> {
     let mut copy = Connection::open(dest)?;
-    copy.execute_batch(&key.pragma())?;
+    key.apply(&copy)?;
     Backup::new(c, &mut copy)?.run_to_completion(i32::MAX, Duration::from_millis(250), None)
 }
 

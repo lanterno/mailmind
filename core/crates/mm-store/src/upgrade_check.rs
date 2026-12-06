@@ -238,7 +238,7 @@ enum Copying {
 fn copy_read_only(path: &Path, dest: &Path, key: &DbKey, outside: &dyn Outside) -> Result<(), Copying> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let source = Connection::open_with_flags(path, flags).map_err(|_| Copying::Failed)?;
-    source.execute_batch(&key.pragma()).map_err(|_| Copying::Failed)?;
+    key.apply(&source).map_err(|_| Copying::Failed)?;
     match source.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0)) {
         Ok(_) => {}
         Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::NotADatabase => {
@@ -248,7 +248,7 @@ fn copy_read_only(path: &Path, dest: &Path, key: &DbKey, outside: &dyn Outside) 
     }
     outside.open(dest).map_err(|_| Copying::Failed)?;
     let mut target = Connection::open(dest).map_err(|_| Copying::Failed)?;
-    target.execute_batch(&key.pragma()).map_err(|_| Copying::Failed)?;
+    key.apply(&target).map_err(|_| Copying::Failed)?;
     let copied = Backup::new(&source, &mut target)
         .and_then(|backup| backup.run_to_completion(i32::MAX, Duration::from_millis(250), None));
     copied.map_err(|_| Copying::Failed)
@@ -257,7 +257,7 @@ fn copy_read_only(path: &Path, dest: &Path, key: &DbKey, outside: &dyn Outside) 
 /// A bare keyed connection to the copy.
 fn keyed(path: &Path, key: &DbKey) -> rusqlite::Result<Connection> {
     let c = Connection::open(path)?;
-    c.execute_batch(&key.pragma())?;
+    key.apply(&c)?;
     Ok(c)
 }
 

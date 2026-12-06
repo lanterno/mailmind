@@ -217,7 +217,7 @@ impl Exports {
         // Made readable by its owner only, and closed again: SQLite opens it next.
         let _ = self.create(&download.file)?;
         let mut copy = Connection::open(&download.file).map_err(|_| UNWRITABLE)?;
-        copy.execute_batch(&self.database.key().pragma()).map_err(|_| UNWRITABLE)?;
+        self.database.key().apply(&copy).map_err(|_| UNWRITABLE)?;
         self.database.read(|c| {
             c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
             // Every page in one step, trying again a quarter second after the database was busy.
