@@ -374,8 +374,10 @@ Each night `deploy/backup.sh` backs a webmail install up with restic to a Cloudf
 person's database (`db snapshot --all-people`) in place of the live one. restic encrypts everything it writes, the
 file names and the repository's index included, with AES-256 in counter mode and a Poly1305-AES MAC on each piece,
 under a master key that only the repository's password unlocks (stretched with scrypt). That is what guards the mail
-in the bucket: Stalwart's volumes hold it as Stalwart stores it. What MailMind's data adds is encrypted already, each
-person's snapshot under their own database key and the sealed items under the install's.
+in the bucket: Stalwart's volumes hold it as Stalwart stores it. Most of what MailMind's data adds is encrypted
+already, each person's snapshot under their own database key and the sealed items under the install's; but each
+`mailmind.config.json`, the install's and each person's, is in the clear in the volume (a person's names their address
+and their mail host; none holds a secret), so in the bucket restic's encryption is all that guards it.
 
 The repository's password is no setting and is written nowhere for long: it is HMAC-SHA256 of `mailmind-backup-v1`
 under the install key, as 64 hex digits (`backup-common.sh`), made by the script with openssl's SHA-256 alone, so the
