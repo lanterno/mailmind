@@ -48,6 +48,7 @@ import { Palette, paletteOpen } from "./Palette";
 import { newBuild, useRealtime } from "./realtime";
 import { go, type ListSource } from "./route";
 import { Splitter } from "./Splitter";
+import { useTimeZone } from "./timeZone";
 import { clearSearchBox, closeRailDrawer, openSearchBar, RailScrim, TopBar, toggleRail } from "./TopBar";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -223,6 +224,7 @@ function useKeys(m: Mailbox, commands: Command[]) {
 
 export function App() {
   useRealtime();
+  useTimeZone();
   const m = useMailbox();
   const { source, opened, accounts, aliases, all, rows, tab, list, folder, inInbox, searching, title } = m;
   const prefs = readPrefs.useValue();
