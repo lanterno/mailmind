@@ -352,3 +352,31 @@ fn a_person_s_ai_goes_only_where_the_install_says_whatever_url_they_chose() {
     }
     people.close_all();
 }
+
+#[test]
+fn a_person_asked_for_while_closing_is_refused_and_no_second_app_opens() {
+    let installed = Installed::new();
+    let people = Arc::new(installed.people());
+    let id = people.id(ISSUER, "1001");
+    let app = people.person(&id).unwrap().app.clone();
+    // A request the App is answering, which its close waits for.
+    let (done, finish) = std::sync::mpsc::channel::<()>();
+    app.work.spawn(move || {
+        let _ = finish.recv_timeout(Duration::from_secs(2));
+    });
+    let closing = {
+        let (people, id) = (people.clone(), id.clone());
+        std::thread::spawn(move || people.close(&id))
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    // Mid-close: refused, never a second App over the same folder; and a second close leaves it to the first.
+    assert_eq!(people.person(&id).unwrap_err(), Unopened::Closed);
+    assert!(people.get(&id).is_none());
+    assert!(!people.close(&id));
+    assert_eq!(people.person(&id).unwrap_err(), Unopened::Closed);
+    done.send(()).unwrap();
+    assert!(closing.join().unwrap());
+    // Once closed, the next ask opens it again, as a new App.
+    assert!(!Arc::ptr_eq(&people.person(&id).unwrap().app, &app));
+    people.close_all();
+}
