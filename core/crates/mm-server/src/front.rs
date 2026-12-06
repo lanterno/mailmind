@@ -20,6 +20,10 @@
 //!   go to this server and the provider (`perimeter::webmail_page_policy`), where the Mac's lets none go anywhere,
 //!   and its referrer policy is `same-origin` (`PAGE_REFERRER_POLICY`), so the form's POST carries its Origin.
 //!
+//! - `/api/admin/*`: the install's admin routes (`routes::admin`), for a session whose person the directory lists with
+//!   Stalwart's built-in Admin role, and refused (403) to anyone else; each change with the session's CSRF token, at
+//!   most 30 a minute for a session.
+//!
 //! Everything else needs a live session: without one the API answers 401 with the `sign-in` problem, which names
 //! where to sign in, and a page sends the browser to sign in, keeping the path to come back to. With one it is the
 //! person's App's to answer, through the same perimeter as ever, guarded by the session's CSRF token
@@ -58,6 +62,7 @@ use crate::install_tokens::{Grant, SIGN_IN_NEEDED};
 use crate::people::{BindRefused, People, Person, PersonId, SigningIn, Unopened};
 use crate::perimeter::{self, Own, Refusal};
 use crate::problem;
+use crate::routes::admin::{self, Admin};
 use crate::serve::{self, Guard};
 use crate::sessions::{RateLimit, Session, Sessions};
 
@@ -139,6 +144,8 @@ pub struct Front {
     failures: RateLimit,
     /// Until when the way back is closed, in microseconds since the epoch.
     blocked_until: Mutex<i64>,
+    /// The install's admin routes (`routes::admin`), which it answers itself for an admin's session.
+    admin: Arc<Admin>,
 }
 
 impl fmt::Debug for Front {
@@ -216,7 +223,9 @@ impl Front {
             }
         };
         parts.people.sign_in_with(SigningIn { grant: grant.clone(), signed_out: Arc::new(signed_out) });
+        let admin = Arc::new(Admin::new(parts.people.clone(), grant.issuer().issuer(), clock.clone()));
         Ok(Front {
+            admin,
             people: parts.people,
             sessions,
             grant,
@@ -239,6 +248,11 @@ impl Front {
     /// Their live sessions.
     pub fn sessions(&self) -> &Sessions {
         &self.sessions
+    }
+
+    /// The install's admin routes: reconcile lists the directory through them (`Admin::watch`).
+    pub fn admin(&self) -> &Arc<Admin> {
+        &self.admin
     }
 
     /// The names every request must name.
@@ -286,6 +300,13 @@ impl Front {
             self.sessions.end(&id);
             return signed_out(&method, path, query);
         };
+        if admin::is_admin_path(path) {
+            if self.people.removed(&person) {
+                self.sessions.end_person(&session.person);
+                return signed_out(&method, path, query);
+            }
+            return self.admin.answer(Request::from_parts(parts, body), path, &session, person).await;
+        }
         let opened = match self.people.get(&person) {
             Some(opened) => Ok(opened),
             None => {

@@ -220,6 +220,11 @@ impl People {
         &self.install
     }
 
+    /// The install's own sealed items: the salt, and the AI key every person's App reads, which only an admin sets.
+    pub fn install_keychain(&self) -> &Arc<dyn Keychain> {
+        &self.parts.install
+    }
+
     /// The names every App answers to.
     pub fn own(&self) -> &Own {
         &self.parts.own

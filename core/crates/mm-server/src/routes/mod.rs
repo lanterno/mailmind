@@ -41,6 +41,8 @@ mod assistant;
 mod keychain;
 // The shell the page runs in, and what it may offer there.
 mod shell;
+// The install's admin routes, which a webmail install's front answers itself, never a person's App.
+pub mod admin;
 
 use std::sync::Arc;
 

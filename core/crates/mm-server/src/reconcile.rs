@@ -152,6 +152,8 @@ impl Reconcile {
             let directory = Directory::new(&named, key, seams.outside.clone()).ok()?;
             Some(Arc::new(directory) as Arc<dyn PeopleDirectory>)
         });
+        // The admin routes ask the same directory who is an admin, and see each listing reconcile makes.
+        let directory = directory.map(|directory| front.admin().watch(directory));
         let ending = front.clone();
         let end_sessions = Arc::new(move |id: &PersonId| {
             ending.sessions().end_person(id.expose());
