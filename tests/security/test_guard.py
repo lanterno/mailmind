@@ -5,6 +5,7 @@ Each refusal below aims at a real path or program, but the hook raises before th
 runs, so nothing is opened, connected or started.
 """
 import os
+import re
 import socket
 import sqlite3
 import subprocess
@@ -289,3 +290,15 @@ def test_a_program_started_with_the_guard_has_the_stand_in_and_shares_it_through
     assert (done.returncode, done.stdout) == (0, "FakeKeychain app-password\n"), done.stderr
     assert guard.KEYCHAIN.find("anthropic-api-key") == "sk-ant-from-the-child"
     assert (tmp_path / "keychain.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_what_a_developer_exported_is_scrubbed_but_the_modes_and_the_harnesss_own_names():
+    declared = set(re.findall(r'"(MAILMIND_[A-Z0-9_]+)"', open(os.path.join(
+        ROOT, "core", "crates", "mm-server", "src", "environment.rs"), encoding="utf-8").read()))
+    assert "MAILMIND_INSTALL_KEY_FILE" in declared and len(declared) > 15
+    assert {name for name in declared if not guard.scrubbed(name)} == guard.KEPT_MODES
+    for name in ["MAILMIND_INSTALL", "MAILMIND_INSTALL_ADMIN_FILE", "MAILMIND_STALWART_URL", "PATH", "TZ"]:
+        assert not guard.scrubbed(name), name
+    for name in ["MAILMIND_INSTALL_KEY_FILE", "MAILMIND_INSTALL_SOMETHING_LATER", "MAILMIND_TEST_KEYCHAIN",
+                 "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]:
+        assert guard.scrubbed(name), name
