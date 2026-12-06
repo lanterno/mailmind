@@ -2,7 +2,7 @@
 // read back as what the routes take. The limits it holds the admin to are the server's own (limits.gen.ts), which the
 // server holds them to again.
 import { useQuery } from "@tanstack/react-query";
-import { get } from "../../lib/api/client";
+import { ApiError, get } from "../../lib/api/client";
 import { LIMITS } from "../../lib/api/limits.gen";
 import { inWebmail, type Shell } from "../../lib/api/shell";
 import type { GetAnswers } from "../../lib/api/types";
@@ -17,11 +17,14 @@ export const adminOpen = createStore(false);
 export const adminQuery = { queryKey: ["admin", "people"], queryFn: () => get("/api/admin/people") };
 
 // The install's people, asked only in the webmail and not again on a refusal: anyone but an admin is answered 403, and
-// the page offers nothing of the admin's to them. A listing the route last answered is the only sign that the page is
-// the admin's: undefined on the desktop, while it comes, and once the route refuses, as it does when the role is gone.
+// the page offers nothing of the admin's to them. A listing the route answered is the only sign that the page is the
+// admin's: undefined on the desktop, while it comes, and once the route refuses with a 403, as it does when the role is
+// gone. Any other failure (a 503 while the directory can't be reached, a network blip) keeps the last listing, so an
+// open dialog and what was typed in it stay.
 export function useAdminPeople(shell: Shell | undefined): People | undefined {
   const asked = useQuery({ ...adminQuery, enabled: inWebmail(shell), retry: false });
-  return inWebmail(shell) && asked.isSuccess ? asked.data : undefined;
+  const refused = asked.error instanceof ApiError && asked.error.status === 403;
+  return inWebmail(shell) && !refused ? asked.data : undefined;
 }
 
 // Dollars as a person reads them: whole ones bare, and cents only where there are some.
