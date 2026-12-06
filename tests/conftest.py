@@ -59,9 +59,10 @@ _OPT_IN = {"browser": ("--browser", "just test-full"), "scenario": ("--e2e", "ju
 
 
 def pytest_collection_modifyitems(config, items):
-    # The tests against a real Stalwart, and against an install, are left out of every run that doesn't ask for them by
-    # marker (`-m stalwart`, as `just test-stalwart` does, or `-m install`), rather than listed as skipped in each.
-    for marker in ("stalwart", "install"):
+    # The tests against a real Stalwart, against an install, and the measurements are left out of every run that doesn't
+    # ask for them by marker (`-m stalwart`, as `just test-stalwart` does, `-m install` or `-m perf`), rather than listed
+    # as skipped in each.
+    for marker in ("stalwart", "install", "perf"):
         if marker in (config.option.markexpr or ""):
             continue
         left_out = [item for item in items if item.get_closest_marker(marker)]

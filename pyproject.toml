@@ -52,5 +52,6 @@ markers = [
     "browser: drives the page in Chromium; skipped unless pytest runs with --browser",
     "stalwart: reaches the real Stalwart `just test-stalwart` starts in Docker; left out unless a run asks with -m stalwart",
     "install: reaches the install deploy/install.sh made on this Linux machine (CI's install job); left out unless a run asks with -m install",
+    "perf: measures what the served program costs (tests/perf, Linux only); left out unless a run asks with -m perf",
     "asks_ai_about(*files): the test asks the AI about these corpus files, so a canary phrase in their bodies may go to a provider (support/canaries.py)",
 ]

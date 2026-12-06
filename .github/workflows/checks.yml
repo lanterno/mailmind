@@ -69,6 +69,11 @@ jobs:
       - name: Every test but the browser's
         run: just test --durations=10 --basetemp="$RUNNER_TEMP/pytest"
 
+      # What each signed-in person costs the webmail in memory and threads, held to budgets.toml's [webmail]: it reads
+      # /proc, so it runs here on Linux, in a process of its own so nothing else runs beside it. -rP prints the numbers.
+      - name: What each signed-in person costs (budgets.toml's [webmail])
+        run: just test -m perf -n0 -rP --basetemp="$RUNNER_TEMP/pytest/perf"
+
       - name: What the servers printed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

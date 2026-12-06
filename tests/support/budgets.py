@@ -37,6 +37,7 @@ MEASURERS = {
     "web": ["shells/web/scripts/measure.mjs", "shells/web/justfile"],
     "desktop": ["shells/desktop/scripts/measure.mjs"],
     "counts": ["tests/api/test_budget_counts.py"],
+    "webmail": ["tests/perf/test_people_cost.py"],
 }
 
 NAME = re.compile(r"[a-z][a-z0-9_]*")

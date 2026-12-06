@@ -175,3 +175,40 @@ on = "mailmind-server, 2026-12-05"
 # APPEND, SELECT and UID STORE \Answered. Sent is the folder the rail's last LIST named, as the page lists the folders
 # when it loads, so no LIST of every folder goes before the APPEND (#69); before any LIST, or where the server refuses
 # that name, one still does.
+
+# What each signed-in person costs a webmail install (people mode), measured by tests/perf/test_people_cost.py on the
+# suites' program (`just test -m perf`, Linux only: it reads /proc): people signed in one after another on the fakes,
+# each syncing a mailbox of their own, sampled at 1, 10 and 50 once the runtime's idle threads have gone. The suites'
+# program is the debug build and runs no workers, so this holds a person's App and session, not their background sync:
+# deploy/measure.sh samples a live install for the pilot. The limits leave room for another machine (CI's x86_64 runners
+# against the arm64 these were measured on) and for a person's App growing as features come; a thread a person is a
+# change of design, and compose.yaml holds MailMind to 512 threads and processes (pids_limit).
+
+[webmail.memory_per_person_mb]
+what = "resident memory each signed-in person adds: the slope through 1, 10 and 50 people"
+limit = 1.0
+measured = 0.25
+on = "mm-served debug build, Linux arm64 (Docker Desktop on an Apple M5 Mac), 2026-12-06"
+# The first person costs more (19 MB before anyone signs in, 33 MB with one): what every App shares, opened once.
+
+[webmail.memory_50_people_mb]
+what = "the program's resident memory with 50 people signed in"
+limit = 80.0
+measured = 46.3
+on = "mm-served debug build, Linux arm64 (Docker Desktop on an Apple M5 Mac), 2026-12-06"
+
+[webmail.threads_per_person]
+what = "threads each signed-in person adds: the slope through 1, 10 and 50 people"
+limit = 0.2
+measured = 0.02
+on = "mm-served debug build, Linux arm64 (Docker Desktop on an Apple M5 Mac), 2026-12-06"
+# None of its own: every App runs on the one runtime. The 0.02 is a blocking thread of the liveness check, caught on
+# some runs as it asked the provider of each of the 50.
+
+[webmail.threads_added_by_50_people]
+what = "threads the program has with 50 people signed in, beyond those it had before anyone signed in"
+limit = 10
+measured = 1
+on = "mm-served debug build, Linux arm64 (Docker Desktop on an Apple M5 Mac), 2026-12-06"
+# The runtime's workers are one per core whatever the people, so the threads before anyone signs in (11 on 10 cores)
+# are taken away, and the number is the same on any machine.
