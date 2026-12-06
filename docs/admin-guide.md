@@ -15,9 +15,10 @@ Our team hands you these once, when the install is done, and keeps no copy. Put 
 - **Stalwart's admin password**, for `admin@<your domain>`, the account with Stalwart's built-in Admin role. It signs in
   to Stalwart's admin page and, like any person, to the webmail.
 - **The install key**: 64 hex digits. MailMind seals everything it keeps with it, each person's database and the
-  install's AI key among them, and the install's backups are encrypted under it. Without it MailMind's data can't be
-  opened on another server, nor restored from a backup; the mail itself is Stalwart's and stays readable. Keep it
-  apart from any backup.
+  install's AI key among them, and the install's backups are encrypted under it: Stalwart's mail, accounts and settings
+  as well as MailMind's data. Without it nothing can be restored from a backup, the mail included, and MailMind's data
+  can't be opened on another server: the mail stays readable only on the server that runs now. Keep it apart from any
+  backup.
 
 ## First: two-factor sign-in
 

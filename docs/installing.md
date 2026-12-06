@@ -62,8 +62,10 @@ A first install sets Stalwart up without its setup wizard:
 
 1. The **install key**, made once (`deploy/install-key`, 64 hex digits, readable by MailMind's user alone). MailMind
    seals every secret it keeps with it, its database key first ([security](security.md)). **Hand a copy of the key to
-   the customer's admin, for their password manager, and keep none of our own.** Without it, MailMind's data can't be
-   opened on another server, nor its backups; the mail itself is Stalwart's and stays readable.
+   the customer's admin, for their password manager, and keep none of our own.** The install's backups are encrypted
+   under it, Stalwart's mail and accounts as well as MailMind's data: without it nothing can be restored from a backup,
+   the mail included, and MailMind's data can't be opened on another server. The mail stays readable only on the
+   server that runs now.
 2. Stalwart is provisioned (`deploy/stalwart/provision.sh`): the customer's domain, its admin with Stalwart's built-in
    Admin role, MailMind's OAuth client, a read-only API key for MailMind, and its listeners as the install runs them.
    The addresses the webmail reaches IMAP and SMTP from (loopback, the server's own, and those `MAILMIND_MAIL_HOST`
