@@ -18,7 +18,7 @@ use mm_server::environment::Environment;
 use mm_server::people::{ABSENT, IDENTITY_CONFLICT, People, PeopleParts, PersonId, REMOVED};
 use mm_server::perimeter::Own;
 use mm_server::person_outside::Reach;
-use mm_server::reconcile::{PeopleDirectory, REFUSED, Reconcile, Reconciled, Run, until_next};
+use mm_server::reconcile::{PeopleDirectory, REFUSED, RETRIES, Reconcile, Reconciled, Run, retry_after, until_next};
 use mm_stalwart::directory::{DirectoryError, Listing, Person};
 
 const ISSUER: &str = "https://mail.example.test";
@@ -498,4 +498,13 @@ fn the_nightly_run_is_due_at_three_utc_and_its_jitter_after() {
     assert_eq!(until_next(at(three), Duration::ZERO), Duration::from_secs(DAY as u64));
     assert_eq!(until_next(at(three - 1), Duration::ZERO), Duration::from_secs(1));
     assert_eq!(until_next(at(three - 1), Duration::from_secs(600)), Duration::from_secs(601));
+}
+
+#[test]
+fn a_refused_run_is_tried_again_within_the_half_hour_and_then_waits_for_the_night() {
+    let waits: Vec<Duration> = (0..).map_while(retry_after).collect();
+    let minutes: Vec<u64> = waits.iter().map(|wait| wait.as_secs() / 60).collect();
+    assert_eq!(minutes, [2, 4, 8, 16]);
+    assert_eq!(waits.len(), RETRIES as usize);
+    assert!(waits.iter().sum::<Duration>() <= Duration::from_secs(30 * 60));
 }
