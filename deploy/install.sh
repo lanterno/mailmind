@@ -1,20 +1,93 @@
 #!/usr/bin/env bash
-# A customer's install on this Linux server, or its update: Stalwart and MailMind's webmail, as compose.yaml runs them.
-# Run as root from a clone of the repo: `sudo deploy/install.sh`. Run again to update: it keeps the install key it made
-# the first time, pulls the image .env names (or builds the repo as it stands), and restarts what changed.
-# docs/installing.md says what comes before and after.
+# A customer's install on this Linux server, or its update: Stalwart, MailMind's webmail and Caddy in front of both, as
+# compose.yaml runs them. Run as root from a clone of the repo, with deploy/.env made from .env.example:
+# `sudo deploy/install.sh`. It asks for a name .env lacks and writes it there; INSTALL_NONINTERACTIVE=1 asks nothing
+# and stops instead. docs/installing.md says what comes before and after.
+#
+# A first install (no Stalwart data yet) sets Stalwart up without its setup wizard:
+#   1. the install key, made once and kept;
+#   2. Stalwart's config.json, which names its data store, so it starts set up;
+#   3. three secrets, made here: the customer's admin's password, the OAuth client's secret, and a recovery admin's
+#      password that lives only as long as the provisioning does;
+#   4. Stalwart started bridged, on 127.0.0.1:STALWART_PROVISION_PORT alone, with that recovery admin, and provisioned
+#      through it (stalwart/provision.sh identity, then network);
+#   5. the API key and the client secret sealed into MailMind's data (`mailmind-server seal`), with a new people salt;
+#   6. the provisioning Stalwart and the recovery admin's file removed, and checked gone from every container;
+#   7. everything started as compose.yaml runs it, Stalwart on the host's network with its listeners as provisioned;
+#   8. a wait for Let's Encrypt's certificate on the mail server's IMAP (unless STALWART_ACME=off);
+#   9. the admin's password shown, once.
+# Once done it leaves deploy/.provisioned, and a run after that updates: it pulls the image .env names (or builds the
+# repo as it stands) and restarts what changed. The secrets live only in a folder removed however this ends, and
+# none goes on a command line.
+#
+# Exit codes: 0 done; 1 something it needs is missing or failed; 2 refused: a Stalwart from before this install
+# (no deploy/.provisioned); 3 installed, but the mail server's certificate isn't issued yet.
 set -euo pipefail
 cd "$(dirname "$0")"
+umask 077
 
-command -v docker > /dev/null || { echo "Docker isn't installed: https://docs.docker.com/engine/install/" >&2; exit 1; }
-docker compose version > /dev/null 2>&1 || { echo "Docker's compose plugin isn't installed." >&2; exit 1; }
-[ "$(id -u)" -eq 0 ] || { echo "Run it as root (sudo), so the install key can belong to MailMind's user alone." >&2; exit 1; }
-
+readonly PROJECT=mailmind
 # MailMind's user in its image: the install key is that user's to read, and nobody else's.
 readonly MAILMIND_UID=10001
+readonly EXIT_FAILED=1 EXIT_REFUSED=2 EXIT_NO_CERTIFICATE=3
+
+say() { printf '%s\n' "$@"; }
+fail() { local code=$1; shift; printf 'install: %s\n' "$*" >&2; exit "$code"; }
+
+for program in docker openssl curl; do
+  command -v "$program" > /dev/null || fail "$EXIT_FAILED" "$program isn't installed"
+done
+docker compose version > /dev/null 2>&1 || fail "$EXIT_FAILED" "Docker's compose plugin isn't installed"
+[ "$(id -u)" -eq 0 ] || fail "$EXIT_FAILED" "run it as root (sudo), so the install key can belong to MailMind's user alone"
+
+# --- The names, from deploy/.env ---------------------------------------------------------------------------------
+
+[ -f .env ] || touch .env
+# A setting's value in .env (the last line that sets it), without quotes around it. .env is read, never run.
+setting() {
+  local value
+  value=$(sed -n "s/^$1=//p" .env | tail -1)
+  value=${value#[\"\']}
+  value=${value%[\"\']}
+  printf '%s' "$value"
+}
+
+# A name in DNS's form: lowercase letters, digits and hyphens, in two labels or more.
+is_name() { [[ $1 =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$ ]]; }
+is_address() { [[ $1 =~ ^[A-Za-z0-9._%+-]+@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]+$ ]]; }
+
+# The setting $1, which $2 (is_name or is_address) must accept: from .env, or asked for ($3, with a default $4) and
+# written to .env. Without a terminal, or with INSTALL_NONINTERACTIVE=1, a missing setting stops the install.
+need() {
+  local name=$1 check=$2 question=$3 default=${4:-} value
+  value=$(setting "$name")
+  if [ -z "$value" ] && [ -n "$default" ] && [ "${INSTALL_NONINTERACTIVE:-0}" = 1 ]; then value=$default; fi
+  if [ -z "$value" ]; then
+    [ "${INSTALL_NONINTERACTIVE:-0}" != 1 ] && [ -t 0 ] || fail "$EXIT_FAILED" "deploy/.env sets no $name (.env.example says what it is)"
+    read -r -p "$question${default:+ [$default]}: " value
+    value=${value:-$default}
+  fi
+  "$check" "$value" || fail "$EXIT_FAILED" "$name isn't one: $value"
+  if [ "$(setting "$name")" != "$value" ]; then printf '%s=%s\n' "$name" "$value" >> .env; fi
+  printf '%s' "$value"
+}
+
+MAIL_DOMAIN=$(need MAIL_DOMAIN is_name "The customer's mail domain (people's addresses end @it)")
+MAIL_NAME=$(need MAIL_NAME is_name "The mail server's name" "mail.$MAIL_DOMAIN")
+WEBMAIL_NAME=$(need WEBMAIL_NAME is_name "The webmail's name" "webmail.$MAIL_DOMAIN")
+ACME_EMAIL=$(need ACME_EMAIL is_address "Let's Encrypt's contact for the certificates (ours)")
+acme=$(setting STALWART_ACME)
+acme=${acme:-on}
+case $acme in on|off) ;; *) fail "$EXIT_FAILED" "STALWART_ACME is on or off";; esac
+provision_port=$(setting STALWART_PROVISION_PORT)
+provision_port=${provision_port:-18080}
+[[ $provision_port =~ ^[0-9]+$ ]] || fail "$EXIT_FAILED" "STALWART_PROVISION_PORT isn't a port"
+chmod 600 .env
+
+# --- The install key and the images ------------------------------------------------------------------------------
+
 made_key=no
 if [ ! -e install-key ]; then
-  umask 077
   head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \n' > install-key.new
   chown "$MAILMIND_UID:$MAILMIND_UID" install-key.new
   chmod 400 install-key.new
@@ -22,27 +95,139 @@ if [ ! -e install-key ]; then
   made_key=yes
 fi
 
-if grep -qs '^MAILMIND_IMAGE=' .env; then
-  docker compose pull
-  docker compose up -d
+if [ -n "$(setting MAILMIND_IMAGE)" ]; then
+  docker compose pull --quiet
 else
-  docker compose up -d --build
+  docker compose pull --quiet --ignore-buildable
+  docker compose build mailmind
 fi
 
-if [ "$made_key" = yes ]; then
-  cat << 'SAID'
+key_note() {
+  if [ "$made_key" = yes ]; then
+    cat << 'SAID'
 
 The install key is new: deploy/install-key. Hand a copy to the customer's admin now, for their password manager, and
 keep none of our own. Without it, MailMind's data can't be opened again on another server, nor its backups.
 SAID
-fi
-cat << 'SAID'
+  fi
+}
 
-Stalwart: a new install starts in its setup wizard. Its one-time admin password is in its log:
-  docker compose logs stalwart 2>&1 | grep -A8 'bootstrap mode'
-From your computer, open a tunnel to this server:
-  ssh -L 8080:127.0.0.1:8080 -L 8721:127.0.0.1:8721 <this server>
-finish the setup at http://127.0.0.1:8080/admin, and then, here:
-  docker compose restart stalwart
-MailMind is at http://127.0.0.1:8721 through the same tunnel.
+# --- An update ---------------------------------------------------------------------------------------------------
+
+if [ -e .provisioned ]; then
+  docker compose up -d
+  key_note
+  say "Updated: Stalwart, MailMind and Caddy run as compose.yaml says."
+  exit 0
+fi
+
+# --- A first install ---------------------------------------------------------------------------------------------
+
+if docker volume inspect "${PROJECT}_stalwart-data" > /dev/null 2>&1; then
+  fail "$EXIT_REFUSED" "this server already holds a Stalwart that this script didn't finish setting up (no deploy/.provisioned):
+an install from before Stalwart was provisioned here, or one that stopped half-way. It is set up again from scratch,
+which deletes its mail, its accounts and MailMind's data: in deploy/, run
+  docker compose --profile provision down --volumes
+and then this script again."
+fi
+
+# The containers of the provisioning Stalwart, however many there are.
+provisioning() { docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=stalwart-provision"; }
+
+drop_provisioning() {
+  local id
+  for id in $(provisioning); do docker rm -f -v "$id" > /dev/null; done
+  /bin/rm -f stalwart-recovery.env
+}
+
+# Stops unless the recovery admin is gone: its file, and from every container's environment.
+recovery_admin_gone() {
+  local id
+  [ ! -e stalwart-recovery.env ] || fail "$EXIT_FAILED" "deploy/stalwart-recovery.env is still there"
+  for id in $(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT"); do
+    if docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -q '^STALWART_RECOVERY_ADMIN='; then
+      fail "$EXIT_FAILED" "a container still holds STALWART_RECOVERY_ADMIN: $id"
+    fi
+  done
+}
+
+secrets=$(mktemp -d)
+# shellcheck disable=SC2064 # $secrets is fixed now, and must go however this ends, with the recovery admin
+trap "/bin/rm -rf '$secrets'; drop_provisioning" EXIT
+
+say "Installing for $MAIL_DOMAIN: Stalwart at $MAIL_NAME, the webmail at $WEBMAIL_NAME."
+openssl rand -hex 32 > "$secrets/admin-password"
+openssl rand -hex 32 > "$secrets/client-secret"
+printf 'recovery:%s\n' "$(openssl rand -hex 32)" > "$secrets/recovery"
+printf 'STALWART_RECOVERY_ADMIN=%s\n' "$(cat "$secrets/recovery")" > stalwart-recovery.env
+
+# Stalwart starts set up, not in its wizard, when its config.json names its data store. Written as Stalwart's user,
+# whose the folder is, into the volume Stalwart runs on.
+stalwart/provision.sh config-json \
+  | docker compose run --rm --no-deps -T --entrypoint sh stalwart -c 'umask 077 && cat > /etc/stalwart/config.json'
+
+docker compose --profile provision up -d stalwart-provision
+url="http://127.0.0.1:$provision_port"
+tries=0
+until [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/healthz/live")" = 200 ]; do
+  tries=$((tries + 1))
+  [ "$tries" -le 120 ] || fail "$EXIT_FAILED" "the provisioning Stalwart never answered at $url"
+  sleep 1
+done
+
+export STALWART_URL="$url" MAIL_DOMAIN MAIL_NAME WEBMAIL_NAME ACME_EMAIL STALWART_ACME="$acme" ADMIN_NAME=admin \
+  ADMIN_PASSWORD_FILE="$secrets/admin-password" CLIENT_SECRET_FILE="$secrets/client-secret" \
+  RECOVERY_CREDS_FILE="$secrets/recovery"
+# The API key comes out on file descriptor 3, straight into the seal: it is never written down here.
+stalwart/provision.sh identity 3>&1 1>&2 | docker compose run --rm --no-deps -T mailmind seal stalwart-api-key
+stalwart/provision.sh network
+docker compose run --rm --no-deps -T mailmind seal oauth-client-secret < "$secrets/client-secret"
+docker compose run --rm --no-deps -T mailmind seal people-salt --random < /dev/null
+
+drop_provisioning
+recovery_admin_gone
+
+docker compose up -d
+recovery_admin_gone
+touch .provisioned
+
+# Stalwart's back channel and MailMind, before anything is said to be ready.
+tries=0
+until curl -s -o /dev/null http://127.0.0.1:8080/healthz/live && curl -s -o /dev/null http://127.0.0.1:8721/; do
+  tries=$((tries + 1))
+  [ "$tries" -le 120 ] || fail "$EXIT_FAILED" "Stalwart or MailMind didn't start: docker compose logs says why"
+  sleep 1
+done
+
+# Let's Encrypt's certificate for IMAP and SMTP, which Stalwart asks for at its start, through Caddy on port 80.
+certificate=issued
+if [ "$acme" = on ]; then
+  certificate=waiting
+  say "Waiting for $MAIL_NAME's certificate from Let's Encrypt (ten minutes at most)…"
+  for _ in $(seq 60); do
+    if openssl s_client -connect 127.0.0.1:993 -servername "$MAIL_NAME" -verify_return_error \
+        -verify_hostname "$MAIL_NAME" < /dev/null > /dev/null 2>&1; then
+      certificate=issued
+      break
+    fi
+    sleep 10
+  done
+fi
+
+key_note
+cat << SAID
+
+Stalwart's admin, for the customer's admin, shown this once:
+  address:  admin@$MAIL_DOMAIN
+  password: $(cat "$secrets/admin-password")
+Before anything else, sign in at https://$MAIL_NAME/admin and turn on two-factor sign-in. The domain's DNS records
+(MX, SPF, DKIM, DMARC) are listed there, under the domain.
+The webmail is at https://$WEBMAIL_NAME.
 SAID
+
+if [ "$certificate" != issued ]; then
+  say "" "The certificate for $MAIL_NAME is not yet issued: IMAP and SMTP present Stalwart's own until it is." \
+    "Check that $MAIL_NAME points at this server and port 80 is open, then: docker compose logs stalwart | grep -i acme"
+  exit "$EXIT_NO_CERTIFICATE"
+fi
+say "" "Installed."
