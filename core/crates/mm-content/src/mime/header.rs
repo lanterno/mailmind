@@ -88,9 +88,11 @@ fn param(line: &str, name: &str) -> Option<String> {
 
 /// Where a parameter whose value is empty lies in a raw header value: `name=""`, at its closing quote
 /// ([`EmptyParam::Quoted`]), `name="` with only blanks after its quote to the end of the parameter, just after the
-/// quote ([`EmptyParam::Unclosed`]), or a bare `name` with no `=` at all, just after the name ([`EmptyParam::Bare`]).
-/// A bare `name=` has no value, so that is none of them, and an unclosed quote with more after it has that for its
-/// value.
+/// quote ([`EmptyParam::Unclosed`]), a bare `name` with no `=` at all, just after the name ([`EmptyParam::Bare`]), or
+/// `name=` and blanks alone that mail-parser keeps, as `name=\x0b`, just after the `=` ([`EmptyParam::Blanks`]): the
+/// value strips to nothing, as `name=" "` does, where mail-parser reads the blanks for it. That is also what
+/// [`cut_short`] leaves of a value a vertical tab and a quote start. A bare `name=` has no value, nor has one of spaces
+/// and tabs alone, so that is none of them, and an unclosed quote with more after it has that for its value.
 pub(super) fn empty_param(raw: &[u8], name: &str) -> Option<EmptyParam> {
     params(raw).find_map(|segment| {
         let text = raw.get(segment.clone())?;
@@ -109,6 +111,9 @@ pub(super) fn empty_param(raw: &[u8], name: &str) -> Option<EmptyParam> {
         match value.trim_ascii() {
             b"\"\"" => Some(EmptyParam::Quoted(after_quote)),
             b"\"" => Some(EmptyParam::Unclosed(after_quote)),
+            _ if value.iter().all(|&byte| is_blank(byte)) && value.iter().any(|&byte| kept_by_mail_parser(byte)) => {
+                Some(EmptyParam::Blanks(segment.start + equals + 1))
+            }
             _ => None,
         }
     })
@@ -350,6 +355,8 @@ pub(super) enum EmptyParam {
     Unclosed(usize),
     /// A bare `name`: where the name ends.
     Bare(usize),
+    /// `name=` and blanks mail-parser keeps: where the `=` ends.
+    Blanks(usize),
 }
 
 /// The first header with this name.

@@ -503,9 +503,11 @@ const EMPTY_BOUNDARY: &[u8] = b"=_mailmind_empty_boundary_=";
 const EMPTY_BOUNDARY_VALUE: &[u8] = b"=\"=_mailmind_empty_boundary_=\"";
 /// The same, with the closing quote a `boundary="` never had.
 const EMPTY_BOUNDARY_CLOSED: &[u8] = b"=_mailmind_empty_boundary_=\"";
+/// The same in quotes, before the blanks a `boundary=` has for its value.
+const EMPTY_BOUNDARY_QUOTED: &[u8] = b"\"=_mailmind_empty_boundary_=\"";
 
-/// A multipart whose boundary is empty (`boundary=""`, a `boundary="` never closed, or a bare `boundary` with no `=`),
-/// against RFC 2046. It splits at every line that is `--` alone, then blanks, where mail-parser reads no parts in it
+/// A multipart whose boundary is empty (`boundary=""`, a `boundary="` never closed, a bare `boundary` with no `=`, or
+/// one of blanks alone such as a vertical tab), against RFC 2046. It splits at every line that is `--` alone, then blanks, where mail-parser reads no parts in it
 /// and its parts would be lost: a boundary goes into the header and into each of those lines.
 fn empty_boundaries(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
     let mut insertions = Vec::new();
@@ -525,6 +527,7 @@ fn empty_boundaries(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
             header::EmptyParam::Quoted(quote) => (value + quote, EMPTY_BOUNDARY),
             header::EmptyParam::Unclosed(quote) => (value + quote, EMPTY_BOUNDARY_CLOSED),
             header::EmptyParam::Bare(end) => (value + end, EMPTY_BOUNDARY_VALUE),
+            header::EmptyParam::Blanks(equals) => (value + equals, EMPTY_BOUNDARY_QUOTED),
         });
         let mut at = start;
         for line in part.raw_body().split_inclusive(|&byte| byte == b'\n') {
