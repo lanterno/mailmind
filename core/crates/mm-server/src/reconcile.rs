@@ -12,8 +12,8 @@
 //! - Named by another address than their folder is bound to: their sessions ended, their App closed, and the folder
 //!   marked `identity_conflict`, which the install's start leaves closed; nothing is ever deleted for it. The mark goes
 //!   once the directory names their address again.
-//! - Absent: the first run marks them `absent` (the day, and a count); the next run that finds them absent too writes
-//!   the tombstone `removed` with the day, ends their sessions and closes their App. Listed again before that, the mark
+//! - Absent: the first run marks them `absent` (the day, and a count); the next run that finds them absent too, on a
+//!   later day than the first, writes the tombstone `removed` with the day, ends their sessions and closes their App. Listed again before that, the mark
 //!   goes. A tombstone stays: the folder is deleted once `retention_days` (never under 7, 30 when unset) have passed
 //!   since its day, by a nightly run, never by the run as the install starts.
 //!
@@ -45,7 +45,7 @@ pub const API_KEY_ITEM: &str = "stalwart-api-key";
 pub const NIGHTLY_HOUR: i64 = 3;
 /// The longest the nightly run waits past its hour, so installs don't all ask at once.
 pub const JITTER: Duration = Duration::from_secs(30 * 60);
-/// How many absences in a row tombstone a person.
+/// How many absences in a row, the last on a later day than the first, tombstone a person.
 const ABSENCES: u32 = 2;
 const DAY: i64 = 86_400;
 
@@ -244,10 +244,11 @@ impl Reconcile {
         let marked = std::fs::read(folder.join(ABSENT)).ok().and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
         let count = marked.as_ref().and_then(|m| m.get("count")).and_then(Value::as_u64).unwrap_or(0);
         let count = u32::try_from(count).unwrap_or(u32::MAX).saturating_add(1);
-        if count < ABSENCES {
-            let since = marked.as_ref().and_then(|m| m.get("since")).and_then(Value::as_str).map(str::to_owned);
-            let mark = json!({"since": since.unwrap_or_else(|| day_text(today)), "count": count});
-            if self.write_file(&folder.join(ABSENT), &mark.to_string()) {
+        let since = marked.as_ref().and_then(|m| m.get("since")).and_then(Value::as_str).and_then(parse_day);
+        let since = since.unwrap_or(today);
+        if count < ABSENCES || today <= since {
+            let mark = json!({"since": day_text(since), "count": count.min(ABSENCES)});
+            if self.write_file(&folder.join(ABSENT), &mark.to_string()) && marked.is_none() {
                 done.absent += 1;
             }
             return;
@@ -353,7 +354,11 @@ fn day_text(day: i64) -> String {
 
 /// The day a mark's file holds, written `2026-12-06`; None for one that holds none.
 fn read_day(path: &Path) -> Option<i64> {
-    let text = std::fs::read_to_string(path).ok()?;
+    parse_day(&std::fs::read_to_string(path).ok()?)
+}
+
+/// The day `text` says, written `2026-12-06`.
+fn parse_day(text: &str) -> Option<i64> {
     let mut parts = text.trim().splitn(3, '-');
     let year = parts.next()?.parse::<i64>().ok()?;
     let month = parts.next()?.parse::<u32>().ok().filter(|m| (1..=12).contains(m))?;
