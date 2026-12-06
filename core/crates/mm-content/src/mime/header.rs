@@ -357,12 +357,44 @@ fn first<'m>(headers: &Headers<'m>, name: HeaderName<'static>) -> Option<mail_pa
     headers.all(name).next()
 }
 
-/// What comes before a header value's first semicolon, lowercase: a Content-Disposition's type, or a Content-Type
-/// as written.
+/// What comes before a header value's first semicolon, lowercase, its comments left out: a Content-Disposition's type,
+/// or a Content-Type as written. `inline (a picture)` is `inline`, and so is `inline(`, whose comment never closes and
+/// takes the rest of the line, as mail-parser reads a Content-Type's.
 pub(super) fn first_word(raw: &[u8]) -> String {
-    let line = unfolded(raw);
+    let line = uncommented(&unfolded(raw));
     let kind = line.split(';').next().unwrap_or_default();
     stripped(kind).to_lowercase()
+}
+
+/// A header line without its RFC 822 comments: each from its `(` outside quotes to the `)` that closes it, comments
+/// nesting and a backslash escaping the character after it, or to the end of the line when it never closes.
+fn uncommented(line: &str) -> String {
+    let (mut kept, mut depth, mut quoted, mut escaped) = (String::with_capacity(line.len()), 0usize, false, false);
+    for c in line.chars() {
+        if escaped {
+            escaped = false;
+        } else if depth > 0 {
+            match c {
+                '\\' => escaped = true,
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => {}
+            }
+            continue;
+        } else if quoted {
+            escaped = c == '\\';
+            quoted = c != '"';
+        } else if c == '(' {
+            depth = 1;
+            continue;
+        } else {
+            quoted = c == '"';
+        }
+        if depth == 0 {
+            kept.push(c);
+        }
+    }
+    kept
 }
 
 /// The first Content-ID, without the angle brackets around it. None when there is no Content-ID.
