@@ -203,6 +203,16 @@ fn the_page_keeps_its_policy_word_for_word() {
 }
 
 #[test]
+fn the_webmails_page_lets_a_form_go_only_to_this_server_and_the_provider() {
+    assert_eq!(
+        perimeter::webmail_page_policy("https://mail.example.test"),
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'; \
+         connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self' https://mail.example.test; \
+         frame-ancestors 'none'; object-src 'none'"
+    );
+}
+
+#[test]
 fn a_runs_token_is_32_random_bytes_in_url_safe_base64() {
     let (one, two) = (perimeter::new_token().unwrap(), perimeter::new_token().unwrap());
     assert_eq!(one.len(), 43);

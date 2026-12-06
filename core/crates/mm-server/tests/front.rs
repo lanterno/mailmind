@@ -24,7 +24,7 @@ use mm_server::Seams;
 use mm_server::environment::Environment;
 use mm_server::front::{Front, FrontParts, SignIn};
 use mm_server::people::{People, PeopleParts};
-use mm_server::perimeter::{Own, PublicName};
+use mm_server::perimeter::{self, Own, PublicName};
 use mm_server::person_outside::Reach;
 use mm_server::sessions::COOKIE;
 use ring::rand::SystemRandom;
@@ -477,6 +477,24 @@ fn a_return_signs_in_with_a_host_cookie_and_goes_on_to_the_page_it_began_on() {
     assert_eq!(page.status(), 200);
     assert_eq!(header(&page, "cache-control").as_deref(), Some("no-store"));
     assert!(installed.body(page).contains(&csrf));
+}
+
+#[test]
+fn the_page_may_post_its_sign_out_form_here_and_on_to_the_providers_sign_out_and_nowhere_else() {
+    let installed = Installed::new();
+    let id = set_cookies(&installed.sign_in_as("2", ADA, None))[COOKIE].clone();
+    let page = installed.ask(navigate("/all", &[(COOKIE, &id)]));
+    assert_eq!(page.status(), 200);
+    let policy = header(&page, "content-security-policy").unwrap();
+    assert_eq!(policy, perimeter::webmail_page_policy(ISSUER));
+    assert!(policy.contains("form-action 'self' https://mail.example.test;"), "{policy}");
+    assert_ne!(policy, perimeter::page_policy());
+    // Its form's POST says its Origin, which a page under `no-referrer` would send as `null`; the API's answers keep it.
+    assert_eq!(header(&page, "referrer-policy").as_deref(), Some("same-origin"));
+    let api = installed.ask(fetch(Method::GET, "/api/accounts", &[(COOKIE, &id)], &[]));
+    assert_eq!(api.status(), 200);
+    assert_eq!(header(&api, "referrer-policy").as_deref(), Some("no-referrer"));
+    assert_eq!(header(&api, "content-security-policy"), None);
 }
 
 #[test]
