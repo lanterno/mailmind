@@ -88,6 +88,24 @@ case $acme in on|off) ;; *) fail "$EXIT_FAILED" "STALWART_ACME is on or off";; e
 provision_port=$(setting STALWART_PROVISION_PORT)
 provision_port=${provision_port:-18080}
 [[ $provision_port =~ ^[0-9]+$ ]] || fail "$EXIT_FAILED" "STALWART_PROVISION_PORT isn't a port"
+
+# Where each person's IMAP and SMTP go, which the webmail reads from .env through compose.yaml: Stalwart's name and
+# its 993 and 465 unless .env says otherwise (CI names 127.0.0.1, where nothing has a certificate from Let's Encrypt).
+# A default is written to .env, so what the webmail reaches is there to read; nothing is asked.
+is_host() { is_name "$1" || [[ $1 =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; }
+is_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && [ "$1" -le 65535 ]; }
+kept() {
+  local name=$1 check=$2 default=$3 value
+  value=$(setting "$name")
+  if [ -z "$value" ]; then
+    value=$default
+    printf '%s=%s\n' "$name" "$value" >> .env
+  fi
+  "$check" "$value" || fail "$EXIT_FAILED" "$name isn't one: $value"
+}
+kept MAILMIND_MAIL_HOST is_host "$MAIL_NAME"
+kept MAILMIND_MAIL_IMAP_PORT is_port 993
+kept MAILMIND_MAIL_SMTP_PORT is_port 465
 chmod 600 .env
 
 # --- The images ----------------------------------------------------------------------------------------------------
@@ -266,7 +284,8 @@ Stalwart's admin, for the customer's admin, shown this once:
   password: $(cat "$secrets/admin-password")
 Before anything else, sign in at https://$MAIL_NAME/admin and turn on two-factor sign-in. The domain's DNS records
 (MX, SPF, DKIM, DMARC) are listed there, under the domain.
-The webmail is at https://$WEBMAIL_NAME.
+The webmail is at https://$WEBMAIL_NAME: people sign in there through Stalwart, with the address and password
+its admin gives them.
 SAID
 
 if [ "$certificate" = refused ]; then

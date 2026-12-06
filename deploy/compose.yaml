@@ -10,7 +10,7 @@
 #              127.0.0.1:8080: MailMind's back channel (sign-in, the API key), and the admin's SSH tunnel
 #              127.0.0.1:8081: Caddy's way in for Stalwart's names, with a PROXY v2 header on each connection
 #              127.0.0.1:8443: HTTPS, unused, off 443
-#   MailMind   127.0.0.1:8721: the webmail, which Caddy serves by its name
+#   MailMind   127.0.0.1:8721: the webmail, which Caddy serves by its name, and where people sign in through Stalwart
 # deploy/stalwart/provision.sh binds Stalwart's listeners so (`network`) while the install provisions it.
 
 name: mailmind
@@ -99,6 +99,15 @@ services:
       MAILMIND_INSTALL_KEY_FILE: /run/secrets/install-key
       # The one name it answers over HTTPS, as Caddy passes it on.
       MAILMIND_PUBLIC_NAME: ${WEBMAIL_NAME:?deploy/.env names no WEBMAIL_NAME}
+      # People mode: each person signs in through this install's Stalwart, whose ID tokens name its public name, and
+      # the server reaches it on its back channel, on loopback; the client is the one install.sh provisioned.
+      MAILMIND_SIGN_IN_ISSUER: https://${MAIL_NAME:?deploy/.env names no MAIL_NAME}
+      MAILMIND_SIGN_IN_VIA: http://127.0.0.1:8080
+      MAILMIND_SIGN_IN_CLIENT: mailmind-webmail
+      # Where each person's IMAP and SMTP go: Stalwart's name, unless .env says otherwise (CI: 127.0.0.1).
+      MAILMIND_MAIL_HOST: ${MAILMIND_MAIL_HOST:-${MAIL_NAME}}
+      MAILMIND_MAIL_IMAP_PORT: ${MAILMIND_MAIL_IMAP_PORT:-993}
+      MAILMIND_MAIL_SMTP_PORT: ${MAILMIND_MAIL_SMTP_PORT:-465}
     secrets:
       - install-key
     volumes:

@@ -190,6 +190,8 @@ jobs:
       - name: The image, as deploy/Dockerfile builds it
         run: docker build -f deploy/Dockerfile -t mailmind-server:local .
 
+      # Each person's IMAP and SMTP on loopback (MAILMIND_MAIL_HOST): Stalwart's certificate is its own here, pinned on
+      # loopback, as no Let's Encrypt reaches CI.
       - name: The install's names, fictional
         run: |
           cat > deploy/.env << 'NAMES'
@@ -199,6 +201,7 @@ jobs:
           ACME_EMAIL=postmaster@example.test
           STALWART_ACME=off
           CADDYFILE=./ci/Caddyfile.internal
+          MAILMIND_MAIL_HOST=127.0.0.1
           NAMES
 
       # As our team installs a customer, asking nothing. The admin's password it shows once is kept for the tests
