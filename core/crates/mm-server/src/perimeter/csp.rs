@@ -10,3 +10,10 @@ pub fn page_policy() -> &'static str {
      connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; \
      object-src 'none'"
 }
+
+/// The webmail's page policy: the page's, but for its one form. Sign out posts to this server (`front`'s
+/// `/auth/logout`), which sends the browser on to the provider's own sign-out on `provider`, an origin such as
+/// `https://mail.example.test`: a browser holds a form's navigation to `form-action` at every step it is redirected.
+pub fn webmail_page_policy(provider: &str) -> String {
+    page_policy().replace("form-action 'none'", &format!("form-action 'self' {provider}"))
+}

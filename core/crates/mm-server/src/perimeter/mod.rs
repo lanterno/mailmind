@@ -8,7 +8,8 @@
 //! - another site's POST, which can't carry the page's CSRF token or its Origin (`refuse_mutation`).
 //!
 //! The API answers only the page's own requests, which browsers mark `Sec-Fetch-Site: same-origin`. Every answer, a
-//! refusal included, carries the headers `answer_headers` names, and the page the policy `page_policy` writes.
+//! refusal included, carries the headers `answer_headers` names, and the page the policy `page_policy` writes (the
+//! webmail's, `webmail_page_policy`, lets its Sign out form go on to the provider).
 //!
 //! A server with a public name (`Own::with_public`) is reached by it through a proxy on this machine that holds its
 //! TLS: a request by that name must say so in its Host, and its Origin, when sent, must be `https://` and the name.
@@ -29,7 +30,7 @@ mod own;
 use axum::http::{Extensions, HeaderMap};
 use mm_kernel::errors::Fault;
 
-pub use csp::page_policy;
+pub use csp::{page_policy, webmail_page_policy};
 pub use csrf::{refuse_mutation, token_matches};
 pub use fetch_metadata::{NAVIGABLE, is_api, refuse_cross_site};
 pub use headers::{add_answer_headers, answer_headers, public_name_headers};

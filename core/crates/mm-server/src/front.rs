@@ -16,7 +16,9 @@
 //!   sign-out. Like every change the front answers itself, it must carry the session's CSRF token and this server's
 //!   Origin (`perimeter::refuse_mutation`). The token may come in a `csrf` field of a form's body as well as in the
 //!   `x-csrf-token` header: the page signs out with a form's POST, as only a top-level navigation follows the answer
-//!   on to the provider's sign-out, on its own name and with its own cookies.
+//!   on to the provider's sign-out, on its own name and with its own cookies. So the page's policy here lets a form
+//!   go to this server and the provider (`perimeter::webmail_page_policy`), where the Mac's lets none go anywhere,
+//!   and its referrer policy is `same-origin` (`PAGE_REFERRER_POLICY`), so the form's POST carries its Origin.
 //!
 //! Everything else needs a live session: without one the API answers 401 with the `sign-in` problem, which names
 //! where to sign in, and a page sends the browser to sign in, keeping the path to come back to. With one it is the
@@ -60,6 +62,9 @@ use crate::serve::{self, Guard};
 use crate::sessions::{RateLimit, Session, Sessions};
 
 const TAG: &str = "front";
+/// The webmail page's referrer policy: a link out of it names no page of it, as everywhere else, but its own requests
+/// say where they came from, so its Sign out form carries its Origin.
+pub const PAGE_REFERRER_POLICY: &str = "same-origin";
 
 /// Where a sign-in begins.
 pub const LOGIN: &str = "/auth/login";
@@ -127,6 +132,8 @@ pub struct Front {
     prefix: &'static str,
     /// Where the provider sends a browser once it signs out.
     signed_out: String,
+    /// The page's policy here, which lets its Sign out form go on to the provider (`perimeter::webmail_page_policy`).
+    page_policy: HeaderValue,
     logins: RateLimit,
     callbacks: RateLimit,
     failures: RateLimit,
@@ -186,6 +193,8 @@ impl Front {
     pub fn new(parts: FrontParts) -> Result<Front, String> {
         let issuer = Issuer::new(&parts.sign_in.issuer, &parts.sign_in.via)
             .map_err(|_| "the sign-in issuer must be https, and its back channel https or loopback".to_owned())?;
+        let page_policy = HeaderValue::from_str(&perimeter::webmail_page_policy(&origin_of(&parts.sign_in.issuer)))
+            .map_err(|_| "the sign-in issuer can't be named in the page's policy".to_owned())?;
         let public = parts.people.own().public.clone().ok_or("people sign in by a public name, and there is none")?;
         let client = Client {
             id: parts.sign_in.client.clone(),
@@ -213,6 +222,7 @@ impl Front {
             grant,
             prefix: if parts.cookie.starts_with("__Host-") { "__Host-" } else { "" },
             signed_out: format!("{}/", public.origin()),
+            page_policy,
             logins: limit(30, Duration::from_secs(2)),
             callbacks: limit(30, Duration::from_secs(2)),
             failures: limit(10, Duration::from_secs(6)),
@@ -297,7 +307,15 @@ impl Front {
         let csrf = session.csrf;
         let guard = Guard { own: self.people.own(), csrf: &csrf };
         let request = Request::from_parts(parts, body);
-        let response = serve::answer_with(&opened.app, opened.routes.clone(), request, guard).await;
+        let mut response = serve::answer_with(&opened.app, opened.routes.clone(), request, guard).await;
+        // The page, whose Sign out is a form: its policy lets that go on to the provider's sign-out, and it names no
+        // page of it to another origin but says its own Origin here, which a form's POST under `no-referrer` would
+        // send as `null`, and `refuse_mutation` refuse.
+        let policy = response.headers_mut().get_mut(header::CONTENT_SECURITY_POLICY);
+        if let Some(policy) = policy.filter(|policy| policy.as_bytes() == perimeter::page_policy().as_bytes()) {
+            *policy = self.page_policy.clone();
+            response.headers_mut().insert(header::REFERRER_POLICY, HeaderValue::from_static(PAGE_REFERRER_POLICY));
+        }
         if events && response.status().is_success() {
             return self.held_by(&id, response);
         }
@@ -654,6 +672,14 @@ fn same(a: &[u8], b: &[u8]) -> bool {
         differ |= b.get(i).copied().unwrap_or(!x) ^ x;
     }
     std::hint::black_box(differ) == 0
+}
+
+/// The scheme and authority of `url`, lowered, as a policy names an origin: `https://mail.example.test`.
+fn origin_of(url: &str) -> String {
+    let url = url.trim();
+    let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    format!("{}://{}", scheme.to_ascii_lowercase(), authority.to_ascii_lowercase())
 }
 
 /// A perimeter's refusal, as a problem document.
