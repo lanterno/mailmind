@@ -4,7 +4,9 @@
 //! `x:Account/get` of that page's ids in the same request. It stops once the first page's total is reached. There is
 //! no `/changes`: each listing is a full one, and it says whether it is `complete`. A page shorter than it should be, a
 //! total that moves during the walk, an id listed twice, or an account the answer can't be read for makes a listing
-//! incomplete, and what it holds is then only part of the install. An error anywhere, refused or unreachable, answers
+//! incomplete, and so does a `queryState` that moves between pages (an account made and another deleted leave the total
+//! as it was, and can move one the walk hasn't reached behind its position): what it holds is then only part of the
+//! install. An error anywhere, refused or unreachable, answers
 //! the error and no part of the listing.
 //!
 //! Only accounts of the `User` kind are people; groups and the rest are left out. A person is an admin when their
@@ -84,7 +86,8 @@ impl fmt::Debug for Person {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listing {
     pub people: Vec<Person>,
-    /// Whether the walk saw every account the total promised, and the total held still while it walked.
+    /// Whether the walk saw every account the total promised, and the total and the query's state held still while
+    /// it walked.
     pub complete: bool,
 }
 
@@ -125,10 +128,11 @@ impl Directory {
         let mut complete = true;
         let mut position = 0u64;
         let mut total = None;
+        let mut state = None;
         loop {
             let page = self.page(position)?;
             let expected = *total.get_or_insert(page.total);
-            if page.total != expected {
+            if page.total != expected || *state.get_or_insert_with(|| page.state.clone()) != page.state {
                 complete = false;
                 break;
             }
@@ -197,6 +201,8 @@ impl Directory {
 struct Page {
     ids: Vec<String>,
     total: u64,
+    /// The query's `queryState`, None when the answer gave none.
+    state: Option<String>,
     people: Vec<Person>,
     /// Whether every id the page listed was read, and every account read could be.
     whole: bool,
@@ -211,6 +217,7 @@ fn read_page(body: &[u8]) -> Result<Page, DirectoryError> {
     let got = method(responses, "x:Account/get", "g")?;
 
     let total = query.get("total").and_then(Value::as_u64).ok_or(DirectoryError::Refused("query_total"))?;
+    let state = query.get("queryState").and_then(Value::as_str).map(str::to_owned);
     let ids: Vec<String> = query
         .get("ids")
         .and_then(Value::as_array)
@@ -230,7 +237,7 @@ fn read_page(body: &[u8]) -> Result<Page, DirectoryError> {
             Read::Unreadable => whole = false,
         }
     }
-    Ok(Page { ids, total, people, whole })
+    Ok(Page { ids, total, state, people, whole })
 }
 
 /// The arguments of the answer to the call tagged `tag`, which must be `name`'s; an error in its place is the error.
