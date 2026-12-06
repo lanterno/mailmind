@@ -41,6 +41,8 @@ mod assistant;
 mod keychain;
 // The shell the page runs in, and what it may offer there.
 mod shell;
+// Whether the server is up and how it fares, on this machine alone.
+pub mod health;
 // The install's admin routes, which a webmail install's front answers itself, never a person's App.
 pub mod admin;
 
@@ -88,6 +90,8 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(keychain::routes())
         // The shell the page runs in.
         .merge(shell::routes())
+        // Whether the server is up.
+        .merge(health::routes())
         .fallback(no_route)
         .method_not_allowed_fallback(no_route)
         .with_state(app)

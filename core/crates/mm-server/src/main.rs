@@ -159,15 +159,18 @@ async fn serve_people(
         clock: seams.clock.clone(),
         outside: seams.outside.clone(),
     })?);
-    let opening = people.clone();
-    let opened = tokio::task::spawn_blocking(move || opening.open_known()).await.unwrap_or(0);
     let reconciling = Arc::new(Reconcile::for_front(&front, &issuer, &via, &seams));
-    let nightly = reconciling.nightly();
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let stop = Arc::new(stop);
     stop_on_signals(&stop);
+    // It answers from here, the health check 503 until everyone's mail is open; then reconcile's first run.
+    let serving = tokio::spawn(server.run(front.clone(), stopped, Duration::from_secs(3)));
+    let opening = people.clone();
+    let opened = tokio::task::spawn_blocking(move || opening.open_known()).await.unwrap_or(0);
+    front.started();
     eprintln!("MailMind's webmail at http://127.0.0.1:{port}, behind its public name: {opened} people's mail open");
-    server.run(front, stopped, Duration::from_secs(3)).await;
+    let nightly = reconciling.nightly();
+    let _ = serving.await;
     nightly.abort();
     let _ = tokio::task::spawn_blocking(move || people.close_all()).await;
     Ok(())

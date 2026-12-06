@@ -25,6 +25,7 @@ use crate::answer;
 use crate::app::App;
 use crate::front::Front;
 use crate::perimeter;
+use crate::process_stats;
 
 const TAG: &str = "http";
 
@@ -149,6 +150,12 @@ async fn answered(
     } else {
         perimeter::refuse_post(&path, headers, guard.own, guard.csrf, body_cap(&method, &path))
     };
+    // The health check answers on this machine alone, signed in or not.
+    let refusal = refusal.or_else(|| {
+        (path == crate::routes::health::PATH)
+            .then(|| crate::routes::health::refuse_public_name(headers, guard.own))
+            .flatten()
+    });
     let origin_form = request.uri().scheme().is_none() && request.uri().authority().is_none();
     let mut response = match refusal {
         Some(refusal) => {
@@ -217,7 +224,7 @@ impl Server {
 
     /// Answer every connection with `serving` (an App, or the people an install serves) until `stop` says true; then
     /// wait up to `grace` for the requests being answered. People mode checks each signed-in person is still there
-    /// meanwhile (`Front::watch`).
+    /// meanwhile (`Front::watch`). Either says what the process holds in the log every so often (`process_stats`).
     pub async fn run(self, serving: impl Into<Serving>, mut stop: watch::Receiver<bool>, grace: Duration) {
         match serving.into() {
             Serving::One(app) => {
@@ -227,8 +234,10 @@ impl Server {
                     let (app, routes) = (answering.clone(), routes.clone());
                     async move { answer(&app, routes, request).await }
                 }));
+                let logging = process_stats::keep_logging(app.outside.clone(), process_stats::EVERY, || 1);
                 let _ = stop.wait_for(|stopped| *stopped).await;
                 accepting.abort();
+                logging.abort();
                 let work = app.work.clone();
                 let _ = tokio::task::spawn_blocking(move || work.settle(grace)).await;
             }
@@ -239,9 +248,14 @@ impl Server {
                     async move { front.answer(request).await }
                 }));
                 let watching = front.watch(crate::front::LIVENESS_EVERY);
+                let counted = front.people().clone();
+                let logging = process_stats::keep_logging(front.outside().clone(), process_stats::EVERY, move || {
+                    counted.opened().len()
+                });
                 let _ = stop.wait_for(|stopped| *stopped).await;
                 accepting.abort();
                 watching.abort();
+                logging.abort();
                 let people = front.people().clone();
                 let _ = tokio::task::spawn_blocking(move || people.settle(grace)).await;
             }

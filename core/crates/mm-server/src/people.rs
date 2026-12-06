@@ -405,6 +405,16 @@ impl People {
         cell.get()?.as_ref().ok().filter(|person| !person.closing.load(Ordering::SeqCst)).cloned()
     }
 
+    /// Every App open now, none of them closing, in no order: what the health check counts.
+    pub fn opened(&self) -> Vec<Arc<Person>> {
+        let cells: Vec<Arc<OnceLock<Opened>>> = self.held().values().cloned().collect();
+        cells
+            .iter()
+            .filter_map(|cell| cell.get()?.as_ref().ok().filter(|person| !person.closing.load(Ordering::SeqCst)))
+            .cloned()
+            .collect()
+    }
+
     /// Every person with a folder, removed or not.
     pub fn ids(&self) -> Vec<PersonId> {
         ids_in(&self.root)

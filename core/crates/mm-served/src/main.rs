@@ -264,6 +264,8 @@ fn serve_people(
         clock: seams.clock.clone(),
         outside: seams.outside.clone(),
     })?);
+    // Everyone's mail was opened above: the health check answers from the first request.
+    front.started();
     let reconcile = Arc::new(Reconcile::for_front(&front, &issuer, &via, &seams));
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let serving = runtime.spawn(server.run(front, stopped, Duration::from_secs(3)));

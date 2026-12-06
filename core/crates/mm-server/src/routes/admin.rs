@@ -343,11 +343,7 @@ fn is_admin(seen: &Seen, person: &PersonId) -> bool {
 
 /// Whether every account in `app` is syncing well: null for one with no account yet, or whose record can't be read.
 fn sync_healthy(app: &crate::app::App) -> Value {
-    let Ok(health) = app.health.answer() else { return Value::Null };
-    let Some(accounts) = health.get("accounts").and_then(Value::as_array).filter(|a| !a.is_empty()) else {
-        return Value::Null;
-    };
-    json!(accounts.iter().all(|account| account.get("healthy").and_then(Value::as_bool) == Some(true)))
+    json!(crate::routes::health::sync_healthy(app))
 }
 
 /// One admin change, in the log: its closed class and a count, never who it was for or what was set.

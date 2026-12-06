@@ -180,6 +180,8 @@ pub struct App {
     pub image_senders: Arc<ImageSenders>,
     /// How each account stands.
     pub health: Health,
+    /// What the app asks before it opens a file: the health check's reads of what the process holds among them.
+    pub outside: Arc<dyn Outside>,
     /// Each account's stored inbox counted by bucket, kept until something moves them.
     pub stats: Arc<LiveStats>,
     /// The background jobs this process runs, which `Workers::start` schedules: none in the served suites.
@@ -675,6 +677,7 @@ impl App {
             batches: !environment.no_batches(),
         });
         Ok(App {
+            outside: seams.outside.clone(),
             port: own.port,
             own: own.clone(),
             csrf,

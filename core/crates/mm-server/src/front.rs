@@ -20,6 +20,10 @@
 //!   go to this server and the provider (`perimeter::webmail_page_policy`), where the Mac's lets none go anywhere,
 //!   and its referrer policy is `same-origin` (`PAGE_REFERRER_POLICY`), so the form's POST carries its Origin.
 //!
+//! - `GET /healthz`: the health check (`routes::health`), on a loopback name alone and with no session: how many
+//!   people's mail is open, how many sessions are kept, what the process holds and the watch codes raised; 503 until
+//!   the install says it has started (`started`).
+//!
 //! - `/api/admin/*`: the install's admin routes (`routes::admin`), for a session whose person the directory lists with
 //!   Stalwart's built-in Admin role, and refused (403) to anyone else; each change with the session's CSRF token, at
 //!   most 30 a minute for a session.
@@ -44,6 +48,7 @@
 
 use std::fmt;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -63,6 +68,7 @@ use crate::people::{BindRefused, People, Person, PersonId, SigningIn, Unopened};
 use crate::perimeter::{self, Own, Refusal};
 use crate::problem;
 use crate::routes::admin::{self, Admin};
+use crate::routes::health::{self, Fared};
 use crate::serve::{self, Guard};
 use crate::sessions::{RateLimit, Session, Sessions};
 
@@ -146,6 +152,10 @@ pub struct Front {
     blocked_until: Mutex<i64>,
     /// The install's admin routes (`routes::admin`), which it answers itself for an admin's session.
     admin: Arc<Admin>,
+    /// The process's outside, which the health check reads what the process holds through.
+    outside: Arc<dyn Outside>,
+    /// Whether the install has opened its people's mail as it starts: until then the health check answers 503.
+    started: AtomicBool,
 }
 
 impl fmt::Debug for Front {
@@ -210,7 +220,8 @@ impl Front {
         };
         let clock = parts.clock;
         let limit = |burst, every| RateLimit::new(clock.clone(), burst, every);
-        let grant = Arc::new(Grant::new(issuer, client, parts.outside));
+        let outside = parts.outside;
+        let grant = Arc::new(Grant::new(issuer, client, outside.clone()));
         let sessions = Arc::new(Sessions::new(clock.clone(), &parts.cookie));
         // A grant the provider ends as an App refreshes: every session and stream of theirs ended now, and their App
         // closed on a thread of its own, since what asks may be one of the App's own threads.
@@ -237,6 +248,8 @@ impl Front {
             failures: limit(10, Duration::from_secs(6)),
             blocked_until: Mutex::new(i64::MIN),
             clock,
+            outside,
+            started: AtomicBool::new(false),
         })
     }
 
@@ -253,6 +266,16 @@ impl Front {
     /// The install's admin routes: reconcile lists the directory through them (`Admin::watch`).
     pub fn admin(&self) -> &Arc<Admin> {
         &self.admin
+    }
+
+    /// The process's outside.
+    pub fn outside(&self) -> &Arc<dyn Outside> {
+        &self.outside
+    }
+
+    /// Say the install has started: its people's mail opened as it starts, so the health check answers.
+    pub fn started(&self) {
+        self.started.store(true, Ordering::SeqCst);
     }
 
     /// The names every request must name.
@@ -280,6 +303,16 @@ impl Front {
             .or_else(|| perimeter::refuse_body(headers, serve::body_cap(&method, path)));
         if let Some(refusal) = refusal {
             return refused(refusal);
+        }
+        if path == health::PATH {
+            if let Some(refusal) = health::refuse_public_name(headers, self.own()) {
+                return refused(refusal);
+            }
+            // GET alone, as the desktop's server answers it: no other method reaches a route.
+            if method != Method::GET {
+                return not_allowed("GET");
+            }
+            return self.health().await;
         }
         match path {
             LOGIN if method == Method::GET => return self.login(query).await,
@@ -341,6 +374,33 @@ impl Front {
             return self.held_by(&id, response);
         }
         response
+    }
+
+    /// `GET /healthz`: how the install fares, in counts and fixed codes; 503 until it has started.
+    async fn health(self: &Arc<Self>) -> Response<Body> {
+        if !self.started.load(Ordering::SeqCst) {
+            return health::starting();
+        }
+        let front = self.clone();
+        match tokio::task::spawn_blocking(move || front.fared()).await {
+            Ok(body) => health::answered(200, &body),
+            Err(_) => unavailable("The health check couldn't be answered just now."),
+        }
+    }
+
+    /// How the install fares: the people whose mail is open, how many of them aren't syncing well, the sessions kept and
+    /// the watch codes raised, with what the process holds. It reads each open App's database: call it off the runtime.
+    fn fared(&self) -> Value {
+        self.sessions.sweep();
+        let opened = self.people.opened();
+        let failing = opened.iter().filter(|person| health::sync_healthy(&person.app) == Some(false)).count();
+        let fared = Fared {
+            people_open: opened.len(),
+            people_sync_failing: failing,
+            sessions: self.sessions.count(),
+            watch: self.people.watch(),
+        };
+        fared.to_json(&*self.outside)
     }
 
     /// A change the front answers itself, refused unless it carries `session`'s CSRF token and comes from this

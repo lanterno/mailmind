@@ -38,6 +38,8 @@ pub mod page;
 pub mod page_limits;
 pub mod perimeter;
 pub mod problem;
+// What the process holds, as Linux says it: its memory, its threads and its open files.
+pub mod process_stats;
 pub mod query;
 pub mod reading;
 pub mod real;
