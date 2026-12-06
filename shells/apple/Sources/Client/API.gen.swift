@@ -7931,6 +7931,8 @@ extension API {
         public static let instructionChars = 400
         public static let placeBytes = 4096
         public static let placesAtOnce = 64
+        public static let retentionDaysFewest = 7
+        public static let retentionDaysMost = 3650
         public static let snoozeCopies = 500
         public static let undoSendLongest = 60
         public static let undoSendShortest = 5
