@@ -86,6 +86,20 @@ def test_a_minute_the_server_is_down_is_a_line_with_its_fields_empty_and_samplin
     assert gap.endswith(',""')
 
 
+def test_the_people_column_is_those_with_data_not_those_signed_in(stand_in, tmp_path):
+    # Everyone with a folder in people/ counts, signed in now or not: the column says so by its name, so nobody divides
+    # memory by it as by budgets.toml's signed-in people.
+    state, env = stand_in
+    (state / "people" / "grace").mkdir()
+    (state / "running").touch()
+    csv = tmp_path / "measure.csv"
+    done = subprocess.run(["bash", str(MEASURE), "--once", str(csv)], env=env, capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    header, line = csv.read_text().splitlines()
+    assert header.split(",")[3] == "people_with_data"
+    assert line.split(",")[3] == "2"
+
+
 def test_the_server_not_running_when_sampling_starts_ends_it_with_1(stand_in, tmp_path):
     _, env = stand_in
     done = subprocess.run(["bash", str(MEASURE), "--once", str(tmp_path / "measure.csv")], env=env,
