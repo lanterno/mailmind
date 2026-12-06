@@ -55,6 +55,9 @@ enum Mode {
     Faithful,
     /// The total grows by one after the first page, as when a person is made during the walk.
     MovingTotal,
+    /// The query's state changes after the first page, its total unchanged, as when one person is made and another
+    /// deleted during the walk.
+    MovingState,
     /// Every page after the first comes back empty, its total unchanged.
     ShortPages,
     /// This status and body, whatever was asked.
@@ -154,6 +157,7 @@ fn answer(state: &State, path: &str, request: &Value, asked: usize) -> (u16, Str
     let position = query["position"].as_u64().unwrap() as usize;
     let limit = query["limit"].as_u64().unwrap() as usize;
     let mut total = state.accounts.len();
+    let query_state = if matches!(state.mode, Mode::MovingState) && asked > 1 { "o" } else { "n" };
     let mut page: Vec<&Value> = state.accounts.iter().skip(position).take(limit).collect();
     match state.mode {
         Mode::MovingTotal if asked > 1 => total += 1,
@@ -163,7 +167,7 @@ fn answer(state: &State, path: &str, request: &Value, asked: usize) -> (u16, Str
     let ids: Vec<&Value> = page.iter().map(|a| &a["id"]).collect();
     let body = json!({
         "methodResponses": [
-            ["x:Account/query", {"accountId": "b", "queryState": "n", "canCalculateChanges": true,
+            ["x:Account/query", {"accountId": "b", "queryState": query_state, "canCalculateChanges": true,
                                  "position": position, "ids": ids, "total": total}, "q"],
             ["x:Account/get", {"accountId": "b", "state": "n", "list": page, "notFound": []}, "g"],
         ],
@@ -293,6 +297,16 @@ fn a_total_that_moves_during_the_walk_makes_the_listing_incomplete() {
     let listing = fake.list().unwrap();
     assert!(!listing.complete);
     assert_eq!(fake.seen().len(), 2);
+}
+
+#[test]
+fn a_query_state_that_moves_during_the_walk_makes_the_listing_incomplete_though_the_total_holds() {
+    let fake = Fake::start(many(PAGE + 3), Mode::MovingState);
+    let listing = fake.list().unwrap();
+    assert!(!listing.complete);
+    assert_eq!(fake.seen().len(), 2);
+    // And a walk whose state holds is complete.
+    assert!(Fake::start(many(PAGE + 3), Mode::Faithful).list().unwrap().complete);
 }
 
 #[test]
