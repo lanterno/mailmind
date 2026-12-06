@@ -23,10 +23,10 @@
 # it then needs the install key the customer's admin keeps, put back at deploy/install-key, and never makes another. The secrets live only in a folder removed however this ends, and
 # none goes on a command line.
 #
-# Exit codes: 0 done; 1 something it needs is missing or failed; 2 refused: a Stalwart from before this install, or
+# Exit codes: 0 done; 1 something it needs is missing, or a step failed (whatever the step's own exit code was); 2 refused: a Stalwart from before this install, or
 # one it stopped setting up half-way (no mark), or an install whose install key isn't at deploy/install-key; 3 installed, but the mail server's certificate isn't issued yet, or wasn't asked for as
 # Let's Encrypt refused Stalwart's account (what it says then is how to ask again).
-set -euo pipefail
+set -Eeuo pipefail
 cd "$(dirname "$0")"
 umask 077
 
@@ -34,6 +34,8 @@ readonly PROJECT=mailmind
 # MailMind's user in its image: the install key is that user's to read, and nobody else's.
 readonly MAILMIND_UID=10001
 readonly EXIT_FAILED=1 EXIT_REFUSED=2 EXIT_NO_CERTIFICATE=3
+# A step that fails ends the install with 1, never with the step's own code: a seal's 3 isn't EXIT_NO_CERTIFICATE.
+trap 'printf "install: a step failed (line %s): what it said above says why\n" "$LINENO" >&2; exit "$EXIT_FAILED"' ERR
 
 say() { printf '%s\n' "$@"; }
 fail() { local code=$1; shift; printf 'install: %s\n' "$*" >&2; exit "$code"; }
@@ -218,7 +220,7 @@ stalwart/provision.sh network || network=$?
 case $network in
   0) ;;
   8) acme_refused=yes ;;
-  *) exit "$network" ;;
+  *) fail "$EXIT_FAILED" "provisioning Stalwart's listeners failed (provision.sh network ended with $network)" ;;
 esac
 docker compose run --rm --no-deps -T mailmind seal oauth-client-secret < "$secrets/client-secret"
 docker compose run --rm --no-deps -T mailmind seal people-salt --random < /dev/null
