@@ -1,0 +1,96 @@
+# Caddy in front of a customer's install (compose.yaml): the certificates for its HTTPS names, and one site to each.
+#
+#   WEBMAIL_NAME     MailMind, at 127.0.0.1:8721, which answers that name alone (MAILMIND_PUBLIC_NAME)
+#   STALWART_NAMES   mail., autoconfig., autodiscover. and mta-sts.: Stalwart at 127.0.0.1:8081, each connection opened
+#                    with a PROXY v2 header, so Stalwart sees the real address it limits and bans by. Its admin page
+#                    (/admin) passes: it is behind Stalwart's own login, and its two-factor sign-in, which the admin
+#                    turns on first. Registering an OAuth client (/auth/register) never passes.
+#   anything else    refused: an unknown name fails the TLS handshake, and a Host other than the name the connection
+#                    was opened for gets 421, so no unknown Host reaches MailMind, which trusts 127.0.0.1.
+#
+# Rules this file keeps:
+# - No `log` directive in any site: access logs stay off, so /auth/callback?code=… is never written down. The one
+#   `log`, in the global options, is Caddy's own log, which drops that code from the errors it writes.
+# - Nothing upstreams 127.0.0.1:8080, Stalwart's back channel: its API key and recovery admin answer there.
+# - No `encode`: MailMind's event stream must reach the browser as it is written.
+# MailMind never reads X-Forwarded-*, which Caddy sets.
+# ci/Caddyfile.internal is this file with Caddy's own certificate authority: keep the two alike.
+
+{
+	email {$ACME_EMAIL}
+	# Nothing on this machine reconfigures Caddy: a change is a restart.
+	admin off
+	# Caddy's own log, its errors among them: an error names the request it met, but never the code or state
+	# /auth/callback is given.
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					delete code
+					delete state
+				}
+			}
+		}
+	}
+	servers {
+		strict_sni_host on
+	}
+}
+
+(stalwart) {
+	reverse_proxy 127.0.0.1:8081 {
+		transport http {
+			proxy_protocol v2
+		}
+	}
+}
+
+{$WEBMAIL_NAME} {
+	reverse_proxy 127.0.0.1:8721 {
+		# The event stream: each event as it comes.
+		flush_interval -1
+		transport http {
+			versions 1.1
+			keepalive 15s
+		}
+	}
+}
+
+{$STALWART_NAMES} {
+	# Port 80 is Stalwart's own ACME challenge for its IMAP and SMTP certificate (below), so Caddy proves these names
+	# over TLS on 443 alone.
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	# Caddy matches the path cleaned and unescaped, so /auth/%72egister, //auth//register, /AUTH/REGISTER and
+	# /auth/register/ are all this path.
+	@register path_regexp (?i)^/+auth/+register
+	handle @register {
+		respond 403
+	}
+	handle {
+		import stalwart
+	}
+}
+
+# Stalwart's HTTP-01 challenge for the mail server's certificate, which IMAP and SMTP present; the rest to HTTPS.
+http://{$MAIL_NAME} {
+	handle /.well-known/acme-challenge/* {
+		import stalwart
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
+}
+
+# Any other name.
+http:// {
+	respond 421
+}
+
+https:// {
+	respond 421
+}
