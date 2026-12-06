@@ -33,6 +33,8 @@ import urllib.request
 from dataclasses import dataclass
 
 DOMAIN = "example.test"
+# The repo, where deploy/stalwart/provision.sh is.
+ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 ISSUER = "https://mail.example.test"
 CLIENT_ID = "mailmind-webmail"
 REDIRECT_URI = "https://webmail.example.test/auth/callback"
@@ -68,6 +70,8 @@ class Stalwart:
     admin_file: str
     client_secret_file: str
     api_key_file: str
+    # STALWART_RECOVERY_ADMIN's name:password, which provision.sh signs in with.
+    recovery_file: str
 
     @classmethod
     def from_env(cls):
@@ -81,7 +85,8 @@ class Stalwart:
                    mx_port=int(env["MAILMIND_STALWART_MX_PORT"]),
                    admin_file=env["MAILMIND_STALWART_ADMIN_FILE"],
                    client_secret_file=env["MAILMIND_STALWART_CLIENT_SECRET_FILE"],
-                   api_key_file=env["MAILMIND_STALWART_API_KEY_FILE"])
+                   api_key_file=env["MAILMIND_STALWART_API_KEY_FILE"],
+                   recovery_file=env["MAILMIND_STALWART_RECOVERY_FILE"])
 
     # ── secrets, read when a call needs them ─────────────────────────────────
 

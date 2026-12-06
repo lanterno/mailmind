@@ -1,12 +1,14 @@
 """What the webmail relies on Stalwart for, pinned against the real one `just test-stalwart` starts and provisions as an
 install does (deploy/stalwart/provision.sh): the issuer it names, how its tokens last and rotate, that they open IMAP
 and submission, what a disabled person can no longer do, how far the read-only API key reaches, and that no one can
-register an OAuth client of their own.
+register an OAuth client of their own, and that provisioning it again sends nothing.
 
 The tests share one Stalwart and change it (a person is disabled, mail is sent), so each makes the people it changes.
 """
 import imaplib
+import os
 import secrets
+import subprocess
 import time
 import urllib.parse
 
@@ -244,3 +246,29 @@ def test_no_client_can_register_itself(stalwart, path):
         "grant_types": ["authorization_code"], "token_endpoint_auth_method": "none"})
     assert status not in (200, 201), (path, answer)
     assert status == REGISTER[path], (path, status, answer)
+
+
+# ── provisioning, once ────────────────────────────────────────────────────────
+
+def test_provisioning_a_stalwart_that_holds_the_domain_again_is_refused_with_nothing_sent(stalwart, tmp_path):
+    domains = stalwart.admin_jmap([["x:Domain/get", {"properties": ["name"]}, "g"]])[0][1]["list"]
+    throwaway = tmp_path / "throwaway"
+    throwaway.write_text(secrets.token_hex(16) + "\n")
+    throwaway.chmod(0o600)
+    key_read, key_write = os.pipe()
+    env = {"PATH": os.environ["PATH"], "STALWART_URL": stalwart.url, "MAIL_DOMAIN": sw.DOMAIN,
+           "MAIL_NAME": f"mail.{sw.DOMAIN}", "WEBMAIL_NAME": f"webmail.{sw.DOMAIN}", "ADMIN_NAME": "admin",
+           "ADMIN_PASSWORD_FILE": str(throwaway), "CLIENT_SECRET_FILE": str(throwaway),
+           "RECOVERY_CREDS_FILE": stalwart.recovery_file}
+    try:
+        # The API key would come out on file descriptor 3, as the install reads it.
+        went = subprocess.run(["bash", "-c", f"exec deploy/stalwart/provision.sh identity 3>&{key_write}"],
+                              cwd=sw.ROOT, env=env, capture_output=True, text=True, timeout=120,
+                              pass_fds=(key_write,))
+    finally:
+        os.close(key_write)
+    with os.fdopen(key_read) as key:
+        assert key.read() == ""
+    assert went.returncode == 7, went.stderr
+    assert f"already holds {sw.DOMAIN}, so nothing was sent" in went.stderr
+    assert stalwart.admin_jmap([["x:Domain/get", {"properties": ["name"]}, "g"]])[0][1]["list"] == domains

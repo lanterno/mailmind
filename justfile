@@ -193,7 +193,7 @@ test-stalwart *args:
     MAILMIND_STALWART_MX_PORT=$(port 25)
     export MAILMIND_STALWART_URL="$url" MAILMIND_STALWART_IMAP_PORT MAILMIND_STALWART_SMTP_PORT MAILMIND_STALWART_MX_PORT \
         MAILMIND_STALWART_ADMIN_FILE="$tmp/admin" MAILMIND_STALWART_CLIENT_SECRET_FILE="$tmp/client-secret" \
-        MAILMIND_STALWART_API_KEY_FILE="$tmp/api-key"
+        MAILMIND_STALWART_API_KEY_FILE="$tmp/api-key" MAILMIND_STALWART_RECOVERY_FILE="$tmp/recovery"
     uv run python tests/support/stalwart.py prepare "$bridge"
     uv run pytest -m stalwart tests/stalwart "$@"
 
