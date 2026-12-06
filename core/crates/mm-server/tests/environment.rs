@@ -133,3 +133,94 @@ fn every_declared_variable_is_either_a_persons_or_the_installs_alone() {
         assert!(VARIABLES.iter().any(|(declared, _)| *declared == name), "{name} is not in VARIABLES");
     }
 }
+
+#[test]
+fn the_sign_in_variables_are_declared_and_the_installs_alone() {
+    use mm_server::environment::{
+        INSTALL_ONLY, MAIL_HOST, MAIL_IMAP_PORT, MAIL_SMTP_PORT, SIGN_IN_CLIENT, SIGN_IN_ISSUER, SIGN_IN_VIA, VARIABLES,
+    };
+    for name in [SIGN_IN_ISSUER, SIGN_IN_VIA, SIGN_IN_CLIENT, MAIL_HOST, MAIL_IMAP_PORT, MAIL_SMTP_PORT] {
+        assert!(VARIABLES.iter().any(|(declared, _)| *declared == name), "{name}");
+        assert!(INSTALL_ONLY.contains(&name), "{name}");
+    }
+}
+
+#[test]
+fn without_an_issuer_there_is_no_sign_in_and_with_one_the_rest_have_defaults() {
+    use mm_server::environment::SignInSettings;
+    assert_eq!(Environment::default().sign_in(), Ok(None));
+    assert_eq!(Environment::from_pairs([("MAILMIND_SIGN_IN_ISSUER", " ")]).sign_in(), Ok(None));
+    let read = Environment::from_pairs([("MAILMIND_SIGN_IN_ISSUER", "https://Mail.Example.Test")]).sign_in();
+    assert_eq!(
+        read,
+        Ok(Some(SignInSettings {
+            issuer: "https://Mail.Example.Test".into(),
+            via: "http://127.0.0.1:8080".into(),
+            client: "mailmind-webmail".into(),
+            mail_host: "mail.example.test".into(),
+            imap_port: 993,
+            smtp_port: 465,
+        }))
+    );
+    let given = Environment::from_pairs([
+        ("MAILMIND_SIGN_IN_ISSUER", "https://mail.example.test:8443/"),
+        ("MAILMIND_SIGN_IN_VIA", "http://127.0.0.1:18080"),
+        ("MAILMIND_SIGN_IN_CLIENT", "webmail-test"),
+        ("MAILMIND_MAIL_HOST", "127.0.0.1"),
+        ("MAILMIND_MAIL_IMAP_PORT", "10993"),
+        ("MAILMIND_MAIL_SMTP_PORT", "10465"),
+    ])
+    .sign_in()
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        (given.via.as_str(), given.client.as_str(), given.mail_host.as_str(), given.imap_port, given.smtp_port),
+        ("http://127.0.0.1:18080", "webmail-test", "127.0.0.1", 10993, 10465)
+    );
+    // The mail host is the issuer's host, whatever port the issuer names.
+    let ported = Environment::from_pairs([("MAILMIND_SIGN_IN_ISSUER", "https://mail.example.test:8443")]);
+    assert_eq!(ported.sign_in().unwrap().unwrap().mail_host, "mail.example.test");
+}
+
+#[test]
+fn an_issuer_that_isnt_an_https_origin_or_a_port_that_isnt_one_is_refused_naming_the_variable_alone() {
+    for issuer in ["http://mail.example.test", "mail.example.test", "https://mail.example.test/path", "https://"] {
+        let refused = Environment::from_pairs([("MAILMIND_SIGN_IN_ISSUER", issuer)]).sign_in().unwrap_err();
+        assert!(refused.starts_with("MAILMIND_SIGN_IN_ISSUER is not an https origin"), "{refused}");
+        assert!(!refused.contains("mail.example.test/path"), "{refused}");
+    }
+    // A test's issuer on loopback may be plain http.
+    assert!(Environment::from_pairs([("MAILMIND_SIGN_IN_ISSUER", "http://127.0.0.1:18080")]).sign_in().is_ok());
+    for port in ["0", "65536", "imap", "-1"] {
+        let refused = Environment::from_pairs([
+            ("MAILMIND_SIGN_IN_ISSUER", "https://mail.example.test"),
+            ("MAILMIND_MAIL_IMAP_PORT", port),
+        ])
+        .sign_in()
+        .unwrap_err();
+        assert_eq!(refused, "MAILMIND_MAIL_IMAP_PORT is not a port from 1 to 65535");
+    }
+}
+
+#[test]
+fn people_mode_needs_the_install_key_and_a_public_name_and_refuses_a_database_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let key_file = dir.path().join("install-key");
+    std::fs::write(&key_file, "5e".repeat(32)).unwrap();
+    let key_file = key_file.to_str().unwrap();
+    let issuer = ("MAILMIND_SIGN_IN_ISSUER", "https://mail.example.test");
+    let public = ("MAILMIND_PUBLIC_NAME", "webmail.example.test");
+    let install_key = ("MAILMIND_INSTALL_KEY_FILE", key_file);
+    assert_eq!(Environment::from_pairs([public, install_key]).people_mode(), Ok(None));
+    assert!(Environment::from_pairs([issuer, public, install_key]).people_mode().unwrap().is_some());
+    let no_key = Environment::from_pairs([issuer, public]).people_mode().unwrap_err();
+    assert!(no_key.contains("MAILMIND_INSTALL_KEY_FILE"), "{no_key}");
+    let no_name = Environment::from_pairs([issuer, install_key]).people_mode().unwrap_err();
+    assert!(no_name.contains("MAILMIND_PUBLIC_NAME"), "{no_name}");
+    let db_key = "7c".repeat(32);
+    let refused = Environment::from_pairs([issuer, public, install_key, ("MAILMIND_DB_KEY", db_key.as_str())])
+        .people_mode()
+        .unwrap_err();
+    assert!(refused.contains("refuses MAILMIND_DB_KEY"), "{refused}");
+    assert!(!refused.contains(&db_key), "{refused}");
+}

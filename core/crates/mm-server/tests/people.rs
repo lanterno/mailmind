@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use mm_kernel::seams::{Clock, Keychain, KeychainProblem, Moment, Outside, Secret, Tripped};
 use mm_server::environment::Environment;
+use mm_server::front::{Front, FrontParts, SignIn};
 use mm_server::people::{BindRefused, LayeredKeychain, People, PeopleParts, PersonId, REMOVED, SALT_ITEM, Unopened};
 use mm_server::perimeter::Own;
 use mm_server::person_outside::Reach;
@@ -266,26 +267,45 @@ fn a_person_reads_the_installs_ai_key_and_never_keeps_one() {
 }
 
 #[test]
-fn people_mode_answers_503_until_its_sign_in_is_served() {
+fn people_mode_answers_through_its_front_and_asks_a_request_without_a_session_to_sign_in() {
     let installed = Installed::new();
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
     let server = runtime.block_on(Server::bind(0)).unwrap();
     let port = server.port().unwrap();
     let mut parts = installed.parts(false);
-    parts.own = Own::loopback(port);
+    parts.own = Own::with_public(port, mm_server::perimeter::PublicName::parse("webmail.example.test").unwrap());
     let people = Arc::new(People::open(parts).unwrap());
+    let front = Front::new(FrontParts {
+        people,
+        sign_in: SignIn {
+            issuer: ISSUER.to_owned(),
+            // Never reached: no one signs in here.
+            via: "http://127.0.0.1:9".to_owned(),
+            client: "mailmind-webmail".to_owned(),
+            secret: Secret::new("client-secret-for-tests".to_owned()),
+        },
+        cookie: mm_server::sessions::COOKIE.to_owned(),
+        clock: Arc::new(Frozen),
+        outside: Arc::new(Open),
+    })
+    .unwrap();
     let (stop, stopped) = tokio::sync::watch::channel(false);
-    let serving = runtime.spawn(server.run(Serving::People(people), stopped, Duration::from_secs(1)));
+    let serving = runtime.spawn(server.run(Serving::People(Arc::new(front)), stopped, Duration::from_secs(1)));
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     stream
         .write_all(
-            format!("GET /api/folders HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n").as_bytes(),
+            format!(
+                "GET /api/folders HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nSec-Fetch-Site: same-origin\r\n\
+                 Connection: close\r\n\r\n"
+            )
+            .as_bytes(),
         )
         .unwrap();
     let mut got = String::new();
     let _ = stream.read_to_string(&mut got);
-    assert!(got.starts_with("HTTP/1.1 503"), "{got}");
+    assert!(got.starts_with("HTTP/1.1 401"), "{got}");
+    assert!(got.contains("/problems/sign-in"), "{got}");
     assert!(got.to_ascii_lowercase().contains("x-content-type-options: nosniff"), "{got}");
     stop.send(true).unwrap();
     runtime.block_on(serving).unwrap();
