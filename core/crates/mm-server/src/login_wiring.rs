@@ -6,7 +6,9 @@
 //! may pass and its own sync isn't the one asking.
 //!
 //! A webmail person's mailbox logs in with their access token (`LoginSecret::Bearer`), not a password. A token the
-//! server refuses (`LoginTokenRefused`) is told to their tokens, and the login tried once more with a fresh one.
+//! server refuses (`LoginTokenRefused`) is told to their tokens, and the login tried once more with a fresh one. A
+//! fresh one refused too is the login's refusal: it is held back as a password refused is, and no token is refreshed
+//! for it until the hold ends.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -90,7 +92,9 @@ impl ImapLogin {
     /// is told to the sync.
     pub(crate) fn open(&self, account: &Account, timeout: Duration) -> Result<mm_imap::Session, Trouble> {
         if self.logins.held(account) {
-            return Err(Trouble::Imap(mm_imap::Error::Unreachable(login_hold::REFUSED)));
+            // A webmail person's login was a token refused: held, it still says that signing in again is what helps.
+            let class = if self.tokens.is_some() { TOKEN_REFUSED } else { login_hold::REFUSED };
+            return Err(Trouble::Imap(mm_imap::Error::Unreachable(class)));
         }
         let opened = self.try_login(account, timeout);
         if let (Err(trouble), Some(sync)) = (&opened, &self.unreached) {
@@ -109,7 +113,9 @@ impl ImapLogin {
                 self.logins.accepted(&account.email);
                 Ok(session)
             }
-            Err(Trouble::Imap(mm_imap::Error::Unreachable(class))) if login_hold::refuses(class) => {
+            Err(Trouble::Imap(mm_imap::Error::Unreachable(class)))
+                if login_hold::refuses(class) || class == TOKEN_REFUSED =>
+            {
                 let login = self.logins.login_id(account);
                 self.events.publish(AccountChange::CredentialsRejected(account.email.clone(), login));
                 Err(Trouble::Imap(mm_imap::Error::Unreachable(class)))
