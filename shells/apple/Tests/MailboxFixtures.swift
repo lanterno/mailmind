@@ -159,7 +159,8 @@ enum Fixture {
             aiBaseUrl: "", aiDailyLimitUsd: 15, aiEnabled: true, aiModel: "", aiProvider: .anthropic, autoTidy: false,
             conversations: conversations, density: .comfortable, draftAhead: false, draftTone: .balanced, guideOffered: true, highContrast: false, mailColors: .auto, morningBrief: false, notifyMeetings: false,
             notifyNewMail: false, quietFrom: "22:00", quietHours: false, quietUntil: "07:00", readFont: .sans, readSize: .m,
-            readWidth: .medium, searchScope: scope, singleKeys: singleKeys, theme: .day, undoSendSeconds: 10, weeklyReview: false))
+            readWidth: .medium, searchScope: scope, singleKeys: singleKeys, theme: .day, timeZone: "", undoSendSeconds: 10,
+            weeklyReview: false))
     }
 
     /// `colours` is the places the core keeps; none, as a server that keeps none says.
