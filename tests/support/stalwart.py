@@ -14,13 +14,20 @@ The recipe names it in these variables, which tests/conftest.py lets through to 
 Each secret stays in its file until a call needs it; none is printed. Everything here takes a base URL, so the same
 flow can be driven through the proxy in front of Stalwart as well as straight at it.
 
+An install's Stalwart is reached as a browser reaches it, by its public name through the install's Caddy
+(`Stalwart.behind`, tests/install): a `Route` says the address that name is reached at, as curl's --resolve does, since
+the tests' tripwire lets no name be looked up, and the authority its certificate is checked against, Caddy's own.
+There a sign-in also opens the page the webmail sent the browser to, and asks the client's details as that page does.
+
 Run as a program, `python tests/support/stalwart.py prepare` is the harness's step after provisioning: it lets the
 tests' own address through Stalwart's bans (they probe paths and fail logins on purpose, and every one of their
 connections comes from Docker's bridge) and makes ada and bob.
 """
 import base64
 import hashlib
+import http.client
 import imaplib
+import socket
 import json
 import os
 import secrets
@@ -62,16 +69,42 @@ def _read(path):
 
 
 @dataclass(frozen=True)
+class Route:
+    """Where an HTTPS name is reached: `at`, the address its name stands for here (curl's --resolve), and `ca`, the
+    file of the authority its certificate must come from. The name itself goes in the handshake (SNI) and the Host."""
+    at: str
+    ca: str
+
+    def connect(self, host, port=443, timeout=30):
+        """An HTTPS connection to `host`, made to `at`, its certificate checked for `host` against `ca`."""
+        return _Routed(host, port, self.at, ssl.create_default_context(cafile=self.ca), timeout)
+
+
+class _Routed(http.client.HTTPSConnection):
+    def __init__(self, host, port, at, context, timeout):
+        super().__init__(host, port, timeout=timeout, context=context)
+        self._at = at
+
+    def connect(self):
+        # The address in place of the name, which is never looked up; the name in the handshake, as a browser sends it.
+        raw = socket.create_connection((self._at, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+
+
+@dataclass(frozen=True)
 class Stalwart:
     url: str
     imap_port: int
     smtp_port: int
     mx_port: int
     admin_file: str
-    client_secret_file: str
-    api_key_file: str
+    # The harness's alone: an install's are sealed in MailMind's data or gone, where no test reads them.
+    client_secret_file: str | None = None
+    api_key_file: str | None = None
     # STALWART_RECOVERY_ADMIN's name:password, which provision.sh signs in with.
-    recovery_file: str
+    recovery_file: str | None = None
+    # How `url`'s name is reached when it is an install's public one (`behind`); None for a URL on loopback.
+    route: Route | None = None
 
     @classmethod
     def from_env(cls):
@@ -87,6 +120,18 @@ class Stalwart:
                    client_secret_file=env["MAILMIND_STALWART_CLIENT_SECRET_FILE"],
                    api_key_file=env["MAILMIND_STALWART_API_KEY_FILE"],
                    recovery_file=env["MAILMIND_STALWART_RECOVERY_FILE"])
+
+    @classmethod
+    def behind(cls, route, admin_file, imap_port=993, smtp_port=465, mx_port=25):
+        """An install's Stalwart, by its public name (the issuer's) through the install's Caddy, which `route` reaches;
+        its mail on this machine's own ports. `admin_file` holds the customer's admin as `name:password`."""
+        return cls(url=ISSUER, imap_port=imap_port, smtp_port=smtp_port, mx_port=mx_port, admin_file=admin_file,
+                   route=route)
+
+    @property
+    def by_public_name(self):
+        """Whether `url` is the issuer's own, as a browser reaches it: an install's, not the harness's loopback port."""
+        return self.url == ISSUER
 
     # ── secrets, read when a call needs them ─────────────────────────────────
 
@@ -115,7 +160,7 @@ class Stalwart:
     def jmap(self, authorization, calls, base=None):
         """(status, the answer's JSON or text) for a JMAP request of `calls` ([method, args, tag] each)."""
         return post_json((base or self.url) + "/jmap/", {"using": USING, "methodCalls": calls},
-                         {"authorization": authorization})
+                         {"authorization": authorization}, route=self.route)
 
     def admin_jmap(self, calls):
         status, answer = self.jmap(self.as_admin(), calls)
@@ -162,7 +207,7 @@ class Stalwart:
     # ── OpenID Connect ────────────────────────────────────────────────────────
 
     def discovery(self, base=None):
-        return get_json((base or self.url) + "/.well-known/openid-configuration")
+        return get_json((base or self.url) + "/.well-known/openid-configuration", route=self.route)
 
     def sign_in(self, name, secret=None, base=None, scope=SCOPE):
         """The authorization-code flow with PKCE, headless, as Stalwart's /login page drives it: /api/auth authCode,
@@ -176,11 +221,11 @@ class Stalwart:
             "state": state, "nonce": nonce, "code_challenge": challenge, "code_challenge_method": "S256"})
         status, answer = post_json(base + "/api/auth", {
             "type": "authCode", "accountName": address(name), "accountSecret": secret or password(name),
-            "query": query})
+            "query": query}, route=self.route)
         assert status == 200, (status, answer)
         if answer.get("type") == "consentRequired":
             status, answer = post_json(base + "/api/auth", {
-                "type": "authConsent", "token": answer["token"], "query": query, "consent": True})
+                "type": "authConsent", "token": answer["token"], "query": query, "consent": True}, route=self.route)
             assert status == 200, (status, answer)
         assert answer.get("type") == "authenticated", answer
         location = urllib.parse.urlparse(answer["location"])
@@ -196,14 +241,15 @@ class Stalwart:
     def token(self, form, base=None):
         """(status, answer) of /auth/token for `form`, with the webmail's client id and secret."""
         form = {**form, "client_id": CLIENT_ID, "client_secret": self.client_secret()}
-        return post_form((base or self.url) + "/auth/token", form)
+        return post_form((base or self.url) + "/auth/token", form, route=self.route)
 
     def refresh(self, refresh_token, base=None):
         return self.token({"grant_type": "refresh_token", "refresh_token": refresh_token}, base)
 
     def userinfo(self, access_token, base=None):
         """(status, answer) of /auth/userinfo for a bearer token."""
-        return request((base or self.url) + "/auth/userinfo", headers={"authorization": "Bearer " + access_token})
+        return request((base or self.url) + "/auth/userinfo", headers={"authorization": "Bearer " + access_token},
+                       route=self.route)
 
     # ── IMAP and SMTP ─────────────────────────────────────────────────────────
 
@@ -230,7 +276,11 @@ class SignIn:
     """Stalwart as the provider the served program signs people in through (served.served_install): its issuer, and a
     browser's sign-in, headless, through it. Stalwart sends each sign-in back to the redirect URI it was provisioned
     with, on the webmail's public name; the browser here comes back to the served program's origin, which it is told as
-    it starts (`send_back_to`), as that name would take it there through the install's proxy."""
+    it starts (`send_back_to`), as that name would take it there through the install's proxy.
+
+    On an install (`Stalwart.behind`) the browser is the webmail's by its public name too (tests/install's), and the
+    whole way goes through Caddy: the authorization endpoint's page opened where the webmail sent it, the client's
+    details asked as that page's script asks them, its sign-in, and the way back on the webmail's name."""
 
     issuer = ISSUER
 
@@ -242,20 +292,30 @@ class SignIn:
         self.back_to = origin
 
     def sign_in(self, browser, name, secret=None):
-        """`name` signed in on `browser` (an app_client.AppClient): /auth/login, Stalwart's /api/auth for the
-        authorization request it was sent to (authCode, then authConsent if it asks), and the way back. Returns
-        (status, what Stalwart said) where Stalwart refused, else the way back's answer."""
+        """`name` signed in on `browser` (an app_client.AppClient, or one with its navigate, get and page_token):
+        /auth/login, Stalwart's /api/auth for the authorization request it was sent to (authCode, then authConsent if
+        it asks), and the way back. Returns (status, what Stalwart said) where Stalwart refused, else the way back's
+        answer."""
         from app_client import NAVIGATION
         login = browser.navigate("/auth/login")
         assert login.status == 302, f"/auth/login answered {login.status}"
         authorize = urllib.parse.urlsplit(login.headers["location"])
         assert f"{authorize.scheme}://{authorize.netloc}" == ISSUER, "the sign-in went elsewhere"
+        route = self.stalwart.route
+        if self.stalwart.by_public_name:
+            # The redirect followed, as a browser follows it: Stalwart's sign-in page, then its client lookup.
+            status, _ = request(login.headers["location"], headers={"accept": "text/html"}, route=route)
+            assert status == 200, f"Stalwart's sign-in page answered {status}"
+            status, client = request(f"{self.stalwart.url}/api/auth/client?{authorize.query}", route=route)
+            assert status == 200 and isinstance(client, dict) and client.get("redirectHost") == urllib.parse.urlsplit(REDIRECT_URI).hostname, \
+                (status, client)
         status, answer = post_json(self.stalwart.url + "/api/auth", {
             "type": "authCode", "accountName": address(name), "accountSecret": secret or password(name),
-            "query": authorize.query})
+            "query": authorize.query}, route=route)
         if status == 200 and answer.get("type") == "consentRequired":
             status, answer = post_json(self.stalwart.url + "/api/auth", {
-                "type": "authConsent", "token": answer["token"], "query": authorize.query, "consent": True})
+                "type": "authConsent", "token": answer["token"], "query": authorize.query, "consent": True},
+                route=route)
         if status != 200 or answer.get("type") != "authenticated":
             return status, answer
         back = urllib.parse.urlsplit(answer["location"])
@@ -297,7 +357,7 @@ def _trusting():
     return context
 
 
-# ── HTTP, with urllib: nothing here follows a redirect ────────────────────────
+# ── HTTP, with urllib, or http.client on a route: nothing here follows a redirect ───────────────────────────────
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -307,33 +367,53 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_NoRedirect)
 
 
-def request(url, data=None, headers=None, method=None):
-    """(status, the answer's JSON, or its text when it isn't JSON)."""
-    req = urllib.request.Request(url, data=data, headers={"accept": "application/json", **(headers or {})},
-                                 method=method)
-    try:
-        with _opener.open(req, timeout=30) as r:
-            status, raw = r.status, r.read()
-    except urllib.error.HTTPError as e:
-        status, raw = e.code, e.read()
+def request(url, data=None, headers=None, method=None, route=None):
+    """(status, the answer's JSON, or its text when it isn't JSON). With a `route`, an HTTPS URL's name is reached
+    where it says (Route)."""
+    headers = {"accept": "application/json", **(headers or {})}
+    if route is not None:
+        status, raw = _routed(url, data, headers, method, route)
+    else:
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with _opener.open(req, timeout=30) as r:
+                status, raw = r.status, r.read()
+        except urllib.error.HTTPError as e:
+            status, raw = e.code, e.read()
     try:
         return status, json.loads(raw)
     except ValueError:
         return status, raw.decode(errors="replace")
 
 
-def get_json(url):
-    status, answer = request(url)
+def _routed(url, data, headers, method, route):
+    parts = urllib.parse.urlsplit(url)
+    assert parts.scheme == "https", f"a route leads to HTTPS alone: {parts.scheme}"
+    conn = route.connect(parts.hostname, parts.port or 443)
+    try:
+        path = parts.path or "/"
+        conn.request(method or ("POST" if data is not None else "GET"),
+                     f"{path}?{parts.query}" if parts.query else path, body=data, headers=headers)
+        r = conn.getresponse()
+        return r.status, r.read()
+    finally:
+        conn.close()
+
+
+def get_json(url, route=None):
+    status, answer = request(url, route=route)
     assert status == 200, (url, status, answer)
     return answer
 
 
-def post_json(url, body, headers=None):
-    return request(url, json.dumps(body).encode(), {"content-type": "application/json", **(headers or {})})
+def post_json(url, body, headers=None, route=None):
+    return request(url, json.dumps(body).encode(), {"content-type": "application/json", **(headers or {})},
+                   route=route)
 
 
-def post_form(url, form):
-    return request(url, urllib.parse.urlencode(form).encode(), {"content-type": "application/x-www-form-urlencoded"})
+def post_form(url, form, route=None):
+    return request(url, urllib.parse.urlencode(form).encode(),
+                   {"content-type": "application/x-www-form-urlencoded"}, route=route)
 
 
 def prepare(stalwart, allowed):
