@@ -249,6 +249,60 @@ describe("while the stream is down", () => {
   });
 });
 
+describe("a stream that drops", () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  const assign = vi.fn();
+  const answer = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  // The page opened, with the server's answers to the shell's probe, at /all.
+  async function openAnswering(shell: () => Promise<Response>) {
+    await open();
+    fetchMock.mockReset().mockImplementation(shell);
+    assign.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("location", { pathname: "/all", search: "", assign });
+    vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  }
+
+  it("asks the shell why, and a session ended sends the browser to sign in, to come back here", async () => {
+    await openAnswering(async () => answer(401, { type: "/problems/sign-in", status: 401, login: "/auth/login" }));
+    await drops();
+    expect(fetchMock.mock.calls[0]![0]).toBe("/api/shell");
+    expect(assign).toHaveBeenCalledExactlyOnceWith("/auth/login?next=%2Fall");
+  });
+
+  it("with the server there and the session live, leaves the stream to come back on its own", async () => {
+    await openAnswering(async () => answer(200, { shell: "webmail" }));
+    await drops();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+    expect(stream().closed).toBe(false);
+    await comesBack();
+    vi.mocked(qc.invalidateQueries).mockClear();
+    await act(async () => vi.advanceTimersByTime(45_000));
+    expect(readKeys()).toEqual([]);                                     // up again: nothing read on the timer
+  });
+
+  it("with the server gone, goes on reading on the timer until it is back", async () => {
+    await openAnswering(async () => { throw new TypeError("Failed to fetch"); });
+    await drops();
+    expect(assign).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTime(20_000));
+    expect(readKeys()).toEqual(["outbox", "pending"]);
+  });
+
+  it("asks once at a time, however often the stream tries and fails", async () => {
+    let answered: (r: Response) => void = () => {};
+    await openAnswering(() => new Promise<Response>((done) => { answered = done; }));
+    await drops();
+    await drops();
+    await drops();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => answered(answer(200, { shell: "webmail" })));
+    await drops();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("a tab left open", () => {
   it("offers a reload when the server is on another build", async () => {
     const { newBuild } = await open("b1");

@@ -93,3 +93,102 @@ describe("request", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("a session that ended", () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  const assign = vi.fn();
+  let kept: Map<string, string>;
+  const signIn = (more: object = {}) =>
+    problem(401, { type: "/problems/sign-in", title: "Sign in", detail: "Sign in to read your mail.", login: "/auth/login", ...more });
+
+  // The client as a page loads it: a tab whose storage holds `kept`, at /folder/a%40example.test/INBOX?q=x.
+  async function loaded() {
+    vi.resetModules();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("document", { querySelector: () => ({ content: "tok" }) });
+    vi.stubGlobal("location", { pathname: "/folder/a%40example.test/INBOX", search: "?q=x", assign });
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+      removeItem: (k: string) => void kept.delete(k),
+    });
+    return import("./client");
+  }
+  // How a request stands a moment after it is made.
+  const settled = async (p: Promise<unknown>) =>
+    Promise.race([p.then(() => "resolved", () => "rejected"), new Promise((done) => setTimeout(() => done("pending"), 20))]);
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    assign.mockReset();
+    kept = new Map();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends the browser to sign in, to come back to the path and query it was on", async () => {
+    const client = await loaded();
+    fetchMock.mockResolvedValue(signIn());
+    expect(await settled(client.request("/api/digest"))).toBe("pending");     // nothing on the page says it failed as it goes
+    expect(assign).toHaveBeenCalledExactlyOnceWith(`/auth/login?next=${encodeURIComponent("/folder/a%40example.test/INBOX?q=x")}`);
+  });
+
+  it("goes once, however many requests come back signed out", async () => {
+    const client = await loaded();
+    fetchMock.mockImplementation(async () => signIn());
+    await Promise.all([settled(client.request("/api/digest")), settled(client.request("/api/folders")), settled(client.get("/api/shell"))]);
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+
+  it("a sign-in that comes back to another 401 at once goes no further round: the page gets the error", async () => {
+    let client = await loaded();
+    fetchMock.mockImplementation(async () => signIn());
+    await settled(client.request("/api/digest"));
+    client = await loaded();                                                  // back from the provider: a fresh page
+    await expect(client.request("/api/digest")).rejects.toMatchObject({ status: 401, type: "/problems/sign-in" });
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+
+  it("once signed in again, a session that ends later goes to sign in again", async () => {
+    let client = await loaded();
+    fetchMock.mockResolvedValueOnce(signIn());
+    await settled(client.request("/api/digest"));
+    client = await loaded();
+    fetchMock.mockResolvedValueOnce(answer(200, { ok: true }));
+    await expect(client.request("/api/digest")).resolves.toEqual({ ok: true });
+    fetchMock.mockResolvedValueOnce(signIn());
+    await settled(client.request("/api/digest"));
+    expect(assign).toHaveBeenCalledTimes(2);
+  });
+
+  it("goes again after a minute: a sign-in that long ago says nothing of this one", async () => {
+    kept.set("mm_sign_in_sent", String(Date.now() - 61_000));
+    const client = await loaded();
+    fetchMock.mockResolvedValue(signIn());
+    await settled(client.request("/api/digest"));
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes any other 401, or a 403, for an error like any other", async () => {
+    const client = await loaded();
+    fetchMock.mockResolvedValueOnce(problem(401, { type: "about:blank" })).mockResolvedValueOnce(problem(403, { type: "/problems/sign-in" }));
+    await expect(client.request("/api/x")).rejects.toMatchObject({ status: 401 });
+    await expect(client.request("/api/x")).rejects.toMatchObject({ status: 403 });
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("signs in on this server, whatever another the problem names", async () => {
+    const client = await loaded();
+    fetchMock.mockResolvedValue(signIn({ login: "//elsewhere.example.test/x" }));
+    await settled(client.request("/api/x"));
+    expect(assign.mock.calls[0]![0]).toMatch(/^\/auth\/login\?next=/);
+  });
+
+  it("with storage that refuses, still goes only once from a page", async () => {
+    const client = await loaded();
+    vi.stubGlobal("sessionStorage", { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); }, removeItem: () => {} });
+    fetchMock.mockImplementation(async () => signIn());
+    await settled(client.request("/api/x"));
+    await settled(client.request("/api/y"));
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+});
