@@ -12,8 +12,11 @@
 #      and not the live databases they were taken of;
 #   5. checks what the next start's migrations do to each person's database (`db check-upgrade --all-people`), and
 #      stops unless it passes;
-#   6. starts everything as compose.yaml runs it, and waits for Stalwart and MailMind to answer;
-#   7. switches the nightly backup on, as install.sh does (backup-common.sh's backup_timer_on).
+#   6. puts this server's addresses on Stalwart's allowed list in place of those of the server the backup was taken on
+#      (stalwart/provision.sh allowed, with install.sh's WEBMAIL_FROM), through the provisioning Stalwart in Stalwart's
+#      recovery mode, with a recovery admin that lives only as long as this step, as install.sh's does;
+#   7. starts everything as compose.yaml runs it, and waits for Stalwart and MailMind to answer;
+#   8. switches the nightly backup on, as install.sh does (backup-common.sh's backup_timer_on).
 # The volumes keep install.sh's mark, so install.sh afterwards updates this install, and never sets it up again. People
 # sign in again: their sessions were in memory.
 #
@@ -28,6 +31,8 @@ trap 'printf "restore: a step failed (line %s): what it said above says why\n" "
 
 # shellcheck source=backup-common.sh source-path=SCRIPTDIR
 . ./backup-common.sh
+# shellcheck source=install-common.sh source-path=SCRIPTDIR
+. ./install-common.sh
 
 say() { printf '%s\n' "$@"; }
 fail() { local code=$1; shift; printf 'restore: %s\n' "$*" >&2; exit "$code"; }
@@ -68,8 +73,8 @@ fi
 # --- The volumes ---------------------------------------------------------------------------------------------------
 
 run=$(backup_run_folder)
-# shellcheck disable=SC2064 # $run is fixed now, and goes however this ends
-trap "/bin/rm -rf '$run'" EXIT
+# shellcheck disable=SC2064 # $run is fixed now, and goes however this ends, with the recovery admin of step 6
+trap "/bin/rm -rf '$run'; drop_provisioning" EXIT
 backup_password "$run/password" || fail "$EXIT_FAILED" "deploy/install-key doesn't hold a key: 64 hex digits"
 
 say "Restoring the install's volumes from its backup ($snapshot)…"
@@ -109,6 +114,32 @@ case $checked in
   0|2) ;;
   *) fail "$EXIT_FAILED" "the restored databases didn't pass their check (db check-upgrade said $checked): nothing was started" ;;
 esac
+
+# --- The webmail's addresses on Stalwart's allowed list ---------------------------------------------------------------
+
+# The restored Stalwart's list names the addresses of the server the backup was taken on: this server's go there in their
+# place, so one person's token that stopped working never bans the address every person's mail comes from. Stalwart's
+# recovery mode answers on 8080 in its container, which compose.yaml publishes on this server's loopback alone, where the
+# restored listeners, bound for the host's network, would answer nothing; and it opens no other listener.
+provision_port=$(setting STALWART_PROVISION_PORT)
+provision_port=${provision_port:-18080}
+[[ $provision_port =~ ^[0-9]+$ ]] || fail "$EXIT_FAILED" "STALWART_PROVISION_PORT isn't a port"
+printf 'recovery:%s\n' "$(openssl rand -hex 32)" > "$run/recovery"
+{
+  printf 'STALWART_RECOVERY_ADMIN=%s\n' "$(cat "$run/recovery")"
+  printf '%s\n' STALWART_RECOVERY_MODE=1 STALWART_RECOVERY_MODE_BIND=0.0.0.0 STALWART_RECOVERY_MODE_PORT=8080
+} > stalwart-recovery.env
+docker compose --profile provision up -d stalwart-provision
+url="http://127.0.0.1:$provision_port"
+tries=0
+until [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/healthz/live")" = 200 ]; do
+  tries=$((tries + 1))
+  [ "$tries" -le 120 ] || fail "$EXIT_FAILED" "the provisioning Stalwart never answered at $url"
+  sleep 1
+done
+STALWART_URL="$url" WEBMAIL_FROM="$(webmail_from)" RECOVERY_CREDS_FILE="$run/recovery" stalwart/provision.sh allowed
+drop_provisioning
+recovery_admin_gone
 
 # --- Started --------------------------------------------------------------------------------------------------------
 
