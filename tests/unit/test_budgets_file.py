@@ -86,3 +86,30 @@ def test_judging_a_section_stops_on_a_number_over_or_one_not_measured(tmp_path, 
     results.write_text("first_rows_ms=111\nidle_memory_mb=90\n")
     assert budgets.main(["judge", "apple", str(results)]) == 1
     assert "OVER: the release stops" in capsys.readouterr().out
+
+
+def test_judging_with_a_prefix_judges_only_that_systems_entries(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(budgets, "load", lambda: {"desktop": {
+        "mac_first_rows_ms": WALL,
+        "linux_first_rows_ms": WALL,
+        "linux_idle_memory_mb": MEMORY,
+    }})
+    results = tmp_path / "budgets.txt"
+    results.write_text("linux_first_rows_ms=90\nlinux_idle_memory_mb=80\n")
+    assert budgets.main(["judge", "desktop", str(results), "linux_"]) == 0
+    out = capsys.readouterr().out
+    assert "linux_idle_memory_mb" in out and "mac_first_rows_ms" not in out
+
+    results.write_text("linux_first_rows_ms=90\nlinux_idle_memory_mb=101\n")
+    assert budgets.main(["judge", "desktop", str(results), "linux_"]) == 1
+    assert "OVER: the release stops" in capsys.readouterr().out
+
+
+def test_a_system_with_no_entries_yet_has_nothing_to_judge(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(budgets, "load", lambda: {"desktop": {"mac_first_rows_ms": WALL}})
+    results = tmp_path / "budgets.txt"
+    results.write_text("windows_first_rows_ms=900\n")
+    assert budgets.main(["judge", "desktop", str(results), "windows_"]) == 0
+    assert "no entry named windows_... yet" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match=r"no \[phone\]"):
+        budgets.main(["judge", "phone", str(results), "windows_"])
