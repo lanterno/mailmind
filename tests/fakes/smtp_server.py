@@ -4,7 +4,14 @@ SMTP client (core/crates/mm-smtp, the outbox).
 It speaks what that client sends: EHLO/HELO, STARTTLS, AUTH PLAIN and LOGIN, MAIL FROM, RCPT TO,
 DATA (dot-stuffed), RSET, NOOP and QUIT. STARTTLS is required before AUTH, so a password never
 crosses in the clear, and AUTH before MAIL. The certificate is a throwaway from trustme; the app
-trusts any certificate on loopback, as it does for Proton Bridge.
+trusts any certificate on loopback, as it does for Proton Bridge. With `implicit_tls`, TLS comes from
+the first byte, as on a submissions port (465), and STARTTLS isn't offered.
+
+Given `tokens`, it takes token logins too, as a webmail install's Stalwart does: AUTH OAUTHBEARER
+and XOAUTH2, the initial response on AUTH's line or after a `334`. `tokens` answers whom an access
+token was given to (fakes/oidc_server.py's `FakeOIDC.holder`), or None for one it doesn't take; who
+logs in is that person, whatever user the response names. A token it doesn't take gets an error
+challenge (`334` and RFC 7628's JSON) and, once the client has answered it, 535.
 
 Every message accepted is kept in `messages` (who logged in, the envelope, the bytes), and every
 command in `commands`, with AUTH secrets redacted. `on_message`, when set, is called with each
@@ -20,6 +27,7 @@ client can't tell whether it was sent).
 """
 import base64
 import hashlib
+import json
 import socket
 import socketserver
 import ssl
@@ -27,6 +35,8 @@ import threading
 from dataclasses import dataclass
 
 import trustme
+
+from fakes.imap_server import bearer_response
 
 
 @dataclass
@@ -89,7 +99,7 @@ class _Session:
         if not self.tls:
             lines.append("STARTTLS")
         else:
-            lines.append("AUTH PLAIN LOGIN")
+            lines.append("AUTH PLAIN LOGIN" + (" OAUTHBEARER XOAUTH2" if self.srv.tokens is not None else ""))
         for i, text in enumerate(lines):
             self.send(("250 " if i == len(lines) - 1 else "250-") + text)
 
@@ -122,6 +132,8 @@ class _Session:
                 user = base64.b64decode(self.readline().strip()).decode()
                 self.send("334 UGFzc3dvcmQ6")
                 password = base64.b64decode(self.readline().strip()).decode()
+            elif mech in ("OAUTHBEARER", "XOAUTH2") and self.srv.tokens is not None:
+                return self._token_login(mech, initial)
             else:
                 self.send("504 5.5.4 unrecognized authentication type")
                 return
@@ -132,6 +144,23 @@ class _Session:
             self.send("535 5.7.8 authentication credentials invalid")
             return
         self.user = user
+        self.send("235 2.7.0 authentication successful")
+
+    def _token_login(self, mech, initial):
+        if not initial:
+            self.send("334 ")
+            initial = self.readline().strip().decode("ascii", "replace")
+        _, token = bearer_response(mech, initial)
+        who = self.srv.tokens(token) if token else None
+        with self.srv.lock:
+            self.srv.token_logins.append((mech, who))
+        if who is None:
+            said = {"status": "invalid_token", "schemes": "bearer", "scope": "urn:ietf:params:oauth:scope:mail"}
+            self.send("334 " + base64.b64encode(json.dumps(said).encode()).decode())
+            self.readline()                             # the client's answer to it: ^A, or an empty line
+            self.send("535 5.7.8 authentication credentials invalid")
+            return
+        self.user = who
         self.send("235 2.7.0 authentication successful")
 
     def do_MAIL(self, arg):
@@ -197,6 +226,9 @@ class _Handler(socketserver.BaseRequestHandler):
             # EHLO's lines are writes of their own: without this, each after the first waits for the client's delayed
             # acknowledgement, 40 ms on Linux (fakes/imap_server.py says more).
             session.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            if session.srv.implicit_tls:
+                session.sock = session.srv.tls_context.wrap_socket(session.sock, server_side=True)
+                session.rfile, session.tls = session.sock.makefile("rb"), True
             session.run()
         except (ConnectionError, OSError, ssl.SSLError):
             pass
@@ -221,7 +253,12 @@ class _TCP(socketserver.ThreadingTCPServer):
 
 
 class FakeSMTPServer:
-    def __init__(self):
+    def __init__(self, *, implicit_tls=False, tokens=None):
+        """implicit_tls: TLS from the first byte, as on port 465. tokens: whom an access token was given to, or None
+        (FakeOIDC.holder), for token logins; with none, none is taken."""
+        self.implicit_tls = implicit_tls
+        self.tokens = tokens
+        self.token_logins = []    # (mechanism, who logged in or None)
         self.users = {}
         self.messages = []
         self.commands = []

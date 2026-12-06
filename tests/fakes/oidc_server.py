@@ -23,8 +23,9 @@ through the install's proxy would take a browser there: the suites reach the ser
 
 People: ada@ and bob@example.test (PEOPLE), with numeric subjects as Stalwart's are. ID tokens carry the times of
 `now()`, the served program's frozen clock. The control API, for a test: `disable` and `enable` an account, `delete` it,
-`expire_tokens` (every access and refresh token handed out so far, or one person's), and `change_email` (a subject that
-comes back with another address). `requests` keeps each request's method and path, in order.
+`expire_tokens` (every access and refresh token handed out so far, or one person's), `expire_access` (the access
+tokens alone), and `change_email` (a subject that comes back with another address). `holder` says whose mailbox an
+access token opens, which the fake IMAP and SMTP servers take token logins by. `requests` keeps each request's method and path, in order.
 """
 import base64
 import hashlib
@@ -155,6 +156,25 @@ class FakeOIDC:
             for held in (self._access, self._refresh):
                 for token in [t for t, s in held.items() if sub is None or s == sub]:
                     del held[token]
+
+    def expire_access(self, email=None):
+        """Every access token handed out so far no longer good, or only those of `email`'s account; the refresh tokens
+        stay good, as when an access token's hour is up."""
+        sub = None if email is None else self.people[email].sub
+        with self._lock:
+            for token in [t for t, s in self._access.items() if sub is None or s == sub]:
+                del self._access[token]
+
+    def holder(self, token):
+        """Whose mailbox an access token opens: the address of the account it was given to, or None for a token
+        unknown or expired, or an account disabled or deleted. The fake IMAP and SMTP servers take token logins by it
+        (their `tokens`), as Stalwart's own mail servers take its tokens."""
+        with self._lock:
+            sub = self._access.get(token)
+        person = None if sub is None else self._person(sub)
+        if person is None or person.disabled or person.deleted:
+            return None
+        return person.email
 
     def change_email(self, sub, email):
         """The account with subject `sub` now has the address `email`: its next ID token and userinfo say so."""

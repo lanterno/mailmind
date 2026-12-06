@@ -1,6 +1,6 @@
 """A scripted IMAP server on a loopback port, for tests that drive MailMind's real IMAP client.
 
-It speaks enough IMAP4rev1 for everything the app sends: CAPABILITY, STARTTLS, LOGIN, LIST,
+It speaks enough IMAP4rev1 for everything the app sends: CAPABILITY, STARTTLS, LOGIN, AUTHENTICATE, LIST,
 STATUS, SELECT and EXAMINE, UID SEARCH, UID FETCH, UID STORE, UID COPY, UID MOVE, UID EXPUNGE,
 EXPUNGE, APPEND, CREATE, RENAME, DELETE, IDLE, NOOP, CLOSE and LOGOUT, with literals both ways. Each account has a kind:
 
@@ -16,6 +16,14 @@ EXPUNGE, APPEND, CREATE, RENAME, DELETE, IDLE, NOOP, CLOSE and LOGOUT, with lite
 STARTTLS is required before LOGIN (the app must never send a password in the clear), with a
 throwaway certificate from trustme. The app trusts any certificate on loopback, as it does for
 Bridge.
+
+Given `tokens`, it takes token logins too, as a webmail install's Stalwart does: AUTHENTICATE OAUTHBEARER and XOAUTH2,
+offered with SASL-IR once TLS is up, the initial response on the command's line or after a `+`. `tokens` answers whom
+an access token was given to (fakes/oidc_server.py's `FakeOIDC.holder`), or None for a token it doesn't take; the
+mailbox opened is that person's, whatever user the response names, as Stalwart's is. A token it doesn't take gets an
+error challenge (`+` and RFC 7628's JSON), and once the client has answered it, a tagged NO. Each token login is in
+`token_logins` as (mechanism, the user the response named, whose mailbox it opened or None), and in `commands` with its
+response redacted.
 
 `just test-dovecot` holds it to the cases a real server is held to: core/crates/mm-imap/tests/real_server.rs runs
 against Dovecot and then against this, so an answer here that a real server wouldn't give fails there.
@@ -34,10 +42,12 @@ answer to each took (`bytes`); a line the fake couldn't read as a command is the
         srv.fail("UID MOVE", "NO [CANNOT] not today")
         ... point a MailMind account at 127.0.0.1:srv.port with starttls ...
 """
+import base64
 import email.parser
 import email.utils
 import hashlib
 import itertools
+import json
 import queue
 import re
 import socket
@@ -286,6 +296,28 @@ def _quote(s):
 
 # ── the protocol ────────────────────────────────────────────────────────────────────────────────
 
+def bearer_response(mechanism, response):
+    """(the user named, the token) in a token login's initial response, base64'd: OAUTHBEARER's
+    `n,a=<user>,^Aauth=Bearer <token>^A^A` (the user's `,` and `=` written `=2C` and `=3D`) or XOAUTH2's
+    `user=<user>^Aauth=Bearer <token>^A^A`; None for either that isn't there."""
+    try:
+        said = base64.b64decode(response, validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None, None
+    fields = said.split("\x01")
+    user = None
+    if mechanism == "OAUTHBEARER":
+        gs2 = fields[0].split(",")
+        if len(gs2) < 2 or gs2[0] not in ("n", "y"):
+            return None, None
+        named = next((f[2:] for f in gs2[1:] if f.startswith("a=")), None)
+        user = named.replace("=2C", ",").replace("=3D", "=") if named is not None else None
+    elif fields[0].startswith("user="):                  # XOAUTH2
+        user = fields[0][len("user="):]
+    token = next((f[len("auth=Bearer "):] for f in fields[1:] if f.startswith("auth=Bearer ")), None)
+    return user, token or None
+
+
 class _Drop(Exception):
     """Close the connection now, without a tagged reply."""
 
@@ -402,6 +434,8 @@ class Session:
             caps += ["STARTTLS", "LOGINDISABLED"]
         else:
             caps += ["AUTH=PLAIN"]
+            if self.srv.tokens is not None and self.acct is None:
+                caps += ["SASL-IR", "AUTH=OAUTHBEARER", "AUTH=XOAUTH2"]
         if (self.acct.kind if self.acct else self.srv.default_kind) == "gmail":
             caps.append("X-GM-EXT-1")
         return " ".join(c for c in caps if c not in self.srv.without)
@@ -411,9 +445,11 @@ class Session:
         handler = getattr(self, "do_" + cmd.replace(" ", "_").lower(), None)
         if handler is None or cmd in self.srv.without or cmd.replace("UID ", "") in self.srv.without:
             raise _No(f"{cmd} unknown", "BAD")
-        authed = cmd in ("CAPABILITY", "NOOP", "LOGOUT", "STARTTLS", "LOGIN")
+        authed = cmd in ("CAPABILITY", "NOOP", "LOGOUT", "STARTTLS", "LOGIN", "AUTHENTICATE")
         if not authed and self.acct is None:
             raise _No("log in first", "BAD")
+        if cmd == "AUTHENTICATE":                       # it waits on the client's answers, so with no lock held
+            return handler(tag, args)
         needs_box = cmd.startswith("UID ") or cmd in ("FETCH", "STORE", "SEARCH", "EXPUNGE", "CLOSE", "IDLE")
         if needs_box and cmd != "IDLE" and self.box is None:
             raise _No("select a mailbox first", "BAD")
@@ -465,6 +501,34 @@ class Session:
         self.acct = acct
         self.ok(tag, "[CAPABILITY " + self.capabilities() + "] logged in" if self.srv.login_says_capabilities
                 else "logged in")
+
+    def do_authenticate(self, tag, args):
+        """A token login, OAUTHBEARER or XOAUTH2: the initial response on the command's line (SASL-IR) or after a `+`.
+        A token not taken is answered with an error challenge, then NO once the client has answered that."""
+        if self.acct is not None:
+            raise _No("already logged in", "BAD")
+        if not self.tls:
+            raise _No("[PRIVACYREQUIRED] use STARTTLS first")
+        mechanism = str(args[0]).upper() if args else ""
+        if self.srv.tokens is None or f"AUTH={mechanism}" not in self.capabilities().split():
+            raise _No(f"[CANNOT] {mechanism or 'no mechanism'} isn't offered")
+        if len(args) > 1:
+            response = str(args[1])
+        else:
+            self.line("+ ")
+            response = self.rfile.readline(1 << 20).decode("ascii", "replace").strip()
+        named, token = bearer_response(mechanism, response)
+        who = self.srv.tokens(token) if token else None
+        with self.srv.lock:
+            acct = self.srv.accounts.get(who) if who else None
+            self.srv.token_logins.append((mechanism, named, acct.user if acct else None))
+        if acct is None:
+            said = {"status": "invalid_token", "schemes": "bearer", "scope": "urn:ietf:params:oauth:scope:mail"}
+            self.line("+ " + base64.b64encode(json.dumps(said).encode()).decode())
+            self.rfile.readline(1 << 20)                # the client's answer to it: ^A, or an empty line
+            raise _No("[AUTHENTICATIONFAILED] Authentication failed")
+        self.acct = acct
+        self.ok(tag, "[CAPABILITY " + self.capabilities() + "] authenticated")
 
     def do_list(self, tag, args):
         pattern = str(args[1]) if len(args) > 1 else "*"
@@ -886,13 +950,16 @@ class _TCP(socketserver.ThreadingTCPServer):
 
 
 class FakeIMAPServer:
-    def __init__(self, *, kind="imap", require_tls=True, implicit_tls=False, without=(), keychain=None):
+    def __init__(self, *, kind="imap", require_tls=True, implicit_tls=False, without=(), keychain=None, tokens=None):
         """kind: the default account kind (imap, proton, gmail). without: capabilities or
         commands to leave out, e.g. ("MOVE",) or ("UIDPLUS", "EXPUNGE"). keychain: where each
         account's password is kept, anything with fake_keychain.FakeKeychain's `add`; None keeps
-        it nowhere, for a test that never logs in as the app does."""
+        it nowhere, for a test that never logs in as the app does. tokens: whom an access token
+        was given to, or None (FakeOIDC.holder), for token logins; with none, none is taken."""
         assert kind in KINDS
         self.keychain = keychain
+        self.tokens = tokens
+        self.token_logins = []              # (mechanism, the user named, whose mailbox it opened or None)
         self.default_kind = kind
         self.require_tls, self.implicit_tls = require_tls, implicit_tls
         self.without = set(without)
@@ -1084,6 +1151,9 @@ class FakeIMAPServer:
     def _record_locked(self, session, tag, cmd, args, text):
         if cmd == "LOGIN":
             text = f"{tag} LOGIN {args[0] if args else ''} <password>"
+        if cmd == "AUTHENTICATE":
+            text = f"{tag} AUTHENTICATE {args[0] if args else ''}" + (" <response>" if len(args) > 1 else "")
+            args = args[:1]
         user = session.acct.user if session.acct else (str(args[0]) if cmd == "LOGIN" and args else None)
         record = {"user": user, "mailbox": session.box.name if session.box else None,
                   "command": cmd, "args": args, "line": text, "bytes": 0}
