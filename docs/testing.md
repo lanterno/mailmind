@@ -72,6 +72,27 @@ lists, and the file refuses a user that isn't at example.test, since each case e
 change in `mm-imap` or in the fake; a case the two servers answer differently is the fake's to fix, or says in the
 file why it takes both.
 
+Stalwart, the mail server a webmail install runs beside MailMind — `just test-stalwart` starts the image
+`deploy/compose.yaml` pins in Docker, bridged, with its HTTP, IMAP (993), submission (465) and SMTP (25) ports published
+on loopback alone, and puts the data store's `config.json` in place first so it starts set up rather than in its
+wizard. It then provisions it as an install does, with `deploy/stalwart/provision.sh identity` for example.test (the
+domain, the customer's admin with Stalwart's built-in Admin role, MailMind's OAuth client, the OIDC provider signing
+ES256, `/auth/register` answered 403, and the read-only API key), lets Docker's bridge through Stalwart's bans (the
+tests probe paths and fail logins on purpose, and every one of their connections comes from the bridge), makes ada and
+bob, and runs the tests marked `stalwart` (`tests/stalwart`). Those pin what the webmail relies on: the issuer and that
+the browser's endpoints are on its origin, ES256 ID tokens with the key `default`, an hour's access token, a refresh
+token that rotates each time (a superseded one, once its successor is used, ends that sign-in alone), OAUTHBEARER and
+XOAUTH2 on IMAP and submission (a token opens its own person's mailbox whatever user it names), a disabled person
+refused userinfo, IMAP and submission (and whether Stalwart cuts their open IDLE, `DISABLED_IDLE_IS_CUT`), the API key
+paging every account and reading roles but changing none, and what each spelling of `/auth/register` answers. The
+harness's secrets are throwaway files in a temp folder of its own, in `MAILMIND_STALWART_*` (`tests/support/stalwart.py`
+lists them; `tests/conftest.py` lets them through), and the container and the folder go as the run ends. A run that
+doesn't ask with `-m stalwart` leaves the tests out, and they skip with no Stalwart named. The one setting the harness
+changes from an install's is where the API key is honoured from, Docker's bridge rather than 127.0.0.1: what an
+install alone can prove (its listeners, the proxy in front, host networking) is the install's tests', on Linux in CI.
+Run it for a change in `provision.sh`, the Stalwart image, or anything the webmail asks of Stalwart; CI's `stalwart`
+job runs it.
+
 The composer's send-time checks and reopen helpers are `web/src/features/compose/sendGuard.ts` and `draftResume.ts`, free of DOM
 and `state` references, with Vitest suites beside them. The send guard's reads `tests/fixtures/send_guard_words.json`.
 Vitest has no DOM, so a suite stubs what its module reaches (`document`, `history`, `EventSource`, a timer) with `vi.stubGlobal`
