@@ -38,15 +38,20 @@
 //! longer knows, or whose grant it ended, has every session and stream ended and their App closed. A grant the
 //! provider ends while the App refreshes for a login does the same at once (`People::sign_in_with`).
 //!
-//! The sign-in and its way back are rate limited for everyone at once: MailMind never reads X-Forwarded-For, so it
-//! can't tell who asks; the provider limits its own sign-in by the real address its proxy passes it. A burst of failed
-//! returns closes the way back for `BLOCKED_FOR`, but only a return that got as far as the provider counts: one whose
-//! state matched a sign-in begun here and whose code was then refused, or whose ID token or person was. A return with
-//! no sign-in's cookies, a state that isn't theirs or the provider's `error` costs nothing and is refused without
-//! counting, so a stranger can't close the way back for everyone with forged returns alone. The log says how a
+//! The sign-in and its way back are rate limited by the address a request came from, which the install's proxy names
+//! in `CLIENT` on every request it passes, replacing any the browser sent (MailMind never reads X-Forwarded-For). An
+//! IPv6 address counts by its /64, and a request naming none (one from this machine) by one key shared by all such.
+//! So one address that spends its own buckets turns no one else away. A burst of failed returns from one address
+//! closes the way back for that address for `BLOCKED_FOR`, but only a return that got as far as the provider counts:
+//! one whose state matched a sign-in begun here and whose code was then refused, or whose ID token or person was. A
+//! return with no sign-in's cookies, a state that isn't theirs or the provider's `error` is refused without counting.
+//! Every return that gets that far also takes from one bucket for everyone (`EXCHANGES_BURST`), far larger than one
+//! address may spend, which shields the provider's token endpoint from many addresses at once. The log says how a
 //! sign-in ended by its class alone: never who.
 
+use std::collections::HashMap;
 use std::fmt;
+use std::net::{IpAddr, Ipv6Addr};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -87,8 +92,18 @@ pub const LOGOUT: &str = "/auth/logout";
 pub const CLIENT_SECRET_ITEM: &str = "oauth-client-secret";
 /// How often each signed-in person is asked of the provider.
 pub const LIVENESS_EVERY: Duration = Duration::from_secs(60);
-/// How long the way back stays closed after a burst of failed returns.
+/// How long the way back stays closed to an address after a burst of failed returns from it.
 pub const BLOCKED_FOR: Duration = Duration::from_secs(60);
+/// The header the install's proxy names the address a request came from in, set on every request it passes so a
+/// browser's own never reaches MailMind (deploy/Caddyfile).
+pub const CLIENT: &str = "x-mailmind-client";
+/// The returns that may reach the provider's token endpoint at once, from every address together; one more each
+/// `EXCHANGES_EVERY`.
+pub const EXCHANGES_BURST: u32 = 300;
+/// How often the shared bucket of returns that reach the provider gets another.
+pub const EXCHANGES_EVERY: Duration = Duration::from_millis(200);
+/// Addresses whose way back is kept closed before the ones open again are forgotten.
+const BLOCKED_BEFORE_PRUNING: usize = 1024;
 /// How long a sign-in under way may take, its cookies' lifetime.
 const FLOW_SECONDS: u32 = 600;
 /// The longest form body a sign-out's token is looked for in.
@@ -145,11 +160,16 @@ pub struct Front {
     signed_out: String,
     /// The page's policy here, which lets its Sign out form go on to the provider (`perimeter::webmail_page_policy`).
     page_policy: HeaderValue,
+    /// Sign-ins begun, by address.
     logins: RateLimit,
+    /// Returns, by address.
     callbacks: RateLimit,
+    /// Returns that reach the provider, from every address together.
+    exchanges: RateLimit,
+    /// Failed returns that reached the provider, by address.
     failures: RateLimit,
-    /// Until when the way back is closed, in microseconds since the epoch.
-    blocked_until: Mutex<i64>,
+    /// Until when the way back is closed to each address, in microseconds since the epoch.
+    blocked_until: Mutex<HashMap<String, i64>>,
     /// The install's admin routes (`routes::admin`), which it answers itself for an admin's session.
     admin: Arc<Admin>,
     /// The process's outside, which the health check reads what the process holds through.
@@ -245,8 +265,9 @@ impl Front {
             page_policy,
             logins: limit(30, Duration::from_secs(2)),
             callbacks: limit(30, Duration::from_secs(2)),
+            exchanges: limit(EXCHANGES_BURST, EXCHANGES_EVERY),
             failures: limit(10, Duration::from_secs(6)),
-            blocked_until: Mutex::new(i64::MIN),
+            blocked_until: Mutex::default(),
             clock,
             outside,
             started: AtomicBool::new(false),
@@ -315,7 +336,7 @@ impl Front {
             return self.health().await;
         }
         match path {
-            LOGIN if method == Method::GET => return self.login(query).await,
+            LOGIN if method == Method::GET => return self.login(headers, query).await,
             CALLBACK if method == Method::GET => return self.callback(headers, query).await,
             LOGOUT if method == Method::POST => return self.logout(headers, body).await,
             LOGIN | CALLBACK => return not_allowed("GET"),
@@ -411,8 +432,8 @@ impl Front {
     }
 
     /// `GET /auth/login`: a sign-in begun, and the browser sent to the provider.
-    async fn login(self: &Arc<Self>, query: Option<&str>) -> Response<Body> {
-        if let Err(wait) = self.logins.take() {
+    async fn login(self: &Arc<Self>, headers: &HeaderMap, query: Option<&str>) -> Response<Body> {
+        if let Err(wait) = self.logins.take_for(&client_of(headers)) {
             log::warning(TAG, "a sign-in was turned away", &[], Some("rate_limited"));
             return too_many(wait.seconds());
         }
@@ -451,27 +472,33 @@ impl Front {
         let now = self.clock.now().micros();
         let flow = query_value(query, "state").map(|state| self.flow_name(&state));
         let flow = flow.as_deref();
-        let blocked_until = *self.blocked_until.lock().unwrap_or_else(PoisonError::into_inner);
-        if now < blocked_until {
+        let client = client_of(headers);
+        let blocked_until = self.blocked_until.lock().unwrap_or_else(PoisonError::into_inner).get(&client).copied();
+        if let Some(blocked_until) = blocked_until.filter(|until| now < *until) {
             log::warning(TAG, "a sign-in's return was turned away", &[], Some("blocked"));
             let left = Duration::from_micros(u64::try_from(blocked_until - now).unwrap_or(0));
             return with_flow_cleared(flow, too_many(crate::sessions::Wait(left).seconds()));
         }
-        if let Err(wait) = self.callbacks.take() {
+        // An address's own bucket first, so a return that asks nothing of the provider spends only its own.
+        if let Err(wait) = self.callbacks.take_for(&client) {
             log::warning(TAG, "a sign-in's return was turned away", &[], Some("rate_limited"));
             return with_flow_cleared(flow, too_many(wait.seconds()));
         }
         let Returned { code, nonce, verifier, next } = match self.checked_return(headers, query) {
             Ok(returned) => returned,
-            Err(turned) => return self.turned_away(turned, false, flow),
+            Err(turned) => return self.turned_away(turned, None, flow),
         };
+        if let Err(wait) = self.exchanges.take() {
+            log::warning(TAG, "a sign-in's return was turned away", &[], Some("rate_limited"));
+            return with_flow_cleared(flow, too_many(wait.seconds()));
+        }
         let front = self.clone();
         let signed_in = tokio::task::spawn_blocking(move || front.signed_in(&code, &nonce, verifier))
             .await
             .unwrap_or(Err(NOT_OPENED));
         let signed_in = match signed_in {
             Ok(signed_in) => signed_in,
-            Err(turned) => return self.turned_away(turned, true, flow),
+            Err(turned) => return self.turned_away(turned, Some(&client), flow),
         };
         let begun = match self.sessions.rotate(self.sessions.id_in(headers), signed_in.expose()) {
             Ok(begun) => begun,
@@ -569,13 +596,20 @@ impl Front {
         Ok(())
     }
 
-    /// A return that signed no one in: logged by its class, counted towards closing the way back when it got as far as
-    /// the provider (`counted`), and answered.
-    fn turned_away(&self, turned: Turned, counted: bool, flow: Option<&str>) -> Response<Body> {
+    /// A return that signed no one in: logged by its class, counted towards closing the way back to the address it
+    /// came from when it got as far as the provider (`counted`, that address), and answered.
+    fn turned_away(&self, turned: Turned, counted: Option<&str>, flow: Option<&str>) -> Response<Body> {
         log::warning(TAG, "a sign-in's return was refused", &[], Some(turned.class));
-        if counted && self.failures.take().is_err() {
-            let until = self.clock.now().micros().saturating_add(i64::try_from(BLOCKED_FOR.as_micros()).unwrap_or(0));
-            *self.blocked_until.lock().unwrap_or_else(PoisonError::into_inner) = until;
+        if let Some(client) = counted
+            && self.failures.take_for(client).is_err()
+        {
+            let now = self.clock.now().micros();
+            let until = now.saturating_add(i64::try_from(BLOCKED_FOR.as_micros()).unwrap_or(0));
+            let mut blocked = self.blocked_until.lock().unwrap_or_else(PoisonError::into_inner);
+            if blocked.len() >= BLOCKED_BEFORE_PRUNING {
+                blocked.retain(|_, until| *until > now);
+            }
+            blocked.insert(client.to_owned(), until);
             log::warning(TAG, "the sign-in's way back is closed for a minute", &[], Some("too_many_failures"));
         }
         let mut document = problem::blank(turned.status, turned.said);
@@ -810,6 +844,20 @@ fn next_path(path: &str) -> Option<&str> {
         && path.bytes().all(|b| b.is_ascii_graphic() && !b"\\\"'<>;,`#".contains(&b))
         && !path.starts_with("/auth/");
     fits.then_some(path)
+}
+
+/// The key a request's rate limits go by: the address the install's proxy names in `CLIENT`, an IPv6 one by its /64
+/// (one network hands out a whole /64), or the empty key that every request naming no address shares.
+fn client_of(headers: &HeaderMap) -> String {
+    let named = headers.get(CLIENT).and_then(|value| value.to_str().ok()).map(str::trim);
+    match named.and_then(|named| named.parse::<IpAddr>().ok()).map(|address| address.to_canonical()) {
+        Some(IpAddr::V4(v4)) => v4.to_string(),
+        Some(IpAddr::V6(v6)) => {
+            let segments = v6.segments();
+            Ipv6Addr::new(segments[0], segments[1], segments[2], segments[3], 0, 0, 0, 0).to_string() + "/64"
+        }
+        None => String::new(),
+    }
 }
 
 /// The cookie `name` a request carries.

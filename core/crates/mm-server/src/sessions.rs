@@ -11,9 +11,8 @@
 //! oldest of theirs ends). Each sign-in rotates the id: a new session, and the one the browser came with ended. Every
 //! time is read from the `Clock` seam, so a test moves it.
 //!
-//! `RateLimit` is a token bucket for each key and one for everyone. MailMind reads no X-Forwarded-For, so it never
-//! knows who asks from where: its limits are global or per session, and the provider limits its own sign-in by the
-//! real address its proxy passes it.
+//! `RateLimit` is a token bucket for each key and one for everyone: a key is a session, or the address the install's
+//! proxy names for the sign-in (`front::CLIENT`; MailMind reads no X-Forwarded-For).
 
 use std::collections::HashMap;
 use std::fmt;
