@@ -28,10 +28,11 @@ _home = os.environ.get("MAILMIND_HOME", "")
 # What a developer exported reaches no test, so each starts from the defaults: every variable of MailMind's, the ones the
 # harness hands a server it starts (MAILMIND_TEST_*, which a fixture sets for its test) among them, and the AI provider's.
 # The modes the whole suite is meant to pass under either way are the exception, so `MAILMIND_WARM_FOLDERS=1` runs it
-# with warm folders, and so is the Stalwart `just test-stalwart` names (MAILMIND_STALWART_*, support/stalwart.py), which
-# is the harness's to name and no server's to read.
+# with warm folders, and so are the Stalwart `just test-stalwart` names (MAILMIND_STALWART_*, support/stalwart.py) and
+# the install CI's install job made (MAILMIND_INSTALL*, tests/install), which are the harness's to name and no server's
+# to read.
 _MODES = {"MAILMIND_POOL", "MAILMIND_WARM_FOLDERS"}
-_HARNESS = "MAILMIND_STALWART_"
+_HARNESS = ("MAILMIND_STALWART_", "MAILMIND_INSTALL")
 _PROVIDER = ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")
 for _variable in [name for name in os.environ if name.startswith("MAILMIND_") or name in _PROVIDER]:
     if _variable not in _MODES and not _variable.startswith(_HARNESS):
@@ -64,13 +65,15 @@ _OPT_IN = {"browser": ("--browser", "just test-full"), "scenario": ("--e2e", "ju
 
 
 def pytest_collection_modifyitems(config, items):
-    # The tests against a real Stalwart are left out of every run that doesn't ask for them by marker (`-m stalwart`, as
-    # `just test-stalwart` does), rather than listed as skipped in each.
-    if "stalwart" not in (config.option.markexpr or ""):
-        left_out = [item for item in items if item.get_closest_marker("stalwart")]
+    # The tests against a real Stalwart, and against an install, are left out of every run that doesn't ask for them by
+    # marker (`-m stalwart`, as `just test-stalwart` does, or `-m install`), rather than listed as skipped in each.
+    for marker in ("stalwart", "install"):
+        if marker in (config.option.markexpr or ""):
+            continue
+        left_out = [item for item in items if item.get_closest_marker(marker)]
         if left_out:
             config.hook.pytest_deselected(items=left_out)
-            items[:] = [item for item in items if not item.get_closest_marker("stalwart")]
+            items[:] = [item for item in items if not item.get_closest_marker(marker)]
     for marker, (option, recipe) in _OPT_IN.items():
         if config.getoption(option):
             continue
