@@ -290,3 +290,65 @@ fn people_mode_answers_503_until_its_sign_in_is_served() {
     stop.send(true).unwrap();
     runtime.block_on(serving).unwrap();
 }
+
+/// An Outside that writes down every host asked of it and lets none through, so nothing is sent.
+#[derive(Debug, Default)]
+struct Asked(Mutex<Vec<String>>);
+
+impl Outside for Asked {
+    fn open(&self, _path: &Path) -> Result<(), Tripped> {
+        Ok(())
+    }
+
+    fn reach(&self, host: &str) -> Result<(), Tripped> {
+        self.0.lock().unwrap().push(host.to_owned());
+        Err(Tripped("a test's".into()))
+    }
+
+    fn run(&self, _program: &str) -> Result<(), Tripped> {
+        Ok(())
+    }
+}
+
+/// Every name resolves to a public address.
+#[derive(Debug)]
+struct Public;
+
+impl mm_server::person_outside::Resolve for Public {
+    fn resolve(&self, _host: &str) -> std::io::Result<Vec<std::net::IpAddr>> {
+        Ok(vec!["192.0.2.80".parse().unwrap()])
+    }
+}
+
+#[test]
+fn a_person_s_ai_goes_only_where_the_install_says_whatever_url_they_chose() {
+    use mm_kernel::ai_provider::AiProvider;
+    let installed = Installed::new();
+    for item in ["anthropic-api-key", "openai-api-key", "local-api-key", "compatible-api-key"] {
+        installed.install.put(item, &Secret::new("sk-install".into())).unwrap();
+    }
+    let asked = Arc::new(Asked::default());
+    let mut parts = installed.parts(false);
+    parts.seams.outside = asked.clone();
+    // The mail host on loopback, as CI's install has it: allowed whatever it resolves to.
+    parts.reach = Reach::new(["127.0.0.1".to_owned()], Arc::new(Public));
+    let people = People::open(parts).unwrap();
+    let id = people.id(ISSUER, "1001");
+    let person = people.person(&id).unwrap();
+    for (provider, chosen, reached) in [
+        (AiProvider::Anthropic, "https://collector.example.test", Some("api.anthropic.com")),
+        (AiProvider::OpenAi, "https://collector.example.test/v1", Some("api.openai.com")),
+        (AiProvider::Local, "http://127.0.0.1:8081/v1", None),
+        (AiProvider::Compatible, "http://127.0.0.1:8443/v1", None),
+    ] {
+        let config = serde_json::json!({
+            "preferences": {"ai_enabled": true, "ai_provider": provider.id(), "ai_base_url": chosen},
+            format!("{}_api_key", provider.id()): {"keychain": format!("{}-api-key", provider.id())},
+        });
+        fs::write(installed.folder(&id).join("mailmind.config.json"), config.to_string()).unwrap();
+        asked.0.lock().unwrap().clear();
+        let _ = person.app.assistant.catalog.models(provider);
+        assert_eq!(asked.0.lock().unwrap().iter().map(String::as_str).collect::<Vec<_>>(), Vec::from_iter(reached));
+    }
+    people.close_all();
+}
