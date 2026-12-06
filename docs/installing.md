@@ -45,7 +45,7 @@ sudo deploy/install.sh
 | `MAIL_NAME` | Stalwart's name, `mail.<domain>` when left out: IMAP's and SMTP's, its admin page's and its sign-in's. |
 | `WEBMAIL_NAME` | The webmail's name, `webmail.<domain>` when left out. |
 | `ACME_EMAIL` | Let's Encrypt's contact for the install's certificates: ours, for the expiry notices. |
-| `MAILMIND_IMAGE` | Optional: the webmail's image, by its release's tag or digest; left out, the repo is built as it stands. |
+| `MAILMIND_IMAGE` | Optional: the webmail's image, by the digest its release's notes give (`…@sha256:…`; an update refuses a tag); left out, the repo is built as it stands. |
 | `STALWART_ACME` | Optional, `on` (the default) or `off`: Let's Encrypt's certificate for IMAP and SMTP. CI sets it off. |
 | `CADDYFILE` | Optional: the Caddyfile Caddy runs, `./Caddyfile` by default. CI names `./ci/Caddyfile.internal`. |
 | `STALWART_PROVISION_PORT` | Optional: the loopback port Stalwart answers on while the install provisions it (18080). |
@@ -155,18 +155,34 @@ second night.
 
 ## Update
 
-`sudo deploy/install.sh` again. With `MAILMIND_IMAGE=ghcr.io/lanterno/mailmind-server:<version>` in `deploy/.env`,
-it pulls that image, which each release publishes ([image.yml](../.github/workflows/image.yml), x86-64); without, it
-builds the repo as it stands, so `git pull` first. The image on GitHub's registry starts private when first published:
-make it public in the package's settings, or log the server in to `ghcr.io` with a read-only token. The install key is
-kept. Stalwart's version is the one `compose.yaml` pins; a new one comes with the repo. From a new clone of the repo,
-put the customer's admin's copy of the install key at `deploy/install-key` (owned by user 10001, mode 0400) first: the
-script finds the install by the mark it left in Stalwart's volume, and refuses to go on without the key. Never answer
-that by setting the install up again, which deletes its mail.
+`sudo deploy/install.sh` again. With `MAILMIND_IMAGE=ghcr.io/lanterno/mailmind-server@sha256:<digest>` in
+`deploy/.env`, the digest the release's notes print, it pulls that image, which each release publishes
+([image.yml](../.github/workflows/image.yml), x86-64); a tag it refuses, so the version it goes back to is the one that
+ran. Without one, it builds the repo as it stands, so `git pull` first. The image on GitHub's registry starts private
+when first published: make it public in the package's settings, or log the server in to `ghcr.io` with a read-only
+token. The install key is kept. Stalwart's version is the one `compose.yaml` pins; a new one comes with the repo. From a
+new clone of the repo, put the customer's admin's copy of the install key at `deploy/install-key` (owned by user 10001,
+mode 0400) first: the script finds the install by the mark it left in Stalwart's volume, and refuses to go on without
+the key. Never answer that by setting the install up again, which deletes its mail.
+
+An update needs `deploy/backup.env` ([backup.env.example](../deploy/backup.env.example)), and stops before changing
+anything without it. In order, it:
+
+1. backs the install up (`backup.sh`), with the version that runs, and stops if it can't;
+2. pulls the new version, or builds it;
+3. tries its migrations on a copy of each person's database (`db check-upgrade --all-people`), and stops unless they
+   pass, the version before still running;
+4. starts it, and gives MailMind two minutes to answer its health check with 200, with no more people whose mail it
+   couldn't open than the version before had;
+5. if it doesn't, goes back to the version `deploy/.env.previous` names (`.env` as the last install or update that
+   came up left it) and ends with 4. If that one doesn't come up either, or can't open mail it opened before, it ends
+   with 1 and says how to restore step 1's backup with `restore.sh`.
+
+An update that restarts MailMind, going back among them, signs everyone out: they sign in again.
 
 ## What to back up
 
 Three volumes (`docker volume ls | grep mailmind`): `stalwart-etc` and `stalwart-data` hold the mail and the
 accounts, and `mailmind-data` holds MailMind's encrypted database and sealed secrets. Caddy's two hold only its
-certificates, which it asks for again. Backups to Cloudflare R2 are
-planned. The install key is the customer's to keep, never beside a backup.
+certificates, which it asks for again. `deploy/backup.sh` backs the three up, nightly once `deploy/backup.env` is
+there, encrypted under the install key. The install key is the customer's to keep, never beside a backup.
