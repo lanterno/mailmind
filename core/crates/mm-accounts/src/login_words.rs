@@ -7,7 +7,9 @@
 //! certificate not trusted, Proton Bridge not running. A trouble at the outgoing (SMTP) server, met only once the
 //! incoming one let MailMind in, says reading mail works.
 
-use crate::connections::{GMAIL_APP_PASSWORD, GMAIL_IMAP_OFF, GMAIL_REFUSED, GMAIL_WEB_SIGN_IN, NO_PASSWORD};
+use crate::connections::{
+    GMAIL_APP_PASSWORD, GMAIL_IMAP_OFF, GMAIL_REFUSED, GMAIL_WEB_SIGN_IN, NO_PASSWORD, SIGN_IN_NEEDED,
+};
 use crate::directory::PLAINTEXT;
 use crate::draft::{BAD_PORT, BAD_SMTP_PORT};
 use crate::ports::LoginTrouble;
@@ -64,6 +66,11 @@ pub fn said_of(error: &str, whose: Whose<'_>, outgoing: bool) -> Said {
         // Gmail's refusals are said in sentences of their own already: the App Password ones send to Google's page.
         GMAIL_REFUSED | GMAIL_APP_PASSWORD => said(error, Some(presets::GOOGLE_APP_PASSWORDS)),
         GMAIL_WEB_SIGN_IN | GMAIL_IMAP_OFF => said(error, None),
+        SIGN_IN_NEEDED => said(
+            "Your sign-in has ended, so MailMind can't read your mail for now. Sign in again: nothing else needs to \
+             change.",
+            None,
+        ),
         BAD_PORT => said("The port must be a number from 1 to 65535.", None),
         BAD_SMTP_PORT => said("The outgoing server's port must be a number from 1 to 65535.", None),
         "connection refused" if proton && !outgoing => said(

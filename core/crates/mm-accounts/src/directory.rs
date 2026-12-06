@@ -15,7 +15,7 @@ use crate::bridge::{self, Bridge, BridgeGiven};
 use crate::credential::{self, Asked, CredentialRef, Style, credential_from};
 use crate::keychain_reads::KeychainReads;
 use crate::one_password::OpReads;
-use crate::ports::{ConfigFile, Variables};
+use crate::ports::{AccessTokens, AccountChange, AccountEvents, ConfigFile, Variables};
 use crate::preferences;
 
 const MALFORMED: Fault = Fault::new("MalformedConfig");
@@ -25,8 +25,42 @@ const NO_CREDENTIAL: Fault = Fault::new("NoCredential");
 /// was sent to a server, and the password is to be typed in Settings, which keeps it in the Keychain.
 pub const PLAINTEXT: Fault = Fault::new("PlaintextSecret");
 const KEYCHAIN: Fault = Fault::new("KeychainProblem");
-/// A credential kept where the Directory was given no way to read it: a variable, or 1Password.
+/// A credential kept where the Directory was given no way to read it: a variable, 1Password, or a sign-in's tokens.
 const NOT_YET: Fault = Fault::new("CredentialStyleNotOnTheRustServerYet");
+
+/// What an account logs in with: a password, or a signed-in person's access token (`login_secret`).
+#[derive(Debug)]
+pub enum LoginSecret {
+    Password(Secret),
+    Bearer(Secret),
+}
+
+/// Where the install's own mail server is, as the install names it (MAILMIND_MAIL_HOST, MAILMIND_MAIL_IMAP_PORT,
+/// MAILMIND_MAIL_SMTP_PORT): the host and the ports a provisioned mailbox is reached at, TLS from the first byte at
+/// each. Passed in, never assumed here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstallMail {
+    pub host: String,
+    pub imap_port: u16,
+    pub smtp_port: u16,
+}
+
+/// What provisioning a person's mailbox came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provisioned {
+    /// It wasn't there, and is now.
+    Added,
+    /// It was there, reached otherwise than the install says now (its ports moved, or an entry of the same address
+    /// wasn't the install's), and is now as the install says.
+    Changed,
+    /// It was there as the install says: nothing was written.
+    Kept,
+}
+
+/// What a Directory that keeps a person to their provisioned mailbox tells a request to add another.
+pub const ONLY_PROVISIONED: &str = "this webmail reads only the mailbox you signed in with";
+/// What a request to remove the install's own mailbox is told.
+pub const PROVISIONED_KEPT: &str = "this mailbox is the one you signed in with, and can't be removed here";
 
 /// What a pin check found at an endpoint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +124,10 @@ pub struct Directory {
     /// The Proton Bridge's password, once found, and what the environment says of it: nothing until `reading_bridge`
     /// gives it, when only the Keychain's item is read.
     bridge: Bridge,
+    /// The signed-in person's tokens, for a session credential: none until `reading_tokens` gives them.
+    tokens: Option<Arc<dyn AccessTokens>>,
+    /// A webmail person's Directory holds their provisioned mailbox alone: no account is added by hand.
+    provisioned_only: bool,
 }
 
 impl Directory {
@@ -103,7 +141,21 @@ impl Directory {
             keychain_reads: None,
             variables: None,
             bridge: Bridge::default(),
+            tokens: None,
+            provisioned_only: false,
         }
+    }
+
+    /// The Directory, logging a session credential in with the signed-in person's access token from `tokens`.
+    pub fn reading_tokens(self, tokens: Arc<dyn AccessTokens>) -> Directory {
+        Directory { tokens: Some(tokens), ..self }
+    }
+
+    /// The Directory of a webmail person, who has only the mailbox provisioned for them: adding an account is
+    /// refused.
+    #[must_use]
+    pub fn provisioned_only(self) -> Directory {
+        Directory { provisioned_only: true, ..self }
     }
 
     /// The Directory, reading a 1Password credential through `op`, which the Assistant's key shares.
@@ -250,8 +302,22 @@ impl Directory {
                 None => Err(NOT_YET),
             },
             Some(Style::ProtonBridge) => self.bridge.password(&*self.keychain, self.op.as_deref()),
+            // A sign-in has no password: its login is a token (`login_secret`).
+            Some(Style::Session) => Err(NOT_YET),
             _ if account.password_in_file => Err(PLAINTEXT),
             _ => Err(NO_CREDENTIAL),
+        }
+    }
+
+    /// What an account logs in with: the signed-in person's access token for a session credential, read from
+    /// `reading_tokens`' tokens (`NOT_YET` where none were given), and its password (`password`) for any other.
+    pub fn login_secret(&self, account: &Account) -> Result<LoginSecret, Fault> {
+        match CredentialRef::parse(Some(&account.credential)).style {
+            Some(Style::Session) => match &self.tokens {
+                Some(tokens) => tokens.access_token(&account.email).map(LoginSecret::Bearer),
+                None => Err(NOT_YET),
+            },
+            _ => self.password(account).map(LoginSecret::Password),
         }
     }
 
@@ -443,6 +509,10 @@ impl Directory {
     /// Add the account `asked` describes (`add_account`): its row as the API may show it. One saved under its
     /// address already, one with no credential, and one `validate_new` refuses are refused, and write nothing.
     pub fn add_account(&self, asked: &Map<String, Value>) -> Result<Value, Failure> {
+        if self.provisioned_only {
+            return Err(Problem::refused(ONLY_PROVISIONED).into());
+        }
+        account::refuse_install_type(&Map::new(), asked)?;
         let _writing = writing(&self.write)?;
         let mut raw = self.file.read()?;
         Directory::entries(&raw)?;
@@ -483,6 +553,9 @@ impl Directory {
         let Some(entry) = account::find(&mut raw, email) else {
             return Ok(None);
         };
+        // A provisioned mailbox is reached as the install says, and no other account becomes one.
+        account::refuse_provisioned_changes(entry, asked)?;
+        account::refuse_install_type(entry, asked)?;
         let before = entry.clone();
         let old = before.get("credential");
         account::apply_fields(entry, asked)?;
@@ -523,7 +596,12 @@ impl Directory {
         let Some(Value::Array(entries)) = raw.get_mut("accounts") else {
             return Err(MALFORMED.into());
         };
-        let saved_as = entries.get(at).and_then(Value::as_object).ok_or(MALFORMED).and_then(email_of)?;
+        let saved = entries.get(at).and_then(Value::as_object).ok_or(MALFORMED)?;
+        // The install's mailbox is the person's sign-in: it goes with the person, never from Settings.
+        if account::provisioned(saved) {
+            return Err(Problem::refused(PROVISIONED_KEPT).into());
+        }
+        let saved_as = email_of(saved)?;
         self.let_go(&saved_as)?;
         self.evict(entries.get(at).and_then(|entry| entry.get("credential")));
         // As they are with it, so no other account's colour moves.
@@ -546,6 +624,92 @@ impl Directory {
             self.file.write(&raw)?;
         }
         Ok(Some(saved_as))
+    }
+}
+
+/// The install's own mailbox for the person who signed in (#99): provisioning, which writes the one entry a webmail
+/// person has, and the only writer of a session credential.
+impl Directory {
+    /// Make sure the file holds `email`'s mailbox at the install's mail server, as `mail` names it: `type: install`,
+    /// TLS from the first byte at both ports, the session credential (`{"session": "install"}`) and
+    /// `provisioned: true`. Idempotent: an entry already so is kept, and nothing is written or heard. An entry of the
+    /// address reached otherwise (the install's ports moved, or one added by hand) is made so, its own Keychain item
+    /// and pinned certificates let go. Who hears of accounts (`events`) hears it added or changed, once it is written.
+    pub fn provision(
+        &self,
+        email: &str,
+        mail: &InstallMail,
+        events: &dyn AccountEvents,
+    ) -> Result<Provisioned, Failure> {
+        let email = mm_kernel::text::strip(email);
+        if !email.contains('@') {
+            return Err(Problem::refused("a valid email is required").into());
+        }
+        let host = mm_kernel::text::strip(&mail.host);
+        if host.is_empty() || host.chars().any(|c| !mm_kernel::text::is_printable(c) || mm_kernel::text::is_space(c)) {
+            return Err(Problem::refused("host must be a host name").into());
+        }
+        if mail.imap_port == 0 || mail.smtp_port == 0 {
+            return Err(Problem::refused("port must be 1–65535").into());
+        }
+        let wanted = [
+            ("type", json!(account::INSTALL_TYPE)),
+            ("host", json!(host)),
+            ("port", json!(mail.imap_port)),
+            ("starttls", json!(false)),
+            ("smtp_host", json!(host)),
+            ("smtp_port", json!(mail.smtp_port)),
+            ("smtp_starttls", json!(false)),
+            ("credential", credential::session_credential()),
+            ("provisioned", json!(true)),
+        ];
+        let (done, saved_as) = {
+            let _writing = writing(&self.write)?;
+            let mut raw = self.file.read()?;
+            Directory::entries(&raw)?;
+            match account::find(&mut raw, email) {
+                Some(entry) if wanted.iter().all(|(key, value)| entry.get(*key) == Some(value)) => {
+                    return Ok(Provisioned::Kept);
+                }
+                Some(entry) => {
+                    let saved_as = email_of(entry)?;
+                    let old = entry.get("credential").cloned();
+                    for (key, value) in &wanted {
+                        entry.insert((*key).to_owned(), value.clone());
+                    }
+                    for key in credential::PASSWORD_KEYS.iter().chain(&["trash", "tls_pins", "strip_spaces"]) {
+                        entry.shift_remove(*key);
+                    }
+                    if credential::names(old.as_ref(), &credential::account_item(&saved_as)) {
+                        self.let_go(&saved_as)?;
+                    }
+                    self.evict(old.as_ref());
+                    self.file.write(&raw)?;
+                    (Provisioned::Changed, saved_as)
+                }
+                None => {
+                    let mut entry = Map::new();
+                    entry.insert("email".into(), json!(email));
+                    for (key, value) in wanted {
+                        entry.insert(key.to_owned(), value);
+                    }
+                    match raw.entry("accounts").or_insert_with(|| json!([])) {
+                        Value::Array(entries) => {
+                            entries.push(Value::Object(entry));
+                            account::keep_colours(entries);
+                        }
+                        _ => return Err(MALFORMED.into()),
+                    }
+                    self.file.write(&raw)?;
+                    (Provisioned::Added, email.to_owned())
+                }
+            }
+        };
+        events.publish(match done {
+            Provisioned::Added => AccountChange::Added(saved_as),
+            _ => AccountChange::Changed(saved_as),
+        });
+        Ok(done)
     }
 }
 

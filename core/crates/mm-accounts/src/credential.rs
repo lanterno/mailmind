@@ -5,9 +5,13 @@
 //! { "op": "op://Vault/Item/Field" }                          the 1Password CLI, or a list of references tried in order
 //! { "env": "ENV_VAR_NAME" }                                  an environment variable
 //! { "proton_bridge": true }                                  the Proton Mail Bridge password
+//! { "session": "install" }                                   the person's sign-in: a token for the install's mailbox
 //! ```
 //!
-//! An entry naming two gets the first of keychain, env, proton_bridge, op; one naming plain, or a bare string, reads
+//! A session credential is written only by provisioning (`Directory::provision`), never from a request
+//! (`credential_from` refuses it): the token it logs in with is the sign-in's, read through `AccessTokens`.
+//!
+//! An entry naming two gets the first of keychain, env, proton_bridge, op, session; one naming plain, or a bare string, reads
 //! as the style "plain" only so it can be refused. No credential may name the item the database's key is kept in.
 //!
 //! The file never holds a secret itself. A password a person wrote there, as a plain credential or under a key of
@@ -64,6 +68,17 @@ pub fn account_item(email: &str) -> String {
     format!("account:{email}")
 }
 
+/// What a session credential names: the install's sign-in (`{"session": "install"}`).
+pub const SESSION: &str = "install";
+
+/// What a request that asks for a session credential is told.
+pub const SESSION_REFUSED: &str = "a sign-in credential is the install's own, set when you sign in";
+
+/// The credential a provisioned mailbox logs in with: the person's sign-in.
+pub fn session_credential() -> Value {
+    json!({"session": SESSION})
+}
+
 /// The keys of an account's entry a person may write its password under by hand. MailMind reads none of them.
 pub const PASSWORD_KEYS: [&str; 3] = ["password", "pass", "app_password"];
 
@@ -107,6 +122,8 @@ pub enum Style {
     Op,
     Env,
     ProtonBridge,
+    /// The person's sign-in to the install: a bearer token, never a password.
+    Session,
     Unknown,
 }
 
@@ -118,6 +135,7 @@ impl Style {
             Style::Op => "op",
             Style::Env => "env",
             Style::ProtonBridge => "proton_bridge",
+            Style::Session => "session",
             Style::Unknown => "unknown",
         }
     }
@@ -168,6 +186,9 @@ impl CredentialRef {
         if let Some(refs) = cred.get("op") {
             return of(Style::Op, refs);
         }
+        if cred.get("session").and_then(Value::as_str) == Some(SESSION) {
+            return of(Style::Session, &Value::String(SESSION.to_owned()));
+        }
         of(Style::Unknown, &Value::Null)
     }
 
@@ -217,6 +238,8 @@ impl CredentialRef {
             Some(Style::Op) => json!({"style": "op", "set": truthy(&self.named), "ref": self.named}),
             Some(Style::Env) => json!({"style": "env", "set": truthy(&self.named), "var": self.named}),
             Some(Style::Unknown) => json!({"style": "unknown", "set": false}),
+            // The sign-in holds the token: the file names only that it is the install's.
+            Some(Style::Session) => json!({"style": "session", "set": true}),
             // A secret the file holds itself is never used, so none is set.
             Some(Style::Plain) => json!({"style": "plain", "set": false}),
             Some(style) => json!({"style": style.name(), "set": truthy(&self.named)}),
@@ -266,6 +289,8 @@ pub fn credential_from(asked: Option<&Value>) -> Result<Option<Asked>, Problem> 
             _ => Err(Problem::refused("environment variable name required")),
         },
         Some("proton_bridge") => Ok(Some(Asked::Stored(json!({"proton_bridge": true})))),
+        // Only provisioning writes one, for the mailbox a person signed in to.
+        Some("session") => Err(Problem::refused(SESSION_REFUSED)),
         _ => Ok(None),
     }
 }

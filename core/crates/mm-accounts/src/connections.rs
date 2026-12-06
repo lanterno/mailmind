@@ -29,6 +29,9 @@ pub const GMAIL_IMAP_OFF: &str =
 /// MailMind has no password for the account (`NoCredential`): none in the Keychain, or wherever the account says it
 /// is, so nothing was sent and no server refused anything.
 pub const NO_PASSWORD: &str = "no password";
+/// A signed-in person's mailbox has no token to log in with: the sign-in ended (`SignInNeeded`), or the mail server
+/// refused the token it was given even once it was fresh (`LoginTokenRefused`). No password helps: signing in does.
+pub const SIGN_IN_NEEDED: &str = "sign in needed";
 
 /// A connection's trouble in words that are safe to show: what went wrong, never what the server or the error said.
 /// Each of Gmail's refusals (`mm_imap`'s) says what to do.
@@ -42,6 +45,7 @@ pub fn quiet(trouble: LoginTrouble) -> &'static str {
         "LoginRefused" | "LoginUnavailable" | "Unsendable" | "OpReadFailed" => "AUTHENTICATIONFAILED",
         // A password the file holds itself is never used, so there is none; `login_words` says where to put it.
         "NoCredential" | "PlaintextSecret" => NO_PASSWORD,
+        "SignInNeeded" | "LoginTokenRefused" => SIGN_IN_NEEDED,
         "ConnectionRefused" => "connection refused",
         "Timeout" => "timeout",
         "NameNotResolved" => "host not found",

@@ -24,6 +24,18 @@ pub trait Variables: Send + Sync + std::fmt::Debug {
     fn variable(&self, name: &str) -> Option<mm_kernel::seams::Secret>;
 }
 
+/// A signed-in person's tokens for the install's mailbox, which a session credential (`{"session": "install"}`) logs
+/// in with: an access token for IMAP and SMTP, refreshed as it nears its end. Never a password, and never written in
+/// the file.
+pub trait AccessTokens: Send + Sync + std::fmt::Debug {
+    /// An access token for `email`'s mailbox, good for a login now, or the class of why there is none (the person
+    /// must sign in again, or the issuer didn't answer): never what the issuer said.
+    fn access_token(&self, email: &str) -> Result<mm_kernel::seams::Secret, Fault>;
+
+    /// The mail server refused the last token given for `email`: the next `access_token` is a fresh one.
+    fn refused(&self, email: &str);
+}
+
 /// What an account's syncs came to, as the Mailbox recorded them, and how its sync stands now. Of an error it holds
 /// the class's name and its kind, never what it said.
 #[derive(Clone, Debug, PartialEq, Eq)]

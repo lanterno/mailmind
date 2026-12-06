@@ -55,10 +55,28 @@ const PROTON: TypeDefaults = TypeDefaults {
     smtp_starttls: true,
 };
 
+/// The install's own mailbox (`type: install`), which provisioning writes whole: its host and ports are the install's
+/// (MAILMIND_MAIL_*), written into the entry. Its Trash is assumed nowhere: the folder LIST marks \Trash (SPECIAL-USE;
+/// Stalwart's is "Deleted Items") is the one, as `mm_mailbox::roles::trash` finds it for a name no folder has.
+const INSTALL: TypeDefaults = TypeDefaults {
+    host: None,
+    port: 993,
+    starttls: false,
+    trash: "",
+    strip_spaces: false,
+    smtp_host: None,
+    smtp_port: 465,
+    smtp_starttls: false,
+};
+
+/// The type of the install's own mailbox, which only provisioning writes.
+pub const INSTALL_TYPE: &str = "install";
+
 /// The defaults of the entry's type; a type that is none of them is generic IMAP's.
 pub fn defaults(entry: &Map<String, Value>) -> TypeDefaults {
     match entry.get("type") {
         None => IMAP,
+        Some(Value::String(t)) if t == INSTALL_TYPE => INSTALL,
         Some(Value::String(t)) if t == "gmail" => GMAIL,
         Some(Value::String(t)) if t == "gentlemail" => TypeDefaults { port: 443, ..IMAP },
         Some(Value::String(t)) if t == "proton" => PROTON,
@@ -375,7 +393,9 @@ pub fn validate_new(entry: &Map<String, Value>) -> Result<(), Problem> {
     }
     let kind = match entry.get("type") {
         None => Some("imap"),
-        Some(Value::String(t)) => ["gmail", "imap", "proton", "gentlemail"].contains(&t.as_str()).then_some(t.as_str()),
+        Some(Value::String(t)) => {
+            ["gmail", "imap", "proton", "gentlemail", INSTALL_TYPE].contains(&t.as_str()).then_some(t.as_str())
+        }
         Some(_) => None,
     };
     let Some(kind) = kind else {
@@ -398,6 +418,58 @@ pub fn validate_new(entry: &Map<String, Value>) -> Result<(), Problem> {
         Some(given) => port_in_range("port", given),
         None => Ok(()),
     }
+}
+
+/// Whether provisioning wrote `entry`: the install's own mailbox, for the person signed in.
+pub fn provisioned(entry: &Map<String, Value>) -> bool {
+    entry.get("provisioned") == Some(&Value::Bool(true))
+}
+
+/// What a request that would add the install's own mailbox, or make an account one, is told.
+pub const INSTALL_REFUSED: &str = "the install's mailbox is set up when you sign in, and can't be added by hand";
+/// What a change to how a provisioned mailbox is reached is told.
+pub const PROVISIONED_REFUSED: &str = "this mailbox is the install's: its server and sign-in can't be changed";
+
+/// What an entry may not be asked to change once provisioning wrote it: how it is reached, and its type.
+const REACHED_BY: [&str; 7] = ["type", "host", "port", "starttls", "smtp_host", "smtp_port", "smtp_starttls"];
+
+/// A request may not make an account the install's own (`type: install`) unless it is one already: only provisioning
+/// writes one.
+pub fn refuse_install_type(before: &Map<String, Value>, asked: &Map<String, Value>) -> Result<(), Problem> {
+    let asks_install = asked.get("type").and_then(Value::as_str) == Some(INSTALL_TYPE);
+    let was_install = before.get("type").and_then(Value::as_str) == Some(INSTALL_TYPE);
+    if asks_install && !was_install { Err(Problem::refused(INSTALL_REFUSED)) } else { Ok(()) }
+}
+
+/// A request may change a provisioned entry's alias, signature and the like, but not how it is reached: its type, a
+/// host, a port, TLS or its credential. A field asked as it already stands is no change, so a form that sends every
+/// field back is taken.
+pub fn refuse_provisioned_changes(entry: &Map<String, Value>, asked: &Map<String, Value>) -> Result<(), Problem> {
+    if !provisioned(entry) {
+        return Ok(());
+    }
+    let (imap, smtp) = (imap_endpoint(entry), smtp_endpoint(entry));
+    let standing = |key: &str| match key {
+        "type" => given_or(entry, "type", json!("imap")),
+        "host" => imap.host.clone(),
+        "port" => imap.port.clone(),
+        "starttls" => imap.starttls.clone(),
+        "smtp_host" => smtp.host.clone(),
+        "smtp_port" => smtp.port.clone(),
+        _ => smtp.starttls.clone(),
+    };
+    let differs = |key: &str, v: &Value| match key {
+        // A port is read as a number, as `apply_fields` reads it: "993" is 993.
+        "port" | "smtp_port" => parsed::as_int(v).is_none() || parsed::as_int(v) != parsed::as_int(&standing(key)),
+        _ => !same(v, &standing(key)),
+    };
+    let changes = |key: &&str| asked.get(*key).is_some_and(|v| said(v) && differs(key, v));
+    // A credential that asks for nothing (`credential_from`'s None) keeps the one there is.
+    let new_credential = !matches!(credential::credential_from(asked.get("credential")), Ok(None));
+    if REACHED_BY.iter().any(changes) || new_credential {
+        return Err(Problem::refused(PROVISIONED_REFUSED));
+    }
+    Ok(())
 }
 
 /// Text that names a host: not empty, and every character printable and no space.
