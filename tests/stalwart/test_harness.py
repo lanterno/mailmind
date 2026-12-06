@@ -272,3 +272,33 @@ def test_provisioning_a_stalwart_that_holds_the_domain_again_is_refused_with_not
     assert went.returncode == 7, went.stderr
     assert f"already holds {sw.DOMAIN}, so nothing was sent" in went.stderr
     assert stalwart.admin_jmap([["x:Domain/get", {"properties": ["name"]}, "g"]])[0][1]["list"] == domains
+
+
+# ── the webmail's address is never banned ────────────────────────────────────
+
+# Stalwart's default ban on failed logins (x:Security's authBanRate): an address with more in a day is banned.
+AUTH_BAN_RATE = 100
+
+
+def test_more_failed_logins_than_stalwart_bans_for_leave_the_webmails_address_let_in(stalwart):
+    """Every person's IMAP and SMTP reach Stalwart from the webmail's one address, so one person's token that stopped
+    working, tried again and again, must not ban it for everyone: provision.sh puts it on the allowed list
+    (WEBMAIL_FROM, here the harness's bridge). Last in this file, as a ban would shut out every test after it."""
+    allowed = stalwart.admin_jmap([["x:AllowedIp/get", {"properties": ["address"]}, "g"]])[0][1]["list"]
+    assert allowed, "provision.sh allowed the webmail's address"
+    for _ in range(AUTH_BAN_RATE + 10):
+        imap = stalwart.imap()
+        try:
+            with pytest.raises(imaplib.IMAP4.error):
+                imap.authenticate("OAUTHBEARER", lambda _: sw.sasl_oauthbearer(sw.address("ada"), "not-a-token").encode())
+        finally:
+            try:
+                imap.logout()
+            except (imaplib.IMAP4.abort, OSError):
+                pass
+    token = stalwart.sign_in("ada")["access_token"]
+    imap = stalwart.imap()
+    try:
+        assert imap.authenticate("OAUTHBEARER", lambda _: sw.sasl_oauthbearer(sw.address("ada"), token).encode())[0] == "OK"
+    finally:
+        imap.logout()

@@ -297,11 +297,10 @@ def post_form(url, form):
 
 def prepare(stalwart, allowed):
     """The harness's step after provisioning: Stalwart never bans `allowed` (Docker's bridge, which every one of the
-    tests' connections comes from), and ada and bob are made."""
-    (_, answer, _), _ = stalwart.admin_jmap([
-        ["x:AllowedIp/set", {"create": {"bridge": {"address": allowed, "reason": "the tests' harness"}}}, "a"],
-        ["x:Action/set", {"create": {"reload": {"@type": "ReloadBlockedIps"}}}, "r"]])
-    assert "bridge" in answer.get("created", {}), answer
+    tests' connections comes from), as provision.sh put it on the allowed list (WEBMAIL_FROM), and ada and bob are
+    made."""
+    (_, answer, _), = stalwart.admin_jmap([["x:AllowedIp/get", {"properties": ["address"]}, "a"]])
+    assert allowed in [one["address"] for one in answer["list"]], answer
     for name, (full_name, secret) in PEOPLE.items():
         stalwart.create_account(name, secret, full_name)
 

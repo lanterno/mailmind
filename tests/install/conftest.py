@@ -134,9 +134,18 @@ exit 0
 STAND_IN_PROVISION = """#!/usr/bin/env bash
 case "$1" in
   config-json) echo '{}' ;;
-  identity) echo 'an-api-key' >&3 ;;
+  identity) printf '%s' "${WEBMAIL_FROM:-}" > "$HOME/webmail-from"; echo 'an-api-key' >&3 ;;
   network) exit "${NETWORK_EXIT:-0}" ;;
 esac
+"""
+
+# This server's addresses, and what its mail server's name resolves to, from the documentation ranges.
+STAND_IN_HOSTNAME = """#!/usr/bin/env bash
+[ "$1" = -I ] && echo '192.0.2.10 2001:db8::10 '
+"""
+STAND_IN_GETENT = """#!/usr/bin/env bash
+[ "$1 $2" = "ahosts mail.example.test" ] || exit 2
+printf '%s\\n' '198.51.100.7    STREAM mail.example.test' '198.51.100.7    DGRAM' '192.0.2.10      STREAM'
 """
 
 STAND_IN_ENV = """MAIL_DOMAIN=example.test
@@ -192,4 +201,6 @@ def stand_in_install(tmp_path):
     _program(stand_ins / "curl", "#!/usr/bin/env bash\nprintf 200\n")
     _program(stand_ins / "id", "#!/usr/bin/env bash\necho 0\n")
     _program(stand_ins / "chown", "#!/usr/bin/env bash\nexit 0\n")
+    _program(stand_ins / "hostname", STAND_IN_HOSTNAME)
+    _program(stand_ins / "getent", STAND_IN_GETENT)
     return StandInInstall(folder=folder, stand_ins=stand_ins, home=tmp_path)

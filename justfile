@@ -180,12 +180,12 @@ test-stalwart *args:
         sleep 0.5
     done
     # Every request the tests make reaches Stalwart from Docker's bridge, not from 127.0.0.1 as MailMind's do on an
-    # install, so the API key is honoured from the bridge's network here. This is the harness's alone: an install
-    # keeps provision.sh's default, 127.0.0.1/32.
+    # install, so the API key is honoured, and the webmail's address never banned, from the bridge's network here. This
+    # is the harness's alone: an install names the addresses its webmail connects from (install.sh).
     bridge=$(docker network inspect bridge -f '{{{{(index .IPAM.Config 0).Subnet}}')
     echo "── Stalwart at $url, provisioned for example.test"
     STALWART_URL="$url" MAIL_DOMAIN=example.test MAIL_NAME=mail.example.test WEBMAIL_NAME=webmail.example.test \
-    ADMIN_NAME=admin API_KEY_NET="$bridge" ADMIN_PASSWORD_FILE="$tmp/admin-password" \
+    ADMIN_NAME=admin API_KEY_NET="$bridge" WEBMAIL_FROM="$bridge" ADMIN_PASSWORD_FILE="$tmp/admin-password" \
     CLIENT_SECRET_FILE="$tmp/client-secret" RECOVERY_CREDS_FILE="$tmp/recovery" \
         deploy/stalwart/provision.sh identity 3> "$tmp/api-key"
     MAILMIND_STALWART_IMAP_PORT=$(port 993)

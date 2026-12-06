@@ -82,6 +82,23 @@ def test_install_writes_the_mail_host_and_its_ports_into_dot_env(stand_in_instal
     assert settings["MAILMIND_MAIL_SMTP_PORT"] == "465"
 
 
+def test_stalwart_never_bans_the_addresses_the_webmail_reaches_it_from(stand_in_install):
+    """Loopback, this server's own addresses and those its mail server's name resolves to, each once
+    (conftest.py's stand-ins for hostname and getent)."""
+    done = stand_in_install.run()
+    assert done.returncode == 0, done.stderr
+    allowed = (stand_in_install.home / "webmail-from").read_text()
+    assert allowed == "127.0.0.1/32,192.0.2.10/32,2001:db8::10/128,198.51.100.7/32"
+
+
+def test_a_webmail_on_loopback_has_only_loopback_never_banned(stand_in_install):
+    with stand_in_install.env.open("a") as env:
+        env.write("MAILMIND_MAIL_HOST=127.0.0.1\n")
+    done = stand_in_install.run()
+    assert done.returncode == 0, done.stderr
+    assert (stand_in_install.home / "webmail-from").read_text() == "127.0.0.1/32"
+
+
 def test_install_keeps_the_mail_host_dot_env_names(stand_in_install):
     with stand_in_install.env.open("a") as env:
         env.write("MAILMIND_MAIL_HOST=127.0.0.1\nMAILMIND_MAIL_IMAP_PORT=1993\n")
