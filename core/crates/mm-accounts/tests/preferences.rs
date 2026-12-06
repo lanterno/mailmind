@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use mm_accounts::Directory;
 use mm_accounts::ports::ConfigFile;
-use mm_accounts::preferences::{MODEL_MOST, apply, changes, daily_limit_usd, importable, provider, read, switching};
+use mm_accounts::preferences::{
+    MODEL_MOST, ZONE_MOST, apply, changes, daily_limit_usd, importable, is_zone_name, provider, read, switching,
+};
 use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::errors::{Failure, Fault, Problem};
 use mm_kernel::seams::{Clock, Keychain, KeychainProblem, Moment, Secret};
@@ -360,4 +362,48 @@ fn a_model_on_this_mac_a_hand_edit_left_elsewhere_reads_at_its_usual_address_and
     let directory = Directory::new(file.clone(), Arc::new(NoKeychain), Arc::new(At));
     let answer = directory.set_preferences(&object(json!({"theme": "dusk", "ai_model": "qwen3:8b"}))).expect("kept");
     assert_eq!((&answer["preferences"]["theme"], &answer["preferences"]["ai_base_url"]), (&json!("dusk"), &json!("")));
+}
+
+// -- A person's time zone --------------------------------------------------------------------------------------------
+
+#[test]
+fn a_time_zone_is_the_servers_own_until_a_name_is_kept() {
+    assert_eq!(read(&object(json!({"accounts": []})), false)["time_zone"], json!(""));
+    let raw = object(json!({"preferences": {"time_zone": "Asia/Tokyo"}}));
+    assert_eq!(read(&raw, false)["time_zone"], json!("Asia/Tokyo"));
+    let wanted = changes(&object(json!({"time_zone": "America/Argentina/Buenos_Aires"}))).unwrap_or_default();
+    assert_eq!(wanted.get("time_zone"), Some(&json!("America/Argentina/Buenos_Aires")));
+    let wanted = changes(&object(json!({"time_zone": ""}))).unwrap_or_default();
+    assert_eq!(wanted.get("time_zone"), Some(&json!("")), "the server's own again");
+}
+
+#[test]
+fn a_time_zone_takes_an_iana_names_shape_and_nothing_else() {
+    for name in ["UTC", "Etc/GMT+5", "Etc/GMT-14", "America/Port-au-Prince", "Asia/Ho_Chi_Minh"] {
+        assert!(is_zone_name(name), "{name}");
+    }
+    for name in [
+        "/etc/localtime",
+        "../etc/passwd",
+        "Asia/../UTC",
+        "Asia//Tokyo",
+        "Asia/",
+        "EST5EDT,M3.2.0,M11.1.0",
+        "+0900",
+        "Europe/Lisbon ",
+        "Europe\\Lisbon",
+        &"A".repeat(ZONE_MOST + 1),
+    ] {
+        assert!(!is_zone_name(name), "{name}");
+        let refused = changes(&object(json!({"time_zone": name}))).err().map(|p| p.said);
+        assert_eq!(refused.as_deref(), Some("That isn\u{2019}t a time zone\u{2019}s name, such as Europe/Lisbon."));
+    }
+    let refused = changes(&object(json!({"time_zone": 9}))).err().map(|p| p.said);
+    assert!(refused.is_some(), "a number is no zone");
+}
+
+#[test]
+fn a_time_zone_a_hand_edit_left_that_cant_be_one_is_the_servers_own() {
+    let raw = object(json!({"preferences": {"time_zone": "../../etc/passwd"}}));
+    assert_eq!(read(&raw, false)["time_zone"], json!(""));
 }
