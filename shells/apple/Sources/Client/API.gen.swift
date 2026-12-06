@@ -2164,11 +2164,14 @@ extension API {
     /// (RFC 9457), as application/problem+json. `type` names the kind of problem, `/problems/<kind>` or `about:blank`, and `detail`
     /// is what a person is told, left out where the page words it. The rest is what the page acts on. A route that says more (a
     /// Problem's `more`) names a subclass of its own for that status, through `answers`.
+    /// On a webmail install every route but the front's own (`/auth/*`) answers 401 with the `sign-in` problem to a request with no live session.
     public struct Failure: Codable, Hashable, Sendable {
         public var aiOff: Bool?
         public var busy: Bool?
         public var detail: String?
         public var limitMicros: Int?
+        /// Where to sign in (`/auth/login`), on a webmail install's `sign-in` problem (401, `type` `/problems/sign-in`): no session, or one that has ended. The page goes there with `?next=` and the path it is on.
+        public var login: String?
         public var overLimit: Bool?
         public var readOnly: Bool?
         public var spentMicros: Int?
@@ -2176,11 +2179,12 @@ extension API {
         public var title: String
         public var type: String
 
-        public init(aiOff: Bool? = nil, busy: Bool? = nil, detail: String? = nil, limitMicros: Int? = nil, overLimit: Bool? = nil, readOnly: Bool? = nil, spentMicros: Int? = nil, status: Int, title: String, type: String) {
+        public init(aiOff: Bool? = nil, busy: Bool? = nil, detail: String? = nil, limitMicros: Int? = nil, login: String? = nil, overLimit: Bool? = nil, readOnly: Bool? = nil, spentMicros: Int? = nil, status: Int, title: String, type: String) {
             self.aiOff = aiOff
             self.busy = busy
             self.detail = detail
             self.limitMicros = limitMicros
+            self.login = login
             self.overLimit = overLimit
             self.readOnly = readOnly
             self.spentMicros = spentMicros
@@ -2194,6 +2198,7 @@ extension API {
             case busy
             case detail
             case limitMicros = "limit_micros"
+            case login
             case overLimit = "over_limit"
             case readOnly = "read_only"
             case spentMicros = "spent_micros"
