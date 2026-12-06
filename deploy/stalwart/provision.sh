@@ -21,6 +21,10 @@
 #   WEBMAIL_NAME         the webmail's name, which the OAuth client sends people back to, e.g. webmail.example.test
 #   ADMIN_NAME           the customer's admin's account (default admin), who gets Stalwart's built-in Admin role
 #   API_KEY_NET          where the API key is honoured from (default 127.0.0.1/32: MailMind, on this machine)
+#   WEBMAIL_FROM         the addresses the webmail reaches IMAP and SMTP from, comma-separated networks (default
+#                        127.0.0.1/32): put on Stalwart's allowed list, so its ban on an address with too many failed
+#                        logins (100 a day by default) never shuts every person's mail out at once, when one person's
+#                        token stops working and their App keeps trying
 #   ADMIN_PASSWORD_FILE  a file holding the admin's password
 #   CLIENT_SECRET_FILE   a file holding the OAuth client's secret
 #   RECOVERY_CREDS_FILE  a file holding STALWART_RECOVERY_ADMIN's name:password, which this signs in to Stalwart with
@@ -118,13 +122,15 @@ refused() {
 }
 
 identity() {
-  local domain mail_name webmail_name admin net admin_password client_secret recovery tmp
+  local domain mail_name webmail_name admin net from networks network allowed='' n=0 admin_password client_secret recovery tmp
   STALWART_URL=$(setting STALWART_URL)
   domain=$(setting MAIL_DOMAIN)
   mail_name=$(setting MAIL_NAME)
   webmail_name=$(setting WEBMAIL_NAME)
   admin=$(setting ADMIN_NAME admin)
   net=$(setting API_KEY_NET 127.0.0.1/32)
+  from=$(setting WEBMAIL_FROM 127.0.0.1/32)
+  [[ $from =~ ^[0-9A-Fa-f.:/]+(,[0-9A-Fa-f.:/]+)*$ ]] || fail "$EXIT_SETTING" "WEBMAIL_FROM is networks separated by commas"
   admin_password=$(secret ADMIN_PASSWORD_FILE)
   client_secret=$(secret CLIENT_SECRET_FILE)
   recovery=$(secret RECOVERY_CREDS_FILE)
@@ -147,8 +153,15 @@ identity() {
     fail "$EXIT_SET_UP" "Stalwart already holds $domain, so nothing was sent: identity sets up a new Stalwart once, and one a run stopped part-way through is set up again from a new data volume"
   fi
 
+  IFS=, read -ra networks <<< "$from"
+  for network in "${networks[@]}"; do
+    allowed+="${allowed:+,}\"from$n\":{\"address\":$(json "$network"),\"reason\":\"MailMind's webmail\"}"
+    n=$((n + 1))
+  done
+
   # One request: the domain and the server's name, the admin, MailMind's client, the OIDC provider's signature, the
-  # registration endpoint shut, the log to standard output, and a reload so all of it applies now.
+  # registration endpoint shut, the webmail's addresses never banned, the log to standard output, and a reload so all
+  # of it applies now.
   # allowedEndpoints answers 403 to any path that starts /auth/register, in any case: Stalwart has no switch for
   # dynamic client registration, and the proxy in front refuses it too.
   {
@@ -168,8 +181,9 @@ identity() {
     printf '["x:OidcProvider/set",{"update":{"singleton":{"signatureAlgorithm":"es256"}}},"oidc"],'
     printf '["x:Http/set",{"update":{"singleton":{"allowedEndpoints":{"match":{"0":{"if":%s,"then":"403"}},"else":"200"}}}},"http"],' \
       "$(json "starts_with(to_lowercase(path), '/auth/register')")"
+    printf '["x:AllowedIp/set",{"create":{%s}},"allowed"],' "$allowed"
     printf '["x:Tracer/set",{"create":{"stdout":{"@type":"Stdout","enable":true,"level":"info","ansi":false}}},"tracer"],'
-    printf '["x:Action/set",{"create":{"reload":{"@type":"ReloadSettings"}}},"reload"]'
+    printf '["x:Action/set",{"create":{"reload":{"@type":"ReloadSettings"},"allowed":{"@type":"ReloadBlockedIps"}}},"reload"]'
     printf ']}'
   } | jmap "$tmp/recovery.curl" "$tmp/identity.json"
   refused "$tmp/identity.json"

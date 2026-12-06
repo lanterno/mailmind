@@ -108,6 +108,22 @@ kept MAILMIND_MAIL_IMAP_PORT is_port 993
 kept MAILMIND_MAIL_SMTP_PORT is_port 465
 chmod 600 .env
 
+# The addresses the webmail reaches Stalwart's IMAP and SMTP from, which Stalwart never bans for failed logins
+# (provision.sh's WEBMAIL_FROM): every person's come from them, so one person's token that stopped working must not shut
+# the rest out. Loopback; and unless the webmail goes to 127.0.0.1, every address this server has and every one
+# MAILMIND_MAIL_HOST resolves to, since a connection to this server's own public name leaves from one of them.
+webmail_from=127.0.0.1/32
+mail_host=$(setting MAILMIND_MAIL_HOST)
+if [ "$mail_host" != 127.0.0.1 ]; then
+  read -ra own <<< "$(hostname -I 2> /dev/null || true)"
+  read -ra resolved <<< "$( (getent ahosts "$mail_host" 2> /dev/null || true) | awk '{print $1}' | sort -u | tr '\n' ' ')"
+  for address in "${own[@]}" "${resolved[@]}"; do
+    [[ $address =~ ^[0-9A-Fa-f.:]+$ ]] || continue
+    case $address in *:*) address+=/128 ;; *) address+=/32 ;; esac
+    case ,$webmail_from, in *,"$address",*) ;; *) webmail_from+=",$address" ;; esac
+  done
+fi
+
 # --- The images ----------------------------------------------------------------------------------------------------
 
 if [ -n "$(setting MAILMIND_IMAGE)" ]; then
@@ -227,6 +243,7 @@ until [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/healthz/live")" = 200 ];
 done
 
 export STALWART_URL="$url" MAIL_DOMAIN MAIL_NAME WEBMAIL_NAME ACME_EMAIL STALWART_ACME="$acme" ADMIN_NAME=admin \
+  WEBMAIL_FROM="$webmail_from" \
   ADMIN_PASSWORD_FILE="$secrets/admin-password" CLIENT_SECRET_FILE="$secrets/client-secret" \
   RECOVERY_CREDS_FILE="$secrets/recovery"
 # The API key comes out on file descriptor 3, straight into the seal: it is never written down here.
