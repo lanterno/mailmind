@@ -5,13 +5,17 @@
 //! ```json
 //! {"install": {"ai": {"daily_limit_usd_default": 15.0},
 //!              "people": {"<PersonId>": {"daily_limit_usd": 5.0}},
-//!              "retention_days": 30}}
+//!              "retention_days": 30,
+//!              "accept_drop_until": "2026-12-08"}}
 //! ```
 //!
 //! What a person's App may spend on AI in a day is at most what the admin set for them, else the install's default for
 //! everyone, else $15 (`DEFAULT_DAILY_LIMIT_USD`). There is no cap across the install. How long a removed person's
-//! folder is kept is `retention_days`: 30 when unset, and never under 7, read or written. A value that can't be what it
-//! names (a hand edit) is its default, so reading the file writes nothing.
+//! folder is kept is `retention_days`: 30 when unset, and never under 7, read or written. `accept_drop_until` is the
+//! admin saying that people missing from the directory are really gone, through the day it names, at most a week
+//! ahead: a reconcile then takes a drop of more than one in five of the people (`reconcile`). Two runs on two days
+//! remove someone, so it names a day after today. A value that can't be what it names (a hand edit) is its default, so
+//! reading the file writes nothing.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -100,6 +104,11 @@ impl InstallConfig {
     pub fn retention_days(&self) -> u32 {
         let days = self.block().get("retention_days").and_then(Value::as_u64);
         days.map_or(RETENTION_DEFAULT, |days| u32::try_from(days).unwrap_or(u32::MAX).max(RETENTION_FLOOR))
+    }
+
+    /// The day, as written (`2026-12-08`), through which the admin accepts a large drop in the directory's listing.
+    pub fn accept_drop_until(&self) -> Option<String> {
+        self.block().get("accept_drop_until").and_then(Value::as_str).map(str::to_owned)
     }
 
     /// Keep removed people's folders `days` days, raised to 7: the days kept.

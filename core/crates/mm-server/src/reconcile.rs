@@ -2,9 +2,11 @@
 //! (`mm_stalwart::directory`): as the install starts, and nightly at 03:00 UTC (the containers run in UTC) with a
 //! jitter of up to half an hour.
 //!
-//! A listing that is in doubt changes nothing: one that errors, one the directory couldn't give whole, one that is
-//! empty while people are known here, or one that leaves out more than one in five of the people known here (and more
-//! than one). The watch code `reconcile_refused` is raised for the health check instead, until a run is trusted again.
+//! A listing that is in doubt changes nothing: one that errors, one the directory couldn't give whole, or one that is
+//! empty while people are known here. One that leaves out more than one in five of the people known here (and more
+//! than one) is a large drop: the people it lists are seen to as below, and those it leaves out are left as they were,
+//! unless the admin has said the drop is real (`InstallConfig::accept_drop_until`, a day at most a week ahead). The
+//! watch code `reconcile_refused` is raised for the health check instead, until a run is trusted again.
 //!
 //! A trusted listing, for each person with a folder here (a person is named in it by `People::id` of its `sub`):
 //! - Disabled: their sessions ended and their App closed; their folder kept. Re-enabled, they open again at their next
@@ -47,6 +49,8 @@ pub const NIGHTLY_HOUR: i64 = 3;
 pub const JITTER: Duration = Duration::from_secs(30 * 60);
 /// How many absences in a row, the last on a later day than the first, tombstone a person.
 const ABSENCES: u32 = 2;
+/// The furthest ahead an admin's acceptance of a large drop may name a day and still count.
+const ACCEPT_DAYS: i64 = 7;
 const DAY: i64 = 86_400;
 
 /// Where a listing of the install's people comes from: Stalwart's directory, or a test's.
@@ -174,18 +178,21 @@ impl Reconcile {
         };
         let listed: HashMap<PersonId, &mm_stalwart::directory::Person> =
             listing.people.iter().map(|person| (self.people.id(&self.issuer, &person.sub), person)).collect();
-        let missing = live.iter().filter(|id| !listed.contains_key(**id)).count();
-        if missing > (live.len() / 5).max(1) {
-            return self.refused(done, "large_drop");
-        }
-        self.people.set_watch(REFUSED, false);
         let today = day_of(self.people.seams().clock.now());
+        let missing = live.iter().filter(|id| !listed.contains_key(**id)).count();
+        let large = missing > (live.len() / 5).max(1) && !self.drop_accepted(today);
         for id in live {
             match listed.get(id) {
                 Some(person) => self.present(id, person, &mut done),
-                None => self.absent(id, today, &mut done),
+                None if !large => self.absent(id, today, &mut done),
+                None => {}
             }
         }
+        if large {
+            self.logged(&done);
+            return self.refused(done, "large_drop");
+        }
+        self.people.set_watch(REFUSED, false);
         if run == Run::Nightly {
             let keep = i64::from(self.people.install_config().retention_days());
             for id in known.iter().filter(|id| self.people.removed(id)) {
@@ -199,7 +206,13 @@ impl Reconcile {
         done
     }
 
-    /// A run that changed nothing: the watch code raised, and the class logged.
+    /// Whether the admin has said a large drop is real, through a day no earlier than `today` and at most a week on.
+    fn drop_accepted(&self, today: i64) -> bool {
+        let until = self.people.install_config().accept_drop_until().as_deref().and_then(parse_day);
+        until.is_some_and(|until| (today..=today + ACCEPT_DAYS).contains(&until))
+    }
+
+    /// A run that removed no one: the watch code raised, and the class logged.
     fn refused(&self, mut done: Reconciled, class: &'static str) -> Reconciled {
         self.people.set_watch(REFUSED, true);
         log::warning(
