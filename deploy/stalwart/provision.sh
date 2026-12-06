@@ -6,6 +6,8 @@
 #   provision.sh config-json   prints Stalwart's /etc/stalwart/config.json (the data store alone), for the caller to
 #                              put in place before Stalwart's first start, so it starts set up and not in its wizard
 #   provision.sh identity      sets up the domain, the admin, the OAuth client and the API key, and reloads Stalwart
+#   provision.sh network       binds Stalwart's listeners for the host's network and, with ACME on, asks Let's Encrypt
+#                              for the mail server's certificate; no reload: Stalwart takes it at its next start
 #
 # `identity` reads, from the environment:
 #   STALWART_URL         Stalwart's HTTP listener as this machine reaches it, e.g. http://127.0.0.1:8080
@@ -17,6 +19,18 @@
 #   ADMIN_PASSWORD_FILE  a file holding the admin's password
 #   CLIENT_SECRET_FILE   a file holding the OAuth client's secret
 #   RECOVERY_CREDS_FILE  a file holding STALWART_RECOVERY_ADMIN's name:password, which this signs in to Stalwart with
+#
+# `network` reads STALWART_URL and RECOVERY_CREDS_FILE as `identity` does, and STALWART_ACME (on, the default, or off);
+# with ACME on, MAIL_DOMAIN, MAIL_NAME and ACME_EMAIL (Let's Encrypt's contact for the certificate) too. It leaves
+# Stalwart's listeners as the install runs them, on the host's network behind Caddy:
+#   http         127.0.0.1:8080  MailMind's back channel, and the admin's SSH tunnel
+#   proxied      127.0.0.1:8081  plain HTTP for Caddy alone, which opens every connection with a PROXY v2 header
+#   https        127.0.0.1:8443  off 443, which is Caddy's
+#   smtp 25, submissions 465 and imaps 993 stay on every address, as Stalwart makes them
+#   pop3s and sieve are deleted: no install publishes them
+# The install runs it once, after `identity`, while Stalwart runs bridged with only 8080 published on the machine's
+# loopback. None of it applies until the install starts Stalwart on the host's network, so 8080 is never public.
+#
 # Each file is the secret alone on one line, readable by its owner alone (0600 or 0400). No secret goes on a command
 # line, so `ps` never shows one: curl reads its credentials from a 0600 file (--config) and its body from a pipe. The
 # API key's secret is written to file descriptor 3 alone (`3>api-key`), and nothing secret to standard output or error.
@@ -33,7 +47,7 @@ say() { printf 'provision: %s\n' "$*" >&2; }
 fail() { local code=$1; shift; say "$*"; exit "$code"; }
 
 usage() {
-  echo "usage: $0 config-json | identity   (the comment at the top says what identity reads)" >&2
+  echo "usage: $0 config-json | identity | network   (the comment at the top says what each reads)" >&2
   exit "$EXIT_USAGE"
 }
 
@@ -162,8 +176,105 @@ identity() {
   say "Stalwart is set up for $domain: its admin is $admin@$domain, and MailMind's client and API key are made"
 }
 
+# The objects of one kind Stalwart holds, as `name id` lines, from the answer in $1 to the call $2, which asked for their
+# names alone: its list is flat, one {"name":…,"id":…} object to each, the two in either order.
+named() {
+  local answer=$1 call=$2 list object name id
+  list=$(tr -d ' \t\r\n' < "$answer" | sed -n "s|.*\[\"$call\",{[^]]*\"list\":\[\([^]]*\)\].*|\1|p")
+  for object in $(printf '%s' "$list" | grep -o '{[^{}]*}'); do
+    name=$(printf '%s' "$object" | sed -n 's/.*"name":"\([^"]*\)".*/\1/p')
+    id=$(printf '%s' "$object" | sed -n 's/.*"id":"\([A-Za-z0-9]*\)".*/\1/p')
+    if [ -n "$name" ] && [ -n "$id" ]; then printf '%s %s\n' "$name" "$id"; fi
+  done
+}
+
+# The id of the object named $1 among `named`'s lines in $2, or nothing.
+id_of() {
+  local name id
+  while read -r name id; do
+    if [ "$name" = "$1" ]; then printf '%s' "$id"; return; fi
+  done <<< "$2"
+}
+
+network() {
+  local acme recovery tmp listeners domains http https proxied gone id update create='' destroy='' behind
+  local domain='' mail_name='' email='' domain_id=''
+  STALWART_URL=$(setting STALWART_URL)
+  acme=$(setting STALWART_ACME on)
+  case $acme in on|off) ;; *) fail "$EXIT_SETTING" "STALWART_ACME is on or off";; esac
+  recovery=$(secret RECOVERY_CREDS_FILE)
+  case $recovery in ?*:?*) ;; *) fail "$EXIT_SETTING" "RECOVERY_CREDS_FILE must hold name:password";; esac
+  if [ "$acme" = on ]; then
+    domain=$(setting MAIL_DOMAIN)
+    mail_name=$(setting MAIL_NAME)
+    email=$(setting ACME_EMAIL)
+    case $email in ?*@?*.?*) ;; *) fail "$EXIT_SETTING" "ACME_EMAIL is not an address";; esac
+  fi
+
+  tmp=$(umask 077 && mktemp -d)
+  # shellcheck disable=SC2064 # $tmp is fixed now, and must be removed however this ends
+  trap "/bin/rm -rf '$tmp'" EXIT
+  (umask 077 && printf 'user = %s\n' "$(curl_string "$recovery")" > "$tmp/recovery.curl")
+
+  # What there is: the listeners Stalwart was made with, by name, and the customer's domain.
+  {
+    printf '{%s,"methodCalls":[' "$USING"
+    printf '["x:NetworkListener/get",{"properties":["name"]},"listeners"],'
+    printf '["x:Domain/get",{"properties":["name"]},"domains"]'
+    printf ']}'
+  } | jmap "$tmp/recovery.curl" "$tmp/found.json"
+  refused "$tmp/found.json"
+  listeners=$(named "$tmp/found.json" 'x:NetworkListener/get')
+  domains=$(named "$tmp/found.json" 'x:Domain/get')
+  http=$(id_of http "$listeners")
+  https=$(id_of https "$listeners")
+  proxied=$(id_of proxied "$listeners")
+  [ -n "$http" ] && [ -n "$https" ] || fail "$EXIT_REFUSED" "Stalwart has no http or https listener to bind"
+  if [ "$acme" = on ]; then
+    domain_id=$(id_of "$domain" "$domains")
+    [ -n "$domain_id" ] || fail "$EXIT_REFUSED" "Stalwart has no domain $domain: run identity first"
+  fi
+
+  # Bound as the comment at the top says, on a first run or another. A listener's bind, set, replaces what it had.
+  update="$(json "$http"):{\"bind\":{\"127.0.0.1:8080\":true}},$(json "$https"):{\"bind\":{\"127.0.0.1:8443\":true}}"
+  behind='"protocol":"http","bind":{"127.0.0.1:8081":true},"useTls":false,"implicitTls":false,'
+  behind+='"overrideProxyTrustedNetworks":{"127.0.0.1/32":true}'
+  if [ -n "$proxied" ]; then
+    update+=",$(json "$proxied"):{$behind}"
+  else
+    create="\"proxied\":{\"name\":\"proxied\",$behind}"
+  fi
+  for gone in pop3s sieve; do
+    id=$(id_of "$gone" "$listeners")
+    if [ -n "$id" ]; then destroy+="${destroy:+,}$(json "$id")"; fi
+  done
+
+  {
+    printf '{%s,"methodCalls":[' "$USING"
+    printf '["x:NetworkListener/set",{"update":{%s},"create":{%s},"destroy":[%s]},"listeners"]' \
+      "$update" "$create" "$destroy"
+    # Let's Encrypt's certificate for the mail server's name, which IMAP and SMTP present: Caddy holds the HTTPS names'
+    # own. Its HTTP-01 challenge reaches Stalwart through Caddy on port 80, which passes that path alone on.
+    if [ "$acme" = on ]; then
+      printf ',["x:AcmeProvider/set",{"create":{"letsencrypt":{"description":"Let%ss Encrypt",' "'"
+      printf '"directory":"https://acme-v02.api.letsencrypt.org/directory","challengeType":"Http01",'
+      printf '"contact":{%s:true}}}},"acme"],' "$(json "$email")"
+      printf '["x:Domain/set",{"update":{%s:{"certificateManagement":{"@type":"Automatic",' "$(json "$domain_id")"
+      printf '"acmeProviderId":"#letsencrypt","subjectAlternativeNames":{%s:true}}}}},"certificate"]' "$(json "$mail_name")"
+    fi
+    printf ']}'
+  } | jmap "$tmp/recovery.curl" "$tmp/network.json"
+  refused "$tmp/network.json"
+  if [ "$acme" = on ]; then
+    say "Stalwart's listeners are bound for the host's network, and $mail_name's certificate asked of Let's Encrypt, from its next start"
+  else
+    say "Stalwart's listeners are bound for the host's network, from its next start"
+  fi
+}
+
 case ${1:-} in
   config-json) [ $# -eq 1 ] || usage; config_json ;;
   identity) [ $# -eq 1 ] || usage; identity ;;
+  network) [ $# -eq 1 ] || usage; network ;;
   *) usage ;;
 esac
