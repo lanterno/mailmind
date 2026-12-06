@@ -1,7 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
+import type { Shell } from "../../lib/api/shell";
 import type { PostBodies } from "../../lib/api/types";
 import { createStore } from "../../lib/store";
-import { AI_KEPT, aiParts, BILLING, billOfRecord, CHOSEN_ELSEWHERE, CONTEXT_STEP, GET_OLLAMA, keepKey, localFound, localMenu, localPicked, modelChoices, modelsUsed, NEEDS, providerChanges, spentOver, SUGGESTED_MODEL, summariesWaiting, urlToSave, type LocalServer } from "./aiChoices";
+import { AI_KEPT, aiKept, aiOffered, aiParts, BILLING, billOfRecord, CHOSEN_ELSEWHERE, CONTEXT_STEP, GET_OLLAMA, keepKey, localFound, localMenu, localPicked, modelChoices, modelsUsed, NEEDS, providerChanges, spentOver, SUGGESTED_MODEL, summariesWaiting, urlToSave, wanting, type LocalServer } from "./aiChoices";
+
+const webmail: Shell = {
+  shell: "webmail",
+  signed_in: { email: "ada@example.test" },
+  account_types: ["install"],
+  credential_styles: ["session"],
+  can: { add_accounts: false, proton_bridge: false, local_models: false, own_ai_key: false, choose_ai_provider: false, download_database: false },
+  secrets_kept: "sealed",
+  stalwart_admin_url: null,
+};
+const desktop: Shell = {
+  shell: "desktop",
+  signed_in: null,
+  account_types: ["gmail", "imap", "proton"],
+  credential_styles: ["keychain", "op", "env", "proton_bridge"],
+  can: { add_accounts: true, proton_bridge: true, local_models: true, own_ai_key: true, choose_ai_provider: true, download_database: true },
+  secrets_kept: "keychain",
+  stalwart_admin_url: null,
+};
 
 describe("the AI tab", () => {
   it("holds only AI mode's switch while it is off", () => expect(aiParts(false)).toEqual(["mode"]));
@@ -11,6 +31,46 @@ describe("the AI tab", () => {
   it("says its settings are kept on this Mac and each key in the Keychain, never that they are in a file", () => {
     expect(AI_KEPT).toBe("Kept on this Mac, with each key in your login Keychain.");
     expect(AI_KEPT).not.toContain("mailmind.config.json");
+  });
+  it("says so on the desktop, where the Keychain keeps each key", () => expect(aiKept(desktop)).toBe(AI_KEPT));
+  it("says in the webmail that the key is the install's, and never names this Mac or the Keychain", () => {
+    expect(aiKept(webmail)).toBe("Kept for you on this webmail’s server. The AI key is the install’s, which its admin keeps.");
+    expect(aiKept(webmail)).not.toMatch(/Mac|Keychain/);
+  });
+  it("says a person's own key is sealed on a server with no Keychain", () => {
+    expect(aiKept({ ...desktop, secrets_kept: "sealed" })).toBe("Kept on this server, with each key sealed under the install’s key.");
+  });
+});
+
+describe("what the AI tab offers in a shell", () => {
+  it("on the desktop, every provider, a key of one's own and a model on this Mac", () => {
+    expect(aiOffered(desktop)).toEqual({ providers: ["anthropic", "openai", "gemini", "local", "compatible"], ownKey: true, local: true });
+  });
+  it("in the webmail, no provider menu, no key field and no model on the install's machine", () => {
+    expect(aiOffered(webmail)).toEqual({ providers: null, ownKey: false, local: false });
+  });
+  it("leaves a model on this machine out of the menu where none is looked for", () => {
+    const offered = aiOffered({ ...desktop, can: { ...desktop.can, local_models: false } });
+    expect(offered.providers).toEqual(["anthropic", "openai", "gemini", "compatible"]);
+    expect(offered.local).toBe(false);
+  });
+  it("offers nothing a shell might not before the shell has come", () => {
+    expect(aiOffered(undefined)).toEqual({ providers: null, ownKey: false, local: false });
+  });
+});
+
+describe("what the provider's models wait for", () => {
+  it("a key, where a person keeps their own and has none", () => {
+    expect(wanting(NEEDS.anthropic, true, false, "")).toBe("key");
+    expect(wanting(NEEDS.anthropic, true, true, "")).toBeNull();
+  });
+  it("never a key where the key is the install's: the server says whether it has one", () => {
+    expect(wanting(NEEDS.anthropic, false, false, "")).toBeNull();
+  });
+  it("a URL, for a service with none of its own and none given", () => {
+    expect(wanting(NEEDS.compatible, true, false, "")).toBe("url");
+    expect(wanting(NEEDS.compatible, true, false, "https://llm.example.test/v1")).toBeNull();
+    expect(wanting(NEEDS.local, true, false, "")).toBeNull();     // Ollama's, filled in
   });
 });
 
