@@ -13,6 +13,8 @@ import json
 import os
 import pathlib
 import re
+import shutil
+import stat
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -112,3 +114,82 @@ def install(tmp_path_factory):
                 cwd=DEPLOY)
     ca.write_text(found.stdout)
     return Install(ca=ca, outside=_outside(), admin_file=os.environ["MAILMIND_INSTALL_ADMIN_FILE"])
+
+
+# ── install.sh on stand-ins, which runs everywhere ───────────────────────────────────────────────────────────────
+
+# docker: every call answers 0 but those a test names, and reads what it is handed. No volume is there (a first
+# install), and the seal ends with SEAL_EXIT.
+STAND_IN_DOCKER = """#!/usr/bin/env bash
+case "$*" in
+  "volume inspect"*) exit 1 ;;
+  "ps "*) exit 0 ;;
+  *" seal stalwart-api-key"*) cat > /dev/null; exit "${SEAL_EXIT:-0}" ;;
+  *" seal "*|*"cat > /etc/stalwart/config.json"*) cat > /dev/null; exit 0 ;;
+esac
+exit 0
+"""
+
+# provision.sh: the config, an API key on descriptor 3, and the listeners ending with NETWORK_EXIT.
+STAND_IN_PROVISION = """#!/usr/bin/env bash
+case "$1" in
+  config-json) echo '{}' ;;
+  identity) echo 'an-api-key' >&3 ;;
+  network) exit "${NETWORK_EXIT:-0}" ;;
+esac
+"""
+
+STAND_IN_ENV = """MAIL_DOMAIN=example.test
+MAIL_NAME=mail.example.test
+WEBMAIL_NAME=webmail.example.test
+ACME_EMAIL=ops@example.test
+STALWART_ACME=off
+MAILMIND_IMAGE=mailmind:test
+"""
+
+
+def _program(path, text):
+    path.write_text(text)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+@dataclass(frozen=True)
+class StandInInstall:
+    folder: pathlib.Path        # a copy of deploy/install.sh, beside a stand-in provision.sh and its .env
+    stand_ins: pathlib.Path     # docker, curl, id (root) and chown, first on PATH
+    home: pathlib.Path
+
+    @property
+    def env(self):
+        return self.folder / ".env"
+
+    def run(self, **codes):
+        """install.sh run as CI's job runs it, asking nothing; `codes` are the stand-ins' exit codes, by name."""
+        environment = {
+            "PATH": f"{self.stand_ins}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(self.home),
+            "TMPDIR": str(self.home),
+            "INSTALL_NONINTERACTIVE": "1",
+            **{name: str(code) for name, code in codes.items()},
+        }
+        return subprocess.run(["bash", str(self.folder / "install.sh")], capture_output=True, text=True, timeout=60,
+                              env=environment, stdin=subprocess.DEVNULL)
+
+
+@pytest.fixture
+def stand_in_install(tmp_path):
+    """deploy/install.sh on stand-ins for docker and provision.sh, with example.test's names in its .env."""
+    if not shutil.which("bash") or not shutil.which("openssl"):
+        pytest.skip("install.sh needs bash and openssl")
+    folder = tmp_path / "deploy"
+    (folder / "stalwart").mkdir(parents=True)
+    shutil.copy(DEPLOY / "install.sh", folder / "install.sh")
+    _program(folder / "stalwart" / "provision.sh", STAND_IN_PROVISION)
+    (folder / ".env").write_text(STAND_IN_ENV)
+    stand_ins = tmp_path / "bin"
+    stand_ins.mkdir()
+    _program(stand_ins / "docker", STAND_IN_DOCKER)
+    _program(stand_ins / "curl", "#!/usr/bin/env bash\nprintf 200\n")
+    _program(stand_ins / "id", "#!/usr/bin/env bash\necho 0\n")
+    _program(stand_ins / "chown", "#!/usr/bin/env bash\nexit 0\n")
+    return StandInInstall(folder=folder, stand_ins=stand_ins, home=tmp_path)

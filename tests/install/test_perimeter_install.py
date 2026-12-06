@@ -73,7 +73,7 @@ def test_compose_reads_with_the_example_names(tmp_path):
 
 @pytest.mark.install
 def test_the_webmail_answers_its_name_over_https_with_hsts_and_401_until_sign_in(install):
-    answer = install.curl(f"https://{WEBMAIL}/", at=install.outside)
+    answer = install.curl(f"https://{WEBMAIL}/api/accounts", at=install.outside, headers=["Sec-Fetch-Site: same-origin"])
     assert answer.exit == 0 and answer.status == 401, answer
     assert answer.headers.get("strict-transport-security", "").startswith("max-age="), answer.headers
 

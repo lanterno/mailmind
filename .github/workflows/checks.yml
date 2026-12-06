@@ -222,25 +222,27 @@ jobs:
           MAILMIND_INSTALL_ADMIN_FILE: ${{ runner.temp }}/admin
         run: uv run pytest -m install tests/install --basetemp="$RUNNER_TEMP/pytest"
 
-      # Linux has no Keychain, so MailMind's database key is sealed with the install key; the second start finds it.
-      # The API answers only the page's own requests, which a browser marks so.
-      - name: MailMind stops at a SIGTERM with 0, and starts again on its sealed key
+      # Linux has no Keychain, so the OAuth client's secret is sealed with the install key; the second start opens it.
+      # In people mode the API answers 401 to anyone not signed in, and the page sends them to sign in.
+      - name: MailMind stops at a SIGTERM with 0, and starts again on its sealed secrets
         working-directory: deploy
         run: |
           set -euo pipefail
           mailmind=$(docker compose ps -q mailmind)
           answers() {
             for _ in $(seq 120); do
-              curl -fsS -H 'Sec-Fetch-Site: same-origin' http://127.0.0.1:8721/api/accounts > /dev/null 2>&1 && return 0
+              status=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: same-origin' \
+                http://127.0.0.1:8721/api/accounts 2> /dev/null || true)
+              [ "$status" = 401 ] && return 0
               sleep 0.5
             done
             return 1
           }
           answers
-          curl -fsS http://127.0.0.1:8721/ | grep -qi '<!doctype html'
+          [ "$(curl -sS -o /dev/null -w '%{redirect_url}' http://127.0.0.1:8721/)" = http://127.0.0.1:8721/auth/login ]
           docker compose stop -t 10 mailmind
           [ "$(docker inspect -f '{{.State.ExitCode}}' "$mailmind")" = 0 ]
-          docker compose run --rm --no-deps -T --entrypoint stat mailmind -c '%a %u' /data/sealed/database-key \
+          docker compose run --rm --no-deps -T --entrypoint stat mailmind -c '%a %u' /data/sealed/oauth-client-secret \
             | grep -qx '600 10001'
           docker compose start mailmind
           answers
