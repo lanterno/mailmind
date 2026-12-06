@@ -80,6 +80,35 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
   lets listen (`events::MAX_LISTENERS`). `Server::run` stops accepting when it is told to stop, then waits up to its
   grace, 3 s in `mailmind-server`, for the requests being answered (`Work::settle`). The Mac app runs the same `App` in
   its own process, through `mm-host`, with no port open.
+- One program serves many people in a webmail install ([installing](installing.md)): with `MAILMIND_SIGN_IN_ISSUER`
+  set, `mailmind-server` is in people mode (`serve_people` in `main.rs`). `Server::run` takes a `Serving`: `One(App)`,
+  the page on a person's own computer, answered by `serve::answer`; or `People(Front)`, an install's people.
+  - `People` (`mm-server/src/people.rs`) holds them, each in a folder of their own, `people/<id>` in the data
+    directory, named by their `PersonId`, with a database, a config and sealed secrets of their own. `People::person`
+    opens a person's App once however many ask at once, with its router and its `Workers`; `open_known` opens every
+    known person's as the install starts, `close` and `close_all` stop them, and a tombstoned folder is never opened.
+    Each App is a whole `App`, as on a computer, over that person's folder: two people's share only the process and
+    the seams theirs are made from (the clock, the sanitizer, the nameservers). Their seams are made for them (`real::seams_for_person`): a
+    `PersonOutside` that reaches only their own folder and public hosts, a `LayeredKeychain` over their own sealed
+    items, and no model servers on this machine. See [People in one program](security.md#people-in-one-program).
+  - `front` (`mm-server/src/front.rs`) answers every request in people mode, before any person's App: the perimeter's
+    checks that need no one signed in, the sign-in's own routes (`/auth/login`, `/auth/callback`, `/auth/logout`), the
+    session the request's cookie names, and then that person's App through `serve::answer_with`, with their session's
+    CSRF token as its guard. Without a session the API answers the `sign-in` problem (401) and a page is sent to sign in.
+    `Front::watch` checks each signed-in person is still there every minute, and `reconcile`
+    (`mm-server/src/reconcile.rs`) keeps the folders in step with Stalwart's directory as the install starts and
+    nightly.
+  - `sessions` (`mm-server/src/sessions.rs`) keeps the sessions in memory alone, and the rate limits on the sign-in.
+    A restart signs everyone out.
+  - `app::Assembly` says how an App is assembled, beside its seams: the names it answers to (`Own`), its `Mode`
+    (`Desktop`, or `Person` for a webmail person's) and, for a person, the AI limit their admin set. `App::assemble`
+    keeps its signature and assembles a desktop one; `App::assemble_with` takes an `Assembly`. It is not part of `Seams`:
+    a mode is what the app is, not how a test stands in for the world, and every test and launcher that writes a
+    `Seams` (some thirty of them) would have had to name it.
+  - `mm-stalwart` is the protocol crate for Stalwart, the mail server an install runs beside it, on `mm-net`: `oidc`,
+    its OpenID provider (discovery on the back channel, `MAILMIND_SIGN_IN_VIA`, the code's exchange with PKCE, a
+    refresh, userinfo and ES256 ID tokens), and `directory`, the install's people as the read-only API key lists them
+    over JMAP. `mm-server`'s `install_tokens` keeps each person's tokens, through `oidc`, for their IMAP and SMTP logins.
 - `Environment::profile` says how the process runs, `full` or `read-only` (see Writes,
   undo, and offline), and `Environment::read_only` is what the wiring asks.
 - `mm_mailbox::gates` is the IMAP gate every live-IMAP job passes (see
@@ -186,7 +215,7 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
   `mm-content` and `mm-net` depend on no crate of the workspace. A context crate depends on `mm-kernel`, four of them
   (`mm-mailbox`, `mm-curation`, `mm-compose`, `mm-calendar`) on `mm-content` too, and never on another context. A
   protocol crate depends on `mm-net`, `mm-kernel` and at most the one context whose port it implements: `mm-imap` on
-  `mm-mailbox`, `mm-claude` and `mm-openai` on `mm-assistant`, `mm-smtp` and `mm-oneclick` on none. `mm-store` depends
+  `mm-mailbox`, `mm-claude` and `mm-openai` on `mm-assistant`, `mm-smtp`, `mm-oneclick` and `mm-stalwart` on none. `mm-store` depends
   on the contexts and on no protocol crate, so nothing in it can reach a server; `mm-server` depends on them all,
   and only it and `mm-host` on axum. A context crate has no SQLite to call: `rusqlite` is `mm-store`'s alone (a GentleMail
   account's ids too, in `mm_store::gentlemail`). `imap-proto` is reached only in `mm-imap`,
