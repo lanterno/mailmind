@@ -1,8 +1,8 @@
 //! What an export would hold, and as a download a snapshot of the database or the mail in a standard format.
 //!
 //! A download goes in chunks, each read on a thread of the blocking pool once the one before it is taken, and no
-//! thread held while a client is slow, so a large database never sits in memory; its folder goes once the last is
-//! read or the client leaves, however that ends.
+//! thread held while a client is slow, so a large database never sits in memory; its folder goes as the last chunk is
+//! read, before that chunk is sent, or once the client leaves, however that ends.
 
 use std::io::Read;
 use std::pin::Pin;
@@ -82,31 +82,16 @@ pub(super) fn sent(download: Download) -> Response<Body> {
     let disposition = HeaderValue::from_str(&format!("attachment; filename={}", download.name));
     let (chunks, taken) = mpsc::channel(1);
     tokio::spawn(async move {
-        let mut held = (download, None::<std::fs::File>);
-        loop {
-            let read = tokio::task::spawn_blocking(move || {
-                let (download, file) = held;
-                let read = match file {
-                    Some(file) => Ok(file),
-                    None => std::fs::File::open(&download.file),
-                }
-                .and_then(|mut file| {
-                    let mut chunk = vec![0; CHUNK];
-                    let n = fill(&mut file, &mut chunk)?;
-                    chunk.truncate(n);
-                    Ok((file, chunk))
-                });
-                (download, read)
-            })
-            .await;
-            let Ok((download, read)) = read else { return };
-            match read {
-                Ok((_, chunk)) if chunk.is_empty() => return,
-                Ok((file, chunk)) => {
+        let mut held = Some(Reading { download, file: None, read: 0 });
+        while let Some(reading) = held.take() {
+            let Ok((left, chunk)) = tokio::task::spawn_blocking(move || reading.next()).await else { return };
+            match chunk {
+                Ok(chunk) if chunk.is_empty() => return,
+                Ok(chunk) => {
                     if chunks.send(Ok(chunk)).await.is_err() {
                         return;
                     }
-                    held = (download, Some(file));
+                    held = left;
                 }
                 Err(e) => {
                     let _ = chunks.send(Err(e)).await;
@@ -124,6 +109,48 @@ pub(super) fn sent(download: Download) -> Response<Body> {
         headers.insert(header::CONTENT_DISPOSITION, disposition);
     }
     answer
+}
+
+/// A download being read: its file once opened, and how much of it has been read.
+struct Reading {
+    download: Download,
+    file: Option<std::fs::File>,
+    read: u64,
+}
+
+impl Reading {
+    /// The next chunk, and what is left to read after it: nothing once the chunk is the last or reading failed, and
+    /// then the download, its folder with it, has gone before the chunk is sent, so the folder is gone by the time the
+    /// client holds the whole answer.
+    fn next(self) -> (Option<Reading>, std::io::Result<Vec<u8>>) {
+        let Reading { download, file, read } = self;
+        let file = match file {
+            Some(file) => Ok(file),
+            None => std::fs::File::open(&download.file),
+        };
+        let chunk = file.and_then(|mut file| {
+            let mut chunk = vec![0; CHUNK];
+            let n = fill(&mut file, &mut chunk)?;
+            chunk.truncate(n);
+            Ok((file, chunk))
+        });
+        match chunk {
+            Ok((file, chunk)) => {
+                let read = read + chunk.len() as u64;
+                if chunk.len() < CHUNK || read >= download.size {
+                    drop(file);
+                    drop(download);
+                    (None, Ok(chunk))
+                } else {
+                    (Some(Reading { download, file: Some(file), read }), Ok(chunk))
+                }
+            }
+            Err(e) => {
+                drop(download);
+                (None, Err(e))
+            }
+        }
+    }
 }
 
 /// As much of `chunk` as the file holds, read again until it is full or the file ends.
