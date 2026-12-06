@@ -34,9 +34,11 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # What runs: the server and the page, as a user of its own, over the data in /data. It listens on 127.0.0.1 only, so a
 # person reaches it on the machine it runs on (the compose file gives it the host's network): over an SSH tunnel for
 # now, and behind the install's HTTPS name once it has one (#97). The roots of trust are for TLS to mail servers.
+# tzdata-legacy holds the zones' older names (Asia/Calcutta, Europe/Kiev), which Chrome and other V8 browsers still
+# send as a person's time zone, and which trixie's tzdata leaves out.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates \
+ && apt-get install -y --no-install-recommends ca-certificates tzdata-legacy \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 mailmind \
  && useradd --system --uid 10001 --gid 10001 --home-dir /data --no-create-home --shell /usr/sbin/nologin mailmind \
