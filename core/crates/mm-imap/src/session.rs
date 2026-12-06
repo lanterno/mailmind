@@ -11,6 +11,7 @@ use mm_mailbox::session::ServerError;
 
 use crate::codec::{self, Said};
 use crate::list::{self, head_and_literal, strip_prefix_ignoring_case};
+use crate::sasl::{self, Bearer};
 use crate::wire::{Piece, Stream, Wire};
 
 /// Where a server listens and how TLS starts there.
@@ -72,6 +73,10 @@ pub(crate) struct Answer {
 }
 
 impl Answer {
+    pub(crate) fn new(untagged: Vec<Vec<Piece>>, status: String, text: String, tagged: String) -> Answer {
+        Answer { untagged, status, text, tagged }
+    }
+
     /// What each untagged response said, and then what the tagged one's code said, as imap-proto reads them.
     pub(crate) fn said(&self) -> Vec<Said> {
         let mut out: Vec<Said> = self.untagged.iter().map(|r| codec::read(&codec::raw(r))).collect();
@@ -138,8 +143,7 @@ impl Connection {
             };
             if let Some(rest) = first.strip_prefix(&tag).and_then(|r| r.strip_prefix(' ')) {
                 let (status, text) = rest.split_once(' ').unwrap_or((rest, ""));
-                let (status, text) = (status.to_ascii_uppercase(), text.to_owned());
-                return Ok(Answer { untagged, status, text, tagged: first.clone() });
+                return Ok(Answer::new(untagged, status.to_ascii_uppercase(), text.to_owned(), first.clone()));
             }
             if first.starts_with('+') {
                 match waiting.take() {
@@ -254,6 +258,29 @@ impl Server {
         let answer = answer?;
         if answer.status != "OK" {
             return Err(login_failed(&answer.text));
+        }
+        self.connection.learn_capabilities(&answer.text)?;
+        Ok(Session { connection: self.connection })
+    }
+
+    /// The mechanism `authenticate` would send a token by: OAUTHBEARER where the server offers it, else XOAUTH2.
+    pub fn bearer(&self) -> Option<Bearer> {
+        Bearer::offered(&self.connection.capabilities)
+    }
+
+    /// Log in with `token`, an OAuth access token, in place of a password (`sasl`). A server that offers neither
+    /// mechanism is refused before anything is sent (`NoTokenLogin`), as a user or a token that can't be sent is
+    /// (`Unsendable`). A token the server refused, by a NO or by closing the connection, is `LoginTokenRefused`, which
+    /// a fresh token may cure; `LoginUnavailable` when it said it can't for now.
+    pub fn authenticate(mut self, user: &str, token: &Secret) -> Result<Session, Error> {
+        let bearer = self.bearer().ok_or(Error::Refused("NoTokenLogin"))?;
+        let initial = self.connection.capabilities.iter().any(|c| c == "SASL-IR");
+        let mut response = bearer.initial_response(user, token.expose())?;
+        let answer = self.connection.sasl_exchange(bearer, &response, initial);
+        response.fill(0);
+        let answer = answer?;
+        if answer.status != "OK" {
+            return Err(sasl::refused(&answer.text));
         }
         self.connection.learn_capabilities(&answer.text)?;
         Ok(Session { connection: self.connection })
