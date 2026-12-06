@@ -25,11 +25,6 @@ L = a week-plus.
 
 ## Speed and the connection layer
 
-- **Let the sync, the older-mail read, IDLE and the folder rail use the kept connection** · medium value · effort M ·
-  [#54](https://github.com/lanterno/mailmind/issues/54) — Each account's kept connection (`mm_mailbox::kept`) serves
-  only the jobs that hold its gate. The background sync, a folder's read of older mail, IDLE and the folder rail take
-  no gate, so each still logs in for itself, and together they are most of an account's logins, which Proton Bridge's
-  low cap feels most. Let them borrow the kept connection when it is free, or keep one of their own.
 - **Read a smaller opening of older mail in a first scan** · medium value · effort S ·
   [#53](https://github.com/lanterno/mailmind/issues/53) — A first scan reads every message's first 64 KiB
   (`mm_mailbox::ingest::HEAD_BYTES`) for its preview, mail past 30 days too, which nothing summarizes unasked and whose

@@ -113,8 +113,9 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
   undo, and offline), and `Environment::read_only` is what the wiring asks.
 - `mm_mailbox::gates` is the IMAP gate every live-IMAP job passes (see
   Concurrency): the `Gates` port, which `mm_server::gates::AccountGates` keeps, a gate for each account or one for all.
-  `mm_mailbox::kept::KeptServers` holds the connection kept for each account between the jobs on its gate (`Keeping`
-  says for how long). `mm_mailbox::idle_supervisor::Supervisor` keeps
+  `mm_mailbox::kept::KeptServers` holds the two connections kept for each account (`Lane`): one between the jobs on its
+  gate, one between the sessions that take none, the sync's, the older mail's and the folder rail's (`Keeping` says for
+  how long). `mm_mailbox::idle_supervisor::Supervisor` keeps
   one worker thread per key in line with what's wanted, and knows nothing of IMAP.
 - `mm_server::workers::Jobs` runs the background jobs. A job is a round (a
   function doing one round of the work) on a lane of its own, a thread named `job:<name>`, so

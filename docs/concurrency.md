@@ -9,8 +9,9 @@ account, which deletes its copy on one server and saves it on the other) runs th
 and takes only those accounts' gates, all together once every one is free, so two such jobs never each hold a gate
 the other waits for; while it waits, a later job for any of its accounts waits behind it.
 
-A job runs on its caller's thread. An account's kept connection is lent *inside* the gate. The 300 s
-sync and IDLE's syncs don't take it. `Syncing::sync_guarded` (`mm_mailbox::syncing`) is
+A job runs on its caller's thread. An account's jobs' kept connection is lent *inside* the gate. The 300 s
+sync and IDLE's syncs take no gate: they borrow the account's other kept connection, the background's.
+`Syncing::sync_guarded` (`mm_mailbox::syncing`) is
 their single-flight: a sync asked for while one runs is recorded, and the running one goes round
 again for it as it ends.
 
@@ -46,11 +47,17 @@ opened there is read to its oldest message. Opening an Inbox whose first scan ha
 is **default-off** behind `MAILMIND_WARM_FOLDERS`, or an account's own `"warm_folders"` key while the variable is unset. Code must
 work with it unset.
 
-Every account's connection is kept, with no switch (`mm_mailbox::kept`, bound in
-`mm_server::app` and `kept_wiring`). The jobs that hold an account's gate (a message opened, a folder synced as a
-person opens it, a change and its undo, a folder made, renamed or deleted, the Trash found in the server's LIST, the
-body backfill, the outbox's copy to Sent, a draft kept on the server) share one logged-in session, lent only to a job
-holding that gate (`Gates::holds`) and to one at a time; any other job opens a session of its own. A NOOP,
+Every account's connections are kept, with no switch (`mm_mailbox::kept`, bound in
+`mm_server::app` and `kept_wiring`), two of them (`kept::Lane`). The jobs that hold an account's gate (a message opened,
+a folder synced as a person opens it, a change and its undo, a folder made, renamed or deleted, the Trash found in the
+server's LIST, the body backfill, the outbox's copy to Sent, a draft kept on the server) share one logged-in session,
+the jobs', lent only to a job holding that gate (`Gates::holds`) and to one at a time. The sessions that hold no gate
+(the background sync and IDLE's syncs, a first scan's older mail, a folder warmed, the folder rail's LIST and STATUS,
+which `wiring::KeptSessions` opens) share the other, the background's, one at a time, so a long sync never keeps a
+person's next job waiting for a connection, nor a job the sync. A job whose own is out (a second session inside it)
+borrows the background's where it is free; only a session that finds each it may have out logs in for itself, and out
+after. IDLE keeps one connection of its own an account (`mm_mailbox::realtime`), opened again only after it fails or a
+renewal asks. Each kept connection is checked and replaced alike: a NOOP,
 under ten seconds, checks it before each lending; one ten minutes old or lent 200 times is logged out and another
 opened, and a Proton Bridge connection after 90 seconds or 40 lendings (`kept_wiring::keeping_of`). Each job starts as
 on a new connection: a command that needs a folder is refused until the job selects one (an APPEND, which names its
@@ -66,9 +73,9 @@ removal comes as a job is logging it in. A quit (`Host::close`, and `mailmind-se
 all out together, each on a thread of its own, and waits `QUIT_SECONDS` (four) at most; `mailmind-server` stops so on
 Ctrl-C's SIGINT or a SIGTERM, and exits 0. A kept connection sends ENABLE CONDSTORE for the first job that reads by
 MODSEQ (a folder's sync), before that job's SELECT, where the server offers it; one whose server offers no UNSELECT,
-where a job's folder stays selected after it, sends it as it opens, since ENABLE can't follow a SELECT. The background sync, the older-mail lane,
-IDLE and the folder rail take no gate, so they still log in for themselves; they are most of an account's logins.
-`/api/debug/pool` says what is kept.
+where a job's folder stays selected after it, sends it as it opens, since ENABLE can't follow a SELECT.
+`/api/debug/pool` says what is kept: each connection with its lane (`jobs` or `background`), how often it was lent and
+its age, and how many IDLE connections the workers keep; no account named.
 
 IDLE's workers follow the configuration. `Realtime` (`mm_mailbox::realtime`) runs them on a `Supervisor`
 (`mm_mailbox::idle_supervisor`), and says what a

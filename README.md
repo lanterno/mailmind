@@ -595,12 +595,14 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   per tick against the server, every folder MailMind has synced, yields instantly to anything
   you're doing, and pushes an event so open lists drop messages deleted in another client. It prunes only what it read
   before asking the server, so mail a sync stores while it runs is never taken for a ghost.
-- **Each account keeps its IMAP connection.** Opening a message or a folder,
+- **Each account keeps its IMAP connections.** Opening a message or a folder,
   filing, undo, making, renaming or deleting a folder, the outbox and the body backfill share one logged-in connection
-  an account, never two jobs at once. It is checked before each use, replaced after ten minutes or 200 uses (90 seconds
-  or 40 for Proton Bridge, with its low connection cap), dropped when the Mac wakes from sleep, and logged out when you
-  change or remove the account, or rename or delete the folder it has open. Quitting logs them all out at once and
-  waits four seconds at most, so a Mac whose network has gone still quits promptly.
+  an account, never two jobs at once; the background sync, a new account's older mail and the folder list share a
+  second, so a long sync never holds up what you open, and IDLE keeps one of its own. An account logs in again only
+  when one of them is replaced, not for each sync. Each is checked before each use, replaced after ten minutes or 200
+  uses (90 seconds or 40 for Proton Bridge, with its low connection cap), dropped when the Mac wakes from sleep, and
+  logged out when you change or remove the account, or rename or delete the folder it has open. Quitting logs them all
+  out at once and waits four seconds at most, so a Mac whose network has gone still quits promptly.
 - **A move never waits for the mail server.** Archive, delete, junk and move, of a message, a conversation or the
   rows you marked, are answered as soon as MailMind accepts them, with Undo offered at once; the server is asked after,
   and a move it refuses then says so ("Couldn’t archive — the server refused it") and is listed where it was again,
