@@ -56,6 +56,10 @@ Write `deploy/backup.env` and `deploy/monitor.env` before the script runs ([Back
 | `MAILMIND_MAIL_IMAP_PORT` | Optional: its IMAP port, implicit TLS, 993 when left out. |
 | `MAILMIND_MAIL_SMTP_PORT` | Optional: its submission port, implicit TLS, 465 when left out. |
 
+Once the script is done, and after each update, keep a copy of `deploy/.env` in our records for the install, beside
+its bucket's and its healthchecks.io checks' names: it holds no secret, and a restore onto a new server needs it as
+the server had it (its names, its mail host and ports, and the image it ran by its digest).
+
 The script asks for a name `.env` lacks and writes it there. The mail host and its ports it never asks for: a missing
 one takes its default, written to `.env` so what the webmail reaches is there to read. With `INSTALL_NONINTERACTIVE=1`
 it asks nothing: the two names with a default take it, and any other missing one stops it, as any missing name does when there is no terminal.
