@@ -138,6 +138,7 @@ The docs below say why. These are the ones a change can break without noticing:
 | The classifier, rules, unsubscribe | [docs/classification.md](docs/classification.md) |
 | The shells, the contract they share, budgets.toml | [docs/clients.md](docs/clients.md) |
 | The Mac app's packaging, its updates, a release | [docs/releasing.md](docs/releasing.md) |
+| The webmail's image, a customer's install beside Stalwart (`deploy/`) | [docs/installing.md](docs/installing.md) |
 
 ## Conventions
 
