@@ -29,6 +29,10 @@ Permissions-Policy, and under `/api/` `Cache-Control: no-store`. `add_answer_hea
 an answer didn't set itself. The page also carries
 `Content-Security-Policy` from `perimeter::page_policy`: script files from this server and nothing else, connections to this server
 only, framed by no one, and nothing in it for mail: no `https:` images and no `data:` fonts. The browser tests fail on any violation.
+In the webmail the front changes two things on the page alone: its one form, Sign out, may go to this server and on to the
+provider's sign-out (`perimeter::webmail_page_policy`, `form-action 'self'` and the issuer's origin, where the Mac's page has
+`'none'`), and its `Referrer-Policy` is `same-origin` (`front::PAGE_REFERRER_POLICY`), since a form's POST from a page under
+`no-referrer` sends `Origin: null`, which the POST checks refuse. A link out of it still names no page of it.
 
 A failed GET or POST answers a fixed message and logs its method, its path and the error's class (`answer::failure`).
 Every TLS connection, IMAP and SMTP alike, STARTTLS or implicit, takes `mm_net::tls::config`: verified on the roots the
