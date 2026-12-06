@@ -8,9 +8,16 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# A PDF's first pages drawn as pictures (`pdf::render`), under the `pdf` feature.
+hayro = { workspace = true, optional = true }
 html5ever.workspace = true
 mail-parser.workspace = true
 regex.workspace = true
+
+[features]
+# A PDF's first pages drawn for its preview: the server's alone. The shells' builds (the Mac and iPhone app's, the
+# browser's, Android's) leave the renderer out, and a few megabytes with it.
+pdf = ["dep:hayro"]
 
 [lints]
 workspace = true
