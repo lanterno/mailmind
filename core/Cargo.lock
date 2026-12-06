@@ -1164,6 +1164,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mm-stalwart"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "mm-kernel",
+ "mm-net",
+ "ring",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
 name = "mm-store"
 version = "0.1.0"
 dependencies = [
