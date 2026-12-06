@@ -39,9 +39,11 @@ def document():
 
 
 def operations():
-    """Every operation the document names, as (METHOD, path, operation), in the document's order."""
+    """Every operation an App serves that the document names, as (METHOD, path, operation), in the document's order: not
+    a webmail install's front's own (`x-front`), which no App answers."""
     return [(method.upper(), path, operation)
-            for path, item in document()["paths"].items() for method, operation in item.items() if method in METHODS]
+            for path, item in document()["paths"].items() for method, operation in item.items()
+            if method in METHODS and not operation.get("x-front")]
 
 
 def _pattern(path):

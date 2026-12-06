@@ -16,10 +16,11 @@ def document():
 
 
 def every_route():
-    """Every route, as (method, its path as the document writes it, its operation)."""
+    """Every route an App serves, as (method, its path as the document writes it, its operation): not a webmail install's
+    front's own (`x-front`), which no App answers."""
     return [(method.upper(), path, operation)
             for path, item in document()["paths"].items()
-            for method, operation in item.items() if method in METHODS]
+            for method, operation in item.items() if method in METHODS and not operation.get("x-front")]
 
 
 def concrete(path, value=1):
