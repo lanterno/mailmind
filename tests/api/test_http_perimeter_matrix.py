@@ -5,7 +5,8 @@ test_http_post_guards.py a few routes end to end.
 
 The routes are the server's own, so a refusal is told from a route's answer by what it says: the perimeter's 403 with its own
 words, as a problem document of no type of the app's. An honest request reaching each route shows those words are the
-perimeter's, and none of the refused ones changes anything on the mail server.
+perimeter's, and none of the refused ones changes anything: on the mail server, or in people mode in what ada's App
+keeps (`Kept`).
 
 A server with a public name (MAILMIND_PUBLIC_NAME, `named_app`) is walked as well: by that name every route answers 401
 until sign-in exists, with HSTS; a wrong name, or a right one with the wrong Origin, is refused on every route; and
@@ -16,6 +17,7 @@ in (served.served_people), where the front hands each request to her App with he
 public name is walked too: a wrong one is refused on every route, and the right one reaches each route, with HSTS.
 test_http_people.py walks the routes with no one signed in.
 """
+import hashlib
 import http.client
 import json
 
@@ -147,15 +149,37 @@ def refusals(app, walk, cases):
 ADA = "ada@example.test"
 
 
+class Kept:
+    """What a webmail install keeps of its people, each file under `people/` by its bytes: there a refused request
+    reaches no mail server (no App runs workers, and none is pointed at the world's), so what would show it got through
+    is ada's App writing her database, her settings or her sealed items. `writes` is each file changed since `mark`."""
+
+    def __init__(self, home):
+        self.root = home / "people"
+
+    def mark(self):
+        return {str(p.relative_to(self.root)): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in sorted(self.root.rglob("*")) if p.is_file()}
+
+    def writes(self, since):
+        now = self.mark()
+        return sorted(name for name in since.keys() | now.keys() if since.get(name) != now.get(name))
+
+
 @pytest.fixture(params=["one person", "people"])
-def walked(request, world, tiny_build, tmp_path_factory):
-    """The server the walks below are made on: as one person's (`app`), and as a webmail install's with ada signed in."""
+def walked(request, tiny_build, tmp_path_factory):
+    """The server the walks below are made on: as one person's (`app`), and as a webmail install's with ada signed in.
+    Its `watched` tells what a walk changed: the world's mail servers for the one, ada's stored App for the other."""
     if request.param == "one person":
+        world = request.getfixturevalue("world")
         with served.serving(request, world, tiny_build, tmp_path_factory, conftest.NOW, conftest._home) as server:
+            server.watched = world
             yield server
         return
     with served.served_people(tiny_build, tmp_path_factory, conftest.NOW, conftest._home) as server:
         assert server.sign_in(ADA).status == 303
+        server.watched = Kept(server.home)
+        assert server.watched.mark(), "ada's App keeps something to watch"
         yield server
 
 
@@ -169,10 +193,10 @@ def test_an_honest_request_reaches_every_route(walked):
     assert missed == []
 
 
-def test_every_read_is_refused_from_anywhere_else(walked, world):
-    since = world.mark()
+def test_every_read_is_refused_from_anywhere_else(walked):
+    since = walked.watched.mark()
     assert refusals(walked, routes("GET"), wrong_for_any_request(walked.port)) == []
-    assert world.writes(since) == []
+    assert walked.watched.writes(since) == []
 
 
 def test_every_read_of_the_api_is_refused_unless_the_page_asked(walked):
@@ -180,16 +204,16 @@ def test_every_read_of_the_api_is_refused_unless_the_page_asked(walked):
     assert refusals(walked, api, wrong_for_an_api_read()) == []
 
 
-def test_every_post_is_refused_from_anywhere_else(walked, world):
-    since = world.mark()
+def test_every_post_is_refused_from_anywhere_else(walked):
+    since = walked.watched.mark()
     assert refusals(walked, routes("POST"), wrong_for_any_request(walked.port)) == []
-    assert world.writes(since) == []
+    assert walked.watched.writes(since) == []
 
 
-def test_every_post_is_refused_without_its_origin_and_its_token(walked, world):
-    since = world.mark()
+def test_every_post_is_refused_without_its_origin_and_its_token(walked):
+    since = walked.watched.mark()
     assert refusals(walked, routes("POST"), wrong_for_a_post()) == []
-    assert world.writes(since) == []
+    assert walked.watched.writes(since) == []
 
 
 def test_another_sites_link_opens_the_page_and_nothing_else(walked):
@@ -204,13 +228,13 @@ def test_another_sites_link_opens_the_page_and_nothing_else(walked):
                                          for dest in ("iframe", "embed", "script")]) == []
 
 
-def test_no_other_method_reaches_a_route(walked, world):
+def test_no_other_method_reaches_a_route(walked):
     """Not even with every header right, on a server that would take the method further."""
-    since = world.mark()
+    since = walked.watched.mark()
     let_through = {(method, path): r for method in ("HEAD", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE")
                    for _, path in routes() if (r := knock(walked, method, path, {"Origin": walked.origin})).status < 400}
     assert let_through == {}
-    assert world.writes(since) == []
+    assert walked.watched.writes(since) == []
 
 
 ODD_PATHS = ("/%61pi/{0}", "/api%2F{0}", "//api/{0}", "///api/{0}", "/./api/{0}", "/api/../api/{0}", "/x/../api/{0}",
@@ -223,16 +247,16 @@ ODD_PATHS = ("/%61pi/{0}", "/api%2F{0}", "//api/{0}", "///api/{0}", "/./api/{0}"
 ODDLY = {"GET": "accounts", "POST": "preferences"}
 
 
-def test_a_path_written_oddly_gets_no_further_from_a_typed_url(walked, world):
+def test_a_path_written_oddly_gets_no_further_from_a_typed_url(walked):
     """The perimeter judges a path as it reads it: what it doesn't take for the API must not then run as the API."""
-    since = world.mark()
     for method, word in ODDLY.items():
         assert knock(walked, method, f"/api/{word}", {}).from_a_route()
+    since = walked.watched.mark()
     ran = [(method, path, r) for method, word in ODDLY.items() for path in (p.format(word) for p in ODD_PATHS)
            if (r := knock(walked, method, path, {"Sec-Fetch-Site": None, "X-CSRF-Token": None, "Origin": None})).from_a_route()
            or r.status >= 500]
     assert ran == []
-    assert world.writes(since) == []
+    assert walked.watched.writes(since) == []
 
 
 def test_what_no_route_matches_is_refused_just_the_same(walked):
