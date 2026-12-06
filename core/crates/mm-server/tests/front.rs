@@ -386,6 +386,15 @@ fn session_of(response: &Response<Body>) -> Option<String> {
     set_cookies(response).get(COOKIE).filter(|v| !v.is_empty()).cloned()
 }
 
+/// The one cookie a sign-in begun keeps, by name, with its value: its state, nonce, verifier and next, by `.`.
+fn flow_of(login: &Response<Body>) -> (String, Vec<String>) {
+    let cookies = set_cookies(login);
+    assert_eq!(cookies.len(), 1, "{cookies:?}");
+    let (name, value) = cookies.into_iter().next().unwrap();
+    let parts = value.splitn(4, '.').map(str::to_owned).collect();
+    (name, parts)
+}
+
 fn query_of(url: &str) -> HashMap<String, String> {
     url.split_once('?')
         .map(|(_, query)| query)
@@ -408,12 +417,14 @@ fn a_sign_in_goes_to_the_issuers_public_origin_with_short_lived_host_cookies() {
     assert_eq!(query["redirect_uri"], "https://webmail.example.test/auth/callback");
     assert_eq!(query["code_challenge_method"], "S256");
     let lines = set_cookie_lines(&login);
-    for name in ["__Host-mm_state", "__Host-mm_nonce", "__Host-mm_verifier"] {
-        let line = lines.iter().find(|line| line.starts_with(&format!("{name}="))).unwrap();
-        assert!(line.ends_with("; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600"), "{line}");
-    }
-    assert_eq!(set_cookies(&login)["__Host-mm_state"], query["state"]);
-    assert_eq!(set_cookies(&login)["__Host-mm_next"], "/all");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].ends_with("; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600"), "{}", lines[0]);
+    let (name, kept) = flow_of(&login);
+    assert!(name.starts_with("__Host-mm_flow_") && name.len() == "__Host-mm_flow_".len() + 16, "{name}");
+    assert!(!name.contains(&query["state"]), "{name}");
+    assert_eq!(kept[0], query["state"]);
+    assert_eq!((kept[1].len(), kept[2].len()), (43, 43));
+    assert_eq!(kept[3], "/all");
     assert_eq!(header(&login, "cache-control").as_deref(), Some("no-store"));
     // Discovery went to the back channel.
     assert_eq!(installed.fake.asked("/.well-known/openid-configuration"), 1);
@@ -425,7 +436,7 @@ fn a_next_that_leaves_this_server_is_dropped() {
     for next in ["https://elsewhere.example.test/", "//elsewhere.example.test/", "/auth/logout", "/a%22b"] {
         let login = installed.ask(navigate(&format!("/auth/login?next={next}"), &[]));
         assert_eq!(login.status(), 302);
-        assert_eq!(set_cookies(&login)["__Host-mm_next"], "", "{next}");
+        assert_eq!(flow_of(&login).1[3], "", "{next}");
     }
 }
 
@@ -452,10 +463,11 @@ fn a_return_signs_in_with_a_host_cookie_and_goes_on_to_the_page_it_began_on() {
     let line = set_cookie_lines(&callback).into_iter().find(|line| line.starts_with(&format!("{COOKIE}="))).unwrap();
     assert!(line.ends_with("; Path=/; Secure; HttpOnly; SameSite=Lax"), "{line}");
     assert!(!line.contains("Max-Age"), "{line}");
-    // The sign-in's own cookies are cleared.
-    for name in ["__Host-mm_state", "__Host-mm_nonce", "__Host-mm_verifier", "__Host-mm_next"] {
-        assert_eq!(set_cookies(&callback)[name], "", "{name}");
-    }
+    // The sign-in's own cookie is cleared.
+    let flows: Vec<(String, String)> =
+        set_cookies(&callback).into_iter().filter(|(name, _)| name.starts_with("__Host-mm_flow_")).collect();
+    assert_eq!(flows.len(), 1, "{flows:?}");
+    assert_eq!(flows[0].1, "");
     let body = installed.body(callback);
     assert!(body.contains("url=/all"), "{body}");
     // The session answers: the page holds its CSRF token.
@@ -498,6 +510,33 @@ fn a_return_whose_state_isnt_the_cookies_is_refused() {
     let bare = installed.ask(navigate(&format!("/auth/callback?code=c&state={}", query["state"]), &[]));
     assert_eq!(bare.status(), 400);
     assert_eq!(installed.fake.asked("/auth/token"), 0);
+}
+
+#[test]
+fn sign_ins_begun_in_two_tabs_each_come_back() {
+    let installed = Installed::new();
+    let first = installed.ask(navigate("/auth/login?next=/first", &[]));
+    let second = installed.ask(navigate("/auth/login?next=/second", &[]));
+    let (first_name, first_kept) = flow_of(&first);
+    let (second_name, second_kept) = flow_of(&second);
+    assert_ne!(first_name, second_name);
+    // The browser holds both; the first tab's return comes back first, and to its own page.
+    let both = [(first_name.as_str(), first_kept.join(".")), (second_name.as_str(), second_kept.join("."))];
+    let cookies: Vec<(&str, &str)> = both.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    for (login, next) in [(&first, "/first"), (&second, "/second")] {
+        let query = query_of(&location(login));
+        installed.fake.answers("2", ADA, &query["nonce"]);
+        let back = installed.ask(navigate(&format!("/auth/callback?code=c&state={}", query["state"]), &cookies));
+        assert_eq!(back.status(), 200, "{next}");
+        assert!(installed.body(back).contains(&format!("url={next}\"")), "{next}");
+    }
+    // A state with another's cookie isn't its sign-in.
+    let first_state = query_of(&location(&first))["state"].clone();
+    let (first_value, second_value) = (first_kept.join("."), second_kept.join("."));
+    for cookies in [[(second_name.as_str(), first_value.as_str())], [(first_name.as_str(), second_value.as_str())]] {
+        let refused = installed.ask(navigate(&format!("/auth/callback?code=c&state={first_state}"), &cookies));
+        assert_eq!(refused.status(), 400);
+    }
 }
 
 #[test]
