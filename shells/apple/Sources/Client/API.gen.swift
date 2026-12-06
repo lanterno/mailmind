@@ -2822,21 +2822,24 @@ extension API {
 
     /// How the server fares (`routes::health`), in counts and fixed codes, never anything of a person's: `ok` when no watch
     /// code is raised; how many people's mail is open (1 on the desktop) and how many of those have an account that isn't
-    /// syncing well; how many sessions are kept (0 on the desktop); the process's resident memory in KiB and its threads, as
-    /// Linux says them (null elsewhere); and the watch codes raised.
+    /// syncing well; how many people's mail couldn't be opened as the install started (0 on the desktop); how many sessions
+    /// are kept (0 on the desktop); the process's resident memory in KiB and its threads, as Linux says them (null
+    /// elsewhere); and the watch codes raised.
     public struct Health: Codable, Hashable, Sendable {
         public var ok: Bool
         public var peopleOpen: Int
         public var peopleSyncFailing: Int
+        public var peopleUnopened: Int
         public var rssKib: Int?
         public var sessions: Int
         public var threads: Int?
         public var watch: [String]
 
-        public init(ok: Bool, peopleOpen: Int, peopleSyncFailing: Int, rssKib: Int? = nil, sessions: Int, threads: Int? = nil, watch: [String]) {
+        public init(ok: Bool, peopleOpen: Int, peopleSyncFailing: Int, peopleUnopened: Int, rssKib: Int? = nil, sessions: Int, threads: Int? = nil, watch: [String]) {
             self.ok = ok
             self.peopleOpen = peopleOpen
             self.peopleSyncFailing = peopleSyncFailing
+            self.peopleUnopened = peopleUnopened
             self.rssKib = rssKib
             self.sessions = sessions
             self.threads = threads
@@ -2847,6 +2850,7 @@ extension API {
             case ok
             case peopleOpen = "people_open"
             case peopleSyncFailing = "people_sync_failing"
+            case peopleUnopened = "people_unopened"
             case rssKib = "rss_kib"
             case sessions
             case threads
