@@ -105,13 +105,14 @@ fn failed(failure: AiFailure, what: &'static str, said: &'static str, method: &M
     }
 }
 
-/// Whether the person said this request may go over the daily limit.
-fn may_go_over(headers: &HeaderMap) -> bool {
-    headers.get(AI_OVER_HEADER).is_some_and(|v| v.as_bytes() == b"allow")
+/// Whether the person said this request may go over the daily limit, and may: never in a webmail person's App, where
+/// the limit is what their admin lets them spend on the install's key (`Assistant::daily_limit_cap`), not a prompt.
+fn may_go_over(app: &App, headers: &HeaderMap) -> bool {
+    app.assistant.daily_limit_cap().is_none() && headers.get(AI_OVER_HEADER).is_some_and(|v| v.as_bytes() == b"allow")
 }
 
-/// `work` on the blocking pool, let go over the limit where the request says so; its answer, or what its failure
-/// answers.
+/// `work` on the blocking pool, let go over the limit where the request says so and the App allows it; its answer,
+/// or what its failure answers.
 async fn ai(
     app: &Arc<App>,
     request: (&Method, &Uri, &HeaderMap),
@@ -119,7 +120,7 @@ async fn ai(
     work: impl FnOnce(&App) -> Result<Response<Body>, AiFailure> + Send + 'static,
 ) -> Response<Body> {
     let (method, uri, headers) = request;
-    let over = may_go_over(headers);
+    let over = may_go_over(app, headers);
     let app = app.clone();
     let done = tokio::task::spawn_blocking(move || allowing_over(over, || work(&app))).await;
     match done.unwrap_or(Err(AiFailure::Failure(Failure::Fault(Fault::new("Panicked"))))) {
