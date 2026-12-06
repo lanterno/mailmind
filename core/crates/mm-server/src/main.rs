@@ -22,11 +22,11 @@ use mm_server::app::{Assembly, Mode};
 use mm_server::environment::{Environment, SignInSettings};
 use mm_server::front::{Front, FrontParts, SignIn};
 use mm_server::logging;
-use mm_server::people::{People, PeopleParts, PersonId};
+use mm_server::people::{People, PeopleParts};
 use mm_server::perimeter::Own;
 use mm_server::person_outside::Reach;
 use mm_server::real;
-use mm_server::reconcile::{PeopleDirectory, Reconcile};
+use mm_server::reconcile::Reconcile;
 use mm_server::workers::Workers;
 use mm_server::{App, Seams, Server};
 
@@ -137,7 +137,8 @@ async fn serve_people(
     let key_file = environment.install_key_file()?.ok_or("people mode needs the install's key file")?;
     let public = environment.public_name()?.ok_or("people mode needs a public name")?;
     let secret = mm_server::front::client_secret(&*seams.keychain)?;
-    let sign_in_directory = (sign_in.issuer.clone(), sign_in.via.clone());
+    // The directory reconcile lists is the same server's, on the same back channel.
+    let (issuer, via) = (sign_in.issuer.clone(), sign_in.via.clone());
     let parts = PeopleParts {
         home: settings.home.clone(),
         environment: environment.clone(),
@@ -160,7 +161,7 @@ async fn serve_people(
     })?);
     let opening = people.clone();
     let opened = tokio::task::spawn_blocking(move || opening.open_known()).await.unwrap_or(0);
-    let reconciling = Arc::new(reconcile(&front, &sign_in_directory, &seams));
+    let reconciling = Arc::new(Reconcile::for_front(&front, &issuer, &via, &seams));
     let nightly = reconciling.nightly();
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let stop = Arc::new(stop);
@@ -170,32 +171,6 @@ async fn serve_people(
     nightly.abort();
     let _ = tokio::task::spawn_blocking(move || people.close_all()).await;
     Ok(())
-}
-
-/// Reconcile for `front`'s people against the directory of the issuer `named` (the issuer and its back channel),
-/// listed with the install's sealed API key. Without the key, or with a directory that can't be made, every run is
-/// refused, which the health check shows.
-fn reconcile(front: &Arc<Front>, named: &(String, String), seams: &Seams) -> Reconcile {
-    let (issuer, via) = named;
-    let key = seams.keychain.find(mm_server::reconcile::API_KEY_ITEM).ok().flatten();
-    if key.is_none() {
-        mm_kernel::log::warning(
-            "reconcile",
-            "the mail server's API key isn't sealed: people won't be reconciled",
-            &[],
-            Some("no_api_key"),
-        );
-    }
-    let directory = key.and_then(|key| {
-        let named = mm_stalwart::oidc::Issuer::new(issuer, via).ok()?;
-        let directory = mm_stalwart::directory::Directory::new(&named, key, seams.outside.clone()).ok()?;
-        Some(Arc::new(directory) as Arc<dyn PeopleDirectory>)
-    });
-    let ending = front.clone();
-    let end_sessions = Arc::new(move |id: &PersonId| {
-        ending.sessions().end_person(id.expose());
-    });
-    Reconcile::new(front.people().clone(), directory, issuer, end_sessions)
 }
 
 /// Ctrl-C's SIGINT and a SIGTERM say `stop`; a second while it stops ends the process at once, as the signal would

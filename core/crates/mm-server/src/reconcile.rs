@@ -29,8 +29,11 @@ use mm_kernel::log::{self, Field};
 use mm_kernel::seams::Moment;
 use mm_kernel::when::{civil, days_from_civil};
 use mm_stalwart::directory::{Directory, DirectoryError, Listing};
+use mm_stalwart::oidc::Issuer;
 use serde_json::{Value, json};
 
+use crate::app::Seams;
+use crate::front::Front;
 use crate::people::{ABSENT, IDENTITY_CONFLICT, People, PersonId, REMOVED};
 
 const TAG: &str = "reconcile";
@@ -121,6 +124,31 @@ impl Reconcile {
         end_sessions: Arc<dyn Fn(&PersonId) + Send + Sync>,
     ) -> Reconcile {
         Reconcile { people, directory, issuer: issuer.to_owned(), end_sessions }
+    }
+
+    /// Reconcile for `front`'s people against the directory of `issuer`, reached on its back channel `via` with the
+    /// install's sealed API key, each person's sessions ended through the front. Without the key, or with a directory
+    /// that can't be made, every run is refused, which the health check shows.
+    pub fn for_front(front: &Arc<Front>, issuer: &str, via: &str, seams: &Seams) -> Reconcile {
+        let key = seams.keychain.find(API_KEY_ITEM).ok().flatten();
+        if key.is_none() {
+            log::warning(
+                TAG,
+                "the mail server's API key isn't sealed: people won't be reconciled",
+                &[],
+                Some("no_api_key"),
+            );
+        }
+        let directory = key.and_then(|key| {
+            let named = Issuer::new(issuer, via).ok()?;
+            let directory = Directory::new(&named, key, seams.outside.clone()).ok()?;
+            Some(Arc::new(directory) as Arc<dyn PeopleDirectory>)
+        });
+        let ending = front.clone();
+        let end_sessions = Arc::new(move |id: &PersonId| {
+            ending.sessions().end_person(id.expose());
+        });
+        Reconcile::new(front.people().clone(), directory, issuer, end_sessions)
     }
 
     /// One run. It blocks: call it off the runtime.
