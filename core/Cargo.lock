@@ -1041,6 +1041,7 @@ dependencies = [
  "mm-kernel",
  "mm-mailbox",
  "mm-net",
+ "rcgen",
  "regex",
  "rustls",
 ]
