@@ -77,7 +77,7 @@ services:
     logging: *logging
 
   mailmind:
-    # The image our team publishes, named in .env (MAILMIND_IMAGE=ghcr.io/…:<version>); unset, built here from the repo.
+    # The image our team publishes, named in .env by its digest (MAILMIND_IMAGE=ghcr.io/…@sha256:…); unset, built here.
     image: ${MAILMIND_IMAGE:-mailmind-server:local}
     build:
       context: ..
