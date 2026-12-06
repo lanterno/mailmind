@@ -38,5 +38,7 @@ async fn events(State(app): State<Arc<App>>, method: Method, uri: Uri, headers: 
     let headers = answer.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    // A proxy in front (nginx, the webmail's) would otherwise hold the frames back until its buffer fills.
+    headers.insert("x-accel-buffering", HeaderValue::from_static("no"));
     answer
 }
