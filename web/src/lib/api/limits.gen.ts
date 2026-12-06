@@ -9,6 +9,8 @@ export const LIMITS = {
   instruction_chars: 400,
   place_bytes: 4096,
   places_at_once: 64,
+  retention_days_fewest: 7,
+  retention_days_most: 3650,
   snooze_copies: 500,
   undo_send_longest: 60,
   undo_send_shortest: 5,
