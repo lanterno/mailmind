@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { act, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { shellQuery, type Shell } from "../../lib/api/shell";
@@ -82,6 +82,24 @@ describe("who is offered the admin page", () => {
     await settle();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(asked.result).toBeUndefined();
+  });
+
+  it("keeps the last listing when asking again fails, and drops it only on a 403", async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify(people), { status: 200 }));
+    const client = testClient();
+    const asked = await renderHook(() => useAdminPeople(webmail), { client });
+    await waitFor(() => expect(asked.result).toEqual(people));
+    // The directory out of reach for a moment: the dialog and what was typed in it stay.
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ status: 503, detail: "The directory couldn't be reached." }), { status: 503 }));
+    await client.refetchQueries({ queryKey: adminQuery.queryKey });
+    await waitFor(() => expect(client.getQueryState(adminQuery.queryKey)?.status).toBe("error"));
+    // A few turns, so what the failure would change has rendered.
+    for (let turn = 0; turn < 5; turn++) await act(async () => void (await new Promise((done) => setTimeout(done, 0))));
+    expect(asked.result).toEqual(people);
+    // The role gone: the page is no longer theirs.
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ status: 403, detail: "This is for the install's admins." }), { status: 403 }));
+    await client.refetchQueries({ queryKey: adminQuery.queryKey });
+    await waitFor(() => expect(asked.result).toBeUndefined());
   });
 
   it("shows the way in only in the webmail, once the route has answered", () => {
