@@ -16,7 +16,9 @@
 #      (stalwart/provision.sh allowed, with install.sh's WEBMAIL_FROM), through the provisioning Stalwart in Stalwart's
 #      recovery mode, with a recovery admin that lives only as long as this step, as install.sh's does;
 #   7. starts everything as compose.yaml runs it, and waits for Stalwart and MailMind to answer;
-#   8. switches the nightly backup on, as install.sh does (backup-common.sh's backup_timer_on).
+#   8. keeps .env as deploy/.env.previous, the version the next update goes back to if its own doesn't come up, as
+#      install.sh does once an install or update came up;
+#   9. switches the nightly backup on, and the watch once deploy/monitor.env is there, as install.sh does.
 # The volumes keep install.sh's mark, so install.sh afterwards updates this install, and never sets it up again. People
 # sign in again: their sessions were in memory.
 #
@@ -153,6 +155,9 @@ until curl -s -o /dev/null http://127.0.0.1:8080/healthz/live \
   [ "$tries" -le 300 ] || fail "$EXIT_FAILED" "Stalwart or MailMind didn't start: docker compose logs says why"
   sleep 1
 done
-# The nightly backup on again: a restore onto a new server has no timer yet.
+# The version that came up, which the next update goes back to if its own doesn't.
+cp .env .env.previous
+# The nightly backup and the watch on again: a restore onto a new server has no timer yet.
 backup_timer_on
+watch_on
 say "Restored: Stalwart, MailMind and Caddy run as compose.yaml says, on the backup's data. People sign in again."
