@@ -5,7 +5,10 @@
 #
 #   provision.sh config-json   prints Stalwart's /etc/stalwart/config.json (the data store alone), for the caller to
 #                              put in place before Stalwart's first start, so it starts set up and not in its wizard
-#   provision.sh identity      sets up the domain, the admin, the OAuth client and the API key, and reloads Stalwart
+#   provision.sh identity      sets up the domain, the admin, the OAuth client and the API key, and reloads Stalwart;
+#                              once: it makes and never updates, so a Stalwart that already holds the domain (set up,
+#                              or a run that stopped part-way) is refused with nothing sent, and is set up again from a
+#                              new data volume
 #   provision.sh network       binds Stalwart's listeners for the host's network and, with ACME on, asks Let's Encrypt
 #                              for the mail server's certificate; no reload: Stalwart takes it at its next start
 #
@@ -37,10 +40,10 @@
 #
 # Exit codes: 0 done; 2 usage; 3 a setting or secret file missing, or a secret file readable by others; 4 Stalwart
 # didn't answer, or answered other than 200; 5 Stalwart refused part of the request; 6 no API key came back, or file
-# descriptor 3 isn't open.
+# descriptor 3 isn't open; 7 `identity` found the domain already there.
 set -euo pipefail
 
-readonly EXIT_USAGE=2 EXIT_SETTING=3 EXIT_UNREACHABLE=4 EXIT_REFUSED=5 EXIT_NO_KEY=6
+readonly EXIT_USAGE=2 EXIT_SETTING=3 EXIT_UNREACHABLE=4 EXIT_REFUSED=5 EXIT_NO_KEY=6 EXIT_SET_UP=7
 readonly USING='"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"]'
 
 say() { printf 'provision: %s\n' "$*" >&2; }
@@ -131,6 +134,15 @@ identity() {
   (umask 077
    printf 'user = %s\n' "$(curl_string "$recovery")" > "$tmp/recovery.curl"
    printf 'user = %s\n' "$(curl_string "$admin:$admin_password")" > "$tmp/admin.curl")
+
+  # Made once: a second run would make again what the first made, or be refused part-way through, so a Stalwart that
+  # holds the domain is left as it is.
+  printf '{%s,"methodCalls":[["x:Domain/get",{"properties":["name"]},"domains"]]}' "$USING" \
+    | jmap "$tmp/recovery.curl" "$tmp/found.json"
+  refused "$tmp/found.json"
+  if [ -n "$(id_of "$domain" "$(named "$tmp/found.json" 'x:Domain/get')")" ]; then
+    fail "$EXIT_SET_UP" "Stalwart already holds $domain, so nothing was sent: identity sets up a new Stalwart once, and one a run stopped part-way through is set up again from a new data volume"
+  fi
 
   # One request: the domain and the server's name, the admin, MailMind's client, the OIDC provider's signature, the
   # registration endpoint shut, the log to standard output, and a reload so all of it applies now.
