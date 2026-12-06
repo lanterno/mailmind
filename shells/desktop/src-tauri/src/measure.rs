@@ -124,3 +124,24 @@ fn report(line: &str) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frames_title_is_reported_with_its_numbers() {
+        assert_eq!(
+            frames("Frames 18.30 16.70 300 · MailMind").as_deref(),
+            Some("frames p95 18.30 ms median 16.70 ms of 300")
+        );
+    }
+
+    #[test]
+    fn any_other_title_is_not_a_frames_report() {
+        for title in ["Inbox · MailMind", "Frames · MailMind", "Frames x 16.70 300 · MailMind", "Stuck · MailMind"]
+        {
+            assert_eq!(frames(title), None, "{title}");
+        }
+    }
+}
