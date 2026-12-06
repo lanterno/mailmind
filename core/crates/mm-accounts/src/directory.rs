@@ -634,7 +634,7 @@ impl Directory {
     /// TLS from the first byte at both ports, the session credential (`{"session": "install"}`) and
     /// `provisioned: true`. Idempotent: an entry already so is kept, and nothing is written or heard. An entry of the
     /// address reached otherwise (the install's ports moved, or one added by hand) is made so, its own Keychain item
-    /// and pinned certificates let go. Who hears of accounts (`events`) hears it added or changed, once it is written.
+    /// and pinned certificates let go, and the Trash one added by hand named. Who hears of accounts (`events`) hears it added or changed, once it is written.
     pub fn provision(
         &self,
         email: &str,
@@ -674,11 +674,17 @@ impl Directory {
                 Some(entry) => {
                     let saved_as = email_of(entry)?;
                     let old = entry.get("credential").cloned();
+                    // An entry taken over loses the Trash it named at its old server; one provisioning already wrote
+                    // keeps the Trash its person named for it.
+                    let taken_over = !account::provisioned(entry);
                     for (key, value) in &wanted {
                         entry.insert((*key).to_owned(), value.clone());
                     }
-                    for key in credential::PASSWORD_KEYS.iter().chain(&["trash", "tls_pins", "strip_spaces"]) {
-                        entry.shift_remove(*key);
+                    let trash = taken_over.then_some("trash");
+                    for key in
+                        credential::PASSWORD_KEYS.iter().copied().chain(["tls_pins", "strip_spaces"]).chain(trash)
+                    {
+                        entry.shift_remove(key);
                     }
                     if credential::names(old.as_ref(), &credential::account_item(&saved_as)) {
                         self.let_go(&saved_as)?;
