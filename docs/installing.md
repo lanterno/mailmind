@@ -62,6 +62,9 @@ A first install sets Stalwart up without its setup wizard:
    opened on another server, nor its backups; the mail itself is Stalwart's and stays readable.
 2. Stalwart is provisioned (`deploy/stalwart/provision.sh`): the customer's domain, its admin with Stalwart's built-in
    Admin role, MailMind's OAuth client, a read-only API key for MailMind, and its listeners as the install runs them.
+   The addresses the webmail reaches IMAP and SMTP from (loopback, the server's own, and those `MAILMIND_MAIL_HOST`
+   resolves to) go on Stalwart's allowed list: every person's mail comes from them, so Stalwart's ban on an address
+   with too many failed logins must never fall on them.
    The API key and the OAuth client's secret go straight into MailMind's sealed store (`mailmind-server seal`), never
    into a file.
 3. Everything starts as `compose.yaml` runs it, and the script waits, ten minutes at most, for Let's Encrypt's
