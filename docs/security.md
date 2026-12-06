@@ -7,8 +7,9 @@ Each check reads only the request's headers and the values passed in. Callers as
 (`perimeter::refuse_host`); inside it `host`, `origin`, `fetch_metadata`, `csrf` and `limits` hold the checks, `headers`
 and `csp` what an answer carries, and `mod.rs` the `Refusal` and the run's token (`new_token`).
 
-- `refuse_host` — the Host must be this server's (127.0.0.1 or localhost on its port), and an
-  Origin, when sent, its own. Blocks DNS rebinding. Every request, `/` included.
+- `refuse_host` — the Host must be this server's (127.0.0.1 or localhost on its port, or its public name when it has
+  one: see [Networked use](#networked-use)), and an Origin, when sent, its own. Blocks DNS rebinding. Every request,
+  `/` included.
 - `refuse_cross_site` — under `/api/` only `Sec-Fetch-Site: same-origin` passes, so another
   site's no-cors `<img>`, a typed URL and a client that says nothing are all refused. `/` also
   opens from a typed URL or another site's top-level link.
@@ -131,6 +132,59 @@ A sender a person said to always show images from (`POST /api/sender/images`, ke
 none of this: the opened message says `images_allowed`, its body and its frame hold images back as before, and the reader asks
 with `images=1` itself. Only an exact address is kept, never a domain, and a message with no sender address is never allowed.
 The composer's quote (`QuoteFrame`) is a srcdoc with an empty `sandbox`, which inherits the page's policy.
+
+## Networked use
+
+On a person's computer the server answers on 127.0.0.1 alone. A webmail install ([installing](installing.md)) is
+reached from the internet, on one Linux server where Caddy, Stalwart and MailMind all run on the host's network
+([deploy/compose.yaml](../deploy/compose.yaml)), so what each binds is what the internet sees, and Docker publishes
+nothing:
+
+- **Caddy holds TLS.** It binds 80 and 443 and holds the certificate for each HTTPS name, from Let's Encrypt. The
+  webmail's name (`WEBMAIL_NAME`) goes to MailMind at 127.0.0.1:8721; the mail server's (`mail.`) and the domain's
+  `autoconfig.`, `autodiscover.` and `mta-sts.` go to Stalwart. Any other name is refused: with `strict_sni_host`, a
+  name Caddy holds no certificate for fails the TLS handshake, and a Host other than the name the connection was opened
+  for answers 421, and so does any other name over plain HTTP. Port 80 otherwise only sends a name on to https, but
+  for Stalwart's own ACME challenge on the mail server's name, which gets the certificate IMAP and SMTP present.
+- **MailMind answers one public name.** `MAILMIND_PUBLIC_NAME` is that name (`perimeter::Own::with_public`, parsed by
+  `PublicName::parse`): a request by it must carry it in its Host, and its Origin, when sent, must be `https://` and
+  the name (`Own::is_origin_of`), so a page by the loopback names never speaks for the public one or the other way
+  round. MailMind still binds only 127.0.0.1, and never reads `X-Forwarded-*`, which Caddy sets: it trusts the Host it
+  is given because only Caddy, on this machine, reaches it, and Caddy passes on no Host it doesn't hold.
+- **Fail closed until sign-in.** Every request by the public name answers 401 (`sign in first`, in `serve::answered`)
+  whatever it asks for, until a session layer signs someone in through Stalwart (#98) and answers with that person's
+  guard (`serve::answer_with`).
+- **HSTS, and no cache keeps the page.** An answer by the public name carries `Strict-Transport-Security:
+  max-age=31536000`, and the page `Cache-Control: no-store` besides, since it holds a person's token
+  (`perimeter::public_name_headers`). A loopback answer, never served over https, carries no HSTS.
+- **The event stream is unbuffered.** `/api/events` answers `X-Accel-Buffering: no`, and Caddy passes the webmail on
+  with `flush_interval -1` and no `encode`, so each event reaches the browser as it is written.
+- **PROXY v2 only on 127.0.0.1:8081.** Caddy reaches Stalwart's web names only there, opening each connection with a
+  PROXY v2 header, which that listener takes from 127.0.0.1 alone (its trusted network). Stalwart so sees the address a
+  request came from, which its own login limits and bans go by; MailMind keeps no limit by address, as it sees none.
+  A PROXY header sent from outside reaches nothing: 443 is Caddy's, and 8081 is on loopback.
+- **The back channel stays on loopback.** Stalwart's plain HTTP listener, 127.0.0.1:8080, is MailMind's way in (sign-in
+  and the API key) and the admin's SSH tunnel; nothing in the Caddyfile upstreams it, and CI checks that none does.
+  Stalwart's own HTTPS listener is 127.0.0.1:8443, off Caddy's 443, and POP3 and Sieve are deleted. Only SMTP (25),
+  submission (465) and IMAP (993) listen on every address, over Stalwart's certificate.
+- **The API key and the recovery admin.** The API key MailMind lists people with is read-only and honoured from
+  127.0.0.1/32 alone, so from outside it opens nothing, through Caddy or not; it is sealed into MailMind's data as it
+  is made, never written down. Stalwart's recovery admin (`STALWART_RECOVERY_ADMIN`) exists only while `install.sh`
+  provisions a new install: in a service of its own (`stalwart-provision`), bridged, with only its 8080 published on
+  the server's loopback. The script then removes that service and the file holding the admin's password, and checks
+  that no container's environment still names it; the Stalwart that runs never has it.
+- **No client registers itself.** Caddy answers 403 to `/auth/register` at every spelling (matched case-insensitively
+  on the cleaned, unescaped path), and Stalwart's `allowedEndpoints` answers 403 to any path that starts so, in any
+  case, besides (Stalwart has no switch for dynamic client registration), so MailMind's is the only OAuth client.
+- **No access log.** No site in the Caddyfile has a `log` directive, so `/auth/callback?code=…` is never written down,
+  and Caddy's own log, of its errors, drops a request's `code` and `state` before it writes one.
+- **Stalwart's admin page** is public, at `https://mail.<domain>/admin`, so the customer's admin reaches it without us:
+  it is behind Stalwart's own login, whose two-factor sign-in the admin turns on before anything else.
+
+Each container runs read-only, with every capability dropped but `NET_BIND_SERVICE` for the two that bind low ports
+(Caddy, and Stalwart, which runs as its own user and binds 25, 465 and 993 through its binary's file capability), and
+with `no-new-privileges` on all but Stalwart, where it would void that capability. MailMind runs as a user of its own,
+with no capability at all. `tests/install/test_perimeter_install.py` holds an install to all of this, on Linux in CI.
 
 ## At rest
 
