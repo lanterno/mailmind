@@ -137,7 +137,8 @@ class StandInWatch:
         _program(self.stand_ins / "curl", STAND_IN_CURL)
         _program(self.stand_ins / "openssl", STAND_IN_OPENSSL)
         _program(self.stand_ins / "timeout", STAND_IN_TIMEOUT)
-        _program(self.stand_ins / "flock", "#!/usr/bin/env bash\nexit 0\n")
+        # flock: the lock is another run's when FLOCK_HELD=1.
+        _program(self.stand_ins / "flock", '#!/usr/bin/env bash\n[ "${FLOCK_HELD:-0}" != 1 ]\n')
         _program(self.stand_ins / "id", "#!/usr/bin/env bash\necho \"${UID_IS:-0}\"\n")
 
     def monitor(self, text):
@@ -245,6 +246,19 @@ def test_no_ping_looks_and_reports_nowhere(watch):
     assert watch.codes("--no-ping", HEALTHZ_STATUS="000") == ["mailmind_down"]
     assert watch.pings() == []
     assert not (watch.folder / ".watched").exists()
+
+
+def test_a_look_with_no_ping_never_waits_for_a_run_that_pings_nor_shuts_it_out(watch):
+    # The timer's run holds the lock: status.sh still looks.
+    assert watch.codes("--no-ping", FLOCK_HELD=1, HEALTHZ_STATUS="000") == ["mailmind_down"]
+    said = watch.run(script="status.sh", FLOCK_HELD=1)
+    assert said.returncode == 0, said.stderr
+    assert said.stdout.startswith("All is well")
+    # Two runs that ping stay apart.
+    held = watch.run(FLOCK_HELD=1)
+    assert held.returncode == 1
+    assert "another watch is running" in held.stderr
+    assert watch.pings() == []
 
 
 def test_a_check_that_isn_t_an_https_url_is_never_pinged(watch):
