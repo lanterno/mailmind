@@ -493,13 +493,31 @@ fn a_vertical_tab_at_a_parameter_names_edge_is_white_space() {
         "Content-Type: text/plain; \x0bcharset=iso-8859-2\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n=B1\r\n",
     );
     assert_eq!(text(&charset).as_deref(), Some("\u{105}\r\n"));
-    // One inside a name, or at the start of a value, stays.
+    // One inside a name, or at the start of a value, stays, a space or a tab before it too: a vertical tab is no
+    // white space to RFC 822, and a mail client reads it as the boundary's, which the delimiters bear out.
     let inside = message(&format!("Content-Type: multipart/mixed; bound\x0bary=\"b1\"{body}"));
     assert_eq!(part(&inside, 2), None);
-    let value_start = message(
-        "Content-Type: multipart/mixed; boundary=\x0bb1\r\n\r\n--\x0bb1\r\nContent-Type: text/plain\r\n\r\nfirst\r\n--\x0bb1--\r\n",
-    );
-    assert_eq!(part(&value_start, 1), Some((b"first".to_vec(), "text/plain".to_owned())));
+    for param in ["boundary=\x0bb1", "boundary= \x0bb1", "boundary=\t\x0bb1"] {
+        let value_start = message(&format!(
+            "Content-Type: multipart/mixed; {param}\r\n\r\n--\x0bb1\r\nContent-Type: text/plain\r\n\r\nfirst\r\n--\x0bb1--\r\n"
+        ));
+        assert_eq!(part(&value_start, 1), Some((b"first".to_vec(), "text/plain".to_owned())), "{param:?}");
+    }
+}
+
+#[test]
+fn a_boundary_of_blanks_alone_is_an_empty_one() {
+    // A vertical tab alone strips to nothing, as `boundary=" "` does, and so does the tab a quote cuts short: the
+    // multipart splits at `--` lines. Spaces and tabs alone are no value, so the body is the text.
+    let body = "\r\n\r\npre\r\n--\r\nContent-Type: text/plain\r\n\r\nfirst\r\n--\r\nContent-Type: text/html\r\n\r\n\
+                <b>x</b>\r\n----\r\n";
+    for param in ["boundary=\x0b", "boundary= \x0c", "boundary=\x0b\"b1\"", "boundary=\x1f; charset=x"] {
+        let raw = message(&format!("Content-Type: multipart/mixed; {param}{body}"));
+        assert_eq!(part(&raw, 1), Some((b"first".to_vec(), "text/plain".to_owned())), "{param:?}");
+        assert_eq!(part(&raw, 2), Some((b"<b>x</b>".to_vec(), "text/html".to_owned())), "{param:?}");
+    }
+    let spaces = message(&format!("Content-Type: multipart/mixed; boundary= \t{body}"));
+    assert_eq!(text(&spaces).as_deref(), body.strip_prefix("\r\n\r\n"));
 }
 
 #[test]
@@ -526,16 +544,19 @@ fn a_value_a_vertical_tab_and_a_quote_start_is_the_tab_alone() {
 
 #[test]
 fn a_name_a_vertical_tab_and_a_blank_start_is_no_parameter() {
-    // The name's token is the tab alone, with no `=` after it: no name, and the part is its body.
-    for param in ["\x0b name=\"a.pdf\"", "\x0c\x1d\tname=a.pdf"] {
+    // The name's token is the tab alone, with no `=` after it: no name, and the part is its body. A fold after the
+    // tab is a blank too, once the line is unfolded.
+    for param in ["\x0b name=\"a.pdf\"", "\x0c\x1d\tname=a.pdf", "\x0b\r\n name=a.pdf", "\x0b\n\tname=a.pdf"] {
         let raw = message(&format!("Content-Type: text/html; charset=x;{param}\r\n\r\n<b>x</b>\r\n"));
         let parsed = parse(&raw);
         assert_eq!(parsed.html.as_deref(), Some("<b>x</b>\r\n"), "{param:?}");
         assert!(parsed.attachments.is_empty(), "{param:?}");
     }
     let body = "\r\n\r\n--b1\r\nContent-Type: text/plain\r\n\r\nfirst\r\n--b1--\r\n";
-    let unread = message(&format!("Content-Type: multipart/mixed; charset=x;\x0b boundary=\"b1\"{body}"));
-    assert_eq!(part(&unread, 1), None);
+    for params in ["; charset=x;\x0b boundary=\"b1\"", "; charset=x;\x0b\r\n boundary=b1", ";\x0b\r\n boundary=b1"] {
+        let unread = message(&format!("Content-Type: multipart/mixed{params}{body}"));
+        assert_eq!(part(&unread, 1), None, "{params:?}");
+    }
     // After a blank, the tab is white space too, and the name is read.
     let read = message(&format!("Content-Type: multipart/mixed; charset=x; \x0b boundary=\"b1\"{body}"));
     assert_eq!(part(&read, 1), Some((b"first".to_vec(), "text/plain".to_owned())));
