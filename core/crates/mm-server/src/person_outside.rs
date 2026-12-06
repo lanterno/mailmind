@@ -5,7 +5,18 @@
 //! say what time it is where they are; never another person's folder, the install's own files or the shared `/tmp`:
 //! their temporary files are in their own folder's `tmp` (`temporary`). It starts no program. Whatever it lets
 //! through is then asked of the process's own `Outside` (the system's, or a test's tripwire), which has the last word.
+//!
+//! It reaches public hosts alone (`Reach`): a host's name is resolved, and one with any address on this machine, on a
+//! private network or one that only a cloud's machines reach is refused (`refused_address`): loopback, RFC 1918,
+//! CGNAT's 100.64/10, link-local (the metadata addresses 169.254.169.254 and fd00:ec2::254 among them), unique local,
+//! unspecified, broadcast and multicast. So a link in a person's mail (a one-click unsubscribe) or an AI provider's
+//! address they typed reaches no service of the install's. The install's own mail host and its back channel to the
+//! provider are reached whatever they resolve to. A person's IMAP and SMTP reach that mail host alone, since they can
+//! add no other account. A name resolved here may resolve again elsewhere as it connects: one-click unsubscribe keeps
+//! its own check of the address it connects to (`mm-oneclick`).
 
+use std::fmt;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -18,19 +29,127 @@ pub const TMP: &str = "tmp";
 /// person's zone and an invite's are read from (`mm_store::zone_file`).
 const SYSTEM_READS: [&str; 2] = ["/etc/localtime", "/usr/share/zoneinfo"];
 
-/// One person's `Outside`: their folder and the page's build, and nothing else of the disk.
+/// What a host's name resolves to: the system's resolver, or a test's stand-in.
+pub trait Resolve: Send + Sync + fmt::Debug {
+    fn resolve(&self, host: &str) -> std::io::Result<Vec<IpAddr>>;
+}
+
+/// The system's resolver.
+#[derive(Debug, Default)]
+pub struct SystemResolver;
+
+impl Resolve for SystemResolver {
+    fn resolve(&self, host: &str) -> std::io::Result<Vec<IpAddr>> {
+        Ok((host, 0).to_socket_addrs()?.map(|address| address.ip()).collect())
+    }
+}
+
+/// Which hosts a person's App reaches: public ones, as `resolver` resolves them, and the ones `allowed` names whatever
+/// they resolve to (the install's mail host and back channel, and a test's fakes on loopback).
+#[derive(Clone, Debug)]
+pub struct Reach {
+    allowed: Vec<String>,
+    resolver: Arc<dyn Resolve>,
+}
+
+impl Reach {
+    /// Public hosts, resolved by `resolver`, and the hosts `allowed` names, names or addresses, whatever they resolve to.
+    pub fn new(allowed: impl IntoIterator<Item = String>, resolver: Arc<dyn Resolve>) -> Reach {
+        Reach { allowed: allowed.into_iter().map(|host| bare(&host)).collect(), resolver }
+    }
+
+    /// Public hosts as the system resolves them, and the hosts `allowed` names.
+    pub fn system(allowed: impl IntoIterator<Item = String>) -> Reach {
+        Reach::new(allowed, Arc::new(SystemResolver))
+    }
+
+    /// Whether `host` may be reached: one `allowed` names, an address that is public, or a name every address of
+    /// which is. A name that resolves to nothing is refused.
+    pub fn reaches(&self, host: &str) -> bool {
+        let host = bare(host);
+        if self.allowed.contains(&host) {
+            return true;
+        }
+        if let Ok(address) = host.parse::<IpAddr>() {
+            return !refused_address(address);
+        }
+        match self.resolver.resolve(&host) {
+            Ok(addresses) => !addresses.is_empty() && addresses.into_iter().all(|address| !refused_address(address)),
+            Err(_) => false,
+        }
+    }
+}
+
+/// A host as it is compared: lowered, without the brackets around an IPv6 address or a trailing dot.
+fn bare(host: &str) -> String {
+    let host = host.trim().trim_end_matches('.');
+    let host = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    host.to_ascii_lowercase()
+}
+
+/// Whether a person's App may never reach `address`: one on this machine, on a private network, link-local (a
+/// cloud's metadata service among them), unique local, CGNAT's shared space, unspecified, broadcast or multicast; and
+/// an IPv6 address that carries one of those IPv4 addresses (mapped, compatible, NAT64 or 6to4).
+pub fn refused_address(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(v4) => refused_v4(v4),
+        IpAddr::V6(v6) => refused_v6(v6),
+    }
+}
+
+fn refused_v4(address: Ipv4Addr) -> bool {
+    let [a, b, ..] = address.octets();
+    address.is_loopback()
+        || address.is_private()
+        || address.is_link_local()
+        || address.is_unspecified()
+        || address.is_broadcast()
+        || address.is_multicast()
+        // 0.0.0.0/8, "this network".
+        || a == 0
+        // CGNAT's shared space, 100.64.0.0/10.
+        || (a == 100 && (64..128).contains(&b))
+}
+
+fn refused_v6(address: Ipv6Addr) -> bool {
+    let segments = address.segments();
+    let carried = |high: u16, low: u16| Ipv4Addr::from((u32::from(high) << 16) | u32::from(low));
+    // An IPv4 address carried in it: mapped (::ffff:a.b.c.d) or compatible (::a.b.c.d), NAT64's (64:ff9b::/96) and
+    // 6to4's (2002:ab:cd::/16).
+    if let Some(v4) = address.to_ipv4() {
+        return refused_v4(v4) || address.is_loopback() || address.is_unspecified();
+    }
+    if segments[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+        return refused_v4(carried(segments[6], segments[7]));
+    }
+    if segments[0] == 0x2002 {
+        return refused_v4(carried(segments[1], segments[2]));
+    }
+    address.is_loopback()
+        || address.is_unspecified()
+        || address.is_multicast()
+        // Unique local, fc00::/7 (fd00:ec2::254, a cloud's metadata service, among them).
+        || (segments[0] & 0xfe00) == 0xfc00
+        // Link-local, fe80::/10, and the old site-local, fec0::/10.
+        || (segments[0] & 0xffc0) == 0xfe80
+        || (segments[0] & 0xffc0) == 0xfec0
+}
+
+/// One person's `Outside`: their folder and the page's build, and nothing else of the disk; public hosts and the
+/// install's own, and no program.
 #[derive(Debug)]
 pub struct PersonOutside {
     inner: Arc<dyn Outside>,
     folder: PathBuf,
     dist: PathBuf,
+    reach: Reach,
 }
 
 impl PersonOutside {
-    /// A person's, over their `folder` (`people/<id>`) and the page's build in `dist`, asking `inner` of whatever it
-    /// lets through.
-    pub fn new(inner: Arc<dyn Outside>, folder: PathBuf, dist: PathBuf) -> PersonOutside {
-        PersonOutside { inner, folder, dist }
+    /// A person's, over their `folder` (`people/<id>`) and the page's build in `dist`, reaching the hosts `reach` lets
+    /// through, and asking `inner` of whatever it lets through.
+    pub fn new(inner: Arc<dyn Outside>, folder: PathBuf, dist: PathBuf, reach: Reach) -> PersonOutside {
+        PersonOutside { inner, folder, dist, reach }
     }
 
     /// The folder for the person's temporary files: `tmp` in their own.
@@ -59,6 +178,9 @@ impl Outside for PersonOutside {
     }
 
     fn reach(&self, host: &str) -> Result<(), Tripped> {
+        if !self.reach.reaches(host) {
+            return Err(Tripped("a host that isn't public".into()));
+        }
         self.inner.reach(host)
     }
 

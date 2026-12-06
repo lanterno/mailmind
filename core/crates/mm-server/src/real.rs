@@ -48,11 +48,12 @@ pub fn seams_for(environment: &Environment, settings: &Settings) -> Result<Seams
 }
 
 /// A webmail person's seams, made from the process's (`parts.seams`): the clock, the sanitizer and the nameservers
-/// as they are, an `Outside` that keeps them to their own folder (`PersonOutside`), a keychain that reads the install's
+/// as they are, an `Outside` that keeps them to their own folder and to public hosts (`PersonOutside`), a keychain that reads the install's
 /// AI keys and keeps everything else in their own sealed items (`LayeredKeychain`), and no model server on this machine.
 pub fn seams_for_person(parts: &PeopleParts, folder: &Path, id: &PersonId) -> Result<Seams, String> {
     let base = &parts.seams;
-    let outside = PersonOutside::new(base.outside.clone(), folder.to_path_buf(), parts.dist.clone());
+    let outside =
+        PersonOutside::new(base.outside.clone(), folder.to_path_buf(), parts.dist.clone(), parts.reach.clone());
     let own = person_keychain(parts, folder, id)?;
     Ok(Seams {
         clock: base.clock.clone(),
