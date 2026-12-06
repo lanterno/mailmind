@@ -274,6 +274,53 @@ def test_provisioning_a_stalwart_that_holds_the_domain_again_is_refused_with_not
     assert stalwart.admin_jmap([["x:Domain/get", {"properties": ["name"]}, "g"]])[0][1]["list"] == domains
 
 
+# ── the webmail's addresses, after a restore ─────────────────────────────────
+
+WEBMAIL_REASON = "MailMind's webmail"
+
+
+def _allowed(stalwart):
+    """(address, reason) of each entry on Stalwart's allowed list."""
+    (_, found, _), = stalwart.admin_jmap([["x:AllowedIp/get", {"properties": ["address", "reason"]}, "g"]])
+    return {(entry["address"], entry["reason"]) for entry in found["list"]}
+
+
+def _webmail_s(stalwart):
+    return {address for address, reason in _allowed(stalwart) if reason == WEBMAIL_REASON}
+
+
+def _allow(stalwart, webmail_from):
+    """provision.sh allowed, as restore.sh runs it, with WEBMAIL_FROM `webmail_from`."""
+    env = {"PATH": os.environ["PATH"], "STALWART_URL": stalwart.url, "WEBMAIL_FROM": webmail_from,
+           "RECOVERY_CREDS_FILE": stalwart.recovery_file}
+    return subprocess.run(["deploy/stalwart/provision.sh", "allowed"], cwd=sw.ROOT, env=env, capture_output=True,
+                          text=True, timeout=120)
+
+
+def test_a_restored_stalwart_s_allowed_list_takes_this_server_s_addresses_in_place_of_the_old_server_s(stalwart):
+    """A backup restored onto a new server holds the old server's addresses on Stalwart's allowed list: restore.sh puts
+    the new server's there in their place (provision.sh allowed), and leaves an entry of the admin's own."""
+    harness = _webmail_s(stalwart)
+    assert harness, "provision.sh allowed the harness's address"
+    (_, made, _), = stalwart.admin_jmap([["x:AllowedIp/set", {"create": {"own": {
+        "address": "198.51.100.40", "reason": "the admin's office"}}}, "s"]])
+    own = made["created"]["own"]["id"]
+    try:
+        # The server the backup was taken on, beside the harness's own address.
+        went = _allow(stalwart, ",".join(sorted(harness) + ["192.0.2.10/32"]))
+        assert went.returncode == 0, went.stderr
+        assert _webmail_s(stalwart) == harness | {"192.0.2.10"}
+        # Restored onto a server whose addresses differ: the old one's goes, each new one is there once.
+        went = _allow(stalwart, ",".join(sorted(harness) + ["203.0.113.5/32", "2001:db8::20/128"]))
+        assert went.returncode == 0, went.stderr
+        assert _webmail_s(stalwart) == harness | {"203.0.113.5", "2001:db8::20"}
+        assert ("198.51.100.40", "the admin's office") in _allowed(stalwart)
+    finally:
+        _allow(stalwart, ",".join(sorted(harness)))
+        stalwart.admin_jmap([["x:AllowedIp/set", {"destroy": [own]}, "d"]])
+    assert _webmail_s(stalwart) == harness
+
+
 # ── the webmail's address is never banned ────────────────────────────────────
 
 # Stalwart's default ban on failed logins (x:Security's authBanRate): an address with more in a day is banned.
