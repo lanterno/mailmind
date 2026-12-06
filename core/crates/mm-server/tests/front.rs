@@ -603,6 +603,51 @@ fn sign_out_is_a_post_carrying_the_sessions_token() {
 }
 
 #[test]
+fn sign_out_is_a_forms_post_carrying_the_sessions_token_in_a_field() {
+    let installed = Installed::new();
+    let ada = installed.signed_in();
+    let csrf = installed.front.sessions().find(&ada).unwrap().csrf;
+    let other = installed.signed_in();
+    let other_csrf = installed.front.sessions().find(&other).unwrap().csrf;
+    let origin = format!("https://{WEBMAIL}");
+    // A form's POST is a top-level navigation from the page.
+    let form = |body: String, origin: Option<&str>| {
+        let mut builder = Request::builder()
+            .method(Method::POST)
+            .uri("/auth/logout")
+            .header("host", WEBMAIL)
+            .header("sec-fetch-site", "same-origin")
+            .header("sec-fetch-mode", "navigate")
+            .header("sec-fetch-dest", "document")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .header("content-length", body.len())
+            .header("cookie", format!("{COOKIE}={ada}"));
+        if let Some(origin) = origin {
+            builder = builder.header("origin", origin);
+        }
+        builder.body(Body::from(body)).unwrap()
+    };
+    for refused in [
+        form(String::new(), Some(&origin)),
+        form(format!("csrf={other_csrf}"), Some(&origin)),
+        form(format!("csrf={csrf}"), None),
+        form(format!("csrf={csrf}"), Some("https://elsewhere.example.test")),
+    ] {
+        assert_eq!(installed.ask(refused).status(), 403);
+    }
+    assert!(installed.front.sessions().find(&ada).is_some());
+
+    let out = installed.ask(form(format!("csrf={}", csrf.replace('+', "%2B").replace('/', "%2F")), Some(&origin)));
+    assert_eq!(out.status(), 303);
+    let to = location(&out);
+    assert!(to.starts_with("https://mail.example.test/auth/logout?"), "{to}");
+    assert_eq!(query_of(&to)["post_logout_redirect_uri"], "https://webmail.example.test/");
+    assert_eq!(session_of(&out), None);
+    assert!(installed.front.sessions().find(&ada).is_none());
+    assert!(installed.front.sessions().find(&other).is_some());
+}
+
+#[test]
 fn each_sign_in_rotates_the_session() {
     let installed = Installed::new();
     let first = installed.signed_in();
