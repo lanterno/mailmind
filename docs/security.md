@@ -227,7 +227,9 @@ folder.
   system's zone files, and starts no program. A host's name is resolved, and one with any address on this machine, on
   a private network or one only a cloud's machines reach is refused: loopback, RFC 1918, CGNAT's 100.64/10,
   link-local (the metadata addresses 169.254.169.254 and fd00:ec2::254 among them), unique local, unspecified,
-  broadcast and multicast. Public hosts are reached, so one-click unsubscribe and an AI provider still work. The
+  broadcast and multicast, the blocks IANA keeps from the internet (192.0.0/24, the benchmarks' 198.18/15, the
+  reserved 240/4, IPv6's discard prefix), and an IPv6 address carrying a refused IPv4 one (mapped, translated, NAT64
+  or 6to4) or going through a NAT64 of the install's own network (64:ff9b:1::/48). Public hosts are reached, so one-click unsubscribe and an AI provider still work. The
   install's mail host (`MAILMIND_MAIL_HOST`) is the one exception, reached whatever it resolves to, since a person's
   IMAP and SMTP go there and nowhere else. The back channel to Stalwart is not: sign-in, userinfo and the directory
   reach it on the process's own seams, never from a person's App. Whatever passes is then asked of the process's
