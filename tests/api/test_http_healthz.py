@@ -6,6 +6,7 @@ refused. Its 503 while an install starts is mm-server's tests/front.rs's; what t
 """
 import json
 import sys
+import urllib.request
 
 import pytest
 
@@ -126,3 +127,13 @@ def test_the_watch_code_goes_once_a_run_is_trusted_and_comes_back_on_a_doubtful_
     body = fared(webmail).json
     assert (body["ok"], body["watch"]) == (False, ["reconcile_refused"])
     assert webmail.open_apps() == 2
+
+
+def test_its_body_is_spelled_as_the_install_s_watch_reads_it(unlisted):
+    # deploy/watch.sh reads the body with grep, and tests/install/test_watch.py's stand-in spells it as json.dumps does.
+    unlisted.sign_in(ADA)
+    assert unlisted.reconcile()["refused"]
+    with urllib.request.urlopen(f"http://127.0.0.1:{unlisted.port}{HEALTH}", timeout=10) as answered:
+        said = answered.read().decode()
+    assert said == json.dumps(json.loads(said))
+    assert '"watch": ["reconcile_refused"]' in said

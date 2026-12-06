@@ -8,6 +8,7 @@ it reports mailmind_down, and status.sh says so in words.
 Everywhere: the scripts pass shellcheck, and each code is raised on stand-ins for docker, curl and openssl, and sent to
 healthchecks.io as the body of a /fail ping, or a plain ping when there is none.
 """
+import json
 import os
 import pathlib
 import shutil
@@ -20,8 +21,17 @@ import pytest
 DEPLOY = pathlib.Path(__file__).resolve().parents[2] / "deploy"
 SCRIPTS = ["watch.sh", "status.sh"]
 CHECK = "https://hc-ping.example.test/watch"
-HEALTHY = ('{"ok":true,"people_open":2,"people_sync_failing":0,"sessions":1,"rss_kib":40000,"threads":30,'
-           '"watch":[]}')
+
+
+def healthz(**changed):
+    """/healthz's body as the server writes it: json.dumps's spelling, a space after each colon and comma, which
+    tests/api/test_http_healthz.py holds the server to."""
+    fields = {"ok": True, "people_open": 2, "people_sync_failing": 0, "sessions": 1, "rss_kib": 40000, "threads": 30,
+              "watch": []}
+    return json.dumps({**fields, **changed})
+
+
+HEALTHY = healthz()
 # How long the install may take to settle to no codes after the job's earlier steps (a restore among them).
 SETTLES_WITHIN = 240
 
@@ -176,10 +186,12 @@ def test_mailmind_s_health_check_unanswered_is_mailmind_down_sent_to_fail(watch)
 
 
 def test_the_health_check_s_failing_syncs_and_its_own_codes_are_passed_on(watch):
-    body = HEALTHY.replace('"people_sync_failing":0', '"people_sync_failing":3').replace(
-        '"watch":[]', '"watch":["reconcile_refused","Not A Code"]')
+    body = healthz(ok=False, people_sync_failing=3, watch=["reconcile_refused", "not a code", "Not_A_Code"])
     assert watch.codes(HEALTHZ_BODY=body) == ["sync_failing=3", "reconcile_refused"]
     assert watch.pings() == [f"{CHECK}/fail|sync_failing=3 reconcile_refused"]
+    # Without the spaces too.
+    compact = json.dumps(json.loads(body), separators=(",", ":"))
+    assert watch.codes(HEALTHZ_BODY=compact) == ["sync_failing=3", "reconcile_refused"]
 
 
 def test_stalwart_stopped_is_stalwart_down(watch):
