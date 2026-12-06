@@ -2,7 +2,8 @@
 
 This is for the customer's admin: the person who adds and removes their organisation's people. Our team installs the
 webmail on a server of yours (or one we run for you) and hands you two things; everything after that is yours, with no
-step of ours. [installing.md](installing.md) is how our team installs it.
+step of ours but one: confirming that many people removed at once are really gone (below).
+[installing.md](installing.md) is how our team installs it.
 
 Your install is three programs on one server: **Stalwart**, the mail server, at `mail.<your domain>`; **MailMind**, the
 webmail your people read their mail in, at `https://webmail.<your domain>`; and Caddy, which holds their certificates.
@@ -51,7 +52,8 @@ accounts and keeps up with it by itself.
   address is put back. Nothing is deleted meanwhile.
 - **Removing many people at once:** if one night's list leaves out more than one in five of the people MailMind knows,
   it takes it for a fault, not a decision, and removes none of them, and our team is told. If you meant it, tell us,
-  and we confirm it for that night.
+  and we confirm it for the next two nights: as with anyone removed, it takes two nights' checks, and they are removed
+  on the second.
 
 ## Your admin page in the webmail
 

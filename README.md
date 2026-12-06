@@ -710,12 +710,12 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   token their sign-in gave it (OAUTHBEARER, over implicit TLS), refreshed as it nears its end, and keeps the refresh
   token sealed in their own folder: no password of theirs is kept or sent. A webmail person has that mailbox alone, and
   adds no other account.
-- **The customer's admin adds and removes people alone,** in Stalwart's own admin page, with no step of ours. A
+- **The customer's admin adds and removes people alone,** in Stalwart's own admin page, with no step of ours but one. A
   person's webmail is made the first time they sign in; one disabled is signed out within a minute, with everything
   kept; one deleted is removed once two checks of Stalwart's accounts, on two days, find them gone, and what MailMind
   held of theirs is deleted after a waiting period (30 days, never under 7). A check that would remove more than
-  one in five of the people at once removes none of them, and the install's watch says so
-  ([docs/admin-guide.md](docs/admin-guide.md)).
+  one in five of the people at once removes none of them, and the install's watch says so, until our team confirms
+  the drop at the admin's word ([docs/admin-guide.md](docs/admin-guide.md)).
 - **An admin page in the webmail,** for anyone with Stalwart's Admin role: each person, with the room their mailbox has
   left and what they spent on AI today; each one's daily AI limit ($15 unless the admin sets another); the install's
   Claude API key, which everyone's AI uses, sealed on the server and never shown again; and the waiting period. Each

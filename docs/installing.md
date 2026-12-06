@@ -5,7 +5,8 @@ customer's server for most, on a machine we run for a customer we host. An insta
 server, as [deploy/compose.yaml](../deploy/compose.yaml) runs them:
 
 - **Stalwart**, the mail server: it sends and receives the customer's mail and holds its people's accounts. The
-  customer's admin adds and removes people in its admin page, with no step of ours.
+  customer's admin adds and removes people in its admin page, with no step of ours but confirming that many removed
+  at once are really gone ([below](#when-many-people-are-removed-at-once)).
 - **MailMind**, the webmail its people read that mail in: `mailmind-server` and its page, in the image
   [deploy/Dockerfile](../deploy/Dockerfile) builds.
 - **Caddy**, which holds the certificates for the install's HTTPS names and passes each to the program it is for.
@@ -126,6 +127,31 @@ and closes or removes the people gone from it.
 
 Sessions are kept in MailMind's memory alone, so every restart, an update's among them, signs everyone out, and each
 person signs in again: say so to the customer's admin before an update.
+
+## When many people are removed at once
+
+A listing of Stalwart's accounts that leaves out more than one in five of the people MailMind knows (and more than
+one) is taken for a fault: that run removes no one, and the watch reports `reconcile_refused`. When the customer's
+admin says they meant it, confirm it: `accept_drop_until` in the `install` block of the install home's
+`mailmind.config.json` (`/data` in MailMind's container, the `mailmind-data` volume), a day (`YYYY-MM-DD`, UTC)
+through which a large drop is taken as real. A day more than a week after a run's is taken as no confirmation. Someone
+is removed by two runs on two days, the first marking them absent and a later day's removing them, so name a day two
+days ahead or more: the next two nightly runs (about 03:00 UTC) then take the drop, and the people are removed by the
+second. Each run reads the file, so nothing is restarted. In `deploy/`:
+
+```bash
+docker compose exec -T mailmind cat /data/mailmind.config.json
+```
+
+and write it back with `"accept_drop_until": "<day>"` added to its `install` block (made if there is none):
+
+```bash
+docker compose exec -T mailmind sh -c 'umask 077 && cat > /data/mailmind.config.json.new &&
+  mv /data/mailmind.config.json.new /data/mailmind.config.json' < mailmind.config.json
+```
+
+The file holds no secret; delete the copy you edited once it is written back. Take the line out again after the
+second night.
 
 ## Update
 
