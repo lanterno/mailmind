@@ -1142,6 +1142,7 @@ dependencies = [
  "mm-smtp",
  "mm-store",
  "rcgen",
+ "ring",
  "rustls",
  "security-framework",
  "serde",
