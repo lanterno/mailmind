@@ -2,7 +2,8 @@
 
 This is for the customer's admin: the person who adds and removes their organisation's people. Our team installs the
 webmail on a server of yours (or one we run for you) and hands you two things; everything after that is yours, with no
-step of ours but one: confirming that many people removed at once are really gone (below).
+step of ours but two: confirming that many people removed at once are really gone, and a new token for the backups'
+bucket should the server be lost (below).
 [installing.md](installing.md) is how our team installs it.
 
 Your install is three programs on one server: **Stalwart**, the mail server, at `mail.<your domain>`; **MailMind**, the
@@ -20,6 +21,13 @@ Our team hands you these once, when the install is done, and keeps no copy. Put 
   as well as MailMind's data. Without it nothing can be restored from a backup, the mail included, and MailMind's data
   can't be opened on another server: the mail stays readable only on the server that runs now. Keep it apart from any
   backup.
+
+The server holds the install key too (`deploy/install-key`, root's to read), so if you lose your copy while it runs,
+copy it from there into your password manager again: it is the same key, and nothing is lost. If you lose both, your
+copy and the server, nothing comes back: not MailMind's data, nor any backup, nor the mail in them, and your people's
+accounts are made again from nothing. We keep no copy to fall back on. Once a quarter our team restores your latest
+backup on a server of its own, to prove it can be, and asks you for the key for that alone; the server is deleted
+afterwards, and the key with it.
 
 ## First: two-factor sign-in
 
@@ -73,13 +81,74 @@ There you set:
 
 A role you give or take away in Stalwart shows in the webmail within a minute.
 
-## After an update or a restart, everyone signs in again
+## On the server
 
-MailMind keeps who is signed in only in its memory, never on disk, so no sign-in can be taken from the server's files.
-The cost: whenever MailMind restarts, after an update of ours or the server restarting, everyone is signed out, and the
-webmail sends each person to sign in again the next time they act, then back to where they were. Their mail, settings
-and drafts are all kept. Otherwise a sign-in lasts until it goes 12 hours unused or 14 days old, or until the person
-signs out.
+What follows runs on the install's server, as root, in the folder our team installed from: a clone of MailMind's
+repo, whose path we give you. On a server we run for you, ask us and we do it.
+
+### How the install fares
+
+```bash
+sudo deploy/status.sh
+```
+
+says "All is well" or, in a sentence each, what needs looking at: the disk filling up, a certificate that wasn't
+renewed, Stalwart, Caddy or MailMind not answering, people whose mail isn't syncing, a nightly backup that didn't
+finish, a night's look at Stalwart's accounts that was refused, and the like. It ends with 0 when all is well, 2 when
+something needs looking at, and 1 when it couldn't look. Our team hears of the same within five minutes, so you need
+not run it to be safe; it is there for when you wonder.
+
+Each night, at about 03:15 UTC, the install backs itself up to a bucket of ours on Cloudflare R2: Stalwart's mail,
+accounts and settings and MailMind's data, encrypted under the install key, so we can't read any of it. Stalwart stops
+while it is copied, a few minutes on most nights and longer the first: mail from other servers waits and comes in
+after, and mail apps connect again.
+The last 14 days, 8 weeks and 12 months are kept.
+
+### Updating
+
+Each release's notes give the image's digest (`ghcr.io/lanterno/mailmind-server@sha256:…`). Put it in
+`deploy/.env` as `MAILMIND_IMAGE`, then:
+
+```bash
+git pull
+sudo deploy/install.sh
+```
+
+The update backs the install up first, and stops if it can't; tries the new version's changes to each person's
+database on a copy, and stops if they fail, with the version before still running; starts the new version, and goes
+back to the one before if it doesn't come up within two minutes. It ends with 0 when updated, 4 when it went back and
+the version before runs again (tell us), and 1 when it failed: what it printed says why, and, if the version before
+didn't come up either, how to restore the backup it just took (below).
+
+**Everyone is signed in again after an update.** MailMind keeps who is signed in only in its memory, never on disk, so
+no sign-in can be taken from the server's files. The cost: whenever MailMind restarts, after an update or the server
+restarting, everyone is signed out, and the webmail sends each person to sign in again the next time they act, then
+back to where they were. Their mail, settings and drafts are all kept. Tell your people before an update. Otherwise a
+sign-in lasts until it goes 12 hours unused or 14 days old, or until the person signs out.
+
+### Restoring from a backup
+
+When the server is lost, or what it holds is broken, the install comes back from its last backup, onto a new server or
+onto this one. Whatever came after that backup, mail included, is not in it. You need, in a clone of the repo
+(`git clone https://github.com/lanterno/mailmind.git`):
+
+- `deploy/.env`, the install's names, as the server had them (our team has a copy, which holds no secret);
+- `deploy/backup.env`, where the backups are: on a lost server it is lost too, and we make you a new one, as the
+  bucket is ours;
+- your copy of the install key at `deploy/install-key`, owned by user 10001 and readable by it alone
+  (`sudo chown 10001 deploy/install-key && sudo chmod 0400 deploy/install-key`).
+
+On a new server, first point the names in DNS (`mail.`, `webmail.` and the rest) at it. On this server, first delete
+what is there, which deletes everything since the backup: `cd deploy && sudo docker compose down --volumes`. Then:
+
+```bash
+sudo deploy/restore.sh
+```
+
+It restores the latest backup (or the one whose id you name after it), checks each person's database before anything
+starts, starts everything and switches the nightly backup on again. It ends with 0 when restored, 1 when something it
+needs is missing or a step failed, and 2 when it refuses because the install's data is still there. Everyone signs in
+again.
 
 ## What a person sees
 
