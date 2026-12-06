@@ -4741,7 +4741,7 @@
    },
    "Failure": {
     "additionalProperties": false,
-    "description": "What any route may answer when it can't (`shared.failure_answer`), or the perimeter when it won't: a problem document\n(RFC 9457), as application/problem+json. `type` names the kind of problem, `/problems/<kind>` or `about:blank`, and `detail`\nis what a person is told, left out where the page words it. The rest is what the page acts on. A route that says more (a\nProblem's `more`) names a subclass of its own for that status, through `answers`.",
+    "description": "What any route may answer when it can't (`shared.failure_answer`), or the perimeter when it won't: a problem document\n(RFC 9457), as application/problem+json. `type` names the kind of problem, `/problems/<kind>` or `about:blank`, and `detail`\nis what a person is told, left out where the page words it. The rest is what the page acts on. A route that says more (a\nProblem's `more`) names a subclass of its own for that status, through `answers`.\nOn a webmail install every route but the front's own (`/auth/*`) answers 401 with the `sign-in` problem to a request with no live session.",
     "properties": {
      "ai_off": {
       "anyOf": [
@@ -4788,6 +4788,18 @@
        }
       ],
       "title": "Limit Micros"
+     },
+     "login": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Where to sign in (`/auth/login`), on a webmail install's `sign-in` problem (401, `type` `/problems/sign-in`): no session, or one that has ended. The page goes there with `?next=` and the path it is on.",
+      "title": "Login"
      },
      "over_limit": {
       "anyOf": [
@@ -14227,6 +14239,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -14339,6 +14361,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -14450,6 +14482,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -14569,6 +14611,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -14686,6 +14738,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -14815,6 +14877,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -14932,6 +15004,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -15058,6 +15140,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -15186,6 +15278,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -15316,6 +15418,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -15443,6 +15555,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -15596,6 +15718,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -15732,6 +15864,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -15859,6 +16001,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -15988,6 +16140,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -16115,6 +16277,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -16261,6 +16433,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -16447,6 +16629,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -16574,6 +16766,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -16703,6 +16905,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -16820,6 +17032,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -16946,6 +17168,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -17075,6 +17307,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -17192,6 +17434,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -17321,6 +17573,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -17449,6 +17711,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -17566,6 +17838,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -17694,6 +17976,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -17833,6 +18125,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -17963,6 +18265,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -18089,6 +18401,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -18214,6 +18536,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -18342,6 +18674,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -18506,6 +18848,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -18640,6 +18992,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -18767,6 +19129,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -18896,6 +19268,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -19023,6 +19405,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -19152,6 +19544,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -19279,6 +19681,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -19408,6 +19820,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -19535,6 +19957,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -19672,6 +20104,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -19789,6 +20231,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -19917,6 +20369,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -20054,6 +20516,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -20181,6 +20653,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -20318,6 +20800,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -20445,6 +20937,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -20576,6 +21078,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -20693,6 +21205,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -20812,6 +21334,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -20930,6 +21462,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -21047,6 +21589,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -21248,6 +21800,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -21387,6 +21949,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -21515,6 +22087,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -21625,6 +22207,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -21748,6 +22340,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -21870,6 +22472,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -21987,6 +22599,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -22116,6 +22738,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -22243,6 +22875,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -22380,6 +23022,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -22497,6 +23149,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -22626,6 +23288,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -22753,6 +23425,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -22882,6 +23564,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -23009,6 +23701,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -23166,6 +23868,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -23294,6 +24006,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -23421,6 +24143,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -23557,6 +24289,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -23714,6 +24456,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -23866,6 +24618,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -24045,6 +24807,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -24197,6 +24969,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -24375,6 +25157,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -24575,6 +25367,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -24703,6 +25505,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -24830,6 +25642,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -24961,6 +25783,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -25088,6 +25920,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -25217,6 +26059,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -25345,6 +26197,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -25462,6 +26324,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -25591,6 +26463,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -25718,6 +26600,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -25847,6 +26739,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -25964,6 +26866,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -26090,6 +27002,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -26219,6 +27141,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -26346,6 +27278,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -26475,6 +27417,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -26603,6 +27555,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -26729,6 +27691,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -26854,6 +27826,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -26983,6 +27965,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -27100,6 +28092,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -27226,6 +28228,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -27379,6 +28391,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -27515,6 +28537,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -27642,6 +28674,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -27883,6 +28925,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -28010,6 +29062,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -28139,6 +29201,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -28256,6 +29328,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -28383,6 +29465,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -28500,6 +29592,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -28626,6 +29728,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -28755,6 +29867,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -28873,6 +29995,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -28990,6 +30122,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -29127,6 +30269,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -29254,6 +30406,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -29383,6 +30545,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -29500,6 +30672,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -29626,6 +30808,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -29755,6 +30947,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -29882,6 +31084,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -30035,6 +31247,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -30162,6 +31384,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -30291,6 +31523,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -30419,6 +31661,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -30536,6 +31788,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -30665,6 +31927,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -30792,6 +32064,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -30921,6 +32203,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -31048,6 +32340,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -31177,6 +32479,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -31295,6 +32607,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -31412,6 +32734,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -31539,6 +32871,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -31657,6 +32999,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -31769,6 +33121,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -31863,6 +33225,312 @@
     "summary": "Asset"
    }
   },
+  "/auth/callback": {
+   "get": {
+    "description": "The provider's way back: the state checked against its cookie, the code exchanged on the back channel, the ID token verified, the person bound to the address they first signed in with, their App opened and the session rotated. Then home (303), or a page that goes on to `next` (200). A burst of failed returns closes it for a minute (429). Answered by a webmail install's front (`front`), never by a person's App: `x-front` leaves it out of the routes a single App serves.",
+    "operationId": "callback_auth_callback_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "code",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Code"
+      }
+     },
+     {
+      "in": "query",
+      "name": "state",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "State"
+      }
+     },
+     {
+      "in": "query",
+      "name": "iss",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Iss"
+      }
+     },
+     {
+      "in": "query",
+      "name": "error",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Error"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Signed in: a page that goes on to the page the sign-in began on.",
+      "headers": {
+       "Set-Cookie": {
+        "description": "The cookies the step sets or clears.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "303": {
+      "description": "See Other: signed in, and home.",
+      "headers": {
+       "Location": {
+        "description": "Where the browser goes next.",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Set-Cookie": {
+        "description": "The cookies the step sets or clears.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "405": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Method Not Allowed"
+     },
+     "429": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     },
+     "503": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Callback",
+    "x-front": true
+   }
+  },
+  "/auth/login": {
+   "get": {
+    "description": "A sign-in begun: its state, nonce, PKCE verifier and `next` kept in short-lived `__Host-` cookies, and the browser sent to the provider's authorization endpoint, on the issuer's public name. `next` is a path on this server, or dropped. Answered by a webmail install's front (`front`), never by a person's App: `x-front` leaves it out of the routes a single App serves.",
+    "operationId": "login_auth_login_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "next",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Next"
+      }
+     }
+    ],
+    "responses": {
+     "302": {
+      "description": "Found: to the provider's authorization endpoint.",
+      "headers": {
+       "Location": {
+        "description": "Where the browser goes next.",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Set-Cookie": {
+        "description": "The cookies the step sets or clears.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "405": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Method Not Allowed"
+     },
+     "429": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Login",
+    "x-front": true
+   }
+  },
+  "/auth/logout": {
+   "post": {
+    "description": "Sign out: it carries the session's CSRF token and this server's Origin. The session and its event streams end, the cookie is cleared, and the browser goes to the provider's own sign-out. A GET answers 405. Answered by a webmail install's front (`front`), never by a person's App: `x-front` leaves it out of the routes a single App serves.",
+    "operationId": "logout_auth_logout_post",
+    "responses": {
+     "303": {
+      "description": "See Other: to the provider's sign-out, which comes back to the webmail.",
+      "headers": {
+       "Location": {
+        "description": "Where the browser goes next.",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Set-Cookie": {
+        "description": "The cookies the step sets or clears.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     }
+    },
+    "summary": "Logout",
+    "x-front": true
+   }
+  },
   "/brief/{place}": {
    "get": {
     "description": "The app, or how to make one: only a build holds it.",
@@ -31880,6 +33548,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -31993,6 +33671,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -32104,6 +33792,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -32217,6 +33915,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -32328,6 +34036,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
@@ -32452,6 +34170,16 @@
       },
       "description": "Bad Request"
      },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
      "402": {
       "content": {
        "application/problem+json": {
@@ -32563,6 +34291,16 @@
        }
       },
       "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
      },
      "402": {
       "content": {
