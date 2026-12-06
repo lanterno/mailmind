@@ -304,7 +304,20 @@ impl Installed {
 
     /// The same, the sign-in begun at `login`.
     fn sign_in_from(&self, login: &str, sub: &str, email: &str, cookie: Option<&str>) -> Response<Body> {
-        let login = self.ask(navigate(login, &[]));
+        self.sign_in_by(None, login, sub, email, cookie)
+    }
+
+    /// The same, each request as the install's proxy passes it from `client` (or naming no address).
+    fn sign_in_by(
+        &self,
+        client: Option<&str>,
+        login: &str,
+        sub: &str,
+        email: &str,
+        cookie: Option<&str>,
+    ) -> Response<Body> {
+        let ask = |request: Request<Body>| self.ask(from(client, request));
+        let login = ask(navigate(login, &[]));
         assert_eq!(login.status(), 302);
         let flow = set_cookies(&login);
         let query = query_of(location(&login).as_str());
@@ -317,7 +330,7 @@ impl Installed {
         let pairs: Vec<(&str, &str)> = cookies.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
         let callback =
             format!("/auth/callback?code=code-for-tests&state={}&iss=https%3A%2F%2Fmail.example.test", query["state"]);
-        self.ask(navigate(&callback, &pairs))
+        ask(navigate(&callback, &pairs))
     }
 
     /// Ada signed in: her session's id.
@@ -331,6 +344,14 @@ impl Installed {
         let bytes = self.runtime.block_on(axum::body::to_bytes(response.into_body(), 1 << 20)).unwrap();
         String::from_utf8(bytes.to_vec()).unwrap()
     }
+}
+
+/// `request` as the install's proxy passes it from `client`, or as it came when that names none.
+fn from(client: Option<&str>, mut request: Request<Body>) -> Request<Body> {
+    if let Some(client) = client {
+        request.headers_mut().insert(mm_server::front::CLIENT, client.parse().unwrap());
+    }
+    request
 }
 
 /// A top-level navigation by the public name, carrying `cookies`.
@@ -756,6 +777,44 @@ fn a_burst_of_failed_returns_closes_the_way_back_for_a_minute() {
     assert!(header(&closed, "retry-after").is_some());
     installed.clock.0.fetch_add(61 * 1_000_000, Ordering::SeqCst);
     assert_eq!(installed.sign_in_as("2", ADA, None).status(), 200);
+}
+
+#[test]
+fn failed_returns_from_one_address_close_the_way_back_to_it_alone() {
+    let installed = Installed::new();
+    let stranger = Some("198.51.100.7");
+    // One sign-in begun, its cookie kept and replayed with codes the provider refuses.
+    let login = installed.ask(from(stranger, navigate("/auth/login", &[])));
+    let flow = set_cookies(&login);
+    let state = query_of(&location(&login))["state"].clone();
+    let cookies: Vec<(&str, &str)> =
+        flow.iter().filter(|(_, v)| !v.is_empty()).map(|(n, v)| (n.as_str(), v.as_str())).collect();
+    installed.fake.route("/auth/token", 400, "{\"error\":\"invalid_grant\"}");
+    let mut statuses = Vec::new();
+    for _ in 0..14 {
+        let replayed = navigate(&format!("/auth/callback?code=c&state={state}"), &cookies);
+        statuses.push(installed.ask(from(stranger, replayed)).status().as_u16());
+    }
+    assert_eq!(statuses[0], 400);
+    assert_eq!(*statuses.last().unwrap(), 429, "{statuses:?}");
+    assert_eq!(installed.sign_in_by(stranger, "/auth/login?next=/all", "2", ADA, None).status(), 429);
+
+    // Someone else, at another address or at none, signs in all the while.
+    let ada = installed.sign_in_by(Some("203.0.113.5"), "/auth/login?next=/all", "2", ADA, None);
+    assert_eq!(ada.status(), 200);
+    assert!(session_of(&ada).is_some());
+    assert_eq!(installed.sign_in_as("2", ADA, None).status(), 200);
+}
+
+#[test]
+fn forged_returns_that_drain_one_address_s_bucket_leave_another_s_return_alone() {
+    let installed = Installed::new();
+    for _ in 0..40 {
+        installed.ask(from(Some("198.51.100.7"), navigate("/auth/callback?state=x&code=x", &[])));
+    }
+    assert_eq!(installed.ask(from(Some("198.51.100.7"), navigate("/auth/callback?state=x&code=x", &[]))).status(), 429);
+    assert_eq!(installed.fake.asked("/auth/token"), 0);
+    assert_eq!(installed.sign_in_by(Some("203.0.113.5"), "/auth/login?next=/all", "2", ADA, None).status(), 200);
 }
 
 /// The next frame of an event stream, or None once it has ended; it panics if nothing comes within ten seconds.

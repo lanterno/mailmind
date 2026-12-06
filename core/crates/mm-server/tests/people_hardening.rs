@@ -438,21 +438,59 @@ fn an_id_no_sign_in_gave_is_no_session_and_sign_out_is_a_post_alone() {
 
 // ── the rate limits ─────────────────────────────────────────────────────────────────────────────────────────────────
 
+/// `request` as the install's proxy passes it from `address`.
+fn from(address: &str, mut request: Request<Body>) -> Request<Body> {
+    request.headers_mut().insert(mm_server::front::CLIENT, address.parse().unwrap());
+    request
+}
+
 #[test]
-fn the_sign_in_and_its_way_back_are_turned_away_after_a_burst_and_let_in_again_as_their_buckets_refill() {
+fn one_address_s_sign_ins_and_returns_are_turned_away_after_a_burst_and_let_in_again_as_its_buckets_refill() {
     let fronted = Fronted::new();
     for (path, before) in [("/auth/login", 503), ("/auth/callback?state=forged&code=forged", 400)] {
         // Each sign-in begun asks the provider, which isn't reached; each forged return is refused.
         for n in 0..30 {
-            assert_eq!(fronted.ask(navigate(path)).status(), before, "{path} {n}");
+            assert_eq!(fronted.ask(from("192.0.2.10", navigate(path))).status(), before, "{path} {n}");
         }
-        let turned = fronted.ask(navigate(path));
+        let turned = fronted.ask(from("192.0.2.10", navigate(path)));
         assert_eq!(turned.status(), 429, "{path}");
         assert_eq!(header(&turned, "retry-after").as_deref(), Some("2"));
         fronted.advance(2 * SECOND);
-        assert_eq!(fronted.ask(navigate(path)).status(), before, "{path}");
-        assert_eq!(fronted.ask(navigate(path)).status(), 429, "{path}");
+        assert_eq!(fronted.ask(from("192.0.2.10", navigate(path))).status(), before, "{path}");
+        assert_eq!(fronted.ask(from("192.0.2.10", navigate(path))).status(), 429, "{path}");
     }
+}
+
+#[test]
+fn one_address_draining_its_buckets_turns_no_other_away() {
+    let fronted = Fronted::new();
+    for (path, before) in [("/auth/login", 503), ("/auth/callback?state=forged&code=forged", 400)] {
+        for _ in 0..31 {
+            fronted.ask(from("192.0.2.10", navigate(path)));
+        }
+        assert_eq!(fronted.ask(from("192.0.2.10", navigate(path))).status(), 429, "{path}");
+        // Another address, and a request naming none (one from this machine), still have their own.
+        assert_eq!(fronted.ask(from("192.0.2.11", navigate(path))).status(), before, "{path}");
+        assert_eq!(fronted.ask(from("::ffff:192.0.2.11", navigate(path))).status(), before, "{path}");
+        assert_eq!(fronted.ask(navigate(path)).status(), before, "{path}");
+    }
+}
+
+#[test]
+fn an_ipv6_address_counts_by_its_64_and_an_ipv4_one_mapped_into_ipv6_as_itself() {
+    let fronted = Fronted::new();
+    let path = "/auth/callback?state=forged&code=forged";
+    for n in 0..30 {
+        // A network hands out its whole /64: each address in it is the same one's.
+        assert_eq!(fronted.ask(from(&format!("2001:db8:1:2::{n:x}"), navigate(path))).status(), 400, "{n}");
+    }
+    assert_eq!(fronted.ask(from("2001:db8:1:2:ffff::1", navigate(path))).status(), 429);
+    assert_eq!(fronted.ask(from("2001:db8:1:3::1", navigate(path))).status(), 400);
+
+    for _ in 0..30 {
+        fronted.ask(from("192.0.2.20", navigate(path)));
+    }
+    assert_eq!(fronted.ask(from("::ffff:192.0.2.20", navigate(path))).status(), 429);
 }
 
 // ── who is an admin ─────────────────────────────────────────────────────────────────────────────────────────────────
