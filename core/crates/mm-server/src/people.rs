@@ -20,6 +20,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
@@ -78,7 +79,7 @@ impl fmt::Debug for PersonId {
 pub enum Unopened {
     /// Their folder has a tombstone: they were removed.
     Removed,
-    /// It was closed as it opened.
+    /// It was closed as it opened, or is closing.
     Closed,
     /// It couldn't be assembled: words naming no secret and no person.
     Failed(String),
@@ -122,6 +123,8 @@ pub struct Person {
     pub app: Arc<App>,
     pub routes: Router,
     workers: Mutex<Option<Workers>>,
+    /// Set once a close began: it is never handed out again.
+    closing: AtomicBool,
 }
 
 impl fmt::Debug for Person {
@@ -215,13 +218,19 @@ impl People {
     }
 
     /// `id`'s App, opened if it isn't yet: once, however many ask at once, the others waiting for it. One that
-    /// fails to open is tried again by the next to ask.
+    /// fails to open is tried again by the next to ask. One closing is refused (`Closed`) until its close is done, so
+    /// no second App opens over the same folder while the first is still stopping.
     pub fn person(&self, id: &PersonId) -> Opened {
         if self.removed(id) {
             return Err(Unopened::Removed);
         }
         let cell = self.held().entry(id.clone()).or_default().clone();
         let opened = cell.get_or_init(|| self.opening(id)).clone();
+        if let Ok(person) = &opened
+            && person.closing.load(Ordering::SeqCst)
+        {
+            return Err(Unopened::Closed);
+        }
         if opened.is_err() {
             let mut open = self.held();
             if open.get(id).is_some_and(|held| Arc::ptr_eq(held, &cell)) {
@@ -255,13 +264,13 @@ impl People {
         let workers = self.parts.workers.then(|| {
             Workers::start(&app, environment.read_only(), environment.reconcile_secs(), environment.expire_secs())
         });
-        Ok(Arc::new(Person { app, routes, workers: Mutex::new(workers) }))
+        Ok(Arc::new(Person { app, routes, workers: Mutex::new(workers), closing: AtomicBool::new(false) }))
     }
 
     /// `id`'s App if it is open, without opening it.
     pub fn get(&self, id: &PersonId) -> Option<Arc<Person>> {
         let cell = self.held().get(id)?.clone();
-        cell.get()?.as_ref().ok().cloned()
+        cell.get()?.as_ref().ok().filter(|person| !person.closing.load(Ordering::SeqCst)).cloned()
     }
 
     /// Every person with a folder, removed or not.
@@ -298,16 +307,24 @@ impl People {
     }
 
     /// Close `id`'s App: its background work stopped, the requests it answers waited for, its connections logged out.
-    /// An App opening now is closed once it has. False when none was open. It blocks: call it off the runtime.
+    /// An App opening now is closed once it has. It stays in the registry, refused to whoever asks, until it has
+    /// stopped. False when none was open, or another close has it. It blocks: call it off the runtime.
     pub fn close(&self, id: &PersonId) -> bool {
-        let Some(cell) = self.held().remove(id) else { return false };
-        match cell.get_or_init(|| Err(Unopened::Closed)) {
-            Ok(person) => {
+        let Some(cell) = self.held().get(id).cloned() else { return false };
+        let closed = match cell.get_or_init(|| Err(Unopened::Closed)) {
+            Ok(person) if !person.closing.swap(true, Ordering::SeqCst) => {
                 person.stop();
                 true
             }
+            // Another close has it, and takes it out of the registry once it has stopped.
+            Ok(_) => return false,
             Err(_) => false,
+        };
+        let mut open = self.held();
+        if open.get(id).is_some_and(|held| Arc::ptr_eq(held, &cell)) {
+            open.remove(id);
         }
+        closed
     }
 
     /// Close every App open.
