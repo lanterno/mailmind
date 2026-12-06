@@ -194,3 +194,75 @@ fn the_server_keeps_its_secrets_sealed_where_the_variable_names_a_key() {
     assert!(home.join(FOLDER).join("database-key").is_file());
     assert_eq!(open(&key_file, &home).unwrap().find("database-key").unwrap().unwrap().expose(), SECRET);
 }
+
+/// A person's sealed folder under `home`, which `People` makes as `people/<id>/sealed`.
+fn person_folder(home: &Path, id: &str) -> PathBuf {
+    let person = home.join("people").join(id);
+    fs::create_dir_all(&person).unwrap();
+    person.join(FOLDER)
+}
+
+fn open_for(key_file: &Path, home: &Path, id: &str) -> SealedKeychain {
+    SealedKeychain::open_for(key_file, &person_folder(home, id), id.as_bytes(), Arc::new(Unguarded)).unwrap()
+}
+
+#[test]
+fn an_item_sealed_for_one_person_does_not_open_for_another_nor_for_the_install() {
+    let (_dir, home, key_file) = install(&"5e".repeat(32));
+    let ada = open_for(&key_file, &home, "ada");
+    ada.put("database-key", &Secret::new(SECRET.into())).unwrap();
+    let ada_file = home.join("people/ada").join(FOLDER).join("database-key");
+    assert!(ada_file.is_file());
+    #[cfg(unix)]
+    assert_eq!(mode(&home.join("people/ada").join(FOLDER)), 0o700);
+
+    // Bob's folder has no such item; Ada's file copied into it doesn't open under Bob's key, nor the install's.
+    let bob = open_for(&key_file, &home, "bob");
+    assert!(bob.find("database-key").unwrap().is_none());
+    fs::copy(&ada_file, home.join("people/bob").join(FOLDER).join("database-key")).unwrap();
+    assert_eq!(bob.find("database-key").unwrap_err(), KeychainProblem);
+    let install = open(&key_file, &home).unwrap();
+    fs::copy(&ada_file, home.join(FOLDER).join("database-key")).unwrap();
+    assert_eq!(install.find("database-key").unwrap_err(), KeychainProblem);
+
+    // Nor does an item the install sealed open for a person.
+    install.put("ai-key", &Secret::new(SECRET.into())).unwrap();
+    fs::copy(home.join(FOLDER).join("ai-key"), home.join("people/ada").join(FOLDER).join("ai-key")).unwrap();
+    assert_eq!(ada.find("ai-key").unwrap_err(), KeychainProblem);
+}
+
+#[test]
+fn a_persons_key_is_derived_the_same_way_every_time() {
+    use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
+    use ring::hkdf;
+
+    let (_dir, home, key_file) = install(&"5e".repeat(32));
+    // The next process finds what this one kept.
+    open_for(&key_file, &home, "ada").put("item", &Secret::new(SECRET.into())).unwrap();
+    assert_eq!(open_for(&key_file, &home, "ada").find("item").unwrap().unwrap().expose(), SECRET);
+
+    // And an item sealed by hand under HKDF-SHA256(install key, no salt, "mailmind person\0" + id) opens: the
+    // derivation is pinned, so no release can change it and lose every person's secrets.
+    let info = [b"mailmind person\0".as_slice(), b"ada"].concat();
+    let info = [info.as_slice()];
+    let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &[]).extract(&[0x5e_u8; 32]);
+    let key = LessSafeKey::new(UnboundKey::from(prk.expand(&info, &CHACHA20_POLY1305).unwrap()));
+    let nonce = [7u8; NONCE_LEN];
+    let mut sealed = b"sealed-by-hand".to_vec();
+    let aad = [b"mailmind sealed item\0".as_slice(), b"by-hand"].concat();
+    key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), &mut sealed).unwrap();
+    let file = [&[1u8][..], &nonce, &sealed].concat();
+    fs::write(home.join("people/ada").join(FOLDER).join("by-hand"), file).unwrap();
+    assert_eq!(open_for(&key_file, &home, "ada").find("by-hand").unwrap().unwrap().expose(), "sealed-by-hand");
+}
+
+#[test]
+fn a_persons_keychain_refuses_a_key_file_the_install_would() {
+    let (dir, home, _key_file) = install(&"5e".repeat(32));
+    let bad = dir.path().join("bad");
+    fs::write(&bad, "5e").unwrap();
+    set_mode(&bad, 0o600);
+    let refused =
+        SealedKeychain::open_for(&bad, &person_folder(&home, "ada"), b"ada", Arc::new(Unguarded)).unwrap_err();
+    assert!(refused.contains("64 hex digits"), "{refused}");
+}

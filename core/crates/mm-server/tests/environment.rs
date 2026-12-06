@@ -95,3 +95,39 @@ fn mailmind_public_name_is_declared_and_read_strictly_saying_nothing_of_its_valu
     assert!(refused.starts_with("MAILMIND_PUBLIC_NAME is not a public host name"), "{refused}");
     assert!(!refused.contains("secretive"), "{refused}");
 }
+
+#[test]
+fn a_persons_environment_keeps_only_the_variables_a_person_may_see() {
+    use mm_server::environment::{INSTALL_ONLY, PERSON_VARIABLES, VARIABLES};
+    let mut pairs: Vec<(&str, &str)> = VARIABLES.iter().map(|(name, _)| (*name, "set")).collect();
+    pairs.extend([("PATH", "/usr/bin"), ("HOME", "/home/ada"), ("TZ", "Europe/Berlin"), ("ADA_PASSWORD", "set")]);
+    let install = Environment::from_pairs(pairs);
+    let person = install.for_person();
+    for name in PERSON_VARIABLES {
+        assert_eq!(person.raw(name), Some("set"), "{name}");
+    }
+    for name in INSTALL_ONLY.into_iter().chain(["PATH", "HOME", "TZ", "ADA_PASSWORD"]) {
+        assert_eq!(person.raw(name), None, "{name}");
+    }
+    assert!(person.db_key().is_none() && person.anthropic_key().is_none());
+    let bridge = person.bridge();
+    assert!(bridge.password.is_none() && bridge.op_item.is_none());
+    // What it is read as still holds for what it keeps.
+    let person = Environment::from_pairs([("MAILMIND_PROFILE", "read-only"), ("MAILMIND_DB_KEY", "5e")]).for_person();
+    assert!(person.read_only());
+    let shown = format!("{person:?}");
+    assert!(shown.contains("MAILMIND_PROFILE") && !shown.contains("MAILMIND_DB_KEY"), "{shown}");
+}
+
+#[test]
+fn every_declared_variable_is_either_a_persons_or_the_installs_alone() {
+    use mm_server::environment::{INSTALL_ONLY, PERSON_VARIABLES, VARIABLES};
+    for (name, _) in VARIABLES {
+        let person = PERSON_VARIABLES.contains(&name);
+        let install = INSTALL_ONLY.contains(&name);
+        assert!(person != install, "{name} must be in PERSON_VARIABLES or INSTALL_ONLY, and not both");
+    }
+    for name in PERSON_VARIABLES.into_iter().chain(INSTALL_ONLY) {
+        assert!(VARIABLES.iter().any(|(declared, _)| *declared == name), "{name} is not in VARIABLES");
+    }
+}
