@@ -5,8 +5,9 @@
 //! as a quit does: it stops serving, waits briefly for the requests being answered, stops its background work, logs
 //! each kept IMAP connection out and exits 0.
 //! A second signal while it stops ends it at once. `mailmind-server db check-upgrade` tries the upgrade on a copy
-//! first, `db compact` and `db rethread` are the database's upkeep (`db_command`), and `mailmind-server page-limits`
-//! prints the limits the page holds a person to (`page_limits`).
+//! first, `db compact` and `db rethread` are the database's upkeep (`db_command`), `mailmind-server page-limits`
+//! prints the limits the page holds a person to (`page_limits`), and `mailmind-server seal ITEM` seals one of an
+//! install's secrets from standard input (`seal_command`).
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -31,6 +32,12 @@ fn main() -> ExitCode {
     {
         return mm_server::db_command::main(rest);
     }
+    // `mailmind-server seal ITEM [--replace] [--random]`: one of an install's secrets, sealed from standard input.
+    if let Some((seal, rest)) = args.split_first()
+        && seal == "seal"
+    {
+        return mm_server::seal_command::main(rest);
+    }
     // `mailmind-server page-limits [--json]`: web/src/lib/api/limits.gen.ts, as `just gen-api` writes it, or the same
     // as JSON, which the Mac app's types are written from.
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
@@ -49,8 +56,8 @@ fn main() -> ExitCode {
         Some(Ok(port)) => port,
         Some(Err(_)) => {
             eprintln!(
-                "usage: mailmind-server [port], mailmind-server db check-upgrade|compact|rethread [--db PATH], or \
-                 mailmind-server page-limits [--json]"
+                "usage: mailmind-server [port], mailmind-server db check-upgrade|compact|rethread [--db PATH], \
+                 mailmind-server page-limits [--json] or mailmind-server seal ITEM [--replace] [--random]"
             );
             return ExitCode::from(2);
         }

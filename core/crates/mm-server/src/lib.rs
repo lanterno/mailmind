@@ -54,6 +54,8 @@ mod ios_keychain;
 pub mod login_keychain;
 // The install's secrets sealed with its key, on a server with no Keychain (a webmail install).
 pub mod sealed_keychain;
+// `mailmind-server seal`: an install's secrets sealed from standard input.
+pub mod seal_command;
 // A domain's mail servers, asked of a nameserver.
 pub mod mail_hosts;
 // The model servers running on this Mac, asked for their models.
