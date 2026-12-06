@@ -463,6 +463,29 @@ fn every_person_needs_the_install_key_and_someone_to_work_on() {
 }
 
 #[test]
+fn with_no_one_left_a_gone_persons_snapshot_is_still_taken_away() {
+    let install = Install::new();
+    let to = install.home.path().join("snapshots");
+    fs::create_dir(&to).unwrap();
+    let gone = "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c";
+    fs::write(to.join(format!("{gone}.db")), b"old").unwrap();
+    fs::write(to.join("notes.txt"), b"kept").unwrap();
+    let (verdict, report) = checked(
+        &["snapshot", "--to", to.to_str().unwrap(), "--all-people"],
+        &install.environment(),
+        Arc::new(Empty::default()),
+    );
+    assert_eq!(
+        (verdict, report.as_str()),
+        (
+            Ok(Verdict::CannotRun),
+            "1 snapshots of people with no database now were taken away.\nNo person's database to work on."
+        )
+    );
+    assert!(!to.join(format!("{gone}.db")).exists() && to.join("notes.txt").exists());
+}
+
+#[test]
 fn the_program_snapshots_and_exits_with_the_verdict() {
     let home = tempfile::tempdir().unwrap();
     let to = home.path().join("snapshots");
