@@ -23,6 +23,14 @@ def every_route():
             for method, operation in item.items() if method in METHODS and not operation.get("x-front")]
 
 
+def front_routes():
+    """A webmail install's front's own routes (`x-front`): the sign-in, its way back and the sign-out, which it answers
+    before any person's App, as (method, path, operation)."""
+    return [(method.upper(), path, operation)
+            for path, item in document()["paths"].items()
+            for method, operation in item.items() if method in METHODS and operation.get("x-front")]
+
+
 def concrete(path, value=1):
     """A path a route answers, with `value` for each of its parameters."""
     return re.sub(r"\{[^}]*\}", str(value), path)

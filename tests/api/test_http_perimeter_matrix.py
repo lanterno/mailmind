@@ -10,6 +10,11 @@ perimeter's, and none of the refused ones changes anything on the mail server.
 A server with a public name (MAILMIND_PUBLIC_NAME, `named_app`) is walked as well: by that name every route answers 401
 until sign-in exists, with HSTS; a wrong name, or a right one with the wrong Origin, is refused on every route; and
 loopback still reaches its route.
+
+Each walk runs twice: on the server as one person's (`app`), and as a webmail install's in people mode with ada signed
+in (served.served_people), where the front hands each request to her App with her session's CSRF token. There the
+public name is walked too: a wrong one is refused on every route, and the right one reaches each route, with HSTS.
+test_http_people.py walks the routes with no one signed in.
 """
 import http.client
 import json
@@ -102,13 +107,16 @@ class Answer:
 
 
 def knock(app, method, path, headers):
-    """A request as the page's would be, with `headers` over it (None takes one away), and what it answered. The body of an
-    event stream, which goes on until the server stops, is left unread."""
-    sent = {"Host": f"127.0.0.1:{app.port}", "Sec-Fetch-Site": "same-origin", "X-CSRF-Token": app.csrf}
+    """A request as the page's would be, with `headers` over it (None takes one away), and what it answered: with the
+    cookies `app` keeps, a webmail person's session among them. The body of an event stream, which goes on until the
+    server stops, is left unread."""
+    sent = {"Host": f"127.0.0.1:{app.port}", "Sec-Fetch-Site": "same-origin", "X-CSRF-Token": app.csrf,
+            "Cookie": app.cookie_header()}
     body = None
     if method == "POST":
         sent.update({"Origin": app.origin, "Content-Type": "application/json"})
         body = b"{}"
+    sent = {name: value for name, value in sent.items() if value is not None}
     for name, value in headers.items():
         if value is None:
             sent.pop(name, None)
@@ -136,56 +144,71 @@ def refusals(app, walk, cases):
     return wrong
 
 
-def test_an_honest_request_reaches_every_route(app):
+ADA = "ada@example.test"
+
+
+@pytest.fixture(params=["one person", "people"])
+def walked(request, world, tiny_build, tmp_path_factory):
+    """The server the walks below are made on: as one person's (`app`), and as a webmail install's with ada signed in."""
+    if request.param == "one person":
+        with served.serving(request, world, tiny_build, tmp_path_factory, conftest.NOW, conftest._home) as server:
+            yield server
+        return
+    with served.served_people(tiny_build, tmp_path_factory, conftest.NOW, conftest._home) as server:
+        assert server.sign_in(ADA).status == 303
+        yield server
+
+
+def test_an_honest_request_reaches_every_route(walked):
     """So that a refusal below is the perimeter refusing, and not this walk missing the door."""
     walk = routes()
     assert {("GET", "/"), ("GET", "/api/events"), ("POST", "/api/send"), ("POST", "/api/cleanup/execute"),
             ("POST", "/api/ai/do-confirm")} <= set(walk)
     missed = [(method, path, r) for method, path in walk
-              if (r := knock(app, method, path, {})).refused_by_the_perimeter() or r.no_route() or r.status >= 500]
+              if (r := knock(walked, method, path, {})).refused_by_the_perimeter() or r.no_route() or r.status >= 500]
     assert missed == []
 
 
-def test_every_read_is_refused_from_anywhere_else(app, world):
+def test_every_read_is_refused_from_anywhere_else(walked, world):
     since = world.mark()
-    assert refusals(app, routes("GET"), wrong_for_any_request(app.port)) == []
+    assert refusals(walked, routes("GET"), wrong_for_any_request(walked.port)) == []
     assert world.writes(since) == []
 
 
-def test_every_read_of_the_api_is_refused_unless_the_page_asked(app):
+def test_every_read_of_the_api_is_refused_unless_the_page_asked(walked):
     api = [r for r in routes("GET") if r[1].startswith("/api/")]
-    assert refusals(app, api, wrong_for_an_api_read()) == []
+    assert refusals(walked, api, wrong_for_an_api_read()) == []
 
 
-def test_every_post_is_refused_from_anywhere_else(app, world):
+def test_every_post_is_refused_from_anywhere_else(walked, world):
     since = world.mark()
-    assert refusals(app, routes("POST"), wrong_for_any_request(app.port)) == []
+    assert refusals(walked, routes("POST"), wrong_for_any_request(walked.port)) == []
     assert world.writes(since) == []
 
 
-def test_every_post_is_refused_without_its_origin_and_its_token(app, world):
+def test_every_post_is_refused_without_its_origin_and_its_token(walked, world):
     since = world.mark()
-    assert refusals(app, routes("POST"), wrong_for_a_post()) == []
+    assert refusals(walked, routes("POST"), wrong_for_a_post()) == []
     assert world.writes(since) == []
 
 
-def test_another_sites_link_opens_the_page_and_nothing_else(app):
+def test_another_sites_link_opens_the_page_and_nothing_else(walked):
     """A top-level visit to `/` is the one thing another site may start."""
     def from_a_site(dest):
         return {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": dest}
-    page = knock(app, "GET", "/", from_a_site("document"))
+    page = knock(walked, "GET", "/", from_a_site("document"))
     assert (page.status, page.content_type.split(";")[0]) == (200, "text/html")
     others = [r for r in routes("GET") if r[1] != "/"]
-    assert refusals(app, others, [("another site's link", from_a_site("document"), CROSS_SITE)]) == []
-    assert refusals(app, routes("GET"), [(f"another site's {dest}", from_a_site(dest), CROSS_SITE)
+    assert refusals(walked, others, [("another site's link", from_a_site("document"), CROSS_SITE)]) == []
+    assert refusals(walked, routes("GET"), [(f"another site's {dest}", from_a_site(dest), CROSS_SITE)
                                          for dest in ("iframe", "embed", "script")]) == []
 
 
-def test_no_other_method_reaches_a_route(app, world):
+def test_no_other_method_reaches_a_route(walked, world):
     """Not even with every header right, on a server that would take the method further."""
     since = world.mark()
     let_through = {(method, path): r for method in ("HEAD", "PUT", "DELETE", "PATCH", "OPTIONS", "TRACE")
-                   for _, path in routes() if (r := knock(app, method, path, {"Origin": app.origin})).status < 400}
+                   for _, path in routes() if (r := knock(walked, method, path, {"Origin": walked.origin})).status < 400}
     assert let_through == {}
     assert world.writes(since) == []
 
@@ -200,28 +223,28 @@ ODD_PATHS = ("/%61pi/{0}", "/api%2F{0}", "//api/{0}", "///api/{0}", "/./api/{0}"
 ODDLY = {"GET": "accounts", "POST": "preferences"}
 
 
-def test_a_path_written_oddly_gets_no_further_from_a_typed_url(app, world):
+def test_a_path_written_oddly_gets_no_further_from_a_typed_url(walked, world):
     """The perimeter judges a path as it reads it: what it doesn't take for the API must not then run as the API."""
     since = world.mark()
     for method, word in ODDLY.items():
-        assert knock(app, method, f"/api/{word}", {}).from_a_route()
+        assert knock(walked, method, f"/api/{word}", {}).from_a_route()
     ran = [(method, path, r) for method, word in ODDLY.items() for path in (p.format(word) for p in ODD_PATHS)
-           if (r := knock(app, method, path, {"Sec-Fetch-Site": None, "X-CSRF-Token": None, "Origin": None})).from_a_route()
+           if (r := knock(walked, method, path, {"Sec-Fetch-Site": None, "X-CSRF-Token": None, "Origin": None})).from_a_route()
            or r.status >= 500]
     assert ran == []
     assert world.writes(since) == []
 
 
-def test_what_no_route_matches_is_refused_just_the_same(app):
+def test_what_no_route_matches_is_refused_just_the_same(walked):
     """What's wrong with a request is wrong before anyone asks whether a route takes it."""
-    assert refusals(app, [("GET", "/api/no-such-route"), ("GET", "/no-such-page")], wrong_for_any_request(app.port)) == []
-    assert refusals(app, [("GET", "/api/no-such-route")], wrong_for_an_api_read()) == []
-    assert refusals(app, [(method, "/api/no-such-route") for method in ("POST", "PUT", "DELETE")],
-                    [*wrong_for_any_request(app.port), *wrong_for_a_post()]) == []
-    assert knock(app, "GET", "/api/no-such-route", {}).no_route()
-    assert knock(app, "POST", "/api/no-such-route", {}).no_route()
-    assert knock(app, "GET", "/no-such-page", {}).no_route()
-    put = knock(app, "PUT", "/api/no-such-route", {"Origin": app.origin})
+    assert refusals(walked, [("GET", "/api/no-such-route"), ("GET", "/no-such-page")], wrong_for_any_request(walked.port)) == []
+    assert refusals(walked, [("GET", "/api/no-such-route")], wrong_for_an_api_read()) == []
+    assert refusals(walked, [(method, "/api/no-such-route") for method in ("POST", "PUT", "DELETE")],
+                    [*wrong_for_any_request(walked.port), *wrong_for_a_post()]) == []
+    assert knock(walked, "GET", "/api/no-such-route", {}).no_route()
+    assert knock(walked, "POST", "/api/no-such-route", {}).no_route()
+    assert knock(walked, "GET", "/no-such-page", {}).no_route()
+    put = knock(walked, "PUT", "/api/no-such-route", {"Origin": walked.origin})
     assert (put.status, put.problem()) == (501, problems.blank(501, "not implemented"))
 
 
@@ -291,3 +314,25 @@ def test_with_a_public_name_loopback_still_reaches_its_route(named_app):
     assert missed == []
     assert knock(named_app, "GET", f"/api/{ODDLY['GET']}", {}).from_a_route()
     assert knock(named_app, "POST", f"/api/{ODDLY['POST']}", {}).from_a_route()
+
+
+@pytest.fixture
+def webmail(tiny_build, tmp_path_factory):
+    """A webmail install, served by PUBLIC as every install is, with ada signed in."""
+    with served.served_people(tiny_build, tmp_path_factory, conftest.NOW, conftest._home) as server:
+        assert server.sign_in(ADA).status == 303
+        yield server
+
+
+def test_in_people_mode_a_wrong_name_is_refused_on_every_route(webmail):
+    walk = [*routes(), ("GET", "/api/no-such-route"), ("POST", "/api/no-such-route")]
+    assert refusals(webmail, walk, wrong_names(webmail.port)) == []
+
+
+def test_in_people_mode_the_public_name_reaches_every_route_with_hsts(webmail):
+    missed = [(method, path, r) for method, path in routes()
+              if (r := knock(webmail, method, path, by_the_public_name())).refused_by_the_perimeter() or r.no_route()
+              or r.status == 401 or r.headers.get("location", "").startswith("/auth/") or r.status >= 500 or r.headers.get("strict-transport-security") != HSTS]
+    assert missed == []
+    assert knock(webmail, "GET", f"/api/{ODDLY['GET']}", by_the_public_name()).from_a_route()
+    assert knock(webmail, "POST", f"/api/{ODDLY['POST']}", by_the_public_name()).from_a_route()
