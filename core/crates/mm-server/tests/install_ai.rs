@@ -350,6 +350,42 @@ fn a_preference_above_what_the_admin_lets_them_spend_is_refused() {
 }
 
 #[test]
+fn a_person_at_their_admins_limit_has_no_leave_to_go_over_it() {
+    let (url, heard) = claude(message(&json!({"text": "Hi."})));
+    let r = running(
+        Mode::Person,
+        &json!({"preferences": {"ai_enabled": true}}),
+        &[("ANTHROPIC_BASE_URL", url.as_str())],
+        &[("anthropic-api-key", INSTALL_KEY)],
+        &[],
+    );
+    // A millionth of a dollar: the first call spends it.
+    r.install_config.set_daily_limit(&person(), Some(0.000_001)).unwrap();
+    let rewrite = json!({"text": "Hello there, how are you?", "op": "shorten"});
+    assert_eq!(r.post("/api/ai/rewrite", &rewrite).status, 200);
+    assert_eq!(r.post("/api/ai/rewrite", &rewrite).status, 402);
+
+    let leave = rewrite.to_string();
+    let own = format!("127.0.0.1:{}", r.port);
+    let mut stream = TcpStream::connect(("127.0.0.1", r.port)).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    let head = format!(
+        "POST /api/ai/rewrite HTTP/1.1\r\nHost: {own}\r\nSec-Fetch-Site: same-origin\r\nOrigin: http://{own}\r\n\
+         X-CSRF-Token: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+         X-MailMind-AI-Over-Limit: allow\r\nConnection: close\r\n\r\n{leave}",
+        r.app.csrf,
+        leave.len()
+    );
+    stream.write_all(head.as_bytes()).unwrap();
+    let mut got = String::new();
+    let _ = stream.read_to_string(&mut got);
+    assert!(got.starts_with("HTTP/1.1 402 "), "{got}");
+    let problem: Value = serde_json::from_str(got.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(problem["over_limit"], json!(true), "{problem}");
+    assert_eq!(heard.lock().unwrap().len(), 1, "nothing more reached Claude on the install's key");
+}
+
+#[test]
 fn an_admins_limit_that_cant_be_a_limit_is_refused_and_a_hand_edit_reads_as_the_default() {
     let dir = tempfile::tempdir().unwrap();
     let install = InstallConfig::new(dir.path(), Arc::new(Loopback));
