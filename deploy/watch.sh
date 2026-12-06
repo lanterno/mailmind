@@ -25,7 +25,7 @@ cd "$(dirname "$0")"
 umask 077
 
 readonly EXIT_FAILED=1 EXIT_CODES=2
-# When the watch last ran, which the next counts panics from; and the lock that keeps two runs apart.
+# When the watch last ran, which the next counts panics from; and the lock that keeps two runs that ping apart.
 readonly WATCHED=.watched LOCK=.watch.lock
 # MailMind's server as the host reaches it, and how long a backup may be ago.
 readonly MAILMIND=http://127.0.0.1:8721 BACKUP_STALE_MINUTES=$((26 * 60))
@@ -78,8 +78,12 @@ mail_name=$(setting .env MAIL_NAME)
 webmail_name=$(setting .env WEBMAIL_NAME)
 [ -n "$mail_name" ] && [ -n "$webmail_name" ] || fail "deploy/.env names no MAIL_NAME or WEBMAIL_NAME"
 
-exec 9> "$LOCK"
-flock -n 9 || fail "another watch is running"
+# Only a run that pings writes .watched, so only one keeps another apart: a look with --no-ping (status.sh's) neither
+# waits for the timer's run nor shuts it out of its ping.
+if [ "$ping" = yes ]; then
+  exec 9> "$LOCK"
+  flock -n 9 || fail "another watch is running"
+fi
 
 codes=()
 raise() { codes+=("$1"); }
