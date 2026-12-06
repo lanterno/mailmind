@@ -116,6 +116,32 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   so two addresses that differ only there match one rule. No Rust string holds one: the question is whether the core
   should compare such addresses as the bytes the server sent.
 
+## The webmail
+
+Decided on 2026-12-06: one MailMind program on each customer's own server, beside its Stalwart mail server, serving
+all of that customer's people, each with their own encrypted database. People sign in through Stalwart, and the
+customer's admin adds and removes people in Stalwart's own admin page, with no step by us. The first customer pilots it.
+The phases run in order, each with a gate it must pass.
+
+- **Run on Linux** · high value · effort S · [#96](https://github.com/lanterno/mailmind/issues/96) — `MAILMIND_WEB_DIR`
+  and CI's `server` job are done. Left: a key for each person's database and the install's secrets kept without a
+  Keychain, and a container image.
+- **Answer on one public name over HTTPS** · high value · effort S · [#97](https://github.com/lanterno/mailmind/issues/97)
+  — the perimeter accepts one configured name behind a proxy that holds the certificate. Waits on #96.
+- **Sign in through Stalwart, and many people in one program** · high value · effort M ·
+  [#98](https://github.com/lanterno/mailmind/issues/98) — sessions, and each request answered from that person's
+  MailMind (`serve::answer`) and no other. Waits on #97.
+- **The customer's admin adds and removes people alone** · high value · effort M ·
+  [#99](https://github.com/lanterno/mailmind/issues/99) — a MailMind opened at first sign-in, a token login to Stalwart
+  (OAUTHBEARER, shared with #47), removal and a nightly check, an admin page, the customer's AI key with a limit per
+  person. Waits on #98.
+- **A week's pilot at the first customer** · high value · effort S ·
+  [#100](https://github.com/lanterno/mailmind/issues/100) — memory and threads per person measured, the data folders
+  in the backups. Waits on #99 and the customer's mail server.
+- **Harden before everyone is invited** · high value · effort S · [#101](https://github.com/lanterno/mailmind/issues/101)
+  — a security review of what the internet reaches, an install guide and update routine the admin follows alone,
+  monitoring. Waits on #100.
+
 ## The desktop app
 
 - **Proton Mail is the Mac app's, through Bridge** — decided on 2026-11-08. Proton offers IMAP only through its Bridge,
@@ -129,8 +155,9 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   identifier is `io.github.lanterno.mailmind`; it is signed ad hoc until there is a Developer ID (#42), and updates
   through Sparkle from the repo's GitHub Releases. Windows and Linux keep the web shell unless their measurements (#12)
   miss a budget, with a GTK4 shell in Rust as Linux's fallback.
-- **Developer ID signing and notarization** · medium value · effort S · [#42](https://github.com/lanterno/mailmind/issues/42) — Waits on the
-  owner's paid Apple Developer account.
+- **Developer ID signing and notarization** · medium value · effort S · [#42](https://github.com/lanterno/mailmind/issues/42) — A developer
+  with an Apple Developer account is on it. The `mac-release` environment and the update key's secret are set up;
+  the Apple certificate, the notary key and the release workflow are left.
 
 ## Open decisions
 
@@ -152,7 +179,9 @@ implementation.
 
 ## Next up
 
-1. **Developer ID signing** (medium) — the Mac app signed and notarized
-   ([#42](https://github.com/lanterno/mailmind/issues/42)), which waits on the owner's Apple account.
-2. **Answer a move once it is accepted** (medium) — the page waits for the mail server today
+1. **The webmail, phase 1** (high) — keys and secrets without a Keychain, and a container image
+   ([#96](https://github.com/lanterno/mailmind/issues/96)); then the phases after it in order.
+2. **Developer ID signing** (medium) — the Mac app signed and notarized
+   ([#42](https://github.com/lanterno/mailmind/issues/42)), which a developer with an Apple account is doing.
+3. **Answer a move once it is accepted** (medium) — the page waits for the mail server today
    ([#80](https://github.com/lanterno/mailmind/issues/80)); with the queue's put-back now sound, it can answer at once.
