@@ -94,6 +94,9 @@ pub(crate) struct ApiEngine {
     op: Arc<OpReads>,
     outside: Arc<dyn Outside>,
     environment: Environment,
+    /// Whether this is a webmail person's App, whose AI is reached only where the install says (`fixed_url`): the
+    /// install's key never goes to a URL the person chose.
+    person: bool,
     made: Mutex<Option<(MadeFor, Arc<dyn LanguageModel>)>>,
 }
 
@@ -159,12 +162,28 @@ impl ApiEngine {
     }
 
     /// Where `provider` is reached as chosen: the URL a person chose for it, else for Claude ANTHROPIC_BASE_URL's,
-    /// else "" for its own.
+    /// else "" for its own. In a webmail person's App, `fixed_url`'s alone, whatever they chose.
     fn chosen_url(&self, provider: AiProvider, chosen: &str) -> String {
+        if self.person {
+            return self.fixed_url(provider);
+        }
         if !chosen.is_empty() || provider != AiProvider::Anthropic {
             return chosen.to_owned();
         }
         self.environment.anthropic_base_url().unwrap_or_default()
+    }
+
+    /// Where a webmail person's App reaches `provider`, the install's key with it: Claude's own API (or the install's
+    /// ANTHROPIC_BASE_URL), OpenAI's and Gemini's. A model server on the install's machine or a service of the
+    /// person's naming is none: "", which leaves AI off.
+    fn fixed_url(&self, provider: AiProvider) -> String {
+        match provider {
+            AiProvider::Anthropic => {
+                self.environment.anthropic_base_url().unwrap_or_else(|| default_base_url(provider).to_owned())
+            }
+            AiProvider::OpenAi | AiProvider::Gemini => default_base_url(provider).to_owned(),
+            AiProvider::Local | AiProvider::Compatible => String::new(),
+        }
     }
 
     /// The language model for `made_for`, made again only when it changed.
@@ -212,7 +231,8 @@ impl ApiEngine {
         let model = self.every(provider).unwrap_or_else(|| said(mm_accounts::preferences::AI_MODEL));
         let model = if model.is_empty() { default_model(provider).to_owned() } else { model };
         let base_url = self.chosen_url(provider, &said(mm_accounts::preferences::AI_BASE_URL));
-        let base_url = if base_url.is_empty() { default_base_url(provider).to_owned() } else { base_url };
+        let base_url =
+            if base_url.is_empty() && !self.person { default_base_url(provider).to_owned() } else { base_url };
 
         let local = providers::local(provider, &base_url);
         let has_private_mail = self.file.read().map_or(true, |config| {
@@ -262,6 +282,10 @@ impl ModelLists for ApiEngine {
     }
 
     fn list(&self, provider: AiProvider, base_url: &str, key: Option<&Secret>) -> Result<Vec<String>, ModelError> {
+        // A webmail person's App asks only where the install says, which the catalog's own default may not be.
+        if self.person && base_url != self.fixed_url(provider) {
+            return Err(ModelError::new("this provider isn't offered here", None));
+        }
         let key = key.map(|k| Secret::new(k.expose().to_owned()));
         if speaks_anthropic(provider) {
             let key = key.unwrap_or_else(|| Secret::new(String::new()));
@@ -291,6 +315,8 @@ pub(crate) struct Parts {
     pub(crate) zone: Arc<dyn Zone>,
     /// The model servers on this Mac the finder asks (`Seams::local_ai`).
     pub(crate) local_ai: Arc<dyn LocalServers>,
+    /// Whether this is a webmail person's App (`Mode::Person`): its AI goes only where the install says.
+    pub(crate) person: bool,
 }
 
 /// Every AI call, and how AI stands.
@@ -348,8 +374,21 @@ impl Assistant {
     }
 
     pub(crate) fn assemble(parts: Parts, environment: &Environment) -> Assistant {
-        let Parts { database, accounts, servers, gates, folders, config, keychain, op, outside, clock, zone, local_ai } =
-            parts;
+        let Parts {
+            database,
+            accounts,
+            servers,
+            gates,
+            folders,
+            config,
+            keychain,
+            op,
+            outside,
+            clock,
+            zone,
+            local_ai,
+            person,
+        } = parts;
         let around = Arc::new(Surroundings::over(&database, folders.clone(), config.clone(), &outside, &clock, &zone));
         let engine = Arc::new(ApiEngine {
             file: config.clone(),
@@ -357,6 +396,7 @@ impl Assistant {
             op,
             outside,
             environment: environment.clone(),
+            person,
             made: Mutex::new(None),
         });
         let settings = Arc::new(AiConfig { file: config, environment_key: environment.anthropic_key().is_some() });

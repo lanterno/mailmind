@@ -322,6 +322,7 @@ impl App {
                 clock: seams.clock.clone(),
                 zone: zone.clone(),
                 local_ai: seams.local_ai.clone(),
+                person: matches!(mode, Mode::Person),
             },
             environment,
         );
