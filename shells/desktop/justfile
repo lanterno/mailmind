@@ -48,6 +48,26 @@ measure runs="5": _deps
     cd "{{here}}" && npx tauri build --bundles app
     cd "{{here}}" && node scripts/measure.mjs {{runs}}
 
+# Launch to first rows, idle memory (the app and its web view's processes) and frame times while scrolling, on the
+# release app; then judge them against budgets.toml's [desktop] (CI runs it on Windows and Linux)
+[linux, windows]
+measure runs="5": build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{here}}"
+    results="$(mktemp)"
+    trap '/bin/rm -f "$results"' EXIT
+    # Linux CI has no display: a virtual one, in which the window is shown, its page renders and its frames come.
+    run=()
+    if [ "$(uname)" = Linux ] && [ -z "${DISPLAY:-}" ]; then run=(xvfb-run -a -s "-screen 0 1280x1024x24"); fi
+    status=0
+    ${run[@]+"${run[@]}"} node scripts/measure.mjs {{runs}} 2> "$results" || status=$?
+    cat "$results" >&2
+    if [ "$status" != 0 ]; then exit "$status"; fi
+    if [ "$(uname)" = Linux ]; then prefix=linux_; else prefix=windows_; fi
+    # The judge needs only Python's standard library, so not the tests' packages (some build on no Windows).
+    cd ../.. && uv run --no-project python tests/support/budgets.py judge desktop "$results" "$prefix"
+
 # node_modules from the lockfiles, here and in the web shell, when missing or older than them
 _deps:
     cd "{{here}}" && (test node_modules/.package-lock.json -nt package-lock.json || npm ci --no-audit --no-fund)
