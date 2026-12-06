@@ -3,11 +3,13 @@
 On a real install (conftest.py says where it runs: CI's install job, whose backup.env names a folder on the runner in
 place of the install's R2 bucket, and which ran install.sh again so it switched the timer on): a person's mail in
 Stalwart and a snippet only MailMind keeps, backed up through systemd as the timer would, the install's volumes removed,
-restore.sh run into fresh ones, and both back, with each person's database passing `db check-upgrade` and the nightly
-backup switched on again.
+restore.sh run into fresh ones, and both back, with each person's database passing `db check-upgrade`, the nightly
+backup switched on again, and an address of the server the backup was taken on gone from Stalwart's allowed list.
 
 Everywhere: the repository's password is HMAC-SHA256 of "mailmind-backup-v1" under the install key's 32 bytes, as the
-scripts say, and the three scripts pass shellcheck.
+scripts say, and the three scripts pass shellcheck; and restore.sh, on stand-ins for docker, curl and provision.sh,
+puts this server's addresses on the restored Stalwart's allowed list before anything starts, through a provisioning
+Stalwart in recovery mode whose recovery admin is gone once it is done.
 """
 import hashlib
 import hmac
@@ -29,6 +31,10 @@ VOLUMES = [f"mailmind_{volume}" for volume in ("stalwart-etc", "stalwart-data", 
 SCRIPTS = ["backup.sh", "restore.sh", "backup-common.sh"]
 # How long mail sent to a person may take to be listed in their webmail.
 LISTED_WITHIN = 300
+# The reason install.sh puts the webmail's addresses on Stalwart's allowed list with (provision.sh), and an address of
+# the server a backup was taken on, from the documentation ranges.
+WEBMAIL_REASON = "MailMind's webmail"
+OLD_SERVER = "192.0.2.99"
 
 
 def run(*args, check=True, timeout=60):
@@ -66,6 +72,136 @@ def test_an_install_key_that_isn_t_one_makes_no_password(tmp_path):
 def test_the_backup_scripts_pass_shellcheck(script):
     done = subprocess.run(["shellcheck", "-x", script], cwd=DEPLOY, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stdout
+
+
+# ── restore.sh on stand-ins ───────────────────────────────────────────────────────────────────────────────────────────
+
+# docker, each call written down in $HOME/calls: none of the install's volumes is here, the provisioning Stalwart's
+# start keeps the recovery env file it was handed (in $HOME/recovery.env), and the rest answers 0.
+STAND_IN_DOCKER = """#!/usr/bin/env bash
+printf 'docker %s\\n' "$*" >> "$HOME/calls"
+case "$*" in
+  "volume inspect"*) exit 1 ;;
+  "ps "*) exit 0 ;;
+  "compose --profile provision up -d stalwart-provision") cp stalwart-recovery.env "$HOME/recovery.env" ;;
+  *"--entrypoint sh mailmind"*) cat > /dev/null; echo 'Databases put back from their snapshots: 1.' ;;
+esac
+exit 0
+"""
+
+# provision.sh: written down with what it was handed, and whether its recovery admin's file was the owner's alone.
+STAND_IN_PROVISION = """#!/usr/bin/env bash
+mode=$(ls -l "$RECOVERY_CREDS_FILE" | cut -c1-10)
+printf 'provision.sh %s %s %s %s\\n' "$1" "$STALWART_URL" "$WEBMAIL_FROM" "$mode" >> "$HOME/calls"
+"""
+
+# backup-common.sh: restic answers, and the timer is switched on in words alone.
+STAND_IN_BACKUP_COMMON = """# shellcheck shell=bash
+BACKUP_HOST=mailmind
+backup_run_folder() { mktemp -d "$HOME/run.XXXXXX"; }
+backup_password() { : > "$1"; }
+backup_restic() { shift 2; printf 'restic %s\\n' "$*" >> "$HOME/calls"; }
+backup_timer_on() { echo 'backup timer on' >> "$HOME/calls"; }
+"""
+
+# This server's addresses, and what its mail server's name resolves to, from the documentation ranges: none of them
+# the server's the backup was taken on.
+STAND_IN_HOSTNAME = """#!/usr/bin/env bash
+[ "$1" = -I ] && echo '192.0.2.10 2001:db8::10 '
+"""
+STAND_IN_GETENT = """#!/usr/bin/env bash
+[ "$1 $2" = "ahosts mail.example.test" ] || exit 2
+printf '%s\\n' '198.51.100.7    STREAM mail.example.test' '192.0.2.10      STREAM'
+"""
+
+RESTORE_ENV = """MAIL_DOMAIN=example.test
+MAIL_NAME=mail.example.test
+WEBMAIL_NAME=webmail.example.test
+ACME_EMAIL=ops@example.test
+MAILMIND_IMAGE=mailmind:test
+MAILMIND_MAIL_HOST=mail.example.test
+STALWART_PROVISION_PORT=18081
+"""
+
+
+def _program(path, text):
+    path.write_text(text)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+class StandInRestore:
+    """A copy of deploy/restore.sh and install-common.sh in a new server's folder, with the install's .env, backup.env
+    and install key, on stand-ins for docker, curl, provision.sh, backup-common.sh and this server's addresses."""
+
+    def __init__(self, tmp_path):
+        self.home = tmp_path
+        self.folder = tmp_path / "deploy"
+        (self.folder / "stalwart").mkdir(parents=True)
+        for script in ("restore.sh", "install-common.sh"):
+            shutil.copy(DEPLOY / script, self.folder / script)
+        _program(self.folder / "stalwart" / "provision.sh", STAND_IN_PROVISION)
+        (self.folder / "backup-common.sh").write_text(STAND_IN_BACKUP_COMMON)
+        (self.folder / ".env").write_text(RESTORE_ENV)
+        (self.folder / "backup.env").write_text("RESTIC_REPOSITORY=/var/tmp/repo\n")
+        (self.folder / "install-key").write_text("0" * 64 + "\n")
+        self.stand_ins = tmp_path / "bin"
+        self.stand_ins.mkdir()
+        _program(self.stand_ins / "docker", STAND_IN_DOCKER)
+        _program(self.stand_ins / "curl", "#!/usr/bin/env bash\nprintf 200\n")
+        _program(self.stand_ins / "id", "#!/usr/bin/env bash\necho 0\n")
+        _program(self.stand_ins / "sleep", "#!/usr/bin/env bash\nexit 0\n")
+        _program(self.stand_ins / "hostname", STAND_IN_HOSTNAME)
+        _program(self.stand_ins / "getent", STAND_IN_GETENT)
+
+    def run(self):
+        environment = {"PATH": f"{self.stand_ins}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.home),
+                       "TMPDIR": str(self.home)}
+        return subprocess.run(["bash", str(self.folder / "restore.sh")], capture_output=True, text=True, timeout=60,
+                              env=environment, stdin=subprocess.DEVNULL)
+
+    def calls(self):
+        calls = self.home / "calls"
+        return calls.read_text().splitlines() if calls.exists() else []
+
+    def called(self, prefix):
+        """The index of the first call that starts with `prefix`, or None."""
+        return next((i for i, call in enumerate(self.calls()) if call.startswith(prefix)), None)
+
+
+@pytest.fixture
+def restore(tmp_path):
+    if not shutil.which("bash") or not shutil.which("openssl"):
+        pytest.skip("restore.sh needs bash and openssl")
+    return StandInRestore(tmp_path)
+
+
+def test_a_restore_puts_this_server_s_addresses_on_stalwart_s_allowed_list_before_anything_starts(restore):
+    done = restore.run()
+    assert done.returncode == 0, done.stderr
+    allowed = [call for call in restore.calls() if call.startswith("provision.sh ")]
+    # This server's addresses and those its mail server's name resolves to, each once, beside loopback, from a recovery
+    # admin's file that is the owner's alone.
+    assert allowed == ["provision.sh allowed http://127.0.0.1:18081 "
+                       "127.0.0.1/32,192.0.2.10/32,2001:db8::10/128,198.51.100.7/32 -rw-------"]
+    order = [restore.called(step) for step in ("restic restore", "docker compose run --rm --no-deps -T mailmind db",
+                                               "docker compose --profile provision up -d stalwart-provision",
+                                               "provision.sh allowed", "docker compose up -d")]
+    assert None not in order and order == sorted(order), restore.calls()
+
+
+def test_the_restore_s_provisioning_stalwart_runs_in_recovery_mode_and_its_recovery_admin_is_gone_after(restore):
+    done = restore.run()
+    assert done.returncode == 0, done.stderr
+    handed = (restore.home / "recovery.env").read_text().splitlines()
+    assert [line.split("=")[0] for line in handed] == [
+        "STALWART_RECOVERY_ADMIN", "STALWART_RECOVERY_MODE", "STALWART_RECOVERY_MODE_BIND", "STALWART_RECOVERY_MODE_PORT"]
+    assert handed[1:] == ["STALWART_RECOVERY_MODE=1", "STALWART_RECOVERY_MODE_BIND=0.0.0.0",
+                          "STALWART_RECOVERY_MODE_PORT=8080"]
+    assert not (restore.folder / "stalwart-recovery.env").exists()
+    # Nor is its secret left in the run's folder, or said.
+    assert list(restore.home.glob("run.*")) == []
+    secret = handed[0].partition(":")[2]
+    assert secret and secret not in done.stdout + done.stderr
 
 
 # ── on the install ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -125,6 +261,10 @@ def test_the_install_comes_back_from_its_backup_with_its_mail_and_its_people_s_d
     for name, (full_name, secret) in sw.PEOPLE.items():
         if stalwart.account_id(name) is None:
             stalwart.create_account(name, secret, full_name)
+    # An address of the server the backup is taken on, on Stalwart's allowed list as install.sh put its own there: the
+    # restore takes it off, and puts this server's there.
+    install.admin_jmap([["x:AllowedIp/set", {"create": {"old": {
+        "address": OLD_SERVER, "reason": WEBMAIL_REASON}}}, "s"]])
     token = secrets.token_hex(4)
     subject, trigger = f"Kept through the drill {token}", f"drill{token}"
     stalwart.deliver("bob", "ada", subject)
@@ -164,6 +304,12 @@ def test_the_install_comes_back_from_its_backup_with_its_mail_and_its_people_s_d
     checked = install.compose("run", "--rm", "--no-deps", "-T", "mailmind", "db", "check-upgrade", "--all-people",
                               check=False)
     assert checked.returncode == 0, checked.stdout + checked.stderr
+    # The old server's address is gone from Stalwart's allowed list, and this one's is there (the install's webmail
+    # reaches Stalwart on 127.0.0.1); the recovery admin the restore made is gone.
+    (_, allowed, _), = install.admin_jmap([["x:AllowedIp/get", {"properties": ["address", "reason"]}, "g"]])
+    webmail = {entry["address"] for entry in allowed["list"] if entry["reason"] == WEBMAIL_REASON}
+    assert webmail == {"127.0.0.1"}, allowed
+    assert not (DEPLOY / "stalwart-recovery.env").exists()
 
     # Stalwart's mail is back in its own store, and MailMind's: ada signs in again (sessions were in memory) and finds
     # her snippet, which only her database held, and the message.
