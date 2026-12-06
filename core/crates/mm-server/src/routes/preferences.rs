@@ -46,7 +46,7 @@ async fn change(
         within_cap(app, &asked)?;
         known_zone(app, &asked)?;
         let answer = app.directory.set_preferences(&asked)?;
-        follow_zone(app, &answer);
+        follow_zone(app);
         Ok(in_force(app, answer))
     })
     .await
@@ -67,7 +67,7 @@ async fn bring_in(
     super::run(&app, &method, &uri, move |app| match held? {
         Value::Object(held) => {
             let answer = app.directory.import_preferences(&held)?;
-            follow_zone(app, &answer);
+            follow_zone(app);
             Ok(in_force(app, answer))
         }
         _ => Err(Problem::bad_request().into()),
@@ -109,13 +109,18 @@ fn known_zone(app: &App, asked: &Map<String, Value>) -> Result<(), Problem> {
     Ok(())
 }
 
-/// A webmail person's App, in the zone their preferences now keep.
-fn follow_zone(app: &App, answer: &Value) {
+/// A webmail person's App, in the zone their preferences now keep: read from the file in its turn, not from this
+/// request's answer, which a change that wrote after it but follows before it would leave in force.
+fn follow_zone(app: &App) {
     let Some(chosen) = &app.chosen_zone else {
         return;
     };
-    let name = answer.get("preferences").and_then(|p| p.get(preferences::TIME_ZONE)).and_then(Value::as_str);
-    chosen.choose(name.unwrap_or_default(), &*app.outside);
+    let kept = || {
+        let kept = app.directory.preferences().ok()?;
+        let name = kept.get("preferences").and_then(|p| p.get(preferences::TIME_ZONE)).and_then(Value::as_str);
+        Some(name.unwrap_or_default().to_owned())
+    };
+    chosen.follow(kept, &*app.outside);
 }
 
 /// The preferences' answer, its daily AI limit the one in force where the person's admin caps it.

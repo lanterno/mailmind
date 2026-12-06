@@ -5,7 +5,7 @@
 //! own while they name none. It changes as they change it, with their App open.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use mm_kernel::seams::Outside;
 use mm_kernel::zone::{Rule, Tzif, Utc, Zone};
@@ -60,12 +60,23 @@ pub fn named(name: &str, outside: &dyn Outside) -> Option<Tzif> {
 pub struct ChosenZone {
     own: Arc<dyn Zone>,
     chosen: RwLock<Option<Arc<dyn Zone>>>,
+    following: Mutex<()>,
 }
 
 impl ChosenZone {
     /// The server's own zone `own`, until a person chooses another.
     pub fn new(own: Arc<dyn Zone>) -> ChosenZone {
-        ChosenZone { own, chosen: RwLock::new(None) }
+        ChosenZone { own, chosen: RwLock::new(None), following: Mutex::new(()) }
+    }
+
+    /// From now on, the zone `kept` names as it reads the stored preference (`choose`); nothing changes when it can't
+    /// read it (None). Those that follow at once take turns, each reading after the one before has chosen, so the zone
+    /// in force is the last one stored, whichever order their writes and their follows ran in.
+    pub fn follow(&self, kept: impl FnOnce() -> Option<String>, outside: &dyn Outside) {
+        let _turn = self.following.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(name) = kept() {
+            self.choose(&name, outside);
+        }
     }
 
     /// From now on, the zone `name` names (`named`), or the server's own for "" and for a name the system has no zone
