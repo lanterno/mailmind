@@ -12,9 +12,9 @@ server, as [deploy/compose.yaml](../deploy/compose.yaml) runs them:
 
 The Mac, iPhone and Android apps reach Stalwart directly, as any mail app does.
 
-The webmail answers at `https://webmail.<customer's domain>` (#97), and every request there answers 401 until people
-sign in through Stalwart (#98); the admin's own adding of people (#99) comes after. Until then one person's MailMind is
-reached over an SSH tunnel. [Security](security.md#networked-use) says what the internet reaches, and what it doesn't.
+The webmail answers at `https://webmail.<customer's domain>`, where each person signs in through Stalwart (below), and
+the customer's admin adds and removes people in Stalwart alone ([admin-guide.md](admin-guide.md), theirs to read).
+[Security](security.md#networked-use) says what the internet reaches, and what it doesn't.
 
 ## What the server needs
 
@@ -48,9 +48,13 @@ sudo deploy/install.sh
 | `STALWART_ACME` | Optional, `on` (the default) or `off`: Let's Encrypt's certificate for IMAP and SMTP. CI sets it off. |
 | `CADDYFILE` | Optional: the Caddyfile Caddy runs, `./Caddyfile` by default. CI names `./ci/Caddyfile.internal`. |
 | `STALWART_PROVISION_PORT` | Optional: the loopback port Stalwart answers on while the install provisions it (18080). |
+| `MAILMIND_MAIL_HOST` | Optional: where the webmail reaches each person's IMAP and SMTP, `MAIL_NAME` when left out. CI names `127.0.0.1`. |
+| `MAILMIND_MAIL_IMAP_PORT` | Optional: its IMAP port, implicit TLS, 993 when left out. |
+| `MAILMIND_MAIL_SMTP_PORT` | Optional: its submission port, implicit TLS, 465 when left out. |
 
-The script asks for a name `.env` lacks and writes it there. With `INSTALL_NONINTERACTIVE=1` it asks nothing: the two
-names with a default take it, and any other missing one stops it, as any missing name does when there is no terminal.
+The script asks for a name `.env` lacks and writes it there. The mail host and its ports it never asks for: a missing
+one takes its default, written to `.env` so what the webmail reaches is there to read. With `INSTALL_NONINTERACTIVE=1`
+it asks nothing: the two names with a default take it, and any other missing one stops it, as any missing name does when there is no terminal.
 It ends with 0 when the install is ready, 1 when something it needs is missing or failed, 2 when it refuses (below),
 and 3 when everything runs but the mail server's certificate isn't issued yet: it says how to look into it.
 
@@ -69,7 +73,8 @@ A first install sets Stalwart up without its setup wizard:
    into a file.
 3. Everything starts as `compose.yaml` runs it, and the script waits, ten minutes at most, for Let's Encrypt's
    certificate on the mail server's IMAP.
-4. It shows the customer's admin's address (`admin@<domain>`) and password, **once**: give them to the customer's admin.
+4. It shows the customer's admin's address (`admin@<domain>`) and password, **once**: give them to the customer's admin,
+   with the install key and [admin-guide.md](admin-guide.md).
 
 The provisioning signs in to Stalwart as a **recovery admin**, which lives only as long as the provisioning does. Its
 password is made for the install, and reaches only a Stalwart started for that alone (the `stalwart-provision`
@@ -80,9 +85,6 @@ still names the recovery admin. The Stalwart that runs never has it.
 Then, **before anything else**, the customer's admin signs in to Stalwart's admin page, `https://mail.<domain>/admin`,
 and turns on two-factor sign-in: the page is public, so the customer's admin reaches it without us. The domain's DNS
 records are listed there, under the domain.
-
-Until sign-in comes (#98), one person's MailMind is reached through a tunnel: `ssh -L 8721:127.0.0.1:8721 <server>`,
-then http://127.0.0.1:8721, where the person's account is added at the mail server's name, port 993.
 
 ### An install made before #97
 
@@ -98,6 +100,30 @@ sudo ./install.sh
 
 `down --volumes` deletes the install's mail, its accounts and MailMind's data. The install key in `deploy/install-key`
 is kept, and the new install seals its secrets with it.
+
+## How the webmail signs people in
+
+MailMind runs in people mode on an install: `compose.yaml` hands it, beside its public name (`MAILMIND_PUBLIC_NAME`,
+`WEBMAIL_NAME`):
+
+| Variable | On an install |
+| --- | --- |
+| `MAILMIND_SIGN_IN_ISSUER` | `https://<MAIL_NAME>`: Stalwart's public name, which its ID tokens name and people's browsers sign in at. |
+| `MAILMIND_SIGN_IN_VIA` | `http://127.0.0.1:8080`: Stalwart's back channel, on the server's loopback, where MailMind asks for discovery, tokens, userinfo and the keys. |
+| `MAILMIND_SIGN_IN_CLIENT` | `mailmind-webmail`: the OAuth client the provisioning made, whose secret is sealed (`oauth-client-secret`). |
+| `MAILMIND_MAIL_HOST`, `_IMAP_PORT`, `_SMTP_PORT` | From `.env` (above): where each person's mailbox is reached. |
+
+They are the install's alone: no person's App reads them. A browser at `https://webmail.<domain>` is sent to Stalwart's
+sign-in page by its public name, and comes back with a code MailMind exchanges on the back channel for the person's
+tokens; the person's password never reaches MailMind. At the first sign-in MailMind makes the person a folder, an
+encrypted database and keys of their own, and adds their mailbox, at `MAILMIND_MAIL_HOST` on its two ports, where it logs in with the person's token
+(OAUTHBEARER, over implicit TLS), never a password. So `MAILMIND_MAIL_HOST` must be a name the mail server's certificate
+holds, Let's Encrypt's once it is issued; or `127.0.0.1`, where MailMind pins the certificate the server shows, as CI
+does. Each night, and as it starts, MailMind reads Stalwart's accounts with the read-only API key (`stalwart-api-key`)
+and closes or removes the people gone from it.
+
+Sessions are kept in MailMind's memory alone, so every restart, an update's among them, signs everyone out, and each
+person signs in again: say so to the customer's admin before an update.
 
 ## Update
 
