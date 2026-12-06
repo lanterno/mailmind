@@ -174,8 +174,11 @@ pub enum MailboxEvent {
     FlagsChanged { account: String, folder: String, changed: usize },
     /// The worker carried a queued change to its server.
     Applied { id: i64, account: String },
-    /// A change won't happen, and its message is as the server has it again.
-    Restored { id: i64, account: String },
+    /// A change won't happen, and its message is as the server has it again: what kind of change it was (`archive`,
+    /// `move`, `flag` and the rest) and why it was given back, as the tray says it (`refused`, `no_folder`, `account
+    /// removed`, `folder_gone`, or the class of the failure its last try met), so a client can say so. Neither ever
+    /// holds a person's data.
+    Restored { id: i64, account: String, kind: String, why: String },
     /// What the page hears, on the topic the event stream names it by, and what it says.
     Page { topic: Topic, data: serde_json::Value },
 }

@@ -1,7 +1,8 @@
 //! One path for a change to the mail on a server, online or offline.
 //!
 //! Accept, in one transaction: the command's row, its message out of the lists (or its flags shown) and what Undo
-//! will need. Submit: a try on the account's gate, which a click waits for only so long. Settle, under the same
+//! will need. Submit: a try on the account's gate, which a caller waits for only so long, and a person's move none of
+//! (`submit_after_answer`): it is answered once accepted, and hears the rest as events. Settle, under the same
 //! gate: `applied`, what the server's answer left and the local rows commit together. A connection failure leaves
 //! the row for the worker, which backs off and tries again, and a try that followed another asks the server first
 //! (`ServerOps::apply`), so a change applies at most once.
@@ -77,6 +78,14 @@ impl From<ServerError> for TryFailed {
     fn from(error: ServerError) -> TryFailed {
         TryFailed::Server(error)
     }
+}
+
+/// Who hears what became of a try: the person waiting on the answer (`submit`), or no one, since they were answered
+/// once the change was accepted (`submit_after_answer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Told {
+    Now,
+    Later,
 }
 
 /// What reverses a move as it is accepted: Undo's push, in the accepting block.
@@ -164,9 +173,9 @@ impl MailCommands {
         }
     }
 
-    /// The new command's row, claimed for a try now.
+    /// The new command's row, claimed for a try now. It isn't `begun` until that try opens a session: an Undo that
+    /// comes first, as one may while a try left until after the answer waits for the gate, asks no server.
     fn claim_new(&self, tx: &dyn Tx, id: i64) -> Result<Option<Command>, Fault> {
-        tx.set_begun(id, true)?;
         tx.claim(id)
     }
 
@@ -395,12 +404,26 @@ impl MailCommands {
     /// heard nothing may have left a command running on the server, so the worker waits AFTER_SILENCE before asking
     /// it. A change that won't happen leaves nothing behind, since whoever is waiting hears of it now.
     pub fn submit(&self, accepted: &Accepted) -> Result<Outcome, Fault> {
+        self.try_accepted(accepted, Told::Now)
+    }
+
+    /// A try at a change whose asker was answered once it was accepted, as `submit` tries one, but behind what a
+    /// person waits for on the gate (`Priority::AfterUser`): the next message's body is read first. No one hears what
+    /// became of it from here, so a change that won't happen is the worker's kind of refusal: to error, for the tray,
+    /// its message listed again (`give_back`), and `MailboxEvent::Restored` told, which the clients read.
+    pub fn submit_after_answer(&self, accepted: &Accepted) -> Result<Outcome, Fault> {
+        self.try_accepted(accepted, Told::Later)
+    }
+
+    fn try_accepted(&self, accepted: &Accepted, told: Told) -> Result<Outcome, Fault> {
         let Some(row) = &accepted.claimed else { return Ok(Outcome::Queued) };
         let id = row.id;
+        let priority = match told {
+            Told::Now => Priority::Interactive,
+            Told::Later => Priority::AfterUser,
+        };
         let tried = caught(|| {
-            on_gate(&*self.gates, &row.account, Priority::Interactive, Wait::For(Self::FILE_WAIT), || {
-                self.try_on_gate(id, true)
-            })
+            on_gate(&*self.gates, &row.account, priority, Wait::For(Self::FILE_WAIT), || self.try_on_gate(id, true))
         });
         let tried = match tried {
             Ok(tried) => tried,
@@ -441,7 +464,20 @@ impl MailCommands {
             Ok(Ok(outcome)) => outcome,
         };
         if outcome.wont_happen() {
-            command_ports::write(&*self.store, |tx| self.forget(tx, row))?;
+            match told {
+                Told::Now => command_ports::write(&*self.store, |tx| self.forget(tx, row))?,
+                Told::Later => {
+                    let why = command::why_given_up(outcome);
+                    self.restore(row, why)?;
+                    self.events.publish(given_back(row, why));
+                    log::warning(
+                        TAG,
+                        "#%(id)s won't apply (%(why)s); its message is listed again",
+                        &[(Field::Id, &id.to_string()), (Field::Why, why)],
+                        None,
+                    );
+                }
+            }
         }
         Ok(outcome)
     }
@@ -680,7 +716,7 @@ impl MailCommands {
                     if terminal { Self::give_back(tx, &row) } else { Ok(()) }
                 })?;
                 if terminal {
-                    self.events.publish(MailboxEvent::Restored { id, account: row.account.clone() });
+                    self.events.publish(given_back(&row, class));
                     log::warning(
                         TAG,
                         "#%(id)s unreachable (%(why)s); giving up",
@@ -701,7 +737,7 @@ impl MailCommands {
         if outcome.wont_happen() {
             let why = command::why_given_up(outcome);
             self.restore(&row, why)?;
-            self.events.publish(MailboxEvent::Restored { id, account: row.account.clone() });
+            self.events.publish(given_back(&row, why));
             log::warning(
                 TAG,
                 "#%(id)s won't apply (%(why)s); its message is listed again",
@@ -798,6 +834,11 @@ impl MailCommands {
             }
         }
     }
+}
+
+/// What tells the clients that the change `row` was given back, and why, as the tray says it.
+pub(crate) fn given_back(row: &Command, why: &str) -> MailboxEvent {
+    MailboxEvent::Restored { id: row.id, account: row.account.clone(), kind: row.kind.clone(), why: why.to_owned() }
 }
 
 /// The change queue as its worker drains it (`workers::run_forever`).

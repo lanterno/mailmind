@@ -16,7 +16,7 @@ use crate::tidy::{self, RunFiling, TidyLog};
 /// A run's moves go through the one command path, as a person's marked rows do.
 impl RunFiling for Filing {
     fn archive(&self, rows: &[(NamedCopy, bool)], group: &str) -> Result<Value, Failure> {
-        self.file_many("archive", rows, Some(group), Some(group))
+        self.file_many_now("archive", rows, Some(group), Some(group))
     }
 }
 

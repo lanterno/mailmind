@@ -62,7 +62,7 @@ impl mm_curation::ports::Filing for CurationFiling {
 
     fn trash_many(&self, rows: &[NamedCopy], group: &str) -> Result<Value, Failure> {
         let rows: Vec<(NamedCopy, bool)> = rows.iter().map(|copy| (copy.clone(), false)).collect();
-        self.filing.file_many("trash", &rows, Some(group), None)
+        self.filing.file_many_now("trash", &rows, Some(group), None)
     }
 
     fn undo_push(&self, entry: &Value, group: &str) -> Result<(), Fault> {

@@ -31,10 +31,15 @@ impl mm_mailbox::sync_ports::Events for Heard {
             MailboxEvent::FlagsChanged { account, folder, changed } => {
                 self.hub.publish(Topic::FlagsChanged, json!({"account": account, "folder": folder, "count": changed}));
             }
-            // A queued change landed, or won't: the counts and lists may differ.
-            MailboxEvent::Applied { .. } | MailboxEvent::Restored { .. } => {
+            // A queued change landed: the counts and lists may differ.
+            MailboxEvent::Applied { .. } => {
                 self.stats.invalidate();
                 self.hub.publish(Topic::CommandsChanged, json!({}));
+            }
+            // A change won't happen, and its message is back: the clients say so, in the tray's words for why.
+            MailboxEvent::Restored { kind, why, .. } => {
+                self.stats.invalidate();
+                self.hub.publish(Topic::CommandsChanged, json!({"given_back": {"op": kind, "why": why}}));
             }
             MailboxEvent::Page { topic, data } => {
                 if topic == Topic::UndoDone {

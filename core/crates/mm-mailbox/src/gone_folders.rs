@@ -61,7 +61,7 @@ impl ForgetsFolders for GoneFolders {
         })?;
         self.stats.invalidate();
         for row in &given_back {
-            self.events.publish(MailboxEvent::Restored { id: row.id, account: row.account.clone() });
+            self.events.publish(crate::commands::given_back(row, why));
         }
         if forgotten > 0 || !given_back.is_empty() {
             let data = json!({"account": account, "folder": folder, "pruned": forgotten});

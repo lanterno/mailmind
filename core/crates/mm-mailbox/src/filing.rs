@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::command::{Accepted, Outcome};
 use crate::command_ports::{self, Tokens, Tx};
-use crate::commands::{MailCommands, Withdrawn};
+use crate::commands::{MailCommands, Told, Withdrawn};
 use crate::folders::Folders;
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
 use crate::ingest::Ingest;
@@ -29,6 +29,8 @@ pub const GONE: &str = "not found";
 pub const BULK_MAX: usize = 500;
 /// The filing verbs a marked row may take.
 pub const FILING_VERBS: [&str; 3] = ["archive", "trash", "junk"];
+/// The status of a move a person was answered for once it was accepted, its try still to come.
+pub const ACCEPTED: &str = "accepted";
 /// The flags a request may set: \Deleted, \Draft and \Answered are the app's to set, never a request's.
 pub const FLAG_NAMES: [&str; 2] = ["flagged", "seen"];
 
@@ -68,6 +70,7 @@ type Said = Result<Value, Problem>;
 /// What the person hears of many moves: one the server refused went back alone, and the rest stay filed, named by
 /// their key, folder and uid as they were. With none filed, what the first raised, or NotFound with none to file. A
 /// move the worker has, queued or waiting on its account's gate, counts as queued, as it does when it is the only one.
+/// A move answered for once accepted, its try to come, counts as filed.
 pub fn of_many(
     accepted: &[(i64, Option<Accepted>)],
     results: &HashMap<i64, Said>,
@@ -91,6 +94,56 @@ pub fn of_many(
     let undoable = filed.iter().any(|(_, said)| said.get("undoable").is_some_and(crate::command::truthy));
     Ok(json!({"ok": true, "msg": if queued > 0 { "queued" } else { "filed" }, "filed": named, "count": filed.len(),
               "failed": accepted.len() - filed.len(), "queued": queued, "undoable": undoable}))
+}
+
+/// What each message a person filed answers once it is accepted, before any try (`accepted_answer`).
+fn answers_once_accepted(kind: &str, accepted: &[(i64, Option<Accepted>)]) -> HashMap<i64, Said> {
+    accepted.iter().map(|(pk, one)| (*pk, accepted_answer(kind, one.as_ref()))).collect()
+}
+
+/// What a person hears of one move once it is accepted: the verb's word, as a client says it, with the status
+/// `accepted`: its try is still to come (`Filing::try_accepted`), and what becomes of it is told as events. A resubmit
+/// of a request already accepted, or one whose claim another try has, is `queued`; one with no message to move is
+/// NotFound.
+fn accepted_answer(kind: &str, accepted: Option<&Accepted>) -> Said {
+    let Some(accepted) = accepted else { return Err(Problem::not_found(GONE)) };
+    if !accepted.created || accepted.claimed.is_none() {
+        return Ok(json!({"ok": true, "msg": "queued", "status": "queued", "undoable": false}));
+    }
+    Ok(json!({"ok": true, "msg": filed(kind), "status": ACCEPTED, "undoable": accepted.undoable}))
+}
+
+/// The answer for marked rows: `of_many`'s, with how many rows failed whole and whether any only in part.
+fn rows_said(
+    accepted: &[(i64, Option<Accepted>)],
+    results: &HashMap<i64, Said>,
+    members: &[Vec<i64>],
+    names: &std::collections::BTreeMap<i64, (i64, String, i64)>,
+) -> Result<Value, Problem> {
+    let mut said = of_many(accepted, results, names)?;
+    let (rows_failed, partial) = rows_tally(results, members);
+    said["rows_failed"] = json!(rows_failed);
+    said["partial"] = json!(partial);
+    Ok(said)
+}
+
+/// Marked rows accepted: each message with its acceptance, the messages each row stands for, and their names.
+type AcceptedRows = (Vec<(i64, Option<Accepted>)>, Vec<Vec<i64>>, std::collections::BTreeMap<i64, (i64, String, i64)>);
+
+/// Moves a person was answered for once they were accepted, whose tries are still to come: `Filing::try_accepted`
+/// runs them once that answer has gone.
+#[derive(Debug)]
+#[must_use = "a move accepted waits for its try, which try_accepted runs"]
+pub struct Accepting {
+    kind: String,
+    accepted: Vec<(i64, Option<Accepted>)>,
+}
+
+impl Accepting {
+    /// Whether no try is to come: nothing was accepted afresh.
+    pub fn is_empty(&self) -> bool {
+        !self.accepted.iter().any(|(_, one)| one.as_ref().is_some_and(|a| a.created && a.claimed.is_some()))
+    }
 }
 
 /// How marked rows came out, each standing for members of its own: a row failed if none of its messages was filed,
@@ -174,13 +227,18 @@ impl Filing {
     }
 
     /// A move accepted and committed: a try at it, what the person hears of it, and whether it landed on its server
-    /// within the request, which no worker will tell a client of.
-    fn submit_move(&self, kind: &str, accepted: Option<&Accepted>) -> Result<(Value, bool), Failure> {
+    /// within the request, which no worker will tell a client of. `told` says whether anyone waits for that answer:
+    /// with no one waiting, a refusal goes to the tray (`MailCommands::submit_after_answer`).
+    fn submit_move(&self, kind: &str, accepted: Option<&Accepted>, told: Told) -> Result<(Value, bool), Failure> {
         let Some(accepted) = accepted else { return Err(Problem::not_found(GONE).into()) };
         if !accepted.created {
             return Ok((json!({"ok": true, "msg": "queued", "status": "queued", "undoable": false}), false));
         }
-        match self.commands.submit(accepted)? {
+        let tried = match told {
+            Told::Now => self.commands.submit(accepted)?,
+            Told::Later => self.commands.submit_after_answer(accepted)?,
+        };
+        match tried {
             Outcome::Applied => {
                 self.invalidate();
                 Ok((json!({"ok": true, "msg": filed(kind), "undoable": accepted.undoable}), true))
@@ -200,8 +258,8 @@ impl Filing {
         }
     }
 
-    /// A move of one message, through the command path: what the person hears of it. One that landed within the
-    /// request tells a client (`landed`).
+    /// A move of one message a person asked for, through the command path: what they hear once it is accepted, and
+    /// its try, for `try_accepted` once that answer is on its way.
     pub fn file(
         &self,
         kind: &str,
@@ -209,15 +267,22 @@ impl Filing {
         undo_group: Option<&str>,
         mutation_id: Option<&str>,
         to: Option<&str>,
-    ) -> Result<Value, Failure> {
-        let (said, landed) = self.file_untold(kind, pk, undo_group, mutation_id, to)?;
-        if landed {
-            self.landed();
-        }
-        Ok(said)
+    ) -> Result<(Value, Accepting), Failure> {
+        let push = self.pushing(undo_group);
+        let accepted = self.commands.accept_move(kind, pk, mutation_id, Some(&push), to)?;
+        let said = accepted_answer(kind, accepted.as_ref())?;
+        Ok((said, Accepting { kind: kind.to_owned(), accepted: vec![(pk, accepted)] }))
     }
 
-    /// A move of one message as `file` makes it, telling no client: what the person hears of it, and whether it
+    /// The tries at moves a person was answered for once they were accepted (`file` and the rest), with no one
+    /// waiting on them, as filing many is tried: each tells the clients what became of it, a landing as `landed`, a
+    /// wait as the tray's (`flags_queued`) and a refusal as the worker's (`MailboxEvent::Restored`, the tray's
+    /// error). Run it once the answer has gone, on work of its own.
+    pub fn try_accepted(&self, accepting: Accepting) {
+        self.try_each(&accepting.kind, &accepting.accepted, Told::Later);
+    }
+
+    /// A move of one message, telling no client, whose try the caller waits for: what it hears of it, and whether it
     /// landed within the request. What files many one at a time (a plan, a sender's cleanup) tells once for all.
     pub fn file_untold(
         &self,
@@ -229,14 +294,14 @@ impl Filing {
     ) -> Result<(Value, bool), Failure> {
         let push = self.pushing(undo_group);
         let accepted = self.commands.accept_move(kind, pk, mutation_id, Some(&push), to)?;
-        self.submit_move(kind, accepted.as_ref())
+        self.submit_move(kind, accepted.as_ref(), Told::Now)
     }
 
     /// Trash message `pk` with nothing for Undo to reverse, as blocking its sender does: whether it went or will go.
     /// One that has gone, or that its server wouldn't take, is where it was.
     pub fn trash_now(&self, pk: i64) -> Result<bool, Fault> {
         let accepted = self.commands.accept_move("trash", pk, None, None, None)?;
-        match self.submit_move("trash", accepted.as_ref()) {
+        match self.submit_move("trash", accepted.as_ref(), Told::Now) {
             Ok((_, landed)) => {
                 if landed {
                     self.landed();
@@ -287,18 +352,18 @@ impl Filing {
         Ok(row.account)
     }
 
-    /// Move one message to a folder of its account's that a person picked.
+    /// Move one message to a folder of its account's that a person picked, as `file` does.
     pub fn move_to(
         &self,
         pk: i64,
         to: &str,
         undo_group: Option<&str>,
         mutation_id: Option<&str>,
-    ) -> Result<Value, Failure> {
+    ) -> Result<(Value, Accepting), Failure> {
         let account = self.picked_folder(pk, to)?;
-        let said = self.file("move", pk, undo_group, mutation_id, Some(to))?;
+        let filed = self.file("move", pk, undo_group, mutation_id, Some(to))?;
         self.folders.touched(&account, to)?;
-        Ok(said)
+        Ok(filed)
     }
 
     /// The messages a conversation's row stands for: its thread in its folder. One without a thread id is a
@@ -313,7 +378,7 @@ impl Filing {
 
     /// Archive, trash or move a whole conversation: every message sharing the anchor's thread in the anchor's folder.
     /// One transaction accepts them all under one undo group, so they leave the lists together and a single Undo
-    /// restores them; then each is tried on its own, and answers for itself.
+    /// restores them. The answer is once they are accepted; then each is tried on its own (`try_accepted`).
     pub fn file_thread(
         &self,
         kind: &str,
@@ -321,7 +386,7 @@ impl Filing {
         to: Option<&str>,
         undo_group: Option<&str>,
         mutation_id: Option<&str>,
-    ) -> Result<Value, Failure> {
+    ) -> Result<(Value, Accepting), Failure> {
         let account = match to {
             Some(to) => Some(self.picked_folder(pk, to)?),
             None => None,
@@ -340,12 +405,11 @@ impl Filing {
             }
             Ok((accepted, names))
         })?;
-        let results = self.try_each(kind, &accepted);
-        let said = of_many(&accepted, &results, &names)?;
+        let said = of_many(&accepted, &answers_once_accepted(kind, &accepted), &names)?;
         if let (Some(account), Some(to)) = (account, to) {
             self.folders.touched(&account, to)?;
         }
-        Ok(said)
+        Ok((said, Accepting { kind: kind.to_owned(), accepted }))
     }
 
     /// The messages a marked row stands for, none if its copy has gone.
@@ -354,27 +418,42 @@ impl Filing {
         if whole { Self::conversation_of(tx, pk) } else { Ok(vec![pk]) }
     }
 
-    /// Archive, trash or junk the marked rows as one. A row counts as failed if none of its messages was filed, and
-    /// is `partial` if some were.
+    /// Archive, trash or junk the marked rows a person marked as one: the answer once they are accepted, and their
+    /// tries, for `try_accepted`. A row counts as failed if none of its messages could be, and is `partial` if some
+    /// were.
     pub fn file_many(
         &self,
         verb: &str,
         rows: &[(NamedCopy, bool)],
         undo_group: Option<&str>,
         mutation_id: Option<&str>,
-    ) -> Result<Value, Failure> {
+    ) -> Result<(Value, Accepting), Failure> {
         self.file_rows(verb, rows, undo_group, mutation_id, None)
     }
 
-    /// Move the marked rows to a folder a person picked. A folder is one account's, so rows of two accounts are
-    /// refused whole, before any leaves a list.
+    /// File the rows as one as `file_many` does, but the caller waits for their tries (Tidy's run, a sender's
+    /// cleanup): a row counts as failed if none of its messages was filed, which a refusal counts in.
+    pub fn file_many_now(
+        &self,
+        verb: &str,
+        rows: &[(NamedCopy, bool)],
+        undo_group: Option<&str>,
+        mutation_id: Option<&str>,
+    ) -> Result<Value, Failure> {
+        let (accepted, members, names) = self.accept_rows(verb, rows, undo_group, mutation_id, None)?;
+        let results = self.try_each(verb, &accepted, Told::Now);
+        Ok(rows_said(&accepted, &results, &members, &names)?)
+    }
+
+    /// Move the marked rows to a folder a person picked, as `file_many` files them. A folder is one account's, so
+    /// rows of two accounts are refused whole, before any leaves a list.
     pub fn move_many(
         &self,
         to: &str,
         rows: &[(NamedCopy, bool)],
         undo_group: Option<&str>,
         mutation_id: Option<&str>,
-    ) -> Result<Value, Failure> {
+    ) -> Result<(Value, Accepting), Failure> {
         let accounts: HashSet<String> = command_ports::read(self.commands.store(), |tx| {
             let mut accounts = HashSet::new();
             for ((key, folder, uid), _) in rows {
@@ -395,9 +474,9 @@ impl Filing {
         }
         let account = accounts.into_iter().next().unwrap_or_default();
         self.folders.ensure_takes_filing(&account, to)?;
-        let said = self.file_rows("move", rows, undo_group, mutation_id, Some(to))?;
+        let filed = self.file_rows("move", rows, undo_group, mutation_id, Some(to))?;
         self.folders.touched(&account, to)?;
-        Ok(said)
+        Ok(filed)
     }
 
     fn file_rows(
@@ -407,13 +486,28 @@ impl Filing {
         undo_group: Option<&str>,
         mutation_id: Option<&str>,
         to: Option<&str>,
-    ) -> Result<Value, Failure> {
+    ) -> Result<(Value, Accepting), Failure> {
+        let (accepted, members, names) = self.accept_rows(verb, rows, undo_group, mutation_id, to)?;
+        let said = rows_said(&accepted, &answers_once_accepted(verb, &accepted), &members, &names)?;
+        Ok((said, Accepting { kind: verb.to_owned(), accepted }))
+    }
+
+    /// The marked rows' messages, each accepted under one undo group in one transaction: each with its acceptance,
+    /// the messages each row stands for, and their names.
+    fn accept_rows(
+        &self,
+        verb: &str,
+        rows: &[(NamedCopy, bool)],
+        undo_group: Option<&str>,
+        mutation_id: Option<&str>,
+        to: Option<&str>,
+    ) -> Result<AcceptedRows, Fault> {
         let group = match undo_group {
             Some(g) if !g.is_empty() => g.to_owned(),
             _ => format!("bulk:{}", self.tokens.hex(6)),
         };
         let push = self.pushing(Some(&group));
-        let (accepted, members, names) = command_ports::write(self.commands.store(), |tx| {
+        command_ports::write(self.commands.store(), |tx| {
             // Before any leaves a list.
             let mut members = Vec::new();
             for (named, whole) in rows {
@@ -430,18 +524,12 @@ impl Filing {
                 }
             }
             Ok((accepted, members, names))
-        })?;
-        let results = self.try_each(verb, &accepted);
-        let mut said = of_many(&accepted, &results, &names)?;
-        let (rows_failed, partial) = rows_tally(&results, &members);
-        said["rows_failed"] = json!(rows_failed);
-        said["partial"] = json!(partial);
-        Ok(said)
+        })
     }
 
     /// Moves accepted and committed: a try at each, as filing one message is, on the gate with no transaction open.
-    /// Whoever clicked waits about as long as for one: past FILE_WAIT the rest are left to the worker.
-    fn try_each(&self, kind: &str, accepted: &[(i64, Option<Accepted>)]) -> HashMap<i64, Said> {
+    /// A try takes about as long as one: past FILE_WAIT the rest are left to the worker.
+    fn try_each(&self, kind: &str, accepted: &[(i64, Option<Accepted>)], told: Told) -> HashMap<i64, Said> {
         let mut out = HashMap::new();
         let wait = i64::try_from(MailCommands::FILE_WAIT.as_micros()).unwrap_or(i64::MAX);
         let until = Moment::from_micros(self.clock.now().micros().saturating_add(wait));
@@ -454,7 +542,7 @@ impl Filing {
                     left = true;
                     json!({"ok": true, "msg": "queued", "status": status.name(), "undoable": undoable})
                 }),
-                _ => self.submit_move(kind, one.as_ref()).map(|(said, went)| {
+                _ => self.submit_move(kind, one.as_ref(), told).map(|(said, went)| {
                     landed |= went;
                     said
                 }),

@@ -13,7 +13,7 @@ use axum::http::{Method, Request, Response, Uri};
 use axum::routing::{get, post};
 use mm_kernel::errors::{Failure, Problem, READ_ONLY};
 use mm_mailbox::command_ports;
-use mm_mailbox::filing::{BULK_MAX, FILING_VERBS, FLAG_NAMES, GONE, NamedCopy};
+use mm_mailbox::filing::{Accepting, BULK_MAX, FILING_VERBS, FLAG_NAMES, GONE, NamedCopy};
 use serde_json::Value;
 
 use crate::answer;
@@ -115,11 +115,22 @@ async fn flag(State(app): State<Arc<App>>, request: Request<Body>) -> Response<B
     .await
 }
 
+/// A person's moves, answered once accepted: their tries run after the answer, as work the request set going, and
+/// the clients hear what became of them as events (`Filing::try_accepted`).
+fn answered(app: &App, filed: Result<(Value, Accepting), Failure>) -> Result<Value, Failure> {
+    let (said, accepting) = filed?;
+    if !accepting.is_empty() {
+        let filing = app.filing.clone();
+        app.work.spawn(move || filing.try_accepted(accepting));
+    }
+    Ok(said)
+}
+
 /// A move of one message by a filing verb.
 fn file_one(app: &App, fields: &Fields, kind: &str) -> Result<Value, Failure> {
     let asked = moving(fields)?;
     let pk = with_copy(app, &asked.copy)?;
-    app.filing.file(kind, pk, asked.undo_group.as_deref(), asked.mutation_id.as_deref(), None)
+    answered(app, app.filing.file(kind, pk, asked.undo_group.as_deref(), asked.mutation_id.as_deref(), None))
 }
 
 async fn archive(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
@@ -139,7 +150,7 @@ async fn move_to(State(app): State<Arc<App>>, request: Request<Body>) -> Respons
     posted(app, request, |app, fields| {
         let (asked, to) = (moving(&fields)?, fields.required_text("to")?);
         let pk = with_copy(app, &asked.copy)?;
-        app.filing.move_to(pk, to, asked.undo_group.as_deref(), asked.mutation_id.as_deref())
+        answered(app, app.filing.move_to(pk, to, asked.undo_group.as_deref(), asked.mutation_id.as_deref()))
     })
     .await
 }
@@ -149,7 +160,7 @@ fn file_thread(app: &App, fields: &Fields, kind: &str) -> Result<Value, Failure>
     let asked = moving(fields)?;
     let to = if kind == "move" { Some(fields.required_text("to")?) } else { None };
     let pk = with_copy(app, &asked.copy)?;
-    app.filing.file_thread(kind, pk, to, asked.undo_group.as_deref(), asked.mutation_id.as_deref())
+    answered(app, app.filing.file_thread(kind, pk, to, asked.undo_group.as_deref(), asked.mutation_id.as_deref()))
 }
 
 async fn thread_archive(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
@@ -189,7 +200,7 @@ async fn bulk_file(State(app): State<Arc<App>>, request: Request<Body>) -> Respo
         let verb = verb.ok_or_else(Problem::bad_request)?;
         // Junk is said of one sender's message, never a conversation.
         let rows = marked_rows(rows, verb != "junk")?;
-        app.filing.file_many(verb, &rows, undo_group, mutation_id)
+        answered(app, app.filing.file_many(verb, &rows, undo_group, mutation_id))
     })
     .await
 }
@@ -201,7 +212,7 @@ async fn bulk_move(State(app): State<Arc<App>>, request: Request<Body>) -> Respo
         let rows = fields.list("rows", bulk_row)?;
         let (undo_group, mutation_id) = (fields.text("undo_group")?, fields.text("mutation_id")?);
         let rows = marked_rows(rows, true)?;
-        app.filing.move_many(to, &rows, undo_group, mutation_id)
+        answered(app, app.filing.move_many(to, &rows, undo_group, mutation_id))
     })
     .await
 }
