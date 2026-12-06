@@ -234,10 +234,20 @@ impl Filing {
         if !accepted.created {
             return Ok((json!({"ok": true, "msg": "queued", "status": "queued", "undoable": false}), false));
         }
-        let tried = match told {
-            Told::Now => self.commands.submit(accepted)?,
-            Told::Later => self.commands.submit_after_answer(accepted)?,
-        };
+        let tried = self.try_move(accepted, told)?;
+        self.said_of(kind, accepted, tried)
+    }
+
+    /// The try at a move accepted afresh, as `told` says.
+    fn try_move(&self, accepted: &Accepted, told: Told) -> Result<Outcome, Fault> {
+        match told {
+            Told::Now => self.commands.submit(accepted),
+            Told::Later => self.commands.submit_after_answer(accepted),
+        }
+    }
+
+    /// What `submit_move` says of a try that came to `tried`, and whether it landed.
+    fn said_of(&self, kind: &str, accepted: &Accepted, tried: Outcome) -> Result<(Value, bool), Failure> {
         match tried {
             Outcome::Applied => {
                 self.invalidate();
@@ -528,19 +538,37 @@ impl Filing {
     }
 
     /// Moves accepted and committed: a try at each, as filing one message is, on the gate with no transaction open.
-    /// A try takes about as long as one: past FILE_WAIT the rest are left to the worker.
+    /// A try takes about as long as one: past FILE_WAIT the rest are left to the worker. Once one finds its verb has
+    /// no folder to go to on its account (`Outcome::NoFolder`), the rest of that account's are forgone, since each
+    /// would find the same: no server is asked again, and the one refusal is all that is told.
     fn try_each(&self, kind: &str, accepted: &[(i64, Option<Accepted>)], told: Told) -> HashMap<i64, Said> {
         let mut out = HashMap::new();
         let wait = i64::try_from(MailCommands::FILE_WAIT.as_micros()).unwrap_or(i64::MAX);
         let until = Moment::from_micros(self.clock.now().micros().saturating_add(wait));
         let (mut left, mut landed) = (false, false);
+        let mut nowhere: HashSet<String> = HashSet::new();
         for (i, (p, one)) in accepted.iter().enumerate() {
             let undoable = one.as_ref().is_some_and(|a| a.undoable);
+            let fresh = one.as_ref().filter(|a| a.created && a.claimed.is_some());
             let late = i > 0 && one.as_ref().is_some_and(|a| a.created) && self.clock.now() >= until;
-            let said = match (late, one) {
-                (true, Some(one)) => self.commands.leave_to_worker(one).map_err(Failure::from).map(|status| {
+            let said = match (late, one, fresh) {
+                (_, _, Some(one)) if nowhere.contains(&one.account) => self
+                    .commands
+                    .forgo(one)
+                    .map_err(Failure::from)
+                    .and_then(|()| self.said_of(kind, one, Outcome::NoFolder))
+                    .map(|(said, _)| said),
+                (true, Some(one), _) => self.commands.leave_to_worker(one).map_err(Failure::from).map(|status| {
                     left = true;
                     json!({"ok": true, "msg": "queued", "status": status.name(), "undoable": undoable})
+                }),
+                (false, _, Some(one)) => self.try_move(one, told).map_err(Failure::from).and_then(|tried| {
+                    if tried == Outcome::NoFolder {
+                        nowhere.insert(one.account.clone());
+                    }
+                    let (said, went) = self.said_of(kind, one, tried)?;
+                    landed |= went;
+                    Ok(said)
                 }),
                 _ => self.submit_move(kind, one.as_ref(), told).map(|(said, went)| {
                     landed |= went;

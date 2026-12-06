@@ -411,7 +411,8 @@ impl MailCommands {
     /// person waits for on the gate (`Priority::AfterUser`): the next message's body is read first. No one hears what
     /// became of it from here, so a change that won't happen is the worker's kind of refusal: to error, for the tray,
     /// its message listed again (`give_back`), and `MailboxEvent::Restored` told, which the clients read. Its undo
-    /// entry goes, as when someone waits: the Undo its asker was offered has nothing left to reverse.
+    /// entry goes, as when someone waits: the Undo its asker was offered has nothing left to reverse. One with no
+    /// folder to go to (`no_folder`) is told and then forgotten, as when someone waits, since no Retry would find one.
     pub fn submit_after_answer(&self, accepted: &Accepted) -> Result<Outcome, Fault> {
         self.try_accepted(accepted, Told::Later)
     }
@@ -469,8 +470,12 @@ impl MailCommands {
                 Told::Now => command_ports::write(&*self.store, |tx| self.forget(tx, row))?,
                 Told::Later => {
                     let why = command::why_given_up(outcome);
-                    // Its asker was offered an Undo, and is told now that it never happened: nothing to reverse.
+                    // Its asker was offered an Undo, and is told now that it never happened: nothing to reverse. No
+                    // Retry finds a folder the account hasn't, so that one leaves nothing in the tray either.
                     command_ports::write(&*self.store, |tx| {
+                        if outcome == Outcome::NoFolder {
+                            return self.forget(tx, row);
+                        }
                         Self::restore_within(tx, row, why)?;
                         Self::forget_undo(tx, row)
                     })?;
@@ -504,6 +509,13 @@ impl MailCommands {
             Err(Refused::Busy) => Err(Problem::new(Kind::Busy, "").into()),
             Err(Refused::Nested) => Err(Fault::new("NestedGate").into()),
         }
+    }
+
+    /// A move another of the same verb on its account found had nowhere to go (`Outcome::NoFolder`), and said so:
+    /// forgotten as that one was, with no server asked and nothing more told.
+    pub fn forgo(&self, accepted: &Accepted) -> Result<(), Fault> {
+        let Some(row) = &accepted.claimed else { return Ok(()) };
+        command_ports::write(&*self.store, |tx| self.forget(tx, row))
     }
 
     /// No one waits for a try at this one, as a click on many gives up in the end: the worker has it.
