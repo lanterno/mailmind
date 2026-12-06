@@ -162,6 +162,11 @@ nothing:
 - **PROXY v2 only on 127.0.0.1:8081.** Caddy reaches Stalwart's web names only there, opening each connection with a
   PROXY v2 header, which that listener takes from 127.0.0.1 alone (its trusted network). Stalwart so sees the address a
   request came from, which its own login limits and bans go by; MailMind keeps no limit by address, as it sees none.
+  Its limits on the sign-in and its way back are for everyone at once (`front`), so they shield the provider, not any
+  one person: a return that never got as far as the provider (no sign-in's cookie, a state that isn't its cookie's, the
+  provider's `error`) is refused without counting towards closing the way back, and only codes or ID tokens the
+  provider's answer failed count. Keeping one address from draining those shared limits is the proxy's and
+  Stalwart's to do, as they see the address.
   A PROXY header sent from outside reaches nothing: 443 is Caddy's, and 8081 is on loopback.
 - **The back channel stays on loopback.** Stalwart's plain HTTP listener, 127.0.0.1:8080, is MailMind's way in (sign-in
   and the API key) and the admin's SSH tunnel; nothing in the Caddyfile upstreams it, and CI checks that none does.
