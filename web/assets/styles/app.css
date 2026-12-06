@@ -14,6 +14,7 @@
 @import "../../src/app/palette.css";
 @import "focus.css";
 @import "../../src/features/settings/settings.css";
+@import "../../src/features/admin/admin.css";
 @import "../../src/app/shell.css";
 @import "../../src/features/assistant/brief.css";
 @import "pane.css";

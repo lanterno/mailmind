@@ -13,6 +13,7 @@ import { SoonPill, StatusPill } from "../features/status/Status";
 import { aiOffered } from "../lib/ai";
 import { csrfToken } from "../lib/api/client";
 import { useShell } from "../lib/api/shell";
+import { AdminButton } from "../features/admin";
 import { createStore, store, stored } from "../lib/store";
 import { shownLight } from "../lib/prefs";
 import { nextTheme, setTheme, theme, THEME_LABEL, themeSaid } from "../lib/theme";
@@ -220,6 +221,7 @@ export function TopBar({ m, readOnly }: { m: Mailbox; readOnly: boolean }) {
           <button className="tbtn icon" id="themeBtn" aria-label={`Theme: ${THEME_LABEL[current]} — switch to ${THEME_LABEL[nextTheme(current)]}`} title="Automatic, Day, Dusk or Night" onClick={() => { const t = nextTheme(current); setTheme(t); toast(themeSaid(t)); }}>
             <Icon name={light === "day" ? "sun" : light === "dusk" ? "dusk" : "moon"} />
           </button>
+          <AdminButton />
           <SignedIn shell={shell} token={csrfToken()} />
         </div>
       </div>

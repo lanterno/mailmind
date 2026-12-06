@@ -32,6 +32,7 @@ import { settingsOpen } from "../lib/settingsOpen";
 import { helpOpen } from "../features/status/Help";
 import { Guide, guideOpen } from "../features/status/Guide";
 import { Settings } from "../features/settings/Settings";
+import { Admin } from "../features/admin";
 import { Help } from "../features/status/Help";
 import { badAccounts } from "../features/status/model";
 import { AccountAlert } from "../features/status/Status";
@@ -409,6 +410,7 @@ export function App() {
       <Help legend={() => legendOf(m, ui)} ai={m.digest?.ai} onGuide={showGuide} />
       <Guide m={m} />
       <Settings />
+      <Admin />
       <Curate />
       <OverLimitDialog />
       <ConfirmDialog />

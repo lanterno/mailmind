@@ -6,7 +6,7 @@ const FEATURES = resolve(import.meta.dirname, "../src/features");
 
 // The features, bottom to top. A feature imports only those before it, so no two can import each other, and a new one
 // has to be given its place here.
-export const ORDER = ["mailbox", "attention", "compose", "curation", "discovery", "assistant", "status", "settings", "reader"];
+export const ORDER = ["mailbox", "attention", "compose", "curation", "discovery", "assistant", "status", "settings", "reader", "admin"];
 
 function inFeature(path) {
   const within = relative(FEATURES, path);
