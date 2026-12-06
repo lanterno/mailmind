@@ -587,9 +587,35 @@ fn the_same_subject_with_another_address_is_refused_and_opens_nothing() {
 #[test]
 fn a_burst_of_failed_returns_closes_the_way_back_for_a_minute() {
     let installed = Installed::new();
+    // A return that asks nothing of the provider never counts: no sign-in's cookies, a state that isn't theirs, or
+    // the provider's own error. A stranger can't close the way back for everyone with these.
+    let login = installed.ask(navigate("/auth/login", &[]));
+    let flow = set_cookies(&login);
+    let cookies: Vec<(&str, &str)> =
+        flow.iter().filter(|(_, v)| !v.is_empty()).map(|(n, v)| (n.as_str(), v.as_str())).collect();
+    for n in 0..21 {
+        let forged = match n % 3 {
+            0 => navigate("/auth/callback?code=c&state=forged", &[]),
+            1 => navigate("/auth/callback?code=c&state=forged", &cookies),
+            _ => navigate("/auth/callback?error=access_denied&state=forged", &[]),
+        };
+        assert_eq!(installed.ask(forged).status(), 400, "return {n}");
+    }
+    assert_eq!(installed.fake.asked("/auth/token"), 0);
+    assert_eq!(installed.sign_in_as("2", ADA, None).status(), 200);
+    installed.clock.0.fetch_add(61 * 1_000_000, Ordering::SeqCst);
+
+    // A return whose code the provider refuses counts.
     let mut statuses = Vec::new();
     for _ in 0..14 {
-        statuses.push(installed.ask(navigate("/auth/callback?code=c&state=forged", &[])).status().as_u16());
+        let login = installed.ask(navigate("/auth/login", &[]));
+        let flow = set_cookies(&login);
+        let state = query_of(&location(&login))["state"].clone();
+        installed.fake.route("/auth/token", 400, "{\"error\":\"invalid_grant\"}");
+        let cookies: Vec<(&str, &str)> =
+            flow.iter().filter(|(_, v)| !v.is_empty()).map(|(n, v)| (n.as_str(), v.as_str())).collect();
+        let refused = installed.ask(navigate(&format!("/auth/callback?code=c&state={state}"), &cookies));
+        statuses.push(refused.status().as_u16());
     }
     assert_eq!(statuses[0], 400);
     assert_eq!(*statuses.last().unwrap(), 429, "{statuses:?}");
