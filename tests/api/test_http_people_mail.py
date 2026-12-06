@@ -1,0 +1,100 @@
+"""A webmail person's mail, against the served program in people mode with the install's mail server on fakes
+(install_mail.served_with_mail): the fake IMAP and SMTP servers taking the token logins Stalwart's would.
+
+Each person who signs in has their mailbox provisioned there and reads it with their own token: their INBOX and no one
+else's. An access token the mail server no longer takes is refreshed and the login goes on, with no hold; a refresh the
+provider refuses (`invalid_grant`) ends the sign-in: the person's sessions end, their App closes and nothing logs in to
+their mailbox again until they sign in. A person adds no other account.
+
+test_http_people_unsubscribe.py says what a person's App reaches beyond the mail server, and tests/stalwart/test_gates.py
+holds the same against Stalwart itself.
+"""
+from urllib.parse import urlencode
+
+import pytest
+
+import conftest
+import install_mail
+import problems
+from install_mail import ADA, BOB, message, signed_in, subjects, synced
+
+# core/crates/mm-accounts/src/directory.rs: what a webmail person adding an account is told.
+ONLY_PROVISIONED = "this webmail reads only the mailbox you signed in with"
+
+
+@pytest.fixture
+def webmail(tiny_build, tmp_path_factory):
+    with install_mail.served_with_mail(tiny_build, tmp_path_factory, conftest.NOW, conftest._home) as server:
+        yield server
+
+
+def health(browser, email):
+    return next(a for a in browser.get("/api/account-health").json["accounts"] if a["account"] == email)
+
+
+def password_logins(webmail):
+    return [c for c in webmail.imap.commands if c["command"] == "LOGIN"]
+
+
+def test_each_person_reads_only_their_own_inbox(webmail):
+    webmail.imap.deliver(ADA, "INBOX", message(ADA, "For Ada alone"))
+    webmail.imap.deliver(BOB, "INBOX", message(BOB, "For Bob alone"))
+    ada = signed_in(webmail, ADA)
+    bob = signed_in(webmail, BOB)
+    synced(webmail, ada)
+    synced(webmail, bob)
+    assert subjects(ada, ADA) == ["For Ada alone"]
+    assert subjects(bob, BOB) == ["For Bob alone"]
+    # Neither's App knows the other's mailbox.
+    assert [a["email"] for a in ada.get("/api/accounts").json["accounts"]] == [ADA]
+    assert ada.get("/api/messages?" + urlencode({"account": BOB, "folder": "INBOX"})).json.get("items", []) == []
+    # Each logged in with their own token, by the mechanism asked first, and it opened their own mailbox.
+    assert {(mechanism, named, opened) for mechanism, named, opened in webmail.imap.token_logins} == {
+        ("OAUTHBEARER", ADA, ADA), ("OAUTHBEARER", BOB, BOB)}
+    assert password_logins(webmail) == [], "no password login"
+    assert health(ada, ADA)["healthy"] and health(bob, BOB)["healthy"]
+
+
+def test_an_access_token_the_server_refuses_is_refreshed_and_the_login_goes_on(webmail):
+    ada = signed_in(webmail, ADA)
+    synced(webmail, ada)
+    asked = webmail.provider.paths("POST").count("/auth/token")
+    webmail.provider.expire_access(ADA)
+    webmail.imap.deliver(ADA, "INBOX", message(ADA, "After the refresh"))
+    synced(webmail, ada)
+    assert subjects(ada, ADA) == ["After the refresh"]
+    assert webmail.provider.paths("POST").count("/auth/token") == asked + 1, "the token was refreshed, once"
+    refused = [named for _, named, opened in webmail.imap.token_logins if opened is None]
+    assert refused == [ADA], "the old token was tried once and refused"
+    assert health(ada, ADA)["healthy"], "no hold"
+    assert ada.get("/api/accounts").status == 200, "she is still signed in"
+
+
+def test_a_grant_the_provider_ends_signs_the_person_out_and_nothing_logs_in_for_them(webmail):
+    ada = signed_in(webmail, ADA)
+    bob = signed_in(webmail, BOB)
+    synced(webmail, ada)
+    assert webmail.open_apps() == 2
+    webmail.provider.expire_tokens(ADA)         # her access and refresh tokens alike: the refresh is invalid_grant
+    synced(webmail, ada)
+    assert ada.get("/api/accounts").status == 401, "her sessions ended"
+    assert webmail.open_apps() == 1, "her App closed; bob's didn't"
+    tried = len(webmail.imap.token_logins)
+    assert bob.get("/api/accounts").status == 200
+    synced(webmail, bob)
+    assert [named for _, named, _ in webmail.imap.token_logins[tried:]] == [BOB], "nothing logged in for her"
+    # Signed in again, her mailbox is read again.
+    webmail.imap.deliver(ADA, "INBOX", message(ADA, "Back again"))
+    again = signed_in(webmail, ADA)
+    synced(webmail, again)
+    assert subjects(again, ADA) == ["Back again"]
+
+
+def test_a_person_adds_no_other_account(webmail):
+    ada = signed_in(webmail, ADA)
+    asked = {"email": "other@example.test", "type": "imap", "host": "127.0.0.1", "port": webmail.imap.port,
+             "starttls": False, "credential": {"style": "keychain", "value": "a-password-0000"}}
+    r = ada.post("/api/accounts/add", asked)
+    assert (r.status, r.json) == (400, problems.refused(ONLY_PROVISIONED))
+    assert [a["email"] for a in ada.get("/api/accounts").json["accounts"]] == [ADA]
+    assert password_logins(webmail) == [], "nothing tried the other account"

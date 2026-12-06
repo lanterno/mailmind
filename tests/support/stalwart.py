@@ -226,6 +226,47 @@ class Stalwart:
             s.sendmail(address(sender), [address(to)], message)
 
 
+class SignIn:
+    """Stalwart as the provider the served program signs people in through (served.served_install): its issuer, and a
+    browser's sign-in, headless, through it. Stalwart sends each sign-in back to the redirect URI it was provisioned
+    with, on the webmail's public name; the browser here comes back to the served program's origin, which it is told as
+    it starts (`send_back_to`), as that name would take it there through the install's proxy."""
+
+    issuer = ISSUER
+
+    def __init__(self, stalwart):
+        self.stalwart = stalwart
+        self.back_to = None
+
+    def send_back_to(self, origin):
+        self.back_to = origin
+
+    def sign_in(self, browser, name, secret=None):
+        """`name` signed in on `browser` (an app_client.AppClient): /auth/login, Stalwart's /api/auth for the
+        authorization request it was sent to (authCode, then authConsent if it asks), and the way back. Returns
+        (status, what Stalwart said) where Stalwart refused, else the way back's answer."""
+        from app_client import NAVIGATION
+        login = browser.navigate("/auth/login")
+        assert login.status == 302, f"/auth/login answered {login.status}"
+        authorize = urllib.parse.urlsplit(login.headers["location"])
+        assert f"{authorize.scheme}://{authorize.netloc}" == ISSUER, "the sign-in went elsewhere"
+        status, answer = post_json(self.stalwart.url + "/api/auth", {
+            "type": "authCode", "accountName": address(name), "accountSecret": secret or password(name),
+            "query": authorize.query})
+        if status == 200 and answer.get("type") == "consentRequired":
+            status, answer = post_json(self.stalwart.url + "/api/auth", {
+                "type": "authConsent", "token": answer["token"], "query": authorize.query, "consent": True})
+        if status != 200 or answer.get("type") != "authenticated":
+            return status, answer
+        back = urllib.parse.urlsplit(answer["location"])
+        assert f"{back.scheme}://{back.netloc}{back.path}" == REDIRECT_URI, "Stalwart sent the sign-in elsewhere"
+        returned = browser.get(f"{back.path}?{back.query}", headers={"X-CSRF-Token": None, **NAVIGATION,
+                                                                    "Sec-Fetch-Site": "same-site"})
+        if returned.status in (200, 303):
+            browser.csrf = browser.page_token()
+        return returned
+
+
 def sasl_oauthbearer(user, token):
     return f"n,a={user},\x01auth=Bearer {token}\x01\x01"
 
