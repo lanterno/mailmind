@@ -38,6 +38,8 @@ pub mod real;
 pub mod routes;
 pub mod schema;
 pub mod serve;
+// Webmail sign-in sessions, in memory, and the rate limits on them and on the sign-in.
+pub mod sessions;
 mod sync_wiring;
 mod wiring;
 // Discovery's, Curation's and Attention's use cases bound, and a POST's body as their routes read it.
