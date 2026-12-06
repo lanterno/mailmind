@@ -143,12 +143,17 @@ final class ListKeysTests: XCTestCase {
         XCTAssertEqual(archived(), 1, "and nothing is filed")
         XCTAssertEqual(trashed(), 1)
 
-        // From the window behind the list, a key nothing took goes on to the list as the key it stands on.
+        // From the window behind the list, a key nothing took goes on to the list as the key it stands on. Sent's
+        // rows are read first, as a person sees them before pressing j there: pressed while they were still on their
+        // way (a loaded runner), j had no rows to move through and the test failed now and then.
         XCTAssertTrue(window.makeFirstResponder(host))
+        let sent = try XCTUnwrap(app.list)
+        await until { sent.total > 0 && sent.copy(at: 0) != nil }
         let before = app.selection.copy
         window.sendEvent(try KeyLayouts.event("ت", 38, in: window))
-        try await Task.sleep(for: .milliseconds(50))
-        XCTAssertNotEqual(app.selection.copy, before, "ت moves the list, as j does")
+        let moved = try XCTUnwrap(app.selection.copy, "ت opens a row, as j does")
+        XCTAssertNotEqual(moved, before, "ت moves the list, as j does")
+        XCTAssertNotNil(sent.position(of: moved), "to one of Sent's rows")
         XCTAssertTrue(window.firstResponder === table, "and the list has the keyboard")
         window.contentView = nil
     }
