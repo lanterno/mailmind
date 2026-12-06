@@ -83,6 +83,7 @@ def test_someone_the_provider_disables_is_signed_out_with_their_stream_and_their
     webmail.sign_in(ADA)
     bob = signed_in(webmail, BOB)
     assert webmail.post("/api/preferences", {"draft_ahead": True}).status == 200
+    assert webmail.open_apps() == 2
     listening = Stream(webmail)
     try:
         assert listening.status == 200
@@ -99,7 +100,11 @@ def test_someone_the_provider_disables_is_signed_out_with_their_stream_and_their
     assert webmail.get("/api/accounts").status == 401
     assert bob.get("/api/accounts").status == 200, "bob is still let in"
     with open(webmail.log_path, encoding="utf-8", errors="replace") as log:
-        assert "people were signed out" in log.read(), "the front ended her and closed her App"
+        assert "people were signed out" in log.read(), "the front ended her"
+    # Her App is closed just after her stream ends; bob's stays open.
+    while (open_apps := webmail.open_apps()) != 1 and time.monotonic() < deadline + 10:
+        time.sleep(0.1)
+    assert open_apps == 1, "her App was closed and bob's was not"
     # While she is disabled she can't sign in; once she is let in again her App opens again over what she kept.
     assert webmail.sign_in(ADA).status == 401
     webmail.provider.enable(ADA)

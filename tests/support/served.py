@@ -58,7 +58,8 @@ sends: requests, and a worker's pass when it says (`work`).
 `served_people` starts it as a webmail install's instead (people mode): MAILMIND_SIGN_IN_ISSUER names the suite's fake
 provider (fakes/oidc_server.py), and its home holds only the install's key and the people who sign in, each in a folder
 of their own with a database of their own (no MAILMIND_DB_KEY). Nobody is signed in as it starts: a test signs a person
-in (`sign_in`, app_client.py), and its requests then carry their session. It answers `clock`, `settle` and `check`.
+in (`sign_in`, app_client.py), and its requests then carry their session. It answers `clock`, `settle`, `check`, and
+`open`, which answers `open <n>`: how many people's Apps are open (`open_apps`).
 """
 import contextlib
 import json
@@ -193,6 +194,13 @@ class Served(AppClient):
     def sign_in(self, email, password=None, next_path=None, provider=None):
         """`email` signed in through the fake provider this server signs people in through (app_client.py's)."""
         return super().sign_in(provider or self.provider, email, password, next_path)
+
+    def open_apps(self):
+        """In people mode, how many people's Apps are open."""
+        said = self.answer("open")
+        if not said.startswith("open "):
+            raise AssertionError(f"open: {said}")
+        return int(said.split(" ", 1)[1])
 
     def asked(self):
         """Each name a route read of a request since the last call, as {(method, path, "body" or "query", name)}."""
