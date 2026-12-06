@@ -138,11 +138,15 @@ struct DocumentHub: View {
     }
 
     private func look(at doc: API.Document) {
-        guard let calls = mailbox.calls, let target = doc.preview ?? Optional(doc.url) else { return }
+        // The file itself, as the reader's cards show one: Quick Look draws an image or a PDF out of the app's process.
+        // `preview` is the page's, a document for a frame that allows nothing, and only says one is offered.
+        guard let calls = mailbox.calls else { return }
         Task {
             do {
-                let file = try await calls.bytes(at: target)
-                looking = try PreviewFiles.write(file.data, named: Self.safeName(doc.filename))
+                let file = try await calls.bytes(at: doc.url)
+                let url = try PreviewFiles.write(file.data, named: Self.safeName(doc.filename))
+                AttachmentsRow.quarantine(url)
+                looking = url
             } catch {
                 mailbox.say(String(localized: "Couldn’t preview the file"), detail: (error as? Problem)?.detail)
             }
