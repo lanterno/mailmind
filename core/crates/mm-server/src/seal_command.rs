@@ -7,7 +7,10 @@
 //!
 //! The items are a closed set (`ITEMS`): the OAuth client's secret and the Stalwart API key, which the install's
 //! provisioning makes, and the salt people's ids are drawn with, which `--random` makes of 32 random bytes (written as
-//! 64 hex digits) and which then takes nothing on standard input. The install's AI key is the admin page's to set.
+//! 64 hex digits) and which then takes nothing on standard input. To see that it is given nothing, `--random` reads
+//! standard input where it isn't a terminal, and waits until a byte or its end comes: a caller whose standard input
+//! stays open (`docker compose run`, which forwards it as a pipe) gives it /dev/null, as install.sh does. The
+//! install's AI key is the admin page's to set.
 //!
 //! An item already sealed is kept unless `--replace` says otherwise. It exits 0 when the item was sealed, 1 when it
 //! couldn't be (the install's key or its sealed folder can't be read), 2 when what was asked isn't a seal it makes
@@ -206,6 +209,7 @@ fn unkept() -> Refused {
 }
 
 /// 32 random bytes as 64 hex digits, refused when standard input gives anything: a secret given there would be lost.
+/// It waits for a byte or the end of `input`, so a caller with nothing to give closes it (/dev/null).
 fn random(input: Option<&mut dyn Read>) -> Result<Secret, Refused> {
     if let Some(input) = input {
         let mut byte = Zeroizing::new([0u8; 1]);
