@@ -4,7 +4,6 @@ Linux alone (CI's runners); `id` is a stand-in too, so it runs as no one in part
 """
 import os
 import pathlib
-import shutil
 import signal
 import subprocess
 import sys
@@ -24,6 +23,13 @@ case "$1 $2" in
   "volume inspect") cat "$STATE/data" ;;
   *) exit 2 ;;
 esac
+"""
+NAMED_SERVER = """
+import time
+with open("/proc/self/comm", "w") as comm:
+    comm.write("mailmind-server")
+print("ready", flush=True)
+time.sleep(600)
 """
 
 
@@ -54,15 +60,17 @@ def stand_in(tmp_path):
     bin_.mkdir()
     _program(bin_ / "docker", STAND_IN_DOCKER)
     _program(bin_ / "id", "#!/usr/bin/env bash\necho 0\n")
-    # A process named as MailMind's server is: a copy of sleep under that name.
-    server = tmp_path / "mailmind-server"
-    shutil.copy(shutil.which("sleep"), server)
-    process = subprocess.Popen([str(server), "600"])
+    # A process named as MailMind's server is: Python, naming itself through /proc, then saying so. Not a copy of sleep
+    # under that name: where coreutils is one program that runs as what it is called (uutils', Ubuntu 26.04's), that copy
+    # ends at once and stays a zombie with the name and no memory, and measure.sh reads it as a server that is up.
+    process = subprocess.Popen([sys.executable, "-c", NAMED_SERVER], stdout=subprocess.PIPE, text=True)
+    assert process.stdout.readline() == "ready\n", "the stand-in for MailMind's server didn't start"
     (state / "pid").write_text(str(process.pid))
     env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", STATE=str(state), MEASURE_EVERY="1")
     yield state, env
     process.kill()
     process.wait()
+    process.stdout.close()
 
 
 def test_a_minute_the_server_is_down_is_a_line_with_its_fields_empty_and_sampling_goes_on(stand_in, tmp_path):
