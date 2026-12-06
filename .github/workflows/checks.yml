@@ -1,6 +1,7 @@
 # What `just verify` runs that the served and clients workflows don't: the lint of the tests, every test but the
 # browser's (the API suite against the server as a program, and the harness's own), the IMAP session's contract on a
-# real server (which `just verify` leaves to this job: it needs Docker), the page's checks and its Vitest suites,
+# real server (which `just verify` leaves to this job: it needs Docker), the facts the webmail relies on in a real
+# Stalwart (Docker too), the page's checks and its Vitest suites,
 # the webmail's image built and run on Linux, and the audit of every lockfile. Each is a job of its own, side by side,
 # so one failing never hides another.
 # The audit also runs each Monday, since a lockfile that hasn't changed can still pin something newly known to be
@@ -106,6 +107,28 @@ jobs:
 
       - name: The session's contract, on Dovecot in Docker and on the fake
         run: just test-dovecot
+
+  # The real Stalwart the webmail signs people in with and reads their mail from, in Docker, provisioned as an install
+  # is by deploy/stalwart/provision.sh: the facts the webmail relies on (tests/stalwart).
+  stalwart:
+    name: stalwart (the webmail's facts, on Stalwart in Docker)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        with:
+          tool: just@1.59.0,uv@0.13.5
+
+      - name: The tests' Python packages
+        run: uv sync --frozen
+
+      - name: Stalwart, provisioned, and the tests marked stalwart
+        run: just test-stalwart
 
   web:
     name: web (types, lint, Vitest)
