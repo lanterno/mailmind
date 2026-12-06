@@ -90,9 +90,10 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   (`shells/android/app/build.gradle.kts`, the Kotlin package in `core/crates/mm-ffi/uniffi.toml`); the Apple app is
   `io.github.lanterno.mailmind`. Android's needs the domain and the entity the store listings will name (#27).
 - **Sign in with Google and Microsoft** · high value · effort L · [#47](https://github.com/lanterno/mailmind/issues/47) — Sign in in the browser, as Spark
-  does, in place of an App Password: OAuth for an installed app, the token in the Keychain, XOAUTH2 in `mm-imap` and
-  `mm-smtp`. Microsoft can come first; Google waits on the owner: a Cloud project, restricted-scope verification for
-  `https://mail.google.com/` (and perhaps the Gmail API in place of IMAP), and possibly a yearly security assessment.
+  does, in place of an App Password: OAuth for an installed app and the token in the Keychain. `mm-imap` and `mm-smtp`
+  already log in with a token, by OAUTHBEARER or XOAUTH2, as the webmail does. Microsoft can come first; Google waits
+  on the owner: a Cloud project, restricted-scope verification for `https://mail.google.com/` (and perhaps the Gmail API
+  in place of IMAP), and possibly a yearly security assessment.
 - **A removed account's mail stays in the backups** · medium value · effort S ·
   [#60](https://github.com/lanterno/mailmind/issues/60) — Removing an account can delete its mail from the database,
   but `backups/` keeps it: the copy before each upgrade until newer ones replace it (the newest three are kept), and a
@@ -128,13 +129,9 @@ page, with no step by us. The first customer pilots it. The phases run in order,
   sealing its secrets, the image (`deploy/Dockerfile`), the compose file with Stalwart and `deploy/install.sh` are done,
   and CI builds and runs the image. Left: the gate, one person's MailMind on a Linux server against a test Stalwart,
   reached over an SSH tunnel.
-- **The customer's admin adds and removes people alone** · high value · effort M ·
-  [#99](https://github.com/lanterno/mailmind/issues/99) — a MailMind opened at first sign-in, a token login to Stalwart
-  (OAUTHBEARER, shared with #47), removal and a nightly check, an admin page, the customer's AI key with a limit per
-  person. Waits on #96.
 - **A week's pilot at the first customer** · high value · effort S ·
   [#100](https://github.com/lanterno/mailmind/issues/100) — memory and threads per person measured, the data folders
-  in the backups. Waits on #99 and the customer's mail server.
+  in the backups. Waits on #96 and the customer's mail server.
 - **Harden before everyone is invited** · high value · effort S · [#101](https://github.com/lanterno/mailmind/issues/101)
   — a security review of what the internet reaches, an install guide and update routine the admin follows alone,
   monitoring. Waits on #100.
