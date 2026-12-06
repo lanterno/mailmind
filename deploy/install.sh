@@ -59,6 +59,9 @@ trap 'printf "install: a step failed (line %s): what it said above says why\n" "
 say() { printf '%s\n' "$@"; }
 fail() { local code=$1; shift; printf 'install: %s\n' "$*" >&2; exit "$code"; }
 
+# shellcheck source=install-common.sh source-path=SCRIPTDIR
+. ./install-common.sh
+
 for program in docker openssl curl; do
   command -v "$program" > /dev/null || fail "$EXIT_FAILED" "$program isn't installed"
 done
@@ -68,15 +71,6 @@ docker compose version > /dev/null 2>&1 || fail "$EXIT_FAILED" "Docker's compose
 # --- The names, from deploy/.env ---------------------------------------------------------------------------------
 
 [ -f .env ] || touch .env
-# A setting's value in .env, or in the file $2 (the last line that sets it), without quotes around it. .env is read,
-# never run.
-setting() {
-  local value
-  value=$(sed -n "s/^$1=//p" "${2:-.env}" | tail -1)
-  value=${value#[\"\']}
-  value=${value%[\"\']}
-  printf '%s' "$value"
-}
 
 # A name in DNS's form: lowercase letters, digits and hyphens, in two labels or more.
 is_name() { [[ $1 =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$ ]]; }
@@ -127,22 +121,6 @@ kept MAILMIND_MAIL_HOST is_host "$MAIL_NAME"
 kept MAILMIND_MAIL_IMAP_PORT is_port 993
 kept MAILMIND_MAIL_SMTP_PORT is_port 465
 chmod 600 .env
-
-# The addresses the webmail reaches Stalwart's IMAP and SMTP from, which Stalwart never bans for failed logins
-# (provision.sh's WEBMAIL_FROM): every person's come from them, so one person's token that stopped working must not shut
-# the rest out. Loopback; and unless the webmail goes to 127.0.0.1, every address this server has and every one
-# MAILMIND_MAIL_HOST resolves to, since a connection to this server's own public name leaves from one of them.
-webmail_from=127.0.0.1/32
-mail_host=$(setting MAILMIND_MAIL_HOST)
-if [ "$mail_host" != 127.0.0.1 ]; then
-  read -ra own <<< "$(hostname -I 2> /dev/null || true)"
-  read -ra resolved <<< "$( (getent ahosts "$mail_host" 2> /dev/null || true) | awk '{print $1}' | sort -u | tr '\n' ' ')"
-  for address in "${own[@]}" "${resolved[@]}"; do
-    [[ $address =~ ^[0-9A-Fa-f.:]+$ ]] || continue
-    case $address in *:*) address+=/128 ;; *) address+=/32 ;; esac
-    case ,$webmail_from, in *,"$address",*) ;; *) webmail_from+=",$address" ;; esac
-  done
-fi
 
 # --- The images ----------------------------------------------------------------------------------------------------
 
@@ -214,29 +192,6 @@ backups_on() {
 backup_common() {
   # shellcheck source=backup-common.sh source-path=SCRIPTDIR
   [ -n "${BACKUP_HOST:-}" ] || . ./backup-common.sh
-}
-
-# The watch (watch.sh), once deploy/monitor.env says how it reports (monitor.env.example): its systemd service and
-# timer written for this folder, and the timer on, every five minutes. Without monitor.env, nothing; without systemd,
-# said.
-watch_on() {
-  local here unit
-  [ -f monitor.env ] || return 0
-  chmod 600 monitor.env
-  if ! command -v systemctl > /dev/null; then
-    say "deploy/monitor.env is here, but this server has no systemd: run deploy/watch.sh every five minutes some other way."
-    return 0
-  fi
-  here=$(pwd -P)
-  [[ $here =~ ^/[A-Za-z0-9._/-]+$ ]] || fail "$EXIT_FAILED" "the watch's units can't name this folder: $here"
-  for unit in mailmind-watch.service mailmind-watch.timer; do
-    sed "s|@DEPLOY@|$here|g" "systemd/$unit" > "/etc/systemd/system/$unit.new"
-    chmod 644 "/etc/systemd/system/$unit.new"
-    mv "/etc/systemd/system/$unit.new" "/etc/systemd/system/$unit"
-  done
-  systemctl daemon-reload
-  systemctl enable --now mailmind-watch.timer 2> /dev/null
-  say "The watch is on, every five minutes (deploy/status.sh says what it finds)."
 }
 
 # --- An update ---------------------------------------------------------------------------------------------------
@@ -420,26 +375,6 @@ fi
 
 images
 
-# The containers of the provisioning Stalwart, however many there are.
-provisioning() { docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=stalwart-provision"; }
-
-drop_provisioning() {
-  local id
-  for id in $(provisioning); do docker rm -f -v "$id" > /dev/null; done
-  /bin/rm -f stalwart-recovery.env
-}
-
-# Stops unless the recovery admin is gone: its file, and from every container's environment.
-recovery_admin_gone() {
-  local id
-  [ ! -e stalwart-recovery.env ] || fail "$EXIT_FAILED" "deploy/stalwart-recovery.env is still there"
-  for id in $(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT"); do
-    if docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -q '^STALWART_RECOVERY_ADMIN='; then
-      fail "$EXIT_FAILED" "a container still holds STALWART_RECOVERY_ADMIN: $id"
-    fi
-  done
-}
-
 secrets=$(mktemp -d)
 # shellcheck disable=SC2064 # $secrets is fixed now, and must go however this ends, with the recovery admin
 trap "/bin/rm -rf '$secrets'; drop_provisioning" EXIT
@@ -464,8 +399,9 @@ until [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/healthz/live")" = 200 ];
   sleep 1
 done
 
+allowed_from=$(webmail_from)
 export STALWART_URL="$url" MAIL_DOMAIN MAIL_NAME WEBMAIL_NAME ACME_EMAIL STALWART_ACME="$acme" ADMIN_NAME=admin \
-  WEBMAIL_FROM="$webmail_from" \
+  WEBMAIL_FROM="$allowed_from" \
   ADMIN_PASSWORD_FILE="$secrets/admin-password" CLIENT_SECRET_FILE="$secrets/client-secret" \
   RECOVERY_CREDS_FILE="$secrets/recovery"
 # The API key comes out on file descriptor 3, straight into the seal: it is never written down here.
