@@ -836,6 +836,234 @@
     "title": "Addressee",
     "type": "object"
    },
+   "AdminAiKey": {
+    "additionalProperties": false,
+    "description": "Whether the install's AI key is set now; never the key.",
+    "properties": {
+     "ai_key_set": {
+      "title": "Ai Key Set",
+      "type": "boolean"
+     },
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok",
+     "ai_key_set"
+    ],
+    "title": "AdminAiKey",
+    "type": "object"
+   },
+   "AdminAiKeyBody": {
+    "description": "The install's AI key, as typed or pasted: one line, at most 512 characters.",
+    "properties": {
+     "key": {
+      "title": "Key",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key"
+    ],
+    "title": "AdminAiKeyBody",
+    "type": "object"
+   },
+   "AdminLimitBody": {
+    "description": "Whose daily AI limit, by their address, and the dollars it is (above 0, at most 1000), or null for the install's default.",
+    "properties": {
+     "daily_limit_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Daily Limit Usd"
+     },
+     "email": {
+      "title": "Email",
+      "type": "string"
+     }
+    },
+    "required": [
+     "email",
+     "daily_limit_usd"
+    ],
+    "title": "AdminLimitBody",
+    "type": "object"
+   },
+   "AdminLimitSet": {
+    "additionalProperties": false,
+    "description": "The person's daily AI limit now in force, in dollars.",
+    "properties": {
+     "ai_daily_limit_usd": {
+      "title": "Ai Daily Limit Usd",
+      "type": "number"
+     },
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok",
+     "ai_daily_limit_usd"
+    ],
+    "title": "AdminLimitSet",
+    "type": "object"
+   },
+   "AdminPeople": {
+    "additionalProperties": false,
+    "description": "The install's people as its directory lists them (`complete` false when the listing couldn't be had whole), what everyone may spend on AI in a day unless the admin set otherwise, how many days a removed person's mail is kept, and whether the install's AI key is set.",
+    "properties": {
+     "ai_daily_limit_usd_default": {
+      "title": "Ai Daily Limit Usd Default",
+      "type": "number"
+     },
+     "ai_key_set": {
+      "title": "Ai Key Set",
+      "type": "boolean"
+     },
+     "complete": {
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/AdminPerson"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "retention_days": {
+      "title": "Retention Days",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "people",
+     "complete",
+     "ai_daily_limit_usd_default",
+     "retention_days",
+     "ai_key_set"
+    ],
+    "title": "AdminPeople",
+    "type": "object"
+   },
+   "AdminPerson": {
+    "additionalProperties": false,
+    "description": "One person the install's directory lists (`routes::admin`): their address, whether they hold the built-in Admin role or are disabled, whether their mail is open here now, whether every account of theirs syncs well (null while their mail isn't open, or holds no account), the bytes their mail takes and may take (null: no limit of its own), what their AI cost today in micro-dollars (null while their mail isn't open) and the most they may spend on AI in a day.",
+    "properties": {
+     "admin": {
+      "title": "Admin",
+      "type": "boolean"
+     },
+     "ai_daily_limit_usd": {
+      "title": "Ai Daily Limit Usd",
+      "type": "number"
+     },
+     "ai_spent_today_micros": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ai Spent Today Micros"
+     },
+     "disabled": {
+      "title": "Disabled",
+      "type": "boolean"
+     },
+     "email": {
+      "title": "Email",
+      "type": "string"
+     },
+     "opened": {
+      "title": "Opened",
+      "type": "boolean"
+     },
+     "quota_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Quota Bytes"
+     },
+     "sync_healthy": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sync Healthy"
+     },
+     "used_bytes": {
+      "title": "Used Bytes",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "email",
+     "admin",
+     "disabled",
+     "opened",
+     "sync_healthy",
+     "used_bytes",
+     "quota_bytes",
+     "ai_spent_today_micros",
+     "ai_daily_limit_usd"
+    ],
+    "title": "AdminPerson",
+    "type": "object"
+   },
+   "AdminRetention": {
+    "additionalProperties": false,
+    "description": "How many days a removed person's mail is kept now.",
+    "properties": {
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "retention_days": {
+      "title": "Retention Days",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "ok",
+     "retention_days"
+    ],
+    "title": "AdminRetention",
+    "type": "object"
+   },
+   "AdminRetentionBody": {
+    "description": "How many days a removed person's mail is kept: 7 to 3650.",
+    "properties": {
+     "days": {
+      "title": "Days",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "days"
+    ],
+    "title": "AdminRetentionBody",
+    "type": "object"
+   },
    "AiCosts": {
     "additionalProperties": false,
     "properties": {
@@ -16254,6 +16482,496 @@
      }
     },
     "summary": "Trust Cert"
+   }
+  },
+  "/api/admin/ai-key": {
+   "post": {
+    "description": "The install's AI key, sealed among the install's items, where every person's App reads it at its next call. It is never echoed. Only for a session whose person the directory lists with Stalwart's built-in Admin role (asked again after 60 seconds, or at once when any listing sees it change), and not disabled; anyone else is answered 403, and someone signed out 401. Never cached. It carries the session's CSRF token and this server's Origin, and a session makes at most 30 of the admin's changes a minute (then 429). The log says the change's class, never who it was for or what was set. Answered by a webmail install's front (`routes::admin`), never by a person's App: `x-front` leaves it out of the routes a single App serves.",
+    "operationId": "admin_ai_key_api_admin_ai_key_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminAiKeyBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AdminAiKey"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "405": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Method Not Allowed"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "429": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "503": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Admin Ai Key",
+    "x-front": true
+   }
+  },
+  "/api/admin/ai-key/clear": {
+   "post": {
+    "description": "The install's AI key taken out: every person's AI is off until another is set. Only for a session whose person the directory lists with Stalwart's built-in Admin role (asked again after 60 seconds, or at once when any listing sees it change), and not disabled; anyone else is answered 403, and someone signed out 401. Never cached. It carries the session's CSRF token and this server's Origin, and a session makes at most 30 of the admin's changes a minute (then 429). The log says the change's class, never who it was for or what was set. Answered by a webmail install's front (`routes::admin`), never by a person's App: `x-front` leaves it out of the routes a single App serves.",
+    "operationId": "admin_ai_key_clear_api_admin_ai_key_clear_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AdminAiKey"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "405": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Method Not Allowed"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "429": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "503": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Admin Ai Key Clear",
+    "x-front": true
+   }
+  },
+  "/api/admin/people": {
+   "get": {
+    "description": "Each person the install's directory lists, and the install's settings. Only for a session whose person the directory lists with Stalwart's built-in Admin role (asked again after 60 seconds, or at once when any listing sees it change), and not disabled; anyone else is answered 403, and someone signed out 401. Never cached. Answered by a webmail install's front (`routes::admin`), never by a person's App: `x-front` leaves it out of the routes a single App serves.",
+    "operationId": "admin_people_api_admin_people_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AdminPeople"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "405": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Method Not Allowed"
+     },
+     "503": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Admin People",
+    "x-front": true
+   }
+  },
+  "/api/admin/people/limit": {
+   "post": {
+    "description": "What one person, named by their address, may spend on AI in a day: their App holds to it from its next call. Null goes back to the install's default. Only for a session whose person the directory lists with Stalwart's built-in Admin role (asked again after 60 seconds, or at once when any listing sees it change), and not disabled; anyone else is answered 403, and someone signed out 401. Never cached. It carries the session's CSRF token and this server's Origin, and a session makes at most 30 of the admin's changes a minute (then 429). The log says the change's class, never who it was for or what was set. Answered by a webmail install's front (`routes::admin`), never by a person's App: `x-front` leaves it out of the routes a single App serves.",
+    "operationId": "admin_limit_api_admin_people_limit_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminLimitBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AdminLimitSet"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "405": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Method Not Allowed"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "429": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "503": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Admin Limit",
+    "x-front": true
+   }
+  },
+  "/api/admin/retention": {
+   "post": {
+    "description": "How many days a removed person's mail is kept before it is deleted: at least 7 (fewer is refused) and at most 3650. Only for a session whose person the directory lists with Stalwart's built-in Admin role (asked again after 60 seconds, or at once when any listing sees it change), and not disabled; anyone else is answered 403, and someone signed out 401. Never cached. It carries the session's CSRF token and this server's Origin, and a session makes at most 30 of the admin's changes a minute (then 429). The log says the change's class, never who it was for or what was set. Answered by a webmail install's front (`routes::admin`), never by a person's App: `x-front` leaves it out of the routes a single App serves.",
+    "operationId": "admin_retention_api_admin_retention_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminRetentionBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AdminRetention"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "405": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Method Not Allowed"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "429": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "503": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Admin Retention",
+    "x-front": true
    }
   },
   "/api/ai/ask": {
