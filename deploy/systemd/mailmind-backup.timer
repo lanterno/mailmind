@@ -1,0 +1,12 @@
+# Each night at 03:15 UTC, give or take half an hour, the install's backup (mailmind-backup.service); a night the
+# server was off for runs once it is back. install.sh switches it on once deploy/backup.env is there.
+[Unit]
+Description=MailMind install's nightly backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

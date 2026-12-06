@@ -7,6 +7,11 @@ deploy/.env
 deploy/stalwart-recovery.env
 deploy/.provisioned
 deploy/measure.csv
+# Where the install's backups go and the token for it, and what backup.sh remembers: its last run, prune and check
+deploy/backup.env
+deploy/.backed-up
+deploy/.backup-*
+deploy/.backup.lock
 
 # === Learned rules (personal keep/block lists; regenerated at runtime) ===
 mailmind_rules.json

@@ -147,6 +147,37 @@ services:
       - stalwart
     logging: *logging
 
+  # restic, as backup.sh runs it each night (never `up`): the install's three volumes, read-only, backed up to the
+  # repository backup.env names (its R2 bucket, with a token for that bucket alone), under the password backup.sh
+  # derives from the install key and hands it in a file of its own, at /run/backup/password. Root in here, it reads
+  # MailMind's and Stalwart's files, which are their users' alone, by DAC_READ_SEARCH, and can change none.
+  backup:
+    image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+    profiles:
+      - backup
+    entrypoint: ["/usr/bin/restic"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_READ_SEARCH
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - path: ./backup.env
+        required: true
+    environment:
+      RESTIC_PASSWORD_FILE: /run/backup/password
+      RESTIC_CACHE_DIR: /cache
+    volumes:
+      - stalwart-etc:/volumes/stalwart-etc:ro
+      - stalwart-data:/volumes/stalwart-data:ro
+      - mailmind-data:/volumes/mailmind-data:ro
+      - backup-cache:/cache
+    logging: *logging
+
 secrets:
   # Made by install.sh, owned by MailMind's user (10001) and readable by it alone. The customer's admin keeps the only
   # other copy: we keep none.
@@ -160,3 +191,5 @@ volumes:
   # Caddy's certificates and its ACME account: kept across restarts, so a restart asks Let's Encrypt for nothing.
   caddy-data:
   caddy-config:
+  # restic's cache of the repository's index, so a night's backup asks R2 for less. Never backed up.
+  backup-cache:

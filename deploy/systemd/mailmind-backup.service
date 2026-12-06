@@ -1,0 +1,21 @@
+# The install's backup, once (deploy/backup.sh); mailmind-backup.timer runs it each night. install.sh writes it to
+# /etc/systemd/system, @DEPLOY@ made the deploy folder of the install's clone of the repo.
+[Unit]
+Description=MailMind install's backup to its R2 bucket
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@DEPLOY@
+ExecStart=@DEPLOY@/backup.sh
+# Root's, where docker finds its own settings: systemd gives a service none of its own.
+Environment=HOME=/root
+# The folder the repository's password lives in while it runs (backup-common.sh), removed when it ends.
+RuntimeDirectory=mailmind-backup
+RuntimeDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=6h
+Nice=10
+IOSchedulingClass=idle
