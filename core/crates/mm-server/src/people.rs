@@ -112,8 +112,8 @@ pub struct PeopleParts {
     pub seams: Seams,
     /// Whether each App's background work starts as it opens: a test that runs its jobs by hand says no.
     pub workers: bool,
-    /// The hosts each App reaches (`PersonOutside`): public ones, and the install's mail host and back channel. A
-    /// test adds its fakes on loopback here, never through a variable.
+    /// The hosts each App reaches (`PersonOutside`): public ones, and the install's mail host, on any port. Never the
+    /// back channel, which no person's App uses. A test adds its fakes on loopback here, never through a variable.
     pub reach: crate::person_outside::Reach,
 }
 

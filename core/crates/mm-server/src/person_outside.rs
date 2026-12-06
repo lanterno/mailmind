@@ -10,9 +10,12 @@
 //! private network or one that only a cloud's machines reach is refused (`refused_address`): loopback, RFC 1918,
 //! CGNAT's 100.64/10, link-local (the metadata addresses 169.254.169.254 and fd00:ec2::254 among them), unique local,
 //! unspecified, broadcast and multicast. So a link in a person's mail (a one-click unsubscribe) or an AI provider's
-//! address they typed reaches no service of the install's. The install's own mail host and its back channel to the
-//! provider are reached whatever they resolve to. A person's IMAP and SMTP reach that mail host alone, since they can
-//! add no other account. A name resolved here may resolve again elsewhere as it connects: one-click unsubscribe keeps
+//! address they typed reaches no service of the install's. The install's own mail host is reached whatever it
+//! resolves to: a person's IMAP and SMTP reach it alone, since they can add no other account. An allowed host is
+//! allowed on every port (`Outside` is told no port), so nothing else is ever allowed: not the back channel to the
+//! provider, which sign-in, userinfo and the directory reach on the process's own seams and a person's App never
+//! does, and no host a person's App could be sent to by what they choose (their AI goes only to the install's
+//! endpoints, `assistant_wiring`'s `fixed_url`). A name resolved here may resolve again elsewhere as it connects: one-click unsubscribe keeps
 //! its own check of the address it connects to (`mm-oneclick`).
 
 use std::fmt;
@@ -45,7 +48,8 @@ impl Resolve for SystemResolver {
 }
 
 /// Which hosts a person's App reaches: public ones, as `resolver` resolves them, and the ones `allowed` names whatever
-/// they resolve to (the install's mail host and back channel, and a test's fakes on loopback).
+/// they resolve to, on any port: the install's mail host alone (never its back channel), and a test's fakes on
+/// loopback.
 #[derive(Clone, Debug)]
 pub struct Reach {
     allowed: Vec<String>,
