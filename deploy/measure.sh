@@ -14,7 +14,10 @@
 # It reads /proc and Docker's own records only: it writes nothing but its CSV, and nothing in it is a person's (a
 # thread's name is the program's, and people are only counted).
 #
-# Exit codes: 0 stopped, or --once done; 1 something it needs is missing, or the install isn't running.
+# A minute MailMind's server isn't running (it crashed and compose is starting it again, or it is being redeployed) is a
+# line with its memory, threads and thread names empty, and sampling goes on.
+#
+# Exit codes: 0 stopped, or --once done; 1 something it needs is missing, or the install isn't running when it starts.
 set -Eeuo pipefail
 umask 077
 
@@ -46,9 +49,9 @@ command -v docker > /dev/null || fail "docker isn't installed"
 process_of() {
   local service=$1 name=$2 container init child children=()
   container=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
-    --filter "label=com.docker.compose.service=$service" | head -1)
+    --filter "label=com.docker.compose.service=$service" | head -1) || return 0
   [ -n "$container" ] || return 0
-  init=$(docker inspect --format '{{.State.Pid}}' "$container")
+  init=$(docker inspect --format '{{.State.Pid}}' "$container" 2> /dev/null) || return 0
   [ -n "$init" ] && [ "$init" != 0 ] || return 0
   if [ "$(cat "/proc/$init/comm" 2> /dev/null)" = "$name" ]; then printf '%s' "$init"; return 0; fi
   read -r -a children 2> /dev/null < "/proc/$init/task/$init/children" || true
@@ -77,17 +80,20 @@ people() {
   find "$data/people" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' '
 }
 
+# One line. A server that isn't running (restarted after a crash, or redeployed) leaves its fields empty, so a restart
+# shows in the CSV as a gap and the minutes after it are still sampled.
 line() {
   local mailmind stalwart
   mailmind=$(process_of mailmind mailmind-server)
   stalwart=$(process_of stalwart stalwart)
-  [ -n "$mailmind" ] || fail "MailMind's server isn't running: \`docker compose ps\` in deploy/ says why"
   printf '%s,%s,%s,%s,%s,%s,"%s"\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    "$(status_field "$mailmind" VmRSS)" "$(status_field "$mailmind" Threads)" "$(people)" \
+    "${mailmind:+$(status_field "$mailmind" VmRSS)}" "${mailmind:+$(status_field "$mailmind" Threads)}" "$(people)" \
     "${stalwart:+$(status_field "$stalwart" VmRSS)}" "${stalwart:+$(status_field "$stalwart" Threads)}" \
-    "$(thread_names "$mailmind")"
+    "${mailmind:+$(thread_names "$mailmind")}"
 }
 
+# MailMind's server must be running when sampling starts; after that, a minute it isn't is a line with its fields empty.
+[ -n "$(process_of mailmind mailmind-server)" ] || fail "MailMind's server isn't running: \`docker compose ps\` in deploy/ says why"
 if [ ! -s "$file" ]; then printf '%s\n' "$HEADER" > "$file"; fi
 [ "$(head -1 "$file")" = "$HEADER" ] || fail "$file is another CSV than this one writes: name another file"
 
