@@ -17,13 +17,15 @@ const SNIPPET_CHARS: usize = 280;
 /// How many JSON-LD blocks one text loses at most.
 const JSONLD_BLOCKS: usize = 12;
 
-/// The elements whose contents are no text: an opening tag, its name captured.
+/// The elements whose contents are no text: an opening tag, its name captured. A noembed's and a noframes's are
+/// hidden by the reader, as `text_body` leaves them out too.
 static NOTEXT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?is)<(script|style|head|title)\b[^>]*>").expect("a pattern written in this crate compiles")
+    Regex::new(r"(?is)<(script|style|head|title|noembed|noframes)\b[^>]*>")
+        .expect("a pattern written in this crate compiles")
 });
 /// The end of each, in `NOTEXT`'s names' order, any case.
-static NOTEXT_END: LazyLock<[Regex; 4]> = LazyLock::new(|| {
-    ["script", "style", "head", "title"]
+static NOTEXT_END: LazyLock<[Regex; 6]> = LazyLock::new(|| {
+    ["script", "style", "head", "title", "noembed", "noframes"]
         .map(|name| Regex::new(&format!("(?i)</{name}>")).expect("a pattern written in this crate compiles"))
 });
 
@@ -38,7 +40,9 @@ fn without_notext(html: &str) -> String {
             "script" => &NOTEXT_END[0],
             "style" => &NOTEXT_END[1],
             "head" => &NOTEXT_END[2],
-            _ => &NOTEXT_END[3],
+            "title" => &NOTEXT_END[3],
+            "noembed" => &NOTEXT_END[4],
+            _ => &NOTEXT_END[5],
         };
         match ends.find_at(html, whole.end()) {
             Some(end) => {
