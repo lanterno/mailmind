@@ -72,6 +72,11 @@ const SPECIAL: &[&str] = &[
     "plaintext", "pre", "script", "search", "section", "style", "summary", "textarea", "title", "ul", "xmp",
 ];
 
+/// The special elements whose end tag a body reads as any other's, from what is open last back to the first special
+/// element: those a browser reads as raw text, and a `<noscript>`, whose content it reads as markup with scripting off.
+const ANY_OTHER: &[&str] =
+    &["iframe", "noembed", "noframes", "noscript", "plaintext", "script", "style", "textarea", "title", "xmp"];
+
 /// The start tags a browser breaks out of an `<svg>` or `<math>` at, but in one of their integration points: it
 /// closes what is open of theirs and reads the tag as HTML's. A `<font>` breaks out with a color, face or size.
 #[rustfmt::skip]
@@ -486,10 +491,11 @@ impl Dropped {
                 && !(foreign.open.last().is_some_and(|open| !open.math) && SVG_CASED.contains(&name)))
             .then_some(false),
             Self::Form(form) if !form.detached && name != "form" => form.passed_by(name).then_some(true),
-            Self::Control { tag: "button", inside, .. } => {
-                (name != "button" && all_open(inside) && answering(inside, name).is_none() && !ignores(inside, name))
-                    .then_some(true)
-            }
+            Self::Control { tag: "button", inside, .. } => (name != "button"
+                && all_open(inside)
+                && answering(inside, name).is_none()
+                && !ignores(inside, name, true))
+            .then_some(true),
             _ => None,
         }
     }
@@ -813,7 +819,7 @@ impl Form {
     /// that is open in the form, to the form's ancestors.
     fn close_open(&mut self, name: &str) -> Answer {
         let Some(at) = self.answering(name) else {
-            return if self.ignores(name) { Answer::Ignored } else { Answer::Unanswered };
+            return if ignores(&self.inside, name, !self.detached) { Answer::Ignored } else { Answer::Unanswered };
         };
         if FORMATTING.contains(&name) {
             self.close_through(at, true);
@@ -823,7 +829,7 @@ impl Form {
         let stopped = match name {
             "p" => self.inside.last_named("button"),
             "li" => self.inside.lists.last().copied(),
-            _ if SPECIAL.contains(&name) => None,
+            _ if SPECIAL.contains(&name) && !ANY_OTHER.contains(&name) => None,
             _ => self.inside.special.last().copied(),
         };
         if stopped.is_some_and(|stop| stop > at) {
@@ -837,14 +843,10 @@ impl Form {
         answering(&self.inside, name)
     }
 
-    fn ignores(&self, name: &str) -> bool {
-        ignores(&self.inside, name)
-    }
-
     /// Whether the end tag `name` reaches past all that is open in the form, which nothing open in it answers, to
     /// the form itself.
     fn passed_by(&self, name: &str) -> bool {
-        self.all_open() && !self.lost && self.answering(name).is_none() && !self.ignores(name)
+        self.all_open() && !self.lost && self.answering(name).is_none() && !ignores(&self.inside, name, true)
     }
 
     /// Closes the element open at `at` and all after it. A browser opens the formatting elements among those again
@@ -1102,12 +1104,22 @@ fn control_end(tag: &str, inside: &mut Opened, name: &str) -> Step {
 
 /// Whether a browser ignores the end tag `name` that nothing open in a dropped form or button answers. No `<p>` in
 /// reach of one stands among their ancestors (a form's start tag closes it, and a button stops it), and `</body>` and
-/// `</html>` close nothing. A `</li>` doesn't reach past a list, and an end tag of no special or formatting element
-/// doesn't reach past a special one.
-fn ignores(inside: &Opened, name: &str) -> bool {
+/// `</html>` close nothing. A `</li>` doesn't reach past a list, and an end tag that doesn't reach past a special
+/// element (`reaches_past_special`) doesn't reach past one open in it, nor past the form or button itself where it
+/// is still open (`special`).
+fn ignores(inside: &Opened, name: &str, special: bool) -> bool {
     matches!(name, "p" | "body" | "html" | "br")
         || (name == "li" && !inside.lists.is_empty())
-        || (!SPECIAL.contains(&name) && !FORMATTING.contains(&name) && !inside.special.is_empty())
+        || (!reaches_past_special(name) && (special || !inside.special.is_empty()))
+}
+
+/// Whether an end tag `name` may reach past a special element to what it names: a body closes a special element but
+/// those of `ANY_OTHER`, an `<applet>`, `<object>` or `<marquee>`, by its scope, a formatting element by its own
+/// algorithm, and a `<template>` wherever it is.
+fn reaches_past_special(name: &str) -> bool {
+    FORMATTING.contains(&name)
+        || matches!(name, "applet" | "object" | "marquee" | "template")
+        || (SPECIAL.contains(&name) && !ANY_OTHER.contains(&name))
 }
 
 /// Whether every element open in a dropped form or button is one it follows the elements of, with no wall in it.
