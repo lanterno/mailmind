@@ -300,6 +300,18 @@ impl Opened {
         self.walls.contains_key(wall)
     }
 
+    /// Whether an HTML end tag `name` is read against what is open as `Inside::Open`: all that is open is that, or
+    /// all but the `<svg>`s and `<math>`s open last, which a browser reads such an end tag past (`reaches_past_special`),
+    /// but one that may name an element of theirs it doesn't follow.
+    fn reads(&self, name: &str) -> bool {
+        let foreign = self.closed.len();
+        self.closed.is_empty()
+            || (self.foreign == foreign
+                && self.closed.first() == Some(&(self.items.len() - foreign))
+                && reaches_past_special(name)
+                && !matches!(name, "a" | "font"))
+    }
+
     /// Whether what a browser's scope stops at stands after `at`.
     fn blocked_after(&self, at: usize) -> bool {
         self.blocking.last().is_some_and(|last| *last > at)
@@ -492,7 +504,7 @@ impl Dropped {
             .then_some(false),
             Self::Form(form) if !form.detached && name != "form" => form.passed_by(name).then_some(true),
             Self::Control { tag: "button", inside, .. } => (name != "button"
-                && all_open(inside)
+                && inside.reads(name)
                 && answering(inside, name).is_none()
                 && !ignores(inside, name, true))
             .then_some(true),
@@ -798,7 +810,7 @@ impl Form {
         if name == "form" {
             return self.own_end();
         }
-        if !close_wall(&mut self.inside, name) && self.all_open() {
+        if !close_wall(&mut self.inside, name) && self.inside.reads(name) {
             self.close_open(name);
         }
         Next::Step(Step::Within)
@@ -863,7 +875,7 @@ impl Form {
     /// Whether the end tag `name` reaches past all that is open in the form, which nothing open in it answers, to
     /// the form itself.
     fn passed_by(&self, name: &str) -> bool {
-        self.all_open() && !self.lost && self.answering(name).is_none() && !ignores(&self.inside, name, true)
+        self.inside.reads(name) && !self.lost && self.answering(name).is_none() && !ignores(&self.inside, name, true)
     }
 
     /// Closes the element open at `at` and all after it. A browser opens the formatting elements among those again
@@ -1111,7 +1123,7 @@ fn control_end(tag: &str, inside: &mut Opened, name: &str) -> Step {
         return Step::Within;
     }
     if !close_wall(inside, name)
-        && all_open(inside)
+        && inside.reads(name)
         && let Some(at) = answering(inside, name)
     {
         inside.truncate(at);
