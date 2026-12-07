@@ -899,20 +899,92 @@ fn html_breaks_out_of_an_svg_or_math() {
         ("<button><svg></p></button>after", "after"),
         ("<select><svg><p>p</p></select>after", "after"),
     ]);
-    // In an integration point the HTML is the svg's or math's, which the sanitizer doesn't follow: it keeps to the end
-    // tag. Chromium shows nothing of either here but what follows the end tag.
+    // In an integration point the HTML is the svg's or math's. Chromium shows nothing of either here but what follows
+    // the end tag.
     shows(&[
         ("<svg><foreignObject><p>x</p></foreignObject></svg>after", "after"),
         ("<svg><title><p>x</p></title></svg>z", "z"),
         ("<math><mi><p>x</p></mi></math>after", "after"),
         ("<math><annotation-xml encoding=text/html><p>x</p></annotation-xml></math>z", "z"),
         ("<button><svg><foreignObject><svg><p>x</button>after", ""),
-        // yz: the <p> breaks out of the inner <svg> into the <foreignObject>, and the outer </svg> ends the outer.
-        ("<svg><foreignObject><svg><p>x</p></svg>y</foreignObject></svg>z", "z"),
+        // The <p> breaks out of the inner <svg> into the <foreignObject>, and the outer </svg> ends the outer.
+        ("<svg><foreignObject><svg><p>x</p></svg>y</foreignObject></svg>z", "yz"),
     ]);
     holds(&[
         ("<math><b><a href='javascript:alert(1)'>x</a></b>", false, true, "<b><a>x</a></b>", [0, 1, 0]),
         ("<svg><img src='https://e.example.test/x.png' onerror=alert(1)>", false, true, "<img/>", [1, 0, 0]),
+    ]);
+}
+
+/// In an `<svg>`'s or `<math>`'s element that holds HTML, its integration point, a browser reads that HTML by a body's
+/// rules: an end tag there closes what is open in the HTML, an `<svg>` or `<math>` opened in it among that, and reaches
+/// no further than the integration point. Chromium shows what each writes here once its svgs and maths are taken out.
+#[test]
+fn html_in_an_svgs_or_maths_integration_point_is_read_as_a_browser_reads_it() {
+    shows(&[
+        // The HTML's end tag closes an <svg> or <math> opened in it, and the root's end tag ends the root.
+        ("<svg><foreignObject><div><svg></div></foreignObject></svg>after", "after"),
+        ("<svg><desc><span><svg><g></span></desc></svg>after", "after"),
+        ("<math><mi><span><math></span></mi></math>after", "after"),
+        ("<math><annotation-xml encoding=text/html><div><math></div></annotation-xml></math>after", "after"),
+        ("<div><svg><foreignObject><div><svg></div></foreignObject></svg>after</div>z", "<div>after</div>z"),
+        (
+            "<svg><foreignObject><svg><foreignObject><div></div></foreignObject></svg></foreignObject></svg>after",
+            "after",
+        ),
+        ("<svg><foreignObject><math></math></foreignObject></svg>after", "after"),
+        ("<svg><foreignObject><svg/></foreignObject></svg>after", "after"),
+        // HTML breaks out of an <svg> opened in it to the HTML around it, not past the root.
+        ("<svg><foreignObject><svg><b>x</b></foreignObject></svg>after", "after"),
+        // What a body closes by itself, and an end tag that closes nothing.
+        ("<svg><foreignObject><ul><li>a<li>b</ul></foreignObject></svg>after", "after"),
+        ("<svg><foreignObject><div></p></div></foreignObject></svg>after", "after"),
+        ("<svg><foreignObject></p></foreignObject></svg>after", "after"),
+        ("<svg><foreignObject><table><tr><td><svg></td></tr></table></foreignObject></svg>after", "after"),
+        // Read back from an element of a <math>'s, the end tag has no <svg>'s case, and closes no <foreignObject>.
+        ("<svg><foreignObject><math></foreignObject></svg>after", "after"),
+        ("<svg><foreignObject><math></foreignObject></math></foreignObject></svg>after", "after"),
+        // Raw text holds the end tags, as HTML's: a CDATA section only where an element of theirs is open last.
+        ("<svg><foreignObject><style></foreignObject></svg>after</style></foreignObject></svg>z", "z"),
+        ("<svg><foreignObject><div><style></div></foreignObject></svg>after</style></div></foreignObject></svg>z", "z"),
+        ("<svg><foreignObject><textarea></foreignObject></svg>a</textarea></foreignObject></svg>z", "z"),
+        ("<svg><foreignObject><![CDATA[</foreignObject></svg>a]]></foreignObject></svg>z", "z"),
+        ("<svg><foreignObject><div><![CDATA[</div></foreignObject></svg>a]]></div></foreignObject></svg>z", "z"),
+    ]);
+    // HTML left open holds what follows, the root's end tag and all, as a special element stops it. Chromium shows
+    // none of it, in an element of an svg's or math's.
+    shows(&[
+        ("<svg><foreignObject><div></foreignObject></svg>after", ""),
+        ("<svg><foreignObject><div/></foreignObject></svg>after", ""),
+        ("<svg><foreignObject><p>a</foreignObject></svg>after", ""),
+        ("<svg><desc><div></desc></svg>after", ""),
+        ("<math><mo><p>x</math>after", ""),
+        ("<svg><foreignObject><svg><foreignObject><div></foreignObject></svg></foreignObject></svg>after", ""),
+        ("<div><svg><foreignObject><span>a</div>after", "<div>"),
+    ]);
+    // A cell's end tag reaches past an integration point to the cell, and closes the root with it, but where a table
+    // or template of the HTML's stands between; so does a cell's start tag, read as HTML.
+    shows(&[
+        (
+            "<table><tr><td><svg><foreignObject><div>a</td><td>b</td></tr></table>c",
+            "<table><tr><td></td><td>b</td></tr></table>c",
+        ),
+        ("<table><tr><td><svg><foreignObject>a<td>b</td></tr></table>c", "<table><tr><td><td>b</td></tr></table>c"),
+        (
+            "<table><tr><td><svg><foreignObject><table><tr><td>a</td></tr></table>x</foreignObject></svg>y</td>\
+             <td>b</td></tr></table>c",
+            "<table><tr><td>y</td><td>b</td></tr></table>c",
+        ),
+        (
+            "<table><tr><td><svg><foreignObject><table><tr><td>a</td><td>b</td></tr></table></foreignObject></svg>y\
+             </td></tr></table>c",
+            "<table><tr><td>y</td></tr></table>c",
+        ),
+        ("<svg><foreignObject><template></foreignObject></svg>a</template></foreignObject></svg>z", "z"),
+        (
+            "<table><tr><td><svg><foreignObject><template><td>a</td></template>b</td><td>c</td></tr></table>d",
+            "<table><tr><td></td><td>c</td></tr></table>d",
+        ),
     ]);
 }
 
