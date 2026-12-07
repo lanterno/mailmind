@@ -27,8 +27,9 @@ pub(crate) struct Heard {
 impl mm_mailbox::sync_ports::Events for Heard {
     fn publish(&self, event: MailboxEvent) {
         match event {
-            // Mail read or starred elsewhere shows on a list that's open.
+            // Mail read or starred elsewhere shows on a list that's open, and in the counts (Curate's card among them).
             MailboxEvent::FlagsChanged { account, folder, changed } => {
+                self.stats.invalidate();
                 self.hub.publish(Topic::FlagsChanged, json!({"account": account, "folder": folder, "count": changed}));
             }
             // A queued change landed: the counts and lists may differ.
