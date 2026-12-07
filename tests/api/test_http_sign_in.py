@@ -8,6 +8,7 @@ import re
 import pytest
 
 import conftest
+import route_tables
 import served
 from app_client import CSRF_META
 
@@ -86,3 +87,22 @@ def test_a_sign_out_without_the_sessions_token_is_refused(webmail):
     refused = webmail.post("/auth/logout", headers={"X-CSRF-Token": "x" * 43})
     assert refused.status == 403
     assert webmail.get("/api/accounts").status == 200, "the session goes on"
+
+
+def test_every_name_the_sign_in_reads_is_one_the_document_declares(webmail):
+    """The front's sign-in routes (`x-front`), which the walk of every route (test_http_asked_names.py) leaves out: a
+    sign-in that comes back to a page, then a sign-out by the page's form, the token in its body. Each name read of
+    their query strings and of the form is one api/openapi.json declares for its route, and each it declares one read."""
+    webmail.asked()
+    assert webmail.sign_in(ADA, next_path="/").status == 303
+    out = webmail.post("/auth/logout", f"csrf={webmail.csrf}".encode(),
+                       headers={"Content-Type": "application/x-www-form-urlencoded", "X-CSRF-Token": None})
+    assert out.status == 303, out.status
+    read = {(method, path, part, name) for method, path, part, name in webmail.asked() if path.startswith("/auth/")}
+    declared = set()
+    for method, path, operation in route_tables.front_routes():
+        if path.startswith("/auth/"):
+            declared |= {(method, path, "query", p["name"]) for p in operation.get("parameters", []) if p["in"] == "query"}
+            form = operation.get("requestBody", {}).get("content", {}).get("application/x-www-form-urlencoded", {})
+            declared |= {(method, path, "body", name) for name in form.get("schema", {}).get("properties", {})}
+    assert read == declared
