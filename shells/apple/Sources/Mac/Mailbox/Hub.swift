@@ -138,19 +138,26 @@ struct DocumentHub: View {
     }
 
     private func look(at doc: API.Document) {
-        // The file itself, as the reader's cards show one: Quick Look draws an image or a PDF out of the app's process.
-        // `preview` is the page's, a document for a frame that allows nothing, and only says one is offered.
         guard let calls = mailbox.calls else { return }
         Task {
             do {
-                let file = try await calls.bytes(at: doc.url)
-                let url = try PreviewFiles.write(file.data, named: Self.safeName(doc.filename))
-                AttachmentsRow.quarantine(url)
-                looking = url
+                looking = try await Self.fileToLook(at: doc, from: calls)
             } catch {
                 mailbox.say(String(localized: "Couldn’t preview the file"), detail: (error as? Problem)?.detail)
             }
         }
+    }
+
+    /// The file itself, written for Quick Look and marked as mail's, as the reader's cards show one: Quick Look draws an
+    /// image or a PDF out of the app's process. `preview` is the page's, a document for a frame that allows nothing,
+    /// and only says one is offered: the in-process core draws no PDF, so it would be a note saved under the file's name.
+    static func fileToLook(at doc: API.Document, from calls: Wire, in base: URL = FileManager.default.temporaryDirectory)
+        async throws -> URL
+    {
+        let file = try await calls.bytes(at: doc.url)
+        let url = try PreviewFiles.write(file.data, named: safeName(doc.filename), in: base)
+        AttachmentsRow.quarantine(url)
+        return url
     }
 
     private func save(_ doc: API.Document) {
