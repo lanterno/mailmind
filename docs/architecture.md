@@ -19,7 +19,9 @@ however many folders hold it: among the copies the query found, the one in the I
 (`in_folders_playing` in `mm-store/src/discovery.rs`, by the role the Mailbox gives each folder).
 
 `mm_content::mime::fields` is the one way a sync reads a message's header fields: the first of a header given twice, each
-value unfolded before anything decodes it, since an encoded word and an address list both go wrong across a fold.
+value unfolded before anything decodes it, since an encoded word and an address list both go wrong across a fold. A
+header byte that isn't UTF-8 reads as windows-1252 (`header_text`), never as U+FFFD, so two senders that differ only in
+one stay two addresses for a rule to tell apart.
 `mm-content/src/mime/walk.rs` takes an attached email as one part of its message, as a reader does; what it holds isn't
 the outer message's. `Fields::recipient_addrs` is To and Cc as bare addresses, lower-case, each once.
 

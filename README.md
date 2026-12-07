@@ -205,6 +205,9 @@ and the AI provider you chose (Claude by default).
   stripped at both ends unless its delimiter lines write them, and a boundary of blanks alone splits at lines of two
   dashes, as an empty one does. A message opened again lists the files it is read to hold now, in the Document Hub
   too. A draft saved with any such file opens again with it.
+- **Headers an old mailer wrote unlabelled.** A sender's name, address or subject sent as 8-bit bytes that aren't
+  UTF-8 reads as windows-1252, as a browser reads Latin-1: `Caf\xe9` is Café, not Caf�. Two senders that differ only in
+  such a byte stay two, so a rule kept for one never keeps the other.
 - **Summarize this sender** — an AI summary of one sender's recent threads, from their contact card, on your click.
 - **Who wrote this, at a glance.** Opening a message shows who the sender is and how much you've written, and warns
   when Reply-To leaves their organisation. The warning sits outside the mail, where a message can't forge or hide it.

@@ -88,9 +88,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   that HTML's end tag closes an `<svg>` or `<math>` opened in it, the count never comes back down and the rest of the
   message is lost: `<svg><foreignObject><div><svg></div></foreignObject></svg>after` shows nothing, Chromium `after`.
   Follow the HTML there, as `dropped` follows it in a form.
-- **A lone surrogate in a sender's name** · low value · effort S · [#21](https://github.com/lanterno/mailmind/issues/21) — the core reads one as U+FFFD,
-  so two addresses that differ only there match one rule. No Rust string holds one: the question is whether the core
-  should compare such addresses as the bytes the server sent.
 
 ## The webmail
 
