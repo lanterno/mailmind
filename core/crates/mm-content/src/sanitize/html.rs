@@ -654,30 +654,48 @@ fn hides(attrs: &[Attribute]) -> bool {
     attrs.iter().any(|attr| matches!(&*attr.name.local, "hidden" | "style"))
 }
 
-/// The schemes of an `<object>`'s `data` at which a browser shows its fallback in the mail frame, whose policy loads
-/// no object: none is loaded, and nothing stands in its place.
-const FALLBACK_SCHEMES: &[&str] = &["http", "https", "data", "cid", "javascript", "blob"];
+/// The types Chromium shows an `<object>` as an image of, which it shows in the object's place.
+#[rustfmt::skip]
+const IMAGE_TYPES: &[&str] = &[
+    "image/apng", "image/avif", "image/bmp", "image/gif", "image/jpeg", "image/jpg", "image/jxl", "image/pjpeg",
+    "image/png", "image/vnd.microsoft.icon", "image/webp", "image/x-icon", "image/x-png", "image/x-xbitmap",
+];
 
-/// Whether a browser shows an `<object>`'s fallback in the mail frame, whose policy loads no object. It doesn't where
-/// the object is an image, which shows in its place, nor where it is a frame of its own: an `about:` page, or the
-/// document's own address with a fragment. The sanitizer keeps the object dropped for any image type, though a
-/// browser shows the fallback of some, and for a `data` of a scheme `FALLBACK_SCHEMES` doesn't name.
+/// Whether a browser shows an `<object>`'s fallback in the mail frame, whose policy loads no object, an image's
+/// included: it shows the fallback wherever its `data` names something to load, whatever its scheme. It doesn't where
+/// the object is a frame of its own, an `about:` page, nor where it names nothing to load and its type is one of the
+/// `IMAGE_TYPES`: an image of nothing stands in its place. The sanitizer keeps it dropped, too, at the document's own
+/// address with a fragment, which Chromium was once seen to load as a frame.
 fn shows_fallback(attrs: &[Attribute]) -> bool {
     let value = |name: &str| attrs.iter().find(|attr| &*attr.name.local == name).map(|attr| &*attr.value);
-    if hides(attrs) || value("type").is_some_and(|kind| kind.to_ascii_lowercase().starts_with("image/")) {
+    if hides(attrs) {
         return false;
     }
-    let Some(data) = value("data") else { return true };
+    // Chromium reads the type up to any parameter, its case ignored and no space trimmed.
+    let image = value("type").is_some_and(|kind| {
+        let kind = kind.split(';').next().unwrap_or_default();
+        IMAGE_TYPES.iter().any(|image| kind.eq_ignore_ascii_case(image))
+    });
     // A browser reads a URL past the controls and spaces around it, and without its tabs and line breaks.
-    let data: String =
-        data.trim_matches(|c: char| c <= ' ').chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
+    let data: String = value("data")
+        .unwrap_or_default()
+        .trim_matches(|c: char| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    if data.is_empty() {
+        return !image;
+    }
+    if image {
+        return true;
+    }
     let scheme = data.split_once(':').map(|(scheme, _)| scheme).filter(|scheme| {
         let mut chars = scheme.chars();
         chars.next().is_some_and(|c| c.is_ascii_alphabetic())
             && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
     });
     match scheme {
-        Some(scheme) => FALLBACK_SCHEMES.iter().any(|kept| scheme.eq_ignore_ascii_case(kept)),
+        Some(scheme) => !scheme.eq_ignore_ascii_case("about"),
         None => !data.starts_with('#'),
     }
 }
