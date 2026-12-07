@@ -822,6 +822,10 @@ impl Form {
         if close_foreign("form", &mut self.inside, name) {
             return self.left_open();
         }
+        // A </p> or </br> that broke out of an <svg> or <math> past all the form left open, as a start tag does.
+        if self.inside.is_empty() {
+            return Next::Step(Step::EndsBefore);
+        }
         // Read as HTML's, it may reach past the <svg> or <math> it was in.
         if self.inside.foreign > 0 {
             return Next::Step(Step::EndsBefore);
