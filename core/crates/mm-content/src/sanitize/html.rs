@@ -511,6 +511,11 @@ impl Sanitizer {
                 Step::EndsBefore => self.dropped = None,
             }
         }
+        // A browser reads a </br> as a <br>.
+        if name == "br" {
+            self.out.open(Allowed("br"), &[]);
+            return;
+        }
         if let Some(allowed) = Allowed::named(name)
             && !allowed.is_void()
         {

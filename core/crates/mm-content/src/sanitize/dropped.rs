@@ -245,7 +245,9 @@ impl Dropped {
                     *templates -= 1;
                     Step::Within
                 }
-                "head" | "body" | "html" | "br" if *templates == 0 => Step::Ends,
+                "head" | "body" | "html" if *templates == 0 => Step::Ends,
+                // A </br> is the body's <br>.
+                "br" if *templates == 0 => Step::EndsBefore,
                 _ => Step::Within,
             },
             Self::Control { tag, inside, depth } => {
