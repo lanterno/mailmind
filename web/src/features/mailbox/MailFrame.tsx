@@ -95,13 +95,14 @@ interface Fitted { height: number | null; width: number | null; zoom: number }
 
 // A mail laid out wider than its frame (a card 600 wide in a narrow column) is drawn smaller, whole, as a mail app shows one: never
 // cut off at the frame's edge or scrolled across. The frame is made as wide as the box over the zoom, so the mail lays out at its own
-// width, and a transform draws it smaller; a box grown wide enough again shows it at its size. `own` is how wide the mail was found
-// laid out, which only a wider layout changes: zoomed out, the frame is as wide as the mail. Set on the frame at once, so the height
-// measured next is the height at that width.
-function fitWidth(f: HTMLIFrameElement, doc: Document, room: number, own: { width: number | null }): { width: number | null; zoom: number } {
+// width, and a transform draws it smaller; a box grown wide enough again shows it at its size. How wide the mail is laid out is read
+// with the frame at the box's own width, each fit: read at the widened frame, a mail that follows its frame's width and sticks out
+// past it by as much at any width (width:100% and a padding) would be wider at every fit, and drawn smaller each time down to the
+// least. The width is set on the frame at once, so the height measured next is the height at that width; nothing is painted between.
+function fitWidth(f: HTMLIFrameElement, doc: Document, room: number): { width: number | null; zoom: number } {
   const root = doc.documentElement;
-  if (root.scrollWidth > root.clientWidth + 1) own.width = root.scrollWidth;
-  const zoom = frameZoom(room, own.width);
+  f.style.width = "";
+  const zoom = frameZoom(room, root.scrollWidth > root.clientWidth + 1 ? root.scrollWidth : null);
   const width = zoom < 1 ? Math.round(room / zoom) : null;
   f.style.width = width === null ? "" : `${width}px`;
   f.style.transform = zoom < 1 ? `scale(${zoom})` : "";
@@ -117,13 +118,12 @@ export function MailFrame({ body, images, minHeight, pad }: { body: MailBody; im
   const src = bodyUrl(body, images);
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const own = useRef<{ width: number | null }>({ width: null });
   const [fitted, setFitted] = useState<Fitted>({ height: null, width: null, zoom: 1 });
   const fit = () => {
     const f = frame.current, doc = f?.contentDocument;
     if (doc && !doc.URL.endsWith(src)) return;      // the blank document before the mail's: nothing of the mail to fit yet
     const room = box.current?.clientWidth ?? 0;
-    const across = f && doc?.documentElement && room > 0 ? fitWidth(f, doc, room, own.current) : { width: null, zoom: 1 };
+    const across = f && doc?.documentElement && room > 0 ? fitWidth(f, doc, room) : { width: null, zoom: 1 };
     setFitted({ height: Math.min(((doc && contentHeight(doc)) || minHeight) + pad, MAX_HEIGHT), ...across });
   };
   // True once there is nothing more to wait for: the frame's document is dressed, or it has none this page may reach.
