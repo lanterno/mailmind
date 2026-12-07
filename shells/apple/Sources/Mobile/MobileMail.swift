@@ -5,22 +5,7 @@ import SwiftUI
 @MainActor @Observable
 final class MobileMailStore {
     static let shared = MobileMailStore()
-    struct Notice: Equatable {
-        let id: UUID
-        let text: String
-        let subject: String?
-        let undoable: Bool
-        /// Something that didn't happen: a server's later no to a move, said with a warning rather than a tick.
-        let refused: Bool
-
-        init(_ text: String, id: UUID = UUID(), subject: String? = nil, undoable: Bool = false, refused: Bool = false) {
-            self.id = id
-            self.text = text
-            self.subject = subject
-            self.undoable = undoable
-            self.refused = refused
-        }
-    }
+    typealias Notice = MobileNotice
 
     var notice: Notice?
     var filing = false
@@ -61,7 +46,7 @@ final class MobileMailStore {
                 for await event in try await core.events() {
                     // A move answered at the tap that its server refused after: said now, as the page says it, while
                     // the list read again brings its message back.
-                    if let refused = OutboxTray.givenBack(event) { notice = .init(refused, refused: true) }
+                    if let refused = MobileNotice.heard(event) { notice = refused }
                     if event.name == "hello" || MailApp.refreshesTheList(event) { mailRevision += 1 }
                 }
             } catch {
