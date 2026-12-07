@@ -303,6 +303,27 @@ def test_a_mail_laid_out_by_its_sender_takes_a_wider_column_than_a_letter(page, 
     clean(page)
 
 
+def test_a_conversation_whose_latest_message_was_laid_out_takes_the_wider_column(page, world):
+    """An order's receipt and its shipping note, both laid out, in one conversation: it opens in the wider column, as one
+    of them alone would, and as the Mac shows it."""
+    page.pw.set_viewport_size({"width": 1900, "height": 900})
+    for n, (subject, refs) in enumerate((("Order 4521", ""), ("Re: Order 4521", "<order-4521@shop.example.test>"))):
+        threads = f"In-Reply-To: {refs}\r\nReferences: {refs}\r\n" if refs else ""
+        raw = (f"From: Shop <orders@shop.example.test>\r\nTo: Ada Park <ada@example.test>\r\nSubject: {subject}\r\n"
+               f"Date: Sun, 0{n + 1} Nov 2026 09:00:00 +0000\r\nMessage-ID: <order-4521{'-shipped' if n else ''}@shop.example.test>\r\n"
+               f"{threads}MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n{RECEIPT}").encode()
+        world.deliver(w.ADA, "INBOX", raw)
+    page.goto(f"/m/{w.ADA.replace('@', '%40')}/INBOX")
+    page.get_by_role("tab", name=re.compile("^Everything")).click()
+    page.locator("#rows .row[data-key]").filter(has=page.locator(".thr-count")).filter(has_text="Order 4521").first.click()
+    expect(page.locator("#thread .tmsg")).to_have_count(2)
+    expect(page.locator("#thread .tmsg:last-child .rd-frame[data-designed]")).to_have_count(1)
+    until(page, lambda: page.evaluate("document.querySelector('#thread').getBoundingClientRect().width") == 1040,
+          "the conversation kept a letter's measure")
+    assert page.evaluate("document.querySelector('.rd-subj').getBoundingClientRect().width") == 1040
+    clean(page)
+
+
 # Wider than the column a 1440 window gives a designed mail (its pane less the margins), and narrower than the widest it grows to.
 WIDE = '<div style="width:1000px;background:#f4efe6">A banner laid out 1000 wide</div><p>Thanks for your order.</p>'
 
