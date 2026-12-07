@@ -28,8 +28,11 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   are) or in Settings.
 - **What nothing holds the schema document to** · low value · effort M · [#88](https://github.com/lanterno/mailmind/issues/88) — `api/openapi.json` is kept by
   hand, and held to the router's paths, to each field's kind, to the names a route reads of a body or a query
-  (`test_http_asked_names.py`) and to each JSON answer the served suites get. Not held yet: the fields of a list's items
-  read raw (`Posted::list`, as `copies` in `routes/attention.rs`), and a nested field the walk gives no value.
+  (`test_http_asked_names.py`, the names inside a field both ways) and to each JSON answer the served suites get. Not
+  held yet: the fields a use case reads itself of a value its route hands on whole, which no route asks: an account's
+  `credential` (`credential::credential_from`, listed in the test's `READ_BY_A_USE_CASE`), and a send's or a draft's
+  `attachments` items (`attachments::decode`) and `resume` (`Composing`), and `/api/preferences/import`'s `held`, which
+  the document declares as any value.
 - **Confine the child that draws a PDF** · medium value · effort M · (issue to open) — A PDF's preview is drawn by
   `mailmind-server pdf-pages` (`mm_server::pdf_pages`), held only to its memory (`Capped`), its time (`TIME`), an empty
   environment and `/` as its folder. It runs as the server's user and could still read the data folder and
