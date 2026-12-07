@@ -16,18 +16,35 @@ from api.test_http_asked_names import GETS_LEFT_OUT, inside_given, named, query_
 from api.test_http_declared_fields import REFUSED_ANYWAY, bad_request, kinds, taken, walked, worded
 
 ACCOUNTS = ("/api/accounts/add", "/api/accounts/edit")
-# Fields inside a field that a use case reads, not the route: it refuses a wrong kind as it does a wrong value, in its
-# own words (a `refused` problem), not the bad request a field's reading gives. An account's credential is judged whole
-# by `credential::credential_from`, each of its fields beside the style that reads it (`BESIDE`).
-WORDED = {(path, f"credential.{name}") for path in ACCOUNTS for name in ("ref", "value", "var")}
-BESIDE = {"value": {"style": "keychain"}, "ref": {"style": "op"}, "var": {"style": "env"}}
+COMPOSING = ("/api/send", "/api/draft")
+# Fields inside a field that a use case reads, not the route, which hands on only the names it reads: it refuses a
+# wrong kind as it does a wrong value, in its own words (a `refused` problem), not the bad request a field's reading
+# gives. An account's credential is judged whole by `credential::credential_from`, each of its fields beside the style
+# that reads it (`BESIDE`); a file a composer sends by `attachments::decode`.
+WORDED = {(path, f"credential.{name}") for path in ACCOUNTS for name in ("ref", "value", "var")} \
+    | {(path, f"attachments.{name}") for path in COMPOSING for name in ("b64", "cid", "filename")}
+BESIDE = {"credential.value": {"style": "keychain"}, "credential.ref": {"style": "op"}, "credential.var": {"style": "env"}}
 # What else a body needs for its credential to be judged: an account is added only to a host, which is judged first.
 JUDGED_WITH = {"/api/accounts/add": {"host": "imap.example.test"}}
+# A list whose items a use case judges, which refuses an item of another kind in its own words.
+LISTED_WORDED = {(path, "attachments") for path in COMPOSING}
+# What a good body gives a field whose use case judges what is in it, past what `inside_given` makes: a file it takes.
+GOOD_INSIDE = {"attachments": [{"filename": "note.txt", "content_type": "text/plain", "b64": "aGk="}]}
 # Fields inside a field the document leaves loose on purpose, with why. A credential's style: any other value, of any
 # kind, is no credential at all, which an edit reads as keeping the saved one. A draft account's endpoints and its
-# credential: what `/api/accounts/test` can't read is a failed test it answers, not a failed request.
+# credential: what `/api/accounts/test` can't read is a failed test it answers, not a failed request. A file's type and
+# a reopened draft's quote and threading are taken as the text any value writes (`attachments::decode`,
+# `Composing::spec`), as the Python app took them.
 LOOSE = {(path, "credential.style") for path in ACCOUNTS} \
-    | {("/api/accounts/test", f"draft.{name}") for name in ("credential", "host", "port", "smtp_host", "smtp_port", "type")}
+    | {("/api/accounts/test", f"draft.{name}") for name in ("credential", "host", "port", "smtp_host", "smtp_port", "type")} \
+    | {(path, "attachments.content_type") for path in COMPOSING} \
+    | {(path, f"resume.{name}") for path in COMPOSING for name in ("in_reply_to", "references", "tail_text")}
+
+
+def good_body(world, path, schema):
+    """A body the route takes, with a value in each field that names fields of its own (`inside_given`, `GOOD_INSIDE`)."""
+    body = inside_given(schema, taken(world, path, schema))
+    return {**body, **{name: value for name, value in GOOD_INSIDE.items() if name in schema.get("properties", {})}}
 
 
 def wrong_for(found):
@@ -46,7 +63,7 @@ def item_of(given):
 def inner_kinds(world):
     """Each field declared inside a POST's field, as (path, the good body, the outer name, the inner name, its kinds)."""
     for path, schema in walked():
-        body = inside_given(schema, taken(world, path, schema))
+        body = good_body(world, path, schema)
         for outer, field in schema.get("properties", {}).items():
             for inner, inner_schema in named(field).items():
                 yield path, body, outer, inner, kinds(inner_schema)
@@ -55,7 +72,7 @@ def inner_kinds(world):
 def listed_kinds(world):
     """Each list field of a POST whose items are of one kind, as (path, the good body, its name, a wrong item)."""
     for path, schema in walked():
-        body = inside_given(schema, taken(world, path, schema))
+        body = good_body(world, path, schema)
         for name, field in schema.get("properties", {}).items():
             field = route_tables.resolved(field)
             for part in (field, *field.get("anyOf", [])):
@@ -90,7 +107,7 @@ def test_every_field_declared_inside_a_field_is_read_as_the_kind_it_says(app, wo
         one, back = item_of(body.get(outer))
         wrong = wrong_for(found)
         if (path, name) in WORDED:
-            given = {**body, **JUDGED_WITH.get(path, {}), outer: back({**one, **BESIDE[inner], inner: wrong})}
+            given = {**body, **JUDGED_WITH.get(path, {}), outer: back({**one, **BESIDE.get(name, {}), inner: wrong})}
             r = app.post(route_tables.concrete(path), given)
             took = worded(r, good)
         else:
@@ -112,7 +129,11 @@ def test_every_list_a_post_takes_refuses_an_item_of_another_kind(app, world, ai)
         if path in REFUSED_ANYWAY:
             continue
         r = app.post(route_tables.concrete(path), {**body, name: [wrong]})
-        if not bad_request(r):
+        if (path, name) in LISTED_WORDED:
+            took = worded(r, app.post(route_tables.concrete(path), body))
+        else:
+            took = bad_request(r)
+        if not took:
             unread.append((path, name, f"took [{wrong!r}]: {r.status} {r.body!r}"))
         held += 1
     app.settle(120)
@@ -157,8 +178,10 @@ def test_each_field_left_to_a_use_case_or_loose_is_one_the_document_declares_so(
                 for outer, field in schema.get("properties", {}).items()
                 for inner, inner_schema in named(field).items()}
     assert WORDED <= set(declared)
-    assert {inner for _, name in WORDED for inner in [name.split(".", 1)[1]]} <= set(BESIDE)
+    assert set(BESIDE) <= {name for _, name in WORDED}
     assert set(JUDGED_WITH) <= set(ACCOUNTS)
+    assert {outer for _, name in WORDED for outer in [name.split(".", 1)[0]]} >= set(GOOD_INSIDE)
+    assert {(path, name.split(".", 1)[0]) for path, name in WORDED} >= LISTED_WORDED
     assert LOOSE <= set(declared)
     # A draft account's fields are left without a kind; a credential's style is a closed set any other value misses.
     assert all(declared[(path, name)] is None for path, name in LOOSE if name.startswith("draft."))
