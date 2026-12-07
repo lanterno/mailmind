@@ -7,6 +7,7 @@ import { sourceKey, type ListSource } from "../../app/route";
 import { pref } from "../../lib/prefs";
 import { copyId, copyQuery, type Copy } from "../../lib/copy";
 import { fromDigest, needsYou, safeToFile, topicItems, type DigestItem } from "./digest";
+import { shown, type HeldList } from "./listView";
 import { fromFolder, fromSearch, type Row } from "./rows";
 
 const PAGE = 200;
@@ -31,8 +32,9 @@ export const useFolders = (account: string | undefined) =>
 export const useFoldersAcross = (wanted: boolean) =>
   useQuery({ queryKey: ["folders", "__across__"], queryFn: () => get("/api/folders/across"), enabled: wanted });
 
-// `account` is "" for a virtual folder over every account: each row names its own.
-async function folderPage(account: string, folder: string, grouped: boolean, offset: number): Promise<ListPage> {
+// A virtual folder (Snoozed, Muted, Waiting, Reply later) is read whole by the server, a page at a time: `account` is "" for
+// one over every account, and each row names its own.
+async function virtualPage(account: string, folder: string, grouped: boolean, offset: number): Promise<ListPage> {
   const group = grouped ? "&group=thread" : "";
   const whose = account ? `account=${q(account)}&` : "";
   const d: AnyOf<GetAnswers["/api/messages"]> = await get(`/api/messages?${whose}folder=${q(folder)}&limit=${PAGE}&offset=${offset}${group}`);
@@ -44,6 +46,19 @@ async function folderPage(account: string, folder: string, grouped: boolean, off
     syncFailed: Boolean(d.sync_failed),
     catchingUp: Boolean(d.catching_up),
   };
+}
+
+// A real folder, or every account's Inbox: a window of the core's view of it (listView.ts) a page at a time.
+async function heldPage(list: HeldList, offset: number): Promise<ListPage> {
+  const { rows, total, ...sync } = await shown(list, offset, PAGE);
+  return { rows: rows.map((it) => fromFolder(it)), hasMore: offset + rows.length < total, total, ...sync };
+}
+
+const isVirtual = (folder: string) => folder.startsWith("__");
+
+function folderPage(account: string, folder: string, grouped: boolean, offset: number): Promise<ListPage> {
+  if (!account || isVirtual(folder)) return virtualPage(account, folder, grouped, offset);
+  return heldPage({ list: "folder", account, folder, grouped }, offset);
 }
 
 // Search all your accounts or the one you're on, kept across reloads. With no account in mind, all of them.
@@ -68,18 +83,7 @@ async function searchPage(query: string, account: string, offset: number, scope:
 
 // Every account's Inbox, newest first, from what is stored: an account that's away leaves the rest in place, and the sync
 // pill and the account alert speak for it.
-async function allInboxesPage(grouped: boolean, offset: number): Promise<ListPage> {
-  const group = grouped ? "&group=thread" : "";
-  const d = await get(`/api/inboxes?limit=${PAGE}&offset=${offset}${group}`);
-  return {
-    rows: d.items.map((it) => fromFolder(it)),
-    hasMore: d.has_more,
-    total: d.total,
-    syncing: Boolean(d.syncing),
-    syncFailed: false,
-    catchingUp: false,
-  };
-}
+const allInboxesPage = (grouped: boolean, offset: number) => heldPage({ list: "inboxes", grouped }, offset);
 
 // What the digest answers, as a list. Nothing here asks the AI: a topic comes from the brief as it is stored.
 async function digestPage(source: Extract<ListSource, { kind: "digest" }>): Promise<ListPage> {
