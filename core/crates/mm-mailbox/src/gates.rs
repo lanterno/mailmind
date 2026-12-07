@@ -74,11 +74,11 @@ pub trait Gates: Send + Sync + fmt::Debug {
         }
     }
 
-    /// Run `job` as `run` does, but only once `first` has gone by, in which the gate is left to any job that asks:
-    /// a try a person was answered for before it ran (`MailCommands::submit_after_answer`), which lets what they ask
-    /// next, the next message's body, go before its exchange with the server. It keeps its place among the jobs that
-    /// asked after it. `wait` counts from the end of `first`. The default stands aside for nothing, as gates that keep
-    /// no order may.
+    /// Run `job` as `run` does, but only once `first` has gone by, in which the gate is left to a job a person waits
+    /// on (`Priority::Interactive`): a try a person was answered for before it ran (`MailCommands::submit_after_answer`),
+    /// which lets what they ask next, the next message's body, go before its exchange with the server. It keeps its
+    /// place from the start, so any other job that asks meanwhile, the background's, waits behind it or is turned away.
+    /// `wait` counts from the end of `first`. The default stands aside for nothing, as gates that keep no order may.
     fn run_yielding(
         &self,
         account: &str,

@@ -3,9 +3,10 @@
 //! Jobs waiting for a gate go in priority order, then in the order they came. A job that passes several accounts
 //! (`run_each`) waits until every one of their gates is free and takes them together, so two such jobs can't each
 //! hold a gate the other waits for; while it waits, a job that would come after it for any of them waits too, so it
-//! is never starved. A job that yields first (`run_yielding`, a move's try after its answer) stands aside for every job
-//! until its time is up, then waits in the place it asked in. A job runs on its caller's own thread, and a thread
-//! already holding a gate may not wait for one.
+//! is never starved. A job that yields first (`run_yielding`, a move's try after its answer) waits in the place it
+//! asked in from the start, but until its time is up it stands aside for a job a person waits on (`Interactive`),
+//! which may take the gate meanwhile; any other job, the background's above all, waits behind it or is turned away.
+//! A job runs on its caller's own thread, and a thread already holding a gate may not wait for one.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -70,9 +71,10 @@ impl AccountGates {
     }
 
     /// Take every one of `gates` at once, waiting as `wait` says, once `first` has gone by: false when they didn't
-    /// come free in time. Until then the job stands aside for every other, which may take the gates meanwhile, but it
-    /// keeps the place it asked in: a job that asked after it waits behind it from then on. Its wait counts from the
-    /// end of `first`.
+    /// come free in time. It waits in the place it asked in from the start, so a job that asks after it waits behind
+    /// it, and one that won't wait is turned away, as when a job holds the gates; but until `first` is up it takes
+    /// nothing, and a job that comes before it, one a person waits on, may take the gates meanwhile. Its wait counts
+    /// from the end of `first`.
     fn take(&self, gates: &[String], priority: Priority, wait: Wait, first: Duration) -> bool {
         let mut state = self.state();
         state.arrival += 1;
@@ -90,7 +92,12 @@ impl AccountGates {
             Wait::For(d) => Some(from + d),
             Wait::Ever => None,
         };
+        // Waiting from the start, though yielding, keeps what asks after it behind it.
         let mut queued = false;
+        if yields.is_some() {
+            state.waiting.push((key, gates.to_vec()));
+            queued = true;
+        }
         let had = loop {
             let now = Instant::now();
             let yielding = yields.filter(|until| now < *until);
