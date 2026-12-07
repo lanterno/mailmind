@@ -23,6 +23,8 @@ struct Root: View {
     private var stepZeroList: some View {
         InboxView(demo: demo)
             .task { await demo.start() }
+            // Measure mode says how far the mailbox got, so a run that ends before its first rows says where.
+            .task { await Measure.shared.watchOpening(demo) }
             #if os(macOS)
             // Counted as the mail window, so the menu bar's places never open another over step 0's.
             .onAppear { AppStatus.shared.mailWindows += 1 }

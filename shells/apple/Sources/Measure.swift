@@ -9,7 +9,9 @@ import UIKit
 /// start to the first rows and quits. With MAILMIND_MEASURE=all it then waits idle, scrolls fast for ten seconds,
 /// scrolls through the whole list, jumps around it, prints its memory and the main thread's time per run-loop pass,
 /// and quits. MAILMIND_MEASURE=scroll is `just apple smoke`'s check: it jumps nine tenths of the way down and quits
-/// once the rows on screen there show mail, or after a minute without. Without it, nothing here runs.
+/// once the rows on screen there show mail, or after a minute without. In every mode the app first says each stage of
+/// the mailbox's opening as it reaches it, and quits saying why when it fails or no rows come (`OpeningWatch`).
+/// Without it, nothing here runs.
 /// It moves the table's scroll view as a trackpad or a finger does, so the table hears of it as it would of a person.
 @MainActor
 final class Measure {
@@ -77,6 +79,28 @@ final class Measure {
         emit("held_rows", Double(model.held.range.count))
         await pause("done")
         exit(0)
+    }
+
+    /// Step 0's mailbox on its way to the first rows, said as it goes (`OpeningWatch`), until they are on screen. A run
+    /// that ends before them has said how far it got; one that fails says why, and one that waits too long says where
+    /// it waits, each with exit code 3.
+    func watchOpening(_ demo: Demo) async {
+        guard mode != nil else { return }
+        var watch = OpeningWatch()
+        while !started, !Task.isCancelled {
+            switch watch.look(at: demo.stage, after: Date().timeIntervalSince(Self.processStart())) {
+            case .wait:
+                break
+            case .say(let line):
+                print(line)
+                fflush(stdout)
+            case .end(let line):
+                print(line)
+                fflush(stdout)
+                exit(3)
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     /// The smoke check: one jump far down, as dragging the scroll bar makes, then wait for the rows on screen to show

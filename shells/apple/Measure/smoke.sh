@@ -61,8 +61,10 @@ for key in sorted((key for key in runtimes if ".iOS-" in key), key=version, reve
     passed=0
     grep -q '^scrolled_ms=' "$log" && passed=1
     if [[ "$passed" == 0 ]]; then
-        # A run that said nothing ended before the list's first rows: a crash, the system ending it, or the five
-        # minutes (124 from timeout, 142 from perl's alarm). Keep what tells them apart, before the simulator shuts.
+        # The app says each stage of its mailbox's opening as it reaches it, and why it quits when the mailbox failed
+        # or no rows came in four minutes (Sources/OpeningWatch.swift). A run whose log stops at a stage without
+        # saying why was ended from outside: a crash, the system ending it, or the five minutes (124 from timeout,
+        # 142 from perl's alarm). Keep what tells them apart, before the simulator shuts.
         echo "simctl returned $status at $(date '+%H:%M:%S')" >&2
         xcrun simctl spawn "$udid" log show --style compact --start "$since" --predicate \
             'process == "MailMind" OR eventMessage CONTAINS "io.github.lanterno.mailmind"' \
