@@ -77,8 +77,16 @@ impl fmt::Debug for DbKey {
     }
 }
 
-/// Whether SQLCipher has been seen active in this process. It never stops being, once it is.
-static ACTIVE: Mutex<bool> = Mutex::new(false);
+/// What is known of SQLCipher's activation in this process: once it is active it stays so, and once it has failed it
+/// never runs again (SQLite counts itself started before it runs, so no later open runs it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Activation {
+    Unknown,
+    Active,
+    Failed,
+}
+
+static ACTIVATION: Mutex<Activation> = Mutex::new(Activation::Unknown);
 
 /// How many times to look for SQLCipher active, a millisecond apart: it takes milliseconds to activate.
 const TRIES: u32 = 5000;
@@ -96,27 +104,44 @@ const TRIES: u32 = 5000;
 /// The thread that opened the process's first connection ran the activation as it opened it, so for that thread the
 /// key is taken at once; another thread that came here while the activation was still running tries again each
 /// millisecond until it is done. An activation that never finishes (its crypto provider refused) is a storage error
-/// in words of its own, and the next keying tries again. The browser's build has one thread, which ran the
-/// activation as it opened its first connection, so there nothing is waited for.
+/// in words of its own, and since SQLCipher never runs it again in the process, every keying after says so at once
+/// rather than wait again. The browser's build has one thread, which ran the activation as it opened its first
+/// connection, so there nothing is waited for.
 fn active() -> rusqlite::Result<()> {
-    let mut active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
-    if *active {
-        return Ok(());
+    activated(&ACTIVATION, probe, TRIES)
+}
+
+/// `active`, with what it knows, how it looks and how many times.
+fn activated(
+    known: &Mutex<Activation>,
+    probe: impl Fn() -> rusqlite::Result<()>,
+    tries: u32,
+) -> rusqlite::Result<()> {
+    let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
+    match *known {
+        Activation::Active => return Ok(()),
+        Activation::Failed => return Err(not_started()),
+        Activation::Unknown => {}
     }
-    for tried in 1..=TRIES {
+    for tried in 1..=tries {
         if probe().is_ok() {
-            *active = true;
+            *known = Activation::Active;
             return Ok(());
         }
-        if tried == TRIES || cfg!(target_arch = "wasm32") {
+        if tried == tries || cfg!(target_arch = "wasm32") {
             break;
         }
         thread::sleep(Duration::from_millis(1));
     }
-    Err(rusqlite::Error::SqliteFailure(
+    *known = Activation::Failed;
+    Err(not_started())
+}
+
+fn not_started() -> rusqlite::Error {
+    rusqlite::Error::SqliteFailure(
         rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
         Some("the database's encryption did not start".into()),
-    ))
+    )
 }
 
 /// A connection in memory keyed and read, which only an active SQLCipher does. Its key is never written anywhere.
