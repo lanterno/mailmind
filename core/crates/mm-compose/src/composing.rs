@@ -20,6 +20,10 @@ const TAG: &str = "compose";
 /// The modes a reopened draft or a send that answers another goes by.
 pub const REPLIES: [&str; 2] = ["reply", "replyall"];
 
+/// The fields `Composing::spec` reads of a reopened draft's `resume`: its quote and threading. A route hands on these
+/// alone.
+pub const RESUMED: [&str; 3] = ["tail_text", "in_reply_to", "references"];
+
 /// What a send and a save ask, as the request gave it once its schema let it through.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Composition {

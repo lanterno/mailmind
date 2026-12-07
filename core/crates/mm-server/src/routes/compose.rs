@@ -9,8 +9,8 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, Response, Uri};
 use axum::routing::{get, post};
-use mm_compose::attachments::PICTURES;
-use mm_compose::composing::Composition;
+use mm_compose::attachments::{self as files, PICTURES};
+use mm_compose::composing::{self, Composition};
 use mm_kernel::errors::{Failure, Fault, Kind, Problem, READ_ONLY};
 use mm_kernel::log::{self, Field};
 use serde_json::{Map, Value, json};
@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 use super::reading::query;
 use crate::answer;
 use crate::app::App;
+use crate::asked::inside;
 use crate::body::{self, Fields, kind};
 use crate::problem;
 
@@ -133,12 +134,16 @@ fn composition(fields: &Fields, asked: Asked) -> Result<(Composition, Option<i64
     let saved = asked == Asked::Save;
     let attachments = match fields.given("attachments") {
         None | Some(Value::Null) => None,
-        Some(Value::Array(items)) => Some(items.clone()),
+        // Of each file, what `attachments::decode` reads of one (`attachments::GIVEN`), judged there.
+        Some(Value::Array(items)) => {
+            Some(items.iter().map(|item| inside("attachments", || fields.picked_value(item, &files::GIVEN))).collect())
+        }
         Some(_) => return Err(Problem::bad_request()),
     };
     let resume = match fields.given("resume") {
         None | Some(Value::Null) => None,
-        Some(Value::Object(fields)) => Some(fields.clone()),
+        // What a send or a save reads of a reopened draft's quote and threading (`composing::RESUMED`).
+        Some(Value::Object(given)) => Some(inside("resume", || fields.picked(given, &composing::RESUMED))),
         Some(_) => return Err(Problem::bad_request()),
     };
     let mode = fields.one_of("mode", &MODES)?.and_then(|m| MODES.iter().find(|known| **known == m).copied());

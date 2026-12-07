@@ -11,6 +11,9 @@ use crate::spec::{Attachment, MAX_ATTACH_BYTES};
 /// What a composer may put in the text (`PictureType`).
 pub const PICTURES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
+/// The fields `decode` reads of each file a composer sends. A route hands on these alone.
+pub const GIVEN: [&str; 4] = ["filename", "content_type", "b64", "cid"];
+
 /// The files a composer sent, each `{filename, content_type, b64, cid}`, decoded and capped (`decode`). Err is the
 /// words a person is told.
 pub fn decode(items: Option<&[Value]>) -> Result<Vec<Attachment>, &'static str> {

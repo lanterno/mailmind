@@ -196,6 +196,22 @@ impl Fields {
         }
     }
 
+    /// An object one of the fields held that a use case judges itself, in its own words: only the fields `names` it
+    /// reads, each asked of the request. Read it inside the field that held it (`asked::inside`), as `nested`.
+    pub fn picked(&self, fields: &Map<String, Value>, names: &[&str]) -> Map<String, Value> {
+        let given = self.nested(fields);
+        names.iter().filter_map(|name| Some(((*name).to_owned(), given.given(name)?.clone()))).collect()
+    }
+
+    /// A value a use case judges itself: an object as `picked` makes it, anything else as it came, for the use case to
+    /// refuse in its own words.
+    pub fn picked_value(&self, value: &Value, names: &[&str]) -> Value {
+        match value {
+            Value::Object(fields) => Value::Object(self.picked(fields, names)),
+            other => other.clone(),
+        }
+    }
+
     /// A field the body must name, as what `take` makes of it, or `bad request`.
     pub fn required(&self, name: &str, take: impl Fn(&Value) -> Option<Value>) -> Result<Value, Problem> {
         self.at(name).and_then(|value| asked::inside(name, || take(value))).ok_or_else(Problem::bad_request)
