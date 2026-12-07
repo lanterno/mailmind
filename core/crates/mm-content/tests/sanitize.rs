@@ -655,7 +655,7 @@ fn html_breaks_out_of_an_svg_or_math() {
         ("<svg><font>x</font>after", ""),
         // So does a </p> or </br>: a browser reads the one as <p></p>, the other as <br>.
         ("<svg></p>x", "</p>x"),
-        ("<svg></br>x", "x"),
+        ("<svg></br>x", "<br/>x"),
         // An <annotation-xml> that isn't an integration point is closed with the <math>.
         ("<math><annotation-xml><svg><p>x</p></svg></annotation-xml></math>z", "<p>x</p>z"),
         // Raw text again, as HTML's.
@@ -707,7 +707,8 @@ fn safe_content_is_kept() {
         ),
         ("<div><div>nested</div></div>", false, true, "<div><div>nested</div></div>", [0, 0, 0]),
         ("<br><hr><wbr><col>", false, true, "<br/><hr/><wbr/><col/>", [0, 0, 0]),
-        ("<br></br><img></img>", false, true, "<br/><img/>", [0, 0, 0]),
+        // A </br> is a second line break; a void tag's other end tags are nothing.
+        ("<br></br><img></img>", false, true, "<br/><br/><img/>", [0, 0, 0]),
         (
             "<details open><summary>s</summary>d</details>",
             false,
@@ -930,6 +931,23 @@ fn a_comment_goes_with_all_it_holds() {
         ("<?xml version='1.0'?>x", false, true, "x", [0, 0, 0]),
         ("</ x>y", false, true, "y", [0, 0, 0]),
         ("<p title=\"<!--\">x</p>-->", false, true, "<p title=\"&lt;!--\">x</p>--&gt;", [0, 0, 0]),
+    ]);
+}
+
+/// A browser reads a `</br>` as a `<br>`, wherever it stands: in the body, at the end of a head, and out of an `<svg>`.
+/// Chromium shows a line break in each written here.
+#[test]
+fn an_end_tag_of_br_is_a_line_break() {
+    shows(&[
+        ("<p>a</br>b</p>", "<p>a<br/>b</p>"),
+        ("<p>a</br class=x>b", "<p>a<br/>b"),
+        ("<head></br>x", "<br/>x"),
+        ("<head><title>t</title></br>x", "<br/>x"),
+        ("<svg><g></br>x", "<br/>x"),
+        // In a template a head holds, it is the template's, and dropped with it.
+        ("<head><template></br></template>x", "x"),
+        // In a dropped element, it is that element's.
+        ("<form>a</br>b</form>c", "c"),
     ]);
 }
 
