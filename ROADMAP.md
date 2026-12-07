@@ -78,8 +78,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 - **A laid-out mail's own look in the page and on iPhone and iPad** · medium value · effort M · [#77](https://github.com/lanterno/mailmind/issues/77) — the Mac reader shows a
   mail its sender laid out on a white sheet in its own colours and type, wider, and drawn smaller when wider than the
   pane (`MailLook.isDesigned`, `FrameFit`). The page (`mailDoc.ts`) and the mobile reader keep one look and one measure.
-- **Run the iPhone smoke check once** · medium value · effort S · [#14](https://github.com/lanterno/mailmind/issues/14) — `just apple smoke` scrolls the list in an iPhone
-  simulator on CI's Mac, and has yet to complete there.
 - **Real app identifiers** · medium value · effort S · [#15](https://github.com/lanterno/mailmind/issues/15) — `app.mailmind` is a placeholder on Android
   (`shells/android/app/build.gradle.kts`, the Kotlin package in `core/crates/mm-ffi/uniffi.toml`); the Apple app is
   `io.github.lanterno.mailmind`. Android's needs the domain and the entity the store listings will name (#27).

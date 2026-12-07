@@ -55,6 +55,10 @@ open shells/apple/MailMind.xcodeproj
 Select the **MailMind-iOS** scheme and an iPhone or iPad simulator, then choose **Product › Run**. To run on your
 own device, select your development team and a bundle identifier it can sign in the iOS target’s Signing & Capabilities settings.
 
+CI opens the iPhone app in an iPhone simulator on a fictional 100,000-message mailbox, jumps nine tenths down the
+list and waits for mail in the rows there (`just apple smoke`). If that mail never shows, the check keeps the
+simulator's log and any crash report.
+
 ## Accounts and setup
 
 - **Little to install.** The Mac app needs nothing else. From a source checkout, [Rust](https://rustup.rs) builds

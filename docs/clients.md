@@ -58,7 +58,7 @@ a machine shared with other builds, so numbers vary by 10 to 20% run to run.
 | Mac, native table | Runs and scrolls; measured |
 | Mac, Tauri | Runs and scrolls; measured |
 | Browser (Chromium) | Runs and scrolls; measured, and scrolled in CI |
-| iPhone and iPad | Builds for device and simulator; CI's smoke test scrolls it in an iPhone simulator, not yet run |
+| iPhone and iPad | Builds for device and simulator; runs and scrolls in CI's iPhone simulator; not measured |
 | Android | Runs and scrolls on CI's emulator (API 29, x86_64); no SDK here, not measured |
 | Windows and Linux, Tauri | Run and scroll in CI; measured on CI's runners (launch, idle memory, frame times, in the clients run's summary), with no limits in `[desktop]` yet |
 
@@ -186,7 +186,8 @@ it replaced was removed, and with it the Python command line. How a slice is bui
 CI runs a check that each list opens and scrolls: Chromium jumps nine tenths down, the desktop app scrolls itself
 (`just desktop smoke`) on macOS, Windows and Linux, the Apple app does on the Mac and in an iPhone simulator
 (`just apple smoke`), and Android's instrumented test jumps to row 90,000 and the last on an emulator. Each waits for
-mail in the rows it lands on, not just for the scroll.
+mail in the rows it lands on, not just for the scroll. When the iPhone app never shows that mail, the check keeps the
+simulator's log of the app and any crash report from the run in `shells/apple/build/smoke`, and CI prints them.
 
 ## Commands
 

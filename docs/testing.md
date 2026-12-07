@@ -138,8 +138,9 @@ MailMind server answers over HTTP (the golden suites among them), `e2e/browser/`
 and `e2e/test_demo.py` `just demo` as a program. `scenarios/` holds the end-to-end scenarios and `framework/` what runs
 them (the next section). `security/` holds the harness's own guards, the tripwire and the canaries, and `unit/` what
 reads the repository without a server: the project's rules over the Rust sources, `budgets.toml`, the anchors, every
-address in a tracked file, the oracle and the Mac demo's home. `fakes/` are the servers the app talks to (IMAP, SMTP,
-DNS, the Claude API, an OpenAI-compatible one), `fixtures/` the corpus and the world, and `support/` holds the
+address in a tracked file, the oracle, the Mac demo's home and the iPhone smoke check's failure (on stand-ins for
+`xcrun`). `fakes/` are the servers the app talks to (IMAP, SMTP, DNS, the Claude API, an OpenAI-compatible one),
+`fixtures/` the corpus and the world, and `support/` holds the
 helpers, on pytest's path, so a test says `import problems`.
 
 A rule a use case decides, a domain rule, or an adapter against a scripted server is tested in the Rust core, beside
