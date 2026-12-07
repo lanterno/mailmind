@@ -20,6 +20,8 @@ getrandom.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 mm-accounts.workspace = true
+# The contract's list view, which the page holds the Mailbox's lists through (`views`).
+mm-app.workspace = true
 mm-assistant.workspace = true
 mm-compose.workspace = true
 mm-curation.workspace = true
