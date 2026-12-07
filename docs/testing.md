@@ -254,8 +254,9 @@ says the last of it.
 
 The API's schema document is `api/openapi.json`, kept by hand, and the page's types and the Mac app's are written from
 it. Each JSON answer a served test gets is held to the schema the document gives its route and status
-(`tests/support/schema_document.py`), and the test fails as it ends if one doesn't fit. `tests/support/route_tables.py`
-reads the same document for the suites that walk every route: each field a POST declares is read as its kind
+(`tests/support/schema_document.py`), a webmail install's front's own routes (`x-front`, the admin routes among them)
+too, and the test fails as it ends if one doesn't fit. `tests/support/route_tables.py` reads the same document for the
+suites that walk every App route: each top-level field a POST declares is read as its kind
 (`test_http_declared_fields.py`), and each name a route reads is one the document declares, as each name the document
 declares inside a field (`copies.key`) is one its route reads (`test_http_asked_names.py`).
 With `SCHEMA_DOCUMENT_ANSWERED` naming a folder, a run writes down each JSON answer's method, route and status there,

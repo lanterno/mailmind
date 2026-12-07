@@ -27,12 +27,16 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   day as a table. Decide which are wanted, as subcommands of `mailmind-server` (as `db compact` and `db rethread`
   are) or in Settings.
 - **What nothing holds the schema document to** · low value · effort M · [#88](https://github.com/lanterno/mailmind/issues/88) — `api/openapi.json` is kept by
-  hand, and held to the router's paths, to each field's kind, to the names a route reads of a body or a query
-  (`test_http_asked_names.py`, the names inside a field both ways) and to each JSON answer the served suites get. Not
-  held yet: the fields a use case reads itself of a value its route hands on whole, which no route asks: an account's
-  `credential` (`credential::credential_from`, listed in the test's `READ_BY_A_USE_CASE`), and a send's or a draft's
-  `attachments` items (`attachments::decode`) and `resume` (`Composing`), and `/api/preferences/import`'s `held`, which
-  the document declares as any value.
+  hand, and held to the router's paths, to the kind of each top-level field of a POST body, to the names a route
+  reads of a body or a query (`test_http_asked_names.py`, the names inside a field both ways) and to each JSON answer
+  the served suites get, the webmail front's own (`x-front`) among them. Not held yet: the kinds of the fields inside a
+  field (a list's items, an object's fields: `copies`' `key` and `uid`, say) and of query parameters, which only the
+  names are held to; the names the front's admin routes read of a body (`routes::admin`), as `route_tables.every_route`
+  leaves the `x-front` routes out of the walks and only `test_http_people.py` holds their paths; and the fields a use
+  case reads itself of a value its route hands on whole, which no route asks: an account's `credential`
+  (`credential::credential_from`, listed in the test's `READ_BY_A_USE_CASE`), and a send's or a draft's `attachments`
+  items (`attachments::decode`) and `resume` (`Composing`), and `/api/preferences/import`'s `held`, which the document
+  declares as any value.
 - **Confine the child that draws a PDF** · medium value · effort M · (issue to open) — A PDF's preview is drawn by
   `mailmind-server pdf-pages` (`mm_server::pdf_pages`), held only to its memory (`Capped`), its time (`TIME`), an empty
   environment and `/` as its folder. It runs as the server's user and could still read the data folder and

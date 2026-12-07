@@ -109,7 +109,8 @@ Any other method on these answers 405 with its `Allow`. Everything else goes to 
 names, through `serve::answer_with` with that session's guard, so it reaches the same router, perimeter and handlers
 as on a computer. With no live session, an `/api/` path or any method but GET and HEAD answers 401 with the `sign-in`
 problem (`/problems/sign-in`, its `login` naming `/auth/login`), and a page's GET is sent to `/auth/login?next=` the
-path it asked for. The front's routes are in the schema document like the rest, marked `x-front`, and the served
-suites' walks over the route table leave them out (`tests/support/route_tables.py`).
+path it asked for. The front's routes are in the schema document like the rest, marked `x-front`: their answers are
+held to it as every route's are (`schema_document.fault_in`), and the served suites' walks over the route table leave
+them out (`tests/support/route_tables.py`).
 
 Consequence: to find a route, grep the literal path.
