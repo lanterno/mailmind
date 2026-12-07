@@ -34,10 +34,11 @@ use super::dropped::{Dropped, Step};
 use super::text::{self, pattern, space};
 
 /// Tags dropped with all they hold, to where `Dropped` ends each, but a `<head>`'s `<style>` sheets, which are kept,
-/// and what a browser shows of a `<noscript>`, an `<object>` and an `<xml>` (see `Sanitizer::open`).
+/// and what a browser shows of a `<noscript>`, an `<object>` and an `<xml>` (see `Sanitizer::open`). A browser shows
+/// none of what a `<noembed>` or `<noframes>` holds, as it does none of a `<script>`'s.
 const DROP_WITH_CONTENT: &[&str] = &[
     "script", "head", "title", "iframe", "object", "applet", "form", "button", "select", "textarea", "noscript",
-    "template", "svg", "math", "frameset", "xml",
+    "template", "svg", "math", "frameset", "xml", "noembed", "noframes",
 ];
 
 /// Tags dropped that hold nothing, so they never start a skip that would swallow the rest of the message.
