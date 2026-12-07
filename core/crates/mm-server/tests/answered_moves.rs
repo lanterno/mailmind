@@ -8,9 +8,18 @@
 
 mod stand_in;
 
-use std::time::Instant;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use mm_mailbox::commands::MailCommands;
+use mm_kernel::errors::Fault;
+use mm_mailbox::command_ports::{MoveAccount, MoveAccounts, Tokens};
+use mm_mailbox::commands::{CommandParts, MailCommands};
+use mm_mailbox::destination::Provider;
+use mm_mailbox::filing::{Filing, FilingParts};
+use mm_mailbox::gates::{Gates, Priority, Refused, Wait};
+use mm_mailbox::server_ops::ServerOps;
+use mm_mailbox::sync_ports::{Events, MailboxEvent};
 use stand_in::{ADA, World, note, with_pdf, world};
 
 /// Ada's Inbox of two notes and her Archive, synced.
@@ -95,6 +104,113 @@ fn a_body_asked_a_moment_after_the_answer_comes_back_before_the_moves_try() {
     assert_eq!(w.imap.ids_in(ADA, "Archive"), ["<plans-1@example.test>"]);
 }
 
+/// The app's gates, with how long each try asked to leave its gate first written down, in order.
+#[derive(Debug)]
+struct Yields {
+    gates: Arc<dyn Gates>,
+    asked: Mutex<Vec<Duration>>,
+}
+
+impl Gates for Yields {
+    fn run(&self, account: &str, priority: Priority, wait: Wait, job: &mut dyn FnMut()) -> Result<(), Refused> {
+        self.gates.run(account, priority, wait, job)
+    }
+
+    fn run_each(
+        &self,
+        accounts: &[&str],
+        priority: Priority,
+        wait: Wait,
+        job: &mut dyn FnMut(),
+    ) -> Result<(), Refused> {
+        self.gates.run_each(accounts, priority, wait, job)
+    }
+
+    fn run_yielding(
+        &self,
+        account: &str,
+        priority: Priority,
+        wait: Wait,
+        first: Duration,
+        job: &mut dyn FnMut(),
+    ) -> Result<(), Refused> {
+        self.asked.lock().unwrap().push(first);
+        self.gates.run_yielding(account, priority, wait, first, job)
+    }
+
+    fn held(&self, account: &str) -> bool {
+        self.gates.held(account)
+    }
+
+    fn holds(&self, account: &str) -> bool {
+        self.gates.holds(account)
+    }
+}
+
+/// The accounts a change needs, from the app's Directory, as the app reads them.
+#[derive(Debug)]
+struct Accounts(Arc<mm_accounts::Directory>);
+
+impl MoveAccounts for Accounts {
+    fn move_account(&self, email: &str) -> Result<Option<MoveAccount>, Fault> {
+        Ok(self.0.get(email)?.map(|a| MoveAccount {
+            provider: Provider::of_kind(&a.kind),
+            trash: a.trash,
+            email: a.email,
+        }))
+    }
+
+    fn emails(&self) -> Result<Vec<String>, Fault> {
+        Ok(self.0.accounts()?.into_iter().map(|a| a.email).collect())
+    }
+}
+
+/// Names, each its own.
+#[derive(Debug, Default)]
+struct Counted(AtomicU64);
+
+impl Tokens for Counted {
+    fn hex(&self, bytes: usize) -> String {
+        format!("{:0width$x}", self.0.fetch_add(1, Ordering::SeqCst), width = bytes * 2)
+    }
+}
+
+#[derive(Debug)]
+struct Unheard;
+
+impl Events for Unheard {
+    fn publish(&self, _event: MailboxEvent) {}
+}
+
+/// The app's Filing, on the app's database, server and gates, with each yield its tries ask for written down. The
+/// yields are counted rather than timed: a loaded machine stretches the tries' own exchanges and commits as much as
+/// a yield, so a request's time can't tell one yield from five.
+fn filing_counting_yields(w: &World) -> (Filing, Arc<Yields>) {
+    let gates = Arc::new(Yields { gates: w.app.gates.clone(), asked: Mutex::default() });
+    let tokens: Arc<dyn Tokens> = Arc::new(Counted::default());
+    let commands = Arc::new(MailCommands::new(CommandParts {
+        store: Arc::new(stand_in::database(w.home.path())),
+        accounts: Arc::new(Accounts(w.app.directory.clone())),
+        server: ServerOps::new(w.app.kept.clone(), false),
+        gates: gates.clone(),
+        clock: w.app.clock.clone(),
+        events: Arc::new(Unheard),
+        tokens: tokens.clone(),
+        read_only: false,
+    }));
+    let filing = Filing::new(FilingParts {
+        commands,
+        ingest: w.app.ingest.clone(),
+        folders: w.app.folders.clone(),
+        gates: gates.clone(),
+        clock: w.app.clock.clone(),
+        events: Arc::new(Unheard),
+        tokens,
+        stats: w.app.stats.clone(),
+    });
+    (filing, gates)
+}
+
 #[test]
 fn rows_filed_together_yield_once_before_their_first_try_and_none_after() {
     let imap = stand_in::Imap::start();
@@ -115,12 +231,18 @@ fn rows_filed_together_yield_once_before_their_first_try_and_none_after() {
             .unwrap()
     };
     let rows: Vec<_> = (1..=5).map(|uid| ((key(uid), "INBOX".to_owned(), Some(i64::from(uid))), false)).collect();
-    let (said, accepting) = w.app.filing.file_many("archive", &rows, None, None).unwrap();
+    let (filing, gates) = filing_counting_yields(&w);
+    let (said, accepting) = filing.file_many("archive", &rows, None, None).unwrap();
     assert_eq!(said["count"], 5);
     let started = Instant::now();
-    w.app.filing.try_accepted(accepting);
+    filing.try_accepted(accepting);
     let took = started.elapsed();
     assert_eq!(w.imap.ids_in(ADA, "Archive").len(), 5);
-    assert!(took >= MailCommands::YIELD, "the first try yielded: {took:?}");
-    assert!(took < MailCommands::YIELD * 5, "the rest went straight after it: {took:?}");
+    let none = Duration::ZERO;
+    assert_eq!(
+        *gates.asked.lock().unwrap(),
+        [MailCommands::YIELD, none, none, none, none],
+        "the first try yielded, and the rest went straight after it"
+    );
+    assert!(took >= MailCommands::YIELD, "the gate held the first try back: {took:?}");
 }
