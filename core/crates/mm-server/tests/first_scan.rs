@@ -1,7 +1,8 @@
 //! An account's first sync on the Rust server, against an IMAP server on loopback that holds fictional mail and writes
 //! down what each account was sent: the Inbox's newest 500 stored at once, the rest newest first a few steps a round,
 //! each step one transaction, so a round that stops goes on where the last left off; each message's text read from
-//! its first 64 KiB, only an invite cut off fetched whole; how far the scan has got in the sync's status; none of it
+//! its first 64 KiB, or 16 KiB of mail past thirty days, with the same preview, only an invite cut off fetched whole;
+//! how far the scan has got in the sync's status; none of it
 //! new mail, though what it kept is summarized at once; each account syncing on its own; and an Inbox opened while its first sync runs joining it, holding no
 //! gate, so a message opens meanwhile.
 //!
@@ -608,6 +609,84 @@ fn only_an_invite_whose_opening_was_cut_off_is_fetched_whole() {
     // Today & next reads invites from stored bodies: both are kept, whole.
     assert_eq!(w.kept_whole(ADA), [2, 3]);
     assert_eq!(w.snippet(ADA, 1), "The plans, attached.");
+}
+
+/// A message dated `date`: a line of text, then a PDF of about `kib` KiB where that is more than none.
+fn dated(uid: u32, date: &str, text: &str, kib: usize) -> Vec<u8> {
+    let mut raw = format!(
+        "From: Lin <lin@example.test>\r\nTo: Ada <{ADA}>\r\nSubject: Dated {uid}\r\nDate: {date}\r\n\
+         Message-ID: <dated-{uid}@example.test>\r\nMIME-Version: 1.0\r\n\
+         Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n{text}\r\n"
+    );
+    if kib > 0 {
+        raw.push_str(
+            "--b\r\nContent-Type: application/pdf; name=plans.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\n",
+        );
+        raw.push_str(&"JVBERi0xLjQKJcfsj6IKNSAwIG9iago8PC9MZW5ndGggNiAwIFI+PgpzdHJlYW0K\r\n".repeat(kib * 1024 / 66));
+    }
+    raw.push_str("--b--\r\n");
+    raw.into_bytes()
+}
+
+/// An HTML message dated `date` whose head holds about 24 KiB of style before its body says `text`.
+fn styled(uid: u32, date: &str, text: &str) -> Vec<u8> {
+    let style: String = (0..600).map(|n| format!(".c{n:03} {{ color: #333333; padding: 4px; }}\r\n")).collect();
+    format!(
+        "From: Lin <lin@example.test>\r\nTo: Ada <{ADA}>\r\nSubject: Styled {uid}\r\nDate: {date}\r\n\
+         Message-ID: <styled-{uid}@example.test>\r\nMIME-Version: 1.0\r\nContent-Type: text/html\r\n\r\n\
+         <html><head><style>\r\n{style}</style></head><body><p>{text}</p></body></html>\r\n"
+    )
+    .into_bytes()
+}
+
+#[test]
+fn a_first_scan_reads_a_smaller_opening_of_mail_past_thirty_days_and_its_previews_say_the_same() {
+    // The clock stands at 2 November 2026, noon.
+    let (old, month, today) =
+        ("Mon, 07 Sep 2026 09:00:00 +0000", "Mon, 05 Oct 2026 09:00:00 +0000", "Mon, 02 Nov 2026 09:00:00 +0000");
+    let imap = Imap::start();
+    imap.add(
+        ADA,
+        [
+            (1, dated(1, old, "An old note.", 0)),
+            (2, dated(2, old, "The old plans, attached.", 30)),
+            (3, dated(3, today, "Today's plans, attached.", 30)),
+            (4, styled(4, old, "Fish on Fridays.")),
+            (5, dated(5, "someday", "Plans of no date.", 30)),
+            (6, dated(6, month, "Last month's plans.", 30)),
+        ],
+    );
+    let w = world(imap, &[ADA]);
+    w.app.syncing.sync_once();
+    assert_eq!(w.stored(ADA), range(1, 6));
+    let openings: Vec<String> =
+        w.imap.sent(ADA, "UID FETCH ").into_iter().filter(|c| c.contains("BODY.PEEK[]<0.")).collect();
+    assert_eq!(
+        openings,
+        [
+            // Mail of the last thirty days, and of a date that won't read, as before.
+            "UID FETCH 3,5,6 (UID BODY.PEEK[]<0.65536>)",
+            // Older mail's openings are a quarter as long.
+            "UID FETCH 1,2,4 (UID BODY.PEEK[]<0.16384>)",
+            // One that ended in its HTML's style, before any text, is read again as far as recent mail is.
+            "UID FETCH 4 (UID BODY.PEEK[]<0.65536>)",
+        ]
+    );
+    // Each preview says what the message does.
+    let previews: Vec<String> = range(1, 6).into_iter().map(|uid| w.snippet(ADA, uid)).collect();
+    assert_eq!(
+        previews,
+        [
+            "An old note.",
+            "The old plans, attached.",
+            "Today's plans, attached.",
+            "Fish on Fridays.",
+            "Plans of no date.",
+            "Last month's plans."
+        ]
+    );
+    // What an opening held whole is kept as its body; the old plans' was cut off, and wait for the backfill.
+    assert_eq!(w.kept_whole(ADA), [1, 3, 4, 5, 6]);
 }
 
 #[test]

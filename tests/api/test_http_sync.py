@@ -1,7 +1,7 @@
 """What a sync keeps of new mail beyond its row, over HTTP: an Inbox message that carries an invite is stored with its
 body, as opening it would store it, so Today & next has the invite without the message ever being opened; so is one
 short enough for the first 64 KiB a sync reads of it to hold all of it, and a longer one waits for the body backfill or
-to be opened. And when a folder is caught up as it opens: once a minute at most, never the Inbox, and at once after
+to be opened. Of mail past thirty days a sync reads 16 KiB, its preview the same, but for what Undo brings back. And when a folder is caught up as it opens: once a minute at most, never the Inbox, and at once after
 MailMind put mail there. An account's first sync stores what its Inbox held before, which is no new mail."""
 import json
 from email.message import EmailMessage
@@ -220,3 +220,79 @@ def test_a_first_sync_of_one_message_names_none_and_the_one_after_it_names_its_u
     arrived = heard_until(stream, "new-mail")[-1]
     assert json.loads(arrived.split("data: ", 1)[1]) == {"account": DEE, "folder": "INBOX", "count": 1, "uid": after}
     stream.close()
+
+
+# ── how much of older mail a sync reads ──────────────────────────────────
+
+OLD = "Mon, 07 Sep 2026 09:00:00 +0000"     # eight weeks before the clock: past the thirty days the AI summarizes
+RECENT = "Fri, 30 Oct 2026 09:00:00 +0000"
+
+
+def dated(message_id, date, text, kib):
+    """A note of `text` dated `date`, with a PDF of about `kib` KiB: past the 16 KiB a sync reads of older mail, within
+    the 64 KiB it reads of recent mail."""
+    m = EmailMessage(policy=SMTP)
+    m["From"], m["To"], m["Subject"] = "Lin Mori <lin@example.test>", "Ada Park <ada@example.test>", text
+    m["Date"], m["Message-ID"] = date, message_id
+    m.set_content(text)
+    m.add_attachment(b"%PDF-1.4\n" + bytes(kib * 1024), maintype="application", subtype="pdf", filename="plans.pdf")
+    return m.as_bytes()
+
+
+def styled(message_id, date, text):
+    """An HTML message dated `date` whose head holds about 24 KiB of style before its body says `text`."""
+    style = "".join(f".c{n:03} {{ color: #333333; padding: 4px; }}\n" for n in range(600))
+    m = EmailMessage(policy=SMTP)
+    m["From"], m["To"], m["Subject"] = "Lin Mori <lin@example.test>", "Ada Park <ada@example.test>", "Styled"
+    m["Date"], m["Message-ID"] = date, message_id
+    m.set_content(f"<html><head><style>\n{style}</style></head><body><p>{text}</p></body></html>\n", subtype="html")
+    return m.as_bytes()
+
+
+def openings_read(world, since, user):
+    """Each FETCH of openings `user` was sent since `since`: the UIDs it named and how many bytes of each it asked."""
+    out = []
+    for c in world.server.commands[since:]:
+        line = c["line"].split(" ", 1)[1]
+        if c["user"] == user and c["command"] == "UID FETCH" and "BODY.PEEK[]<0." in line:
+            out.append((line.split(" ")[2], int(line.split("<0.")[1].split(">")[0])))
+    return out
+
+
+def test_an_accounts_first_sync_reads_a_smaller_opening_of_mail_past_thirty_days_and_its_previews_say_the_same(
+        app, world):
+    entry = world.server.add_account(DEE)
+    old = world.server.deliver(DEE, "INBOX", dated("<dee-old@example.test>", OLD, "The old plans, attached.", 30))
+    recent = world.server.deliver(DEE, "INBOX", dated("<dee-recent@example.test>", RECENT, "Today's plans.", 30))
+    html = world.server.deliver(DEE, "INBOX", styled("<dee-styled@example.test>", OLD, "Fish on Fridays."))
+    added = app.post("/api/accounts/add", {"email": DEE, "type": "imap", "host": entry["host"], "port": entry["port"],
+                                            "starttls": entry["starttls"],
+                                            "credential": {"style": "keychain", "value": "app-password"}})
+    assert added.status == 200, added.json
+    app.settle()
+    since = world.mark()
+    app.work("sync", DEE, "INBOX")
+    # Recent mail's openings as before; older mail's a quarter as long, and one that ended in its HTML's style, before
+    # any text, read again as far as recent mail's.
+    assert openings_read(world, since, DEE) == [(str(recent), 65536), (f"{old},{html}", 16384), (str(html), 65536)]
+    stored = {r["uid"]: r for r in rows("SELECT uid, snippet, body_fetched FROM messages WHERE account=?", DEE)}
+    assert {uid: r["snippet"] for uid, r in stored.items()} == {
+        old: "The old plans, attached.", recent: "Today's plans.", html: "Fish on Fridays."}
+    # What an opening held whole is kept as its body; the old plans' was cut off, and wait for the backfill.
+    assert {uid: r["body_fetched"] for uid, r in stored.items()} == {old: 0, recent: 1, html: 1}
+
+
+def test_older_mail_undo_brings_back_is_read_as_far_as_recent_mail(app, world):
+    uid = world.deliver(w.ADA, "INBOX", dated("<ada-old-plans@example.test>", OLD, "The old plans, attached.", 30))
+    assert row(uid)["body_fetched"] == 0
+    key = row(uid)["message_key"]
+    assert app.post("/api/archive", {"key": key, "folder": "INBOX", "uid": uid}).status == 200
+    app.settle()
+    app.work("commands")
+    since = world.mark()
+    assert app.post("/api/undo", {}).status == 200
+    app.work("commands")
+    assert [asked for _, asked in openings_read(world, since, w.ADA)] == [65536]
+    [back] = rows("SELECT snippet, body_fetched FROM messages WHERE account=? AND folder='INBOX' AND message_key=?",
+                  w.ADA, key)
+    assert back == {"snippet": "The old plans, attached.", "body_fetched": 1}
