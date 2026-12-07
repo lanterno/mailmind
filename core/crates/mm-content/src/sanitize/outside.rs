@@ -1,0 +1,327 @@
+//! What a browser has open outside the element being dropped, as far as the sanitizer follows it: for where a form is
+//! an empty element, and where a tag closes the element being dropped from outside it (`Sanitizer::open` and `end`).
+//!
+//! It follows a browser's tree builder by its plainer rules: what a start tag closes before it opens, the table's
+//! parts a browser opens by itself and closes, and how far an end tag reaches. Where it errs it keeps an element open
+//! that a browser has closed, so at worst a dropped element ends early at that element's end tag, and more of the
+//! message shows than a browser shows; it never ends one later than the end tag that ends it by the count.
+
+use std::collections::HashMap;
+
+/// How many elements it keeps track of. Past that it opens no more, which only keeps it from ending a dropped
+/// element at the end tag of one it didn't open.
+const OPEN_LIMIT: usize = 256;
+
+/// The elements with no content, and those a browser ignores the start tag of in a body: they open nothing.
+#[rustfmt::skip]
+const OPENS_NOTHING: &[&str] = &[
+    "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "image", "img", "input", "keygen",
+    "link", "meta", "param", "source", "track", "wbr", "html", "head", "body", "frameset",
+];
+
+/// The parts of a table, of which the one open last decides how a browser reads what follows, a `<template>` being
+/// a new start.
+const TABLE_PARTS: &[&str] = &["table", "tbody", "thead", "tfoot", "tr", "td", "th", "caption", "template"];
+
+/// The table's parts in which a browser reads a `<form>` as an empty element: outside a cell or a caption.
+const NOT_IN_A_CELL: &[&str] = &["table", "tbody", "thead", "tfoot", "tr"];
+
+/// The elements a browser's scope stops at, and those of its table scope.
+const SCOPE: &[&str] = &["applet", "caption", "html", "table", "td", "th", "marquee", "object", "template"];
+const TABLE_SCOPE: &[&str] = &["html", "table", "template"];
+
+/// The elements that mark where a browser's list of formatting elements to open again starts.
+const MARKERS: &[&str] = &["applet", "caption", "marquee", "object", "td", "th", "template"];
+
+/// Start tags that close a `<p>` open in reach before a browser opens them.
+#[rustfmt::skip]
+const CLOSES_P: &[&str] = &[
+    "address", "article", "aside", "blockquote", "center", "details", "dialog", "dir", "div", "dl", "fieldset",
+    "figcaption", "figure", "footer", "header", "hgroup", "main", "menu", "nav", "ol", "p", "search", "section",
+    "summary", "ul", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "listing", "plaintext", "xmp", "li", "dd", "dt",
+    "table", "form",
+];
+
+/// The headings, any of which ends any other.
+const HEADINGS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6"];
+
+/// The formatting elements, whose end tag a browser reads by an algorithm of its own.
+const FORMATTING: &[&str] =
+    &["a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u"];
+
+/// The HTML elements of a browser's special category: an end tag but theirs, a formatting element's, and those a
+/// scope decides, doesn't reach past one.
+#[rustfmt::skip]
+const SPECIAL: &[&str] = &[
+    "address", "applet", "area", "article", "aside", "base", "basefont", "bgsound", "blockquote", "body", "br",
+    "button", "caption", "center", "col", "colgroup", "dd", "details", "dialog", "dir", "div", "dl", "dt", "embed",
+    "fieldset", "figcaption", "figure", "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4", "h5", "h6",
+    "head", "header", "hgroup", "hr", "html", "iframe", "img", "input", "keygen", "li", "link", "listing", "main",
+    "marquee", "menu", "meta", "nav", "noembed", "noframes", "noscript", "object", "ol", "p", "param", "plaintext",
+    "pre", "script", "search", "section", "select", "source", "style", "summary", "table", "tbody", "td",
+    "template", "textarea", "tfoot", "th", "thead", "title", "tr", "track", "ul", "wbr", "xmp",
+];
+
+/// The start tags of a table's parts that close the cell, row or section open, and with it all open in that.
+pub(super) const TABLE_STARTS: &[&str] = &["caption", "col", "colgroup", "tbody", "td", "tfoot", "th", "thead", "tr"];
+
+/// The end tags of a table's parts.
+pub(super) const TABLE_ENDS: &[&str] = &["caption", "table", "tbody", "td", "tfoot", "th", "thead", "tr"];
+
+/// The elements open outside the element being dropped, the first opened first.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Outside {
+    open: Vec<String>,
+    /// How many of each name are open, so that a tag that closes none of them reads none of `open`.
+    counts: HashMap<String, usize>,
+    /// Whether a browser has a form open, which a `<form>` started anew is ignored for. It is set by a form an end tag
+    /// may not close, a dropped one that ends at a cell's end, say, and only a `</form>` clears it. Where it errs it is
+    /// clear, and a form a browser ignores is dropped, as one always was.
+    form: bool,
+}
+
+impl Outside {
+    /// A start tag read outside any dropped element.
+    pub(super) fn start(&mut self, name: &str) {
+        if OPENS_NOTHING.contains(&name) {
+            return;
+        }
+        if TABLE_STARTS.contains(&name) || name == "table" {
+            self.table_part(name);
+            return;
+        }
+        if CLOSES_P.contains(&name)
+            && let Some(p) = self.in_scope("p", &["button"])
+        {
+            self.truncate(p);
+        }
+        match name {
+            _ if HEADINGS.contains(&name) => {
+                if self.open.last().is_some_and(|open| HEADINGS.contains(&open.as_str())) {
+                    self.truncate(self.open.len() - 1);
+                }
+            }
+            "li" | "dd" | "dt" => {
+                let item = |open: &str| if name == "li" { open == "li" } else { matches!(open, "dd" | "dt") };
+                let stop = self.open.iter().rposition(|open| {
+                    item(open)
+                        || (SPECIAL.contains(&open.as_str()) && !matches!(open.as_str(), "address" | "div" | "p"))
+                });
+                if let Some(at) = stop.filter(|at| item(&self.open[*at])) {
+                    self.truncate(at);
+                }
+            }
+            // A browser closes the one open by its formatting algorithm, which may leave open what is in it: the
+            // tracker takes the element alone off.
+            "a" | "nobr" => {
+                if let Some(at) = self.formatting(name) {
+                    self.remove(at);
+                }
+            }
+            "option" | "optgroup" if self.open.last().is_some_and(|open| open == "option") => {
+                self.truncate(self.open.len() - 1);
+            }
+            _ => {}
+        }
+        self.push(name);
+    }
+
+    /// A table, or one of a table's parts, opened: what a browser closes first, and the parts it opens by itself.
+    fn table_part(&mut self, name: &str) {
+        let Some(part) = self.table_part_open() else {
+            // A table's part with no table open is ignored, as a <table> opens one.
+            if name == "table" {
+                if let Some(p) = self.in_scope("p", &["button"]) {
+                    self.truncate(p);
+                }
+                self.push(name);
+            }
+            return;
+        };
+        let table = self.open.iter().rposition(|open| matches!(open.as_str(), "table" | "template"));
+        match name {
+            // In a cell or caption a <table> is one of its own. Anywhere else in a table it closes the table.
+            "table" => {
+                if NOT_IN_A_CELL.contains(&self.open[part].as_str())
+                    && let Some(table) = table.filter(|at| self.open[*at] == "table")
+                {
+                    self.truncate(table);
+                }
+                self.push(name);
+            }
+            _ => {
+                let Some(table) = table.filter(|at| self.open[*at] == "table") else { return };
+                // A row's cell, a section's row, a table's section: what is open past that closes.
+                let keep: &[&str] = match name {
+                    "td" | "th" => &["tr", "tbody", "thead", "tfoot", "table"],
+                    "tr" => &["tbody", "thead", "tfoot", "table"],
+                    _ => &["table"],
+                };
+                let at = self.open[table..]
+                    .iter()
+                    .rposition(|open| keep.contains(&open.as_str()))
+                    .map_or(table, |at| table + at);
+                self.truncate(at + 1);
+                if matches!(name, "td" | "th" | "tr") && self.open[at] == "table" {
+                    self.push("tbody");
+                }
+                if matches!(name, "td" | "th") && self.open[at] != "tr" {
+                    self.push("tr");
+                }
+                if name != "col" && name != "colgroup" {
+                    self.push(name);
+                }
+            }
+        }
+    }
+
+    /// An end tag read outside any dropped element.
+    pub(super) fn end(&mut self, name: &str) {
+        if let Some(at) = self.closes(name) {
+            if FORMATTING.contains(&name) && self.open[at + 1..].iter().any(|open| SPECIAL.contains(&open.as_str())) {
+                // A browser's formatting algorithm takes the element off and moves what is in it.
+                self.remove(at);
+            } else {
+                self.truncate(at);
+            }
+        }
+    }
+
+    /// The element of those open that an end tag `name` closes, read from what is open last, by the reach a browser
+    /// gives it.
+    fn closes(&self, name: &str) -> Option<usize> {
+        match name {
+            "br" | "body" | "html" => None,
+            "p" => self.in_scope("p", &["button"]),
+            "li" => self.in_scope("li", &["ol", "ul"]),
+            "template" => self.open.iter().rposition(|open| open == "template"),
+            _ if TABLE_ENDS.contains(&name) => self.in_table_scope(name),
+            _ if HEADINGS.contains(&name) => {
+                if !HEADINGS.iter().any(|heading| self.is_open(heading)) {
+                    return None;
+                }
+                let at = self
+                    .open
+                    .iter()
+                    .rposition(|open| HEADINGS.contains(&open.as_str()) || SCOPE.contains(&open.as_str()))?;
+                HEADINGS.contains(&self.open[at].as_str()).then_some(at)
+            }
+            _ if FORMATTING.contains(&name) || SPECIAL.contains(&name) => self.in_scope(name, &[]),
+            _ => {
+                if !self.is_open(name) {
+                    return None;
+                }
+                let at = self.open.iter().rposition(|open| open == name || SPECIAL.contains(&open.as_str()))?;
+                (self.open[at] == name).then_some(at)
+            }
+        }
+    }
+
+    /// Where the last element named `name` open is, if no element of a browser's scope, nor one of `also`, is open
+    /// after it.
+    fn in_scope(&self, name: &str, also: &[&str]) -> Option<usize> {
+        if !self.is_open(name) {
+            return None;
+        }
+        let at = self
+            .open
+            .iter()
+            .rposition(|open| open == name || SCOPE.contains(&open.as_str()) || also.contains(&open.as_str()))?;
+        (self.open[at] == name).then_some(at)
+    }
+
+    /// Where the last element named `name` open is, if no table or template is open after it.
+    fn in_table_scope(&self, name: &str) -> Option<usize> {
+        if !self.is_open(name) {
+            return None;
+        }
+        let at = self.open.iter().rposition(|open| open == name || TABLE_SCOPE.contains(&open.as_str()))?;
+        (self.open[at] == name).then_some(at)
+    }
+
+    /// Where the formatting element `name` open last is, if none of the `MARKERS` is open after it.
+    fn formatting(&self, name: &str) -> Option<usize> {
+        if !self.is_open(name) {
+            return None;
+        }
+        let at = self.open.iter().rposition(|open| open == name || MARKERS.contains(&open.as_str()))?;
+        (self.open[at] == name).then_some(at)
+    }
+
+    /// Where the table's part open last is.
+    fn table_part_open(&self) -> Option<usize> {
+        self.open.iter().rposition(|open| TABLE_PARTS.contains(&open.as_str()))
+    }
+
+    fn push(&mut self, name: &str) {
+        if self.open.len() < OPEN_LIMIT {
+            self.open.push(name.to_owned());
+            *self.counts.entry(name.to_owned()).or_default() += 1;
+        }
+    }
+
+    /// Closes the element open at `at` and all opened after it.
+    fn truncate(&mut self, at: usize) {
+        for closed in self.open.drain(at..) {
+            if let Some(count) = self.counts.get_mut(&closed) {
+                *count -= 1;
+            }
+        }
+    }
+
+    /// Closes the element open at `at` alone.
+    fn remove(&mut self, at: usize) {
+        let closed = self.open.remove(at);
+        if let Some(count) = self.counts.get_mut(&closed) {
+            *count -= 1;
+        }
+    }
+
+    /// Whether an element named `name` is open.
+    fn is_open(&self, name: &str) -> bool {
+        self.counts.get(name).is_some_and(|count| *count > 0)
+    }
+
+    /// Whether a browser reads a `<form>` here as an empty element: in a table, a table's section or a row, outside
+    /// a cell or caption, a browser inserts it and closes it at once, and what follows is the table's.
+    pub(super) fn form_is_empty(&self) -> bool {
+        self.table_part_open().is_some_and(|at| NOT_IN_A_CELL.contains(&self.open[at].as_str()))
+    }
+
+    /// Whether a table's cell or caption is the table's part open last.
+    pub(super) fn in_a_cell(&self) -> bool {
+        self.table_part_open().is_some_and(|at| matches!(self.open[at].as_str(), "td" | "th" | "caption"))
+    }
+
+    /// Whether a table's part is open, outside any template: then the start tag of one of its parts closes the
+    /// element being dropped.
+    pub(super) fn in_a_table(&self) -> bool {
+        self.table_part_open().is_some_and(|at| self.open[at] != "template")
+    }
+
+    /// Whether the end tag `name`, reaching past the element being dropped, closes one of the elements open outside
+    /// it, and the dropped element with it. `special` is whether the element being dropped is of a browser's special
+    /// category, past which an end tag of no special element doesn't reach. A formatting element's end tag closes what
+    /// is open after it only where no special element is: past one, a browser moves what is open and keeps it open.
+    pub(super) fn reaches(&self, name: &str, special: bool) -> bool {
+        if FORMATTING.contains(&name) {
+            let Some(at) = self.in_scope(name, &[]) else { return false };
+            return !special && !self.open[at + 1..].iter().any(|open| SPECIAL.contains(&open.as_str()));
+        }
+        if special && !SPECIAL.contains(&name) {
+            return false;
+        }
+        self.closes(name).is_some()
+    }
+
+    /// A `<form>` read outside any dropped element: whether a browser ignores it, as a form is open, and otherwise that
+    /// one is now.
+    pub(super) fn form_starts(&mut self) -> bool {
+        std::mem::replace(&mut self.form, true)
+    }
+
+    /// A `</form>` read, anywhere: a browser forgets the form open.
+    pub(super) fn form_ends(&mut self) {
+        self.form = false;
+    }
+}

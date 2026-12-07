@@ -31,6 +31,7 @@ use regex::Regex;
 
 use super::css::{self, CssContext, DATA_IMAGE, SAFE_URL};
 use super::dropped::{Dropped, Step};
+use super::outside::{Outside, TABLE_ENDS, TABLE_STARTS};
 use super::text::{self, pattern, space};
 
 /// Tags dropped with all they hold, to where `Dropped` ends each, but a `<head>`'s `<style>` sheets, which are kept,
@@ -327,6 +328,8 @@ struct Sanitizer {
     /// words. One left unclosed holds the rest of the message, which a browser shows, so what it holds is read as any
     /// other and taken back if its end tag comes.
     xml: Option<Xml>,
+    /// What a browser has open outside the element being dropped, as far as the sanitizer follows it.
+    outside: Outside,
 }
 
 /// An `<xml>` being read, what it holds written as it comes.
@@ -365,6 +368,7 @@ impl Sanitizer {
             has_content: false,
             style: None,
             xml: None,
+            outside: Outside::default(),
         }
     }
 
@@ -431,7 +435,16 @@ impl Sanitizer {
             return;
         }
         if let Some(dropped) = &mut self.dropped {
-            match dropped.start(name, tag.self_closing, &tag.attrs) {
+            // A table's part closes the element in a table's cell, row or section, as it closes that.
+            let step = if (TABLE_STARTS.contains(&name) || name == "table")
+                && self.outside.in_a_table()
+                && dropped.closed_by_table(name, true, self.outside.in_a_cell())
+            {
+                Step::EndsBefore
+            } else {
+                dropped.start(name, tag.self_closing, &tag.attrs)
+            };
+            match step {
                 Step::Within => return,
                 Step::Ends => {
                     self.dropped = None;
@@ -439,6 +452,21 @@ impl Sanitizer {
                 }
                 Step::EndsBefore => self.dropped = None,
             }
+        }
+        // A browser ignores a form while one is open, and in a table outside a cell it opens one empty and closes it at
+        // once: the rest is the table's.
+        if name == "form" && (self.outside.form_starts() || self.outside.form_is_empty()) {
+            return;
+        }
+        let unwrapped = match name {
+            "noscript" | "applet" | "xml" => !hides(&tag.attrs),
+            "object" => shows_fallback(&tag.attrs),
+            _ => false,
+        };
+        // What a browser opens, but a dropped element, which `dropped` follows, and a style sheet, which only its end
+        // tag closes.
+        if name != "style" && (unwrapped || !DROP_WITH_CONTENT.contains(&name)) {
+            self.outside.start(name);
         }
         if DROP_VOID.contains(&name) {
             return;
@@ -451,16 +479,11 @@ impl Sanitizer {
         // script, an <applet>'s, as a browser runs none and shows it as any element it doesn't know, an <object>'s
         // fallback, as the frame loads no object (see `shows_fallback`), and an <xml>'s, as any element's (see
         // `xml`).
-        match name {
-            "noscript" | "applet" if !hides(&tag.attrs) => return,
-            "object" if shows_fallback(&tag.attrs) => return,
-            "xml" if !hides(&tag.attrs) => {
-                if self.xml.is_none() {
-                    self.xml = Some(Xml { depth: 1, before: self.before() });
-                }
-                return;
+        if unwrapped {
+            if name == "xml" && self.xml.is_none() {
+                self.xml = Some(Xml { depth: 1, before: self.before() });
             }
-            _ => {}
+            return;
         }
         if let Some(dropped) = DROP_WITH_CONTENT.iter().find(|dropped| **dropped == name) {
             // A browser closes an <svg/> or <math/> at once. On any other HTML element it ignores the slash.
@@ -486,6 +509,9 @@ impl Sanitizer {
     fn end(&mut self, name: &str) {
         // In raw text the tokenizer reads no end tag but the one that ends it.
         self.raw = false;
+        if name == "form" {
+            self.outside.form_ends();
+        }
         if name == "xml"
             && let Some(xml) = &mut self.xml
         {
@@ -494,6 +520,7 @@ impl Sanitizer {
                 let before = xml.before;
                 self.xml = None;
                 self.go_back(before);
+                self.outside.end(name);
                 return;
             }
         }
@@ -504,7 +531,16 @@ impl Sanitizer {
             return;
         }
         if let Some(dropped) = &mut self.dropped {
-            match dropped.end(name) {
+            // An end tag that reaches past the element, to one a browser has open outside it, closes it: a table's
+            // part's, which only a table or template of the element's stops, and another where nothing open in the
+            // element answers it.
+            let closes_it = if TABLE_ENDS.contains(&name) {
+                dropped.closed_by_table(name, false, true) && self.outside.reaches(name, false)
+            } else {
+                dropped.passed_by(name).is_some_and(|special| self.outside.reaches(name, special))
+            };
+            let step = if closes_it { Step::EndsBefore } else { dropped.end(name) };
+            match step {
                 Step::Within => return,
                 Step::Ends => {
                     self.dropped = None;
@@ -513,6 +549,7 @@ impl Sanitizer {
                 Step::EndsBefore => self.dropped = None,
             }
         }
+        self.outside.end(name);
         // A browser reads a </br> as a <br>.
         if name == "br" {
             self.out.open(Allowed("br"), &[]);

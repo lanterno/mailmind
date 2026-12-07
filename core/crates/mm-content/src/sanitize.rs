@@ -11,6 +11,7 @@
 pub mod css;
 mod dropped;
 pub mod html;
+mod outside;
 mod text;
 
 pub use css::{CssContext, sanitize_css_stylesheet, sanitize_inline_style};

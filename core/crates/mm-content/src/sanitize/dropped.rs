@@ -78,6 +78,17 @@ const BREAKOUT: &[&str] = &[
     "ruby", "s", "small", "span", "strong", "strike", "sub", "sup", "table", "tt", "u", "ul", "var",
 ];
 
+/// The names of an `<svg>`'s elements written with capitals, which a browser gives an end tag in an `<svg>`.
+#[rustfmt::skip]
+const SVG_CASED: &[&str] = &[
+    "altglyph", "altglyphdef", "altglyphitem", "animatecolor", "animatemotion", "animatetransform", "clippath",
+    "feblend", "fecolormatrix", "fecomponenttransfer", "fecomposite", "feconvolvematrix", "fediffuselighting",
+    "fedisplacementmap", "fedistantlight", "fedropshadow", "feflood", "fefunca", "fefuncb", "fefuncg", "fefuncr",
+    "fegaussianblur", "feimage", "femerge", "femergenode", "femorphology", "feoffset", "fepointlight",
+    "fespecularlighting", "fespotlight", "fetile", "feturbulence", "foreignobject", "glyphref", "lineargradient",
+    "radialgradient", "textpath",
+];
+
 /// How many elements open in a form, button, select, svg or math the sanitizer keeps track of. Past that it keeps to
 /// the end tag.
 const OPEN_LIMIT: usize = 256;
@@ -128,7 +139,7 @@ pub(super) enum Inside {
     Again,
     /// The dropped element's own tag in an `<svg>` or `<math>`, an element of theirs.
     Foreign,
-    /// Any other element open in a form, while nothing above is open in it.
+    /// Any other element open in a form or button, while nothing above is open in it.
     Open(String),
 }
 
@@ -283,6 +294,47 @@ impl Dropped {
                 let (root, depth) = (foreign.root, foreign.depth);
                 self.next(next, root, depth)
             }
+        }
+    }
+
+    /// Whether a table's part, a cell or row or the table itself, closes the element where a browser has one open
+    /// outside it: as an HTML element in a table's cell, row or section, it is closed with that, but where a table
+    /// or template of its own stands between. `start` is whether it is the part's start tag, which is foreign in an
+    /// `<svg>` or `<math>`. A `<table>`'s closes a `<select>`, and, where no cell or caption is open (`in_a_cell`),
+    /// the table the element stands in.
+    pub(super) fn closed_by_table(&self, name: &str, start: bool, in_a_cell: bool) -> bool {
+        if start && name == "table" && in_a_cell {
+            return matches!(self, Self::Control { tag: "select", .. });
+        }
+        let walled = |inside: &[Inside]| {
+            inside.iter().any(|open| matches!(open, Inside::Wall("table" | "template")))
+                || (start && in_foreign(inside))
+        };
+        match self {
+            Self::Counted { tag, .. } => *tag != "template",
+            Self::Head { .. } => false,
+            Self::Control { inside, .. } | Self::Form(Form { inside, .. }) => !walled(inside),
+            Self::Foreign(_) => !start,
+        }
+    }
+
+    /// Whether the end tag `name` reaches past the element, as nothing open in it answers it, and whether the
+    /// element is of a browser's special category then. Only where what is open in it tells.
+    pub(super) fn passed_by(&self, name: &str) -> Option<bool> {
+        match self {
+            // Past its own elements, but where one stops an end tag: an integration point. In an <svg>'s element a
+            // browser reads an end tag of an <svg>'s element's name by that name's own case, which matches no HTML
+            // element.
+            Self::Foreign(foreign) => (!matches!(name, "p" | "br")
+                && foreign.open.iter().all(|open| open.kind == Kind::Plain && open.name != name)
+                && !(foreign.open.last().is_some_and(|open| !open.math) && SVG_CASED.contains(&name)))
+            .then_some(false),
+            Self::Form(form) if !form.detached && name != "form" => form.passed_by(name).then_some(true),
+            Self::Control { tag: "button", inside, .. } => {
+                (name != "button" && all_open(inside) && answering(inside, name).is_none() && !ignores(inside, name))
+                    .then_some(true)
+            }
+            _ => None,
         }
     }
 
@@ -529,9 +581,8 @@ impl Form {
         WITHIN
     }
 
-    /// Whether every element open in the form is one it follows the elements of, with no wall in it.
     fn all_open(&self) -> bool {
-        self.inside.iter().all(|open| matches!(open, Inside::Open(_)))
+        all_open(&self.inside)
     }
 
     /// What a browser closes in the form before it opens `name`.
@@ -611,16 +662,8 @@ impl Form {
     /// open answers in the form, or, for a `</p>`, opens a `<p>` and closes it at once, but where it reaches past all
     /// that is open in the form, to the form's ancestors.
     fn close_open(&mut self, name: &str) -> Answer {
-        let heading = HEADINGS.contains(&name);
-        let Some(at) = self.last_open(|open| open == name || (heading && HEADINGS.contains(&open))) else {
-            let special = |open: &Inside| matches!(open, Inside::Open(open) if SPECIAL.contains(&open.as_str()));
-            // No <p> stands among a form's ancestors in reach of one (a form's start tag closes it), and </body> and
-            // </html> close nothing. A </li> doesn't reach past a list, and an end tag of no special or formatting
-            // element doesn't reach past a special one.
-            let ignored = matches!(name, "p" | "body" | "html")
-                || (name == "li" && self.last_open(|open| matches!(open, "ol" | "ul")).is_some())
-                || (!SPECIAL.contains(&name) && !FORMATTING.contains(&name) && self.inside.iter().any(special));
-            return if ignored { Answer::Ignored } else { Answer::Unanswered };
+        let Some(at) = self.answering(name) else {
+            return if self.ignores(name) { Answer::Ignored } else { Answer::Unanswered };
         };
         if FORMATTING.contains(&name) {
             self.close_through(at, true);
@@ -639,6 +682,20 @@ impl Form {
         }
         self.close_through(at, false);
         Answer::Closed
+    }
+
+    fn answering(&self, name: &str) -> Option<usize> {
+        answering(&self.inside, name)
+    }
+
+    fn ignores(&self, name: &str) -> bool {
+        ignores(&self.inside, name)
+    }
+
+    /// Whether the end tag `name` reaches past all that is open in the form, which nothing open in it answers, to
+    /// the form itself.
+    fn passed_by(&self, name: &str) -> bool {
+        self.all_open() && !self.lost && self.answering(name).is_none() && !self.ignores(name)
     }
 
     /// Closes the element open at `at` and all after it. A browser opens the formatting elements among those again
@@ -844,7 +901,8 @@ fn control_start(tag: &str, inside: &mut Vec<Inside>, name: &str, self_closing: 
     if name == tag {
         match (tag, reach(inside)) {
             // A button closes the button in reach, and opens another in its place.
-            ("button", Reach::Root | Reach::Nested(_)) => {}
+            ("button", Reach::Root) => inside.retain(|open| !matches!(open, Inside::Open(_))),
+            ("button", Reach::Nested(_)) => {}
             // A select closes the select in reach, and is ignored.
             (_, Reach::Root) => return Step::Ends,
             (_, Reach::Nested(again)) => inside.truncate(again),
@@ -859,6 +917,9 @@ fn control_start(tag: &str, inside: &mut Vec<Inside>, name: &str, self_closing: 
             Reach::Nested(again) => inside.truncate(again),
             Reach::Blocked => {}
         }
+    }
+    if tag == "button" && all_open(inside) && !OPENS_NOTHING.contains(&name) {
+        inside.push(Inside::Open(name.to_owned()));
     }
     Step::Within
 }
@@ -877,6 +938,37 @@ fn control_end(tag: &str, inside: &mut Vec<Inside>, name: &str) -> Step {
         }
         return Step::Within;
     }
-    close_wall(inside, name);
+    if !close_wall(inside, name)
+        && all_open(inside)
+        && let Some(at) = answering(inside, name)
+    {
+        inside.truncate(at);
+    }
     Step::Within
+}
+
+/// Whether a browser ignores the end tag `name` that nothing open in a dropped form or button answers. No `<p>` in
+/// reach of one stands among their ancestors (a form's start tag closes it, and a button stops it), and `</body>` and
+/// `</html>` close nothing. A `</li>` doesn't reach past a list, and an end tag of no special or formatting element
+/// doesn't reach past a special one.
+fn ignores(inside: &[Inside], name: &str) -> bool {
+    let special = |open: &Inside| matches!(open, Inside::Open(open) if SPECIAL.contains(&open.as_str()));
+    let list = |open: &Inside| matches!(open, Inside::Open(open) if matches!(open.as_str(), "ol" | "ul"));
+    matches!(name, "p" | "body" | "html" | "br")
+        || (name == "li" && inside.iter().any(list))
+        || (!SPECIAL.contains(&name) && !FORMATTING.contains(&name) && inside.iter().any(special))
+}
+
+/// Whether every element open in a dropped form or button is one it follows the elements of, with no wall in it.
+fn all_open(inside: &[Inside]) -> bool {
+    inside.iter().all(|open| matches!(open, Inside::Open(_)))
+}
+
+/// Where the element open in a dropped form or button that the end tag `name` answers is: one of its name, or for a
+/// heading's, any heading.
+fn answering(inside: &[Inside], name: &str) -> Option<usize> {
+    let heading = HEADINGS.contains(&name);
+    inside.iter().rposition(
+        |open| matches!(open, Inside::Open(open) if open == name || (heading && HEADINGS.contains(&open.as_str()))),
+    )
 }
