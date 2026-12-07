@@ -1,7 +1,7 @@
 //! An account's first sync on the Rust server, against an IMAP server on loopback that holds fictional mail and writes
 //! down what each account was sent: the Inbox's newest 500 stored at once, the rest newest first a few steps a round,
 //! each step one transaction, so a round that stops goes on where the last left off; each message's text read from
-//! its first 64 KiB, or 16 KiB of mail past thirty days, with the same preview, only an invite cut off fetched whole;
+//! its first 64 KiB, or 16 KiB of mail past sixty days, with the same preview, only an invite cut off fetched whole;
 //! how far the scan has got in the sync's status; none of it
 //! new mail, though what it kept is summarized at once; each account syncing on its own; and an Inbox opened while its first sync runs joining it, holding no
 //! gate, so a message opens meanwhile.
@@ -640,10 +640,10 @@ fn styled(uid: u32, date: &str, text: &str) -> Vec<u8> {
 }
 
 #[test]
-fn a_first_scan_reads_a_smaller_opening_of_mail_past_thirty_days_and_its_previews_say_the_same() {
+fn a_first_scan_reads_a_smaller_opening_of_mail_past_sixty_days_and_its_previews_say_the_same() {
     // The clock stands at 2 November 2026, noon.
     let (old, month, today) =
-        ("Mon, 07 Sep 2026 09:00:00 +0000", "Mon, 05 Oct 2026 09:00:00 +0000", "Mon, 02 Nov 2026 09:00:00 +0000");
+        ("Mon, 03 Aug 2026 09:00:00 +0000", "Mon, 07 Sep 2026 09:00:00 +0000", "Mon, 02 Nov 2026 09:00:00 +0000");
     let imap = Imap::start();
     imap.add(
         ADA,
@@ -653,7 +653,7 @@ fn a_first_scan_reads_a_smaller_opening_of_mail_past_thirty_days_and_its_preview
             (3, dated(3, today, "Today's plans, attached.", 30)),
             (4, styled(4, old, "Fish on Fridays.")),
             (5, dated(5, "someday", "Plans of no date.", 30)),
-            (6, dated(6, month, "Last month's plans.", 30)),
+            (6, dated(6, month, "Plans of eight weeks ago.", 30)),
         ],
     );
     let w = world(imap, &[ADA]);
@@ -664,7 +664,8 @@ fn a_first_scan_reads_a_smaller_opening_of_mail_past_thirty_days_and_its_preview
     assert_eq!(
         openings,
         [
-            // Mail of the last thirty days, and of a date that won't read, as before.
+            // Mail of the last sixty days, as far back as Today & next reads invites, and of a date that won't read,
+            // as before.
             "UID FETCH 3,5,6 (UID BODY.PEEK[]<0.65536>)",
             // Older mail's openings are a quarter as long.
             "UID FETCH 1,2,4 (UID BODY.PEEK[]<0.16384>)",
@@ -682,11 +683,56 @@ fn a_first_scan_reads_a_smaller_opening_of_mail_past_thirty_days_and_its_preview
             "Today's plans, attached.",
             "Fish on Fridays.",
             "Plans of no date.",
-            "Last month's plans."
+            "Plans of eight weeks ago."
         ]
     );
     // What an opening held whole is kept as its body; the old plans' was cut off, and wait for the backfill.
     assert_eq!(w.kept_whole(ADA), [1, 3, 4, 5, 6]);
+}
+
+/// An invite dated `date` as a calendar sends one: a line of text, about 20 KiB of HTML, the calendar part for a lunch
+/// on 10 November, then a PDF of about 50 KiB.
+fn invite(uid: u32, date: &str) -> Vec<u8> {
+    let rows: String =
+        (0..400).map(|n| format!("<tr><td class=\"row-{n:03}\">Lunch, the details</td></tr>\r\n")).collect();
+    let mut raw = format!(
+        "From: Lin <lin@example.test>\r\nTo: Ada <{ADA}>\r\nSubject: Invitation: Lunch\r\nDate: {date}\r\n\
+         Message-ID: <invite-{uid}@example.test>\r\nMIME-Version: 1.0\r\n\
+         Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nLunch?\r\n\
+         --b\r\nContent-Type: text/html\r\n\r\n<html><body><table>\r\n{rows}</table></body></html>\r\n\
+         --b\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\nBEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\n\
+         BEGIN:VEVENT\r\nUID:lunch-{uid}@example.test\r\nDTSTART:20261110T120000Z\r\nDTEND:20261110T130000Z\r\n\
+         SUMMARY:Lunch\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n\
+         --b\r\nContent-Type: application/pdf; name=menu.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+    );
+    raw.push_str(&"JVBERi0xLjQKJcfsj6IKNSAwIG9iago8PC9MZW5ndGggNiAwIFI+PgpzdHJlYW0K\r\n".repeat(50 * 1024 / 66));
+    raw.push_str("--b--\r\n");
+    raw.into_bytes()
+}
+
+#[test]
+fn an_invite_from_six_weeks_ago_whose_calendar_part_starts_past_16_kib_is_fetched_whole_for_today_and_next() {
+    let imap = Imap::start();
+    imap.add(ADA, [(1, invite(1, "Mon, 21 Sep 2026 09:00:00 +0000"))]);
+    {
+        let state = imap.state.lock().unwrap();
+        let raw = &state.inbox[ADA][&1];
+        assert!(raw.len() > 65_536);
+        let calendar = raw.windows(13).position(|w| w == b"text/calendar").unwrap();
+        assert!((16_384..65_536).contains(&calendar), "{calendar}");
+    }
+    let w = world(imap, &[ADA]);
+    w.app.syncing.sync_once();
+    let fetches: Vec<String> =
+        w.imap.sent(ADA, "UID FETCH ").into_iter().filter(|c| c.contains("BODY.PEEK[]")).collect();
+    // Today & next reads invites from mail of the last sixty days: its opening is read as far as today's, which names
+    // the calendar part, and the whole of it is fetched and kept.
+    assert_eq!(fetches, ["UID FETCH 1 (UID BODY.PEEK[]<0.65536>)", "UID FETCH 1 (BODY.PEEK[])"]);
+    assert_eq!(w.kept_whole(ADA), [1]);
+    let upcoming = w.app.calendar.agenda.upcoming().unwrap();
+    let summaries: Vec<&str> =
+        upcoming["items"].as_array().unwrap().iter().filter_map(|i| i["summary"].as_str()).collect();
+    assert_eq!(summaries, ["Lunch"], "{upcoming}");
 }
 
 /// An HTML newsletter dated `date`: a head of about 15 KiB of style, then forty stories in tables styled inline, each

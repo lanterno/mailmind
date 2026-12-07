@@ -1,7 +1,7 @@
 """What a sync keeps of new mail beyond its row, over HTTP: an Inbox message that carries an invite is stored with its
 body, as opening it would store it, so Today & next has the invite without the message ever being opened; so is one
 short enough for the first 64 KiB a sync reads of it to hold all of it, and a longer one waits for the body backfill or
-to be opened. Of mail past thirty days a sync reads 16 KiB, its preview the same, but for what Undo brings back. And when a folder is caught up as it opens: once a minute at most, never the Inbox, and at once after
+to be opened. Of mail past sixty days a sync reads 16 KiB, its preview the same, but for what Undo brings back. And when a folder is caught up as it opens: once a minute at most, never the Inbox, and at once after
 MailMind put mail there. An account's first sync stores what its Inbox held before, which is no new mail."""
 import json
 from email.message import EmailMessage
@@ -224,7 +224,7 @@ def test_a_first_sync_of_one_message_names_none_and_the_one_after_it_names_its_u
 
 # ── how much of older mail a sync reads ──────────────────────────────────
 
-OLD = "Mon, 07 Sep 2026 09:00:00 +0000"     # eight weeks before the clock: past the thirty days the AI summarizes
+OLD = "Mon, 03 Aug 2026 09:00:00 +0000"     # thirteen weeks before the clock: past the sixty days Today & next reads
 RECENT = "Fri, 30 Oct 2026 09:00:00 +0000"
 
 
@@ -259,7 +259,7 @@ def openings_read(world, since, user):
     return out
 
 
-def test_an_accounts_first_sync_reads_a_smaller_opening_of_mail_past_thirty_days_and_its_previews_say_the_same(
+def test_an_accounts_first_sync_reads_a_smaller_opening_of_mail_past_sixty_days_and_its_previews_say_the_same(
         app, world):
     entry = world.server.add_account(DEE)
     old = world.server.deliver(DEE, "INBOX", dated("<dee-old@example.test>", OLD, "The old plans, attached.", 30))
