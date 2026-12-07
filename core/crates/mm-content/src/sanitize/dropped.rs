@@ -4,10 +4,11 @@
 //! there in a browser too: a raw text element can hold no other tag, and a `<template>` nests in itself. Where a
 //! browser's tree builder ends one elsewhere, the text after it would be lost, so the sanitizer follows the builder as
 //! far as that takes: a `<head>` ends at what a head can't hold, a `<form>`, `<button>` or `<select>` ends, or goes
-//! on, as a browser reads one of its own nested in it and its own end tag, and an `<svg>` or `<math>` ends where a
-//! browser breaks out of it to show HTML. It follows nothing outside the element, so an ancestor's end tag never ends
-//! one, and where what a browser does turns on what it doesn't follow, it keeps to the end tag. Each reading here is
-//! Chromium's, with scripting off.
+//! on, as a browser reads one of its own nested in it and its own end tag, what a form left open at its end tag holding
+//! what follows, and an `<svg>` or `<math>` ends where a browser breaks out of it to show HTML. It follows nothing
+//! outside the element, so an ancestor's end tag never ends one, and where what a browser does turns on what it doesn't
+//! follow, it keeps to the end tag: but for what a form left open, which ends before a tag that may close it, as the
+//! form's end tag is behind it. Each reading here is Chromium's, with scripting off.
 
 use html5ever::Attribute;
 
@@ -98,9 +99,10 @@ pub(super) enum Dropped {
 }
 
 /// A dropped `<form>`. A browser ignores a form nested in a form but in a `<template>`, and at the form's end tag
-/// takes the form alone off what is open, or, where the end tag doesn't reach it, forgets it. Whatever is left open
-/// in the form then ends where an element the sanitizer doesn't follow ends, maybe one of the form's ancestors, so
-/// the sanitizer ends the form there only when nothing is left open, and otherwise keeps to the end tag.
+/// takes the form alone off what is open, or, where the end tag doesn't reach it, forgets it. Taken off, what it left
+/// open is still in it, and holds what follows to where the last of that closes: the sanitizer follows it there
+/// (`detached`). Forgotten, the form ends where an element the sanitizer doesn't follow ends, maybe one of its
+/// ancestors, so the sanitizer keeps to the end tag.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Form {
     /// What is open in the form, as far as that decides where it ends.
@@ -109,6 +111,11 @@ pub(super) struct Form {
     depth: usize,
     /// Whether what is open in the form is past telling: an end tag a browser may read otherwise.
     lost: bool,
+    /// Whether the form's end tag has taken it off what is open, leaving `inside` open in it. The form ends where
+    /// the last of that closes, or, where a tag may close it in a way the sanitizer doesn't follow (an ancestor's end
+    /// tag, a cell of the table the form is in), before that tag: so it shows more than a browser, if it errs, and
+    /// never loses the rest of the message.
+    detached: bool,
 }
 
 /// What is open in a dropped form, button or select, as far as it decides where that ends.
@@ -152,7 +159,7 @@ impl Dropped {
         match tag {
             "head" => Self::Head { templates: 0 },
             "button" | "select" => Self::Control { tag, inside: Vec::new(), depth: 1 },
-            "form" => Self::Form(Form { inside: Vec::new(), depth: 1, lost: false }),
+            "form" => Self::Form(Form { inside: Vec::new(), depth: 1, lost: false, detached: false }),
             "svg" | "math" => {
                 Self::Foreign(Foreign { root: tag, open: vec![Element::new(tag, tag == "math", attrs)], depth: 1 })
             }
@@ -210,7 +217,11 @@ impl Dropped {
                 if name == "form" && counts {
                     form.depth += 1;
                 }
-                form.start(name, self_closing, attrs);
+                let next = form.start(name, self_closing, attrs);
+                if !matches!(next, Next::Step(Step::Within)) {
+                    let depth = form.depth;
+                    return self.next(next, "form", depth);
+                }
                 ("form", &mut form.inside, form.depth)
             }
             Self::Foreign(foreign) => {
@@ -287,6 +298,17 @@ impl Dropped {
             }
         }
     }
+}
+
+/// How a browser answers an end tag in a form, as far as what is open in the form tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    /// It closes an element open in the form.
+    Closed,
+    /// It closes nothing.
+    Ignored,
+    /// Nothing open in the form answers it, and it may reach past that, to one of the form's ancestors.
+    Unanswered,
 }
 
 /// What a tag leads to in an element whose end the sanitizer may stop telling.
@@ -404,32 +426,112 @@ impl Foreign {
 
 impl Form {
     /// A start tag read in the form.
-    fn start(&mut self, name: &str, self_closing: bool, attrs: &[Attribute]) {
+    fn start(&mut self, name: &str, self_closing: bool, attrs: &[Attribute]) -> Next {
+        if self.detached {
+            return self.start_detached(name, self_closing, attrs);
+        }
         if open_foreign("form", &mut self.inside, name, self_closing, attrs) {
-            return;
+            return Next::Step(Step::Within);
         }
         if matches!(name, "select" | "input") {
             select_or_input(&mut self.inside, name);
-            return;
+            return Next::Step(Step::Within);
         }
         if let Some(wall) = SCOPE.iter().find(|wall| **wall == name) {
             self.inside.push(Inside::Wall(wall));
-            return;
+            return Next::Step(Step::Within);
         }
         if name == "form" {
             // A browser ignores a form in a form, but in a <template>.
             if self.inside.contains(&Inside::Wall("template")) {
                 self.inside.push(Inside::Again);
             }
-            return;
+            return Next::Step(Step::Within);
         }
-        if !self.inside.iter().all(|open| matches!(open, Inside::Open(_))) {
-            return;
+        if !self.all_open() {
+            return Next::Step(Step::Within);
         }
         self.close_before(name);
         if !OPENS_NOTHING.contains(&name) {
             self.inside.push(Inside::Open(name.to_owned()));
         }
+        Next::Step(Step::Within)
+    }
+
+    /// A start tag read in what a detached form left open. Where it may close what the sanitizer doesn't follow, the
+    /// form ends before it.
+    fn start_detached(&mut self, name: &str, self_closing: bool, attrs: &[Attribute]) -> Next {
+        const BEFORE: Next = Next::Step(Step::EndsBefore);
+        const WITHIN: Next = Next::Step(Step::Within);
+        if open_foreign("form", &mut self.inside, name, self_closing, attrs) {
+            return WITHIN;
+        }
+        // HTML that broke out of an <svg> or <math> past all the form left open.
+        if self.inside.is_empty() {
+            return BEFORE;
+        }
+        if matches!(name, "select" | "input") {
+            select_or_input(&mut self.inside, name);
+            return WITHIN;
+        }
+        if let Some(wall) = SCOPE.iter().find(|wall| **wall == name) {
+            self.inside.push(Inside::Wall(wall));
+            return WITHIN;
+        }
+        if !self.all_open() {
+            return WITHIN;
+        }
+        match name {
+            // A form opened anew, which the sanitizer drops on its own; a cell, row or part of the table the form
+            // may stand in, whose start closes all open in the cell; and a ruby's, which closes what a browser
+            // closes by itself.
+            "form" | "caption" | "col" | "colgroup" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" | "rb"
+            | "rp" | "rt" | "rtc" => return BEFORE,
+            // A list item closes the one open, reading back past any but a special element.
+            "li" | "dd" | "dt" => {
+                let item = |open: &str| if name == "li" { open == "li" } else { matches!(open, "dd" | "dt") };
+                let stop = self.inside.iter().rposition(|open| match open {
+                    Inside::Open(open) => {
+                        item(open)
+                            || (SPECIAL.contains(&open.as_str()) && !matches!(open.as_str(), "address" | "div" | "p"))
+                    }
+                    _ => true,
+                });
+                match stop {
+                    // Read back past all the form left open, it may close one of the form's ancestors.
+                    None => return BEFORE,
+                    Some(at) if matches!(&self.inside[at], Inside::Open(open) if item(open)) => {
+                        self.close_through(at, false);
+                    }
+                    Some(_) => {}
+                }
+            }
+            // An option or optgroup closes an option open last.
+            "option" | "optgroup" => {
+                if matches!(self.inside.last(), Some(Inside::Open(open)) if open == "option") {
+                    self.inside.pop();
+                }
+            }
+            _ => {}
+        }
+        // An <a> or <nobr> closes another, which may be one of the form's ancestors where none is open in it. (No
+        // <p> is: a form's start tag closes the one in reach.)
+        if matches!(name, "a" | "nobr") && self.last_open(|open| open == name).is_none() {
+            return BEFORE;
+        }
+        self.close_before(name);
+        if self.lost || self.inside.is_empty() {
+            return BEFORE;
+        }
+        if !OPENS_NOTHING.contains(&name) {
+            self.inside.push(Inside::Open(name.to_owned()));
+        }
+        WITHIN
+    }
+
+    /// Whether every element open in the form is one it follows the elements of, with no wall in it.
+    fn all_open(&self) -> bool {
+        self.inside.iter().all(|open| matches!(open, Inside::Open(_)))
     }
 
     /// What a browser closes in the form before it opens `name`.
@@ -463,29 +565,66 @@ impl Form {
 
     /// An end tag read in the form.
     fn end(&mut self, name: &str) -> Next {
+        if self.detached {
+            return self.end_detached(name);
+        }
         if close_foreign("form", &mut self.inside, name) {
             return Next::Step(Step::Within);
         }
         if name == "form" {
             return self.own_end();
         }
-        if !close_wall(&mut self.inside, name) && self.inside.iter().all(|open| matches!(open, Inside::Open(_))) {
+        if !close_wall(&mut self.inside, name) && self.all_open() {
             self.close_open(name);
         }
         Next::Step(Step::Within)
     }
 
+    /// An end tag read in what a detached form left open. It ends the form where it closes the last of that, and
+    /// before it where it may close one of the form's ancestors.
+    fn end_detached(&mut self, name: &str) -> Next {
+        if close_foreign("form", &mut self.inside, name) {
+            return self.left_open();
+        }
+        // Read as HTML's, it may reach past the <svg> or <math> it was in.
+        if self.inside.iter().any(|open| matches!(open, Inside::Wall("svg" | "math") | Inside::Foreign)) {
+            return Next::Step(Step::EndsBefore);
+        }
+        // A browser has forgotten the form: its end tag is nothing, as a </br> is a <br>.
+        if matches!(name, "form" | "br") || close_wall(&mut self.inside, name) || !self.all_open() {
+            return Next::Step(Step::Within);
+        }
+        match self.close_open(name) {
+            Answer::Closed => self.left_open(),
+            Answer::Ignored => Next::Step(Step::Within),
+            Answer::Unanswered => Next::Step(Step::EndsBefore),
+        }
+    }
+
+    /// Where a detached form stands once a tag has closed some of what it left open: it ends with the last of that,
+    /// and where what is open is past telling.
+    fn left_open(&self) -> Next {
+        if self.inside.is_empty() || self.lost { Next::Step(Step::Ends) } else { Next::Step(Step::Within) }
+    }
+
     /// An end tag of an element open in the form, while nothing above is open in it. A browser ignores one nothing
-    /// open answers, or, for a `</p>`, opens a `<p>` and closes it at once.
-    fn close_open(&mut self, name: &str) {
-        pop_implied(&mut self.inside, name);
+    /// open answers in the form, or, for a `</p>`, opens a `<p>` and closes it at once, but where it reaches past all
+    /// that is open in the form, to the form's ancestors.
+    fn close_open(&mut self, name: &str) -> Answer {
         let heading = HEADINGS.contains(&name);
         let Some(at) = self.last_open(|open| open == name || (heading && HEADINGS.contains(&open))) else {
-            return;
+            let special = |open: &Inside| matches!(open, Inside::Open(open) if SPECIAL.contains(&open.as_str()));
+            // No <p> stands among a form's ancestors in reach of one (a form's start tag closes it), and </body> and
+            // </html> close nothing. A </li> doesn't reach past a list, and an end tag of no special or formatting
+            // element doesn't reach past a special one.
+            let ignored = matches!(name, "p" | "body" | "html")
+                || (name == "li" && self.last_open(|open| matches!(open, "ol" | "ul")).is_some())
+                || (!SPECIAL.contains(&name) && !FORMATTING.contains(&name) && self.inside.iter().any(special));
+            return if ignored { Answer::Ignored } else { Answer::Unanswered };
         };
         if FORMATTING.contains(&name) {
             self.close_through(at, true);
-            return;
+            return Answer::Closed;
         }
         // A </p> doesn't reach past a <button>, a </li> past a list, nor any other end tag past a special element.
         let stops: &[&str] = match name {
@@ -494,12 +633,12 @@ impl Form {
             _ if SPECIAL.contains(&name) => &[],
             _ => SPECIAL,
         };
-        if !self.inside[at + 1..]
-            .iter()
-            .any(|open| matches!(open, Inside::Open(open) if stops.contains(&open.as_str())))
+        if self.inside[at + 1..].iter().any(|open| matches!(open, Inside::Open(open) if stops.contains(&open.as_str())))
         {
-            self.close_through(at, false);
+            return Answer::Ignored;
         }
+        self.close_through(at, false);
+        Answer::Closed
     }
 
     /// Closes the element open at `at` and all after it. A browser opens the formatting elements among those again
@@ -526,11 +665,16 @@ impl Form {
             return Next::Step(Step::Within);
         }
         pop_implied(&mut self.inside, "");
-        if (self.inside.is_empty() && !self.lost) || self.depth == 0 {
+        if self.inside.is_empty() && !self.lost {
             return Next::Step(Step::Ends);
         }
-        // Something is left open, or the end tag doesn't reach the form: see `Form`.
-        Next::Counted
+        // Something is left open in the form, which holds what follows: see `Form`.
+        if !self.lost && !self.inside.iter().any(blocks) {
+            self.detached = true;
+            return Next::Step(Step::Within);
+        }
+        // The end tag doesn't reach the form, or what is open in it is past telling.
+        if self.depth == 0 { Next::Step(Step::Ends) } else { Next::Counted }
     }
 
     /// Where the last element open in the form whose name `pick` takes is.
