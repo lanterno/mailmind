@@ -544,6 +544,24 @@ fn an_ancestors_end_tag_closes_what_is_dropped_in_it() {
         ("<h1><button>a</h1>after", "<h1></h1>after"),
         ("<div><button><p>a</div>after", "<div></div>after"),
     ]);
+    // A formatting element's end tag past special elements: a browser moves what each holds into a copy of the
+    // formatting element, and closes what is open after the last, up to eight. A form or button is special itself.
+    shows(&[
+        ("<a><div><svg>y</a>z", "<a><div></a>z"),
+        ("<b><div><p><svg>y</b>z", "<b><div><p></b>z"),
+        ("<b><div><span><math>y</b>z", "<b><div><span></b>z"),
+        ("<a><h1>x<li><svg>y</a>z", "<a><h1>x<li></a>z"),
+        (&format!("<b>{}<svg>y</b>z", "<div>".repeat(7)), &format!("<b>{}</b>z", "<div>".repeat(7))),
+        (&format!("<b>{}<svg>y</b>z", "<div>".repeat(8)), &format!("<b>{}", "<div>".repeat(8))),
+        ("<a><div><form>y</a>z", "<a><div>"),
+        ("<a><div><button>y</a>z", "<a><div>"),
+        ("<b><table><tr><td><svg>y</b>z", "<b><table><tr><td>"),
+    ]);
+    // An element's end tag past it, again and again, is answered alike.
+    shows(&[(
+        &format!("<b>{}<svg>y{}z", "<div>".repeat(300), "</b>".repeat(10_000)),
+        &format!("<b>{}", "<div>".repeat(300)),
+    )]);
     // What is open in it answers the end tag first.
     shows(&[
         ("<div><button><div>a</div>b</button>c</div>d", "<div>c</div>d"),
