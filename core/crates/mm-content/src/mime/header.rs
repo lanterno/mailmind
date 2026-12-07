@@ -116,11 +116,12 @@ pub(super) fn empty_param(raw: &[u8], name: &str) -> Option<EmptyParam> {
 /// it stands. So a parameter whose name is none ([`names_nothing`]) is dropped, and so is everything after a value
 /// that a stray quote swallowed ([`swallowed`]): either becomes spaces. A vertical tab, a form feed or one of the
 /// separators `\x1c` to `\x1f` is white space ([`is_blank`]), and mail-parser keeps them: one at either edge of a
-/// parameter's name, or after a boundary, which is stripped on the right, becomes a space. That strip takes blanks
-/// inside a boundary's quotes too, where mail-parser keeps them: the closing quote moves back over them. A blank at the
-/// start of a value, at the end of any other or inside either stays, but for a value of such blanks alone that a quote
-/// or a special cuts short ([`cut_short`]).
-pub(super) fn param_replacements(raw: &[u8]) -> Vec<(usize, u8)> {
+/// parameter's name, or at either edge of a boundary, which is stripped at both, becomes a space, so `boundary=\x0bb1`
+/// is `b1`, as Python's `email` reads it; but where `written_blanks` says the body's own delimiter lines write such
+/// blanks after their `--` (`--\x0bb1`), those at a boundary's start stay. The strip on the right takes blanks inside a boundary's quotes too, where
+/// mail-parser keeps them: the closing quote moves back over them. A blank at the start of any other value, at its end
+/// or inside a value stays, but for a value of such blanks alone that a quote or a special cuts short ([`cut_short`]).
+pub(super) fn param_replacements(raw: &[u8], written_blanks: bool) -> Vec<(usize, u8)> {
     let mut replaced = Vec::new();
     for param in params(raw) {
         let Some(text) = raw.get(param.clone()) else { continue };
@@ -142,7 +143,8 @@ pub(super) fn param_replacements(raw: &[u8]) -> Vec<(usize, u8)> {
         if !cut.is_empty() {
             replaced.extend(cut);
         } else if bare_name.eq_ignore_ascii_case(b"boundary") && blanks < value.len() {
-            edges.extend(end - blanks..end);
+            let lead = if written_blanks { 0 } else { value.iter().take_while(|&&byte| is_blank(byte)).count() };
+            edges.extend((equals + 1..equals + 1 + lead).chain(end - blanks..end));
             replaced.extend(closing_quote_moved(raw, equals + 1..end));
         }
         let spaces = edges.into_iter().filter(|&at| raw.get(at).copied().is_some_and(kept_by_mail_parser));
@@ -323,7 +325,7 @@ fn is_blank(byte: u8) -> bool {
 }
 
 /// Whether mail-parser keeps a byte that is white space ([`is_blank`]) at a parameter's edge.
-fn kept_by_mail_parser(byte: u8) -> bool {
+pub(super) fn kept_by_mail_parser(byte: u8) -> bool {
     matches!(byte, 0x0b | 0x0c | 0x1c..=0x1f)
 }
 

@@ -329,11 +329,12 @@ fn replacements(raw: &[u8], message: &Message<'_>) -> Vec<Replacement> {
         for name in [HeaderName::ContentType, HeaderName::ContentTransferEncoding] {
             replaced.extend(headers.all(name).skip(1).map(|again| (again.offset_field() as usize, b'X')));
         }
+        let written_blanks = written_blanks(part.raw_body());
         for name in [HeaderName::ContentType, HeaderName::ContentDisposition] {
             if let Some(first) = headers.all(name).next()
                 && let Some(start) = offset_in(raw, first.raw_value())
             {
-                let params = header::param_replacements(first.raw_value());
+                let params = header::param_replacements(first.raw_value(), written_blanks);
                 replaced.extend(params.into_iter().map(|(at, with)| (start + at, with)));
             }
         }
@@ -351,6 +352,13 @@ fn replacements(raw: &[u8], message: &Message<'_>) -> Vec<Replacement> {
         }
     }
     replaced
+}
+
+/// Whether a body's delimiter lines write blanks that mail-parser keeps right after their `--`, as `--\x0bb1` and
+/// `--\x0b` do: the boundary its header gives them is read with those blanks, as mail-parser reads it.
+fn written_blanks(body: &[u8]) -> bool {
+    body.split(|&byte| byte == b'\n')
+        .any(|line| line.starts_with(b"--") && line.get(2).copied().is_some_and(header::kept_by_mail_parser))
 }
 
 /// Bytes that go into a copy of the message, and where.
@@ -507,8 +515,10 @@ const EMPTY_BOUNDARY_CLOSED: &[u8] = b"=_mailmind_empty_boundary_=\"";
 const EMPTY_BOUNDARY_QUOTED: &[u8] = b"\"=_mailmind_empty_boundary_=\"";
 
 /// A multipart whose boundary is empty (`boundary=""`, a `boundary="` never closed, a bare `boundary` with no `=`, or
-/// one of blanks alone such as a vertical tab), against RFC 2046. It splits at every line that is `--` alone, then blanks, where mail-parser reads no parts in it
-/// and its parts would be lost: a boundary goes into the header and into each of those lines.
+/// one of blanks alone such as a vertical tab), against RFC 2046. It splits at every line that is `--` alone, then
+/// spaces or tabs, where mail-parser reads no parts in it and its parts would be lost: a boundary goes into the header
+/// and into each of those lines. A boundary of blanks that the body's own delimiter lines write after their `--`
+/// (`boundary=\x0b` and `--\x0b`) is left as written, and mail-parser splits at those lines.
 fn empty_boundaries(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
     let mut insertions = Vec::new();
     for part in message.root().parts() {
@@ -523,6 +533,9 @@ fn empty_boundaries(raw: &[u8], message: &Message<'_>) -> Vec<Insertion> {
         ) else {
             continue;
         };
+        if matches!(empty, header::EmptyParam::Blanks(_)) && written_blanks(part.raw_body()) {
+            continue;
+        }
         insertions.push(match empty {
             header::EmptyParam::Quoted(quote) => (value + quote, EMPTY_BOUNDARY),
             header::EmptyParam::Unclosed(quote) => (value + quote, EMPTY_BOUNDARY_CLOSED),
