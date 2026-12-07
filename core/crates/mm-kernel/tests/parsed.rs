@@ -34,6 +34,8 @@ fn what_isnt_a_number_or_is_past_two_to_the_53_reads_as_none() {
         json!([993]),
         json!({"port": 993}),
         json!(9_007_199_254_740_993_i64),
+        json!(-9_007_199_254_740_993_i64),
+        json!(i64::MIN),
         json!(18_446_744_073_709_551_615_u64),
         json!(1e300),
     ] {

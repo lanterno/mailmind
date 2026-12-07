@@ -10,6 +10,7 @@ import stored as store
 
 BAD_REQUEST = {"type": "/problems/refused", "title": "Refused", "status": 400, "detail": "bad request"}
 TOO_LARGE = "99999999999999999999999"
+LEAST = -(2 ** 63)          # the least a 64-bit number holds, with no absolute value one holds
 
 
 @pytest.mark.parametrize("path, name", [("/api/audit", "limit"), ("/api/debug/ai", "days"),
@@ -56,7 +57,7 @@ def test_drafting_ahead_for_no_message_at_all(app):
 
 @pytest.mark.parametrize("path", ["/api/outbox/retry", "/api/outbox/cancel", "/api/outbox/sendnow", "/api/pending/retry",
                                   "/api/pending/discard"])
-@pytest.mark.parametrize("junk", ["x", 10 ** 30])
+@pytest.mark.parametrize("junk", ["x", 10 ** 30, LEAST])
 def test_a_queued_item_named_by_what_cant_be_a_number(app, path, junk):
     r = app.post(path, {"id": junk})
     assert (r.status, r.json) == (400, BAD_REQUEST)
@@ -67,7 +68,7 @@ def test_a_queued_item_named_by_what_cant_be_a_number(app, path, junk):
                                          ("/api/replylater", "key"), ("/api/snooze", "key"), ("/api/unsnooze", "key"),
                                          ("/api/invite/rsvp", "key"), ("/api/rules", "key"), ("/api/draft/resume", "draft_id"),
                                          ("/api/draft/resume", "key")])
-@pytest.mark.parametrize("junk", [[1], 10 ** 30, "x"])
+@pytest.mark.parametrize("junk", [[1], 10 ** 30, "x", LEAST])
 def test_a_message_named_in_a_body_by_what_cant_be_a_number(app, path, field, junk):
     r = app.post(path, {field: junk, "folder": "INBOX", "preset": "tomorrow", "decision": "accepted", "token": "lin@example.test",
                         "verdict": "keep"})
@@ -85,7 +86,7 @@ def test_a_copy_named_in_a_body_by_a_folder_that_isnt_text(app, world, path, jun
 
 @pytest.mark.parametrize("path", ["/api/seen", "/api/flag", "/api/archive", "/api/junk", "/api/thread/archive",
                                   "/api/thread/trash"])
-@pytest.mark.parametrize("junk", ["x", 10 ** 30])
+@pytest.mark.parametrize("junk", ["x", 10 ** 30, LEAST])
 def test_filing_what_cant_be_a_message(app, path, junk):
     r = app.post(path, {"key": junk, "folder": "Archive"})
     assert (r.status, r.json) == (400, BAD_REQUEST)
