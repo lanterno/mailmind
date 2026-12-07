@@ -15,7 +15,7 @@ These are the first to run for a change in what they cover, with the tests each 
 ```bash
 cd core
 cargo test -p mm-curation --test classifier        # classifier behaviour (20)
-cargo test -p mm-content --test sanitize           # HTML sanitizer: each output read back as a browser reads it, held to the allowlist (28)
+cargo test -p mm-content --test sanitize           # HTML sanitizer: each output read back as a browser reads it, held to the allowlist (34)
 cargo test -p mm-content --test css                # CSS sanitizer (23)
 cargo test -p mm-curation --test expiry            # expiry rules, one account's pass, the background round, a shelf life set and its preview (45)
 cargo test -p mm-calendar --test agenda            # Today & next invites, a repeating event's next time, cancellations (37)
