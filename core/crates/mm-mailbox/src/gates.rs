@@ -74,6 +74,22 @@ pub trait Gates: Send + Sync + fmt::Debug {
         }
     }
 
+    /// Run `job` as `run` does, but only once `first` has gone by, in which the gate is left to any job that asks:
+    /// a try a person was answered for before it ran (`MailCommands::submit_after_answer`), which lets what they ask
+    /// next, the next message's body, go before its exchange with the server. It keeps its place among the jobs that
+    /// asked after it. `wait` counts from the end of `first`. The default stands aside for nothing, as gates that keep
+    /// no order may.
+    fn run_yielding(
+        &self,
+        account: &str,
+        priority: Priority,
+        wait: Wait,
+        _first: Duration,
+        job: &mut dyn FnMut(),
+    ) -> Result<(), Refused> {
+        self.run(account, priority, wait, job)
+    }
+
     /// Whether `account`'s gate is held now, by any job.
     fn held(&self, account: &str) -> bool;
 
@@ -95,6 +111,25 @@ pub fn on_gate<T>(
     let mut job = Some(job);
     let mut answer = None;
     gates.run(account, priority, wait, &mut || {
+        if let Some(job) = job.take() {
+            answer = Some(job());
+        }
+    })?;
+    answer.ok_or(Refused::Busy)
+}
+
+/// Run `job` with `account`'s gate held, once `first` has gone by (`Gates::run_yielding`), and what it answered.
+pub fn on_gate_yielding<T>(
+    gates: &dyn Gates,
+    account: &str,
+    priority: Priority,
+    wait: Wait,
+    first: Duration,
+    job: impl FnOnce() -> T,
+) -> Result<T, Refused> {
+    let mut job = Some(job);
+    let mut answer = None;
+    gates.run_yielding(account, priority, wait, first, &mut || {
         if let Some(job) = job.take() {
             answer = Some(job());
         }

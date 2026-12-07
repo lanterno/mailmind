@@ -511,7 +511,7 @@ fn a_try_after_the_answer_waits_behind_what_a_person_waits_for_and_one_that_wont
     world.trash(1, GONE, 10, false, 0);
     let claimed = world.claim(1).unwrap();
     let accepted = Accepted { id: Some(1), account: GONE.to_owned(), created: true, undoable: true, claimed };
-    assert_eq!(commands(&world).submit_after_answer(&accepted), Ok(Outcome::Removed));
+    assert_eq!(commands(&world).submit_after_answer(&accepted, MailCommands::YIELD), Ok(Outcome::Removed));
     assert_eq!(*world.gated.lock().unwrap(), [Priority::AfterUser], "a body read waiting for the gate goes first");
     // No one waits on its answer: it stays for the tray, given up on, its message listed again, and the clients told.
     let given_up = world.row(1);

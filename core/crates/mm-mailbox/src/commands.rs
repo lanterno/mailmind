@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use crate::command::{self, Accepted, Command, Message, Outcome, ServerAnswer};
 use crate::command_ports::{self, CommandStore, MoveAccount, MoveAccounts, NewCommand, Tokens, Tx};
 use crate::destination::{self, Destination};
-use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
+use crate::gates::{Gates, Priority, Refused, Wait, on_gate, on_gate_yielding};
 use crate::server_ops::{PutBack, ServerOps};
 use crate::session::{MailServer, ServerError};
 use crate::sync_ports::{Events, MailboxEvent};
@@ -125,6 +125,10 @@ impl MailCommands {
     pub const MAX_ATTEMPTS: i64 = 101;
     /// How long a click waits for the account's gate before the worker takes it over.
     pub const FILE_WAIT: Duration = Duration::from_millis(2500);
+    /// How long a person's move, answered once it was accepted, leaves its account's gate to whatever they ask next
+    /// before its try (`submit_after_answer`): the next message's body, asked as the answer comes, goes first. The
+    /// move is hidden already and its Undo offered, so this costs them nothing they see.
+    pub const YIELD: Duration = Duration::from_millis(300);
     /// Seconds a click's try waits for each answer: FILE_WAIT and this are all a hung server costs a click.
     pub const TRY_TIMEOUT: u64 = 12;
     /// Seconds the worker leaves a try that heard nothing: see `submit`.
@@ -404,21 +408,23 @@ impl MailCommands {
     /// heard nothing may have left a command running on the server, so the worker waits AFTER_SILENCE before asking
     /// it. A change that won't happen leaves nothing behind, since whoever is waiting hears of it now.
     pub fn submit(&self, accepted: &Accepted) -> Result<Outcome, Fault> {
-        self.try_accepted(accepted, Told::Now)
+        self.try_accepted(accepted, Told::Now, Duration::ZERO)
     }
 
     /// A try at a change whose asker was answered once it was accepted, as `submit` tries one, but behind what a
-    /// person waits for on the gate (`Priority::AfterUser`): a body read already waiting for the gate goes first, but
-    /// one asked once this try holds the gate waits for its exchange with the server to end. No one hears what
+    /// person waits for on the gate (`Priority::AfterUser`), and only once it has left the gate `first` to any job
+    /// that asks for it (`Gates::run_yielding`): a body read already waiting for the gate goes first, and so does one
+    /// asked a moment after the answer, which would otherwise wait for this try's whole exchange with the server.
+    /// `first` is `YIELD` for a request's first try and nothing for the rest, which come after it. No one hears what
     /// became of it from here, so a change that won't happen is the worker's kind of refusal: to error, for the tray,
     /// its message listed again (`give_back`), and `MailboxEvent::Restored` told, which the clients read. Its undo
     /// entry goes, as when someone waits: the Undo its asker was offered has nothing left to reverse. One with no
     /// folder to go to (`no_folder`) is told and then forgotten, as when someone waits, since no Retry would find one.
-    pub fn submit_after_answer(&self, accepted: &Accepted) -> Result<Outcome, Fault> {
-        self.try_accepted(accepted, Told::Later)
+    pub fn submit_after_answer(&self, accepted: &Accepted, first: Duration) -> Result<Outcome, Fault> {
+        self.try_accepted(accepted, Told::Later, first)
     }
 
-    fn try_accepted(&self, accepted: &Accepted, told: Told) -> Result<Outcome, Fault> {
+    fn try_accepted(&self, accepted: &Accepted, told: Told, first: Duration) -> Result<Outcome, Fault> {
         let Some(row) = &accepted.claimed else { return Ok(Outcome::Queued) };
         let id = row.id;
         let priority = match told {
@@ -426,7 +432,8 @@ impl MailCommands {
             Told::Later => Priority::AfterUser,
         };
         let tried = caught(|| {
-            on_gate(&*self.gates, &row.account, priority, Wait::For(Self::FILE_WAIT), || self.try_on_gate(id, true))
+            let wait = Wait::For(Self::FILE_WAIT);
+            on_gate_yielding(&*self.gates, &row.account, priority, wait, first, || self.try_on_gate(id, true))
         });
         let tried = match tried {
             Ok(tried) => tried,

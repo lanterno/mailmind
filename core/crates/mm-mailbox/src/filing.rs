@@ -234,15 +234,16 @@ impl Filing {
         if !accepted.created {
             return Ok((json!({"ok": true, "msg": "queued", "status": "queued", "undoable": false}), false));
         }
-        let tried = self.try_move(accepted, told)?;
+        let tried = self.try_move(accepted, told, Duration::ZERO)?;
         self.said_of(kind, accepted, tried)
     }
 
-    /// The try at a move accepted afresh, as `told` says.
-    fn try_move(&self, accepted: &Accepted, told: Told) -> Result<Outcome, Fault> {
+    /// The try at a move accepted afresh, as `told` says: one after its answer leaves the gate `first` to what its
+    /// asker asks next.
+    fn try_move(&self, accepted: &Accepted, told: Told, first: Duration) -> Result<Outcome, Fault> {
         match told {
             Told::Now => self.commands.submit(accepted),
-            Told::Later => self.commands.submit_after_answer(accepted),
+            Told::Later => self.commands.submit_after_answer(accepted, first),
         }
     }
 
@@ -543,7 +544,13 @@ impl Filing {
     /// would find the same: no server is asked again, and the one refusal is all that is told.
     fn try_each(&self, kind: &str, accepted: &[(i64, Option<Accepted>)], told: Told) -> HashMap<i64, Said> {
         let mut out = HashMap::new();
-        let wait = i64::try_from(MailCommands::FILE_WAIT.as_micros()).unwrap_or(i64::MAX);
+        // Tries after the answer: the first leaves the gate a moment to what its asker asks next, the next message's
+        // body, and the rest follow it.
+        let mut first = match told {
+            Told::Now => Duration::ZERO,
+            Told::Later => MailCommands::YIELD,
+        };
+        let wait = i64::try_from((first + MailCommands::FILE_WAIT).as_micros()).unwrap_or(i64::MAX);
         let until = Moment::from_micros(self.clock.now().micros().saturating_add(wait));
         let (mut left, mut landed) = (false, false);
         let mut nowhere: HashSet<String> = HashSet::new();
@@ -562,14 +569,16 @@ impl Filing {
                     left = true;
                     json!({"ok": true, "msg": "queued", "status": status.name(), "undoable": undoable})
                 }),
-                (false, _, Some(one)) => self.try_move(one, told).map_err(Failure::from).and_then(|tried| {
-                    if tried == Outcome::NoFolder {
-                        nowhere.insert(one.account.clone());
-                    }
-                    let (said, went) = self.said_of(kind, one, tried)?;
-                    landed |= went;
-                    Ok(said)
-                }),
+                (false, _, Some(one)) => {
+                    self.try_move(one, told, std::mem::take(&mut first)).map_err(Failure::from).and_then(|tried| {
+                        if tried == Outcome::NoFolder {
+                            nowhere.insert(one.account.clone());
+                        }
+                        let (said, went) = self.said_of(kind, one, tried)?;
+                        landed |= went;
+                        Ok(said)
+                    })
+                }
                 _ => self.submit_move(kind, one.as_ref(), told).map(|(said, went)| {
                     landed |= went;
                     said
