@@ -351,4 +351,49 @@ mod drawing {
             self.draw(pdf)
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        #![allow(clippy::unwrap_used)]
+
+        use super::*;
+
+        /// A PDF to hand a child: what draws it here is never asked to read it.
+        const PDF: &[u8] = b"%PDF-1.4\n";
+
+        #[test]
+        fn a_preview_waits_for_a_turn_no_longer_than_its_wait_and_none_past_the_waiting_ones() {
+            let children = Children { wait: Duration::from_millis(200), ..Children::new(None, Vec::new()) };
+            let held: Vec<Turn<'_>> = (0..AT_ONCE).map(|_| children.turn().unwrap()).collect();
+            let started = Instant::now();
+            assert!(children.turn().is_none(), "no turn while both are drawing");
+            let waited = started.elapsed();
+            assert!(waited >= children.wait && waited < children.wait * 10, "{waited:?}");
+            // With `WAITING` waiting already, one more is turned away at once.
+            *children.drawing.lock().unwrap() = (AT_ONCE, WAITING);
+            let started = Instant::now();
+            assert!(children.turn().is_none());
+            assert!(started.elapsed() < children.wait);
+            children.drawing.lock().unwrap().1 = 0;
+            // One given back is the next waiting one's.
+            std::thread::scope(|scope| {
+                let waiting = scope.spawn(|| children.turn().is_some());
+                std::thread::sleep(Duration::from_millis(20));
+                drop(held);
+                assert!(waiting.join().unwrap());
+            });
+            assert_eq!(*children.drawing.lock().unwrap(), (0, 0));
+        }
+
+        #[test]
+        fn a_child_that_draws_too_long_is_stopped_at_its_time() {
+            // A child that never answers.
+            let mut children = Children::new(Some(PathBuf::from("/bin/sleep")), vec!["30"]);
+            children.time = Duration::from_millis(300);
+            let started = Instant::now();
+            assert!(children.pages(PDF).is_none());
+            let took = started.elapsed();
+            assert!(took >= children.time && took < Duration::from_secs(5), "stopped at its time: {took:?}");
+        }
+    }
 }
