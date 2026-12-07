@@ -180,13 +180,16 @@
   `scan_state` it expects (`holds`), and a sync that read the folder afresh meanwhile makes it store nothing. Its
   last step leaves `synced`. While it reads, `/api/digest`'s `status` gives the account `done` and `total`. An Inbox
   message's text comes from its first 64 KiB (`MailServer::heads`, `BODY.PEEK[]<0.65536>`), so a first scan
-  downloads no attachment. Of mail older than `ingest::RECENT` (thirty days by its Date, as far back as the AI
-  summarizes in the background) it reads only `OLDER_HEAD_BYTES` (`BODY.PEEK[]<0.16384>`), enough for the preview; one
-  of those cut off before any of its text (a long header block, an HTML head's style) is read again at 64 KiB, and the
-  preview's reading of a cut-off opening leaves out a style, comment or tag it ended inside (`mime::text_body`). A Date
-  that won't read counts as recent, and Undo reads what it brings back at 64 KiB whatever its age. Only one whose
-  cut-off opening says it may carry an invite is fetched whole (an older invite whose calendar part starts past its
-  first 16 KiB says nothing there, and waits for the backfill like other mail). A FETCH of openings the server refuses (Gmail's
+  downloads no attachment. Of mail older than `ingest::RECENT` (sixty days by its Date: the longer of how far back the AI
+  summarizes in the background, thirty, and how far back Today & next reads invites, `AGENDA_DAYS`, which
+  `assistant_wiring` asserts it covers) it reads only `OLDER_HEAD_BYTES` (`BODY.PEEK[]<0.16384>`), enough for the
+  preview; one of those cut off with less of its text than a list shows (`listing::SNIPPET_CHARS`) is read again at
+  64 KiB, unless a later part follows the one its text comes from, so the text is all there (`mime::text_ends_in`):
+  a long header block, an HTML head's style, a newsletter's styled tables. The preview's reading of a cut-off opening
+  leaves out a style, comment or tag it ended inside (`mime::text_body`). A Date that won't read counts as recent, and
+  Undo reads what it brings back at 64 KiB whatever its age. Only one whose cut-off opening says it may carry an
+  invite is fetched whole; an invite past the sixty days, which Today & next doesn't show, whose calendar part starts
+  past its first 16 KiB says nothing there, and waits for the backfill like other mail. A FETCH of openings the server refuses (Gmail's
   "Some messages could not be FETCHed") keeps what it sent and asks for the rest a message at a time, so a message it
   can't send costs only its own text. A read of older mail does the same with headers and leaves out a message whose headers are still refused, unless the server sends none of the step, which
   then stores nothing and waits for the next round. A connection lost part way stores nothing of its step, which the
@@ -216,7 +219,7 @@
   and its attachments are fetched when it is opened. A batch the connection was lost over sets each of its messages
   aside, and each goes alone from then on. A sync of the Inbox keeps the opening it reads as the body where it holds the
   whole message (`Incoming::body`), with the row in the step's one transaction, so that mail is never asked for again;
-  one cut off (at 16 KiB for mail past thirty days, as above) keeps only its snippet and waits for the backfill, or
+  one cut off (at 16 KiB for mail past sixty days, as above) keeps only its snippet and waits for the backfill, or
   for being opened past the backfill's twelve months, unless it carries an invite, whose calendar needs its
   whole body at once. A draft's opening is read the same way in any folder, so the Drafts list says what each says,
   and so is each message Undo reads back (`ingest_messages`), junk too, so its row shows as it did before it left

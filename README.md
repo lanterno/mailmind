@@ -315,8 +315,8 @@ and the AI provider you chose (Claude by default).
   between sessions. A polite background worker backfills bodies for mail ingested
   before bodies were stored — yielding instantly to anything you're doing, and moving on past
   any the server won't give — so search covers what your mail says, not just its headers. A sync keeps
-  each Inbox message of under 64 KB whole as it arrives, so search finds what it says and it opens with
-  no wait. The backfill asks for a folder's dozen at a time over the
+  each Inbox message from the last 60 days of under 64 KB whole as it arrives, and an older one of under 16 KB,
+  so search finds what it says and it opens with no wait; a longer one comes with the backfill or when you open it. The backfill asks for a folder's dozen at a time over the
   account's kept connection and reaches back twelve months: older mail is found by its sender, subject and
   the like until you open it, which fetches it. It keeps only the text of a message over 256 KB, whose
   attachments come when you open it, and asks for nothing you opened, moved or deleted while it waited its turn.
@@ -635,9 +635,10 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   list filling as they come; quit meanwhile and it goes on where it stopped, and a Mac waking from sleep goes on at
   once. The status says how far it has got ("Reading your inbox: 2,300 of 41,000"), a message opens while it reads,
   and one account's slow server holds up no other. It reads each message's first 64 KiB for its preview, keeping a
-  message that fits in them whole, and downloads no attachment. Of mail older than 30 days, which the AI doesn't
-  summarize unasked, it reads only the first 16 KiB, enough for the same preview (more only where those end before
-  any text), so a large, old Inbox downloads far less; the rest comes with the body backfill or on
+  message that fits in them whole, and downloads no attachment. Of mail older than 60 days, which the AI doesn't
+  summarize unasked and Today & next reads no invite from, it reads only the first 16 KiB, enough for the same
+  preview (more only where those hold less of its text than the list shows, and more may follow), so a large, old
+  Inbox downloads far less; the rest comes with the body backfill or on
   opening. Mail that was there before is no new mail: no notification, no badge,
   no "N new".
 - **Adding an account starts at its address.** MailMind knows Gmail, iCloud, Yahoo, AOL, Fastmail and Proton by an
