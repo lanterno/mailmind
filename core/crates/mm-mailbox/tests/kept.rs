@@ -693,6 +693,43 @@ fn a_bridge_connection_is_replaced_after_90_seconds_or_40_jobs() {
 }
 
 #[test]
+fn a_bridge_accounts_background_connection_is_logged_out_once_spent_not_held_until_the_next_sync() {
+    let k = keeper();
+    // The periodic sync, five minutes apart, on a quiet Bridge account.
+    background(&k, PIP, |s| read(s, 1).unwrap());
+    k.clock.on(60);
+    assert_eq!(k.kept.retire_spent(), 0, "still young enough");
+    assert!(k.kept.stats().slots[0].open);
+    k.clock.on(31);
+    let mark = k.mark();
+    assert_eq!(k.kept.retire_spent(), 1);
+    assert_eq!(k.log(mark), ["1 TIMEOUT 3", "1 LOGOUT"]);
+    // Nothing is held against Bridge's few connections until the next sync logs in.
+    assert_eq!(k.kept.stats().slots, [SlotStats { lane: Lane::Background, open: false, lendings: 0, age: None }]);
+    assert_eq!(k.kept.retire_spent(), 0);
+    k.clock.on(209);
+    let mark = k.mark();
+    background(&k, PIP, |s| read(s, 2).unwrap());
+    assert_eq!(k.log(mark)[0], "2 LOGIN pip@example.test 30", "no LOGOUT left for the sync to send first");
+    assert_eq!(k.opened(), 2);
+}
+
+#[test]
+fn a_sweep_leaves_a_lent_connection_and_a_young_one_be() {
+    let k = keeper();
+    k.job(ADA, |s| read(s, 1).unwrap());
+    let mut sync = k.kept.open(PIP, 30).unwrap();
+    k.clock.on(91);
+    let mark = k.mark();
+    assert_eq!(k.kept.retire_spent(), 0, "Ada's is young for her provider, and Pip's is lent");
+    assert!(k.log(mark).is_empty());
+    sync.logout();
+    assert_eq!(k.kept.retire_spent(), 1, "Pip's, once back");
+    k.job(ADA, |s| read(s, 2).unwrap());
+    assert_eq!(k.opened(), 2, "Ada's still serves");
+}
+
+#[test]
 fn without_unselect_condstore_is_enabled_as_the_connection_opens_and_told_to_each_job() {
     let k = keeper();
     k.trouble().condstore = true;
