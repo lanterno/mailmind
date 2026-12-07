@@ -473,6 +473,27 @@ final class MailboxVerbsTests: XCTestCase {
         XCTAssertNil(app.mailbox.toast?.undo)
     }
 
+    /// A move is answered once it is accepted, so its server may refuse it after: the event stream says so, and the
+    /// window says it then, as the page's toast does, as a refusal with no Undo, while the list is read again.
+    func testAMoveItsServerRefusesAfterTheAnswerIsSaidAsTheEventComes() async throws {
+        let server = Fixture.server(grouped: false)
+        server.on("POST", API.Post.Archive.path, filed("accepted"))
+        let app = await opened(server)
+        await app.mailbox.fileNow(.archive, rows: [try XCTUnwrap(app.list?.copy(at: 0))])
+        XCTAssertEqual(app.mailbox.toast?.text, "Archived")
+        let read = server.asked(API.Get.Messages.path).count
+        app.heard(CoreEvent(id: "1", name: "commands-changed",
+                            data: #"{"given_back": {"op": "archive", "why": "refused"}}"#))
+        XCTAssertEqual(app.mailbox.toast?.text, "Couldn’t archive — the server refused it")
+        XCTAssertEqual(app.mailbox.toast?.refused, true)
+        XCTAssertNil(app.mailbox.toast?.undo)
+        await until { server.asked(API.Get.Messages.path).count > read }
+        // One that landed says nothing more.
+        app.mailbox.dismissToast()
+        app.heard(CoreEvent(id: "2", name: "commands-changed", data: "{}"))
+        XCTAssertNil(app.mailbox.toast)
+    }
+
     func testAMoveOffersOnlyTheAccountsOwnFoldersThatTakeFiling() async throws {
         let server = Fixture.server()
         let app = await opened(server)

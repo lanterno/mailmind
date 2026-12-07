@@ -137,6 +137,25 @@ final class OutboxButtonTests: XCTestCase {
         await first.value
         XCTAssertEqual(tray.active, 0, "the first read's answer came last, and is let go")
     }
+
+    /// A change the server gave back after its answer is said in the page's words (`givenBackWords`): what it
+    /// couldn't do, and why in the tray's words. Any other event, and a change that landed, says nothing.
+    func testAChangeGivenBackIsSaidInThePagesWords() {
+        func said(_ data: String, name: String = "commands-changed") -> String? {
+            OutboxTray.givenBack(CoreEvent(id: "1", name: name, data: data))
+        }
+        XCTAssertEqual(said(#"{"given_back": {"op": "archive", "why": "refused"}}"#),
+                       "Couldn’t archive — the server refused it")
+        XCTAssertEqual(said(#"{"given_back": {"op": "trash", "why": "account removed"}}"#),
+                       "Couldn’t delete — its account is gone")
+        XCTAssertEqual(said(#"{"given_back": {"op": "move", "why": "folder_gone"}}"#),
+                       "Couldn’t move — its folder was deleted or renamed in another app")
+        XCTAssertEqual(said(#"{"given_back": {"op": "flag", "why": "Timeout"}}"#),
+                       "Couldn’t change a flag — couldn’t reach the server")
+        XCTAssertEqual(said(#"{"given_back": {}}"#), "Couldn’t make a change — couldn’t reach the server")
+        XCTAssertNil(said("{}"), "a change that landed")
+        XCTAssertNil(said(#"{"given_back": {"op": "archive", "why": "refused"}}"#, name: "outbox"))
+    }
 }
 
 /// Holds the first outbox read until the test lets it go; every other read goes at once.
