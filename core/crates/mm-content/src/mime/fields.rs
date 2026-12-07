@@ -182,9 +182,10 @@ pub fn fields(raw: &[u8]) -> Fields {
     }
 }
 
-/// The elements whose contents the reader doesn't show. A `<noscript>`'s it does, as the mail frame runs no script.
+/// The elements whose contents the reader doesn't show: a `<noembed>`'s and `<noframes>`'s are for a browser that
+/// shows no embed or frame. A `<noscript>`'s it does, as the mail frame runs no script.
 static NONCONTENT: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-    ["script", "style", "head", "title"]
+    ["script", "style", "head", "title", "noembed", "noframes"]
         .iter()
         .map(|tag| {
             Regex::new(&format!(r"(?is)<{tag}\b[^>]*>.*?</{tag}\s*>"))
