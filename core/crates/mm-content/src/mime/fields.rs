@@ -4,6 +4,7 @@
 
 use mail_parser::HeaderForm;
 use regex::Regex;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use super::date;
@@ -46,10 +47,43 @@ pub struct Fields {
     pub recipients: String,
 }
 
+/// Bytes 0x80 to 0x9F as windows-1252 reads them, in WHATWG's table: the five it leaves unassigned read as the C1
+/// control of their number, so no two bytes read as one character.
+const WINDOWS_1252_C1: [char; 32] = [
+    '\u{20ac}', '\u{81}', '\u{201a}', '\u{192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{2c6}', '\u{2030}',
+    '\u{160}', '\u{2039}', '\u{152}', '\u{8d}', '\u{17d}', '\u{8f}', '\u{90}', '\u{2018}', '\u{2019}', '\u{201c}',
+    '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{2dc}', '\u{2122}', '\u{161}', '\u{203a}', '\u{153}', '\u{9d}',
+    '\u{17e}', '\u{178}',
+];
+
+/// A byte as windows-1252 reads it.
+fn windows_1252(byte: u8) -> char {
+    match byte {
+        0x80..=0x9f => WINDOWS_1252_C1[usize::from(byte - 0x80)],
+        _ => char::from(byte),
+    }
+}
+
+/// A header block's bytes as text: UTF-8 where they are UTF-8, as RFC 6532 writes them, and each byte that isn't as
+/// windows-1252 reads it, as a browser reads Latin-1: what a mailer that sent 8-bit headers unlabelled meant. No two
+/// such bytes read as one character, so two senders that differ only there stay two. U+FFFD for each would make
+/// `caf\xe9@` and `caf\xea@` one address, and a rule naming one would name both.
+fn header_text(raw: &[u8]) -> Cow<'_, str> {
+    if let Ok(text) = std::str::from_utf8(raw) {
+        return Cow::Borrowed(text);
+    }
+    let mut text = String::with_capacity(raw.len() * 2);
+    for chunk in raw.utf8_chunks() {
+        text.push_str(chunk.valid());
+        text.extend(chunk.invalid().iter().copied().map(windows_1252));
+    }
+    Cow::Owned(text)
+}
+
 /// The header block's fields: each field's name lower-case, and its value after the colon with leading blanks gone
 /// and its folds kept.
 fn raw_fields(raw: &[u8]) -> Vec<(String, String)> {
-    let text = String::from_utf8_lossy(raw);
+    let text = header_text(raw);
     let mut out: Vec<(String, String)> = Vec::new();
     for line in text.split_inclusive('\n') {
         if line.trim_end_matches(['\r', '\n']).is_empty() {
