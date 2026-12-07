@@ -180,7 +180,12 @@ What is built:
   folder's sync went as it opened, and the first window's batch when the body names one), `/api/view/visible` answers a
   window with the rows the page lacks (null when it lacks none), and `/api/view/close` lets one go. The rows are the
   Mailbox's own (`Lists::open_held`, `Lists::held_rows`), the rows `/api/messages` and `/api/inboxes` list, as their
-  JSON: `ListView<serde_json::Value>`, not `MessageRow`. Each App (each webmail person's) holds the last 16 views opened,
+  JSON: `ListView<serde_json::Value>`, not `MessageRow`. A view takes its list's order as it opens, as a session's own
+  list does (`mm_mailbox::ports::Order`: each copy, or each conversation by its account and thread), and reads each
+  window by those places, each row as it stands now: mail that lands while it is held moves none of its rows, and a
+  conversation new mail lands in keeps its place and shows what it holds now. A window holding a row the list no
+  longer has (filed off, or its whole conversation) is not found, and the page opens the list again at that window.
+  Each App (each webmail person's) holds the last 16 views opened,
   and a window shows at most 500 rows. A view's id is counted from a place each run draws at random, so an id a page
   kept from before the server started again is not found rather than naming another list's view.
 - **The page reads a real folder and All inboxes through them** (`features/mailbox/listView.ts`). Each page the list
@@ -191,8 +196,8 @@ What is built:
   filed off the page, a failed window asked again, a list grown shorter) the list is opened again at that window. A
   window that brings no rows ends the list. The page keeps a view a list, eight at most.
 
-What is left is ROADMAP's: the page still keeps every row it has scrolled through, a view reads its rows by their place
-as it is asked for them rather than in an order it took as it opened, a change is heard by opening the list again, the
+What is left is ROADMAP's: the page still keeps every row it has scrolled through, a change is heard by opening the
+list again rather than by the view sending the rows that moved, the
 page's rows are the routes' JSON over HTTP rather than `MessageRow` through a carrier of the contract's, and the other
 lists, the commands and the other screens still go through their routes.
 
