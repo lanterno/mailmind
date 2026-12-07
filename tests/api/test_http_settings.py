@@ -278,6 +278,19 @@ def test_the_stats_count_only_the_junk_a_sweep_would_move_now(app, world):
     assert (ada["junk"], ada["sweepable"]) == (6, 2)
 
 
+def test_the_stats_count_a_mark_another_client_changed_as_soon_as_a_sync_reads_it(app, world):
+    """The Curate card's count is kept a while, and a sync that reads a mark changed elsewhere lets it go: Loom's issue,
+    read in another client, is one more a sweep would move the moment the sync has stored it."""
+    def sweepable():
+        [ada] = [a for a in app.get("/api/stats").json["accounts"] if a["account"] == w.ADA]
+        return ada["sweepable"]
+
+    before = sweepable()
+    world.server_flags("ada-inbox-03-newsletter.eml", "\\Seen")
+    app.work("sync", w.ADA, "INBOX")
+    assert sweepable() == before + 1
+
+
 def test_one_undo_takes_back_all_a_sweep_moved(app, world):
     """The page names the sweep's undo group, and Undo puts each message back in the Inbox, read as it was."""
     for name in JUNK:
