@@ -162,6 +162,29 @@ it replaced was removed, and with it the Python command line. How a slice is bui
   keepalive (after a minute quiet, every 15 seconds, lost after four unanswered), so one that died without a word fails
   in about two minutes rather than at IDLE's 24-minute renewal.
 
+## Step 5: the page on the core's views
+
+The page moves from asking routes to holding the core's views, screen by screen, starting with the message list (#90).
+What is built:
+
+- **A view reads its rows from a source.** `mm_app::ListView` is generic over its rows and reads them through a
+  `RowSource`: a session's own list from the store, in the order it took as it opened, or one a program binds itself,
+  made with `ListView::serving`, which serves each window on the caller's thread before `set_visible` returns. The
+  windows are the same everywhere: the rows shown and a page of 50 on each side held, only what the shell lacks sent.
+- **The server holds the page's lists as views** (`mm_server::views`): one account's real folder, or every account's
+  Inbox as one, as one row a conversation when grouped. `POST /api/view/open` opens one (the rows it has, how its
+  folder's sync went as it opened, and the first window's batch when the body names one), `/api/view/visible` answers a
+  window with the rows the page lacks (null when it lacks none), and `/api/view/close` lets one go. The rows are the
+  Mailbox's own (`Lists::open_held`, `Lists::held_rows`), the rows `/api/messages` and `/api/inboxes` list. Each App
+  (each webmail person's) holds the last 16 views opened, and a window shows at most 500 rows.
+- **The page reads a real folder and All inboxes through them** (`features/mailbox/listView.ts`). Each page the list
+  asks for as it scrolls is a window shown: the first opens the list again, the rest are windows of its view, and a view
+  the server let go is opened again at the window asked for. The page keeps a view a list, eight at most.
+
+What is left is ROADMAP's: the page still keeps every row it has scrolled through, a view reads its rows by their place
+as it is asked for them rather than in an order it took as it opened, a change is heard by opening the list again, and
+the other lists, the commands and the other screens still go through their routes.
+
 ## The six questions
 
 1. **Does a SQLCipher file written natively open unchanged in the browser?** Not as written: native builds use a

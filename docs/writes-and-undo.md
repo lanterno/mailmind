@@ -277,7 +277,8 @@
   for the tries (`Filing::file_many_now`). A snooze of marked rows goes the same way, up to
   `snoozing::BULK_CAP` copies a request. One naming more is the `bad request`, never cut short, since the page has already taken
   every marked row off the list.
-- Every account's Inbox is one list and one query (`/api/inboxes`, `Lists::all_inboxes`), read from what is stored: an account
+- Every account's Inbox is one list and one query (`/api/inboxes`, `Lists::all_inboxes`; the page holds it as a view,
+  `/api/view/open` with `list: "inboxes"`, `Lists::open_held` and `held_rows`), read from what is stored: an account
   on its first scan starts one and holds up no one (`syncing: true`). So is who you wait on (`/api/waiting-on-others`).
 - Send-time checks: the composer's `send` (`features/compose/machine.ts`) runs `runChecks` synchronously, before `close(true)`,
   so nothing is awaited before the composer closes and a double submit still can't happen.
