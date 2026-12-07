@@ -277,6 +277,13 @@ fn nothing_of_a_dropped_element_is_shown() {
             [0, 0, 0],
         ),
         ("<embed src=x></embed>after<embed>", false, true, "after", [0, 0, 0]),
+        // A browser shows nothing of a <noembed> or <noframes>: Chromium shows ac, d and y here.
+        ("<p>a<noembed>b<b>x</b></noembed>c</p>", false, true, "<p>ac</p>", [0, 0, 0]),
+        ("<p>a<noframes>b<b>x</b></noframes>c</p>", false, true, "<p>ac</p>", [0, 0, 0]),
+        ("<noembed><noembed>b</noembed>c</noembed>d", false, true, "cd", [0, 0, 0]),
+        ("<noembed>the rest", false, true, "", [0, 0, 0]),
+        ("<head><noembed>x</noembed>y", false, true, "y", [0, 0, 0]),
+        ("<head><noframes>x</noframes>y", false, true, "y", [0, 0, 0]),
     ]);
 }
 
@@ -1067,8 +1074,9 @@ fn raw_text_ends_where_a_browser_ends_it() {
         // A CDATA section is one only inside <svg> or <math>.
         ("<svg><![CDATA[</svg>]]>after</svg>more", false, true, "more", [0, 0, 0]),
         ("<![CDATA[x]]>y", false, true, "y", [0, 0, 0]),
-        ("<noembed><b>x</b></noembed>", false, true, "&lt;b&gt;x&lt;/b&gt;", [0, 0, 0]),
-        ("<noframes><b>x</b></noframes>", false, true, "&lt;b&gt;x&lt;/b&gt;", [0, 0, 0]),
+        // A <noembed>'s and a <noframes>'s text is raw too, and a browser shows none of it.
+        ("<noembed><b>x</b></noembed>y", false, true, "y", [0, 0, 0]),
+        ("<noframes><b>x</b></noframes>y", false, true, "y", [0, 0, 0]),
         // Scripting is off in the frame, so a <noscript> holds markup.
         ("<noscript></noscript><b>x</b>", false, true, "<b>x</b>", [0, 0, 0]),
     ]);
