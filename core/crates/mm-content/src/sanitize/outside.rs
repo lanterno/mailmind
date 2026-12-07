@@ -5,8 +5,14 @@
 //! parts a browser opens by itself and closes, and how far an end tag reaches. Where it errs it keeps an element open
 //! that a browser has closed, so at worst a dropped element ends early at that element's end tag, and more of the
 //! message shows than a browser shows; it never ends one later than the end tag that ends it by the count.
+//!
+//! A dropped `<svg>` or `<math>` keeps one of its own (`dropped::Foreign`): its elements, and the HTML a browser reads
+//! in those of them that hold HTML, which the same rules move. An element of theirs matches no HTML tag, and one that
+//! holds HTML stops a browser's scope and is special, as the spec lists it.
 
 use std::collections::HashMap;
+
+use super::dropped::Element;
 
 /// How many elements it keeps track of. Past that it opens no more, which only keeps it from ending a dropped
 /// element at the end tag of one it didn't open.
@@ -83,10 +89,53 @@ pub(super) const TABLE_STARTS: &[&str] = &["caption", "col", "colgroup", "tbody"
 /// The end tags of a table's parts.
 pub(super) const TABLE_ENDS: &[&str] = &["caption", "table", "tbody", "td", "tfoot", "th", "thead", "tr"];
 
+/// An element open: an HTML element, by its name, or an `<svg>`'s or `<math>`'s.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Open {
+    Html(String),
+    Foreign(Element),
+}
+
+impl Open {
+    /// The HTML element's name, or None for an `<svg>`'s or `<math>`'s.
+    pub(super) fn html(&self) -> Option<&str> {
+        match self {
+            Self::Html(name) => Some(name),
+            Self::Foreign(_) => None,
+        }
+    }
+
+    /// Whether it is the HTML element `name`.
+    fn is(&self, name: &str) -> bool {
+        self.html() == Some(name)
+    }
+
+    /// Whether it is an HTML element named in `names`.
+    fn among(&self, names: &[&str]) -> bool {
+        self.html().is_some_and(|name| names.contains(&name))
+    }
+
+    /// Whether a browser's scope stops at it: one of `SCOPE`, or an `<svg>`'s or `<math>`'s that does (`stops_scope`).
+    fn scopes(&self) -> bool {
+        match self {
+            Self::Html(name) => SCOPE.contains(&name.as_str()),
+            Self::Foreign(element) => element.stops_scope(),
+        }
+    }
+
+    /// Whether it is of a browser's special category: one of `SPECIAL`, or an element of theirs its scope stops at.
+    fn special(&self) -> bool {
+        match self {
+            Self::Html(name) => SPECIAL.contains(&name.as_str()),
+            Self::Foreign(element) => element.stops_scope(),
+        }
+    }
+}
+
 /// The elements open outside the element being dropped, the first opened first.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Outside {
-    open: Vec<String>,
+    open: Vec<Open>,
     /// How many of each name are open, so that a tag that closes none of them reads none of `open`.
     counts: HashMap<String, usize>,
     /// Whether a browser has a form open, which a `<form>` started anew is ignored for. It is set by a form an end tag
@@ -115,16 +164,16 @@ impl Outside {
         }
         match name {
             _ if HEADINGS.contains(&name) => {
-                if self.open.last().is_some_and(|open| HEADINGS.contains(&open.as_str())) {
+                if self.open.last().is_some_and(|open| open.among(HEADINGS)) {
                     self.truncate(self.open.len() - 1);
                 }
             }
             "li" | "dd" | "dt" => {
-                let item = |open: &str| if name == "li" { open == "li" } else { matches!(open, "dd" | "dt") };
-                let stop = self.open.iter().rposition(|open| {
-                    item(open)
-                        || (SPECIAL.contains(&open.as_str()) && !matches!(open.as_str(), "address" | "div" | "p"))
-                });
+                let item = |open: &Open| if name == "li" { open.is("li") } else { open.among(&["dd", "dt"]) };
+                let stop = self
+                    .open
+                    .iter()
+                    .rposition(|open| item(open) || (open.special() && !open.among(&["address", "div", "p"])));
                 if let Some(at) = stop.filter(|at| item(&self.open[*at])) {
                     self.truncate(at);
                 }
@@ -136,7 +185,7 @@ impl Outside {
                     self.remove(at);
                 }
             }
-            "option" | "optgroup" if self.open.last().is_some_and(|open| open == "option") => {
+            "option" | "optgroup" if self.open.last().is_some_and(|open| open.is("option")) => {
                 self.truncate(self.open.len() - 1);
             }
             _ => {}
@@ -156,34 +205,31 @@ impl Outside {
             }
             return;
         };
-        let table = self.open.iter().rposition(|open| matches!(open.as_str(), "table" | "template"));
+        let table = self.open.iter().rposition(|open| open.among(&["table", "template"]));
         match name {
             // In a cell or caption a <table> is one of its own. Anywhere else in a table it closes the table.
             "table" => {
-                if NOT_IN_A_CELL.contains(&self.open[part].as_str())
-                    && let Some(table) = table.filter(|at| self.open[*at] == "table")
+                if self.open[part].among(NOT_IN_A_CELL)
+                    && let Some(table) = table.filter(|at| self.open[*at].is("table"))
                 {
                     self.truncate(table);
                 }
                 self.push(name);
             }
             _ => {
-                let Some(table) = table.filter(|at| self.open[*at] == "table") else { return };
+                let Some(table) = table.filter(|at| self.open[*at].is("table")) else { return };
                 // A row's cell, a section's row, a table's section: what is open past that closes.
                 let keep: &[&str] = match name {
                     "td" | "th" => &["tr", "tbody", "thead", "tfoot", "table"],
                     "tr" => &["tbody", "thead", "tfoot", "table"],
                     _ => &["table"],
                 };
-                let at = self.open[table..]
-                    .iter()
-                    .rposition(|open| keep.contains(&open.as_str()))
-                    .map_or(table, |at| table + at);
+                let at = self.open[table..].iter().rposition(|open| open.among(keep)).map_or(table, |at| table + at);
                 self.truncate(at + 1);
-                if matches!(name, "td" | "th" | "tr") && self.open[at] == "table" {
+                if matches!(name, "td" | "th" | "tr") && self.open[at].is("table") {
                     self.push("tbody");
                 }
-                if matches!(name, "td" | "th") && self.open[at] != "tr" {
+                if matches!(name, "td" | "th") && !self.open[at].is("tr") {
                     self.push("tr");
                 }
                 if name != "col" && name != "colgroup" {
@@ -196,7 +242,7 @@ impl Outside {
     /// An end tag read outside any dropped element.
     pub(super) fn end(&mut self, name: &str) {
         let Some(at) = self.closes(name) else { return };
-        if FORMATTING.contains(&name) && self.open[at + 1..].iter().any(|open| SPECIAL.contains(&open.as_str())) {
+        if FORMATTING.contains(&name) && self.open[at + 1..].iter().any(Open::special) {
             // A browser's formatting algorithm moves what each special element holds into a copy of the formatting
             // element, and closes what is open after the last.
             if let Some(from) = self.adopted(at) {
@@ -212,9 +258,8 @@ impl Outside {
     /// starts: past the last special element open after it, each of which it moves what is open in into a copy of
     /// the formatting element, one at a time. It gives up after eight and closes nothing.
     fn adopted(&self, at: usize) -> Option<usize> {
-        let special = |open: &String| SPECIAL.contains(&open.as_str());
-        (self.open[at + 1..].iter().filter(|open| special(open)).count() < 8)
-            .then(|| self.open[at + 1..].iter().rposition(special).map_or(at, |last| at + 1 + last) + 1)
+        (self.open[at + 1..].iter().filter(|open| open.special()).count() < 8)
+            .then(|| self.open[at + 1..].iter().rposition(Open::special).map_or(at, |last| at + 1 + last) + 1)
     }
 
     /// The element of those open that an end tag `name` closes, read from what is open last, by the reach a browser
@@ -224,25 +269,22 @@ impl Outside {
             "br" | "body" | "html" => None,
             "p" => self.in_scope("p", &["button"]),
             "li" => self.in_scope("li", &["ol", "ul"]),
-            "template" => self.open.iter().rposition(|open| open == "template"),
+            "template" => self.open.iter().rposition(|open| open.is("template")),
             _ if TABLE_ENDS.contains(&name) => self.in_table_scope(name),
             _ if HEADINGS.contains(&name) => {
                 if !HEADINGS.iter().any(|heading| self.is_open(heading)) {
                     return None;
                 }
-                let at = self
-                    .open
-                    .iter()
-                    .rposition(|open| HEADINGS.contains(&open.as_str()) || SCOPE.contains(&open.as_str()))?;
-                HEADINGS.contains(&self.open[at].as_str()).then_some(at)
+                let at = self.open.iter().rposition(|open| open.among(HEADINGS) || open.scopes())?;
+                self.open[at].among(HEADINGS).then_some(at)
             }
             _ if FORMATTING.contains(&name) || BY_SCOPE.contains(&name) => self.in_scope(name, &[]),
             _ => {
                 if !self.is_open(name) {
                     return None;
                 }
-                let at = self.open.iter().rposition(|open| open == name || SPECIAL.contains(&open.as_str()))?;
-                (self.open[at] == name).then_some(at)
+                let at = self.open.iter().rposition(|open| open.is(name) || open.special())?;
+                self.open[at].is(name).then_some(at)
             }
         }
     }
@@ -253,11 +295,8 @@ impl Outside {
         if !self.is_open(name) {
             return None;
         }
-        let at = self
-            .open
-            .iter()
-            .rposition(|open| open == name || SCOPE.contains(&open.as_str()) || also.contains(&open.as_str()))?;
-        (self.open[at] == name).then_some(at)
+        let at = self.open.iter().rposition(|open| open.is(name) || open.scopes() || open.among(also))?;
+        self.open[at].is(name).then_some(at)
     }
 
     /// Where the last element named `name` open is, if no table or template is open after it.
@@ -265,8 +304,8 @@ impl Outside {
         if !self.is_open(name) {
             return None;
         }
-        let at = self.open.iter().rposition(|open| open == name || TABLE_SCOPE.contains(&open.as_str()))?;
-        (self.open[at] == name).then_some(at)
+        let at = self.open.iter().rposition(|open| open.is(name) || open.among(TABLE_SCOPE))?;
+        self.open[at].is(name).then_some(at)
     }
 
     /// Where the formatting element `name` open last is, if none of the `MARKERS` is open after it.
@@ -274,28 +313,38 @@ impl Outside {
         if !self.is_open(name) {
             return None;
         }
-        let at = self.open.iter().rposition(|open| open == name || MARKERS.contains(&open.as_str()))?;
-        (self.open[at] == name).then_some(at)
+        let at = self.open.iter().rposition(|open| open.is(name) || open.among(MARKERS))?;
+        self.open[at].is(name).then_some(at)
     }
 
     /// Where the table's part open last is.
     fn table_part_open(&self) -> Option<usize> {
-        self.open.iter().rposition(|open| TABLE_PARTS.contains(&open.as_str()))
+        self.open.iter().rposition(|open| open.among(TABLE_PARTS))
     }
 
     fn push(&mut self, name: &str) {
         self.reached.clear();
         if self.open.len() < OPEN_LIMIT {
-            self.open.push(name.to_owned());
+            self.open.push(Open::Html(name.to_owned()));
             *self.counts.entry(name.to_owned()).or_default() += 1;
         }
     }
 
+    /// Opens an element of an `<svg>` or `<math>`, which no rule of a body's closes anything before.
+    pub(super) fn push_foreign(&mut self, element: Element) {
+        self.reached.clear();
+        if self.open.len() < OPEN_LIMIT {
+            self.open.push(Open::Foreign(element));
+        }
+    }
+
     /// Closes the element open at `at` and all opened after it.
-    fn truncate(&mut self, at: usize) {
+    pub(super) fn truncate(&mut self, at: usize) {
         self.reached.clear();
         for closed in self.open.drain(at..) {
-            if let Some(count) = self.counts.get_mut(&closed) {
+            if let Open::Html(name) = closed
+                && let Some(count) = self.counts.get_mut(&name)
+            {
                 *count -= 1;
             }
         }
@@ -304,32 +353,38 @@ impl Outside {
     /// Closes the element open at `at` alone.
     fn remove(&mut self, at: usize) {
         self.reached.clear();
-        let closed = self.open.remove(at);
-        if let Some(count) = self.counts.get_mut(&closed) {
+        if let Open::Html(name) = self.open.remove(at)
+            && let Some(count) = self.counts.get_mut(&name)
+        {
             *count -= 1;
         }
     }
 
-    /// Whether an element named `name` is open.
-    fn is_open(&self, name: &str) -> bool {
+    /// What is open, the first opened first.
+    pub(super) fn open(&self) -> &[Open] {
+        &self.open
+    }
+
+    /// Whether an HTML element named `name` is open.
+    pub(super) fn is_open(&self, name: &str) -> bool {
         self.counts.get(name).is_some_and(|count| *count > 0)
     }
 
     /// Whether a browser reads a `<form>` here as an empty element: in a table, a table's section or a row, outside
     /// a cell or caption, a browser inserts it and closes it at once, and what follows is the table's.
     pub(super) fn form_is_empty(&self) -> bool {
-        self.table_part_open().is_some_and(|at| NOT_IN_A_CELL.contains(&self.open[at].as_str()))
+        self.table_part_open().is_some_and(|at| self.open[at].among(NOT_IN_A_CELL))
     }
 
     /// Whether a table's cell or caption is the table's part open last.
     pub(super) fn in_a_cell(&self) -> bool {
-        self.table_part_open().is_some_and(|at| matches!(self.open[at].as_str(), "td" | "th" | "caption"))
+        self.table_part_open().is_some_and(|at| self.open[at].among(&["td", "th", "caption"]))
     }
 
     /// Whether a table's part is open, outside any template: then the start tag of one of its parts closes the
     /// element being dropped.
     pub(super) fn in_a_table(&self) -> bool {
-        self.table_part_open().is_some_and(|at| self.open[at] != "template")
+        self.table_part_open().is_some_and(|at| !self.open[at].is("template"))
     }
 
     /// Whether the end tag `name`, reaching past the element being dropped, closes one of the elements open outside it,
@@ -372,9 +427,7 @@ impl Outside {
     pub(super) fn adopts(&mut self, name: &str) -> bool {
         self.answer(name, None, |outside| {
             FORMATTING.contains(&name)
-                && outside
-                    .in_scope(name, &[])
-                    .is_some_and(|at| !outside.open[at + 1..].iter().any(|open| SPECIAL.contains(&open.as_str())))
+                && outside.in_scope(name, &[]).is_some_and(|at| !outside.open[at + 1..].iter().any(Open::special))
         })
     }
 

@@ -5,7 +5,8 @@
 //! browser's tree builder ends one elsewhere, the text after it would be lost, so the sanitizer follows the builder as
 //! far as that takes: a `<head>` ends at what a head can't hold, a `<form>`, `<button>` or `<select>` ends, or goes
 //! on, as a browser reads one of its own nested in it and its own end tag, what a form left open at its end tag holding
-//! what follows, and an `<svg>` or `<math>` ends where a browser breaks out of it to show HTML. What is open outside
+//! what follows, and an `<svg>` or `<math>` ends where a browser breaks out of it to show HTML, or at its end tag read
+//! past the HTML it holds in those of its elements that hold HTML. What is open outside
 //! the element is `outside`'s: the sanitizer asks it whether a table's part or an end tag that reaches past what the
 //! element holds (`closed_by_table`, `passed_by`) closes the element with an ancestor. Where what a browser does turns
 //! on what neither follows, it keeps to the end tag: but for what a form left open, which ends before a tag that may
@@ -14,6 +15,8 @@
 use std::collections::HashMap;
 
 use html5ever::Attribute;
+
+use super::outside::{Open, Outside};
 
 /// The tags a browser keeps in a `<head>`. It ends the head at any other start tag, at text that isn't space outside
 /// a raw text element, and at `</body>`, `</html>` and `</br>` as at `</head>`, and reads what ended it as the body's.
@@ -347,7 +350,9 @@ impl Dropped {
             "button" | "select" => Self::Control { tag, inside: Opened::default(), depth: 1 },
             "form" => Self::Form(Form { inside: Opened::default(), depth: 1, lost: false, detached: false }),
             "svg" | "math" => {
-                Self::Foreign(Foreign { root: tag, open: vec![Element::new(tag, tag == "math", attrs)], depth: 1 })
+                let mut open = Outside::default();
+                open.push_foreign(Element::new(tag, tag == "math", attrs));
+                Self::Foreign(Foreign { root: tag, open, depth: 1 })
             }
             _ => Self::Counted { tag, depth: 1 },
         }
@@ -360,7 +365,17 @@ impl Dropped {
             Self::Counted { tag, .. } => is_foreign(tag),
             Self::Head { .. } => false,
             Self::Control { inside, .. } | Self::Form(Form { inside, .. }) => in_foreign(inside),
-            Self::Foreign(_) => true,
+            Self::Foreign(foreign) => matches!(foreign.open.open().last(), Some(Open::Foreign(_))),
+        }
+    }
+
+    /// Whether a browser reads the start tag `name` as foreign: written to close itself, it is closed at once, and it
+    /// switches the tokenizer to no raw text. In an `<svg>`'s or `<math>`'s element that holds HTML a start tag is
+    /// HTML's, though the tokenizer reads a CDATA section there (`foreign`).
+    pub(super) fn foreign_start(&self, name: &str) -> bool {
+        match self {
+            Self::Foreign(foreign) => !foreign.html_here(name),
+            _ => self.foreign(),
         }
     }
 
@@ -373,7 +388,7 @@ impl Dropped {
     /// A start tag read in the element, with its attributes.
     pub(super) fn start(&mut self, name: &str, self_closing: bool, attrs: &[Attribute]) -> Step {
         // In foreign content a tag written to close itself is closed at once.
-        let counts = !(self.foreign() && self_closing);
+        let counts = !(self.foreign_start(name) && self_closing);
         let (tag, inside, depth) = match self {
             Self::Counted { tag, depth } => {
                 if name == *tag && counts {
@@ -475,8 +490,8 @@ impl Dropped {
     /// Whether a table's part, a cell or row or the table itself, closes the element where a browser has one open
     /// outside it: as an HTML element in a table's cell, row or section, it is closed with that, but where a table
     /// or template of its own stands between. `start` is whether it is the part's start tag, which is foreign in an
-    /// `<svg>` or `<math>`. A `<table>`'s closes a `<select>`, and, where no cell or caption is open (`in_a_cell`),
-    /// the table the element stands in.
+    /// `<svg>` or `<math>`, but in the HTML one holds. A `<table>`'s closes a `<select>`, and, where no cell or
+    /// caption is open (`in_a_cell`), the table the element stands in.
     pub(super) fn closed_by_table(&self, name: &str, start: bool, in_a_cell: bool) -> bool {
         if start && name == "table" && in_a_cell {
             return matches!(self, Self::Control { tag: "select", .. });
@@ -487,7 +502,7 @@ impl Dropped {
             Self::Counted { tag, .. } => *tag != "template",
             Self::Head { .. } => false,
             Self::Control { inside, .. } | Self::Form(Form { inside, .. }) => !walled(inside),
-            Self::Foreign(_) => !start,
+            Self::Foreign(foreign) => foreign.closed_by_table(name, start),
         }
     }
 
@@ -495,13 +510,7 @@ impl Dropped {
     /// element is of a browser's special category then. Only where what is open in it tells.
     pub(super) fn passed_by(&self, name: &str) -> Option<bool> {
         match self {
-            // Past its own elements, but where one stops an end tag: an integration point. In an <svg>'s element a
-            // browser reads an end tag of an <svg>'s element's name by that name's own case, which matches no HTML
-            // element.
-            Self::Foreign(foreign) => (!matches!(name, "p" | "br")
-                && foreign.open.iter().all(|open| open.kind == Kind::Plain && open.name != name)
-                && !(foreign.open.last().is_some_and(|open| !open.math) && SVG_CASED.contains(&name)))
-            .then_some(false),
+            Self::Foreign(foreign) => foreign.passed_by(name).then_some(false),
             Self::Form(form) if !form.detached && name != "form" => form.passed_by(name).then_some(true),
             Self::Control { tag: "button", inside, .. } => (name != "button"
                 && inside.reads(name)
@@ -563,21 +572,33 @@ enum Next {
 }
 
 /// A dropped `<svg>` or `<math>`. A browser ends one at its end tag, and at the start of the HTML it breaks out of
-/// one to show: a paragraph, a table, a line break, text in bold, and the like (see `BREAKOUT`). In one of its
-/// integration points it reads HTML, which the sanitizer doesn't follow, so there it keeps to the end tag.
+/// one to show: a paragraph, a table, a line break, text in bold, and the like (see `BREAKOUT`). In those of its
+/// elements that hold HTML, its integration points (`Kind`), it reads HTML by a body's rules, which `Outside` follows
+/// here as it does outside the element: an `<svg>` or `<math>` opened in that HTML is one of the root's elements again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Foreign {
     /// `svg` or `math`.
     root: &'static str,
-    /// The elements open in it, the root first, all of them an `<svg>`'s or `<math>`'s.
-    open: Vec<Element>,
+    /// What is open in it, the root first: its elements, and the HTML open in those that hold it.
+    open: Outside,
     /// How deep the count of the root's tag stands.
     depth: usize,
 }
 
+/// Where reading back for an end tag stops in a dropped `<svg>` or `<math>` (`Foreign::read_back`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReadBack {
+    /// At the element of theirs of that name open at this place, the root's being 0.
+    Element(usize),
+    /// At HTML, which reads the tag by a body's rules.
+    Html,
+    /// Past the root, and whether an element of theirs a browser's scope stops at is open.
+    Past { stopped: bool },
+}
+
 /// An element of an `<svg>` or `<math>` open in one being dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Element {
+pub(super) struct Element {
     name: String,
     /// Whether it is a `<math>`'s element, not an `<svg>`'s.
     math: bool,
@@ -615,55 +636,145 @@ impl Element {
         };
         Self { name: name.to_owned(), math, kind }
     }
+
+    /// Whether a browser's scope stops at it, which makes it special too: an element that holds HTML, and any
+    /// `<annotation-xml>`.
+    pub(super) fn stops_scope(&self) -> bool {
+        self.kind != Kind::Plain
+    }
+
+    /// Whether a browser closes it as it breaks out to HTML: one in which a start tag is foreign.
+    fn broken_out_of(&self) -> bool {
+        matches!(self.kind, Kind::Plain | Kind::Annotation)
+    }
 }
 
 impl Foreign {
-    /// A start tag read in the `<svg>` or `<math>`.
-    fn start(&mut self, name: &str, self_closing: bool, attrs: &[Attribute]) -> Next {
-        let Some(current) = self.open.last() else { return Next::Step(Step::EndsBefore) };
-        let html = match current.kind {
-            Kind::Html => true,
-            Kind::Text => !matches!(name, "mglyph" | "malignmark"),
-            Kind::Annotation => name == "svg",
-            Kind::Plain => false,
-        };
-        let math = if html { name == "math" } else { current.math };
-        if html && !is_foreign(name) {
-            // HTML in an integration point.
-            return Next::Counted;
+    /// Whether a browser reads the start tag `name` as HTML where it stands, without breaking out: in HTML, and in
+    /// an element of the `<svg>`'s or `<math>`'s that holds it.
+    fn html_here(&self, name: &str) -> bool {
+        match self.open.open().last() {
+            Some(Open::Html(_)) => true,
+            Some(Open::Foreign(element)) => match element.kind {
+                Kind::Html => true,
+                Kind::Text => !matches!(name, "mglyph" | "malignmark"),
+                Kind::Annotation => name == "svg",
+                Kind::Plain => false,
+            },
+            None => false,
         }
-        if !html && breaks_out(name, attrs) {
-            return self.break_out();
-        }
-        if !self_closing {
-            self.open.push(Element::new(name, math, attrs));
-        }
-        if self.open.len() > OPEN_LIMIT { Next::Counted } else { Next::Step(Step::Within) }
     }
 
-    /// An end tag read in the `<svg>` or `<math>`: a browser closes the last element of that name open in it, and
-    /// breaks out of it at a `</p>` or `</br>`. Any other it reads as HTML's, which the sanitizer doesn't follow.
+    /// A start tag read in the `<svg>` or `<math>`.
+    fn start(&mut self, name: &str, self_closing: bool, attrs: &[Attribute]) -> Next {
+        if self.html_here(name) {
+            if is_foreign(name) {
+                // A body opens an <svg> or <math> as foreign, and closes an <svg/> or <math/> at once.
+                if !self_closing {
+                    self.open.push_foreign(Element::new(name, name == "math", attrs));
+                }
+            } else {
+                self.open.start(name);
+            }
+        } else if breaks_out(name, attrs) {
+            if !self.break_out() {
+                return Next::Step(Step::EndsBefore);
+            }
+            self.open.start(name);
+        } else if !self_closing {
+            let math = matches!(self.open.open().last(), Some(Open::Foreign(element)) if element.math);
+            self.open.push_foreign(Element::new(name, math, attrs));
+        }
+        // Past that, `Outside` opens no more.
+        if self.open.open().len() >= OPEN_LIMIT { Next::Counted } else { Next::Step(Step::Within) }
+    }
+
+    /// An end tag read in the `<svg>` or `<math>`. In an element of theirs a browser reads back to the last element of
+    /// that name, which it closes, and breaks out of them at a `</p>` or `</br>`. Reading back to HTML, or in HTML, it
+    /// reads the tag by a body's rules, which close nothing past an element of theirs that holds HTML, but a
+    /// template's end tag, which `passed_by` answers.
     fn end(&mut self, name: &str) -> Next {
         if matches!(name, "p" | "br") {
-            return self.break_out();
+            if !matches!(self.open.open().last(), Some(Open::Html(_))) && !self.break_out() {
+                return Next::Step(Step::EndsBefore);
+            }
+            self.open.end(name);
+            return Next::Step(Step::Within);
         }
-        match self.open.iter().rposition(|open| open.name == name) {
-            Some(0) => Next::Step(Step::Ends),
-            Some(at) => {
+        match self.read_back(name) {
+            ReadBack::Element(0) => Next::Step(Step::Ends),
+            ReadBack::Element(at) => {
                 self.open.truncate(at);
                 Next::Step(Step::Within)
             }
-            None => Next::Step(Step::Within),
+            ReadBack::Html => {
+                self.open.end(name);
+                Next::Step(Step::Within)
+            }
+            ReadBack::Past { .. } => Next::Step(Step::Within),
         }
     }
 
-    /// HTML a browser breaks out to: it closes what is open to the last integration point, and reads the tag as
-    /// HTML there, or past the root.
-    fn break_out(&mut self) -> Next {
-        while self.open.last().is_some_and(|open| matches!(open.kind, Kind::Plain | Kind::Annotation)) {
-            self.open.pop();
+    /// Where reading back for the end tag `name`, from what is open last, stops: at an element of theirs of that
+    /// name, or at HTML. Where an `<svg>`'s element is open last a browser gives the end tag of an `<svg>`'s element's
+    /// name that name's own case (`SVG_CASED`), and compares names by case: so `</foreignObject>` closes a
+    /// `<foreignObject>` only from an `<svg>`'s element, and a `<math>`'s element of that name only from a `<math>`'s.
+    fn read_back(&self, name: &str) -> ReadBack {
+        let open = self.open.open();
+        let cased = SVG_CASED.contains(&name);
+        let in_svg = matches!(open.last(), Some(Open::Foreign(element)) if !element.math);
+        let at = open.iter().rposition(|open| match open {
+            Open::Foreign(element) => element.name == name && !(cased && element.math == in_svg),
+            Open::Html(_) => true,
+        });
+        match at {
+            Some(at) if matches!(open[at], Open::Html(_)) => ReadBack::Html,
+            Some(at) => ReadBack::Element(at),
+            None => ReadBack::Past {
+                stopped: open.iter().any(|open| matches!(open, Open::Foreign(element) if element.stops_scope())),
+            },
         }
-        if self.open.is_empty() { Next::Step(Step::EndsBefore) } else { Next::Counted }
+    }
+
+    /// Whether a table's part closes the `<svg>` or `<math>` with the cell, row or section it stands in: its start tag
+    /// read as HTML, and its end tag; neither where a table or template is open in the HTML it holds.
+    fn closed_by_table(&self, name: &str, start: bool) -> bool {
+        if self.open.is_open("table") || self.open.is_open("template") {
+            return false;
+        }
+        !start || self.html_here(name) || breaks_out(name, &[])
+    }
+
+    /// Whether the end tag `name` reaches past the `<svg>` or `<math>`, as nothing open in it answers it. Past an
+    /// element of theirs that stops a browser's scope only a template's does. In an `<svg>`'s element a browser reads
+    /// an end tag of an `<svg>`'s element's name by that name's own case, which matches no HTML element.
+    fn passed_by(&self, name: &str) -> bool {
+        if matches!(name, "p" | "br") {
+            return false;
+        }
+        match self.read_back(name) {
+            ReadBack::Html => name == "template" && !self.open.is_open("template"),
+            ReadBack::Element(_) => false,
+            ReadBack::Past { stopped: true } => name == "template",
+            ReadBack::Past { stopped: false } => {
+                let in_svg = matches!(self.open.open().last(), Some(Open::Foreign(element)) if !element.math);
+                !(in_svg && SVG_CASED.contains(&name))
+            }
+        }
+    }
+
+    /// HTML a browser breaks out to: it closes what is open of theirs to the last element that holds HTML, or to
+    /// HTML, and reads the tag there, or past the root. Whether anything is left open.
+    fn break_out(&mut self) -> bool {
+        let kept = self
+            .open
+            .open()
+            .iter()
+            .rposition(|open| !matches!(open, Open::Foreign(element) if element.broken_out_of()));
+        if let Some(at) = kept {
+            self.open.truncate(at + 1);
+        }
+        kept.is_some()
     }
 }
 

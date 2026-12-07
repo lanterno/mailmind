@@ -19,11 +19,8 @@
 //!   `mm-quote`, dark mode's `mm-dark` on the body), which a message's own classes and sheets would otherwise reach.
 //! - **Where a dropped element ends** follows a browser's tree builder only as far as the `dropped` and `outside`
 //!   modules do: past that it keeps to the end tag that ends the element by the count. HTML in an `<svg>`'s or
-//!   `<math>`'s element that holds it (`foreignObject`, `desc`, `title`, `mi` and the like) is read that way. The
-//!   reader may show more there than a browser, which keeps such HTML open past the `<svg>`'s end tag, but it may also
-//!   show less: where that HTML's end tag closes an `<svg>` opened in it, the count never comes back down, and the rest
-//!   of the message is lost (`<svg><foreignObject><div><svg></div></foreignObject></svg>after` shows nothing, Chromium
-//!   `after`). Following that HTML is still to do (ROADMAP, #37).
+//!   `<math>`'s element that holds it (`foreignObject`, `desc`, `title`, `mi` and the like) is followed by the same
+//!   rules as the HTML outside it, so an `<svg>` ends where a browser ends it, past the HTML it holds.
 
 pub mod css;
 mod dropped;

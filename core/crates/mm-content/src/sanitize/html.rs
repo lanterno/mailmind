@@ -412,7 +412,7 @@ impl Sanitizer {
 
     fn start(&mut self, tag: &Tag) -> TokenSinkResult<()> {
         // A browser reads a tag by what is open before it: an <svg> element's <title> is foreign, what it holds isn't.
-        let foreign = self.in_foreign_content();
+        let foreign = self.dropped.as_ref().is_some_and(|dropped| dropped.foreign_start(&tag.name));
         // An <xml> in an <xml> counts, as any other dropped element's own tag does.
         if &*tag.name == "xml"
             && !(foreign && tag.self_closing)
