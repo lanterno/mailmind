@@ -38,35 +38,27 @@ fn decoded_text(raw: &[u8]) -> String {
     stripped(&text.replace(['\r', '\n'], " ")).to_owned()
 }
 
-/// A parameter written as RFC 2047 encoded words, decoded: the blanks between two encoded words go, as RFC 2047
-/// says. None when the parameter isn't written so, and mail-parser's reading of it stands (RFC 2231 among it).
-pub(super) fn encoded_param(raw: Option<&[u8]>, name: &str) -> Option<String> {
+/// A parameter as written where mail-parser reads it otherwise, or None where its reading stands (RFC 2231 among it):
+/// one written as RFC 2047 encoded words, decoded, the blanks between two encoded words going, as RFC 2047 says; or a
+/// value not in quotes that holds a quote or a backslash outside its comments, as written to its end, as every other
+/// value not in quotes reads (`name=="a.pdf"` names the file `="a.pdf"`, `name=\a.pdf` the file `\a.pdf`). mail-parser
+/// takes the backslash for an escape and drops the closing quote.
+pub(super) fn written_param(raw: Option<&[u8]>, name: &str) -> Option<String> {
     let written = param(&unfolded(raw?), name)?;
-    if !written.contains("=?") {
-        return None;
+    if written.contains("=?") {
+        let parsed = HeaderForm::Text.parse(written.as_bytes());
+        return Some(parsed.value().as_text().map_or(written.as_str(), |text| text).trim().to_owned());
     }
-    let parsed = HeaderForm::Text.parse(written.as_bytes());
-    Some(parsed.value().as_text().map_or(written.as_str(), |text| text).trim().to_owned())
+    let bare = uncommented(&written);
+    let bare = stripped(&bare);
+    (!written.starts_with('"') && bare.contains(['"', '\\'])).then(|| bare.to_owned())
 }
 
-/// A parameter's value as a header line writes it, `name=token` or `name="quoted string"`, quotes undone.
+/// A parameter's value as a header line writes it, `name=token` or `name="quoted string"`, quotes undone, the line
+/// split at each `;` neither quoted nor in a comment ([`lexed`]).
 fn param(line: &str, name: &str) -> Option<String> {
-    let mut segments = Vec::new();
-    let (mut start, mut quoted, mut escaped) = (0, false, false);
-    for (at, c) in line.char_indices() {
-        match c {
-            _ if escaped => escaped = false,
-            '\\' if quoted => escaped = true,
-            '"' => quoted = !quoted,
-            ';' if !quoted => {
-                segments.push(&line[start..at]);
-                start = at + 1;
-            }
-            _ => {}
-        }
-    }
-    segments.push(&line[start..]);
-    segments.into_iter().skip(1).find_map(|segment| {
+    let segments: Vec<&str> = params(line.as_bytes()).filter_map(|range| line.get(range)).collect();
+    segments.into_iter().find_map(|segment| {
         let (key, value) = segment.split_once('=')?;
         if !key.trim().eq_ignore_ascii_case(name) {
             return None;
@@ -190,16 +182,19 @@ fn is_token_byte(byte: u8) -> bool {
     (b'!'..=b'~').contains(&byte) && !b"()<>@,;:\\\"/[]?=*".contains(&byte)
 }
 
-/// Where a value ends when a stray quote after its start swallowed the `;` that ends it, and the parameters after it:
-/// just after the closing quote of a value in quotes, or at a quote in a value that isn't, which opens a quoted string
-/// there as RFC 822 lexes it. What follows is junk in quotes, and `charset=""gbk"; name=a.pdf` names no file, as a
-/// mail client reads it. mail-parser opens a quoted string only at a value's start and reads on to the next `;`, which
-/// names the part `a.pdf`. None when no `;` is swallowed.
+/// Where a value ends when a stray quote after its start swallowed the `;` that ends it, and the parameters after it,
+/// as RFC 822 lexes them ([`lexed`]): just after the closing quote of a value in quotes, or, for a value that isn't,
+/// at the first `;` its stray quote swallowed, so the value reads as written to its `;`, quote and all. What follows
+/// is junk in quotes, and `charset=""gbk"; name=a.pdf` names no file, as a mail client reads it, while
+/// `filename=12"ruler.pdf; size=1` names the file `12"ruler.pdf` whether or not a parameter follows. A quote in a
+/// comment is text, and swallows nothing. mail-parser opens a quoted string only at a value's start and reads on to
+/// the next `;`, which names the part `a.pdf`, and `12` the other. None when no `;` is swallowed.
 fn swallowed(raw: &[u8], value: Range<usize>) -> Option<usize> {
     let bytes = raw.get(value.clone())?;
     if !bytes.contains(&b';') {
         return None;
     }
+    let lexed = lexed(bytes);
     let lead = bytes.iter().take_while(|&&byte| is_blank(byte)).count();
     let end = if bytes.get(lead) == Some(&b'"') {
         let mut escaped = false;
@@ -210,9 +205,16 @@ fn swallowed(raw: &[u8], value: Range<usize>) -> Option<usize> {
         })?;
         lead + 1 + close + 1
     } else {
-        bytes.iter().position(|&byte| byte == b'"')?
+        let quote = bytes.iter().zip(&lexed).position(|(&byte, &lexed)| byte == b'"' && lexed == Lexed::Quoted)?;
+        quote
+            + bytes
+                .get(quote..)?
+                .iter()
+                .zip(&lexed[quote..])
+                .position(|(&byte, &lexed)| byte == b';' && lexed == Lexed::Quoted)?
     };
-    bytes.get(end..)?.contains(&b';').then_some(value.start + end)
+    let mut rest = bytes.get(end..)?.iter().zip(lexed.get(end..)?);
+    rest.any(|(&byte, &lexed)| byte == b';' && lexed != Lexed::Comment).then_some(value.start + end)
 }
 
 /// Replacements that make spaces of the bytes in `range` but its line breaks, which keep a header's folds.
@@ -325,22 +327,59 @@ fn kept_by_mail_parser(byte: u8) -> bool {
     matches!(byte, 0x0b | 0x0c | 0x1c..=0x1f)
 }
 
-/// Where each parameter of a raw header value lies, split at each `;` outside quotes, the value before the first left
-/// out. A quote opens or closes a quoted string wherever it stands, as RFC 822 lexes it, and a backslash in one
-/// escapes the byte after it.
-fn params(raw: &[u8]) -> impl Iterator<Item = Range<usize>> {
-    let (mut start, mut quoted, mut escaped) = (0, false, false);
-    let mut segments = Vec::new();
-    for (at, &byte) in raw.iter().enumerate() {
-        match byte {
-            _ if escaped => escaped = false,
-            b'\\' if quoted => escaped = true,
-            b'"' => quoted = !quoted,
-            b';' if !quoted => {
-                segments.push(start..at);
-                start = at + 1;
+/// How RFC 822 lexes a byte of a header value: in a quoted string (its quotes among it), in a comment (its parentheses
+/// among them), or in neither.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lexed {
+    Plain,
+    Quoted,
+    Comment,
+}
+
+/// Each byte of a header value as RFC 822 lexes it. A quote outside a comment opens a quoted string wherever it
+/// stands, and a `(` outside a quoted string opens a comment, comments nesting; a backslash in either escapes the byte
+/// after it, and a quote in a comment is text, opening nothing. A quoted string or a comment that never closes takes
+/// the rest of the value.
+fn lexed(raw: &[u8]) -> Vec<Lexed> {
+    let (mut depth, mut quoted, mut escaped) = (0usize, false, false);
+    raw.iter()
+        .map(|&byte| {
+            let lexed = if depth > 0 {
+                Lexed::Comment
+            } else if quoted {
+                Lexed::Quoted
+            } else {
+                match byte {
+                    b'"' => Lexed::Quoted,
+                    b'(' => Lexed::Comment,
+                    _ => Lexed::Plain,
+                }
+            };
+            if escaped {
+                escaped = false;
+                return lexed;
             }
-            _ => {}
+            match (lexed, byte) {
+                (Lexed::Comment | Lexed::Quoted, b'\\') => escaped = true,
+                (Lexed::Comment, b'(') => depth += 1,
+                (Lexed::Comment, b')') => depth -= 1,
+                (Lexed::Quoted, b'"') => quoted = !quoted,
+                _ => {}
+            }
+            lexed
+        })
+        .collect()
+}
+
+/// Where each parameter of a raw header value lies, split at each `;` neither in a quoted string nor in a comment
+/// ([`lexed`]), the value before the first left out.
+fn params(raw: &[u8]) -> impl Iterator<Item = Range<usize>> {
+    let mut start = 0;
+    let mut segments = Vec::new();
+    for (at, (&byte, lexed)) in raw.iter().zip(lexed(raw)).enumerate() {
+        if byte == b';' && lexed == Lexed::Plain {
+            segments.push(start..at);
+            start = at + 1;
         }
     }
     segments.push(start..raw.len());

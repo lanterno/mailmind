@@ -92,12 +92,12 @@ impl Facts {
         };
         let filename = match disposition_header.and_then(|found| found.value().as_content_type()) {
             Some(parsed) if parsed.has_attribute("filename") => {
-                header::encoded_param(disposition_header.map(|found| found.raw_value()), "filename")
+                header::written_param(disposition_header.map(|found| found.raw_value()), "filename")
                     .or_else(|| named(Some(parsed), "filename"))
             }
             _ => {
                 let written = headers.all(HeaderName::ContentType).last().map(|found| found.raw_value());
-                header::encoded_param(written, "name").or_else(|| named(part.content_type(), "name"))
+                header::written_param(written, "name").or_else(|| named(part.content_type(), "name"))
             }
         };
         Facts { content_type: content_type(part), disposition, filename, content_id: header::content_id(&headers) }
