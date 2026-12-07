@@ -1,7 +1,8 @@
 //! The person's keep and block rules, as the classifier reads them: four sets, held once and asked of every message.
 //!
 //! Reading and storing the rules stays with the app. This is only what a message is matched against: a sender rule
-//! names an address exactly, and a domain rule covers the domain and every sub-domain of it.
+//! names an address exactly, and a domain rule covers the domain and every sub-domain of it. A sender rule made from
+//! an address a sync read before #21, an 8-bit byte in it as U+FFFD, names what it named then (`named_then`).
 
 use std::collections::HashSet;
 
@@ -12,6 +13,26 @@ pub struct RuleSets {
     block_senders: HashSet<String>,
     keep_domains: HashSet<String>,
     block_domains: HashSet<String>,
+    /// The keep and block sender rules that hold a U+FFFD: rarely any.
+    keep_read_then: Vec<String>,
+    block_read_then: Vec<String>,
+}
+
+/// The rules among `senders` made from an address a sync read before #21.
+fn read_then(senders: &HashSet<String>) -> Vec<String> {
+    senders.iter().filter(|rule| rule.contains('\u{fffd}')).cloned().collect()
+}
+
+/// Whether a sender rule made from an address a sync read before #21 names `addr`: each U+FFFD in it stood for a
+/// header byte that isn't UTF-8, which a sync reads now as the character windows-1252 gives it, never ASCII. So the
+/// rule names every address it named then, as it was kept for, and an address made of ASCII alone never.
+pub fn named_then(rule: &str, addr: &str) -> bool {
+    let mut written = addr.chars();
+    rule.chars().all(|c| match written.next() {
+        Some(read) if c == '\u{fffd}' => !read.is_ascii(),
+        Some(read) => read == c,
+        None => false,
+    }) && written.next().is_none()
 }
 
 impl RuleSets {
@@ -22,9 +43,13 @@ impl RuleSets {
         keep_domains: impl IntoIterator<Item = String>,
         block_domains: impl IntoIterator<Item = String>,
     ) -> Self {
+        let keep_senders: HashSet<String> = keep_senders.into_iter().collect();
+        let block_senders: HashSet<String> = block_senders.into_iter().collect();
         Self {
-            keep_senders: keep_senders.into_iter().collect(),
-            block_senders: block_senders.into_iter().collect(),
+            keep_read_then: read_then(&keep_senders),
+            block_read_then: read_then(&block_senders),
+            keep_senders,
+            block_senders,
             keep_domains: keep_domains.into_iter().collect(),
             block_domains: block_domains.into_iter().collect(),
         }
@@ -32,12 +57,12 @@ impl RuleSets {
 
     /// A keep rule names this address.
     pub fn keeps_sender(&self, addr: &str) -> bool {
-        self.keep_senders.contains(addr)
+        self.keep_senders.contains(addr) || self.keep_read_then.iter().any(|rule| named_then(rule, addr))
     }
 
     /// A block rule names this address.
     pub fn blocks_sender(&self, addr: &str) -> bool {
-        self.block_senders.contains(addr)
+        self.block_senders.contains(addr) || self.block_read_then.iter().any(|rule| named_then(rule, addr))
     }
 
     /// A keep rule covers this domain.
