@@ -1,7 +1,8 @@
 """The page's lists held as the core's views, over HTTP (`/api/view/open`, `/api/view/visible`, `/api/view/close`): a
 folder of one account or every account's Inbox, its rows those its route lists, in its order; the rows shown and a page
-of 50 on each side held, and only those the page lacks sent; a view let go, or past the 16 an App holds, not found; and
-a window that asks too much, a view that isn't a folder or a body that names no list, refused."""
+of 50 on each side held, and only those the page lacks sent; a view let go, past the 16 an App holds or from before the
+server started again, not found; and a window that asks too much, a view that isn't a folder or a body that names no
+list, refused."""
 from urllib.parse import quote
 
 import pytest
@@ -82,6 +83,14 @@ def test_a_view_let_go_is_not_found(app):
     assert app.post("/api/view/close", {"view": view}).json == {"ok": True}
     assert app.post("/api/view/visible", {"view": view, "first": 0, "count": 10}).status == 404
     assert app.post("/api/view/close", {"view": view}).status == 404
+
+
+def test_a_view_from_before_the_server_started_again_is_not_found_once_this_runs_views_open(app):
+    before = opened(app, list="folder", account=w.ADA, folder="INBOX")["view"]
+    app.restart()
+    now = [opened(app, list="folder", account=w.ADA, folder="Archive")["view"] for _ in range(3)]
+    assert before not in now
+    assert app.post("/api/view/visible", {"view": before, "first": 0, "count": 10}).status == 404
 
 
 def test_an_app_holds_the_last_16_views_and_lets_the_oldest_go(app):
