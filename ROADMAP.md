@@ -86,9 +86,11 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   already log in with a token, by OAUTHBEARER or XOAUTH2, as the webmail does. Microsoft can come first; Google waits
   on the owner: a Cloud project, restricted-scope verification for `https://mail.google.com/` (and perhaps the Gmail API
   in place of IMAP), and possibly a yearly security assessment.
-- **Tauri's accepted advisories** · medium value · effort S · [#16](https://github.com/lanterno/mailmind/issues/16) — `shells/desktop/src-tauri/osv-scanner.toml` ignores eight
-  until 2027-02-12 (chrono's until 2027-02-24). Tauri 2.11.6 is the newest 2.x and settles none of them; they go with
-  webkit2gtk 2.0 and GTK 3. Look at each again before then, or move to Tauri 3 once it leaves alpha.
+- **Tauri's accepted advisories** · medium value · effort S · [#16](https://github.com/lanterno/mailmind/issues/16) — `shells/desktop/src-tauri/osv-scanner.toml` ignores one,
+  chrono's unmaintained advisory (RUSTSEC-2026-0543), until 2027-02-24. Tauri 2.13 took the other seven out of the
+  lockfile. chrono is locked but never built: serde_with, under tauri-utils, names it in a weak feature of its `std`,
+  and Cargo locks what a weak feature names. Look at it again before then; it goes once serde_with or tauri-utils stops
+  naming chrono.
 
 ## Showing and sorting mail
 
