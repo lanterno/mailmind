@@ -5,7 +5,6 @@
 use mm_curation::cleanup_ports::{Audited, CleanupMail, StoredWay, SweepTrail, SweptRows, Target, UnsubRow};
 use mm_curation::unsubscribe::{self, Attempt, Logged, UnsubWay};
 use mm_kernel::errors::Fault;
-use mm_kernel::seams::Moment;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -55,17 +54,13 @@ impl CurationStore {
     /// Put `entry` on the undo stack under `group`, as a block's reversal goes with a cleanup's moves.
     pub fn push_undo(&self, entry: &Value, group: &str) -> Result<(), Fault> {
         let now = self.clock.now();
-        let seconds = now.whole_seconds();
-        let iso = |s: i64| mm_kernel::when::iso(Moment::from_micros(now.micros() + (s - seconds) * 1_000_000));
-        self.db.write(|c| blocks::push_undo(c, entry, Some(group), seconds, iso))
+        self.db.write(|c| blocks::push_undo(c, entry, Some(group), now))
     }
 
     /// Put `entries` on the undo stack as `group`'s children, at one write: a sweep's reversals.
     pub fn push_undo_many(&self, entries: &[Value], group: &str) -> Result<(), Fault> {
         let now = self.clock.now();
-        let seconds = now.whole_seconds();
-        let iso = |s: i64| mm_kernel::when::iso(Moment::from_micros(now.micros() + (s - seconds) * 1_000_000));
-        self.db.write(|c| blocks::push_undo_many(c, entries, group, seconds, iso))
+        self.db.write(|c| blocks::push_undo_many(c, entries, group, now))
     }
 }
 

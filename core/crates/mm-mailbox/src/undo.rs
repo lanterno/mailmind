@@ -94,6 +94,24 @@ pub fn push(tx: &dyn Tx, entry: &Value, group: Option<&str>, now: Moment) -> Res
     tx.undo_keep(UNDO_MAX)
 }
 
+/// Put `entries` on the stack as `group`'s children: what `push` of each in turn leaves, the group's entry written
+/// once rather than once a child, as a sweep's hundreds of reversals go on.
+pub fn push_many(tx: &dyn Tx, entries: &[Value], group: &str, now: Moment) -> Result<(), Fault> {
+    let Some((first, rest)) = entries.split_first() else { return Ok(()) };
+    push(tx, first, Some(group), now)?;
+    if group.is_empty() {
+        return rest.iter().try_for_each(|entry| push(tx, entry, Some(group), now));
+    }
+    if rest.is_empty() {
+        return Ok(());
+    }
+    let Some(mut held) = tx.undo_group_row(group)? else { return Ok(()) };
+    if let Some(Value::Array(children)) = held.entry.get_mut("children") {
+        children.extend(rest.iter().cloned());
+    }
+    tx.undo_update(held.id, &held.entry)
+}
+
 /// Put an entry taken off the stack back on top: it, or what's left of its group, can be tried again.
 pub fn put_back(tx: &dyn Tx, entry: &Value, now: Moment) -> Result<(), Fault> {
     let group = if is_group(entry) { entry.get("group").and_then(Value::as_str) } else { None };

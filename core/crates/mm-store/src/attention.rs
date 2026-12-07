@@ -15,7 +15,7 @@ use mm_attention::ports::{
 };
 use mm_attention::snoozing::Restoration;
 use mm_kernel::errors::Fault;
-use mm_kernel::seams::{Clock, Moment};
+use mm_kernel::seams::Clock;
 use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
 
 use crate::blocks;
@@ -254,7 +254,6 @@ impl AttentionBook for AttentionStore {
         until: i64,
         undo: &SnoozeUndo<'_>,
     ) -> Result<Vec<(i64, Option<Message>)>, Fault> {
-        let (seconds, iso) = stack_times(undo.now);
         self.db.write(|c| {
             let mut snoozed = Vec::new();
             for pk in named(c, thread, pks)? {
@@ -264,7 +263,7 @@ impl AttentionBook for AttentionStore {
             }
             // In this block: the snooze and the entry that takes it back land together, or neither does.
             if !snoozed.is_empty() {
-                blocks::push_undo(c, &(undo.entry)(&snoozed), undo.group, seconds, &iso)?;
+                blocks::push_undo(c, &(undo.entry)(&snoozed), undo.group, undo.now)?;
             }
             Ok(snoozed)
         })
@@ -334,7 +333,6 @@ impl AttentionBook for AttentionStore {
         when: &str,
         undo: &MuteUndo<'_>,
     ) -> Result<Option<MuteFound>, Fault> {
-        let (seconds, iso) = stack_times(undo.now);
         self.db.write(|c| {
             let muted = c
                 .prepare_cached("SELECT 1 FROM muted WHERE account=? AND thread_id=?")?
@@ -363,7 +361,7 @@ impl AttentionBook for AttentionStore {
                 .execute([account, thread_id, when])?;
             let found = MuteFound { unread, member };
             // In this block: the mute and the entry that takes it back land together, or neither does.
-            blocks::push_undo(c, &(undo.entry)(&found), undo.group, seconds, &iso)?;
+            blocks::push_undo(c, &(undo.entry)(&found), undo.group, undo.now)?;
             Ok(Some(found))
         })
     }
@@ -571,11 +569,4 @@ impl UndoStack {
     pub fn new(db: Arc<Database>, clock: Arc<dyn Clock>) -> UndoStack {
         UndoStack { db, clock }
     }
-}
-
-/// `now` as the undo stack counts it (`blocks::push_undo`): in whole seconds, and how a moment that many seconds
-/// since the epoch is written, keeping `now`'s fraction of a second.
-fn stack_times(now: Moment) -> (i64, impl Fn(i64) -> String) {
-    let seconds = now.whole_seconds();
-    (seconds, move |s: i64| mm_kernel::when::iso(Moment::from_micros(now.micros() + (s - seconds) * 1_000_000)))
 }

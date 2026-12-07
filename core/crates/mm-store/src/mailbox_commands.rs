@@ -70,8 +70,9 @@ fn command(r: &rusqlite::Row<'_>) -> rusqlite::Result<Command> {
     })
 }
 
-/// One block of work on one connection.
-struct Block<'a>(&'a Connection);
+/// One block of work on one connection: the store inside a `CommandStore` block, and the undo stack's one writer for
+/// the other contexts' blocks (`blocks::push_undo`).
+pub(crate) struct Block<'a>(pub(crate) &'a Connection);
 
 impl Block<'_> {
     fn run(&self, sql: &str, values: impl rusqlite::Params) -> Result<usize, Fault> {

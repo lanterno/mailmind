@@ -1,8 +1,11 @@
 //! What the contexts' adapters share: the documents a context keeps whole and the undo stack. A write block is
 //! `Database::write`.
 
+use mm_kernel::seams::Moment;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
+
+use crate::mailbox_commands::Block;
 
 /// A document's text, None when there is none yet.
 pub fn document_text(c: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
@@ -26,85 +29,15 @@ pub fn write_document(c: &Connection, name: &str, value: &Value, now_iso: &str) 
     Ok(())
 }
 
-/// How many entries the undo stack keeps; a group counts as one.
-pub const UNDO_MAX: i64 = 50;
-/// How long an entry may still be undone, in seconds.
-const KEEP_FOR: i64 = 24 * 3600;
-
-/// Put `entry` on top of the undo stack, or, when the top gathers `group`, add it to that group's children; then
-/// keep only the newest `UNDO_MAX`, none older than a day. `now` is in seconds since the epoch, and `iso` writes a
-/// moment as the stack's times are written.
-pub fn push_undo(
-    c: &Connection,
-    entry: &Value,
-    group: Option<&str>,
-    now: i64,
-    iso: impl Fn(i64) -> String,
-) -> rusqlite::Result<()> {
-    let now_iso = iso(now);
-    c.execute("DELETE FROM undo_entries WHERE created_at < ?", [iso(now - KEEP_FOR)])?;
-    let top: Option<(i64, Option<String>, String)> = c
-        .query_row("SELECT id, grp, entry FROM undo_entries ORDER BY id DESC LIMIT 1", [], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
-        .optional()?;
-    match (group.filter(|g| !g.is_empty()), top) {
-        (Some(group), Some((id, Some(grp), held))) if grp == group => {
-            let mut held: Value = serde_json::from_str(&held).unwrap_or(Value::Null);
-            if let Some(children) = held.get_mut("children").and_then(Value::as_array_mut) {
-                children.push(entry.clone());
-            }
-            c.execute("UPDATE undo_entries SET entry=? WHERE id=?", rusqlite::params![held.to_string(), id])?;
-        }
-        (Some(group), _) => {
-            let label = entry.get("label").cloned().unwrap_or_else(|| Value::from("Updated"));
-            let bulk = serde_json::json!({"kind": "bulk", "group": group, "label": label, "children": [entry]});
-            c.execute(
-                "INSERT INTO undo_entries(grp, entry, created_at) VALUES(?,?,?)",
-                rusqlite::params![group, bulk.to_string(), now_iso],
-            )?;
-        }
-        (None, _) => {
-            c.execute(
-                "INSERT INTO undo_entries(grp, entry, created_at) VALUES(NULL,?,?)",
-                rusqlite::params![entry.to_string(), now_iso],
-            )?;
-        }
-    }
-    c.execute(
-        "DELETE FROM undo_entries WHERE id NOT IN (SELECT id FROM undo_entries ORDER BY id DESC LIMIT ?)",
-        [UNDO_MAX],
-    )?;
-    Ok(())
+/// Put `entry` on the undo stack in this block, as the Mailbox puts one there (`mm_mailbox::undo::push`): on top, or
+/// among the children of `group` when the top gathers it; then only the newest kept, none older than a day.
+pub fn push_undo(c: &Connection, entry: &Value, group: Option<&str>, now: Moment) -> rusqlite::Result<()> {
+    mm_mailbox::undo::push(&Block(c), entry, group, now).map_err(|_| rusqlite::Error::InvalidQuery)
 }
 
-/// Put `entries` on the undo stack as `group`'s children at one write: what `push_undo` of each in turn leaves, the
-/// group's entry written once rather than once a child.
-pub fn push_undo_many(
-    c: &Connection,
-    entries: &[Value],
-    group: &str,
-    now: i64,
-    iso: impl Fn(i64) -> String,
-) -> rusqlite::Result<()> {
-    let Some((first, rest)) = entries.split_first() else { return Ok(()) };
-    push_undo(c, first, Some(group), now, &iso)?;
-    if rest.is_empty() || group.is_empty() {
-        for entry in rest {
-            push_undo(c, entry, Some(group), now, &iso)?;
-        }
-        return Ok(());
-    }
-    let (id, held): (i64, String) =
-        c.query_row("SELECT id, entry FROM undo_entries WHERE grp=? ORDER BY id DESC LIMIT 1", [group], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })?;
-    let mut held: Value = serde_json::from_str(&held).unwrap_or(Value::Null);
-    if let Some(children) = held.get_mut("children").and_then(Value::as_array_mut) {
-        children.extend(rest.iter().cloned());
-    }
-    c.execute("UPDATE undo_entries SET entry=? WHERE id=?", rusqlite::params![held.to_string(), id])?;
-    Ok(())
+/// Put `entries` on the undo stack as `group`'s children in this block (`mm_mailbox::undo::push_many`).
+pub fn push_undo_many(c: &Connection, entries: &[Value], group: &str, now: Moment) -> rusqlite::Result<()> {
+    mm_mailbox::undo::push_many(&Block(c), entries, group, now).map_err(|_| rusqlite::Error::InvalidQuery)
 }
 
 /// The undo stack, oldest first, none older than a day.
