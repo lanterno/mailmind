@@ -23,7 +23,7 @@ final class MessagePrinter: NSObject {
                shown: ShownImages = .shared, senders: ImageSenders = .shared) {
         guard going == nil,
               let url = Self.documentURL(copy, shown: shown, always: senders.always(opened)) else { return }
-        let designed = opened.hasHtml && MailLook.isDesigned(opened.html)
+        let designed = opened.hasHtml && opened.designed
         let guarded = FrameGuard(core: core, url: url,
                                  look: Self.look(html: opened.hasHtml, designed: designed, prefs: prefs),
                                  html: opened.hasHtml)

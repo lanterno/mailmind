@@ -49,8 +49,8 @@ struct MessageContent: View {
     }
     /// The remote images the mail has, as the server counts them with all held back.
     private var remote: Int { opened.blockedImages + opened.blockedCssUrls }
-    /// Whether the mail was laid out by its sender, and is shown as they made it (`MailLook.isDesigned`).
-    private var designed: Bool { opened.hasHtml && MailLook.isDesigned(opened.html) }
+    /// Whether the mail was laid out by its sender, as the core says, and is shown as they made it.
+    private var designed: Bool { opened.hasHtml && opened.designed }
     private var senderDomain: String? {
         opened.fromAddr.flatMap { $0.split(separator: "@").last.map { String($0).lowercased() } }
     }

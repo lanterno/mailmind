@@ -62,7 +62,7 @@ extension ReadingPrefs {
 
     /// The measure `opened` is read at: a designed mail takes the pane's width, whatever a letter's lines are set to.
     func measure(for opened: API.MessageOpened?) -> CGFloat {
-        guard let opened, opened.hasHtml, MailLook.isDesigned(opened.html) else { return measure }
+        guard let opened, opened.hasHtml, opened.designed else { return measure }
         return MailLook.designedMeasure
     }
 }

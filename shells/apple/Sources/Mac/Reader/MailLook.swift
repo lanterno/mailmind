@@ -52,18 +52,6 @@ struct MailLook: Equatable, Sendable {
         + "min-height:0!important;border:0!important;outline:0!important;padding:0!important;clip-path:inset(1px);"
         + #"font:12px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;color:#8a8a8a}"#
 
-    /// Whether a rich mail was laid out, not written: it has a style sheet, a background of its own, or a table with
-    /// a width. Such a mail expects a white page and a browser's defaults; a letter (a reply typed in a mail app)
-    /// has none of these and reads as prose. Only the mail's start is read, where a layout shows itself.
-    static func isDesigned(_ html: String?) -> Bool {
-        guard let html, !html.isEmpty else { return false }
-        let start = String(html.utf8.prefix(65536))?.lowercased() ?? String(html.prefix(65536)).lowercased()
-        if ["<style", "bgcolor=", "background-color", "background:", "<center"].contains(where: start.contains) {
-            return true
-        }
-        return start.range(of: #"<table[^>]*\bwidth"#, options: .regularExpression) != nil
-    }
-
     /// The line's length (the mockup's `--measure`): the text's size times as many of its widths as the setting says.
     static func measure(_ width: API.ReadWidth, size: API.ReadSize) -> CGFloat {
         let widths: Double = switch width {
@@ -141,7 +129,7 @@ struct MailLook: Equatable, Sendable {
     /// mail takes and `light` the one it takes otherwise: the light's own. Plain text is set as `.prose` sets it, in
     /// the reading face and size; a rich letter keeps the sender's own type, and where it sets none, reads in the
     /// reading face at the size with nothing said, whatever the settings say for plain text. A `designed` mail is a
-    /// white sheet in every light, in its own colours and the system's face (`isDesigned`).
+    /// white sheet in every light, in its own colours and the system's face (the core's `designed`).
     static func of(html: Bool, designed: Bool = false, prefs: Prefs, darkAppearance: Bool, dark: Palette,
                    light: Palette = MailLook.light) -> MailLook
     {
