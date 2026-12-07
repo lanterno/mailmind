@@ -25,8 +25,8 @@
 //! mail host and the fakes on loopback, by name alone (`Outside` is told no port), and resolving no other name. Its
 //! clock is frozen, no App runs workers, and the only lines it answers are `clock`, `settle` (every open App's
 //! requests), `work <job> <JSON>` (one pass of the job in every open App, answering the first that failed, or `ok`),
-//! `check`, `open`, which answers `open <n>`: how many people's Apps are open, so a test can tell one
-//! was closed, and `reconcile [start]`, which runs reconcile once (a nightly run, or the one as the install starts)
+//! `check`, `asked` (each name a route read of a request, the front's admin routes' among them), `open`, which answers
+//! `open <n>`: how many people's Apps are open, so a test can tell one was closed, and `reconcile [start]`, which runs reconcile once (a nightly run, or the one as the install starts)
 //! against the directory of the issuer, with the API key the fake Keychain holds (`stalwart-api-key`), and answers
 //! `reconcile <JSON>`, what it did in counts. It never runs on its own.
 //!
@@ -186,13 +186,7 @@ fn run() -> Result<(), String> {
         let answer = match command {
             "check" => checked(&tripwire),
             "unsanitized" => sanitizer.answer(argument),
-            "asked" => {
-                let asked = mm_server::asked::taken()
-                    .into_iter()
-                    .map(|(method, path, part, name)| serde_json::json!([method, path, part, name]))
-                    .collect();
-                format!("asked {}", mm_server::json::dumps(&Value::Array(asked)))
-            }
+            "asked" => asked(),
             other => format!("unknown command {other:?}"),
         };
         say(&answer);
@@ -202,6 +196,16 @@ fn run() -> Result<(), String> {
     // A request still waiting on a mail server is cut off past a second's grace.
     runtime.shutdown_timeout(Duration::from_secs(1));
     Ok(())
+}
+
+/// The `asked` line's answer: each name a route read of a request since it was last asked, the front's own routes'
+/// included in people mode, as [method, path, "body" or "query", name].
+fn asked() -> String {
+    let asked = mm_server::asked::taken()
+        .into_iter()
+        .map(|(method, path, part, name)| serde_json::json!([method, path, part, name]))
+        .collect();
+    format!("asked {}", mm_server::json::dumps(&Value::Array(asked)))
 }
 
 /// The `check` line's answer: `ok`, or what the tripwire refused since it was last asked.
@@ -308,6 +312,7 @@ fn serve_people(
                 }
             }
             "check" => checked(tripwire),
+            "asked" => asked(),
             "open" => format!("open {}", people.ids().iter().filter(|id| people.get(id).is_some()).count()),
             "reconcile" => {
                 let run = if argument == "start" { Run::Start } else { Run::Nightly };
