@@ -230,6 +230,7 @@ def test_a_reload_keeps_the_chip_and_asks_nothing(page, world, ai):
     inbox(page)
     search(page, SENTENCE)
     expect(chip(page)).to_be_visible()
+    page.expect_where(r"/search\?.*asked=emails")     # the translated search's place has reached the server: a reload before opens at home
     page.reload()
     expect(chip(page)).to_contain_text(SENTENCE)
     assert len(plans(ai)) == 1
