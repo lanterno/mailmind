@@ -445,24 +445,61 @@ fn a_form_ends_where_nothing_is_left_open_in_it() {
     ]);
 }
 
-/// Where a browser leaves something open in the form at its end tag, or forgets the form because the end tag doesn't
-/// reach it, where the rest ends turns on elements the sanitizer doesn't follow, the form's ancestors among them. It
-/// keeps to the end tag then, though Chromium shows less: what it shows is in the comment.
+/// A form's end tag takes the form off what a browser has open, but what it left open is still in it, and holds what
+/// follows to where the last of that closes. Chromium shows what each writes here once its forms are taken out.
 #[test]
-fn a_form_keeps_to_its_end_tag_where_a_browser_leaves_something_open() {
+fn what_a_form_left_open_at_its_end_tag_holds_what_follows() {
     shows(&[
-        // ef: the <div> holds d, and ends before e.
-        ("<form>a<div>b<form>c</form>d</div>e</form>f", "f"),
-        // wv: the <b> holds z, and ends before w.
-        ("<form><b>x<form>y</form>z</b>w</form>v", "v"),
+        ("<form>a<div>b<form>c</form>d</div>e</form>f", "ef"),
+        ("<form><b>x<form>y</form>z</b>w</form>v", "wv"),
+        ("<form>a<div>b</form>c</div>d", "d"),
+        ("<form><div><span>a</form>b</span>c</div>d", "d"),
+        ("<form><div>a</form>b</span>c</div>d", "d"),
+        ("<form><div>a</form>b<div>c</div>d</div>e", "e"),
+        ("<form><div>a</form>b</p>c</div>d", "d"),
+        ("<form><div>a</form>b</br>c</div>d", "d"),
+        ("<form><div>a</form>b</body>c</div>d", "d"),
+        ("<form><ul><li>a</form>b<li>c</ul>d", "d"),
+        ("<form><dl><dt>a</form>b<dd>c</dl>d", "d"),
+        ("<form><div><h1>a</form>b<h2>c</h2>d</div>e", "e"),
+        ("<form><div><b>a</form>b</b>c</div>d", "d"),
+        ("<form><div>a</form>b<table><tr><td>c</div>d</td></tr></table>e</div>f", "f"),
+        ("<form><div>a</form>b<template>t</div></template>c</div>d", "d"),
+        ("<form><div>a</form>b<object>o</div></object>c</div>d", "d"),
+        ("<form><svg></form>after", ""),
+        ("<form><svg></form><p>x</p>y", "<p>x</p>y"),
+        ("<form><div><svg></form>a</div>b", "</div>b"),
+        // An ancestor's end tag, a cell of the table it stands in or an item of its list closes what the form left
+        // open.
+        ("<section><form><div>a</form>b</section>c", "<section></section>c"),
+        ("<div><form><div>a</form>b</div>c</div>d", "<div>c</div>d"),
+        ("<table><tr><td><form><div>a</form>b</td><td>c</td></tr></table>d", "<table><tr><td><td>c</td></tr></table>d"),
+        ("<table><tr><td><form><div>a</form>b<td>c</td></tr></table>d", "<table><tr><td><td>c</td></tr></table>d"),
+        ("<ul><li><form><div>a</form>b<li>c</ul>d", "<ul><li><li>c</ul>d"),
+        ("<a><form><span>a</form>b<a>c</a>d", "<a><a>c</a>d"),
+    ]);
+    // Where a tag may close what the sanitizer doesn't follow, the form ends before it, though Chromium may show
+    // less: what it shows is in the comment.
+    shows(&[
+        // e: the new form is in the <div> the first left open, which holds d.
+        ("<form><div>a</form>b<form>c</form>d</div>e", "d</div>e"),
+        // c: the <g> holds b.
+        ("<form><div><svg><g></form>a</g>b</div>c", "b</div>c"),
+    ]);
+}
+
+/// Where a browser forgets the form because its end tag doesn't reach it, or what is open in it is past telling, where
+/// the rest ends turns on elements the sanitizer doesn't follow, the form's ancestors among them. It keeps to the end
+/// tag then, though Chromium shows less: what it shows is in the comment.
+#[test]
+fn a_form_keeps_to_its_end_tag_where_a_browser_forgets_it() {
+    shows(&[
         // Nothing: the <table> stands between the end tag and the form, and Chromium leaves the rest in the form.
         ("<form><table></form></table>after", "</table>after"),
         ("<form><object><form>x</form>y</object>z</form>w", "w"),
         ("<form><select></form>y</select>z", "yz"),
         // Nothing: the <b> a browser opens again holds the rest.
         ("<form><p><b>x</p>y<form>z</form>w</form>v", "v"),
-        // Nothing: the <svg> holds the rest.
-        ("<form><svg></form>after", "after"),
     ]);
     // So does a form, button or select holding more open than the sanitizer keeps track of.
     shows(&[(&format!("<button>{}</button>after", "<table>".repeat(300)), "after")]);
