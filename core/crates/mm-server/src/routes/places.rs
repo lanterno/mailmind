@@ -12,7 +12,7 @@ use mm_kernel::errors::Problem;
 use serde_json::{Map, Value, json};
 
 use crate::app::App;
-use crate::schema;
+use crate::{asked, schema};
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new().route("/api/places", post(keep))
@@ -39,9 +39,12 @@ fn places(body: &Map<String, Value>) -> Result<Vec<(String, Value)>, Problem> {
     };
     listed
         .iter()
-        .map(|place| match (place.get("id"), place.get("route")) {
-            (Some(Value::String(id)), Some(route @ Value::Object(_))) => Ok((id.clone(), route.clone())),
-            _ => Err(Problem::bad_request()),
+        .map(|place| {
+            let Value::Object(place) = place else { return Err(Problem::bad_request()) };
+            asked::inside("places", || match (schema::given(place, "id"), schema::given(place, "route")) {
+                (Some(Value::String(id)), Some(route @ Value::Object(_))) => Ok((id.clone(), route.clone())),
+                _ => Err(Problem::bad_request()),
+            })
         })
         .collect()
 }

@@ -75,24 +75,14 @@ fn names_a_thread(body: &Posted) -> Result<ThreadAsked, Problem> {
 
 /// `copies`: at most BULK_CAP of them, more being the `bad request`, never the first of them.
 fn copies(body: &Posted) -> Result<Option<Vec<ACopy>>, Problem> {
-    let Some(listed) = body.list("copies")? else { return Ok(None) };
-    if listed.len() > BULK_CAP {
+    if body.list("copies")?.is_some_and(|listed| listed.len() > BULK_CAP) {
         return Err(Problem::bad_request());
     }
-    listed
-        .iter()
-        .map(|one| {
-            let one = one.as_object().ok_or_else(Problem::bad_request)?;
-            let key = one.get("key").and_then(as_int).ok_or_else(Problem::bad_request)?;
-            let folder = one.get("folder").and_then(Value::as_str).ok_or_else(Problem::bad_request)?;
-            let uid = match one.get("uid") {
-                None | Some(Value::Null) => None,
-                Some(uid) => Some(as_int(uid).ok_or_else(Problem::bad_request)?),
-            };
-            Ok((key, folder.to_owned(), uid))
-        })
-        .collect::<Result<_, _>>()
-        .map(Some)
+    body.items("copies", |one| {
+        let key = one.required_number("key")?;
+        let folder = one.text("folder")?.ok_or_else(Problem::bad_request)?;
+        Ok((key, folder, one.number("uid")?))
+    })
 }
 
 /// What names a thread, with `pk` for the message of it the page has. One with no copy left names none, as a thread

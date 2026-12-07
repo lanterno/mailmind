@@ -110,4 +110,22 @@ impl Posted {
             Some(_) => Err(Problem::bad_request()),
         }
     }
+
+    /// `list[Model] | None`: each item an object, read by `item` as a body of its own, so each name it reads is
+    /// asked of the request as `name.<it>`. An item that isn't an object is the `bad request`.
+    pub fn items<T>(
+        &self,
+        name: &str,
+        item: impl Fn(&Posted) -> Result<T, Problem>,
+    ) -> Result<Option<Vec<T>>, Problem> {
+        let Some(listed) = self.list(name)? else { return Ok(None) };
+        listed
+            .iter()
+            .map(|one| match one {
+                Value::Object(fields) => asked::inside(name, || item(&Posted(fields.clone(), self.1.clone()))),
+                _ => Err(Problem::bad_request()),
+            })
+            .collect::<Result<Vec<T>, Problem>>()
+            .map(Some)
+    }
 }
