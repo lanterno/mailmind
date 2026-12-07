@@ -26,6 +26,12 @@ fn a_body_counts_only_with_a_length_declared_and_something_in_it() {
 }
 
 #[test]
+fn a_byte_order_mark_may_come_before_the_text() {
+    assert_eq!(read("\u{feff}{\"key\": 1}", true).unwrap().number("key"), Ok(Some(1)));
+    assert_eq!(read("\u{feff}[]", true), Err(Unread::NotAnObject));
+}
+
+#[test]
 fn what_isnt_a_json_object_is_a_bad_request() {
     for body in ["[]", "7", "\"x\"", "{", "null"] {
         assert_eq!(read(body, true), Err(Unread::NotAnObject), "{body}");

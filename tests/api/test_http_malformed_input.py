@@ -1,6 +1,8 @@
 """A request that doesn't read as one gets the 400 a malformed request gets, not the 500 that means a bug here, on the server
 as a program. The last test walks every POST route the route table (support/route_tables.py) has, so a route
 added tomorrow is walked with no edit here. core/crates/mm-kernel/tests/parsed.rs pins how a number reads."""
+import json
+
 import pytest
 
 import problems
@@ -22,6 +24,16 @@ LEAST = -(2 ** 63)          # the least a 64-bit number holds, with no absolute 
 def test_a_number_in_a_query_string_that_wont_read(app, path, name, junk):
     r = app.get(f"{path}{'&' if '?' in path else '?'}{name}={junk}")
     assert (r.status, r.json) == (400, BAD_REQUEST)
+
+
+def test_a_body_with_a_byte_order_mark_reads_on_every_route(app, world):
+    """Every route reads its body one way: a UTF-8 byte order mark before the text is no reason to refuse it, whether the
+    route reads its fields one by one or hands them on whole."""
+    bom = b"\xef\xbb\xbf"
+    for path, body in [("/api/seen", {**world.copy("ada-inbox-02-lunch-confirm.eml"), "seen": True}),
+                       ("/api/preferences", {}), ("/api/tasks/done", {"id": 1, "done": True})]:
+        r = app.post(path, bom + json.dumps(body).encode())
+        assert r.status != 400, (path, r.json)
 
 
 def test_a_search_with_nothing_typed_answers_whatever_the_limit_says(app):
