@@ -40,17 +40,11 @@ struct MailLook: Equatable, Sendable {
     /// What the frame is taller than its measured content by: the body's margins, which the measure leaves out.
     var pad: CGFloat = 4
 
-    /// The widest a designed mail's sheet grows: it takes the pane's width, as a mail app gives a mail its window,
-    /// whatever a letter's lines are set to. Most are laid out 600 to 700 points wide and stand in its middle; one
-    /// that follows its frame's width stops here.
-    static let designedMeasure: CGFloat = 1040
+    /// The widest a designed mail's sheet grows (`MailSheet.measure`).
+    static let designedMeasure = MailSheet.measure
 
-    /// A remote image held back has no source, and WebKit draws one with a size as an empty bordered box. It shows
-    /// as its words alone, small and grey, or as nothing when it has none (a tracker's pixel). WebKit strokes that
-    /// box's edge itself, which no border rule reaches, so the edge is clipped away.
-    static let heldImages = "img:not([src]){width:auto!important;height:auto!important;min-width:0!important;"
-        + "min-height:0!important;border:0!important;outline:0!important;padding:0!important;clip-path:inset(1px);"
-        + #"font:12px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;color:#8a8a8a}"#
+    /// A remote image held back, as its words alone (`MailSheet.heldImages`).
+    static let heldImages = MailSheet.heldImages
 
     /// The line's length (the mockup's `--measure`): the text's size times as many of its widths as the setting says.
     static func measure(_ width: API.ReadWidth, size: API.ReadSize) -> CGFloat {
@@ -121,10 +115,6 @@ struct MailLook: Equatable, Sendable {
         }
     }
 
-    /// What a designed mail is set in where it says nothing: the system's face at a browser's reading size, as the
-    /// page sets rich mail, so its own sizes and spacing come out as its sender saw them.
-    private static let designedType = #"font:15px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif"#
-
     /// The look of a mail, rich (`html`) or plain, in the appearance the window has. `dark` is the palette a dark
     /// mail takes and `light` the one it takes otherwise: the light's own. Plain text is set as `.prose` sets it, in
     /// the reading face and size; a rich letter keeps the sender's own type, and where it sets none, reads in the
@@ -135,13 +125,9 @@ struct MailLook: Equatable, Sendable {
     {
         let darkened = isDark(html: html, prefs: prefs, darkAppearance: darkAppearance)
         if html && designed && !darkened {
-            // The sheet's own margin is padding, which a mail that fills its page sets to none; the frame's
-            // measure takes it in, so the frame adds nothing.
-            return MailLook(css: "html{background:#ffffff}body{margin:0;padding:16px;\(designedType);color:#1a1a1a;"
-                + "overflow-wrap:break-word;display:flow-root}a{color:#0b66c3}"
-                + "img{max-width:100%;height:auto;max-height:8000px}table{max-width:100%}" + heldImages
-                + "blockquote{border-left:3px solid #ccc;margin:0 0 0 4px;padding-left:12px;color:#555}"
-                + quote(Self.light, face: font(.sans)), inverted: false, sheet: true, readingFace: false, pad: 0)
+            // The sheet's margin is padding, which the frame's measure takes in, so the frame adds nothing.
+            return MailLook(css: MailSheet.css + quote(Self.light, face: font(.sans)), inverted: false, sheet: true,
+                            readingFace: false, pad: 0)
         }
         // A mail as dark as the light lies on the pane's paper; one lighter or darker than it is a sheet of its own.
         let sheet = darkened != darkAppearance
@@ -154,7 +140,7 @@ struct MailLook: Equatable, Sendable {
         let px = size == size.rounded() ? String(Int(size)) : String(size)
         let face = font(.sans), sans = set.font == .sans
         let leading = html ? 1.72 : lineHeight(set.font)
-        let type = html && designed ? designedType : "font:\(px)px/\(leading) \(font(set.font))"
+        let type = html && designed ? MailSheet.type : "font:\(px)px/\(leading) \(font(set.font))"
         let media = "img{max-width:100%;height:auto;max-height:8000px}table{max-width:100%}" + heldImages
         // The body holds its first and last children's margins, so the height the frame measures takes them in and
         // a mail that opens on a heading isn't cut short at its foot.

@@ -113,19 +113,6 @@ struct MailFrame: NSViewRepresentable {
     }
 }
 
-/// How much smaller a mail laid out wider than its frame is drawn, to show whole.
-enum FrameFit {
-    /// The smallest a mail is drawn: past it the words can't be read, and the frame's edge cuts the rest.
-    static let least: CGFloat = 0.5
-
-    /// The page's zoom for a frame `frame` points wide over a mail laid out `laidOut` pixels wide, or never wider
-    /// than its frame (nil).
-    static func zoom(frame: CGFloat, laidOut: CGFloat?) -> CGFloat {
-        guard let laidOut, laidOut > 0, frame > 0 else { return 1 }
-        return min(1, max(least, frame / laidOut))
-    }
-}
-
 /// What the app reads from a frame: a link to open, the content's height, or where the link the pointer is over
 /// goes.
 enum FrameMessage: Equatable {
@@ -152,14 +139,6 @@ enum FrameMessage: Equatable {
         default:
             return nil
         }
-    }
-
-    /// A layout's width, as `FrameAsk.width` returns it: one finite number, and nothing beside it.
-    static func width(_ body: Any?) -> CGFloat? {
-        guard let fields = body as? [String: Any], Set(fields.keys) == ["kind", "value"],
-              fields["kind"] as? String == "width", let value = (fields["value"] as? NSNumber)?.doubleValue,
-              value.isFinite, value > 0 else { return nil }
-        return CGFloat(min(value, 100_000))
     }
 
     /// Where a link the pointer is over goes, to say in the status line: a web address or a mail address, whole and
@@ -191,7 +170,7 @@ enum FrameMessage: Equatable {
 /// listener or timer in any world, so these are asked from outside and return at once.
 @MainActor
 enum FrameAsk {
-    static let world = WKContentWorld.world(name: "mailmind-frame")
+    static let world = FrameFit.world
 
     /// How tall the mail's own content is whatever height its frame has (the page's `contentHeight`): a mail whose
     /// html and body follow the frame's height measures as tall as the frame, so for that moment the two are held to
@@ -211,12 +190,6 @@ enum FrameAsk {
           if (style === null) e.removeAttribute("style"); else e.setAttribute("style", style);
         }
         return { kind: "height", value: needs };
-        """
-
-    /// How wide the mail's layout is: its frame's width, or more where the mail was laid out wider than its frame.
-    static let width = """
-        if (location.protocol !== "\(FrameScheme.scheme):" || document.readyState === "loading") return null;
-        return { kind: "width", value: document.documentElement.scrollWidth };
         """
 
     /// The link at the point `x`, `y` of the frame's viewport, in CSS pixels: its href and its text.
@@ -639,25 +612,12 @@ final class FrameGuard: NSObject, WKURLSchemeHandler, WKNavigationDelegate {
         ["x": Double(point.x), "y": Double(point.y)]
     }
 
-    /// A mail laid out wider than its frame (a card 600 wide in a narrow pane) is drawn smaller, whole, as a mail
-    /// app shows one: never cut off at the frame's edge. The page's zoom makes the layout's width the mail's own;
-    /// a frame grown wide enough again shows it at its size.
-    private func fit(_ view: WKWebView) async {
-        guard let content = FrameMessage.width(await FrameAsk.said(FrameAsk.width, of: view)) else { return }
-        let frame = view.bounds.width
-        guard frame > 0, view.pageZoom > 0 else { return }
-        // Zoomed out, the layout is as wide as the mail, so only a wider one is news.
-        if content > frame / view.pageZoom + 1 { ownWidth = content }
-        let zoom = FrameFit.zoom(frame: frame, laidOut: ownWidth)
-        if abs(zoom - view.pageZoom) > 0.004 { view.pageZoom = zoom }
-    }
-
     /// Measure the content, and tell its height when it has changed: the frame shows once it has one, and stops
     /// handing the wheel on once it is taller than the reader lets a frame grow. Until then the frame never keeps a
-    /// scroll of its own.
+    /// scroll of its own. A mail laid out wider than its frame is drawn smaller first (`FrameFit`).
     func measure() async {
         guard let view else { return }
-        if printHead == nil { await fit(view) }
+        if printHead == nil { ownWidth = await FrameFit.fit(view, own: ownWidth) }
         // The document's own measure is in its pixels; the frame's height is in the window's points.
         guard case .height(let asked)? = await ask(FrameAsk.height) else { return }
         let now = view.pageZoom == 1 ? asked : (asked * view.pageZoom).rounded(.up)

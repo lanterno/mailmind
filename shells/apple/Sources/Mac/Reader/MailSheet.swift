@@ -1,0 +1,29 @@
+import CoreGraphics
+
+/// A mail its sender laid out (the core's `designed`: a receipt, a newsletter), as every Apple reader shows it: on a
+/// white sheet of its own in every light, in its own colours and type, with a browser's plain defaults under what it
+/// doesn't say. The Mac's reader (`MailLook`) and the iPhone and iPad's take it from here.
+enum MailSheet {
+    /// The widest a designed mail's sheet grows: it takes the pane's width, as a mail app gives a mail its window,
+    /// whatever a letter's lines are set to. Most are laid out 600 to 700 points wide and stand in its middle; one
+    /// that follows its frame's width stops here.
+    static let measure: CGFloat = 1040
+
+    /// A remote image held back has no source, and WebKit draws one with a size as an empty bordered box. It shows
+    /// as its words alone, small and grey, or as nothing when it has none (a tracker's pixel). WebKit strokes that
+    /// box's edge itself, which no border rule reaches, so the edge is clipped away.
+    static let heldImages = "img:not([src]){width:auto!important;height:auto!important;min-width:0!important;"
+        + "min-height:0!important;border:0!important;outline:0!important;padding:0!important;clip-path:inset(1px);"
+        + #"font:12px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;color:#8a8a8a}"#
+
+    /// What a designed mail is set in where it says nothing: the system's face at a browser's reading size, as the
+    /// page sets rich mail, so its own sizes and spacing come out as its sender saw them.
+    static let type = #"font:15px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif"#
+
+    /// The sheet's look. Its own margin is padding, which a mail that fills its page sets to none, so a frame
+    /// measured to its content adds nothing for it.
+    static let css = "html{background:#ffffff}body{margin:0;padding:16px;\(type);color:#1a1a1a;"
+        + "overflow-wrap:break-word;display:flow-root}a{color:#0b66c3}"
+        + "img{max-width:100%;height:auto;max-height:8000px}table{max-width:100%}" + heldImages
+        + "blockquote{border-left:3px solid #ccc;margin:0 0 0 4px;padding-left:12px;color:#555}"
+}
