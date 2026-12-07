@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use mm_curation::rules::{RuleSets, domain_covers, domain_listed};
+use mm_curation::rules::{RuleSets, domain_covers, domain_listed, named_then};
 
 #[test]
 fn a_domain_rule_covers_the_domain_and_its_sub_domains() {
@@ -62,4 +62,21 @@ fn each_list_answers_for_itself() {
     assert!(rules.blocks_domain("blocked.example.test") && !rules.keeps_domain("blocked.example.test"));
     // A sender rule names the address exactly.
     assert!(!rules.keeps_sender("Ada@example.test") && !rules.keeps_sender("ada@mail.example.test"));
+}
+
+#[test]
+fn a_sender_rule_made_from_an_address_read_before_8_bit_bytes_read_as_windows_1252_names_what_it_named_then() {
+    // Kept from caf\xe9@ when a sync read the byte as U+FFFD: it kept caf\xe9@ and caf\xea@ alike, and still does as a
+    // sync reads them now, but no address of ASCII alone, and none longer or shorter.
+    let rules = RuleSets::new(["caf\u{fffd}@example.test".to_owned()], [], [], []);
+    assert!(rules.keeps_sender("caf\u{e9}@example.test"));
+    assert!(rules.keeps_sender("caf\u{ea}@example.test"));
+    assert!(rules.keeps_sender("caf\u{20ac}@example.test"));
+    assert!(!rules.keeps_sender("cafe@example.test"));
+    assert!(!rules.keeps_sender("caf\u{e9}\u{e9}@example.test"));
+    assert!(!rules.keeps_sender("caf@example.test"));
+    assert!(!rules.blocks_sender("caf\u{e9}@example.test"));
+    let blocks = RuleSets::new([], ["\u{fffd}\u{fffd}@example.test".to_owned()], [], []);
+    assert!(blocks.blocks_sender("\u{e9}\u{e8}@example.test"));
+    assert!(!named_then("a@example.test", "b@example.test"));
 }
