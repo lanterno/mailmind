@@ -553,6 +553,29 @@ fn a_noscript_shows_what_it_holds() {
     )]);
 }
 
+/// A browser runs no applet, and shows an `<applet>` as an element it doesn't know: all it holds shows, and the
+/// sanitizer unwraps it. Chromium shows the text of each written here.
+#[test]
+fn an_applet_shows_what_it_holds() {
+    shows(&[
+        ("<applet code='x.class' width=1 height=1><param name=a value=b><p>fb</p></applet>z", "<p>fb</p>z"),
+        ("<applet><applet>a</applet>b</applet>c", "abc"),
+        ("<div><applet>a</div>b", "<div>a</div>b"),
+        // Through the same allowlist.
+        ("<applet>a<script>x</script><iframe src='https://e.example.test/'></iframe>b</applet>c", "abc"),
+        // Unwrapped, one would lose what may hide it, so it stays dropped.
+        ("<applet hidden>a</applet>b", "b"),
+        ("<applet style='display:none'>a</applet>b", "b"),
+    ]);
+    holds(&[(
+        "<applet><img src=x onerror=alert(1)><a href='javascript:alert(1)'>x</a></applet>",
+        false,
+        true,
+        "<img/><a>x</a>",
+        [0, 1, 0],
+    )]);
+}
+
 /// The frame's policy loads no object, so a browser shows an `<object>`'s fallback in its place, and the sanitizer
 /// unwraps it. Chromium shows the fallback of each unwrapped here.
 #[test]
