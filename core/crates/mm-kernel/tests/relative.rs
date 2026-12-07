@@ -1,8 +1,7 @@
 //! How a time is said at the suites' frozen time, and how long ago in the person's own days on either side of their
 //! midnight, in zones east and west of UTC.
 
-use mm_kernel::ago::{ago, from_iso, rel_time, rel_time_future};
-use mm_kernel::relative;
+use mm_kernel::relative::{ago, rel_time, rel_time_future};
 use mm_kernel::seams::Moment;
 use mm_kernel::when::days_from_civil;
 use mm_kernel::zone::{Rule, Utc, Zone};
@@ -15,8 +14,11 @@ const SECS: i64 = 1_793_620_800;
 fn a_stored_time_is_said_as_the_page_says_it() {
     let said = |iso| rel_time(Some(iso), NOW, &Utc);
     assert_eq!(said("2026-11-02T11:59:00+00:00"), "just now");
+    assert_eq!(said("2026-11-02T11:58:31+00:00"), "just now", "within a minute and a half, as the page says it");
+    assert_eq!(said("2026-11-02T11:58:30+00:00"), "1m ago");
     assert_eq!(said("2026-11-02T11:30:00+00:00"), "30m ago", "within the hour, minutes: not just now");
     assert_eq!(said("2026-11-02T03:00:00+00:00"), "9h ago");
+    assert_eq!(said("2026-11-02T12:00:30+00:00"), "just now", "a little ahead of the clock, the same day");
     assert_eq!(said("2026-11-01T09:00:00+00:00"), "yesterday");
     assert_eq!(said("2026-10-27T09:14:00+00:00"), "6d ago");
     assert_eq!(said("2026-10-14T09:14:00+00:00"), "2w ago");
@@ -26,6 +28,29 @@ fn a_stored_time_is_said_as_the_page_says_it() {
     assert_eq!(said("not a date at all"), "not a date");
     assert_eq!(rel_time(Some(""), NOW, &Utc), "");
     assert_eq!(rel_time(None, NOW, &Utc), "");
+}
+
+#[test]
+fn a_stored_time_is_read_in_each_form_it_is_written() {
+    let said = |iso| rel_time(Some(iso), NOW, &Utc);
+    // Each is 07:00 UTC on the day, or half a second before it: five hours back.
+    for written in [
+        "2026-11-02T08:00:00+01:00",
+        "2026-11-02T07:00:00Z",
+        "2026-11-02T07:00:00",
+        "2026-11-02 07:00",
+        "20261102T070000",
+        "2026-11-02T05:00:00-0200",
+        "2026-11-02T06:59:59.5+00:00",
+    ] {
+        assert_eq!(said(written), "5h ago", "{written}");
+    }
+    assert_eq!(said("2026-11-02"), "12h ago", "a date alone is its midnight, in UTC");
+    // Past a month, the date it was written on, not the one it falls on in UTC.
+    assert_eq!(said("20260901T233000-0200"), "Sep 01");
+    // What is no time is its first ten characters.
+    assert_eq!(said("2026-02-30T07:00:00"), "2026-02-30");
+    assert_eq!(said("2026-10-31T25:00"), "2026-10-31");
 }
 
 /// The zones the midnight cases run in, each with the offset it has in early November 2026, as an ISO time writes
@@ -60,7 +85,6 @@ fn just_after_midnight_the_words_agree_with_the_days_the_list_heads() {
             ("2026-10-27T22:00:00", "1w ago", "Earlier: not 6d ago"),
         ] {
             assert_eq!(rel_time(Some(&at(wall)), now, &*zone), said, "{name}, {wall}, under {head}");
-            assert_eq!(relative::rel_time(Some(&at(wall)), now, &*zone), said, "{name}, {wall}, under {head}");
         }
     }
 }
@@ -72,24 +96,7 @@ fn a_time_written_in_another_zone_falls_on_the_persons_day() {
     let now = Moment::from_micros((days_from_civil(2026, 11, 2) * 86_400 + 23 * 3600 + 30 * 60) * 1_000_000);
     let sent = Some("2026-11-02T05:00:00-05:00");
     assert_eq!(rel_time(sent, now, &auckland), "yesterday");
-    assert_eq!(relative::rel_time(sent, now, &auckland), "yesterday");
     assert_eq!(rel_time(sent, now, &Utc), "13h ago");
-    assert_eq!(relative::rel_time(sent, now, &Utc), "13h ago");
-}
-
-#[test]
-fn iso_times_read_with_their_offsets() {
-    let at = |s| from_iso(s).map(|w| (w.at.whole_seconds(), w.offset));
-    assert_eq!(at("2026-11-02T13:00:00+01:00"), Some((SECS, 3600)));
-    assert_eq!(at("2026-11-02T12:00:00Z"), Some((SECS, 0)));
-    assert_eq!(at("2026-11-02 12:00"), Some((SECS, 0)));
-    assert_eq!(at("20261102T120000"), Some((SECS, 0)));
-    assert_eq!(at("2026-11-02T10:00:00-0200"), Some((SECS, -7200)));
-    assert_eq!(at("2026-11-02"), Some((SECS - 12 * 3600, 0)));
-    assert!(from_iso("2026-02-30").is_none());
-    assert!(from_iso("2026-10-31T25:00").is_none());
-    assert!(from_iso("2026-10-31T08:45").is_some());
-    assert_eq!(from_iso("2026-10-31T08:45:00.5").map(|w| w.at.micros().rem_euclid(1_000_000)), Some(500_000));
 }
 
 #[test]
@@ -99,7 +106,7 @@ fn how_long_ago_and_how_soon() {
     assert_eq!(ago(Some(SECS - 300), NOW), "5m");
     assert_eq!(ago(Some(SECS - 7200), NOW), "2h");
     assert_eq!(ago(Some(SECS - 3 * 86_400), NOW), "3d");
-    assert_eq!(ago(Some(SECS + 50), NOW), "0m");
+    assert_eq!(ago(Some(SECS + 50), NOW), "0m", "one in the future");
     assert_eq!(rel_time_future(SECS - 1, NOW), "soon");
     assert_eq!(rel_time_future(SECS + 600, NOW), "in 10m");
     assert_eq!(rel_time_future(SECS + 3 * 3600 + 300, NOW), "today 3:05 PM");

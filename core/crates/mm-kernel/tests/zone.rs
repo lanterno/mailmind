@@ -1,8 +1,7 @@
 //! The person's zone: offsets read from a zone file and its rule, and a wall-clock time placed in it.
 
-use mm_kernel::seams::Moment;
+use mm_kernel::zone;
 use mm_kernel::zone::{Rule, Tzif, Utc, Zone, date, place};
-use mm_kernel::{relative, zone};
 
 /// A version 2 zone file: an empty version 1 part, then `transitions` (moment, index into `offsets`) and `footer`.
 fn tzif(offsets: &[i32], transitions: &[(i64, u8)], footer: &str) -> Vec<u8> {
@@ -88,36 +87,4 @@ fn a_wall_clock_time_is_placed_earlier_in_a_fold_and_later_in_a_gap() {
     assert_eq!(place(&Utc, wall(2026, 11, 2, 12, 0)), 1_793_620_800);
     assert_eq!(date(&berlin, 1_793_660_400), (2026, 11, 3), "midnight in Berlin is the next day");
     assert_eq!(zone::local(&berlin, 0), 3600);
-}
-
-#[test]
-fn rel_time_says_how_long_ago_as_a_list_does() {
-    let now = Moment::from_micros(1_793_620_800_000_000); // 2026-11-02T12:00:00Z
-    let said = |iso: &str| relative::rel_time(Some(iso), now, &Utc);
-    assert_eq!(said("2026-11-02T11:58:31+00:00"), "just now", "within a minute and a half, as the page says it");
-    assert_eq!(said("2026-11-02T11:58:30+00:00"), "1m ago");
-    assert_eq!(said("2026-11-02T11:30:00+00:00"), "30m ago");
-    assert_eq!(said("2026-11-02T07:00:00+00:00"), "5h ago");
-    assert_eq!(said("2026-11-02T13:00:00+01:00"), "just now", "an offset is counted");
-    assert_eq!(said("2026-11-02T07:00:00"), "5h ago", "no zone is UTC's");
-    assert_eq!(said("2026-11-02T12:00:30+00:00"), "just now", "a little ahead of the clock, the same day");
-    assert_eq!(said("2026-11-01T11:00:00+00:00"), "yesterday");
-    assert_eq!(said("2026-10-29T12:00:00+00:00"), "4d ago");
-    assert_eq!(said("2026-10-19T12:00:00+00:00"), "2w ago");
-    assert_eq!(said("2026-09-05T12:00:00+00:00"), "Sep 05");
-    assert_eq!(said("2026-11-03T12:00:00+00:00"), "Nov 03", "a day still to come is its date");
-    assert_eq!(said("not a time at all"), "not a time");
-    assert_eq!(relative::rel_time(Some(""), now, &Utc), "");
-    assert_eq!(relative::rel_time(None, now, &Utc), "");
-}
-
-#[test]
-fn ago_is_a_cards_shortest() {
-    let now = Moment::from_micros(1_000_000_000_000_000);
-    assert_eq!(relative::ago(None, now), "a while");
-    assert_eq!(relative::ago(Some(0), now), "a while");
-    assert_eq!(relative::ago(Some(1_000_000_000 - 720), now), "12m");
-    assert_eq!(relative::ago(Some(1_000_000_000 - 5 * 3600), now), "5h");
-    assert_eq!(relative::ago(Some(1_000_000_000 - 3 * 86_400), now), "3d");
-    assert_eq!(relative::ago(Some(1_000_000_100), now), "0m");
 }
