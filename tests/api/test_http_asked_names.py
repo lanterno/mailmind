@@ -6,8 +6,9 @@ the page's types wouldn't have it, and the Mac app's wouldn't either. The test l
 route asks of a request's body or query string, given or not (core/crates/mm-server/src/asked.rs, the `asked` line of
 support/served.py). This walks every route, each POST with a body it takes (test_http_declared_fields.py's) and each
 GET with no query, and holds each name asked to the route's request schema, or its query parameters. A name read inside
-a field's value (`draft.host`) is held to that field's schema. A route or a field added tomorrow is walked with no edit
-here.
+a field's value (`draft.host`, `copies.key`) is held to that field's schema, and each name the document declares inside
+a field is held the other way, to be one its route reads: the walk gives every such field a value. A route or a field
+added tomorrow is walked with no edit here.
 
 A name read only on a path the walk doesn't take goes unseen; what the walk does reach is most of what a route reads,
 since a route reads its fields before it judges them."""
@@ -17,15 +18,16 @@ import pytest
 
 import route_tables
 import schema_document
-from api.test_http_declared_fields import ALSO, body_schema, taken
+from api.test_http_declared_fields import ALSO, FITTING, body_schema, taken, words
 from api.test_http_malformed_input import WALK_LEAVES_OUT
 from fixtures import world as w
 
 # The event stream goes on until the server stops.
 GETS_LEFT_OUT = {"/api/events"}
-# What a body gives, past test_http_declared_fields.py's, for the walk to reach the names read inside a field: a draft's
-# fields are read whatever it holds, and an empty one is tried at no server.
-INSIDE = {"/api/accounts/test": {"draft": {}}}
+# Names the document declares inside a field that a use case reads, not its route: the route hands the value on whole,
+# to be judged in the use case's own words (`credential::credential_from`), so none of them is recorded as asked.
+READ_BY_A_USE_CASE = {(path, f"credential.{name}") for path in ("/api/accounts/add", "/api/accounts/edit")
+                      for name in ("ref", "style", "value", "var")}
 # A query parameter's value, by its name, where its kind alone wouldn't get the route past it.
 GIVEN = {"account": w.ADA, "email": w.ADA, "addr": "lin@example.test", "q": "lin", "host": "imap.example.test",
          "part_id": "2", "group": "thread", "scope": "all", "lane": "all"}
@@ -63,6 +65,60 @@ def declares(schema, name):
             return open_ended(schema)
         schema = fields[part]
     return True
+
+
+def example(schema):
+    """A value of a schema's kind: its first kind that isn't null, a closed set's first word, an object with a value for
+    each field it names, a list of one item."""
+    schema = route_tables.resolved(schema)
+    members = [m for m in schema.get("anyOf", []) if route_tables.resolved(m).get("type") != "null"]
+    if members:
+        return example(members[0])
+    if words(schema):
+        return words(schema)[0]
+    if "properties" in schema:
+        return {name: example(field) for name, field in schema["properties"].items()}
+    if "items" in schema:
+        return [example(schema["items"])]
+    return dict(FITTING).get(schema.get("type"), "x")
+
+
+def listed_items(schema):
+    """The schema of a list field's items, through `anyOf`; None for a field that is no list."""
+    schema = route_tables.resolved(schema)
+    for part in (schema, *schema.get("anyOf", [])):
+        if "items" in route_tables.resolved(part):
+            return route_tables.resolved(part)["items"]
+    return None
+
+
+def inside_given(schema, body):
+    """`body`, with a value for each field of `schema` that names fields of its own and that the body leaves empty, so its
+    route reads what is in it: a list of one item with each of its fields, or else an empty object, whose names a route
+    asks whether they are given or not (a whole account draft would be tried at its host)."""
+    given = dict(body)
+    for name, field in schema.get("properties", {}).items():
+        if not given.get(name) and named(field):
+            items = listed_items(field)
+            given[name] = [example(items)] if items is not None else {}
+    return given
+
+
+def declared_inside(schema, outer=""):
+    """Each name the document declares inside a field of `schema`, dotted as a name asked inside a field is."""
+    for name, field in named(schema).items():
+        for inner in named(field):
+            yield f"{outer}{name}.{inner}"
+        yield from declared_inside(field, f"{outer}{name}.")
+
+
+def unread_inside(asked):
+    """Each name declared inside a field of a POST's body that its route never asked, as (route, name), and the names a
+    use case reads (`READ_BY_A_USE_CASE`) that are declared and unasked."""
+    read = {(schema_document.operation_for(m, p)[0], name) for m, p, part, name in asked if part == "body"}
+    unread = {(path, name) for method, path, operation in route_tables.every_route() if method == "POST"
+              for name in declared_inside(body_schema(operation)) if (path, name) not in read}
+    return sorted(unread - READ_BY_A_USE_CASE), unread & READ_BY_A_USE_CASE
 
 
 def query_names(operation):
@@ -113,7 +169,7 @@ def walk(app, world):
              for schema in [body_schema(operation)]]
     posts.sort(key=lambda each: route_tables.concrete(each[0]) in WALK_LEAVES_OUT)
     for path, schema in posts:
-        app.post(route_tables.concrete(path), {**taken(world, path, schema), **INSIDE.get(path, {})})
+        app.post(route_tables.concrete(path), inside_given(schema, taken(world, path, schema)))
     get_every_route(app, world)
     app.settle(120)
     return app.asked()
@@ -123,8 +179,11 @@ def walk(app, world):
 def test_every_name_a_route_reads_is_one_the_document_declares(app, world, ai):
     asked = walk(app, world)
     found = undeclared(asked)
-    assert {name for _, path, _, name in asked if path in INSIDE and "." in name}, "INSIDE reaches no field's own"
     assert found == [], "names read that api/openapi.json doesn't declare:\n" + "\n".join(map(str, found))
+    unread, left_to_a_use_case = unread_inside(asked)
+    assert unread == [], "names api/openapi.json declares inside a field that no route read:\n" + "\n".join(map(str, unread))
+    # An entry goes once its route reads the name, or the document no longer declares it.
+    assert left_to_a_use_case == READ_BY_A_USE_CASE
     # The walk reads what it holds: every POST but the few that take no body asks a name of it, and every GET that
     # declares a parameter asks one of its query string.
     assert len({(m, p) for m, p, part, _ in asked if part == "body"}) > 60
