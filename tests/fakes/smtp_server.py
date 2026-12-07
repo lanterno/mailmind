@@ -267,13 +267,19 @@ class FakeSMTPServer:
         self._faults = []
         self._queued = 0
         self.ca = trustme.CA()
-        cert = self.ca.issue_cert("127.0.0.1", "localhost")
-        self.tls_context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-        cert.configure_cert(self.tls_context)
-        der = ssl.PEM_cert_to_DER_cert(cert.cert_chain_pems[0].bytes().decode())
-        self.cert_sha256 = hashlib.sha256(der).hexdigest()   # the certificate, as a pin names it
+        self.new_certificate()
         self._tcp = None
         self.port = None
+
+    def new_certificate(self):
+        """Present a certificate of its own, newly made, to each connection from now on, as Stalwart does at each of its
+        starts when it has no certificate of Let's Encrypt's."""
+        cert = self.ca.issue_cert("127.0.0.1", "localhost")
+        context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        cert.configure_cert(context)
+        self.tls_context = context
+        der = ssl.PEM_cert_to_DER_cert(cert.cert_chain_pems[0].bytes().decode())
+        self.cert_sha256 = hashlib.sha256(der).hexdigest()   # the certificate, as a pin names it
 
     def add_user(self, user, password="app-password"):
         self.users[user] = password

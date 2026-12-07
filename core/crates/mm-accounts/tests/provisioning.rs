@@ -6,12 +6,12 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use mm_accounts::Directory;
 use mm_accounts::connections::{SIGN_IN_NEEDED, quiet};
 use mm_accounts::credential::{CredentialRef, Style, credential_from};
-use mm_accounts::directory::{InstallMail, LoginSecret, Provisioned};
+use mm_accounts::directory::{InstallMail, LoginSecret, Pin, Provisioned};
 use mm_accounts::login_words::{Whose, said_for};
 use mm_accounts::ports::{AccessTokens, AccountChange, AccountEvents, ConfigFile, LoginTrouble};
+use mm_accounts::{Directory, tls_pin};
 use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::errors::{Failure, Fault};
 use mm_kernel::seams::{Clock, Keychain, KeychainProblem, Moment, Secret};
@@ -205,6 +205,27 @@ fn provisioning_follows_the_install_when_its_ports_move() {
     assert_eq!(world.directory.provision("ada@example.test", &moved, &world.heard).unwrap(), Provisioned::Changed);
     assert_eq!(entries(&world.file)[0]["smtp_port"], json!(587));
     assert_eq!(world.heard.0.lock().unwrap().last(), Some(&AccountChange::Changed("ada@example.test".to_owned())));
+}
+
+#[test]
+fn the_installs_mailbox_pins_no_certificate_as_stalwart_makes_itself_a_new_one_at_each_start() {
+    let world = world(json!([]));
+    provisioned(&world);
+    let endpoint = tls_pin::endpoint("127.0.0.1", 993);
+    let first = tls_pin::fingerprint(b"the certificate Stalwart made at its first start");
+    let next = tls_pin::fingerprint(b"the one it made at its next");
+    assert_eq!(world.directory.tls_pin("ada@example.test", &endpoint, &first).unwrap(), Pin::Install);
+    assert_eq!(world.directory.tls_pin("ada@example.test", &endpoint, &next).unwrap(), Pin::Install);
+    assert_eq!(entries(&world.file)[0].get("tls_pins"), None, "nothing is written");
+
+    // A pin an older version kept for it is held to no more.
+    world.file.0.lock().unwrap()["accounts"][0]["tls_pins"] = json!({endpoint.clone(): first});
+    assert_eq!(world.directory.tls_pin("ada@example.test", &endpoint, &next).unwrap(), Pin::Install);
+
+    // An account added by hand at a loopback server is still pinned on first use.
+    let world = self::world(json!([{"email": "bea@example.test", "type": "imap", "host": "127.0.0.1", "port": 1143}]));
+    assert_eq!(world.directory.tls_pin("bea@example.test", &endpoint, &first).unwrap(), Pin::Kept);
+    assert_eq!(world.directory.tls_pin("bea@example.test", &endpoint, &next).unwrap(), Pin::Other);
 }
 
 #[test]

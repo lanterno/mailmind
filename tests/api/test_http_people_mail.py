@@ -126,6 +126,24 @@ def test_a_person_sends_with_their_own_token_refreshed_when_the_server_refuses_i
     assert len(webmail.smtp.commands_for("AUTH")) == len(webmail.smtp.token_logins), "no password login"
 
 
+def test_a_new_certificate_at_the_install_s_mail_server_cuts_no_one_off(webmail):
+    # Stalwart makes itself a certificate at each start when it has none of Let's Encrypt's, and a nightly backup stops
+    # and starts it: the install's own mail server, on loopback, is not pinned, so each person reads and sends on.
+    ada = signed_in(webmail, ADA)
+    synced(webmail, ada)
+    sent(webmail, ada, "Before the restart")
+    webmail.imap.new_certificate()
+    webmail.smtp.new_certificate()
+    webmail.imap.end_connections()
+    webmail.imap.deliver(ADA, "INBOX", message(ADA, "After the restart"))
+    synced(webmail, ada)
+    assert subjects(ada, ADA) == ["After the restart"]
+    assert health(ada, ADA)["healthy"], health(ada, ADA)
+    sent(webmail, ada, "After the restart, sent")
+    assert [email.message_from_bytes(m.data)["Subject"] for m in webmail.smtp.messages] == [
+        "Before the restart", "After the restart, sent"]
+
+
 def test_a_person_adds_no_other_account(webmail):
     ada = signed_in(webmail, ADA)
     asked = {"email": "other@example.test", "type": "imap", "host": "127.0.0.1", "port": webmail.imap.port,
