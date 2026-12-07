@@ -1378,19 +1378,28 @@ fn a_long_message_is_read_whole() {
 fn a_dropped_element_holding_all_it_can_open_answers_each_end_tag_without_reading_it_all() {
     // A body as long as a reader shows (`HTML_CAP`, two million characters), with as much open in a dropped button or
     // form as the sanitizer keeps track of, then end tags to the end: each answered by counts, not by reading all that
-    // is open, each in well under a second in a test build. Read all through for each, the first took 18 seconds.
+    // is open, so the body takes about as long as the same end tags with nothing open. Read all through for each, the
+    // first took 18 seconds, dozens of times the plain run's. The two are timed side by side, against each other, so a
+    // machine busy with other work slows both alike; a try past the bound is timed once more before it fails.
     const CAP: usize = 2_000_000;
+    const AS_LONG: f64 = 6.0;
     let bodies = [
         format!("{}<button>{}", "<b>".repeat(300), "<span>".repeat(250)),
         format!("{}<button>{}", "<b>".repeat(300), "<div>".repeat(250)),
         format!("<table><tr><td>{}<form>{}", "<span>".repeat(300), "<i>".repeat(250)),
         format!("<form>{}<svg>", "<div>".repeat(250)),
     ];
+    let timed = |html: &str| {
+        let started = std::time::Instant::now();
+        let _ = sanitize(html, false, true);
+        started.elapsed().as_secs_f64()
+    };
     for (body, end) in bodies.iter().zip(["</q>", "</h1>", "</b>", "</ul>"]) {
         let html = format!("{body}{}", end.repeat((CAP - body.len()) / end.len()));
-        let started = std::time::Instant::now();
-        let _ = sanitize(&html, false, true);
-        let took = started.elapsed();
-        assert!(took < std::time::Duration::from_secs(6), "{end}: {took:?}");
+        let plain = end.repeat(CAP / end.len());
+        let times = || timed(&html) / timed(&plain);
+        let first = times();
+        let times = if first < AS_LONG { first } else { times() };
+        assert!(times < AS_LONG, "{end}: {times:.1} times as long as the end tags with nothing open");
     }
 }
