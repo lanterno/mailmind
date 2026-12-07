@@ -40,12 +40,16 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 - **Step 5: the page on the core's views** · high value · effort L · [#90](https://github.com/lanterno/mailmind/issues/90) — A real
   folder's list and All inboxes are the core's views now (`mm_app::ListView` over a `RowSource`, held by the server's
   `views` behind `/api/view/open`, `visible` and `close`, read by the page's `features/mailbox/listView.ts`;
-  [docs/clients.md](docs/clients.md#step-5-the-page-on-the-cores-views)). Left, in order: the page still keeps every row
+  [docs/clients.md](docs/clients.md#step-5-the-page-on-the-cores-views)). Only the windowing is the contract's so far:
+  the rows are the routes' JSON (`ListView<serde_json::Value>` over `Lists::held_rows`, which `listing::listed_item`
+  writes), not `mm_app`'s `MessageRow`, and they reach the page over HTTP (`/api/view/*`), not through one of the
+  contract's carriers (`mm_app::wire`). Left, in order: the page still keeps every row
   it has scrolled through (`useMessages`' pages), since its keys, marks, tabs and day sections read them all: make
   `MessageList` keep only what its view holds and say what is visible as it scrolls; a view reads its rows by their place
   as it is asked (`Lists::held_rows`, an offset), so mail that lands between two windows moves them: take the order as it
   opens, as `mm_app`'s store-backed list does, a conversation's included; a change is heard by opening the list again
-  (`app/realtime.ts`): have a view hear the change and send the rows that moved; then the other lists (the views that
+  (`app/realtime.ts`): have a view hear the change and send the rows that moved; make the page's rows `MessageRow`,
+  carried as the contract is, so a field added to it reaches the page and the shells alike; then the other lists (the views that
   aren't folders, a search, the brief's lists, a conversation), the commands (filing, flags, snooze: `mm-app` has none
   yet), the other screens, and the Mac app's lists (`Lists.swift`), which still ask the routes.
 

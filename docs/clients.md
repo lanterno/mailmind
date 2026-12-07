@@ -27,6 +27,10 @@ The contract is `mm_app`'s, and it reaches a shell one of three ways:
   (`mm-daemon`). Their TypeScript comes from the core through ts-rs (`just web gen`).
 - A contract change starts in `mm-app`, then reaches every carrier in the same change.
 
+The page's lists held as views over HTTP (`/api/view/*`, [step 5](#step-5-the-page-on-the-cores-views)) are a stopgap,
+not a carrier: they share the contract's windowing (`ListView`), but their rows are the routes' JSON rather than
+`MessageRow`, so a change to `MessageRow` does not reach the page yet.
+
 The Mac, iPhone and iPad apps run the mail engine in their own process. `mm-host` runs `mm-server`'s `App`, and
 `mm-ffi`'s `CoreHost` hands Swift the response and event stream. The native mailbox and reader call the mail routes
 through the same perimeter as the served app, with Swift types written from the routes' schemas
@@ -175,15 +179,22 @@ What is built:
   Inbox as one, as one row a conversation when grouped. `POST /api/view/open` opens one (the rows it has, how its
   folder's sync went as it opened, and the first window's batch when the body names one), `/api/view/visible` answers a
   window with the rows the page lacks (null when it lacks none), and `/api/view/close` lets one go. The rows are the
-  Mailbox's own (`Lists::open_held`, `Lists::held_rows`), the rows `/api/messages` and `/api/inboxes` list. Each App
-  (each webmail person's) holds the last 16 views opened, and a window shows at most 500 rows.
+  Mailbox's own (`Lists::open_held`, `Lists::held_rows`), the rows `/api/messages` and `/api/inboxes` list, as their
+  JSON: `ListView<serde_json::Value>`, not `MessageRow`. Each App (each webmail person's) holds the last 16 views opened,
+  and a window shows at most 500 rows. A view's id is counted from a place each run draws at random, so an id a page
+  kept from before the server started again is not found rather than naming another list's view.
 - **The page reads a real folder and All inboxes through them** (`features/mailbox/listView.ts`). Each page the list
   asks for as it scrolls is a window shown: the first opens the list again, the rest are windows of its view, and a view
-  the server let go is opened again at the window asked for. The page keeps a view a list, eight at most.
+  the server let go is opened again at the window asked for. The view keeps the places the list had as it opened and
+  records what the page holds as it sends it, so a later window is the view's only while the page's rows line up with
+  it: it starts where the last window served ended, and the answer leaves the page every row asked for. Otherwise (rows
+  filed off the page, a failed window asked again, a list grown shorter) the list is opened again at that window. A
+  window that brings no rows ends the list. The page keeps a view a list, eight at most.
 
 What is left is ROADMAP's: the page still keeps every row it has scrolled through, a view reads its rows by their place
-as it is asked for them rather than in an order it took as it opened, a change is heard by opening the list again, and
-the other lists, the commands and the other screens still go through their routes.
+as it is asked for them rather than in an order it took as it opened, a change is heard by opening the list again, the
+page's rows are the routes' JSON over HTTP rather than `MessageRow` through a carrier of the contract's, and the other
+lists, the commands and the other screens still go through their routes.
 
 ## The six questions
 
