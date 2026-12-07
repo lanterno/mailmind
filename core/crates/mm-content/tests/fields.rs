@@ -41,6 +41,37 @@ fn the_fields_a_sync_stores_are_read_from_the_header_block() {
 }
 
 #[test]
+fn an_8_bit_header_byte_that_isnt_utf8_reads_as_windows_1252() {
+    // A mailer that sends Latin-1 headers unlabelled: each byte read as a browser reads Latin-1, the C1 range as
+    // windows-1252's euro sign and quotes, beside what is UTF-8 in the same block.
+    let f = fields(
+        b"From: Caf\xe9 \x80 =?utf-8?q?Ad=C3=A1?= <Caf\xc9@example.test>\r\nTo: L\xe9a <l\xe9a@example.test>\r\n\
+Subject: Ma\xf1ana, d\xc3\xa9j\xc3\xa0 vu\r\n\r\n",
+    );
+    assert_eq!(f.from_name, "Caf\u{e9} \u{20ac} Ad\u{e1}");
+    assert_eq!(f.from_addr, "caf\u{e9}@example.test");
+    assert_eq!(f.subject, "Ma\u{f1}ana, d\u{e9}j\u{e0} vu");
+    assert_eq!(f.recipient_addrs, ["l\u{e9}a@example.test"]);
+}
+
+#[test]
+fn senders_that_differ_only_in_a_byte_that_isnt_utf8_stay_two() {
+    // U+FFFD for each such byte would make them one address, and a rule naming one would name both. Only a capital
+    // and its small letter read as one, as every address is lower-cased: the 34 capitals among the 128 bytes are
+    // windows-1252's \u{160}, \u{152}, \u{17d} and \u{178}, and Latin-1's \u{c0} to \u{de} but \u{d7}.
+    let from = |byte: u8| fields(&[b"From: <caf".as_slice(), &[byte], b"@example.test>\r\n\r\n"].concat()).from_addr;
+    let read: Vec<String> = (0x80..=0xff).map(from).collect();
+    assert!(read.iter().all(|addr| addr.starts_with("caf") && !addr.contains('\u{fffd}')), "{read:?}");
+    let mut distinct = read.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), 128 - 34, "{read:?}");
+    assert_eq!(from(0xe9), "caf\u{e9}@example.test");
+    assert_eq!(from(0xea), "caf\u{ea}@example.test");
+    assert_eq!(from(0x81), "caf\u{81}@example.test");
+}
+
+#[test]
 fn what_is_missing_or_wont_read_is_empty() {
     let f = fields(b"Subject: hello\r\nDate: not a date\r\nList-ID: <news.example.test>\r\n\r\n");
     assert_eq!((f.from_name.as_str(), f.from_addr.as_str(), f.subject.as_str()), ("", "", "hello"));

@@ -485,6 +485,23 @@ fn a_sender_rule_names_the_address_lower_cased() {
 }
 
 #[test]
+fn a_sender_rule_names_only_the_address_whose_8_bit_bytes_it_was_made_from() {
+    // Two senders whose From differs only in a byte that isn't UTF-8, as a sync reads them: a rule kept from one's
+    // address keeps it, in either case, and not the other.
+    let from = |header: &[u8]| mm_content::mime::fields(&[b"From: ".as_slice(), header, b"\r\n\r\n"].concat());
+    let kept = from(b"<caf\xe9@example.test>").from_addr;
+    let rules = sets(&[&kept], &[], &[], &[]);
+    let said_of = |header: &[u8]| {
+        let fields = from(header);
+        said(&fields.from_addr, "hi", &fields.from_name, false, &rules)
+    };
+    assert_eq!(said_of(b"<caf\xe9@example.test>"), ["personal/protected", "high", "kept by rule (sender)"]);
+    assert_eq!(said_of(b"<CAF\xc9@example.test>"), ["personal/protected", "high", "kept by rule (sender)"]);
+    assert_ne!(said_of(b"<caf\xea@example.test>")[2], "kept by rule (sender)");
+    assert_ne!(said_of(b"<caf\x80@example.test>")[2], "kept by rule (sender)");
+}
+
+#[test]
 fn an_empty_domain_rule_covers_what_has_no_domain() {
     // An address without a domain has the empty one.
     assert_eq!(said("nobody", "hi", "", false, &EMPTY_DOMAIN), ["personal/protected", "high", "kept by rule (domain)"]);
