@@ -168,8 +168,10 @@ and the AI provider you chose (Claude by default).
   open ~1.2 seconds, so fast `j`/`k` scanning leaves the list intact.
 - **Newsletters render in their real design.** Inline styles and `<style>` blocks, the head's
   among them, survive a whitelist sanitizer, which shows what a browser shows of what it drops (a
-  `<noscript>`'s text, an `<object>`'s fallback, the text after a nested form), while scripts, remote fetches, trackers and
-  viewport-curtain phishing are blocked — with an un-spoofable
+  `<noscript>`'s or `<applet>`'s text, an `<object>`'s fallback whatever it names, the text after a nested form or past a
+  cell's or an ancestor's end tag, a `</br>` as a line break), and where it shows a message otherwise it says why
+  (`mm_content::sanitize`), while scripts, remote fetches, trackers and viewport-curtain phishing are blocked — with an
+  un-spoofable
   `External · domain · Sandboxed · N trackers blocked` strip rendered *outside* the
   frame, and per-link risk checks against the sender's domain.
 - **Quoted reply chains fold** behind a `···` toggle in both HTML and plain text, so

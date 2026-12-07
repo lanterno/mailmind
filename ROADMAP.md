@@ -94,14 +94,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 
 ## Showing and sorting mail
 
-- **Where the reader still differs from a browser** · low value · effort M · [#37](https://github.com/lanterno/mailmind/issues/37) — `mm_content::sanitize`
-  shows what a browser shows of the elements it drops, but stays short of it where that was safer: an `<object>` of an
-  image type or with file: or ftp: data, HTML inside an svg or math integration point (`foreignObject`, `desc`, `title`,
-  `annotation-xml`), `<applet>`'s content, a closed `<xml>`'s text, and a nested form a browser leaves open
-  (`<form>a<div>b<form>c</form>d</div>e</form>f` shows `f`, Chromium `ef`). It shows more than a browser of `<video>` and
-  `<audio>` content and of `<noembed>` and `<noframes>` text; an ancestor's end tag never ends a dropped element
-  (`<div><svg></div>after` loses `after`); `</br>` isn't a line break; and an unwrapped element loses its `class` and
-  `id`. A snippet still leaves out `<noscript>` text the reader now shows (`mime/fields.rs`).
 - **A lone surrogate in a sender's name** · low value · effort S · [#21](https://github.com/lanterno/mailmind/issues/21) — the core reads one as U+FFFD,
   so two addresses that differ only there match one rule. No Rust string holds one: the question is whether the core
   should compare such addresses as the bytes the server sent.
