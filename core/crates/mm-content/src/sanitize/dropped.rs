@@ -5,10 +5,11 @@
 //! browser's tree builder ends one elsewhere, the text after it would be lost, so the sanitizer follows the builder as
 //! far as that takes: a `<head>` ends at what a head can't hold, a `<form>`, `<button>` or `<select>` ends, or goes
 //! on, as a browser reads one of its own nested in it and its own end tag, what a form left open at its end tag holding
-//! what follows, and an `<svg>` or `<math>` ends where a browser breaks out of it to show HTML. It follows nothing
-//! outside the element, so an ancestor's end tag never ends one, and where what a browser does turns on what it doesn't
-//! follow, it keeps to the end tag: but for what a form left open, which ends before a tag that may close it, as the
-//! form's end tag is behind it. Each reading here is Chromium's, with scripting off.
+//! what follows, and an `<svg>` or `<math>` ends where a browser breaks out of it to show HTML. What is open outside
+//! the element is `outside`'s: the sanitizer asks it whether a table's part or an end tag that reaches past what the
+//! element holds (`closed_by_table`, `passed_by`) closes the element with an ancestor. Where what a browser does turns
+//! on what neither follows, it keeps to the end tag: but for what a form left open, which ends before a tag that may
+//! close it, as the form's end tag is behind it. Each reading here is Chromium's, with scripting off.
 
 use html5ever::Attribute;
 
