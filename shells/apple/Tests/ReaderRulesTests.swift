@@ -164,6 +164,31 @@ final class MailLookTests: XCTestCase {
         XCTAssertEqual(FrameFit.width(["kind": "width", "value": 650]), 650)
     }
 
+    /// A mail fitted again and again, as each width step and each load fits it, keeps the zoom it settled at: one
+    /// that follows its frame's width and sticks out past it by its padding at any width as much as one 1,000 wide.
+    @MainActor func testAMailFittedAgainKeepsItsZoom() async {
+        // The layout's width at a zoom, for a frame 760 points wide: the frame's own over the zoom, and what sticks out.
+        func fits(_ laidOut: @escaping (CGFloat) -> CGFloat) async -> [CGFloat] {
+            var zoom: CGFloat = 1, own: CGFloat?, zooms: [CGFloat] = []
+            for _ in 0..<8 {
+                own = await FrameFit.measured(frame: 760, zoom: zoom, own: own) { asked in
+                    if let asked { zoom = asked }
+                    return laidOut(760 / zoom)
+                }
+                zoom = FrameFit.zoom(frame: 760, laidOut: own)
+                zooms.append(zoom)
+            }
+            return zooms
+        }
+        let following = await fits { $0 + 40 }
+        XCTAssertEqual(following.first ?? 0, 760 / 800, accuracy: 0.001)
+        XCTAssertEqual(Set(following).count, 1, "drawn no smaller at each fit: \(following)")
+        let wide = await fits { max($0, 1_000) }
+        XCTAssertEqual(Set(wide), [0.76])
+        let fitting = await fits { $0 }
+        XCTAssertEqual(Set(fitting), [1])
+    }
+
     /// On iPhone and iPad, a mail its sender laid out is a white sheet in its own type that takes the screen's
     /// width, up to the Mac's widest; a letter reads in the system's face at iOS's size, at a reading measure. The
     /// look goes in the head, after the viewport and ahead of anything the mail styles itself.
