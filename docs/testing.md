@@ -262,10 +262,11 @@ suites that walk every App route: each top-level field a POST declares is read a
 (`test_http_declared_fields.py`), as is each field inside one (`copies.key`, a file's `b64`), each list's items and each
 query parameter (`test_http_declared_kinds.py`), and each name a route reads is one the document declares, as each name
 the document declares inside a field is one its route reads (`test_http_asked_names.py`). A value a use case judges in
-its own words (an account's `credential`, a composer's `attachments` and `resume`) is handed on with only the names its
-route picked out of it (`Fields::picked`), so those are asked too. The walks leave the front's routes out, and their
-names are held where those routes are tested: the admin routes' in `test_http_admin.py`, the sign-in's in
-`test_http_sign_in.py`.
+its own words (a composer's `attachments` and `resume`) is handed on with only the names its route picked out of it
+(`Fields::picked`), so those are asked too; an account's `credential` goes on whole, as a webmail person's edit is
+refused for one that says anything at all, so its names are held only by their kinds. The walks leave the front's
+routes out, and their names are held where those routes are tested: the admin routes' in `test_http_admin.py`, the
+sign-in's in `test_http_sign_in.py`.
 With `SCHEMA_DOCUMENT_ANSWERED` naming a folder, a run writes down each JSON answer's method, route and status there,
 and `schema_document.answered` reads them back, to say which of the document's answers no test receives.
 
