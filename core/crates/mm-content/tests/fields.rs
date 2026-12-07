@@ -98,3 +98,22 @@ Content-Transfer-Encoding: base64\r\n\r\n"
 Content-Transfer-Encoding: base64\r\n\r\nRGVhciBBZGEsIHRoZSBtaW51dGVzIGdvIG9u\r\nIHRoZSBtaW51dGVzIGdvIG9u";
     assert!(text_body(&encoded[..encoded.len() - 3]).starts_with("Dear Ada, the minutes go on"));
 }
+
+#[test]
+fn an_html_opening_cut_off_inside_a_style_a_comment_or_a_tag_keeps_none_of_it_as_text() {
+    let head = "Content-Type: text/html\r\n\r\n<html><head><title>T</title>";
+    // Cut off in its style: no text reached, and none of the style read as text.
+    let styled = format!("{head}<style>td {{ color: #333; font-family: Arial; }}\r\n.cta {{ padding: 4px; }}");
+    assert_eq!(text_body(styled.as_bytes()), "");
+    // In a comment, and in a script.
+    let commented = format!("{head}</head><body><p>Fish today</p><!-- tracking: open pixel follows");
+    assert_eq!(text_body(commented.as_bytes()), "Fish today");
+    let scripted = format!("{head}</head><body><p>Fish today</p><script>var seen = 1;");
+    assert_eq!(text_body(scripted.as_bytes()), "Fish today");
+    // In a tag, its name and attributes are no text either.
+    let tagged = format!("{head}</head><body><p>Fish today</p><td style=\"color: red; font-family");
+    assert_eq!(text_body(tagged.as_bytes()), "Fish today");
+    // A head whose end tag is left out still leaves the body's text, and a lone < in the text stays.
+    let open_head = "Content-Type: text/html\r\n\r\n<html><head><meta charset=utf-8><body><p>Fish &lt; chips, 3 < 4";
+    assert_eq!(text_body(open_head.as_bytes()), "Fish < chips, 3 < 4");
+}
