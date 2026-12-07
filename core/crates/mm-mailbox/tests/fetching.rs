@@ -569,3 +569,14 @@ fn the_backfill_asks_only_for_what_is_still_where_the_round_found_it_and_has_no_
     assert_eq!(world.fetching.try_bodies(ADA, "Archive", &batch[..5]), Tried::Ran);
     assert!(world.asked().is_empty());
 }
+
+#[test]
+fn a_kept_bodys_recipients_read_an_8_bit_byte_as_a_sync_stores_it() {
+    // Opening a message keeps its To and Cc as search reads them again: an 8-bit Latin-1 byte reads as the sync read
+    // it, so a search for L\u{e9}a that found the message before it was opened still finds it after.
+    let raw = b"From: a@example.test\r\nTo: L\xe9a <l\xe9a@example.test>\r\n\r\nhi\r\n";
+    let kept = KeptBody::of(raw.to_vec(), "2026-11-02T00:00:00Z".into());
+    assert_eq!(kept.recipients, "L\u{e9}a <l\u{e9}a@example.test>");
+    assert_eq!(kept.recipients, mm_content::mime::fields(raw).recipients);
+    assert_eq!(kept.recipient_addrs, mm_content::mime::fields(raw).recipient_addrs);
+}

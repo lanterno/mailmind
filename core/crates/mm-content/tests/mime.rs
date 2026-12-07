@@ -779,6 +779,24 @@ fn a_reply_goes_to_an_address_the_header_holds() {
     assert_eq!(reply_to("Reply-To: no address\r\nReply-To: second@example.test."), "second@example.test");
 }
 
+#[test]
+fn an_8_bit_byte_in_to_cc_or_reply_to_reads_as_a_sync_reads_it() {
+    // An old mailer's Latin-1 header, not UTF-8: the reader's To, Cc and Reply-To read each such byte as windows-1252,
+    // as the From and the recipients a sync stores do, so a Reply-To that is the sender's says the sender's address.
+    let raw = b"From: Caf\xe9 <caf\xe9@example.test>\r\nReply-To: <caf\xe9@example.test>\r\n\
+To: L\xe9a <l\xe9a@example.test>\r\nCc: \x80uro <euro@example.test>\r\nSubject: hi\r\n\r\nhi\r\n";
+    let parsed = parse(raw);
+    let fields = mm_content::mime::fields(raw);
+    assert_eq!(parsed.reply_to, fields.from_addr);
+    assert_eq!(parsed.reply_to, "caf\u{e9}@example.test");
+    assert_eq!(parsed.to, "L\u{e9}a <l\u{e9}a@example.test>");
+    assert_eq!(parsed.cc, "\u{20ac}uro <euro@example.test>");
+    assert_eq!(fields.recipient_addrs, ["euro@example.test", "l\u{e9}a@example.test"]);
+    // UTF-8 reads as UTF-8, as before.
+    let utf8 = parse("From: a@example.test\r\nReply-To: <caf\u{e9}@example.test>\r\n\r\nhi\r\n".as_bytes());
+    assert_eq!(utf8.reply_to, "caf\u{e9}@example.test");
+}
+
 // -- the corpus ----------------------------------------------------------------------------------------------------
 
 #[test]
