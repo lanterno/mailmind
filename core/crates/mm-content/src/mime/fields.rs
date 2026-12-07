@@ -68,7 +68,7 @@ fn windows_1252(byte: u8) -> char {
 /// windows-1252 reads it, as a browser reads Latin-1: what a mailer that sent 8-bit headers unlabelled meant. No two
 /// such bytes read as one character, so two senders that differ only there stay two. U+FFFD for each would make
 /// `caf\xe9@` and `caf\xea@` one address, and a rule naming one would name both.
-fn header_text(raw: &[u8]) -> Cow<'_, str> {
+pub(super) fn header_text(raw: &[u8]) -> Cow<'_, str> {
     if let Ok(text) = std::str::from_utf8(raw) {
         return Cow::Borrowed(text);
     }

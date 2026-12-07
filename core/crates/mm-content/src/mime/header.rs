@@ -6,9 +6,10 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use mail_parser::{Address, HeaderForm, HeaderName, Headers, Mailbox};
+use mail_parser::{Address, HeaderForm, HeaderName, Headers, Mailbox, ParsedValue};
 
 use super::date;
+use super::fields::header_text;
 
 /// Characters that make a display name need quotes (RFC 5322 specials).
 const SPECIALS: &[char] = &['(', ')', '<', '>', '@', ',', ':', ';', '.', '\\', '"', '[', ']'];
@@ -19,11 +20,18 @@ pub(super) fn stripped(text: &str) -> &str {
 }
 
 /// A raw header value as one line: what follows the colon, leading blanks and every line break gone, 8-bit bytes
-/// read as UTF-8.
+/// read as a sync reads them (`header_text`): UTF-8, or windows-1252 where they aren't.
 fn unfolded(raw: &[u8]) -> String {
-    let text = String::from_utf8_lossy(raw);
+    let text = header_text(raw);
     let text = text.trim_start_matches([' ', '\t']);
     text.chars().filter(|c| *c != '\r' && *c != '\n').collect()
+}
+
+/// An address header's list read again from `line`, the value as `unfolded` reads it, where its bytes aren't UTF-8,
+/// so an 8-bit byte is the character a sync stores for it (`fields`), not the U+FFFD mail-parser reads, and a Reply-To
+/// or a To says the address the sender's From does. None where mail-parser's own reading stands.
+fn reread<'l>(raw: &[u8], line: &'l str) -> Option<ParsedValue<'l>> {
+    std::str::from_utf8(raw).is_err().then(|| HeaderForm::Addresses.parse(line.as_bytes()))
 }
 
 /// A header value's text with its encoded words decoded, line breaks as spaces, white space off its ends.
@@ -468,7 +476,9 @@ pub(super) fn reply_to(headers: &Headers<'_>) -> String {
         .all(HeaderName::ReplyTo)
         .find_map(|found| {
             let written = unfolded(found.raw_value());
-            let read = found.value().as_address().and_then(|list| {
+            let reread = reread(found.raw_value(), &written);
+            let value = reread.as_ref().map_or_else(|| found.value(), ParsedValue::value);
+            let read = value.as_address().and_then(|list| {
                 // mail-parser joins what follows a broken `<...>` onto its address; an address the header doesn't
                 // hold is no one's.
                 list.mailboxes()
@@ -493,13 +503,15 @@ fn written_address(line: &str) -> Option<String> {
 /// `Name: members;`. Empty when the message has no such header.
 pub(super) fn addresses(headers: &Headers<'_>, name: HeaderName<'static>) -> String {
     let Some(found) = first(headers, name) else { return String::new() };
-    let Some(list) = found.value().as_address().map(|list| list.iter().collect::<Vec<_>>()) else {
+    let line = unfolded(found.raw_value());
+    let reread = reread(found.raw_value(), &line);
+    let value = reread.as_ref().map_or_else(|| found.value(), ParsedValue::value);
+    let Some(list) = value.as_address().map(|list| list.iter().collect::<Vec<_>>()) else {
         return decoded_text(found.raw_value());
     };
     if list.is_empty() {
         return decoded_text(found.raw_value());
     }
-    let line = unfolded(found.raw_value());
     let written: Vec<String> = list
         .iter()
         .map(|address| match address {
