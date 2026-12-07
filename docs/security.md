@@ -132,8 +132,10 @@ a sender who reuses a Message-ID puts two beside each other. The frame finds the
 hold that key and uid as its body is read (`Bodies::as_document`), so a renumber never shows another message, or another copy, under
 the bar the page drew. A failure answers as a
 document too, or the frame would show a browser's error page. The document holds no style: `MailFrame` gives it its look
-(`mailDoc.lookOf`) as soon as it is parsed, folds a plain mail's quote and takes its link clicks through `contentDocument`, so a
-reading setting fetches nothing. Load images is a new frame on `images=1`, since moving a loaded frame would add a history entry.
+(`mailDoc.lookOf`; a mail the opened message says is `designed` gets a white sheet of its own) as soon as it is parsed, folds a
+plain mail's quote and takes its link clicks through `contentDocument`, so a reading setting fetches nothing. It reads the
+document's width the same way, and a mail laid out wider than the frame's box gets a frame that wide, drawn smaller by a
+transform on the frame (`fitWidth`): nothing is written into the document for it. Load images is a new frame on `images=1`, since moving a loaded frame would add a history entry.
 A sender a person said to always show images from (`POST /api/sender/images`, kept as the `image_senders` document) loosens
 none of this: the opened message says `images_allowed`, its body and its frame hold images back as before, and the reader asks
 with `images=1` itself. Only an exact address is kept, never a domain, and a message with no sender address is never allowed.

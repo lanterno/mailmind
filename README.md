@@ -31,6 +31,10 @@ In **Accounts**, enter your address to detect a provider, or choose Gmail, Gentl
 You can test the connection before saving it. Proton Bridge requires the desktop app.
 Mail is encrypted on the device and account passwords are stored in its Keychain.
 
+A formatted message a sender laid out, such as a receipt or a newsletter, shows on a white sheet in its own colours
+and type, and one laid out wider than the screen is drawn smaller so it shows whole. A letter reads in the system
+font at a comfortable line length, even on a wide iPad.
+
 Open a message’s **Message actions** menu to forward, reply to everyone, snooze, summarize, or find dates
 and tasks. The **Brief** tab brings together your inbox, upcoming invitations and saved tasks. With AI
 configured, you can ask questions with links to source messages, request a weekly review, or preview a bulk
@@ -129,6 +133,9 @@ and the AI provider you chose (Claude by default).
   message, with **Archive & next** one click away. `↵` switches to focus reading,
   which hides folders and list; `Esc` brings them back. As the pane narrows, down to
   a phone, the bar stays one row: rarer verbs turn to icons, then move under **⋯**.
+  A mail a sender laid out, a receipt or a newsletter, is shown as they made it: on a
+  white sheet in its own colours and type in every theme, in a wider column than a
+  letter's, and drawn smaller when it is wider than the column so it shows whole.
 - **Summaries before you open anything.** List rows show the stored AI summary under
   the subject, and a gold chip when it names a next step ("Pay 240.00 by 29 Nov");
   opening the message shows the same summary at the top, with no extra AI call, and
