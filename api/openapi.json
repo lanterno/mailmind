@@ -3885,7 +3885,9 @@
      "attachments": {
       "anyOf": [
        {
-        "items": {},
+        "items": {
+         "$ref": "#/components/schemas/FileGiven"
+        },
         "type": "array"
        },
        {
@@ -4018,8 +4020,7 @@
      "resume": {
       "anyOf": [
        {
-        "additionalProperties": true,
-        "type": "object"
+        "$ref": "#/components/schemas/HandedOver"
        },
        {
         "type": "null"
@@ -5163,6 +5164,60 @@
      "cost_micros"
     ],
     "title": "FeatureSpent",
+    "type": "object"
+   },
+   "FileGiven": {
+    "description": "A file a composer sends, as `attachments::decode` reads one: its name, its type, its bytes in base64 and, for a picture\nin the text, the token its mark names it by. What it can't take is refused in its own words; a field it doesn't\nread is left out.",
+    "properties": {
+     "b64": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The file's bytes in standard base64.",
+      "title": "B64"
+     },
+     "cid": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The token a picture in the text names it by.",
+      "title": "Cid"
+     },
+     "content_type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Its MIME type; left out, `application/octet-stream`.",
+      "title": "Content Type"
+     },
+     "filename": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Filename"
+     }
+    },
+    "title": "FileGiven",
     "type": "object"
    },
    "Filed": {
@@ -11777,7 +11832,9 @@
      "attachments": {
       "anyOf": [
        {
-        "items": {},
+        "items": {
+         "$ref": "#/components/schemas/FileGiven"
+        },
         "type": "array"
        },
        {
@@ -11877,8 +11934,7 @@
      "resume": {
       "anyOf": [
        {
-        "additionalProperties": true,
-        "type": "object"
+        "$ref": "#/components/schemas/HandedOver"
        },
        {
         "type": "null"
