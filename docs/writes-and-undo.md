@@ -202,14 +202,18 @@
   refusing the search, has its `FLAG_REFRESH` newest stored UIDs read instead, and a window of `OLDER_FLAG_REFRESH`
   stored below them (`sync_plan::older_window`): each sync's window starts below where the last one got to, and one
   that comes short, having reached the oldest, sends the next back to the top (`next_window`). Where it got to is kept
-  in memory (`Ingest`'s `older_flags`), so a restart starts again below the newest; a window whose flags the server
-  didn't send is read again. So a mark another client changed on older mail is read within a few syncs, and what is
-  built on the stored marks (a sweep's preview, `ScannedInbox`, and the Curate card's count, `StoredPlans`) follows it.
+  in memory (`Ingest`'s `older_flags`), so a restart starts again below the newest. A batch of the window whose flags
+  the server refuses is passed over, never holding back the newest or the rest of the window, and read when the window
+  comes round to it again; a refused batch of the newest leaves the whole read for the next sync. So a mark another
+  client changed on older mail is read within a few syncs, and what is built on the stored marks (a sweep's preview,
+  `ScannedInbox`, and the Curate card's count, `StoredPlans`) follows it.
   It reads the stored rows
   before the flags and writes each change only where the row still holds the flags it read (a click may
   land meanwhile, since the sync takes no IMAP gate), skipping rows with a flag change still queued or a
-  move pending. The mark stays behind those two and a refused search, so what was skipped is read again.
-  A sync that changed any publishes `flags-changed`, and the page reloads an open list on it.
+  move pending: the window's rows are read with the changes queued then (`flag_rows_below`), as the newest are, so one a
+  person made between the two reads is skipped too. The mark stays behind those two and a refused search, so what was
+  skipped is read again. A sync that changed any publishes `flags-changed`, which lets the counts `/api/stats` keeps go
+  (`Heard`), and the page reloads an open list and the counts on it.
 - The body backfill (`mm_mailbox::backfill`, with `fetching`) goes by `mm_mailbox::body_backfill`. Each account takes its turn at a round,
   so no account's backlog, outage or busy gate holds another's mail back. A busy gate ends only that account's
   turn. A lost connection sets its message aside, a minute doubling up to six hours, and rests only its account for a
