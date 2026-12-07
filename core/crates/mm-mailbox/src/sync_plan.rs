@@ -4,7 +4,8 @@
 //! The new mail is a UID range above the folder's watermark, or the whole folder on a first scan, a full one, or once
 //! the server has renumbered it (UIDVALIDITY changed). The flags of mail already stored go by the folder's
 //! HIGHESTMODSEQ where the server keeps one (CONDSTORE); with no mark to compare, no modseq, or a server that won't
-//! say, the `FLAG_REFRESH` newest stored are read.
+//! say, the `FLAG_REFRESH` newest stored are read, and a window of `OLDER_FLAG_REFRESH` older ones that moves down
+//! the folder sync by sync (`older_window`, `next_window`).
 //!
 //! What a sync stores goes in steps of at most `CHUNK` messages, each one transaction that also says how far the sync
 //! got, so a quit or a crash goes on from there. New mail goes oldest first, the watermark rising with each step. A
@@ -16,6 +17,10 @@ use crate::session::Search;
 
 /// The newest stored UIDs whose flags an incremental sync reads, with nothing better to go by.
 pub const FLAG_REFRESH: usize = 500;
+/// How many stored messages below the newest `FLAG_REFRESH` such a sync reads the flags of as well: a window that
+/// moves down the folder a sync at a time and starts again below the newest once it has reached the oldest, so a mark
+/// another client changed on older mail is read within a few syncs, however big the folder.
+pub const OLDER_FLAG_REFRESH: usize = 2_000;
 /// The scan_state a whole scan leaves.
 pub const WHOLE: &str = "synced";
 /// The scan_state a scan cut to the newest N leaves.
@@ -285,4 +290,21 @@ pub fn plan_flags(modseq: Option<u64>, mark: Option<u64>) -> FlagPlan {
     }
     let changed_since = mark.filter(|m| *m != 0 && *m < modseq);
     FlagPlan { modseq: Some(modseq), unchanged: false, changed_since }
+}
+
+/// Where the window of older mail whose flags a sync reads starts, with nothing better to go by: below the UID the
+/// last window got down to (`got_to`), or right below the newest stored (`newest_lowest`, the lowest UID of the
+/// `FLAG_REFRESH` read first) when that is lower or there was none. None when the newest read is all that is stored.
+pub fn older_window(newest_read: usize, newest_lowest: Option<u32>, got_to: Option<u32>) -> Option<u32> {
+    if newest_read < FLAG_REFRESH {
+        return None;
+    }
+    let below = newest_lowest?;
+    Some(got_to.map_or(below, |got_to| got_to.min(below)))
+}
+
+/// Where the next window starts once this one read `read` rows down to UID `lowest`: below it while the window was
+/// full, and from the top again (None) once one came short, as it reached the folder's oldest.
+pub fn next_window(read: usize, lowest: Option<u32>) -> Option<u32> {
+    if read < OLDER_FLAG_REFRESH { None } else { lowest }
 }

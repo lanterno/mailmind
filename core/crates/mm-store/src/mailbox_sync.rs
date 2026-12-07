@@ -533,6 +533,26 @@ fn resolve_followups(c: &Connection, account: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// The start of a read of a folder's rows as a read of the server's flags compares with them (`flag_row`).
+const FLAG_ROWS: &str = "SELECT pk, uid, message_id, pending_removal, seen, flagged, answered, draft, deleted \
+                         FROM messages WHERE account=? AND folder=? ";
+
+fn flag_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<FlagRow> {
+    Ok(FlagRow {
+        pk: r.get(0)?,
+        uid: r.get(1)?,
+        message_id: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+        pending_removal: r.get::<_, Option<i64>>(3)?.is_some(),
+        flags: [
+            r.get::<_, Option<i64>>(4)?.unwrap_or(0),
+            r.get::<_, Option<i64>>(5)?.unwrap_or(0),
+            r.get::<_, Option<i64>>(6)?.unwrap_or(0),
+            r.get::<_, Option<i64>>(7)?.unwrap_or(0),
+            r.get::<_, Option<i64>>(8)?.unwrap_or(0),
+        ],
+    })
+}
+
 impl SyncStore for Database {
     fn folder_state(&self, account: &str, folder: &str) -> Result<FolderState, Fault> {
         self.read(|c| {
@@ -647,44 +667,38 @@ impl SyncStore for Database {
                 )?
                 .query_map([account], |r| r.get(0))?
                 .collect::<Result<_, _>>()?;
-            let head = "SELECT pk, uid, message_id, pending_removal, seen, flagged, answered, draft, deleted \
-                        FROM messages WHERE account=? AND folder=? ";
-            let row = |r: &rusqlite::Row<'_>| {
-                Ok(FlagRow {
-                    pk: r.get(0)?,
-                    uid: r.get(1)?,
-                    message_id: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
-                    pending_removal: r.get::<_, Option<i64>>(3)?.is_some(),
-                    flags: [
-                        r.get::<_, Option<i64>>(4)?.unwrap_or(0),
-                        r.get::<_, Option<i64>>(5)?.unwrap_or(0),
-                        r.get::<_, Option<i64>>(6)?.unwrap_or(0),
-                        r.get::<_, Option<i64>>(7)?.unwrap_or(0),
-                        r.get::<_, Option<i64>>(8)?.unwrap_or(0),
-                    ],
-                })
-            };
             let mut rows = Vec::new();
             match uids {
                 None => {
-                    let sql = format!("{head}AND pending_removal IS NULL ORDER BY uid DESC LIMIT ?");
-                    for r in c.prepare(&sql)?.query_map(params![account, folder, newest as i64], row)? {
+                    let sql = format!("{FLAG_ROWS}AND pending_removal IS NULL ORDER BY uid DESC LIMIT ?");
+                    for r in c.prepare(&sql)?.query_map(params![account, folder, newest as i64], flag_row)? {
                         rows.push(r?);
                     }
                 }
                 Some(uids) => {
                     for part in uids.chunks(SLICE) {
-                        let sql = format!("{head}AND uid IN ({})", placeholders(part.len()));
+                        let sql = format!("{FLAG_ROWS}AND uid IN ({})", placeholders(part.len()));
                         let mut values: Vec<rusqlite::types::Value> =
                             vec![account.to_owned().into(), folder.to_owned().into()];
                         values.extend(part.iter().map(|u| i64::from(*u).into()));
-                        for r in c.prepare(&sql)?.query_map(params_from_iter(values), row)? {
+                        for r in c.prepare(&sql)?.query_map(params_from_iter(values), flag_row)? {
                             rows.push(r?);
                         }
                     }
                 }
             }
             Ok((rows, waiting))
+        })
+    }
+
+    fn flag_rows_below(&self, account: &str, folder: &str, below: u32, count: usize) -> Result<Vec<FlagRow>, Fault> {
+        self.read(|c| {
+            let sql = format!("{FLAG_ROWS}AND uid < ? AND pending_removal IS NULL ORDER BY uid DESC LIMIT ?");
+            let rows = c
+                .prepare_cached(&sql)?
+                .query_map(params![account, folder, below, count as i64], flag_row)?
+                .collect::<Result<_, _>>()?;
+            Ok(rows)
         })
     }
 

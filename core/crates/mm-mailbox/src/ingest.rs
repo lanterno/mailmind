@@ -24,8 +24,8 @@
 //!
 //! Each sync of an account is a flight (`flights`): one whose account is removed stops before it stores its next step.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use mm_content::mime;
 use mm_kernel::errors::Fault;
@@ -44,7 +44,7 @@ use crate::session::{
     HEADER_BATCH, HEADER_FIELDS, Headers, MailServer, MailServers, Search, ServerError, found_by_message_id,
     select_or_gone,
 };
-use crate::sync_plan::{self, FLAG_REFRESH, Scan, Step};
+use crate::sync_plan::{self, FLAG_REFRESH, OLDER_FLAG_REFRESH, Scan, Step};
 use crate::sync_ports::{
     Classifier, Envelope, Events, FlagRow, Incoming, MailboxEvent, Place, SyncAccount, SyncAccounts, SyncStore,
 };
@@ -140,6 +140,10 @@ pub struct Ingest {
     read_only: bool,
     /// What forgets a folder Undo's read finds gone from its server, where one is bound.
     folders: Option<Arc<Folders>>,
+    /// How far down each account's folder the window of older mail whose flags a sync reads again has got, where the
+    /// server can't say what changed (`sync_plan::older_window`). Kept in memory: after a restart it starts again
+    /// below the newest.
+    older_flags: Mutex<HashMap<(String, String), u32>>,
 }
 
 /// A session that logs out however the work on it ends.
@@ -258,6 +262,7 @@ impl Ingest {
             flights,
             read_only: false,
             folders: None,
+            older_flags: Mutex::default(),
         }
     }
 
@@ -299,6 +304,10 @@ impl Ingest {
         when::iso(self.clock.now())
     }
 
+    fn older_flags(&self) -> std::sync::MutexGuard<'_, HashMap<(String, String), u32>> {
+        self.older_flags.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Sync one folder, UIDVALIDITY checked: `full` scans it whole, else only UIDs above its watermark. `recent`
     /// bounds a first or whole scan to the newest N UIDs. A first scan stores the folder's newest messages and
     /// leaves the rest to `read_older`. The folder's scan_state says what the scans so far read.
@@ -319,6 +328,7 @@ impl Ingest {
         let plan =
             sync_plan::plan_folder(selected.uidvalidity, state.uidvalidity, state.watermark, state.scan, full, recent);
         if plan.reset {
+            self.older_flags().remove(&(acct.email.clone(), folder.to_owned()));
             self.store.reset_folder(&acct.email, folder, self.clock.now().micros().div_euclid(1_000_000))?;
         }
         if let Some(uidvalidity) = selected.uidvalidity.filter(|v| *v != 0) {
@@ -624,8 +634,10 @@ impl Ingest {
     }
 
     /// Read the flags of the folder's mail again and store what changed, so mail read, starred or answered in
-    /// another client shows so here. A row with a flag change still queued, or on its way out by a queued move,
-    /// keeps its own, and the folder's mark stays behind it. How many rows changed.
+    /// another client shows so here: what changed since the folder's mark where the server can say, else the newest
+    /// stored and a window of older mail that moves down the folder sync by sync, so a sweep's preview from the
+    /// stored Inbox counts older mail as it is now too. A row with a flag change still queued, or on its way out by a
+    /// queued move, keeps its own, and the folder's mark stays behind it. How many rows changed.
     fn refresh_flags(
         &self,
         s: &mut dyn MailServer,
@@ -651,7 +663,19 @@ impl Ingest {
                 Err(e) => log::warning(TAG, "SEARCH MODSEQ refused: reading the newest instead", &[], Some(e.class())),
             }
         }
-        let (rows, waiting) = self.store.flag_rows(email, folder, uids.as_deref(), FLAG_REFRESH)?;
+        let (mut rows, waiting) = self.store.flag_rows(email, folder, uids.as_deref(), FLAG_REFRESH)?;
+        let mut window = None;
+        if uids.is_none() {
+            // With nothing to say what changed, a window of the older mail too, a little further down each sync.
+            let place = (email.to_owned(), folder.to_owned());
+            let got_to = self.older_flags().get(&place).copied();
+            let newest_lowest = rows.iter().map(|r| r.uid).min();
+            if let Some(below) = sync_plan::older_window(rows.len(), newest_lowest, got_to) {
+                let older = self.store.flag_rows_below(email, folder, below, OLDER_FLAG_REFRESH)?;
+                window = Some((place, sync_plan::next_window(older.len(), older.iter().map(|r| r.uid).min())));
+                rows.extend(older);
+            }
+        }
         let mut now = BTreeMap::new();
         for batch in rows.chunks(FLAG_BATCH) {
             let asked: Vec<u32> = batch.iter().map(|r| r.uid).collect();
@@ -660,6 +684,13 @@ impl Ingest {
                 Err(e) if e.is_unreachable() => return Err(e.into()),
                 Err(_) => return Ok(0),
             }
+        }
+        // The window moves on once its flags are read; one the server didn't answer is read again.
+        if let Some((place, next)) = window {
+            match next {
+                Some(next) => self.older_flags().insert(place, next),
+                None => self.older_flags().remove(&place),
+            };
         }
         let held_back = rows.iter().any(|r| r.pending_removal || waiting.contains(&r.message_id));
         let changed: Vec<(FlagRow, [i64; 5])> = rows
