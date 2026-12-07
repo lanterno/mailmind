@@ -48,10 +48,11 @@ async function virtualPage(account: string, folder: string, grouped: boolean, of
   };
 }
 
-// A real folder, or every account's Inbox: a window of the core's view of it (listView.ts) a page at a time.
+// A real folder, or every account's Inbox: a window of the core's view of it (listView.ts) a page at a time. A window that
+// brings no rows ends the list, whatever its total said.
 async function heldPage(list: HeldList, offset: number): Promise<ListPage> {
   const { rows, total, ...sync } = await shown(list, offset, PAGE);
-  return { rows: rows.map((it) => fromFolder(it)), hasMore: offset + rows.length < total, total, ...sync };
+  return { rows: rows.map((it) => fromFolder(it)), hasMore: rows.length > 0 && offset + rows.length < total, total, ...sync };
 }
 
 const isVirtual = (folder: string) => folder.startsWith("__");

@@ -3,6 +3,12 @@
 // scrolls (data.ts), and each page is a window shown: the first opens the list again, as a list read again starts from its top,
 // and the rest are windows of that view. A view the server has let go (it holds a few per person) is opened again at the window
 // asked for.
+//
+// The server's view keeps the places the list had as it opened, and records what the page holds as it sends it. So a window
+// is a window of the view only when the page's rows still line up with it: it asks from where the last window it was served
+// ended, and the view's answer leaves it every row asked for. Otherwise (it took filed rows off its list, a window failed on its
+// way and was asked again, or the list grew shorter since it opened) the list is opened again at that window, at its places
+// now, as its route read them.
 import { post, refusalOf } from "../../lib/api/client";
 import type { PostAnswers, PostBodies } from "../../lib/api/types";
 
@@ -21,6 +27,8 @@ class Held {
   readonly rows = new Map<number, ViewRow>();
   readonly id: number;
   total: number;
+  // Where the last window the page was served of this view ended: the place a next window of it starts.
+  next = 0;
   constructor(id: number, total: number) {
     this.id = id;
     this.total = total;
@@ -43,6 +51,13 @@ class Held {
       out.push(row);
     }
     return out;
+  }
+
+  // The rows from `first` as a window shows them, the next window to start where they end.
+  served(first: number, count: number): ViewRow[] {
+    const rows = this.run(first, count);
+    this.next = first + rows.length;
+    return rows;
   }
 }
 
@@ -74,21 +89,28 @@ async function opened(key: string, list: HeldList, first: number, count: number)
   const held = new Held(a.view, a.total);
   held.take(a.batch);
   keep(key, held);
-  return { rows: held.run(first, count), total: held.total, syncing: Boolean(a.syncing), syncFailed: Boolean(a.sync_failed), catchingUp: Boolean(a.catching_up) };
+  return { rows: held.served(first, count), total: held.total, syncing: Boolean(a.syncing), syncFailed: Boolean(a.sync_failed), catchingUp: Boolean(a.catching_up) };
 }
 
 const QUIET = { syncing: false, syncFailed: false, catchingUp: false };
 
-// `count` rows of the list from `first`. The first window opens the list afresh; a later one is a window of the view open on it.
+// A later window opened afresh: it says nothing of the sync, which the first window said.
+const again = async (key: string, list: HeldList, first: number, count: number): Promise<Shown> =>
+  ({ ...(await opened(key, list, first, count)), ...QUIET });
+
+// `count` rows of the list from `first`. The first window opens the list afresh; a later one is a window of the view open on it,
+// while the page's rows line up with it.
 export async function shown(list: HeldList, first: number, count: number): Promise<Shown> {
   const key = keyOf(list);
   const held = views.get(key);
   if (first === 0 || !held) return opened(key, list, first, count);
+  if (first !== held.next) return again(key, list, first, count);
   try {
     held.take((await post("/api/view/visible", { view: held.id, first, count })).batch);
   } catch (e) {
     if (refusalOf(e)?.status !== 404) throw e;
-    return { ...(await opened(key, list, first, count)), ...QUIET };
+    return again(key, list, first, count);
   }
-  return { rows: held.run(first, count), total: held.total, ...QUIET };
+  if (held.run(first, count).length < Math.min(first + count, held.total) - first) return again(key, list, first, count);
+  return { rows: held.served(first, count), total: held.total, ...QUIET };
 }
