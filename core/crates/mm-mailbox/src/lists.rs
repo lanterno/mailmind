@@ -10,7 +10,7 @@ use mm_kernel::zone::Zone;
 use serde_json::{Map, Value, json};
 
 use crate::listing;
-use crate::ports::{AccountBook, FolderSyncs, Opened, Row, StoredLists, StoredMail};
+use crate::ports::{AccountBook, FolderSyncs, Opened, Order, Row, StoredLists, StoredMail};
 
 pub const INBOX: &str = "INBOX";
 
@@ -40,17 +40,18 @@ pub struct Paging {
 }
 
 /// A list a shell holds as a view, a window at a time (`mm_app::ListView`): one account's folder, or every account's
-/// Inbox as one. Its rows are those `messages_in` and `all_inboxes` list, in their order.
+/// Inbox as one. Its rows are those `messages_in` and `all_inboxes` list, in the order they had as it opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Held {
     Folder { account: String, folder: String },
     Inboxes,
 }
 
-/// What a held list says as it opens: how many rows it has, and how its sync went as it opened.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a held list says as it opens: its rows' order, which its windows are read in while it is held, and how its
+/// sync went as it opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opening {
-    pub total: i64,
+    pub order: Order,
     pub scan: Opened,
 }
 
@@ -215,8 +216,9 @@ impl Lists {
     }
 
     /// A held list opened: a folder's starts its sync as `messages_in`'s first page does, and the Inboxes' a first
-    /// scan of any account still to have one, as `all_inboxes` does. A view that isn't a folder (Snoozed and the
-    /// rest) is refused: it is read whole, not a window at a time.
+    /// scan of any account still to have one, as `all_inboxes` does; then its order is taken as it stands, so mail
+    /// that lands while it is held moves none of its rows. A view that isn't a folder (Snoozed and the rest) is
+    /// refused: it is read whole, not a window at a time.
     pub fn open_held(&self, list: &Held, grouped: bool) -> Result<Opening, Failure> {
         match list {
             Held::Folder { account, folder } => {
@@ -224,8 +226,7 @@ impl Lists {
                     return Err(Problem::refused("not a folder").into());
                 }
                 let scan = self.syncs.on_open(account, folder)?;
-                let total = self.stored.folder_page(account, folder, grouped, 0, 0)?.total;
-                Ok(Opening { total, scan })
+                Ok(Opening { order: self.stored.folder_order(account, folder, grouped)?, scan })
             }
             Held::Inboxes => {
                 let emails = self.accounts.emails()?;
@@ -233,21 +234,30 @@ impl Lists {
                 for email in &emails {
                     scanning |= self.syncs.scanning_first(email, INBOX)?;
                 }
-                let total = self.stored.inboxes_page(&emails, grouped, 0, 0)?.total;
-                Ok(Opening { total, scan: if scanning { Opened::Syncing } else { Opened::Done } })
+                let order = self.stored.inboxes_order(&emails, grouped)?;
+                Ok(Opening { order, scan: if scanning { Opened::Syncing } else { Opened::Done } })
             }
         }
     }
 
-    /// A held list's rows from `start` up to `end`, as its route lists them.
-    pub fn held_rows(&self, list: &Held, grouped: bool, start: i64, end: i64) -> Result<Vec<Value>, Failure> {
-        let limit = end.saturating_sub(start).max(0);
+    /// A held list's rows from `start` up to `end` of the order it took as it opened, as its route lists them now: a
+    /// conversation's row is its latest message and what all of it adds up to, as they stand. Not found where the
+    /// list no longer holds one of them (its copy filed off, or all of its conversation): the list has changed since
+    /// it opened, and is opened again.
+    pub fn held_rows(&self, list: &Held, order: &Order, start: usize, end: usize) -> Result<Vec<Value>, Failure> {
+        let placed = order.places(start, end);
         let found = match list {
-            Held::Folder { account, folder } => self.stored.folder_page(account, folder, grouped, limit, start)?,
-            Held::Inboxes => self.stored.inboxes_page(&self.accounts.emails()?, grouped, limit, start)?,
+            Held::Folder { account, folder } => self.stored.folder_placed(account, folder, placed)?,
+            Held::Inboxes => self.stored.inboxes_placed(&self.accounts.emails()?, placed)?,
         };
         let now = self.clock.now();
-        Ok(found.rows.iter().map(|r| listing::listed_item(r, grouped, now, &*self.zone)).collect())
+        found
+            .iter()
+            .map(|row| match row {
+                Some(r) => Ok(listing::listed_item(r, order.grouped(), now, &*self.zone)),
+                None => Err(Problem::not_found("This list has changed since it opened.").into()),
+            })
+            .collect()
     }
 
     /// The views that aren't folders, counted over every account, for the rail on All inboxes.

@@ -2,6 +2,7 @@
 //! (`mm-store`) and the program implement them; the Mailbox knows no other context.
 
 use std::fmt;
+use std::sync::Arc;
 
 use mm_kernel::errors::Fault;
 
@@ -99,16 +100,92 @@ pub struct Page {
     pub total: i64,
 }
 
+/// A held list's order, taken as it opened: each copy by its row number, or each conversation by its account and
+/// thread, in the order its list gives them. The row numbers stay in the core, in the view that took them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Order {
+    Copies(Vec<i64>),
+    Conversations(Vec<Conversation>),
+}
+
+/// A conversation a list holds as one row: its account's thread. Mail no thread was found for is one conversation, as
+/// its list groups it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conversation {
+    pub account: Arc<str>,
+    pub thread_id: Option<String>,
+}
+
+/// Some of an order's places, from one place on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placed<'a> {
+    Copies(&'a [i64]),
+    Conversations(&'a [Conversation]),
+}
+
+impl Order {
+    /// How many rows the list held as it opened.
+    pub fn len(&self) -> usize {
+        match self {
+            Order::Copies(pks) => pks.len(),
+            Order::Conversations(conversations) => conversations.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Whether each row is a conversation.
+    pub fn grouped(&self) -> bool {
+        matches!(self, Order::Conversations(_))
+    }
+
+    /// The places from `start` up to `end`, held to the order's ends.
+    pub fn places(&self, start: usize, end: usize) -> Placed<'_> {
+        fn cut<T>(all: &[T], start: usize, end: usize) -> &[T] {
+            let end = end.min(all.len());
+            &all[start.min(end)..end]
+        }
+        match self {
+            Order::Copies(pks) => Placed::Copies(cut(pks, start, end)),
+            Order::Conversations(conversations) => Placed::Conversations(cut(conversations, start, end)),
+        }
+    }
+}
+
+impl Placed<'_> {
+    pub fn len(&self) -> usize {
+        match self {
+            Placed::Copies(pks) => pks.len(),
+            Placed::Conversations(conversations) => conversations.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
 /// What the lists read of the database (and Attention's lists beside them). No list holds a row on its way out
 /// (`pending_removal`), and a folder's or the Inboxes' leaves out what is snoozed or muted.
 pub trait StoredLists: Send + Sync + fmt::Debug {
     /// A folder's rows, newest first, or one a conversation (its latest) if `grouped`.
     fn folder_page(&self, account: &str, folder: &str, grouped: bool, limit: i64, offset: i64) -> Result<Page, Fault>;
+    /// The order of every row `folder_page` lists, as it stands.
+    fn folder_order(&self, account: &str, folder: &str, grouped: bool) -> Result<Order, Fault>;
+    /// The row `folder_page` gives for each place, in their order: None for one the folder no longer lists (its copy
+    /// filed off, or every message of its conversation).
+    fn folder_placed(&self, account: &str, folder: &str, placed: Placed<'_>) -> Result<Vec<Option<Row>>, Fault>;
     /// The row a folder lists for one copy, by its UID there, its key, or both: of a key's two copies in one folder,
     /// the newer. None where the folder lists none, as for mail snoozed, muted or on its way out.
     fn copy_row(&self, account: &str, folder: &str, uid: Option<i64>, key: Option<i64>) -> Result<Option<Row>, Fault>;
     /// The Inboxes of `accounts` as one list, as `folder_page` gives one.
     fn inboxes_page(&self, accounts: &[String], grouped: bool, limit: i64, offset: i64) -> Result<Page, Fault>;
+    /// The order of every row `inboxes_page` lists, as it stands.
+    fn inboxes_order(&self, accounts: &[String], grouped: bool) -> Result<Order, Fault>;
+    /// The row `inboxes_page` gives for each place, as `folder_placed` gives a folder's.
+    fn inboxes_placed(&self, accounts: &[String], placed: Placed<'_>) -> Result<Vec<Option<Row>>, Fault>;
     /// What is snoozed in `accounts`, soonest wake first.
     fn snoozed_page(&self, accounts: &[String], limit: i64, offset: i64) -> Result<Page, Fault>;
     /// Each muted thread of `accounts`, by its latest message, newest first.

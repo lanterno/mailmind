@@ -1,12 +1,14 @@
 //! What the page lists, Attention's lists among them: none holds a row on its way out (`pending_removal`), and a
 //! folder's or the Inboxes' none snoozed or muted. Each read is one connection, its rows and its total read together.
 
+use std::sync::Arc;
+
 use mm_kernel::errors::Fault;
-use mm_mailbox::ports::{Page, Row, StoredLists};
+use mm_mailbox::ports::{Conversation, Order, Page, Placed, Row, StoredLists};
 use mm_mailbox::sync_plan::Scan;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, Params, ToSql, params, params_from_iter};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::db::Database;
 use crate::placeholders;
@@ -98,6 +100,109 @@ fn conversation_rows_sql(picked: &str, partition: &str) -> String {
     )
 }
 
+/// The order of every row `picked` lists, as `message_rows_sql` and `conversation_rows_sql` give them: each copy's
+/// pk, or each conversation's account and thread.
+fn order_sql(picked: &str, grouped: Option<&str>) -> String {
+    match grouped {
+        None => format!("SELECT m.pk FROM messages m WHERE {} ORDER BY m.ts DESC, m.pk DESC", listed(picked)),
+        Some(partition) => format!(
+            "SELECT account, thread_id FROM (
+               SELECT m.account, m.thread_id, m.ts, m.pk,
+                 ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY m.ts DESC, m.pk DESC) rn
+               FROM messages m WHERE {})
+             WHERE rn=1 ORDER BY ts DESC, pk DESC",
+            listed(picked)
+        ),
+    }
+}
+
+/// The rows `picked` lists for the copies a JSON list of pks names, each with `placed_at`, its place in that list.
+fn placed_copies_sql(picked: &str) -> String {
+    format!(
+        "WITH wanted AS (SELECT CAST(key AS INTEGER) AS placed_at, value AS pk FROM json_each(?))
+         SELECT w.placed_at, m.pk, m.message_key, m.uid, m.account, m.folder, m.from_addr, m.from_name, m.recipients,
+           m.subject, m.date_iso, m.ts, m.snippet, m.seen, m.flagged, m.has_attach, m.is_junk, m.bucket, m.thread_id,
+           s.importance, s.summary, s.action, s.category
+         FROM wanted w CROSS JOIN messages m ON m.pk=w.pk LEFT JOIN assessments s ON s.message_key=m.message_key
+         WHERE {}",
+        listed(picked)
+    )
+}
+
+/// The row `picked` lists for each conversation a JSON list of `[account, thread]` names, as `conversation_rows_sql`
+/// gives it, each with `placed_at`, its place in that list.
+fn placed_conversations_sql(picked: &str) -> String {
+    format!(
+        "WITH wanted AS (
+           SELECT CAST(key AS INTEGER) AS placed_at, json_extract(value, '$[0]') AS account,
+             json_extract(value, '$[1]') AS thread_id FROM json_each(?)),
+         fm AS (
+           SELECT w.placed_at, m.*, s.importance, s.summary, s.action, s.category,
+             ROW_NUMBER() OVER (PARTITION BY w.placed_at ORDER BY m.ts DESC, m.pk DESC) rn,
+             COUNT(*)        OVER (PARTITION BY w.placed_at) cnt,
+             SUM(CASE WHEN m.seen=0 THEN 1 ELSE 0 END) OVER (PARTITION BY w.placed_at) unread,
+             MAX(m.flagged)  OVER (PARTITION BY w.placed_at) any_flagged,
+             MAX(m.has_attach) OVER (PARTITION BY w.placed_at) any_attach
+           FROM wanted w CROSS JOIN messages m ON m.account=w.account AND m.thread_id IS w.thread_id
+           LEFT JOIN assessments s ON s.message_key=m.message_key
+           WHERE {})
+         SELECT fm.*, {} AS thread_count FROM fm WHERE rn=1",
+        listed(picked),
+        count_sql("fm")
+    )
+}
+
+fn order_of(c: &Connection, sql: &str, values: &[&dyn ToSql], grouped: bool) -> rusqlite::Result<Order> {
+    let mut statement = c.prepare_cached(sql)?;
+    if !grouped {
+        let pks = statement.query_map(values, |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<_>>()?;
+        return Ok(Order::Copies(pks));
+    }
+    // Each account is held once, however many conversations it has.
+    let mut accounts: Vec<Arc<str>> = Vec::new();
+    let mut conversations = Vec::new();
+    let mut found = statement.query(values)?;
+    while let Some(r) = found.next()? {
+        let account: String = r.get(0)?;
+        let account = match accounts.iter().find(|a| ***a == *account) {
+            Some(held) => held.clone(),
+            None => {
+                let held: Arc<str> = account.into();
+                accounts.push(held.clone());
+                held
+            }
+        };
+        conversations.push(Conversation { account, thread_id: r.get(1)? });
+    }
+    Ok(Order::Conversations(conversations))
+}
+
+/// The rows for `placed`, in their order, None where `picked` no longer lists one.
+fn placed_rows(
+    c: &Connection,
+    picked: &str,
+    named: &[&dyn ToSql],
+    placed: Placed<'_>,
+) -> rusqlite::Result<Vec<Option<Row>>> {
+    let (sql, wanted) = match placed {
+        Placed::Copies(pks) => (placed_copies_sql(picked), json!(pks).to_string()),
+        Placed::Conversations(conversations) => (
+            placed_conversations_sql(picked),
+            Value::Array(conversations.iter().map(|it| json!([&*it.account, it.thread_id])).collect()).to_string(),
+        ),
+    };
+    let mut values: Vec<&dyn ToSql> = vec![&wanted];
+    values.extend_from_slice(named);
+    let mut out = vec![None; placed.len()];
+    for mut row in rows_of(c, &sql, values.as_slice())? {
+        let at = row.remove("placed_at").and_then(|at| at.as_u64()).and_then(|at| usize::try_from(at).ok());
+        if let Some(slot) = at.and_then(|at| out.get_mut(at)) {
+            *slot = Some(row);
+        }
+    }
+    Ok(out)
+}
+
 /// The latest row of each thread `f` names, of those not on their way out, joined to `f`'s table (Attention's views).
 fn latest_of_thread() -> &'static str {
     "m.pk=(SELECT pk FROM messages m2 WHERE m2.account=m.account AND m2.thread_id=m.thread_id \
@@ -136,6 +241,18 @@ impl StoredLists for Database {
                 })
             }
         })
+    }
+
+    fn folder_order(&self, account: &str, folder: &str, grouped: bool) -> Result<Order, Fault> {
+        let sql = order_sql(IN_FOLDER, grouped.then_some("m.thread_id"));
+        self.read(|c| order_of(c, &sql, &[&account, &folder], grouped))
+    }
+
+    fn folder_placed(&self, account: &str, folder: &str, placed: Placed<'_>) -> Result<Vec<Option<Row>>, Fault> {
+        if placed.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.read(|c| placed_rows(c, IN_FOLDER, &[&account, &folder], placed))
     }
 
     fn copy_row(&self, account: &str, folder: &str, uid: Option<i64>, key: Option<i64>) -> Result<Option<Row>, Fault> {
@@ -183,6 +300,25 @@ impl StoredLists for Database {
                     )?,
                 })
             }
+        })
+    }
+
+    fn inboxes_order(&self, accounts: &[String], grouped: bool) -> Result<Order, Fault> {
+        let sql = order_sql(&in_inboxes(accounts.len()), grouped.then_some("m.account, m.thread_id"));
+        self.read(|c| {
+            let named: Vec<&dyn ToSql> = accounts.iter().map(|a| a as &dyn ToSql).collect();
+            order_of(c, &sql, named.as_slice(), grouped)
+        })
+    }
+
+    fn inboxes_placed(&self, accounts: &[String], placed: Placed<'_>) -> Result<Vec<Option<Row>>, Fault> {
+        if placed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let picked = in_inboxes(accounts.len());
+        self.read(|c| {
+            let named: Vec<&dyn ToSql> = accounts.iter().map(|a| a as &dyn ToSql).collect();
+            placed_rows(c, &picked, named.as_slice(), placed)
         })
     }
 

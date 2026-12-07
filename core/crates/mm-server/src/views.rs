@@ -5,10 +5,12 @@
 //! only those the page lacks, so a scroll inside what it holds asks nothing of the database. Each window is served on
 //! the request's thread, and its batch is the request's answer.
 //!
-//! A view's rows are those its route lists (`Lists::held_rows`), read by their place in the list as the page scrolls,
-//! so mail that arrives while a view is open moves what follows it by one: the page opens the list again when the
-//! event stream says it changed, as it read it again before. An App holds the last `HELD` views opened, and a view
-//! past them is gone: asked for, it is not found, and the page opens its list again.
+//! A view's rows are those its route lists, in the order the list had as the view opened (`Lists::open_held`), each
+//! conversation's included: mail that arrives while a view is open moves none of its rows, and a window is read by
+//! those places (`Lists::held_rows`), each row as it stands now. A window holding a row the list no longer has (filed
+//! off, or its whole conversation) is not found, and the page opens its list again, as it does when the event stream
+//! says the list changed. An App holds the last `HELD` views opened, and a view past them is gone: asked for, it is
+//! not found, and the page opens its list again.
 //!
 //! A view's id is counted from a place each run draws at random, so an id a page kept from before the server started
 //! again names no view of this run (and is not found) rather than another list's.
@@ -19,7 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use mm_app::{ListView, Refusal, RowSource, ViewBatch, ViewObserver};
 use mm_kernel::errors::{Failure, Fault, Problem};
 use mm_mailbox::lists::Held;
-use mm_mailbox::ports::Opened;
+use mm_mailbox::ports::{Opened, Order};
 use serde_json::{Map, Value, json};
 
 use crate::app::App;
@@ -69,18 +71,19 @@ impl ViewObserver<Value> for Heard {
     }
 }
 
-/// A held list's rows, read through the App's lists.
+/// A held list's rows, read through the App's lists in the order it took as it opened.
 struct Rows {
     app: Weak<App>,
     list: Held,
-    grouped: bool,
+    order: Order,
     heard: Arc<Heard>,
 }
 
 impl RowSource<Value> for Rows {
     fn rows(&self, start: u32, end: u32) -> Result<Vec<Value>, Refusal> {
         let app = self.app.upgrade().ok_or_else(|| Refusal::storage("the app has closed"))?;
-        app.reading.lists.held_rows(&self.list, self.grouped, start.into(), end.into()).map_err(|failure| {
+        let (start, end) = (usize::try_from(start).unwrap_or(usize::MAX), usize::try_from(end).unwrap_or(usize::MAX));
+        app.reading.lists.held_rows(&self.list, &self.order, start, end).map_err(|failure| {
             *lock(&self.heard.failure) = Some(failure);
             Refusal::storage("the list could not be read")
         })
@@ -99,9 +102,9 @@ impl Views {
     /// the list has and how its sync went as it opened, as its route's first page says.
     pub fn open(&self, app: &Arc<App>, list: Held, grouped: bool, shown: Option<(u32, u32)>) -> Result<Value, Failure> {
         let opening = app.reading.lists.open_held(&list, grouped)?;
-        let total = u32::try_from(opening.total.max(0)).unwrap_or(u32::MAX);
+        let total = u32::try_from(opening.order.len()).unwrap_or(u32::MAX);
         let heard = Arc::new(Heard::default());
-        let rows = Rows { app: Arc::downgrade(app), list, grouped, heard: heard.clone() };
+        let rows = Rows { app: Arc::downgrade(app), list, order: opening.order, heard: heard.clone() };
         let view = ListView::serving(total, Box::new(rows), heard.clone());
         let kept = Arc::new(Kept { view, heard, turn: Mutex::new(()) });
         let id = {

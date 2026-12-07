@@ -18,8 +18,8 @@ use mm_mailbox::ingest::{Progress, SyncError, Synced};
 use mm_mailbox::opening::{FolderOpening, OpeningParts, Waits};
 use mm_mailbox::opening_ports::{Background, FolderSync, InboxSync, OlderMail};
 use mm_mailbox::ports::{
-    Accounts, FolderSyncs, MailSession, MailSessions, Opened, Page, Row, SessionError, StoredLists, StoredMail,
-    ViewCounts,
+    Accounts, FolderSyncs, MailSession, MailSessions, Opened, Order, Page, Placed, Row, SessionError, StoredLists,
+    StoredMail, ViewCounts,
 };
 use mm_mailbox::session::ServerError;
 use mm_mailbox::sync_ports::{Events, MailboxEvent};
@@ -51,12 +51,28 @@ impl StoredLists for Scanned {
         Ok(Page::default())
     }
 
+    fn folder_order(&self, _: &str, _: &str, _: bool) -> Result<Order, Fault> {
+        Ok(Order::Copies(Vec::new()))
+    }
+
+    fn folder_placed(&self, _: &str, _: &str, _: Placed<'_>) -> Result<Vec<Option<Row>>, Fault> {
+        Ok(Vec::new())
+    }
+
     fn copy_row(&self, _: &str, _: &str, _: Option<i64>, _: Option<i64>) -> Result<Option<Row>, Fault> {
         Ok(None)
     }
 
     fn inboxes_page(&self, _: &[String], _: bool, _: i64, _: i64) -> Result<Page, Fault> {
         Ok(Page::default())
+    }
+
+    fn inboxes_order(&self, _: &[String], _: bool) -> Result<Order, Fault> {
+        Ok(Order::Copies(Vec::new()))
+    }
+
+    fn inboxes_placed(&self, _: &[String], _: Placed<'_>) -> Result<Vec<Option<Row>>, Fault> {
+        Ok(Vec::new())
     }
 
     fn snoozed_page(&self, _: &[String], _: i64, _: i64) -> Result<Page, Fault> {
