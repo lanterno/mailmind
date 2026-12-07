@@ -1,7 +1,9 @@
 import CoreGraphics
 import WebKit
 
-/// How much smaller a mail laid out wider than its frame is drawn, to show whole: on the Mac and on iPhone and iPad.
+/// How much smaller a mail laid out wider than its frame is drawn, to show whole, through the page's zoom: on the Mac.
+/// The iPhone and iPad reader asks the same question of the same world and lays such a mail out at its own width
+/// instead (`MailSheet.viewport` says why).
 enum FrameFit {
     /// The content world the app asks a frame's document its questions in, which the mail's page can't see or reach.
     @MainActor static let world = WKContentWorld.world(name: "mailmind-frame")

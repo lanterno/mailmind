@@ -441,7 +441,8 @@ private struct MobileFormattedMail: View {
 /// Only the one requested local document is served. Following an external link requires a separate user action.
 /// The document is given its look before WebKit reads it (`MailSheet.phoneDocument`): a mail its sender laid out
 /// (`designed`) on a white sheet in its own colours and type, a letter at a reading measure. A mail laid out wider
-/// than the screen is drawn smaller to show whole (`FrameFit`), never cut off or scrolled across.
+/// than the screen is loaded again at its own width, which WebKit draws smaller to show whole, its type with the
+/// rest (`MailSheet.viewport`), never cut off.
 private struct MobileWebDocument: UIViewRepresentable {
     let url: URL
     let answer: CoreAnswer
@@ -463,19 +464,33 @@ private struct MobileWebDocument: UIViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler {
         let document: MobileWebDocument
-        /// How wide the mail was found laid out, where wider than its frame.
-        private var own: CGFloat?
+        /// The width the document is laid out at where the mail is wider than the screen, or nil for the screen's.
+        private var laidOut: CGFloat?
         init(_ document: MobileWebDocument) { self.document = document }
 
-        /// Draw the mail smaller if it was laid out wider than the screen, or at its size again where it now fits.
+        /// Lay the mail out at its own width if it was found wider than the screen, so it is drawn smaller to show
+        /// whole, or at the screen's again where the screen is now wide enough (`MailSheet.phoneWidth`). Either
+        /// loads the document again, with the viewport that says so.
         func fit(_ view: WKWebView) {
-            Task { own = await FrameFit.fit(view, own: own) }
+            let frame = view.bounds.width
+            if laidOut != nil {
+                laidOut = MailSheet.phoneWidth(frame: frame, laidOut: laidOut, measured: nil)
+                if laidOut == nil { view.load(URLRequest(url: document.url)) }
+                return
+            }
+            Task {
+                let said = try? await view.callAsyncJavaScript(FrameFit.question, arguments: [:], in: nil,
+                                                               contentWorld: FrameFit.world)
+                // Another fit may have laid it out wider while this one asked.
+                guard laidOut == nil, let wide = MailSheet.phoneWidth(frame: view.bounds.width, laidOut: nil,
+                                                                      measured: FrameFit.width(said)) else { return }
+                laidOut = wide
+                view.load(URLRequest(url: document.url))
+            }
         }
 
-        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { fit(webView) }
-
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            // Its images have come, and one with no size given may have widened it.
+            // Laid out, with its images, and one with no size given may have widened it.
             fit(webView)
         }
 
@@ -498,7 +513,7 @@ private struct MobileWebDocument: UIViewRepresentable {
                 fields[header.name] = header.value
             }
             let body = MailSheet.phoneDocument(String(decoding: document.answer.body, as: UTF8.self),
-                                               designed: document.designed)
+                                               designed: document.designed, laidOut: laidOut)
             guard let response = HTTPURLResponse(url: document.url, statusCode: Int(document.answer.status),
                                                  httpVersion: "HTTP/1.1", headerFields: fields) else {
                 task.didFailWithError(URLError(.badServerResponse))

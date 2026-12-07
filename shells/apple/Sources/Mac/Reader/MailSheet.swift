@@ -29,8 +29,34 @@ enum MailSheet {
 
     // MARK: On iPhone and iPad
 
-    /// The viewport the screen's width sets: a mail laid out wider is drawn smaller to fit it (`FrameFit`).
-    static let viewport = #"<meta name="viewport" content="width=device-width,initial-scale=1">"#
+    /// The viewport a mail is laid out in: the screen's width, or `laidOut`, the width a mail was found laid out at
+    /// where that is wider than the screen (`phoneWidth`). WebKit lays the page out that wide and draws the whole of
+    /// it smaller to fit the screen, as it does a page made for a computer, its type with the rest. The page's zoom,
+    /// which the Mac draws such a mail smaller with (`FrameFit`), can't do that on iPhone: WebKit's text autosizing
+    /// counts the zoomed page as wider than the screen and enlarges the text of its wide blocks (a receipt's
+    /// paragraphs and item cells came out half as large again as the rest, their lines run into each other), and
+    /// turning autosizing off (`ownSizes`) leaves the text at its full size in boxes drawn smaller.
+    static func viewport(laidOut: CGFloat?) -> String {
+        let width = laidOut.map { String(Int($0.rounded(.up))) } ?? "device-width,initial-scale=1"
+        return #"<meta name="viewport" content="width="# + width + #"">"#
+    }
+
+    /// The width the iPhone and iPad reader lays a mail out at, on a screen `frame` points wide: the screen's own
+    /// (nil), or the width the mail was `measured` laid out at in it where that is wider, so it shows whole. That is
+    /// at most what fits the screen at half its size (`FrameFit.least`), and what goes past it is scrolled to. A
+    /// mail laid out at its own width (`laidOut`) keeps it, as WebKit fits it to a new width of the screen itself,
+    /// until the screen is wide enough to show it at its size, where it takes the screen's again.
+    static func phoneWidth(frame: CGFloat, laidOut: CGFloat?, measured: CGFloat?) -> CGFloat? {
+        guard frame > 0 else { return laidOut }
+        if let laidOut { return laidOut > frame + 1 ? laidOut : nil }
+        guard let measured, measured > frame + 1 else { return nil }
+        return min(measured, (frame / FrameFit.least).rounded(.down))
+    }
+
+    /// The mail's type at the sizes it gives, which WebKit's text autosizing on iPhone would otherwise enlarge where
+    /// a mail is drawn smaller to fit the screen: the page is drawn smaller as a whole, and its type keeps its
+    /// proportions.
+    static let ownSizes = "html{-webkit-text-size-adjust:100%;text-size-adjust:100%}"
 
     /// A letter's look on iPhone and iPad: the system's face at the size iOS reads at, on white as the sender saw
     /// it, its lines held to a reading measure in the middle of a wide screen.
@@ -41,18 +67,20 @@ enum MailSheet {
         + "blockquote{border-left:3px solid #ccc;margin:0 0 0 4px;padding-left:12px;color:#555}"
 
     /// A rich mail's look on iPhone and iPad: a designed one on its sheet, which takes the screen's width up to the
-    /// sheet's measure, wider than a letter's lines; a letter as `letter` sets it.
+    /// sheet's measure, wider than a letter's lines; a letter as `letter` sets it. Neither has its type enlarged.
     static func phone(designed: Bool) -> String {
-        designed ? css + "body{max-width:\(Int(measure))px;margin:0 auto}" : letter
+        (designed ? css + "body{max-width:\(Int(measure))px;margin:0 auto}" : letter) + ownSizes
     }
 
-    /// The core's document of a rich mail as the iPhone and iPad reader loads it: the viewport, then the look, in
-    /// its head, ahead of the mail's own style. The style is ours, never the mail's, and the document's policy
-    /// allows an inline style. A document with no head (a refusal the core wrote otherwise) is left as it is.
-    static func phoneDocument(_ document: String, designed: Bool) -> String {
+    /// The core's document of a rich mail as the iPhone and iPad reader loads it: the viewport, at `laidOut`'s
+    /// width where the mail is wider than the screen (`phoneWidth`), then the look, in its head, ahead of the mail's
+    /// own style. The style is ours, never the mail's, and the document's policy allows an inline style. A document
+    /// with no head (a refusal the core wrote otherwise) is left as it is.
+    static func phoneDocument(_ document: String, designed: Bool, laidOut: CGFloat? = nil) -> String {
         guard let open = document.range(of: "<head>"), let close = document.range(of: "</head>"),
               open.upperBound <= close.lowerBound else { return document }
-        return String(document[..<open.upperBound]) + viewport + String(document[open.upperBound..<close.lowerBound])
+        return String(document[..<open.upperBound]) + viewport(laidOut: laidOut)
+            + String(document[open.upperBound..<close.lowerBound])
             + "<style>\(phone(designed: designed))</style>" + String(document[close.lowerBound...])
     }
 }
