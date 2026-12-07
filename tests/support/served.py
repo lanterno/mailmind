@@ -59,7 +59,7 @@ sends: requests, and a worker's pass when it says (`work`).
 provider (fakes/oidc_server.py), and its home holds only the install's key and the people who sign in, each in a folder
 of their own with a database of their own (no MAILMIND_DB_KEY). Nobody is signed in as it starts: a test signs a person
 in (`sign_in`, app_client.py), and its requests then carry their session. It answers `clock`, `settle`, `work` (a pass
-in every open App), `check`, `asked` (the front's admin routes' names among them), `open`, which answers `open <n>`: how many people's Apps are open (`open_apps`), and `reconcile [start]`, one run of
+in every open App), `check`, `asked` (the front's admin and sign-in routes' names among them), `open`, which answers `open <n>`: how many people's Apps are open (`open_apps`), and `reconcile [start]`, one run of
 reconcile against the issuer's directory, which answers what it did (`reconcile`).
 """
 import contextlib
