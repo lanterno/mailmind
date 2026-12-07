@@ -26,7 +26,7 @@ async fn remove_task(State(app): State<Arc<App>>, request: Request) -> Response<
 
 - A handler is a plain `async fn` naming its **literal path**, a parameter only where the path has one (`/m/{*place}`,
   `/p/{place}` and `/assets/{*file}` in `routes/page.rs`). It decodes the request, calls one use case and encodes what
-  that answers: it holds no SQL and no rules of its own (`body` above is that module's helper over `posted::read`). A use case may wait on a mail server or the disk, so the
+  that answers: it holds no SQL and no rules of its own (`body` above is that module's helper over `body::fields`). A use case may wait on a mail server or the disk, so the
   handler calls it through `routes::run`, on a thread of tokio's blocking pool, never on one answering requests. `run`
   answers the use case's value as JSON, 200, and its `Failure` by the mapping below; a use case that panicked is the
   fixed 500.
@@ -35,23 +35,26 @@ async fn remove_task(State(app): State<Arc<App>>, request: Request) -> Response<
   and the perimeter's headers on every answer. Only GET and POST have routes. A method a path doesn't take goes to
   `answer::no_route`.
 - A GET reads its query string with `query::Query::parse`: each name's first value, with a blank as none. A POST reads
-  its body with `posted::read` or `body::read`: JSON whatever its Content-Type, `{}` for one with no declared length
-  or nothing in it, and anything that isn't a JSON object the `bad request` problem. A body that runs past its cap
+  its body with `body::read`, `body::fields` or, handed the body apart, `body::object`: JSON whatever its
+  Content-Type, a UTF-8 byte order mark before it allowed, `{}` for one with no declared length or nothing in it, and
+  anything that isn't a JSON object the `bad request` problem. A body that runs past its cap
   without having declared its length is a 413. An answer is written in `json::dumps`' bytes: `, ` and `: ` between
   items, everything outside printable ASCII escaped, keys in the order written.
 - An answer that isn't JSON is built with `answer::bytes`, naming its `Content-Type`. One that streams is a
   `Body::from_stream`: the event stream's `TabStream` (`routes/events.rs`), whose listener goes when the tab hangs up
   and the stream is dropped, and an export's download (`routes/export.rs`), whose file goes when its `Download` does,
   however the answer ends. A handler does what can fail before it starts one.
-- A request's fields are read by hand, in the words of `posted::Posted` and `body::Fields` (`text`, `number`, `flag`,
-  `one_of`, `list`, and `required_number` and `required_text` for what a request must give) or of `mm_server::schema`
-  (`text`, `number`, `flag`, `choice`, `dollars`, `object`, under `optional` or `required`). Text is text or nothing,
-  never a number; a number is what `as_int` reads, nothing past 2^53; a flag is true or false and nothing else. A field
+- A request's fields are read by hand, every route's in the words of one reader, `body::Fields`: `text`, `number`,
+  `flag`, `one_of`, `values` (a list as it came), `list` (a list of objects, each read as fields of its own) and
+  `required_number` and `required_text` for what a request must give; or, for a field handed on to the use case as JSON,
+  one of `body::kind`'s kinds (`text`, `number`, `flag`, `choice`, `dollars`, `object`, `any`) under `optional` or
+  `required`. Text is text or nothing, never a number; a number is what `mm_kernel::parsed::as_int` reads (a query
+  string's, `text_as_int`), nothing past 2^53 either way; a flag is true or false and nothing else. A field
   stays optional unless going without already answers `bad request`, so a use case keeps its own words for what is
   left out. A field nobody reads is ignored. What a read refuses answers the `bad request` problem (`/problems/refused`)
   with 400, GET included.
 - A field that names one of a closed set (a snooze preset, a tone, a rewrite, a verb, a decision, a mode) is read with
-  `one_of`, or `schema::choice`, against the set: the context's own where its use case checks against one
+  `one_of`, or `body::kind::choice`, against the set: the context's own where its use case checks against one
   (`mm_attention::snoozing::PRESETS`), else a list beside the route (`TONES` in `routes/assistant.rs`). A value outside
   it is the `bad request`, and one left out is still the use case's to word. The schema document names the same set
   (`SnoozePreset`), so the page has it as a type; the two are kept in step by hand.

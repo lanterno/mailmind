@@ -237,7 +237,7 @@
 - Undo is a LIFO stack in the database (`undo_entries`; `mm_mailbox::undo`; `Undo::undo_group` reaches one group wherever it stands, for Tidy's review strip),
   so it outlives a restart (decision D3). It holds 50 groups
   (`undo::UNDO_MAX`, an action alone counts as one) or 24 hours of them (`KEEP_FOR`), whichever comes first, and an entry leaves it, committed, before
-  any server is asked to reverse it. It knows nothing of what an entry means: `mm_server::app` hands it a `Reverser` for each kind, the Mailbox's in `mm_mailbox::reversal` (`Reversals`). Bulk actions push one grouped entry with children. `Undo::undo_last` tries every child, newest first; the ones it
+  any server is asked to reverse it. It knows nothing of what an entry means: `mm_server::app` hands it a `Reverser` for each kind, the Mailbox's in `mm_mailbox::reversal` (`Reversals`). Bulk actions push one grouped entry with children. The stack has one writer, `mm_mailbox::undo` (`push`, `push_many`): a snooze's, a mute's, a cleanup's and a sweep's entries go on through it too, in the write block that made their change (`mm_store::blocks::push_undo`). `Undo::undo_last` tries every child, newest first; the ones it
   couldn't reverse (a refusal, not found, a failure) go back on the stack as a smaller group, and
   the answer counts `reversed` and `failed`. When none went back it answers a `Kind::Conflict`, and with nothing to undo a `Kind::NotFound`
   (`empty`). A reversal reports a server NO as not reversed
@@ -247,7 +247,7 @@
   answers the 409 only when none of it went back. A group that partly went back says how many of its members wait
   for a full run (`waiting_for_full_run`), so the page and the Mac app say so rather than to undo again. A group id must be unique for the database's
   life: the frontend's `undoGroup()` is a UUID, since the stack outlives a page load and a restart. A sweep pushes every
-  child of its group at one write (`blocks::push_undo_many` in `mm-store`), as pushing each in turn would
+  child of its group at one write (`mm_mailbox::undo::push_many`), as pushing each in turn would
   leave the stack, and caps itself at 500 a run (`sweeping::SWEEP_MAX`), since a click waits on its Undo.
 - A kind of entry may go back a run at a time: `Reverser::together` names it and `reverse_together` takes them,
   and a group's children of that kind on one account, newest first, go to its reverser at

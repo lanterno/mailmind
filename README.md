@@ -640,7 +640,9 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   the Mac and iPhone apps alike ("Couldn’t archive — the server refused it"), and is listed where it was again, with
   the outbox panel saying why. Archive on an account with no Archive folder says so once, however many you marked.
 - **A hung server costs a click about twelve seconds, not two minutes,** for a read mark, a star or a folder change;
-  the worker keeps trying. Two processes changing your rules can't lose each other's change. One account's server
+  the worker keeps trying. Two processes changing your rules can't lose each other's change, and every part of
+  MailMind reads them one way: a rule book that won't read as rules is reported by the rules screens and stops no
+  sync, new mail still sorted as if no rule had been made. One account's server
   that never answers holds up only that account: each account's queued changes go on their own, and a body whose
   server didn't answer says so (a 502 to try again), never an error of MailMind's own. Ctrl-C or a SIGTERM stops
   `mailmind-server` as a quit does, logging its connections out.

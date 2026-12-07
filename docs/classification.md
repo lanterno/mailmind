@@ -44,7 +44,10 @@ the search's grammar and its index (`mm_store::discovery::fits`), and refuses wh
 `mm_store::curation::CurationStore` (the `RuleBook` port, the document's one writer) writes it whole, a version on,
 and a change reads, changes and writes it in one write block (`Database::write`), which takes the database's write lock
 before it reads, so two requests can't lose each other's: the second waits, then reads what the first wrote.
-The sync's classifier asks the document's version and parses it again only when that moved (`Database::rules_document`).
+Every reader reads it through that one port (`RuleBook::load`): the Screener, the rules routes, a sweep's stored plan
+(`StoredPlans`) and the sync's classifier (`sync_wiring::RuleBookClassifier`), once for each batch it sorts. A
+document that won't read as rules fails the rules routes and a plan, but stops no sync: new mail is sorted as if no
+rule had been made.
 
 A rule change classifies again the stored mail it covers (`screener::reclassify`, called by whatever adds or removes a
 rule: `Screener::rule`, a cleanup's block and Undo's `Screener::reverse_block`): each row a rule decides now or decided

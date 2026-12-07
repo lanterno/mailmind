@@ -40,7 +40,7 @@ doesn't take a method named `use` for a hook. The compiler also keeps what a cal
 are missing. First it writes the API's types and the page's limits afresh and fails if they differ from `web/src/lib/api/schema.gen.ts`
 and `limits.gen.ts`, saying to run `just gen-api`. The API's schema document is `api/openapi.json`, kept in the repo
 (nothing writes it: a route or a schema that changes is changed there, by hand, with the server's own reading of the request in
-`mm-server/src/schema.rs`), and openapi-typescript writes
+`mm-server/src/body.rs`), and openapi-typescript writes
 `schema.gen.ts` from it. `limits.gen.ts`, `LIMITS`, is what `mailmind-server page-limits` prints (`mm-server/src/page_limits.rs`): each
 limit the page holds a person to before it asks (what one message's files may come to, the rows one `/api/bulk/file` names, the copies one
 `/api/snooze` names, the length of an instruction for a drafted reply, the shortest and longest Undo Send's window may be set to, the most the AI's daily limit may be set to), as the constant its use case enforces. A send's own window comes on its answer (`undo_seconds`), and what each preference is with nothing said is `PAGE_PREFERENCE_DEFAULTS`. They are a build's, as the types are, so nothing serves them
