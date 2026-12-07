@@ -41,7 +41,10 @@ after the handshake and before LOGIN or AUTH: the first certificate an account m
 `host:port` is pinned (`Directory::tls_pin`, the account's `tls_pins`, `sha256:` of its DER bytes), and
 any other after it is a `TLSPinMismatch` (unreachable, so a move queues) with nothing
 sent. Health calls it `TLS_PIN`; `/api/accounts/trust-cert` forgets the account's pins and syncs it.
-An unsaved draft pins nothing. Every login checks the pin: IMAP's in `ImapLogin::session_for`, the outbox's in
+An unsaved draft pins nothing, and neither does a webmail person's mailbox, which provisioning wrote (`Pin::Install`):
+it is at the install's own mail server, which the install names (`MAILMIND_MAIL_HOST`) and reaches on loopback as it
+reaches Stalwart's back channel, in the clear; and Stalwart makes itself a new certificate at each start while it has
+none of Let's Encrypt's, so a pin would cut every person off at its next restart. Every login checks the pin: IMAP's in `ImapLogin::session_for`, the outbox's in
 `SmtpTransport::send`, and a tried login's outgoing server in `ServerProbe::smtp_login`.
 
 A credential goes only to its own account's servers. `/api/accounts/test` (`Connections::test`) logs a saved account in

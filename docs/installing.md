@@ -128,8 +128,10 @@ sign-in page by its public name, and comes back with a code MailMind exchanges o
 tokens; the person's password never reaches MailMind. At the first sign-in MailMind makes the person a folder, an
 encrypted database and keys of their own, and adds their mailbox, at `MAILMIND_MAIL_HOST` on its two ports, where it logs in with the person's token
 (OAUTHBEARER, over implicit TLS), never a password. So `MAILMIND_MAIL_HOST` must be a name the mail server's certificate
-holds, Let's Encrypt's once it is issued; or `127.0.0.1`, where MailMind pins the certificate the server shows, as CI
-does. Each night, and as it starts, MailMind reads Stalwart's accounts with the read-only API key (`stalwart-api-key`)
+holds, Let's Encrypt's once it is issued; or `127.0.0.1`, as CI names it, where no certificate can be verified and
+none is pinned: Stalwart makes itself a new one at each start while it has none of Let's Encrypt's (and each nightly
+backup stops and starts it), and MailMind trusts this machine's loopback there as it does for its back channel to
+Stalwart, in the clear on 8080. Each night, and as it starts, MailMind reads Stalwart's accounts with the read-only API key (`stalwart-api-key`)
 and closes or removes the people gone from it.
 
 Sessions are kept in MailMind's memory alone, so every restart, an update's among them, signs everyone out, and each
