@@ -1,11 +1,15 @@
 //! How long ago something was, as a list says it: `12m ago`, `5h ago`, `yesterday`, `Oct 05`, and a card's shorter
-//! `3d`. Each takes the moment it is now, and the person's zone where the day matters, so nothing here reads a clock.
+//! `3d`; and how soon something comes: `tomorrow 9:00 AM`. Each takes the moment it is now, and the person's
+//! zone where the day matters, so nothing here reads a clock.
 
 use crate::isoformat;
 use crate::seams::Moment;
+use crate::when::civil;
 use crate::zone::{self, Zone};
 
+const DAY: i64 = 86_400;
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /// `rel_time`: how long before `now` the time `iso` names, as a list row says it (`since`). A time with no zone is
 /// UTC's. One a month or more back, or on a day still to come, is its date, as it was written; text that is no time
@@ -50,9 +54,36 @@ pub fn ago(ts: Option<i64>, now: Moment) -> String {
     let s = (now.whole_seconds() - ts).max(0);
     if s < 3600 {
         format!("{}m", s / 60)
-    } else if s < 86_400 {
+    } else if s < DAY {
         format!("{}h", s / 3600)
     } else {
-        format!("{}d", s / 86_400)
+        format!("{}d", s / DAY)
+    }
+}
+
+/// `rel_time_future`: when the Unix time `ts` comes, after `now`: `soon` once it is past, then `in 12m`,
+/// `today 3:05 PM`, `tomorrow 9:00 AM`, `Fri 9:00 AM` within the week and `Nov 3` after. It is said in UTC, as the
+/// suites' clock (`TZ=UTC`) does.
+pub fn rel_time_future(ts: i64, now: Moment) -> String {
+    let secs = (ts * 1_000_000 - now.micros()) as f64 / 1_000_000.0;
+    if secs < 0.0 {
+        return "soon".to_owned();
+    }
+    if secs < 3600.0 {
+        return format!("in {}m", (secs / 60.0).floor() as i64);
+    }
+    let day = ts.div_euclid(DAY);
+    let days_on = day - now.whole_seconds().div_euclid(DAY);
+    let of_day = ts.rem_euclid(DAY);
+    let (hour, minute) = (of_day / 3600, of_day % 3600 / 60);
+    let clock = format!("{}:{minute:02} {}", (hour + 11) % 12 + 1, if hour < 12 { "AM" } else { "PM" });
+    match days_on {
+        0 => format!("today {clock}"),
+        1 => format!("tomorrow {clock}"),
+        d if d < 7 => format!("{} {clock}", WEEKDAYS[(day + 3).rem_euclid(7) as usize]),
+        _ => {
+            let (_, month, date) = civil(day);
+            format!("{} {date}", MONTHS[month as usize - 1])
+        }
     }
 }

@@ -4,8 +4,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use mm_kernel::ago::ago;
 use mm_kernel::errors::Fault;
+use mm_kernel::relative::ago;
 use mm_kernel::seams::{Clock, Moment};
 use serde_json::{Value, json};
 

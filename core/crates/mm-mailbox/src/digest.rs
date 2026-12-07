@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use mm_kernel::ago::rel_time;
 use mm_kernel::errors::Failure;
+use mm_kernel::relative::rel_time;
 use mm_kernel::seams::Clock;
 use mm_kernel::when::iso;
 use mm_kernel::zone::Zone;
