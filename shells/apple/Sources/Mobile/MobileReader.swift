@@ -359,7 +359,7 @@ private struct MobileFormattedMail: View {
     var body: some View {
         Group {
             if let answer, let url, answer.url == url {
-                MobileWebDocument(url: url, answer: answer.answer) { link = $0 }
+                MobileWebDocument(url: url, answer: answer.answer, designed: opened.designed) { link = $0 }
                     .id(url)
                     .modifier(MobileReadDwell(core: core, copy: copy, markedRead: markedRead))
             } else if let problem {
@@ -439,14 +439,45 @@ private struct MobileFormattedMail: View {
 
 /// WebKit receives the original response headers, including the core’s sandbox and content security policy.
 /// Only the one requested local document is served. Following an external link requires a separate user action.
+/// The document is given its look before WebKit reads it (`MailSheet.phoneDocument`): a mail its sender laid out
+/// (`designed`) on a white sheet in its own colours and type, a letter at a reading measure. A mail laid out wider
+/// than the screen is drawn smaller to show whole (`FrameFit`), never cut off or scrolled across.
 private struct MobileWebDocument: UIViewRepresentable {
     let url: URL
     let answer: CoreAnswer
+    let designed: Bool
     let link: (URL) -> Void
+
+    /// The web view, which says when its width changes: a turned device or a resized window lays the mail out again.
+    final class FrameView: WKWebView {
+        var resized: (@MainActor () -> Void)?
+        private var width: CGFloat = 0
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard bounds.width != width else { return }
+            width = bounds.width
+            resized?()
+        }
+    }
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler {
         let document: MobileWebDocument
+        /// How wide the mail was found laid out, where wider than its frame.
+        private var own: CGFloat?
         init(_ document: MobileWebDocument) { self.document = document }
+
+        /// Draw the mail smaller if it was laid out wider than the screen, or at its size again where it now fits.
+        func fit(_ view: WKWebView) {
+            Task { own = await FrameFit.fit(view, own: own) }
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { fit(webView) }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            // Its images have come, and one with no size given may have widened it.
+            fit(webView)
+        }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = action.request.url else { return .cancel }
@@ -466,9 +497,8 @@ private struct MobileWebDocument: UIViewRepresentable {
             for header in document.answer.headers where header.name.lowercased() != "content-length" {
                 fields[header.name] = header.value
             }
-            let viewport = #"<meta name="viewport" content="width=device-width,initial-scale=1">"#
-            let body = String(decoding: document.answer.body, as: UTF8.self)
-                .replacingOccurrences(of: "<head>", with: "<head>" + viewport, options: .caseInsensitive)
+            let body = MailSheet.phoneDocument(String(decoding: document.answer.body, as: UTF8.self),
+                                               designed: document.designed)
             guard let response = HTTPURLResponse(url: document.url, statusCode: Int(document.answer.status),
                                                  httpVersion: "HTTP/1.1", headerFields: fields) else {
                 task.didFailWithError(URLError(.badServerResponse))
@@ -489,8 +519,10 @@ private struct MobileWebDocument: UIViewRepresentable {
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.defaultWebpagePreferences.preferredContentMode = .mobile
         config.setURLSchemeHandler(context.coordinator, forURLScheme: FrameScheme.scheme)
-        let web = WKWebView(frame: .zero, configuration: config)
+        let web = FrameView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator
+        let coordinator = context.coordinator
+        web.resized = { [weak web] in if let web { coordinator.fit(web) } }
         web.load(URLRequest(url: url))
         return web
     }

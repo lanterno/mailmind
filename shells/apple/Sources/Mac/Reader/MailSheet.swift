@@ -26,4 +26,33 @@ enum MailSheet {
         + "overflow-wrap:break-word;display:flow-root}a{color:#0b66c3}"
         + "img{max-width:100%;height:auto;max-height:8000px}table{max-width:100%}" + heldImages
         + "blockquote{border-left:3px solid #ccc;margin:0 0 0 4px;padding-left:12px;color:#555}"
+
+    // MARK: On iPhone and iPad
+
+    /// The viewport the screen's width sets: a mail laid out wider is drawn smaller to fit it (`FrameFit`).
+    static let viewport = #"<meta name="viewport" content="width=device-width,initial-scale=1">"#
+
+    /// A letter's look on iPhone and iPad: the system's face at the size iOS reads at, on white as the sender saw
+    /// it, its lines held to a reading measure in the middle of a wide screen.
+    static let letter = "html{background:#ffffff}body{margin:0 auto;padding:16px;max-width:40em;"
+        + #"font:17px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;color:#1a1a1a;"#
+        + "overflow-wrap:break-word;display:flow-root}a{color:#0b66c3}"
+        + "img{max-width:100%;height:auto;max-height:8000px}table{max-width:100%}" + heldImages
+        + "blockquote{border-left:3px solid #ccc;margin:0 0 0 4px;padding-left:12px;color:#555}"
+
+    /// A rich mail's look on iPhone and iPad: a designed one on its sheet, which takes the screen's width up to the
+    /// sheet's measure, wider than a letter's lines; a letter as `letter` sets it.
+    static func phone(designed: Bool) -> String {
+        designed ? css + "body{max-width:\(Int(measure))px;margin:0 auto}" : letter
+    }
+
+    /// The core's document of a rich mail as the iPhone and iPad reader loads it: the viewport, then the look, in
+    /// its head, ahead of the mail's own style. The style is ours, never the mail's, and the document's policy
+    /// allows an inline style. A document with no head (a refusal the core wrote otherwise) is left as it is.
+    static func phoneDocument(_ document: String, designed: Bool) -> String {
+        guard let open = document.range(of: "<head>"), let close = document.range(of: "</head>"),
+              open.upperBound <= close.lowerBound else { return document }
+        return String(document[..<open.upperBound]) + viewport + String(document[open.upperBound..<close.lowerBound])
+            + "<style>\(phone(designed: designed))</style>" + String(document[close.lowerBound...])
+    }
 }
