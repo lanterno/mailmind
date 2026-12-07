@@ -11,8 +11,11 @@ import pytest
 
 import conftest
 import guard
+import route_tables
 import schema_document
 import served
+from api import test_http_asked_names as asked_names
+from api import test_http_declared_fields as declared_fields
 from app_client import AppClient
 from fakes.oidc_server import FakeOIDC
 
@@ -116,6 +119,30 @@ def test_each_admin_answer_is_held_to_the_schema_document(webmail):
     kept = webmail.post(RETENTION, {"days": 60})
     assert kept.status == 200, kept.body
     assert schema_document.fault_in("POST", RETENTION, 200, "application/json", json.dumps({"ok": 1}).encode())
+
+
+def test_every_name_an_admin_route_reads_is_one_the_document_declares(webmail):
+    """The front's own routes (`x-front`), which no App answers and the walk of every route (test_http_asked_names.py)
+    leaves out: each admin route is asked with a value for every field its body's schema names, and each name it reads
+    of the request is one api/openapi.json declares for it, and each it declares one it reads. A route added tomorrow is
+    walked with no edit here."""
+    admin(webmail)
+    walked = [(method, path, operation) for method, path, operation in route_tables.front_routes()
+              if path.startswith("/api/admin/")]
+    for method, path, operation in walked:
+        if method == "GET":
+            assert webmail.get(path).status == 200, path
+        else:
+            schema = declared_fields.body_schema(operation)
+            webmail.post(path, asked_names.example(schema) if schema.get("properties") else {})
+    asked = webmail.asked()
+    assert asked_names.undeclared(asked) == []
+    read = {(path, name) for _, path, part, name in asked if part == "body"}
+    unread = [(path, name) for method, path, operation in walked if method == "POST"
+              for name in asked_names.named(declared_fields.body_schema(operation)) if (path, name) not in read]
+    assert unread == []
+    # The walk read what it holds: every admin POST that takes a body asked a name of it.
+    assert {path for path, _ in read} == {LIMIT, AI_KEY, RETENTION}
 
 
 def test_a_change_without_the_sessions_token_or_with_another_persons_is_refused(webmail):
