@@ -8,9 +8,9 @@ support/served.py). This walks every route, each POST with a body it takes (test
 GET with no query, and holds each name asked to the route's request schema, or its query parameters. A name read inside
 a field's value (`draft.host`, `copies.key`) is held to that field's schema, and each name the document declares inside
 a field is held the other way, to be one its route reads: the walk gives every such field a value. A value a use case
-judges itself (an account's `credential`, a composer's `attachments` and `resume`) is handed on with only the names its
-route picked out of it (`Fields::picked`), so those are asked too. A route or a field added tomorrow is walked with no
-edit here.
+judges itself (a composer's `attachments` and `resume`) is handed on with only the names its route picked out of it
+(`Fields::picked`), so those are asked too; an account's `credential` is handed on whole (`READ_BY_A_USE_CASE`). A route
+or a field added tomorrow is walked with no edit here.
 
 A name read only on a path the walk doesn't take goes unseen; what the walk does reach is most of what a route reads,
 since a route reads its fields before it judges them."""
@@ -26,6 +26,12 @@ from fixtures import world as w
 
 # The event stream goes on until the server stops.
 GETS_LEFT_OUT = {"/api/events"}
+# Names the document declares inside a field that a use case reads, not its route: the route hands the value on whole,
+# to be judged in the use case's own words (`credential::credential_from`), so none of them is recorded as asked. A
+# credential isn't picked as a composer's files are: a webmail person's edit is refused for one that says anything at
+# all (`Directory::update_account`), a name no style reads included. test_http_declared_kinds.py holds that each is read.
+READ_BY_A_USE_CASE = {(path, f"credential.{name}") for path in ("/api/accounts/add", "/api/accounts/edit")
+                      for name in ("ref", "style", "value", "var")}
 # A query parameter's value, by its name, where its kind alone wouldn't get the route past it.
 GIVEN = {"account": w.ADA, "email": w.ADA, "addr": "lin@example.test", "q": "lin", "host": "imap.example.test",
          "part_id": "2", "group": "thread", "scope": "all", "lane": "all"}
@@ -111,10 +117,12 @@ def declared_inside(schema, outer=""):
 
 
 def unread_inside(asked):
-    """Each name declared inside a field of a POST's body that its route never asked, as (route, name)."""
+    """Each name declared inside a field of a POST's body that its route never asked, as (route, name), and the names a
+    use case reads (`READ_BY_A_USE_CASE`) that are declared and unasked."""
     read = {(schema_document.operation_for(m, p)[0], name) for m, p, part, name in asked if part == "body"}
-    return sorted({(path, name) for method, path, operation in route_tables.every_route() if method == "POST"
-                   for name in declared_inside(body_schema(operation)) if (path, name) not in read})
+    unread = {(path, name) for method, path, operation in route_tables.every_route() if method == "POST"
+              for name in declared_inside(body_schema(operation)) if (path, name) not in read}
+    return sorted(unread - READ_BY_A_USE_CASE), unread & READ_BY_A_USE_CASE
 
 
 def query_names(operation):
@@ -176,8 +184,10 @@ def test_every_name_a_route_reads_is_one_the_document_declares(app, world, ai):
     asked = walk(app, world)
     found = undeclared(asked)
     assert found == [], "names read that api/openapi.json doesn't declare:\n" + "\n".join(map(str, found))
-    unread = unread_inside(asked)
+    unread, left_to_a_use_case = unread_inside(asked)
     assert unread == [], "names api/openapi.json declares inside a field that no route read:\n" + "\n".join(map(str, unread))
+    # An entry goes once its route reads the name, or the document no longer declares it.
+    assert left_to_a_use_case == READ_BY_A_USE_CASE
     # The walk reads what it holds: every POST but the few that take no body asks a name of it, and every GET that
     # declares a parameter asks one of its query string.
     assert len({(m, p) for m, p, part, _ in asked if part == "body"}) > 60

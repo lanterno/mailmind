@@ -17,9 +17,8 @@ from api.test_http_declared_fields import REFUSED_ANYWAY, bad_request, kinds, ta
 
 ACCOUNTS = ("/api/accounts/add", "/api/accounts/edit")
 COMPOSING = ("/api/send", "/api/draft")
-# Fields inside a field that a use case reads, not the route, which hands on only the names it reads: it refuses a
-# wrong kind as it does a wrong value, in its own words (a `refused` problem), not the bad request a field's reading
-# gives. An account's credential is judged whole by `credential::credential_from`, each of its fields beside the style
+# Fields inside a field that a use case reads, not the route: it refuses a wrong kind as it does a wrong value, in its
+# own words (a `refused` problem), not the bad request a field's reading gives. An account's credential is judged whole by `credential::credential_from`, each of its fields beside the style
 # that reads it (`BESIDE`); a file a composer sends by `attachments::decode`.
 WORDED = {(path, f"credential.{name}") for path in ACCOUNTS for name in ("ref", "value", "var")} \
     | {(path, f"attachments.{name}") for path in COMPOSING for name in ("b64", "cid", "filename")}
