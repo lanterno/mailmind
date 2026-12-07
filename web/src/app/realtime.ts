@@ -38,6 +38,7 @@ export function useRealtime() {
       again("folders", gone);
       again("screener");
       again("tidy");
+      again("stats");      // the counts Curate's card and Settings show, a mark changed elsewhere among what moves them
       digestLater();
     };
     for (const topic of MAIL_CHANGED) es.addEventListener(topic, () => mail());
