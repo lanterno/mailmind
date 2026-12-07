@@ -689,6 +689,48 @@ fn a_first_scan_reads_a_smaller_opening_of_mail_past_thirty_days_and_its_preview
     assert_eq!(w.kept_whole(ADA), [1, 3, 4, 5, 6]);
 }
 
+/// An HTML newsletter dated `date`: a head of about 15 KiB of style, then forty stories in tables styled inline, each
+/// a few words of text in some 600 bytes, so its first 16 KiB reach the start of the first.
+fn newsletter(uid: u32, date: &str) -> Vec<u8> {
+    let style: String = (0..370).map(|n| format!(".c{n:03} {{ color: #333333; padding: 4px; }}\r\n")).collect();
+    let cell = "font-family: Arial, Helvetica, sans-serif; color: #333333; padding: 12px 24px; line-height: 1.5; ";
+    let stories: String = (0..40)
+        .map(|n| {
+            format!(
+                "<table role=\"presentation\" width=\"100%\"><tr><td style=\"{}\">Story {n}: the town council met on \
+                 Tuesday.</td></tr></table>",
+                cell.repeat(5)
+            )
+        })
+        .collect();
+    format!(
+        "From: Lin <lin@example.test>\r\nTo: Ada <{ADA}>\r\nSubject: News {uid}\r\nDate: {date}\r\n\
+         Message-ID: <news-{uid}@example.test>\r\nMIME-Version: 1.0\r\nContent-Type: text/html\r\n\r\n\
+         <html><head><style>\r\n{style}</style></head><body><p>View in browser</p>{stories}</body></html>\r\n"
+    )
+    .into_bytes()
+}
+
+#[test]
+fn an_older_message_whose_opening_holds_less_text_than_a_list_shows_is_read_again_unless_a_file_follows_its_text() {
+    let old = "Mon, 03 Aug 2026 09:00:00 +0000";
+    let imap = Imap::start();
+    imap.add(ADA, [(1, newsletter(1, old)), (2, dated(2, old, "The old plans, attached.", 30))]);
+    let first_16k = mm_content::mime::text_body(&imap.state.lock().unwrap().inbox[ADA][&1][..16_384]);
+    assert!(first_16k.starts_with("View in browser Story 0") && first_16k.chars().count() < 200, "{first_16k}");
+    let w = world(imap, &[ADA]);
+    w.app.syncing.sync_once();
+    let openings: Vec<String> =
+        w.imap.sent(ADA, "UID FETCH ").into_iter().filter(|c| c.contains("BODY.PEEK[]<0.")).collect();
+    // The newsletter's first 16 KiB reach a few words of its text, and more follows: it is read as far as recent mail
+    // is. The plans' text ends before the file the cut fell in, and is all there.
+    assert_eq!(openings, ["UID FETCH 1,2 (UID BODY.PEEK[]<0.16384>)", "UID FETCH 1 (UID BODY.PEEK[]<0.65536>)"]);
+    let preview = w.snippet(ADA, 1);
+    assert!(preview.starts_with("View in browser Story 0: the town council met on Tuesday. Story 1:"), "{preview}");
+    assert!(preview.chars().count() > 1000, "{preview}");
+    assert_eq!(w.snippet(ADA, 2), "The old plans, attached.");
+}
+
 #[test]
 fn a_first_sync_is_no_new_mail_and_what_comes_after_it_is() {
     let imap = Imap::start();

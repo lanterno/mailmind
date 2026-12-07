@@ -1,6 +1,6 @@
 //! A message's header fields as a sync stores them, and the text a list shows of its body.
 
-use mm_content::mime::{fields, has_invite, text_body};
+use mm_content::mime::{fields, has_invite, text_body, text_ends_in};
 
 const HEADERS: &[u8] = b"From: =?utf-8?q?Ad=C3=A1?= Lovelace <Ada@Example.TEST>\r\n\
 To: Bea <bea@example.test>, \"Cy, Esq.\" <CY@example.test>\r\n\
@@ -137,4 +137,29 @@ fn an_html_opening_cut_off_inside_a_style_a_comment_or_a_tag_keeps_none_of_it_as
     // A head whose end tag is left out still leaves the body's text, and a lone < in the text stays.
     let open_head = "Content-Type: text/html\r\n\r\n<html><head><meta charset=utf-8><body><p>Fish &lt; chips, 3 < 4";
     assert_eq!(text_body(open_head.as_bytes()), "Fish < chips, 3 < 4");
+}
+
+#[test]
+fn an_opening_cut_off_holds_all_its_text_only_where_a_part_follows_the_texts() {
+    // The text, then a file the cut fell in: all of the text is there.
+    let attached = b"Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n\
+See the plans attached.\r\n--b\r\nContent-Type: application/pdf; name=plans.pdf\r\n\
+Content-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQK";
+    assert!(text_ends_in(attached));
+    // A plain text, then the HTML it stands beside, cut off: the plain text, which is what is read, is all there.
+    let alternative = b"Content-Type: multipart/alternative; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n\
+Fish today.\r\n--b\r\nContent-Type: text/html\r\n\r\n<p>Fish";
+    assert!(text_ends_in(alternative));
+    // Cut off in the text's own part: in a message of one part, in the last part, or in HTML whose plain text comes
+    // after it, more may follow.
+    assert!(!text_ends_in(b"Content-Type: text/html\r\n\r\n<html><body><table><tr><td>Story 0: the town"));
+    assert!(!text_ends_in(b"Content-Type: text/plain\r\n\r\nDear Ada, the minutes go on"));
+    let last = b"Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: image/png; name=logo.png\r\n\
+\r\niVBORw0K\r\n--b\r\nContent-Type: text/html\r\n\r\n<p>Fish today, and";
+    assert!(!text_ends_in(last));
+    // A file named text/plain is no text: the HTML before it is all there.
+    let named = b"Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/html\r\n\r\n\
+<p>Fish today.</p>\r\n--b\r\nContent-Type: text/plain; name=notes.txt\r\n\
+Content-Disposition: attachment\r\n\r\nNotes go";
+    assert!(text_ends_in(named));
 }
