@@ -11,7 +11,8 @@
 //! - It is checked before each lending. One that has served long enough for its provider (`Keeping`: ten minutes or
 //!   200 lendings; on Proton Bridge, which allows few connections and drops them sooner, 90 seconds or 40), or that
 //!   doesn't answer a NOOP within `CHECK_SECONDS`, is closed and a new one opened: a server's idle timeout, which
-//!   RFC 3501 puts at 30 minutes at least, never meets a borrower.
+//!   RFC 3501 puts at 30 minutes at least, never meets a borrower. One kept that has served long enough is also logged
+//!   out within `SWEEP_SECONDS` of it (`retire_spent`), so none is left logged in until its next lending.
 //! - A lending starts with no folder selected: a command that needs one before the borrower selects one is refused,
 //!   as a new connection's would be, so no job acts on the folder the one before it left selected. A lending that
 //!   selected one ends with UNSELECT where the server offers it (RFC 3691; never CLOSE, which expunges), so the server
@@ -53,6 +54,8 @@ pub const LOGOUT_SECONDS: u64 = 3;
 /// What a quit waits, at most, for the LOGOUTs it sends together: a Mac whose network went away quits this soon, however
 /// many accounts it has.
 pub const QUIT_SECONDS: u64 = LOGOUT_SECONDS + 1;
+/// How often a worker logs out the kept connections that have served long enough (`KeptServers::retire_spent`).
+pub const SWEEP_SECONDS: i64 = 30;
 
 /// What a server says to a command that needs a folder selected before one is: a refusal, which mm-imap names
 /// `error`, as it names every NO and BAD.
@@ -335,6 +338,33 @@ impl KeptServers {
                 break;
             }
         }
+    }
+
+    /// Log out each connection kept, and not lent now, that has served long enough for its provider (`Keeping`),
+    /// rather than leave it logged in until the next lending finds it so: on Proton Bridge, whose connections serve 90
+    /// seconds while the periodic sync comes every five minutes, the background's would otherwise hold one of the few
+    /// connections Bridge allows for most of each wait, only to be replaced. A worker asks this every
+    /// `SWEEP_SECONDS`. Says how many it logged out.
+    pub fn retire_spent(&self) -> usize {
+        let now = self.clock.now().micros();
+        let slots: Vec<(Place, Arc<Slot>)> =
+            locked(&self.shared.slots).iter().map(|(place, slot)| (place.clone(), slot.clone())).collect();
+        let mut closed = 0;
+        for ((account, _), slot) in slots {
+            // An account no longer configured, or one that can't be read now, is left to its next lending.
+            let Ok(Some(keeping)) = self.accounts.keeping(&account) else { continue };
+            let spent = {
+                let mut kept = locked(&slot.kept);
+                let spent =
+                    kept.as_ref().is_some_and(|kept| keeping.spent(now.saturating_sub(kept.born), kept.lendings));
+                if spent { kept.take() } else { None }
+            };
+            if let Some(kept) = spent {
+                kept.close(true);
+                closed += 1;
+            }
+        }
+        closed
     }
 
     /// What it has done, and how each account's connections stand, in the accounts' order of address, the jobs'

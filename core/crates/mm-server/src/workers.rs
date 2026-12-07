@@ -27,6 +27,8 @@ const TAG: &str = "jobs";
 pub const SYNC_INTERVAL: i64 = 300;
 /// The job that reads what a first scan left of a folder's older mail.
 pub const OLDER_MAIL: &str = "older-mail";
+/// The job that logs out the kept connections that have served long enough.
+pub const KEPT: &str = "kept";
 /// The job that tries an account's server again while its trouble may pass.
 pub const RETRY: &str = "retry";
 /// Seconds between the minute's rounds: snoozes woken, follow-ups brought up to date.
@@ -242,8 +244,8 @@ pub fn expire_timing(interval: i64) -> Option<(i64, i64)> {
 }
 
 impl Workers {
-    /// Start the background work: the minute's round always, since it needs no mail server, and the
-    /// reading of a first scan's older mail, which changes nothing there; and, unless the process only reads, each
+    /// Start the background work: the minute's round always, since it needs no mail server, the reading of a first
+    /// scan's older mail, which changes nothing there, and the kept connections' sweep; and, unless the process only reads, each
     /// durable queue's worker (the change queue's), the sync, reconcile, the expiry rules and IDLE's workers.
     /// `reconcile_secs` is about how long reconcile takes to go round every account, and `expire_secs` the seconds
     /// between the expiry rules' rounds, each 0 for never.
@@ -266,6 +268,16 @@ impl Workers {
         lanes.push((
             app.jobs.add(OLDER_MAIL, mm_mailbox::syncing::OLDER_EVERY, mm_mailbox::syncing::OLDER_FIRST),
             Box::new(move || reading.read_older().map(|more| more.then_some(1)).map_err(|fault| fault.class)),
+        ));
+        // The kept connections that have served long enough, logged out rather than left to their next lending: a
+        // Proton Bridge account's background connection outlives its 90 seconds well before the next sync.
+        let keeping = app.kept.clone();
+        lanes.push((
+            app.jobs.add(KEPT, mm_mailbox::kept::SWEEP_SECONDS, mm_mailbox::kept::SWEEP_SECONDS),
+            Box::new(move || {
+                keeping.retire_spent();
+                Ok(None)
+            }),
         ));
         let mut queues: Vec<Arc<dyn Queue>> = Vec::new();
         if !read_only {
