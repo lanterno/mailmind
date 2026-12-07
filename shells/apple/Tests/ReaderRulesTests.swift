@@ -164,6 +164,28 @@ final class MailLookTests: XCTestCase {
         XCTAssertEqual(FrameFit.width(["kind": "width", "value": 650]), 650)
     }
 
+    /// On iPhone and iPad, a mail its sender laid out is a white sheet in its own type that takes the screen's
+    /// width, up to the Mac's widest; a letter reads in the system's face at iOS's size, at a reading measure. The
+    /// look goes in the head, after the viewport and ahead of anything the mail styles itself.
+    func testTheIPhoneAndIPadReaderShowsADesignedMailOnItsSheetAndALetterAtItsMeasure() {
+        let document = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><base target=\"_blank\">"
+            + "</head><body><style>td{color:#123}</style><table width=\"600\"></table></body></html>"
+        let designed = MailSheet.phoneDocument(document, designed: true)
+        XCTAssertTrue(designed.hasPrefix("<!doctype html><html lang=\"en\"><head>" + MailSheet.viewport))
+        XCTAssertTrue(designed.contains("<base target=\"_blank\"><style>" + MailSheet.css))
+        XCTAssertTrue(designed.contains("body{max-width:1040px;margin:0 auto}</style></head><body><style>td{"))
+        XCTAssertTrue(designed.contains("html{background:#ffffff}") && designed.contains("font:15px/1.5 -apple-system"))
+        let letter = MailSheet.phoneDocument(document, designed: false)
+        XCTAssertTrue(letter.contains("<style>" + MailSheet.letter + "</style></head>"))
+        XCTAssertTrue(letter.contains("max-width:40em") && letter.contains("font:17px/1.5"))
+        XCTAssertFalse(letter.contains("1040px"))
+        // A document with no head is left as the core wrote it.
+        XCTAssertEqual(MailSheet.phoneDocument("Not found", designed: true), "Not found")
+        // The Mac's sheet is the same sheet.
+        let mac = MailLook.of(html: true, designed: true, prefs: .init(), darkAppearance: true, dark: night)
+        XCTAssertTrue(mac.css.hasPrefix(MailSheet.css))
+    }
+
     func testRichMailIsDarkenedByInvertingItAndMediaBack() {
         let dark = look(html: true, colors: .dark)
         XCTAssertTrue(dark.inverted)
