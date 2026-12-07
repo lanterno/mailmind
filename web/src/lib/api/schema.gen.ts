@@ -4842,6 +4842,11 @@ export interface components {
             cc: string;
             /** Date */
             date: string;
+            /**
+             * Designed
+             * @description Whether the sender laid the mail out (a style sheet, a background of its own, a table with a width): a shell shows it on a white sheet in its own colours and type, at a wider measure. Always false for plain text.
+             */
+            designed: boolean;
             /** Draft Id */
             draft_id?: number | null;
             /** Draft Mode */
