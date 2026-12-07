@@ -664,6 +664,7 @@ impl Ingest {
             }
         }
         let (mut rows, mut waiting) = self.store.flag_rows(email, folder, uids.as_deref(), FLAG_REFRESH)?;
+        let newest = rows.len();
         let mut window = None;
         if uids.is_none() {
             // With nothing to say what changed, a window of the older mail too, a little further down each sync.
@@ -680,7 +681,8 @@ impl Ingest {
             }
         }
         let mut now = BTreeMap::new();
-        for batch in rows.chunks(FLAG_BATCH) {
+        let (first, older) = rows.split_at(newest);
+        for batch in first.chunks(FLAG_BATCH) {
             let asked: Vec<u32> = batch.iter().map(|r| r.uid).collect();
             match s.flags(&asked) {
                 Ok(found) => now.extend(found),
@@ -688,7 +690,17 @@ impl Ingest {
                 Err(_) => return Ok(0),
             }
         }
-        // The window moves on once its flags are read; one the server didn't answer is read again.
+        // A batch of the window the server refuses (one message in it it can no longer read, say) is passed over till
+        // the window comes round to it again, so it never holds back the newest, or the rest of the window.
+        for batch in older.chunks(FLAG_BATCH) {
+            let asked: Vec<u32> = batch.iter().map(|r| r.uid).collect();
+            match s.flags(&asked) {
+                Ok(found) => now.extend(found),
+                Err(e) if e.is_unreachable() => return Err(e.into()),
+                Err(e) => log::warning(TAG, "FETCH FLAGS of older mail refused: passed over", &[], Some(e.class())),
+            }
+        }
+        // The window moves on once its flags are asked.
         if let Some((place, next)) = window {
             match next {
                 Some(next) => self.older_flags().insert(place, next),
