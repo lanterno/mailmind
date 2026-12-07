@@ -321,7 +321,13 @@ def test_a_mail_laid_out_wider_than_its_column_is_drawn_smaller_to_show_whole(pa
     assert at["drawn"] <= at["box"] and at["scrolls"] <= 1, at        # whole: nothing cut off or scrolled across
     assert at["drawn"] >= at["box"] - 4, at                             # and no smaller than it needs to be
     zoom = at["drawn"] / frame.evaluate("f => f.offsetWidth")
-    assert at["height"] == pytest.approx(frame.evaluate("f => parseInt(f.style.height)") * zoom + 2, abs=2)   # its box as tall as it is drawn
+    # Its box as tall as it is drawn, once the page has drawn the height the fit asked for and its transition has run: the
+    # transform is set on the frame at once, before that.
+    def as_drawn():
+        box, height = frame.evaluate("f => [f.parentElement.getBoundingClientRect().height, parseInt(f.style.height)]")
+        return abs(box - (height * zoom + 2)) <= 2
+
+    until(page, as_drawn, "its box isn't as tall as it is drawn")
     # A column wide enough shows it at its own size again.
     page.pw.set_viewport_size({"width": 2600, "height": 900})
     until(page, lambda: frame.evaluate("f => f.style.transform") == "", "it stayed drawn smaller")
