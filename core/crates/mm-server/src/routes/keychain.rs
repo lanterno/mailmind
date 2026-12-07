@@ -16,10 +16,10 @@ use axum::routing::{get, post};
 use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::errors::{Failure, Problem};
 use mm_kernel::seams::Secret;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::schema;
+use crate::body::{Fields, kind};
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
@@ -36,12 +36,8 @@ fn kept(set: bool) -> Value {
 
 /// The secret a body gives as text under `name`, taken out of it whole, so it is wiped once kept; anything else is the
 /// `bad request` (a `str` its schema requires).
-fn typed(mut body: Map<String, Value>, name: &str) -> Result<Secret, Problem> {
-    crate::asked::ask(crate::asked::Part::Body, name);
-    match body.remove(name) {
-        Some(Value::String(typed)) => Ok(Secret::new(typed)),
-        _ => Err(Problem::bad_request()),
-    }
+fn typed(body: Fields, name: &str) -> Result<Secret, Problem> {
+    body.take_text(name).map(Secret::new)
 }
 
 /// The keys' answer: each provider the config file names a key for, in the closed set's order (`KeysKept`).
@@ -51,8 +47,8 @@ fn keys_kept(app: &App) -> Result<Value, Failure> {
 }
 
 /// The provider a body names (`AiProvider`), or the `bad request`.
-fn provider_of(body: &Map<String, Value>) -> Result<AiProvider, Problem> {
-    let named = schema::required(body, "provider", |v| schema::choice(v, &AiProvider::IDS))?;
+fn provider_of(body: &Fields) -> Result<AiProvider, Problem> {
+    let named = body.required("provider", |v| kind::choice(v, &AiProvider::IDS))?;
     named.as_str().and_then(AiProvider::parse).ok_or_else(Problem::bad_request)
 }
 

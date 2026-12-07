@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use crate::answer;
 use crate::app::App;
-use crate::posted::{self, Posted};
+use crate::body::{self, Fields};
 use crate::query::Query;
 
 pub(super) fn routes() -> Router<Arc<App>> {
@@ -72,9 +72,13 @@ async fn views(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Respons
     super::run(&app, &method, &uri, |app| app.discovery.views.listed()).await
 }
 
-fn view_change(body: &Posted) -> Result<Change, Problem> {
-    let verb = body.one_of("verb", &["create", "delete"])?;
-    let (id, name, q) = (body.text("id")?, body.text("name")?, body.text("q")?);
+fn view_change(body: &Fields) -> Result<Change, Problem> {
+    let verb = body.one_of("verb", &["create", "delete"])?.map(str::to_owned);
+    let (id, name, q) = (
+        body.text("id")?.map(str::to_owned),
+        body.text("name")?.map(str::to_owned),
+        body.text("q")?.map(str::to_owned),
+    );
     Ok(match verb.as_deref() {
         Some("create") => Change::Create { name, q },
         Some("delete") => Change::Delete { id },
@@ -85,7 +89,7 @@ fn view_change(body: &Posted) -> Result<Change, Problem> {
 /// Make a view or delete one, answering the views after.
 async fn views_post(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
     let (method, uri) = (request.method().clone(), request.uri().clone());
-    let change = match posted::read(request).await.map(|body| view_change(&body)) {
+    let change = match body::fields(request).await.map(|body| view_change(&body)) {
         Ok(Ok(change)) => change,
         Ok(Err(problem)) => return refused(problem, &method, &uri),
         Err(answer) => return *answer,
@@ -110,7 +114,7 @@ async fn contact(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Respo
 async fn known(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
     let (method, uri) = (request.method().clone(), request.uri().clone());
     let addrs: Option<Vec<Value>> =
-        match posted::read(request).await.map(|body| body.list("addrs").map(|a| a.map(<[Value]>::to_vec))) {
+        match body::fields(request).await.map(|body| body.values("addrs").map(|a| a.map(<[Value]>::to_vec))) {
             Ok(Ok(addrs)) => addrs,
             Ok(Err(problem)) => return refused(problem, &method, &uri),
             Err(answer) => return *answer,

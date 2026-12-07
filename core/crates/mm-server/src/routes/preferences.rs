@@ -18,7 +18,7 @@ use mm_kernel::errors::Problem;
 use serde_json::{Map, Value};
 
 use crate::app::App;
-use crate::schema;
+use crate::body::{Fields, kind};
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new().route("/api/preferences", get(current).post(change)).route("/api/preferences/import", post(bring_in))
@@ -61,7 +61,7 @@ async fn bring_in(
     body: Body,
 ) -> Response<Body> {
     let held = match crate::body::object(uri.path(), &headers, body).await {
-        Ok(body) => schema::required(&body, "held", schema::object),
+        Ok(body) => body.required("held", kind::object),
         Err(refused) => return *refused,
     };
     super::run(&app, &method, &uri, move |app| match held? {
@@ -134,17 +134,15 @@ fn in_force(app: &App, mut answer: Value) -> Value {
 }
 
 /// `ChangedPreferences`: each preference the body names, as its schema reads it, in the schema's order.
-fn changed(body: &Map<String, Value>) -> Result<Map<String, Value>, Problem> {
+fn changed(body: &Fields) -> Result<Map<String, Value>, Problem> {
     let mut dumped = Map::new();
     for (name, kind) in preferences::changeable() {
         match kind {
-            Kind::Seconds(_) => schema::optional(body, name, schema::number, &mut dumped)?,
-            Kind::Choice(_, words) => schema::optional(body, name, |v| schema::choice(v, words), &mut dumped)?,
-            Kind::Flag(_) => schema::optional(body, name, schema::flag, &mut dumped)?,
-            Kind::Time(_) | Kind::Model | Kind::BaseUrl | Kind::Zone => {
-                schema::optional(body, name, schema::text, &mut dumped)?
-            }
-            Kind::Dollars => schema::optional(body, name, schema::dollars, &mut dumped)?,
+            Kind::Seconds(_) => body.optional(name, kind::number, &mut dumped)?,
+            Kind::Choice(_, words) => body.optional(name, |v| kind::choice(v, words), &mut dumped)?,
+            Kind::Flag(_) => body.optional(name, kind::flag, &mut dumped)?,
+            Kind::Time(_) | Kind::Model | Kind::BaseUrl | Kind::Zone => body.optional(name, kind::text, &mut dumped)?,
+            Kind::Dollars => body.optional(name, kind::dollars, &mut dumped)?,
         }
     }
     Ok(dumped)

@@ -1,9 +1,14 @@
-//! A POST's JSON body, as a route reads it, and what each kind of field takes of it.
+//! A POST's JSON body, as every route reads it, and what each kind of field takes of it.
 //!
 //! The perimeter has judged a declared length, so a body runs past its cap only when it declared none, which is a
-//! 413. A body counts only if its length was declared and it isn't empty: otherwise it is `{}`, whatever it holds.
-//! What isn't a JSON object, and a field a schema would refuse, is the `bad request` 400. A field nobody reads is
-//! ignored.
+//! 413. A body counts only if its length was declared and it isn't empty: otherwise it is `{}`, whatever it holds. A
+//! UTF-8 byte order mark may come before its text. What isn't a JSON object, and a field a schema would refuse, is the
+//! `bad request` 400. A field nobody reads is ignored.
+//!
+//! A field is read as its schema reads it: text is text or nothing, never a number; a number is what
+//! `mm_kernel::parsed::as_int` reads as one; a flag is true or false and nothing else. A route that hands a field on
+//! as JSON (`optional`, `required`) reads it with one of the kinds in `kind`, which hand it on as the schema makes it,
+//! so `"7"` for a number goes on as 7.
 
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, Response, header};
@@ -46,14 +51,16 @@ pub async fn read(request: Request<Body>) -> Result<Fields, Unread> {
     taken(request.into_body(), cap, declared).await
 }
 
-/// The body of a POST to `path` as a JSON object, for a route that takes its own parts apart; or what the request is
-/// answered instead.
-pub async fn object(path: &str, headers: &HeaderMap, body: Body) -> Result<Map<String, Value>, Box<Response<Body>>> {
+/// The body of `request` as its fields, or what the request is answered instead.
+pub async fn fields(request: Request<Body>) -> Result<Fields, Box<Response<Body>>> {
+    read(request).await.map_err(|unread| Box::new(unread.answer()))
+}
+
+/// The body of a POST to `path` as its fields, for a route handed its parts apart; or what the request is answered
+/// instead.
+pub async fn object(path: &str, headers: &HeaderMap, body: Body) -> Result<Fields, Box<Response<Body>>> {
     let cap = usize::try_from(body_cap(&Method::POST, path)).unwrap_or(usize::MAX);
-    match taken(body, cap, headers.contains_key(header::CONTENT_LENGTH)).await {
-        Ok(Fields(fields, _)) => Ok(fields),
-        Err(unread) => Err(Box::new(unread.answer())),
-    }
+    taken(body, cap, headers.contains_key(header::CONTENT_LENGTH)).await.map_err(|unread| Box::new(unread.answer()))
 }
 
 /// A body read up to `cap` as it comes. A client that leaves before its body has come is answered as one that sent
@@ -63,7 +70,9 @@ async fn taken(body: Body, cap: usize, declared: bool) -> Result<Fields, Unread>
     if !declared || bytes.is_empty() {
         return Ok(Fields(Map::new(), asked::here()));
     }
-    match serde_json::from_slice::<Value>(&bytes) {
+    // A UTF-8 byte order mark may come before the text.
+    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+    match serde_json::from_slice::<Value>(text) {
         Ok(Value::Object(fields)) => Ok(Fields(fields, asked::here())),
         _ => Err(Unread::NotAnObject),
     }
@@ -79,6 +88,12 @@ impl Fields {
     /// What the body says for `name`, a null included; None where it says nothing.
     pub fn given(&self, name: &str) -> Option<&Value> {
         self.at(name)
+    }
+
+    /// An object one of the fields held, as fields of its own, read for the same request. Read it inside the field
+    /// that held it (`asked::inside`), so each name it is asked is `<field>.<name>`.
+    pub fn nested(&self, fields: &Map<String, Value>) -> Fields {
+        Fields(fields.clone(), self.1.clone())
     }
 
     /// A `Number | None` field: None where it is left out or null, and the `bad request` refusal where it isn't one.
@@ -109,6 +124,15 @@ impl Fields {
         self.text(name)?.ok_or_else(Problem::bad_request)
     }
 
+    /// A `str` field a request must give, taken out of the body, so what reads it holds the only copy: a secret's.
+    pub fn take_text(mut self, name: &str) -> Result<String, Problem> {
+        self.1.ask(Part::Body, name);
+        match self.0.remove(name) {
+            Some(Value::String(text)) => Ok(text),
+            _ => Err(Problem::bad_request()),
+        }
+    }
+
     /// A `Flag | None` field (`StrictBool`): true or false, else None where it is left out or null.
     pub fn flag(&self, name: &str) -> Result<Option<bool>, Problem> {
         match self.at(name) {
@@ -126,19 +150,100 @@ impl Fields {
         }
     }
 
-    /// A `list[Model] | None` field, each item read by `item`: None where it is left out or null.
-    pub fn list<T>(&self, name: &str, item: impl Fn(&Fields) -> Result<T, Problem>) -> Result<Option<Vec<T>>, Problem> {
+    /// A `list[Any] | None` field: the values as they came, None where it is left out or null.
+    pub fn values(&self, name: &str) -> Result<Option<&[Value]>, Problem> {
         match self.at(name) {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::Array(items)) => items
-                .iter()
-                .map(|one| match one {
-                    Value::Object(fields) => asked::inside(name, || item(&Fields(fields.clone(), self.1.clone()))),
-                    _ => Err(Problem::bad_request()),
-                })
-                .collect::<Result<Vec<T>, Problem>>()
-                .map(Some),
+            Some(Value::Array(items)) => Ok(Some(items)),
             Some(_) => Err(Problem::bad_request()),
         }
+    }
+
+    /// A `list[Model] | None` field, each item an object read by `item` as fields of its own, so each name it reads is
+    /// asked of the request as `name.<it>`: None where it is left out or null. An item that isn't an object is the
+    /// `bad request`.
+    pub fn list<T>(&self, name: &str, item: impl Fn(&Fields) -> Result<T, Problem>) -> Result<Option<Vec<T>>, Problem> {
+        let Some(items) = self.values(name)? else { return Ok(None) };
+        items
+            .iter()
+            .map(|one| match one {
+                Value::Object(fields) => asked::inside(name, || item(&self.nested(fields))),
+                _ => Err(Problem::bad_request()),
+            })
+            .collect::<Result<Vec<T>, Problem>>()
+            .map(Some)
+    }
+
+    /// What a field of the kind `take` reads makes of the value under `name`, into `dumped` when the body named it:
+    /// null as null, else what `take` makes of it, or `bad request`.
+    pub fn optional(
+        &self,
+        name: &str,
+        take: impl Fn(&Value) -> Option<Value>,
+        dumped: &mut Map<String, Value>,
+    ) -> Result<(), Problem> {
+        match self.at(name) {
+            None => Ok(()),
+            Some(Value::Null) => {
+                dumped.insert(name.to_owned(), Value::Null);
+                Ok(())
+            }
+            Some(given) => {
+                let taken = asked::inside(name, || take(given)).ok_or_else(Problem::bad_request)?;
+                dumped.insert(name.to_owned(), taken);
+                Ok(())
+            }
+        }
+    }
+
+    /// A field the body must name, as what `take` makes of it, or `bad request`.
+    pub fn required(&self, name: &str, take: impl Fn(&Value) -> Option<Value>) -> Result<Value, Problem> {
+        self.at(name).and_then(|value| asked::inside(name, || take(value))).ok_or_else(Problem::bad_request)
+    }
+}
+
+/// The kinds a field is read as when it is handed on as JSON (`Fields::optional`, `Fields::required`): each makes of
+/// a value what the schema makes of it, or None for one it refuses.
+pub mod kind {
+    use mm_kernel::parsed;
+    use serde_json::{Number, Value};
+
+    /// `Number`: a whole number, or what reads as one (`mm_kernel::parsed::as_int`): true is 1, 7.9 is 7, `" 7 "` is
+    /// 7; nothing past 2^53 either way.
+    pub fn number(value: &Value) -> Option<Value> {
+        parsed::as_int(value).map(Value::from)
+    }
+
+    /// `Flag`: true or false, and nothing that reads as one.
+    pub fn flag(value: &Value) -> Option<Value> {
+        value.is_boolean().then(|| value.clone())
+    }
+
+    /// `str`: text, and no number.
+    pub fn text(value: &Value) -> Option<Value> {
+        value.is_string().then(|| value.clone())
+    }
+
+    /// A `Literal` of words: one of them.
+    pub fn choice(value: &Value, words: &[&str]) -> Option<Value> {
+        value.as_str().filter(|word| words.contains(word)).map(|_| value.clone())
+    }
+
+    /// `Dollars`: a number as a page's number field sends one, as a float; true is no number, and nor is `"12"`.
+    pub fn dollars(value: &Value) -> Option<Value> {
+        match value {
+            Value::Number(n) => n.as_f64().and_then(Number::from_f64).map(Value::Number),
+            _ => None,
+        }
+    }
+
+    /// An object: the JSON object it is.
+    pub fn object(value: &Value) -> Option<Value> {
+        value.is_object().then(|| value.clone())
+    }
+
+    /// `Any`: the value as it came, for the use case to judge in its own words.
+    pub fn any(value: &Value) -> Option<Value> {
+        Some(value.clone())
     }
 }

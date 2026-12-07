@@ -9,10 +9,10 @@ use axum::extract::State;
 use axum::http::{HeaderMap, Method, Response, Uri};
 use axum::routing::post;
 use mm_kernel::errors::Problem;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::{asked, schema};
+use crate::body::Fields;
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new().route("/api/places", post(keep))
@@ -33,18 +33,13 @@ async fn keep(State(app): State<Arc<App>>, method: Method, uri: Uri, headers: He
 }
 
 /// `PlacesBody`: a list of places, each an id that is text and a route that is an object.
-fn places(body: &Map<String, Value>) -> Result<Vec<(String, Value)>, Problem> {
-    let Some(Value::Array(listed)) = schema::given(body, "places") else {
-        return Err(Problem::bad_request());
+fn places(body: &Fields) -> Result<Vec<(String, Value)>, Problem> {
+    let place = |place: &Fields| match (place.given("id"), place.given("route")) {
+        (Some(Value::String(id)), Some(route @ Value::Object(_))) => Ok((id.clone(), route.clone())),
+        _ => Err(Problem::bad_request()),
     };
-    listed
-        .iter()
-        .map(|place| {
-            let Value::Object(place) = place else { return Err(Problem::bad_request()) };
-            asked::inside("places", || match (schema::given(place, "id"), schema::given(place, "route")) {
-                (Some(Value::String(id)), Some(route @ Value::Object(_))) => Ok((id.clone(), route.clone())),
-                _ => Err(Problem::bad_request()),
-            })
-        })
-        .collect()
+    match body.given("places") {
+        Some(Value::Array(_)) => Ok(body.list("places", place)?.unwrap_or_default()),
+        _ => Err(Problem::bad_request()),
+    }
 }

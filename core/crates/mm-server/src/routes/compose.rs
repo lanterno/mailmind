@@ -18,9 +18,8 @@ use serde_json::{Map, Value, json};
 use super::reading::query;
 use crate::answer;
 use crate::app::App;
-use crate::body::{self, Fields};
+use crate::body::{self, Fields, kind};
 use crate::problem;
-use crate::schema;
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
@@ -65,11 +64,11 @@ async fn snippets_post(
 }
 
 /// `SnippetChange`: a verb, save or delete (left out is the use case's to word), a trigger and a text.
-fn snippet_change(body: &Map<String, Value>) -> Result<Map<String, Value>, Problem> {
+fn snippet_change(body: &Fields) -> Result<Map<String, Value>, Problem> {
     let mut dumped = Map::new();
-    schema::optional(body, "verb", |v| schema::choice(v, &["save", "delete"]), &mut dumped)?;
-    schema::optional(body, "trigger", schema::text, &mut dumped)?;
-    schema::optional(body, "text", schema::text, &mut dumped)?;
+    body.optional("verb", |v| kind::choice(v, &["save", "delete"]), &mut dumped)?;
+    body.optional("trigger", kind::text, &mut dumped)?;
+    body.optional("text", kind::text, &mut dumped)?;
     Ok(dumped)
 }
 

@@ -17,7 +17,7 @@ use mm_kernel::events::{Events as _, Topic};
 use serde_json::{Map, Value, json};
 
 use crate::app::App;
-use crate::schema;
+use crate::body::{Fields, kind};
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
@@ -134,56 +134,51 @@ async fn delete(
     .await
 }
 
-/// `Any`: the value as it came, for the use case to judge in its own words.
-fn taken(value: &Value) -> Option<Value> {
-    Some(value.clone())
-}
-
 /// `NamesAnAccount`: an address, or null.
-fn names_an_account(body: &Map<String, Value>) -> Result<Map<String, Value>, Problem> {
+fn names_an_account(body: &Fields) -> Result<Map<String, Value>, Problem> {
     let mut dumped = Map::new();
-    schema::optional(body, "email", schema::text, &mut dumped)?;
+    body.optional("email", kind::text, &mut dumped)?;
     Ok(dumped)
 }
 
 /// `RemoveBody`: the account to remove, and whether this Mac lets go of its mail too.
-fn remove_body(body: &Map<String, Value>) -> Result<Map<String, Value>, Problem> {
+fn remove_body(body: &Fields) -> Result<Map<String, Value>, Problem> {
     let mut dumped = names_an_account(body)?;
-    schema::optional(body, "delete_mail", schema::flag, &mut dumped)?;
+    body.optional("delete_mail", kind::flag, &mut dumped)?;
     Ok(dumped)
 }
 
 /// `AccountDraft`: an account not saved yet, its endpoints and its credential loose, as the draft's use case words
 /// what it can't take.
-fn account_draft(body: &Map<String, Value>) -> Result<Map<String, Value>, Problem> {
+fn account_draft(body: &Fields) -> Result<Map<String, Value>, Problem> {
     let mut dumped = names_an_account(body)?;
     for name in ["type", "host", "port", "smtp_host", "smtp_port"] {
-        schema::optional(body, name, taken, &mut dumped)?;
+        body.optional(name, kind::any, &mut dumped)?;
     }
     for name in ["starttls", "strip_spaces", "smtp_starttls"] {
-        schema::optional(body, name, schema::flag, &mut dumped)?;
+        body.optional(name, kind::flag, &mut dumped)?;
     }
-    schema::optional(body, "credential", taken, &mut dumped)?;
+    body.optional("credential", kind::any, &mut dumped)?;
     Ok(dumped)
 }
 
 /// `TryBody`: a saved account by its address, or else a draft, an object of `AccountDraft`'s fields.
-fn tried(body: &Map<String, Value>) -> Result<Map<String, Value>, Problem> {
+fn tried(body: &Fields) -> Result<Map<String, Value>, Problem> {
     let mut dumped = names_an_account(body)?;
     let draft = |value: &Value| match value {
-        Value::Object(draft) => account_draft(draft).ok().map(Value::Object),
+        Value::Object(draft) => account_draft(&body.nested(draft)).ok().map(Value::Object),
         _ => None,
     };
-    schema::optional(body, "draft", draft, &mut dumped)?;
+    body.optional("draft", draft, &mut dumped)?;
     Ok(dumped)
 }
 
 /// `AccountBody`: an account to add, or what an edit changes.
-fn account_body(body: &Map<String, Value>) -> Result<Map<String, Value>, Problem> {
+fn account_body(body: &Fields) -> Result<Map<String, Value>, Problem> {
     let mut dumped = account_draft(body)?;
     for name in ["alias", "signature", "trash"] {
-        schema::optional(body, name, schema::text, &mut dumped)?;
+        body.optional(name, kind::text, &mut dumped)?;
     }
-    schema::optional(body, "disabled", schema::flag, &mut dumped)?;
+    body.optional("disabled", kind::flag, &mut dumped)?;
     Ok(dumped)
 }

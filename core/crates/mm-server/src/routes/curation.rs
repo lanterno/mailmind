@@ -12,7 +12,7 @@ use mm_kernel::errors::{Failure, Fault, Problem};
 
 use crate::answer;
 use crate::app::App;
-use crate::posted::{self, Posted};
+use crate::body::{self, Fields};
 use crate::query::Query;
 
 pub(super) fn routes() -> Router<Arc<App>> {
@@ -61,10 +61,10 @@ struct RuleAsked {
     copy: Option<(i64, String, Option<i64>)>,
 }
 
-fn rule_asked(body: &Posted) -> Result<RuleAsked, Problem> {
-    let (key, folder, uid) = (body.number("key")?, body.text("folder")?, body.number("uid")?);
-    let token = body.text("token")?;
-    let verdict = body.one_of("verdict", &["keep", "block", "remove", "expire"])?;
+fn rule_asked(body: &Fields) -> Result<RuleAsked, Problem> {
+    let (key, folder, uid) = (body.number("key")?, body.text("folder")?.map(str::to_owned), body.number("uid")?);
+    let token = body.text("token")?.map(str::to_owned);
+    let verdict = body.one_of("verdict", &["keep", "block", "remove", "expire"])?.map(str::to_owned);
     let hours = body.number("hours")?;
     Ok(RuleAsked { token, verdict, hours, copy: key.map(|key| (key, folder.unwrap_or_default(), uid)) })
 }
@@ -74,7 +74,7 @@ fn rule_asked(body: &Posted) -> Result<RuleAsked, Problem> {
 /// rest answered as not yet served.
 async fn rule(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
     let (method, uri) = (request.method().clone(), request.uri().clone());
-    let asked = match posted::read(request).await.map(|body| rule_asked(&body)) {
+    let asked = match body::fields(request).await.map(|body| rule_asked(&body)) {
         Ok(Ok(asked)) => asked,
         Ok(Err(problem)) => return refused(problem, &method, &uri),
         Err(answer) => return *answer,
@@ -101,9 +101,9 @@ async fn rule(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
     }
 }
 
-fn filter_change(body: &Posted) -> Result<Change, Problem> {
-    let verb = body.one_of("verb", &["create", "update", "delete"])?;
-    let (id, q) = (body.text("id")?, body.text("q")?);
+fn filter_change(body: &Fields) -> Result<Change, Problem> {
+    let verb = body.one_of("verb", &["create", "update", "delete"])?.map(str::to_owned);
+    let (id, q) = (body.text("id")?.map(str::to_owned), body.text("q")?.map(str::to_owned));
     let (star, read) = (body.flag("star")?.unwrap_or(false), body.flag("read")?.unwrap_or(false));
     Ok(match verb.as_deref() {
         Some("create") => Change::Create { q, star, read },
@@ -116,7 +116,7 @@ fn filter_change(body: &Posted) -> Result<Change, Problem> {
 /// Make, change or delete a filter, answering the filters after.
 async fn filters(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
     let (method, uri) = (request.method().clone(), request.uri().clone());
-    let change = match posted::read(request).await.map(|body| filter_change(&body)) {
+    let change = match body::fields(request).await.map(|body| filter_change(&body)) {
         Ok(Ok(change)) => change,
         Ok(Err(problem)) => return refused(problem, &method, &uri),
         Err(answer) => return *answer,

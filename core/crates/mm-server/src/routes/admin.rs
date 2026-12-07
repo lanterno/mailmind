@@ -34,10 +34,10 @@ use mm_kernel::seams::{Clock, Moment, Secret};
 use mm_stalwart::directory::{DirectoryError, Listing, Person as Listed};
 use serde_json::{Value, json};
 
+use crate::body::{self, Fields};
 use crate::install_config::RETENTION_FLOOR;
 use crate::people::{People, PersonId};
 use crate::perimeter;
-use crate::posted::{self, Posted};
 use crate::reconcile::PeopleDirectory;
 use crate::sessions::{RateLimit, Session};
 use crate::{answer, problem};
@@ -208,7 +208,7 @@ impl Admin {
             response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(wait.seconds().max(1)));
             return response;
         }
-        let body = match posted::read(request).await {
+        let body = match body::fields(request).await {
             Ok(body) => body,
             Err(refused) => return *refused,
         };
@@ -263,7 +263,7 @@ impl Admin {
     }
 
     /// One POST's change, `seen` the directory's listing its person is found in.
-    fn change(&self, path: &str, body: &Posted, seen: &Seen) -> Result<Value, Problem> {
+    fn change(&self, path: &str, body: &Fields, seen: &Seen) -> Result<Value, Problem> {
         match path {
             LIMIT => self.set_limit(body, seen),
             AI_KEY => self.set_ai_key(body),
@@ -275,13 +275,11 @@ impl Admin {
 
     /// `POST /api/admin/people/limit`: what the person `email` names may spend on AI in a day, or with null the
     /// install's default.
-    fn set_limit(&self, body: &Posted, seen: &Seen) -> Result<Value, Problem> {
-        let email = body.text("email")?.ok_or_else(Problem::bad_request)?;
-        if !body.has("daily_limit_usd") {
-            return Err(Problem::bad_request());
-        }
-        let limit = match body.get("daily_limit_usd") {
-            None => None,
+    fn set_limit(&self, body: &Fields, seen: &Seen) -> Result<Value, Problem> {
+        let email = body.required_text("email")?.to_owned();
+        let limit = match body.given("daily_limit_usd") {
+            None => return Err(Problem::bad_request()),
+            Some(Value::Null) => None,
             Some(value) => Some(value.as_f64().ok_or_else(Problem::bad_request)?),
         };
         let email = mm_kernel::text::strip(&email);
@@ -298,8 +296,8 @@ impl Admin {
     }
 
     /// `POST /api/admin/ai-key`: the install's AI key sealed, where every person's App reads it at its next call.
-    fn set_ai_key(&self, body: &Posted) -> Result<Value, Problem> {
-        let key = Secret::new(body.text("key")?.unwrap_or_default());
+    fn set_ai_key(&self, body: &Fields) -> Result<Value, Problem> {
+        let key = Secret::new(body.text("key")?.unwrap_or_default().to_owned());
         let text = key.expose().trim();
         if text.is_empty() || text.len() > KEY_LONGEST || !text.bytes().all(|b| b.is_ascii_graphic()) {
             return Err(Problem::refused("An AI key is one line of letters, digits and punctuation."));
@@ -324,7 +322,7 @@ impl Admin {
     }
 
     /// `POST /api/admin/retention`: how many days a removed person's mail is kept, 7 at least.
-    fn set_retention(&self, body: &Posted) -> Result<Value, Problem> {
+    fn set_retention(&self, body: &Fields) -> Result<Value, Problem> {
         let days = body.required_number("days")?;
         if !(i64::from(RETENTION_FLOOR)..=RETENTION_MOST).contains(&days) {
             return Err(Problem::refused("A removed person's mail is kept at least 7 days and at most 3650."));

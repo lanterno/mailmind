@@ -44,7 +44,6 @@ pub mod query;
 pub mod reading;
 pub mod real;
 pub mod routes;
-pub mod schema;
 pub mod serve;
 // The people a webmail install serves, each in a folder and an App of their own; and what each App may touch.
 pub mod people;
@@ -55,9 +54,8 @@ pub mod reconcile;
 pub mod sessions;
 mod sync_wiring;
 mod wiring;
-// Discovery's, Curation's and Attention's use cases bound, and a POST's body as their routes read it.
+// Discovery's, Curation's and Attention's use cases bound.
 pub mod bound;
-pub mod posted;
 // What the contexts ask of the Mailbox's filing and say happened, and the background work.
 mod filing_wiring;
 mod heard;

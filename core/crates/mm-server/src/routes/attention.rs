@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::answer;
 use crate::app::App;
-use crate::posted::{self, Posted};
+use crate::body::{self, Fields};
 use mm_kernel::parsed::as_int;
 
 pub(super) fn routes() -> Router<Arc<App>> {
@@ -40,10 +40,10 @@ fn refused(problem: Problem, method: &Method, uri: &Uri) -> Response<Body> {
 /// A POST's body read as `read` reads it, or the answer that refuses it.
 async fn body<T>(
     request: Request,
-    read: impl FnOnce(&Posted) -> Result<T, Problem>,
+    read: impl FnOnce(&Fields) -> Result<T, Problem>,
 ) -> Result<(T, Method, Uri), Box<Response<Body>>> {
     let (method, uri) = (request.method().clone(), request.uri().clone());
-    match posted::read(request).await.map(|body| read(&body)) {
+    match body::fields(request).await.map(|body| read(&body)) {
         Ok(Ok(asked)) => Ok((asked, method, uri)),
         Ok(Err(problem)) => Err(Box::new(refused(problem, &method, &uri))),
         Err(answer) => Err(answer),
@@ -56,8 +56,8 @@ type ACopy = (i64, String, Option<i64>);
 /// `NamesAMessage`: the key, the folder and the uid.
 type MessageNamed = (Option<i64>, Option<String>, Option<i64>);
 
-fn names_a_message(body: &Posted) -> Result<MessageNamed, Problem> {
-    Ok((body.number("key")?, body.text("folder")?, body.number("uid")?))
+fn names_a_message(body: &Fields) -> Result<MessageNamed, Problem> {
+    Ok((body.number("key")?, body.text("folder")?.map(str::to_owned), body.number("uid")?))
 }
 
 /// `NamesAThread`: what names a message, and the account and thread id.
@@ -69,19 +69,25 @@ struct ThreadAsked {
     thread_id: Option<String>,
 }
 
-fn names_a_thread(body: &Posted) -> Result<ThreadAsked, Problem> {
+fn names_a_thread(body: &Fields) -> Result<ThreadAsked, Problem> {
     let (key, folder, uid) = names_a_message(body)?;
-    Ok(ThreadAsked { key, folder, uid, account: body.text("account")?, thread_id: body.text("thread_id")? })
+    Ok(ThreadAsked {
+        key,
+        folder,
+        uid,
+        account: body.text("account")?.map(str::to_owned),
+        thread_id: body.text("thread_id")?.map(str::to_owned),
+    })
 }
 
 /// `copies`: at most BULK_CAP of them, more being the `bad request`, never the first of them.
-fn copies(body: &Posted) -> Result<Option<Vec<ACopy>>, Problem> {
-    if body.list("copies")?.is_some_and(|listed| listed.len() > BULK_CAP) {
+fn copies(body: &Fields) -> Result<Option<Vec<ACopy>>, Problem> {
+    if body.values("copies")?.is_some_and(|listed| listed.len() > BULK_CAP) {
         return Err(Problem::bad_request());
     }
-    body.items("copies", |one| {
+    body.list("copies", |one| {
         let key = one.required_number("key")?;
-        let folder = one.text("folder")?.ok_or_else(Problem::bad_request)?;
+        let folder = one.text("folder")?.map(str::to_owned).ok_or_else(Problem::bad_request)?;
         Ok((key, folder, one.number("uid")?))
     })
 }
@@ -103,7 +109,7 @@ struct Snoozed {
     copies: Option<Vec<ACopy>>,
 }
 
-fn snoozed(body: &Posted) -> Result<Snoozed, Problem> {
+fn snoozed(body: &Fields) -> Result<Snoozed, Problem> {
     Ok(Snoozed { thread: names_a_thread(body)?, copies: copies(body)? })
 }
 
@@ -127,9 +133,9 @@ fn target(app: &App, asked: Snoozed) -> Result<Target, Fault> {
 }
 
 /// `until`: seconds, or text.
-fn until(body: &Posted) -> Result<Option<Until>, Problem> {
-    match body.get("until") {
-        None => Ok(None),
+fn until(body: &Fields) -> Result<Option<Until>, Problem> {
+    match body.given("until") {
+        None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => Ok(Some(Until::Text(text.clone()))),
         Some(given @ (Value::Number(_) | Value::Bool(_))) => {
             as_int(given).map(|s| Some(Until::Seconds(s))).ok_or_else(Problem::bad_request)
@@ -140,7 +146,14 @@ fn until(body: &Posted) -> Result<Option<Until>, Problem> {
 
 /// Hide messages until a preset or a time: a whole thread, the copies listed, or the one named.
 async fn snooze(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
-    let read = |b: &Posted| Ok((snoozed(b)?, b.one_of("preset", &PRESETS)?, until(b)?, b.text("undo_group")?));
+    let read = |b: &Fields| {
+        Ok((
+            snoozed(b)?,
+            b.one_of("preset", &PRESETS)?.map(str::to_owned),
+            until(b)?,
+            b.text("undo_group")?.map(str::to_owned),
+        ))
+    };
     let ((asked, preset, until, group), method, uri) = match body(request, read).await {
         Ok(read) => read,
         Err(answer) => return *answer,
@@ -169,7 +182,7 @@ async fn unsnooze(State(app): State<Arc<App>>, request: Request) -> Response<Bod
 /// Silence a thread, here and on its server. Marking its unread mail read there goes through a queue this server
 /// hasn't yet, so where there is any, the mute is kept here and the rest answered as not yet served.
 async fn mute(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
-    let read = |b: &Posted| Ok((names_a_thread(b)?, b.text("undo_group")?));
+    let read = |b: &Fields| Ok((names_a_thread(b)?, b.text("undo_group")?.map(str::to_owned)));
     let ((asked, group), method, uri) = match body(request, read).await {
         Ok(read) => read,
         Err(answer) => return *answer,
@@ -204,7 +217,9 @@ async fn dismiss(State(app): State<Arc<App>>, request: Request) -> Response<Body
 /// Pin a thread to the Reply Later stack; `on` false takes it off, and left out it pins.
 async fn reply_later(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
     // A null `on` was said, and isn't true.
-    let read = |b: &Posted| Ok((names_a_thread(b)?, if b.has("on") { b.flag("on")?.unwrap_or(false) } else { true }));
+    let read = |b: &Fields| {
+        Ok((names_a_thread(b)?, if b.given("on").is_some() { b.flag("on")?.unwrap_or(false) } else { true }))
+    };
     let ((asked, on), method, uri) = match body(request, read).await {
         Ok(read) => read,
         Err(answer) => return *answer,
@@ -219,7 +234,8 @@ async fn tasks(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Respons
 
 /// A task someone confirmed, from the message `key` names.
 async fn add_task(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
-    let read = |b: &Posted| Ok((names_a_message(b)?, b.text("title")?, b.text("due")?));
+    let read =
+        |b: &Fields| Ok((names_a_message(b)?, b.text("title")?.map(str::to_owned), b.text("due")?.map(str::to_owned)));
     let (((key, folder, uid), title, due), method, uri) = match body(request, read).await {
         Ok(read) => read,
         Err(answer) => return *answer,
@@ -240,7 +256,7 @@ async fn add_task(State(app): State<Arc<App>>, request: Request) -> Response<Bod
 
 /// Done, or with `done` false open again.
 async fn task_done(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
-    let read = |b: &Posted| Ok((b.required_number("id")?, b.flag("done")?));
+    let read = |b: &Fields| Ok((b.required_number("id")?, b.flag("done")?));
     let ((id, done), method, uri) = match body(request, read).await {
         Ok(read) => read,
         Err(answer) => return *answer,

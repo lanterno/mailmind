@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 
 use crate::answer;
 use crate::app::App;
-use crate::posted::{self, Posted};
+use crate::body::{self, Fields};
 use crate::problem;
 use crate::query::Query;
 
@@ -130,9 +130,9 @@ async fn ai(
 }
 
 /// The body, or what refuses it.
-async fn body_of(request: Request) -> Result<(Method, Uri, HeaderMap, Posted), Box<Response<Body>>> {
+async fn body_of(request: Request) -> Result<(Method, Uri, HeaderMap, Fields), Box<Response<Body>>> {
     let (method, uri, headers) = (request.method().clone(), request.uri().clone(), request.headers().clone());
-    let body = posted::read(request).await?;
+    let body = body::fields(request).await?;
     Ok((method, uri, headers, body))
 }
 
@@ -140,8 +140,8 @@ async fn body_of(request: Request) -> Result<(Method, Uri, HeaderMap, Posted), B
 /// `folder`, else in `folder`, else another. None where it names no key; `not found` where none is left.
 type Named = Option<(i64, Option<String>, Option<i64>)>;
 
-fn named(body: &Posted) -> Result<Named, Problem> {
-    let (key, folder, uid) = (body.number("key")?, body.text("folder")?, body.number("uid")?);
+fn named(body: &Fields) -> Result<Named, Problem> {
+    let (key, folder, uid) = (body.number("key")?, body.text("folder")?.map(str::to_owned), body.number("uid")?);
     Ok(key.map(|key| (key, folder, uid)))
 }
 
@@ -166,7 +166,12 @@ async fn summarize(State(app): State<Arc<App>>, request: Request) -> Response<Bo
         Err(answer) => return *answer,
     };
     let read = (|| -> Result<_, Problem> {
-        Ok((named(&body)?, body.text("account")?, body.text("thread_id")?, body.flag("force")?.unwrap_or(false)))
+        Ok((
+            named(&body)?,
+            body.text("account")?.map(str::to_owned),
+            body.text("thread_id")?.map(str::to_owned),
+            body.flag("force")?.unwrap_or(false),
+        ))
     })();
     let (copy, account, thread_id, force) = match read {
         Ok(read) => read,
@@ -193,11 +198,11 @@ async fn draft_reply(State(app): State<Arc<App>>, request: Request) -> Response<
     };
     let read = (|| -> Result<_, Problem> {
         let asked = ReplyAsked {
-            account: body.text("account")?,
-            thread_id: body.text("thread_id")?,
+            account: body.text("account")?.map(str::to_owned),
+            thread_id: body.text("thread_id")?.map(str::to_owned),
             pk: None,
-            tone: body.one_of("tone", &TONES)?,
-            instruction: body.text("instruction")?,
+            tone: body.one_of("tone", &TONES)?.map(str::to_owned),
+            instruction: body.text("instruction")?.map(str::to_owned),
         };
         Ok((named(&body)?, asked))
     })();
@@ -218,8 +223,13 @@ async fn rewrite(State(app): State<Arc<App>>, request: Request) -> Response<Body
         Ok(read) => read,
         Err(answer) => return *answer,
     };
-    let read =
-        (|| -> Result<_, Problem> { Ok((body.text("text")?, body.one_of("op", &REWRITE_OPS)?, body.text("lang")?)) })();
+    let read = (|| -> Result<_, Problem> {
+        Ok((
+            body.text("text")?.map(str::to_owned),
+            body.one_of("op", &REWRITE_OPS)?.map(str::to_owned),
+            body.text("lang")?.map(str::to_owned),
+        ))
+    })();
     let (text, op, lang) = match read {
         Ok(read) => read,
         Err(problem) => return refused(problem),
@@ -257,8 +267,9 @@ async fn ask(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
         Ok(read) => read,
         Err(answer) => return *answer,
     };
-    let (account, question) = match (|| -> Result<_, Problem> { Ok((body.text("account")?, body.text("question")?)) })()
-    {
+    let (account, question) = match (|| -> Result<_, Problem> {
+        Ok((body.text("account")?.map(str::to_owned), body.text("question")?.map(str::to_owned)))
+    })() {
         Ok(read) => read,
         Err(problem) => return refused(problem),
     };
@@ -275,7 +286,7 @@ async fn do_plan(State(app): State<Arc<App>>, request: Request) -> Response<Body
         Err(answer) => return *answer,
     };
     let cmd = match body.text("cmd") {
-        Ok(cmd) => cmd.map(Value::String),
+        Ok(cmd) => cmd.map(|cmd| Value::String(cmd.to_owned())),
         Err(problem) => return refused(problem),
     };
     ai(&app, (&method, &uri, &headers), ("do-plan error", "plan failed"), move |app| {
@@ -291,7 +302,9 @@ async fn do_confirm(State(app): State<Arc<App>>, request: Request) -> Response<B
         Ok(read) => read,
         Err(answer) => return *answer,
     };
-    let read = (|| -> Result<_, Problem> { Ok((body.text("plan")?, body.text("undo_group")?)) })();
+    let read = (|| -> Result<_, Problem> {
+        Ok((body.text("plan")?.map(str::to_owned), body.text("undo_group")?.map(str::to_owned)))
+    })();
     let (plan, undo_group) = match read {
         Ok((plan, undo_group)) => (plan.unwrap_or_default(), undo_group),
         Err(problem) => return refused(problem),
@@ -322,7 +335,7 @@ async fn card(
 ) -> Response<Body> {
     let (method, uri, headers) = (request.method().clone(), request.uri().clone(), request.headers().clone());
     if method == Method::POST
-        && let Err(answer) = posted::read(request).await
+        && let Err(answer) = body::fields(request).await
     {
         return *answer;
     }
@@ -378,12 +391,12 @@ async fn write_delta(State(app): State<Arc<App>>, request: Request) -> Response<
     };
     // `Number | str | None`: text as it is, and a number as `as_int` reads one.
     let read = (|| -> Result<_, Problem> {
-        let since = match body.get("since") {
-            None => None,
+        let since = match body.given("since") {
+            None | Some(Value::Null) => None,
             Some(Value::String(s)) => Some(Value::String(s.clone())),
             Some(v) => Some(json!(mm_kernel::parsed::as_int(v).ok_or_else(Problem::bad_request)?)),
         };
-        Ok((body.text("account")?.map(Value::String), since))
+        Ok((body.text("account")?.map(str::to_owned).map(Value::String), since))
     })();
     let (account, since) = match read {
         Ok(read) => read,
@@ -469,7 +482,7 @@ async fn cleanup_rationale(State(app): State<Arc<App>>, request: Request) -> Res
         Err(answer) => return *answer,
     };
     // `list[str] | None`: a list of text, or nothing.
-    let read = body.list("senders").and_then(|listed| {
+    let read = body.values("senders").and_then(|listed| {
         listed
             .map(|items| items.iter().map(|v| v.as_str().map(str::to_owned).ok_or_else(Problem::bad_request)).collect())
             .transpose()
@@ -492,7 +505,7 @@ async fn screener_suggest(State(app): State<Arc<App>>, request: Request) -> Resp
         Err(answer) => return *answer,
     };
     let account = match body.text("account") {
-        Ok(account) => account,
+        Ok(account) => account.map(str::to_owned),
         Err(problem) => return refused(problem),
     };
     ai(&app, (&method, &uri, &headers), ("screener suggest error", "suggestions failed"), move |app| {
@@ -510,7 +523,7 @@ async fn sender_summary(State(app): State<Arc<App>>, request: Request) -> Respon
         Err(answer) => return *answer,
     };
     let addr = match body.text("addr") {
-        Ok(addr) => addr,
+        Ok(addr) => addr.map(str::to_owned),
         Err(problem) => return refused(problem),
     };
     ai(&app, (&method, &uri, &headers), ("sender summary error", "summary failed"), move |app| {

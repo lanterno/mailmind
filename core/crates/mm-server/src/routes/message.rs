@@ -19,8 +19,9 @@ use serde_json::{Map, Value};
 
 use super::reading::{query, run};
 use crate::app::App;
+use crate::body::{Fields, kind};
 use crate::query::Query;
-use crate::{answer, problem, schema};
+use crate::{answer, problem};
 use mm_kernel::parsed::text_as_int;
 
 pub(super) fn routes() -> Router<Arc<App>> {
@@ -102,10 +103,10 @@ async fn sender_images(
 }
 
 /// `SenderImagesBody`: an address (left out is the use case's to word) and whether to allow it, true or false.
-fn sender_images_body(body: &Map<String, Value>) -> Result<Map<String, Value>, Problem> {
+fn sender_images_body(body: &Fields) -> Result<Map<String, Value>, Problem> {
     let mut dumped = Map::new();
-    schema::optional(body, "address", schema::text, &mut dumped)?;
-    dumped.insert("allow".to_owned(), schema::required(body, "allow", schema::flag)?);
+    body.optional("address", kind::text, &mut dumped)?;
+    dumped.insert("allow".to_owned(), body.required("allow", kind::flag)?);
     Ok(dumped)
 }
 
