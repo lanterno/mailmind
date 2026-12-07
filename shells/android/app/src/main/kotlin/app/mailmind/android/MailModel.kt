@@ -120,8 +120,11 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun more() = withMail({ page(query, folder, folderAccount, this@MailModel.page.rows.size) }) { next ->
-        page = next.copy(rows = (page.rows + next.rows).distinctBy(MailRow::copy))
+    fun more() {
+        val offset = page.rows.size
+        withMail({ page(query, folder, folderAccount, offset) }) { next ->
+            page = next.copy(rows = (page.rows + next.rows).distinctBy(MailRow::copy))
+        }
     }
 
     fun loadFolders(account: String, after: () -> Unit) =
