@@ -1,8 +1,8 @@
 """The page's lists held as the core's views, over HTTP (`/api/view/open`, `/api/view/visible`, `/api/view/close`): a
 folder of one account or every account's Inbox, its rows those its route lists, in its order; the rows shown and a page
-of 50 on each side held, and only those the page lacks sent; a view let go, past the 16 an App holds or from before the
-server started again, not found; and a window that asks too much, a view that isn't a folder or a body that names no
-list, refused."""
+of 50 on each side held, and only those the page lacks sent; how its folder's sync went as it opened; a view let go,
+past the 16 an App holds or from before the server started again, not found; and a window that asks too much, a view
+that isn't a folder or a body that names no list, refused."""
 from urllib.parse import quote
 
 import pytest
@@ -76,6 +76,37 @@ def test_a_view_says_how_its_folders_sync_went_as_its_route_does(app):
     view = opened(app, list="folder", account=w.ADA, folder="INBOX")
     for flag in ("syncing", "sync_failed", "catching_up"):
         assert view.get(flag) == route.get(flag)
+
+
+def naming(folder):
+    """A fault's `when`: an IMAP command whose arguments name `folder`."""
+    return lambda args: any(folder in a for a in args)
+
+
+def test_a_view_of_a_folder_whose_first_scan_failed_says_so(app, world):
+    world.server.fail("EXAMINE", user=w.ADA, when=naming("Junk"))
+    view = opened(app, list="folder", account=w.ADA, folder="Junk")
+    assert view.get("sync_failed") is True and "syncing" not in view and "catching_up" not in view
+
+
+def test_a_view_of_a_folder_still_on_its_first_scan_says_its_syncing(app, world):
+    world.server.hold("EXAMINE", user=w.ADA, when=naming("Junk"))
+    try:
+        view = opened(app, list="folder", account=w.ADA, folder="Junk")     # after the first scan's wait
+        assert view.get("syncing") is True and "sync_failed" not in view
+    finally:
+        world.server.let_go()
+        app.settle()
+
+
+def test_a_view_of_a_folder_read_before_says_its_catching_up_while_the_catch_up_runs(app, world):
+    world.server.hold("EXAMINE", user=w.ADA, when=naming("Archive"))
+    try:
+        view = opened(app, list="folder", account=w.ADA, folder="Archive")  # a folder no open has caught up this run
+        assert view.get("catching_up") is True and "syncing" not in view
+    finally:
+        world.server.let_go()
+        app.settle()
 
 
 def test_a_view_let_go_is_not_found(app):
