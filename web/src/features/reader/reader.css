@@ -50,8 +50,10 @@
   body .reader{max-width:none;padding:0 0 72px;container:pane / inline-size}
   body .reader>:not(.rd-actions){width:min(var(--measure),calc(100% - 64px));margin-inline:auto}
   /* a mail its sender laid out takes a wider column, whatever a letter's lines are set to: most are 600 to 700 wide and stand in
-     its middle, and one that follows its frame's width stops at 1040, as the Mac's reader has it */
-  body .reader:has(>.rd-frame[data-designed])>:not(.rd-actions){width:min(1040px,calc(100% - 64px))}
+     its middle, and one that follows its frame's width stops at 1040, as the Mac's reader has it. A conversation takes it when
+     its latest message, the one open as it opens, was laid out, as the Mac's does */
+  body .reader:has(>.rd-frame[data-designed])>:not(.rd-actions),
+  body .reader:has(>.thread>.tmsg:last-child>.tmsg-body .rd-frame[data-designed])>:not(.rd-actions){width:min(1040px,calc(100% - 64px))}
   body .rd-actions{position:sticky;top:0;z-index:3;height:52px;margin:0 0 24px;padding:0 10px;gap:2px;
     flex-wrap:nowrap;align-items:center;overflow:hidden;background:var(--grain),var(--panel);border-bottom:1px solid var(--line)}
   body .rd-actions .cab{flex:none;padding:8px}
