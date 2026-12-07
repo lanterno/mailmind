@@ -3303,6 +3303,8 @@ extension API {
         public var blockedImages: Int
         public var cc: String
         public var date: String
+        /// Whether the sender laid the mail out (a style sheet, a background of its own, a table with a width): a shell shows it on a white sheet in its own colours and type, at a wider measure. Always false for plain text.
+        public var designed: Bool
         public var draftId: Int?
         public var draftMode: String?
         public var folder: String
@@ -3328,13 +3330,14 @@ extension API {
         public var to: String
         public var uid: Int
 
-        public init(account: String, attachments: [AttachmentPart], blockedCssUrls: Int, blockedImages: Int, cc: String, date: String, draftId: Int? = nil, draftMode: String? = nil, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasHtml: Bool, html: String? = nil, imagesAllowed: Bool, inReplyTo: String? = nil, invite: Invite? = nil, invitePart: String? = nil, isDraft: Bool? = nil, key: Int, messageId: String? = nil, ok: Bool, references: String? = nil, replyDraft: ReplyDraft? = nil, replyTo: String, sender: SenderFacts? = nil, subject: String? = nil, text: String? = nil, threadId: String? = nil, to: String, uid: Int) {
+        public init(account: String, attachments: [AttachmentPart], blockedCssUrls: Int, blockedImages: Int, cc: String, date: String, designed: Bool, draftId: Int? = nil, draftMode: String? = nil, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasHtml: Bool, html: String? = nil, imagesAllowed: Bool, inReplyTo: String? = nil, invite: Invite? = nil, invitePart: String? = nil, isDraft: Bool? = nil, key: Int, messageId: String? = nil, ok: Bool, references: String? = nil, replyDraft: ReplyDraft? = nil, replyTo: String, sender: SenderFacts? = nil, subject: String? = nil, text: String? = nil, threadId: String? = nil, to: String, uid: Int) {
             self.account = account
             self.attachments = attachments
             self.blockedCssUrls = blockedCssUrls
             self.blockedImages = blockedImages
             self.cc = cc
             self.date = date
+            self.designed = designed
             self.draftId = draftId
             self.draftMode = draftMode
             self.folder = folder
@@ -3368,6 +3371,7 @@ extension API {
             case blockedImages = "blocked_images"
             case cc
             case date
+            case designed
             case draftId = "draft_id"
             case draftMode = "draft_mode"
             case folder
@@ -3395,8 +3399,8 @@ extension API {
         }
 
         /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["account", "attachments", "blocked_css_urls", "blocked_images", "cc", "date", "draft_id", "draft_mode", "folder", "from_addr", "from_name", "has_html", "html", "images_allowed", "in_reply_to", "invite", "invite_part", "is_draft", "key", "message_id", "ok", "references", "reply_draft", "reply_to", "sender", "subject", "text", "thread_id", "to", "uid"]
-        static let required: Set<String> = ["account", "attachments", "blocked_css_urls", "blocked_images", "cc", "date", "folder", "from_addr", "from_name", "has_html", "html", "images_allowed", "in_reply_to", "invite", "invite_part", "key", "message_id", "ok", "references", "reply_to", "sender", "subject", "text", "thread_id", "to", "uid"]
+        static let named: Set<String> = ["account", "attachments", "blocked_css_urls", "blocked_images", "cc", "date", "designed", "draft_id", "draft_mode", "folder", "from_addr", "from_name", "has_html", "html", "images_allowed", "in_reply_to", "invite", "invite_part", "is_draft", "key", "message_id", "ok", "references", "reply_draft", "reply_to", "sender", "subject", "text", "thread_id", "to", "uid"]
+        static let required: Set<String> = ["account", "attachments", "blocked_css_urls", "blocked_images", "cc", "date", "designed", "folder", "from_addr", "from_name", "has_html", "html", "images_allowed", "in_reply_to", "invite", "invite_part", "key", "message_id", "ok", "references", "reply_to", "sender", "subject", "text", "thread_id", "to", "uid"]
     }
 
     /// The models a provider lists that a person may choose, sorted, and the one it asks unless they choose (None where they
