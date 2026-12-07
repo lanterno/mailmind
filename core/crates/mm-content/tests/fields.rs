@@ -127,6 +127,13 @@ fn an_html_opening_cut_off_inside_a_style_a_comment_or_a_tag_keeps_none_of_it_as
     // In a tag, its name and attributes are no text either.
     let tagged = format!("{head}</head><body><p>Fish today</p><td style=\"color: red; font-family");
     assert_eq!(text_body(tagged.as_bytes()), "Fish today");
+    // In a noembed or noframes, which the reader hides, none of it; in a noscript, which it shows, what it reached.
+    let noembed = format!("{head}</head><body><p>Fish today</p><noembed>No plugin, so read");
+    assert_eq!(text_body(noembed.as_bytes()), "Fish today");
+    let noframes = format!("{head}</head><body><p>Fish today</p><noframes>No frames, so read");
+    assert_eq!(text_body(noframes.as_bytes()), "Fish today");
+    let noscript = format!("{head}</head><body><p>Fish today</p><noscript><p>and chips");
+    assert_eq!(text_body(noscript.as_bytes()), "Fish today and chips");
     // A head whose end tag is left out still leaves the body's text, and a lone < in the text stays.
     let open_head = "Content-Type: text/html\r\n\r\n<html><head><meta charset=utf-8><body><p>Fish &lt; chips, 3 < 4";
     assert_eq!(text_body(open_head.as_bytes()), "Fish < chips, 3 < 4");
