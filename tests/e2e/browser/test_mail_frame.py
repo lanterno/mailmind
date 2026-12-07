@@ -329,6 +329,31 @@ def test_a_mail_laid_out_wider_than_its_column_is_drawn_smaller_to_show_whole(pa
     clean(page)
 
 
+# A banner that follows its frame's width and sticks out past it by its padding at any width.
+FLUID = '<div style="width:100%;padding:20px;background:#f4efe6">A banner as wide as its frame, and its padding past it</div>'
+
+
+def zoom_of(frame):
+    transform = frame.evaluate("f => f.style.transform")
+    return float(transform[len("scale("):-1]) if transform else 1.0
+
+
+def test_a_mail_that_follows_its_frames_width_is_drawn_no_smaller_however_often_it_is_fitted(page, world):
+    pk, key = arrives(world, FLUID)
+    frame = reading(page, key)
+    until(page, lambda: frame.evaluate("f => parseInt(f.style.height) > 0"), "the frame was never sized")
+    page.wait_for_timeout(200)
+    settled = zoom_of(frame)
+    assert settled > 0.9, settled
+    # Each width step fits it again: the window narrower and wider, and back.
+    for width in (1400, 1360, 1500, 1420, 1600, 1440):
+        page.pw.set_viewport_size({"width": width, "height": 900})
+        page.wait_for_timeout(80)
+    page.wait_for_timeout(200)
+    assert zoom_of(frame) == pytest.approx(settled, abs=0.005)
+    clean(page)
+
+
 def test_a_mail_that_fits_its_column_is_drawn_at_its_size(page, world):
     pk, key = arrives(world, RECEIPT)
     frame = reading(page, key)
