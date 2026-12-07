@@ -234,10 +234,11 @@ struct RemoveAccount: View {
     }
 
     /// Said while its mail here is to go: the copies an upgrade or Start Fresh kept aren't touched. An upgrade's copy
-    /// gives way to newer ones in time; a copy Start Fresh kept is never replaced, and stays until a person deletes it.
+    /// gives way to newer ones only as MailMind upgrades; a copy Start Fresh kept is never replaced, and stays until a
+    /// person deletes it. So it says how to remove them now.
     static let backups = String(localized: """
-        Copies of its mail in MailMind’s backups folder stay there: newer backups replace them in time, and a copy \
-        Start Fresh kept stays until you delete it.
+        Copies of its mail in MailMind’s backups folder stay there: newer backups replace them as MailMind upgrades, \
+        and a copy Start Fresh kept stays until you delete it. To remove them now, delete the files in that folder.
         """)
 }
 
