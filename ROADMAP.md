@@ -65,6 +65,12 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 - **A laid-out mail's own look in the page and on iPhone and iPad** · medium value · effort M · [#77](https://github.com/lanterno/mailmind/issues/77) — the Mac reader shows a
   mail its sender laid out on a white sheet in its own colours and type, wider, and drawn smaller when wider than the
   pane (`MailLook.isDesigned`, `FrameFit`). The page (`mailDoc.ts`) and the mobile reader keep one look and one measure.
+- **Why the iPhone smoke check once ended before its first rows** · medium value · effort S ·
+  [#14](https://github.com/lanterno/mailmind/issues/14) — `just apple smoke` passes on CI's iPhone simulator, but in one
+  run of six (47452095120) the app launched, printed nothing for 72 seconds, well inside its limit, and the check
+  failed with neither `first_rows_ms` nor `Measure.scrollFar`'s `stuck:` line. The check now keeps the simulator's log
+  of the app and any crash report (`shells/apple/Measure/smoke.sh`), and CI prints them: find the cause from those the
+  next time it fails.
 - **Real app identifiers** · medium value · effort S · [#15](https://github.com/lanterno/mailmind/issues/15) — `app.mailmind` is a placeholder on Android
   (`shells/android/app/build.gradle.kts`, the Kotlin package in `core/crates/mm-ffi/uniffi.toml`); the Apple app is
   `io.github.lanterno.mailmind`. Android's needs the domain and the entity the store listings will name (#27).
