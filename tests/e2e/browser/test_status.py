@@ -117,7 +117,8 @@ def test_settings_adds_edits_tests_and_removes_a_connection(page, world):
     keep = row.get_by_label("Also delete its mail from this Mac")
     expect(keep).to_be_checked()                                    # on unless unticked
     expect(row).to_contain_text("Its mail on the server stays as it is.")
-    backups = "Copies of its mail in MailMind’s backups folder stay there until newer backups replace them."
+    backups = ("Copies of its mail in MailMind’s backups folder, beside its database, stay there until newer backups "
+               "replace them as MailMind upgrades. To remove them now, delete the files in that folder.")
     expect(row).to_contain_text(backups)                            # an upgrade's copy still holds it (#60)
     keep.uncheck()
     expect(row).not_to_contain_text(backups)                        # its mail stays here, so nothing to say of copies
