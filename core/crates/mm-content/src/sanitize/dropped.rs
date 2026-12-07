@@ -11,6 +11,8 @@
 //! on what neither follows, it keeps to the end tag: but for what a form left open, which ends before a tag that may
 //! close it, as the form's end tag is behind it. Each reading here is Chromium's, with scripting off.
 
+use std::collections::HashMap;
+
 use html5ever::Attribute;
 
 /// The tags a browser keeps in a `<head>`. It ends the head at any other start tag, at text that isn't space outside
@@ -103,7 +105,7 @@ pub(super) enum Dropped {
     Head { templates: usize },
     /// A `<button>` or `<select>`, what is open in it as far as that decides where it ends, and how deep the count
     /// of its tag stands.
-    Control { tag: &'static str, inside: Vec<Inside>, depth: usize },
+    Control { tag: &'static str, inside: Opened, depth: usize },
     /// A `<form>`: see `Form`.
     Form(Form),
     /// An `<svg>` or `<math>`: see `Foreign`.
@@ -118,7 +120,7 @@ pub(super) enum Dropped {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Form {
     /// What is open in the form, as far as that decides where it ends.
-    inside: Vec<Inside>,
+    inside: Opened,
     /// How deep the count of `<form>` and `</form>` stands.
     depth: usize,
     /// Whether what is open in the form is past telling: an end tag a browser may read otherwise.
@@ -142,6 +144,161 @@ pub(super) enum Inside {
     Foreign,
     /// Any other element open in a form or button, while nothing above is open in it.
     Open(String),
+}
+
+/// What is open in a dropped form, button or select, the first opened first, and where each kind of it stands, so that
+/// a tag is answered without reading all that is open: a crafted message can hold `OPEN_LIMIT` open and write a tag
+/// for every few of its characters.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Opened {
+    items: Vec<Inside>,
+    /// Where each name open as `Inside::Open` stands, in order.
+    names: HashMap<String, Vec<usize>>,
+    /// Where each wall stands, in order.
+    walls: HashMap<&'static str, Vec<usize>>,
+    /// Where what isn't `Inside::Open` stands, and of that what a browser's scope stops at (`blocks`).
+    closed: Vec<usize>,
+    blocking: Vec<usize>,
+    /// Where the special elements, those an item reads back past but an address, div or p, the lists, the headings
+    /// and the formatting elements open as `Inside::Open` stand.
+    special: Vec<usize>,
+    stops_items: Vec<usize>,
+    lists: Vec<usize>,
+    headings: Vec<usize>,
+    formatting: Vec<usize>,
+    /// How many are an `<svg>` or `<math>`, or the element's own tag in one.
+    foreign: usize,
+}
+
+impl Opened {
+    fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    fn last(&self) -> Option<&Inside> {
+        self.items.last()
+    }
+
+    fn push(&mut self, open: Inside) {
+        let at = self.items.len();
+        match &open {
+            Inside::Open(name) => {
+                let name = name.as_str();
+                self.names.entry(name.to_owned()).or_default().push(at);
+                for (holds, kind) in [
+                    (SPECIAL.contains(&name), &mut self.special),
+                    (SPECIAL.contains(&name) && !matches!(name, "address" | "div" | "p"), &mut self.stops_items),
+                    (matches!(name, "ol" | "ul"), &mut self.lists),
+                    (HEADINGS.contains(&name), &mut self.headings),
+                    (FORMATTING.contains(&name), &mut self.formatting),
+                ] {
+                    if holds {
+                        kind.push(at);
+                    }
+                }
+            }
+            other => {
+                self.closed.push(at);
+                if blocks(other) {
+                    self.blocking.push(at);
+                }
+                if let Inside::Wall(wall) = other {
+                    self.walls.entry(wall).or_default().push(at);
+                }
+                if matches!(other, Inside::Wall("svg" | "math") | Inside::Foreign) {
+                    self.foreign += 1;
+                }
+            }
+        }
+        self.items.push(open);
+    }
+
+    /// Closes what is open last.
+    fn pop(&mut self) -> Option<Inside> {
+        let open = self.items.pop()?;
+        let here = self.items.len();
+        let off = |kind: &mut Vec<usize>| {
+            if kind.last() == Some(&here) {
+                kind.pop();
+            }
+        };
+        match &open {
+            Inside::Open(name) => {
+                if let Some(kind) = self.names.get_mut(name) {
+                    off(kind);
+                    if kind.is_empty() {
+                        self.names.remove(name);
+                    }
+                }
+                for kind in [
+                    &mut self.special,
+                    &mut self.stops_items,
+                    &mut self.lists,
+                    &mut self.headings,
+                    &mut self.formatting,
+                ] {
+                    off(kind);
+                }
+            }
+            other => {
+                off(&mut self.closed);
+                off(&mut self.blocking);
+                if let Inside::Wall(wall) = other
+                    && let Some(kind) = self.walls.get_mut(wall)
+                {
+                    off(kind);
+                    if kind.is_empty() {
+                        self.walls.remove(wall);
+                    }
+                }
+                if matches!(other, Inside::Wall("svg" | "math") | Inside::Foreign) {
+                    self.foreign -= 1;
+                }
+            }
+        }
+        Some(open)
+    }
+
+    /// Closes what is open at `at` and all after it.
+    fn truncate(&mut self, at: usize) {
+        while self.items.len() > at {
+            self.pop();
+        }
+    }
+
+    /// Keeps only what `keep` takes.
+    fn retain(&mut self, keep: impl Fn(&Inside) -> bool) {
+        let items = std::mem::take(self);
+        for open in items.items {
+            if keep(&open) {
+                self.push(open);
+            }
+        }
+    }
+
+    /// Where the last element open as `Inside::Open` named `name` stands.
+    fn last_named(&self, name: &str) -> Option<usize> {
+        self.names.get(name).and_then(|at| at.last().copied())
+    }
+
+    /// Where the last wall `wall` stands.
+    fn last_wall(&self, wall: &str) -> Option<usize> {
+        self.walls.get(wall).and_then(|at| at.last().copied())
+    }
+
+    /// Whether a wall `wall` is open.
+    fn has_wall(&self, wall: &str) -> bool {
+        self.walls.contains_key(wall)
+    }
+
+    /// Whether what a browser's scope stops at stands after `at`.
+    fn blocked_after(&self, at: usize) -> bool {
+        self.blocking.last().is_some_and(|last| *last > at)
+    }
 }
 
 /// What a tag does to the element being dropped.
@@ -170,8 +327,8 @@ impl Dropped {
     pub(super) fn new(tag: &'static str, attrs: &[Attribute]) -> Self {
         match tag {
             "head" => Self::Head { templates: 0 },
-            "button" | "select" => Self::Control { tag, inside: Vec::new(), depth: 1 },
-            "form" => Self::Form(Form { inside: Vec::new(), depth: 1, lost: false, detached: false }),
+            "button" | "select" => Self::Control { tag, inside: Opened::default(), depth: 1 },
+            "form" => Self::Form(Form { inside: Opened::default(), depth: 1, lost: false, detached: false }),
             "svg" | "math" => {
                 Self::Foreign(Foreign { root: tag, open: vec![Element::new(tag, tag == "math", attrs)], depth: 1 })
             }
@@ -307,10 +464,8 @@ impl Dropped {
         if start && name == "table" && in_a_cell {
             return matches!(self, Self::Control { tag: "select", .. });
         }
-        let walled = |inside: &[Inside]| {
-            inside.iter().any(|open| matches!(open, Inside::Wall("table" | "template")))
-                || (start && in_foreign(inside))
-        };
+        let walled =
+            |inside: &Opened| inside.has_wall("table") || inside.has_wall("template") || (start && in_foreign(inside));
         match self {
             Self::Counted { tag, .. } => *tag != "template",
             Self::Head { .. } => false,
@@ -496,7 +651,7 @@ impl Form {
         }
         if name == "form" {
             // A browser ignores a form in a form, but in a <template>.
-            if self.inside.contains(&Inside::Wall("template")) {
+            if self.inside.has_wall("template") {
                 self.inside.push(Inside::Again);
             }
             return Next::Step(Step::Within);
@@ -542,21 +697,15 @@ impl Form {
             | "rp" | "rt" | "rtc" => return BEFORE,
             // A list item closes the one open, reading back past any but a special element.
             "li" | "dd" | "dt" => {
-                let item = |open: &str| if name == "li" { open == "li" } else { matches!(open, "dd" | "dt") };
-                let stop = self.inside.iter().rposition(|open| match open {
-                    Inside::Open(open) => {
-                        item(open)
-                            || (SPECIAL.contains(&open.as_str()) && !matches!(open.as_str(), "address" | "div" | "p"))
-                    }
-                    _ => true,
-                });
-                match stop {
+                let items = if name == "li" { &["li"][..] } else { &["dd", "dt"][..] };
+                let open = items.iter().filter_map(|item| self.inside.last_named(item)).max();
+                let stop = [self.inside.stops_items.last(), self.inside.closed.last()].into_iter().flatten().max();
+                match (open, stop) {
                     // Read back past all the form left open, it may close one of the form's ancestors.
-                    None => return BEFORE,
-                    Some(at) if matches!(&self.inside[at], Inside::Open(open) if item(open)) => {
-                        self.close_through(at, false);
-                    }
-                    Some(_) => {}
+                    (None, None) => return BEFORE,
+                    // An item is special itself: one stands last where nothing special stands after it.
+                    (Some(at), stop) if stop.is_none_or(|stop| *stop <= at) => self.close_through(at, false),
+                    _ => {}
                 }
             }
             // An option or optgroup closes an option open last.
@@ -569,7 +718,7 @@ impl Form {
         }
         // An <a> or <nobr> closes another, which may be one of the form's ancestors where none is open in it. (No
         // <p> is: a form's start tag closes the one in reach.)
-        if matches!(name, "a" | "nobr") && self.last_open(|open| open == name).is_none() {
+        if matches!(name, "a" | "nobr") && self.last_open(name).is_none() {
             return BEFORE;
         }
         self.close_before(name);
@@ -590,20 +739,20 @@ impl Form {
     fn close_before(&mut self, name: &str) {
         if matches!(name, "a" | "nobr") {
             // A browser closes the one open as it does at its end tag.
-            if let Some(open) = self.last_open(|open| open == name) {
+            if let Some(open) = self.last_open(name) {
                 self.close_through(open, true);
             }
             return;
         }
         if name == "button" {
-            if let Some(open) = self.last_open(|open| open == "button") {
+            if let Some(open) = self.last_open("button") {
                 self.close_through(open, false);
             }
             return;
         }
         if CLOSES_P.contains(&name)
-            && let Some(p) = self.last_open(|open| open == "p")
-            && self.last_open(|open| open == "button") < Some(p)
+            && let Some(p) = self.last_open("p")
+            && self.last_open("button") < Some(p)
         {
             pop_implied(&mut self.inside, "p");
             self.close_through(p, false);
@@ -639,7 +788,7 @@ impl Form {
             return self.left_open();
         }
         // Read as HTML's, it may reach past the <svg> or <math> it was in.
-        if self.inside.iter().any(|open| matches!(open, Inside::Wall("svg" | "math") | Inside::Foreign)) {
+        if self.inside.foreign > 0 {
             return Next::Step(Step::EndsBefore);
         }
         // A browser has forgotten the form: its end tag is nothing, as a </br> is a <br>.
@@ -671,14 +820,13 @@ impl Form {
             return Answer::Closed;
         }
         // A </p> doesn't reach past a <button>, a </li> past a list, nor any other end tag past a special element.
-        let stops: &[&str] = match name {
-            "p" => &["button"],
-            "li" => &["ol", "ul"],
-            _ if SPECIAL.contains(&name) => &[],
-            _ => SPECIAL,
+        let stopped = match name {
+            "p" => self.inside.last_named("button"),
+            "li" => self.inside.lists.last().copied(),
+            _ if SPECIAL.contains(&name) => None,
+            _ => self.inside.special.last().copied(),
         };
-        if self.inside[at + 1..].iter().any(|open| matches!(open, Inside::Open(open) if stops.contains(&open.as_str())))
-        {
+        if stopped.is_some_and(|stop| stop > at) {
             return Answer::Ignored;
         }
         self.close_through(at, false);
@@ -703,10 +851,7 @@ impl Form {
     /// where it reads more, and closes a formatting element not open last by moving what is open after it, neither of
     /// which the sanitizer follows.
     fn close_through(&mut self, at: usize, formatting: bool) {
-        let after = &self.inside[at + 1..];
-        if (formatting && !after.is_empty())
-            || after.iter().any(|open| matches!(open, Inside::Open(open) if FORMATTING.contains(&open.as_str())))
-        {
+        if (formatting && self.inside.len() > at + 1) || self.inside.formatting.last().is_some_and(|last| *last > at) {
             self.lost = true;
         } else {
             self.inside.truncate(at);
@@ -715,7 +860,7 @@ impl Form {
 
     /// The form's own end tag.
     fn own_end(&mut self) -> Next {
-        if self.inside.contains(&Inside::Wall("template")) {
+        if self.inside.has_wall("template") {
             // In a <template> a browser closes the nested form in reach, with all it holds, and nothing else.
             if let Reach::Nested(again) = reach(&self.inside) {
                 self.inside.truncate(again);
@@ -727,7 +872,7 @@ impl Form {
             return Next::Step(Step::Ends);
         }
         // Something is left open in the form, which holds what follows: see `Form`.
-        if !self.lost && !self.inside.iter().any(blocks) {
+        if !self.lost && self.inside.blocking.is_empty() {
             self.detached = true;
             return Next::Step(Step::Within);
         }
@@ -735,9 +880,9 @@ impl Form {
         if self.depth == 0 { Next::Step(Step::Ends) } else { Next::Counted }
     }
 
-    /// Where the last element open in the form whose name `pick` takes is.
-    fn last_open(&self, pick: impl Fn(&str) -> bool) -> Option<usize> {
-        self.inside.iter().rposition(|open| matches!(open, Inside::Open(open) if pick(open)))
+    /// Where the last element named `name` open in the form is.
+    fn last_open(&self, name: &str) -> Option<usize> {
+        self.inside.last_named(name)
     }
 }
 
@@ -747,7 +892,7 @@ fn is_foreign(tag: &str) -> bool {
 }
 
 /// Whether what is open last is an element of an `<svg>` or `<math>` in which a tag is theirs.
-fn in_foreign(inside: &[Inside]) -> bool {
+fn in_foreign(inside: &Opened) -> bool {
     matches!(inside.last(), Some(Inside::Wall("svg" | "math" | "annotation-xml") | Inside::Foreign))
 }
 
@@ -761,7 +906,7 @@ fn blocks(open: &Inside) -> bool {
 
 /// A start tag of an `<svg>` or a `<math>`, or one in foreign content: whether it was one. `tag` is the dropped
 /// element's own. One a browser breaks out of foreign content at is HTML's once it has.
-fn open_foreign(tag: &str, inside: &mut Vec<Inside>, name: &str, self_closing: bool, attrs: &[Attribute]) -> bool {
+fn open_foreign(tag: &str, inside: &mut Opened, name: &str, self_closing: bool, attrs: &[Attribute]) -> bool {
     if let Some(foreign) = ["svg", "math"].into_iter().find(|foreign| *foreign == name) {
         // A browser closes an <svg/> or <math/> at once.
         if !self_closing {
@@ -775,10 +920,11 @@ fn open_foreign(tag: &str, inside: &mut Vec<Inside>, name: &str, self_closing: b
     if breaks_out(name, attrs) {
         return !leave_foreign(inside);
     }
-    let within = inside.iter().rev().find_map(|open| match open {
-        Inside::Wall(wall) if is_foreign(wall) => Some(*wall),
+    let within = match (inside.last_wall("svg"), inside.last_wall("math")) {
+        (Some(svg), math) if math.is_none_or(|math| math < svg) => Some("svg"),
+        (_, Some(_)) => Some("math"),
         _ => None,
-    });
+    };
     let point = INTEGRATION_POINTS
         .iter()
         .filter(|(foreign, _)| Some(*foreign) == within)
@@ -796,12 +942,16 @@ fn open_foreign(tag: &str, inside: &mut Vec<Inside>, name: &str, self_closing: b
 
 /// An end tag in foreign content: a browser closes the element of that name open last, as long as it meets only
 /// foreign elements on the way, and breaks out at a `</p>` or `</br>`. Whether it read the tag as foreign.
-fn close_foreign(tag: &str, inside: &mut Vec<Inside>, name: &str) -> bool {
+fn close_foreign(tag: &str, inside: &mut Opened, name: &str) -> bool {
     if matches!(name, "p" | "br") && in_foreign(inside) {
         return !leave_foreign(inside);
     }
+    // Only an element of that name stops the reading back.
+    if !(inside.has_wall(name) || (name == tag && inside.foreign > 0)) {
+        return false;
+    }
     for at in (0..inside.len()).rev() {
-        let open = match &inside[at] {
+        let open = match &inside.items[at] {
             Inside::Wall(wall) if is_foreign(wall) || is_integration_point(wall) => *wall,
             Inside::Foreign => tag,
             _ => return false,
@@ -823,7 +973,7 @@ fn breaks_out(name: &str, attrs: &[Attribute]) -> bool {
 /// Breaks out of foreign content, as a browser does at HTML in it: closes the `<svg>`s and `<math>`s open last, and
 /// what is open in them, to an integration point or an HTML element. Whether the tag is HTML's now: in an
 /// `<annotation-xml>`, which may be an integration point or not, the sanitizer stops, and reads the tag as foreign.
-fn leave_foreign(inside: &mut Vec<Inside>) -> bool {
+fn leave_foreign(inside: &mut Opened) -> bool {
     while matches!(inside.last(), Some(Inside::Wall("svg" | "math") | Inside::Foreign)) {
         inside.pop();
     }
@@ -837,14 +987,14 @@ fn is_integration_point(wall: &str) -> bool {
 
 /// The end tag of a wall, which closes the last one of that name and all after it, but past no wall its scope stops
 /// at. Whether `name` is one open.
-fn close_wall(inside: &mut Vec<Inside>, name: &str) -> bool {
-    let Some(at) = inside.iter().rposition(|open| matches!(open, Inside::Wall(wall) if *wall == name)) else {
+fn close_wall(inside: &mut Opened, name: &str) -> bool {
+    let Some(at) = inside.last_wall(name) else {
         return false;
     };
     let reached = match name {
         "template" => true,
-        "table" => !inside[at + 1..].contains(&Inside::Wall("template")),
-        _ => !inside[at + 1..].iter().any(blocks),
+        "table" => inside.last_wall("template").is_none_or(|template| template < at),
+        _ => !inside.blocked_after(at),
     };
     if reached {
         inside.truncate(at);
@@ -854,9 +1004,9 @@ fn close_wall(inside: &mut Vec<Inside>, name: &str) -> bool {
 
 /// A `<select>` or `<input>` in a dropped form or button: either closes the select open in reach and is ignored, and
 /// a select with none opens one.
-fn select_or_input(inside: &mut Vec<Inside>, name: &str) {
-    let open = inside.iter().rposition(|open| *open == Inside::Wall("select"));
-    match open.filter(|at| !inside[at + 1..].iter().any(blocks)) {
+fn select_or_input(inside: &mut Opened, name: &str) {
+    let open = inside.last_wall("select");
+    match open.filter(|at| !inside.blocked_after(*at)) {
         Some(at) => inside.truncate(at),
         None if name == "select" => inside.push(Inside::Wall("select")),
         None => {}
@@ -864,7 +1014,7 @@ fn select_or_input(inside: &mut Vec<Inside>, name: &str) {
 }
 
 /// The elements a browser closes by itself at the end of what is open, but one named `except`.
-fn pop_implied(inside: &mut Vec<Inside>, except: &str) {
+fn pop_implied(inside: &mut Opened, except: &str) {
     while let Some(Inside::Open(open)) = inside.last() {
         if open == except || !IMPLIED.contains(&open.as_str()) {
             break;
@@ -874,10 +1024,12 @@ fn pop_implied(inside: &mut Vec<Inside>, except: &str) {
 }
 
 /// Where a browser finds the dropped element's own tag, reading back from what is open last.
-fn reach(inside: &[Inside]) -> Reach {
-    for (at, open) in inside.iter().enumerate().rev() {
+fn reach(inside: &Opened) -> Reach {
+    // What is open as `Inside::Open` is neither.
+    for at in inside.closed.iter().rev() {
+        let open = &inside.items[*at];
         if *open == Inside::Again {
-            return Reach::Nested(at);
+            return Reach::Nested(*at);
         }
         if blocks(open) {
             return Reach::Blocked;
@@ -887,7 +1039,7 @@ fn reach(inside: &[Inside]) -> Reach {
 }
 
 /// A start tag read in a dropped button or select.
-fn control_start(tag: &str, inside: &mut Vec<Inside>, name: &str, self_closing: bool, attrs: &[Attribute]) -> Step {
+fn control_start(tag: &str, inside: &mut Opened, name: &str, self_closing: bool, attrs: &[Attribute]) -> Step {
     if open_foreign(tag, inside, name, self_closing, attrs) {
         return Step::Within;
     }
@@ -926,7 +1078,7 @@ fn control_start(tag: &str, inside: &mut Vec<Inside>, name: &str, self_closing: 
 }
 
 /// An end tag read in a dropped button or select.
-fn control_end(tag: &str, inside: &mut Vec<Inside>, name: &str) -> Step {
+fn control_end(tag: &str, inside: &mut Opened, name: &str) -> Step {
     if close_foreign(tag, inside, name) {
         return Step::Within;
     }
@@ -952,24 +1104,19 @@ fn control_end(tag: &str, inside: &mut Vec<Inside>, name: &str) -> Step {
 /// reach of one stands among their ancestors (a form's start tag closes it, and a button stops it), and `</body>` and
 /// `</html>` close nothing. A `</li>` doesn't reach past a list, and an end tag of no special or formatting element
 /// doesn't reach past a special one.
-fn ignores(inside: &[Inside], name: &str) -> bool {
-    let special = |open: &Inside| matches!(open, Inside::Open(open) if SPECIAL.contains(&open.as_str()));
-    let list = |open: &Inside| matches!(open, Inside::Open(open) if matches!(open.as_str(), "ol" | "ul"));
+fn ignores(inside: &Opened, name: &str) -> bool {
     matches!(name, "p" | "body" | "html" | "br")
-        || (name == "li" && inside.iter().any(list))
-        || (!SPECIAL.contains(&name) && !FORMATTING.contains(&name) && inside.iter().any(special))
+        || (name == "li" && !inside.lists.is_empty())
+        || (!SPECIAL.contains(&name) && !FORMATTING.contains(&name) && !inside.special.is_empty())
 }
 
 /// Whether every element open in a dropped form or button is one it follows the elements of, with no wall in it.
-fn all_open(inside: &[Inside]) -> bool {
-    inside.iter().all(|open| matches!(open, Inside::Open(_)))
+fn all_open(inside: &Opened) -> bool {
+    inside.closed.is_empty()
 }
 
 /// Where the element open in a dropped form or button that the end tag `name` answers is: one of its name, or for a
 /// heading's, any heading.
-fn answering(inside: &[Inside], name: &str) -> Option<usize> {
-    let heading = HEADINGS.contains(&name);
-    inside.iter().rposition(
-        |open| matches!(open, Inside::Open(open) if open == name || (heading && HEADINGS.contains(&open.as_str()))),
-    )
+fn answering(inside: &Opened, name: &str) -> Option<usize> {
+    if HEADINGS.contains(&name) { inside.headings.last().copied() } else { inside.last_named(name) }
 }
