@@ -663,7 +663,7 @@ impl Ingest {
                 Err(e) => log::warning(TAG, "SEARCH MODSEQ refused: reading the newest instead", &[], Some(e.class())),
             }
         }
-        let (mut rows, waiting) = self.store.flag_rows(email, folder, uids.as_deref(), FLAG_REFRESH)?;
+        let (mut rows, mut waiting) = self.store.flag_rows(email, folder, uids.as_deref(), FLAG_REFRESH)?;
         let mut window = None;
         if uids.is_none() {
             // With nothing to say what changed, a window of the older mail too, a little further down each sync.
@@ -671,9 +671,12 @@ impl Ingest {
             let got_to = self.older_flags().get(&place).copied();
             let newest_lowest = rows.iter().map(|r| r.uid).min();
             if let Some(below) = sync_plan::older_window(rows.len(), newest_lowest, got_to) {
-                let older = self.store.flag_rows_below(email, folder, below, OLDER_FLAG_REFRESH)?;
+                // Read in a block of its own, so with the changes waiting then: one a person made since the newest
+                // were read is in its rows already, and the server's flags, read after, may not have it yet.
+                let (older, waiting_then) = self.store.flag_rows_below(email, folder, below, OLDER_FLAG_REFRESH)?;
                 window = Some((place, sync_plan::next_window(older.len(), older.iter().map(|r| r.uid).min())));
                 rows.extend(older);
+                waiting.extend(waiting_then);
             }
         }
         let mut now = BTreeMap::new();

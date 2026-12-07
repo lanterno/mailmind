@@ -132,7 +132,7 @@ impl SyncStore for World {
     ) -> Result<(Vec<FlagRow>, HashSet<String>), Fault> {
         unreachable!()
     }
-    fn flag_rows_below(&self, _: &str, _: &str, _: u32, _: usize) -> Result<Vec<FlagRow>, Fault> {
+    fn flag_rows_below(&self, _: &str, _: &str, _: u32, _: usize) -> Result<(Vec<FlagRow>, HashSet<String>), Fault> {
         unreachable!()
     }
     fn write_flags(&self, _: &str, _: &str, _: &[(FlagRow, [i64; 5])], _: Option<u64>) -> Result<usize, Fault> {

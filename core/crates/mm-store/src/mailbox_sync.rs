@@ -537,6 +537,17 @@ fn resolve_followups(c: &Connection, account: &str) -> rusqlite::Result<()> {
 const FLAG_ROWS: &str = "SELECT pk, uid, message_id, pending_removal, seen, flagged, answered, draft, deleted \
                          FROM messages WHERE account=? AND folder=? ";
 
+/// The Message-IDs of an account's mail with a flag change still on its way to the server: a read of the server's flags
+/// leaves their rows as they are.
+fn flags_waiting(c: &Connection, account: &str) -> rusqlite::Result<HashSet<String>> {
+    c.prepare_cached(
+        "SELECT message_id FROM mail_commands WHERE account=? AND kind='flag' AND applied=0 \
+         AND state IN ('queued', 'running') AND message_id != ''",
+    )?
+    .query_map([account], |r| r.get(0))?
+    .collect()
+}
+
 fn flag_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<FlagRow> {
     Ok(FlagRow {
         pk: r.get(0)?,
@@ -660,13 +671,7 @@ impl SyncStore for Database {
         newest: usize,
     ) -> Result<(Vec<FlagRow>, HashSet<String>), Fault> {
         self.read(|c| {
-            let waiting: HashSet<String> = c
-                .prepare_cached(
-                    "SELECT message_id FROM mail_commands WHERE account=? AND kind='flag' AND applied=0 \
-                     AND state IN ('queued', 'running') AND message_id != ''",
-                )?
-                .query_map([account], |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
+            let waiting = flags_waiting(c, account)?;
             let mut rows = Vec::new();
             match uids {
                 None => {
@@ -691,14 +696,21 @@ impl SyncStore for Database {
         })
     }
 
-    fn flag_rows_below(&self, account: &str, folder: &str, below: u32, count: usize) -> Result<Vec<FlagRow>, Fault> {
+    fn flag_rows_below(
+        &self,
+        account: &str,
+        folder: &str,
+        below: u32,
+        count: usize,
+    ) -> Result<(Vec<FlagRow>, HashSet<String>), Fault> {
         self.read(|c| {
+            let waiting = flags_waiting(c, account)?;
             let sql = format!("{FLAG_ROWS}AND uid < ? AND pending_removal IS NULL ORDER BY uid DESC LIMIT ?");
             let rows = c
                 .prepare_cached(&sql)?
                 .query_map(params![account, folder, below, count as i64], flag_row)?
                 .collect::<Result<_, _>>()?;
-            Ok(rows)
+            Ok((rows, waiting))
         })
     }
 

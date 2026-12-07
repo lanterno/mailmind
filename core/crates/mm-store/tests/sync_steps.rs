@@ -206,10 +206,10 @@ fn a_window_of_older_mail_is_the_rows_below_a_uid_newest_first_none_on_its_way_o
             c.execute("UPDATE messages SET seen=1, flagged=1 WHERE account=? AND uid=5", [ADA])
         })
         .unwrap();
-    let window = database.flag_rows_below(ADA, "INBOX", 8, 3).unwrap();
+    let (window, _) = database.flag_rows_below(ADA, "INBOX", 8, 3).unwrap();
     assert_eq!(window.iter().map(|r| r.uid).collect::<Vec<_>>(), [7, 5, 4]);
     assert_eq!(window[1].flags, [1, 1, 0, 0, 0]);
     assert!(window.iter().all(|r| !r.pending_removal && r.message_id == format!("<note-{}@example.test>", r.uid)));
-    assert!(database.flag_rows_below(ADA, "INBOX", 1, 3).unwrap().is_empty());
-    assert!(database.flag_rows_below(ADA, "Archive", 8, 3).unwrap().is_empty());
+    assert!(database.flag_rows_below(ADA, "INBOX", 1, 3).unwrap().0.is_empty());
+    assert!(database.flag_rows_below(ADA, "Archive", 8, 3).unwrap().0.is_empty());
 }

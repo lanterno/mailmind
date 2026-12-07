@@ -140,8 +140,15 @@ pub trait SyncStore: Send + Sync + fmt::Debug {
         newest: usize,
     ) -> Result<(Vec<FlagRow>, HashSet<String>), Fault>;
     /// The rows to compare with the server's flags of the `count` stored below UID `below`, the newest of them first,
-    /// none on its way out: a window of the folder's older mail.
-    fn flag_rows_below(&self, account: &str, folder: &str, below: u32, count: usize) -> Result<Vec<FlagRow>, Fault>;
+    /// none on its way out: a window of the folder's older mail; and the Message-IDs with a flag change still on its
+    /// way to the server, read with them, as `flag_rows` reads them with its own.
+    fn flag_rows_below(
+        &self,
+        account: &str,
+        folder: &str,
+        below: u32,
+        count: usize,
+    ) -> Result<(Vec<FlagRow>, HashSet<String>), Fault>;
     /// Each row's new flags, only where it still holds what was read; and the folder's mark. How many changed.
     fn write_flags(
         &self,
