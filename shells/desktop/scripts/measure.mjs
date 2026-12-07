@@ -110,18 +110,34 @@ function macMemory(before) {
   };
 }
 
-// A process and every process under it, as [{pid, ...}] from a list of {pid, parent}.
+// A process and every process under it, as [{pid, ...}] from a list of {pid, parent}: those under it still, if it has
+// just ended.
 function tree(all, root) {
   const found = all.filter((p) => p.pid === root);
-  for (let i = 0; i < found.length; i++) found.push(...all.filter((p) => p.parent === found[i].pid && p.pid !== root));
+  const under = [root];
+  for (let i = 0; i < under.length; i++) {
+    const children = all.filter((p) => p.parent === under[i] && p.pid !== root);
+    found.push(...children);
+    under.push(...children.map((p) => p.pid));
+  }
   return found;
+}
+
+// The memory of a process the measure can't read is never counted as none: the run fails, naming it.
+function unread(p) {
+  throw new Error(`the memory of ${p.name} (pid ${p.pid}) couldn't be read`);
 }
 
 // Linux: the app and its WebKitGTK processes (WebKitWebProcess, WebKitNetworkProcess), each one's own memory (its
 // anonymous pages, and its share of those swapped out), and for reference its PSS and RSS, which also count the pages
 // of GTK's and WebKit's libraries that every other app using them shares.
 function linuxMemory(pid) {
-  const all = readdirSync("/proc")
+  return linuxParts(linuxProcesses(), pid);
+}
+
+// Linux: every process, with its parent and name, from /proc.
+function linuxProcesses() {
+  return readdirSync("/proc")
     .filter((d) => /^\d+$/.test(d))
     .map((d) => {
       try {
@@ -133,14 +149,21 @@ function linuxMemory(pid) {
       }
     })
     .filter(Boolean);
-  const parts = tree(all, pid).map((p) => {
-    let rollup = "";
+}
+
+function linuxParts(all, pid) {
+  const parts = tree(all, pid).flatMap((p) => {
+    let rollup;
     try {
       rollup = readFileSync(`/proc/${p.pid}/smaps_rollup`, "utf8");
-    } catch {}
+    } catch {
+      if (!alive(p.pid)) return []; // ended since the listing, holding nothing
+      unread(p);
+    }
     const kb = (name) => Number(new RegExp(`^${name}:\\s*(\\d+) kB`, "m").exec(rollup)?.[1] ?? 0);
     const mb = (n) => round(n / 1024);
-    return { process: p.name, pid: p.pid, ownMb: mb(kb("Anonymous") + kb("SwapPss")), pssMb: mb(kb("Pss")), rssMb: mb(kb("Rss")) };
+    if (!/^Anonymous:/m.test(rollup)) unread(p);
+    return [{ process: p.name, pid: p.pid, ownMb: mb(kb("Anonymous") + kb("SwapPss")), pssMb: mb(kb("Pss")), rssMb: mb(kb("Rss")) }];
   });
   const sum = (key) => round(parts.reduce((n, p) => n + p[key], 0));
   return { memoryMb: sum("ownMb"), pssMb: sum("pssMb"), rssMb: sum("rssMb"), parts };
@@ -149,18 +172,28 @@ function linuxMemory(pid) {
 // Windows: the app and every WebView2 process under it (msedgewebview2.exe: the browser, its renderer, GPU and
 // utility processes), each one's private working set (Task Manager's "Memory") and its commit (private bytes).
 function windowsMemory(pid) {
+  return windowsParts(windowsProcesses(), pid);
+}
+
+// Windows: every process, with its parent, name, private working set (none where the performance counters don't
+// have it) and commit.
+function windowsProcesses() {
   const script = [
     "$sets = @{}",
     "Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { $sets[[int]$_.IDProcess] = [long]$_.WorkingSetPrivate }",
     "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2} {3} {4}' -f $_.ProcessId, $_.ParentProcessId, $sets[[int]$_.ProcessId], $_.PrivatePageCount, $_.Name }",
   ].join("; ");
   const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" });
-  const all = out
+  return out
     .split(/\r?\n/)
     .map((line) => line.trim().match(/^(\d+) (\d+) (\d*) (\d*) (.*)$/))
     .filter(Boolean)
-    .map(([, id, parent, set, commit, name]) => ({ pid: Number(id), parent: Number(parent), set: Number(set || 0), commit: Number(commit || 0), name }));
-  const parts = tree(all, pid).map((p) => ({
+    .map(([, id, parent, set, commit, name]) => ({ pid: Number(id), parent: Number(parent), set: set === "" ? null : Number(set), commit: Number(commit || 0), name }));
+}
+
+function windowsParts(all, pid) {
+  // A process the performance counters haven't picked up has no private working set to count.
+  const parts = tree(all, pid).map((p) => (p.set === null ? unread(p) : p)).map((p) => ({
     process: p.name,
     pid: p.pid,
     privateWorkingSetMb: round(p.set / 1048576),
@@ -213,13 +246,17 @@ async function launch(run) {
   return { launchToRowsMs: Math.round(launchMs), mainToRowsMs: Number(line[1]), ...memory };
 }
 
-// One launch that scrolls a screen a frame and reports its frame times.
+// One launch that scrolls a screen a frame and reports its frame times. The app and its web view's processes are
+// ended and waited for before the next run, whether it reported or not: one never left running holds the measure,
+// nor takes the next run's page into it.
 async function frames(run) {
   const log = join(logs, `frames-${run}.log`);
   const running = start("frames", log);
   const line = await report(log, /mailmind-measure frames p95 ([\d.]+) ms median ([\d.]+) ms of (\d+)/, running.exited, 600_000);
-  const code = await running.exited;
-  if (!line) throw new Error(`frames run ${run}: no frame times, exit ${code} (${readLog(log)})`);
+  const code = running.child.exitCode;
+  const processes = system === "linux" ? linuxProcesses() : windowsProcesses();
+  await stop(running, tree(processes, running.pid).map((p) => ({ process: p.name, pid: p.pid })));
+  if (!line) throw new Error(`frames run ${run}: no frame times, exit ${code ?? "none: stopped"} (${readLog(log)})`);
   return { p95Ms: Number(line[1]), medianMs: Number(line[2]), frames: Number(line[3]) };
 }
 
