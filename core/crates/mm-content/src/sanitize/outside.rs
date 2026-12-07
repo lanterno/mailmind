@@ -145,6 +145,8 @@ pub(super) struct Outside {
     /// What `reaches` answered since what is open last changed, as an element's end tags ask it again and again.
     /// `reaches`'s are under `Some(special)`, `adopts`'s under None.
     reached: HashMap<(String, Option<bool>), bool>,
+    /// How many times what is open has changed, for what a dropped `<svg>` or `<math>` keeps of its own answers.
+    changes: usize,
 }
 
 impl Outside {
@@ -323,7 +325,7 @@ impl Outside {
     }
 
     fn push(&mut self, name: &str) {
-        self.reached.clear();
+        self.changed();
         if self.open.len() < OPEN_LIMIT {
             self.open.push(Open::Html(name.to_owned()));
             *self.counts.entry(name.to_owned()).or_default() += 1;
@@ -332,7 +334,7 @@ impl Outside {
 
     /// Opens an element of an `<svg>` or `<math>`, which no rule of a body's closes anything before.
     pub(super) fn push_foreign(&mut self, element: Element) {
-        self.reached.clear();
+        self.changed();
         if self.open.len() < OPEN_LIMIT {
             self.open.push(Open::Foreign(element));
         }
@@ -340,7 +342,7 @@ impl Outside {
 
     /// Closes the element open at `at` and all opened after it.
     pub(super) fn truncate(&mut self, at: usize) {
-        self.reached.clear();
+        self.changed();
         for closed in self.open.drain(at..) {
             if let Open::Html(name) = closed
                 && let Some(count) = self.counts.get_mut(&name)
@@ -352,7 +354,7 @@ impl Outside {
 
     /// Closes the element open at `at` alone.
     fn remove(&mut self, at: usize) {
-        self.reached.clear();
+        self.changed();
         if let Open::Html(name) = self.open.remove(at)
             && let Some(count) = self.counts.get_mut(&name)
         {
@@ -360,9 +362,20 @@ impl Outside {
         }
     }
 
+    /// What is open is about to change: what was answered of it no longer holds.
+    fn changed(&mut self) {
+        self.reached.clear();
+        self.changes = self.changes.wrapping_add(1);
+    }
+
     /// What is open, the first opened first.
     pub(super) fn open(&self) -> &[Open] {
         &self.open
+    }
+
+    /// How many times what is open has changed: an answer read of it holds while this stands.
+    pub(super) fn changes(&self) -> usize {
+        self.changes
     }
 
     /// Whether an HTML element named `name` is open.

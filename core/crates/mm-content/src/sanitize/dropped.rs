@@ -104,6 +104,9 @@ const SVG_CASED: &[&str] = &[
 /// the end tag.
 const OPEN_LIMIT: usize = 256;
 
+/// How many end tags' readings back a dropped `<svg>` or `<math>` keeps (`Foreign::reads`).
+const READ_LIMIT: usize = 1024;
+
 /// An element dropped with all it holds, and what of its content decides where it ends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Dropped {
@@ -352,7 +355,7 @@ impl Dropped {
             "svg" | "math" => {
                 let mut open = Outside::default();
                 open.push_foreign(Element::new(tag, tag == "math", attrs));
-                Self::Foreign(Foreign { root: tag, open, depth: 1 })
+                Self::Foreign(Foreign { root: tag, open, depth: 1, reads: HashMap::new(), read_at: 0 })
             }
             _ => Self::Counted { tag, depth: 1 },
         }
@@ -492,7 +495,7 @@ impl Dropped {
     /// or template of its own stands between. `start` is whether it is the part's start tag, which is foreign in an
     /// `<svg>` or `<math>`, but in the HTML one holds. A `<table>`'s closes a `<select>`, and, where no cell or
     /// caption is open (`in_a_cell`), the table the element stands in.
-    pub(super) fn closed_by_table(&self, name: &str, start: bool, in_a_cell: bool) -> bool {
+    pub(super) fn closed_by_table(&mut self, name: &str, start: bool, in_a_cell: bool) -> bool {
         if start && name == "table" && in_a_cell {
             return matches!(self, Self::Control { tag: "select", .. });
         }
@@ -508,7 +511,7 @@ impl Dropped {
 
     /// Whether the end tag `name` reaches past the element, as nothing open in it answers it, and whether the
     /// element is of a browser's special category then. Only where what is open in it tells.
-    pub(super) fn passed_by(&self, name: &str) -> Option<bool> {
+    pub(super) fn passed_by(&mut self, name: &str) -> Option<bool> {
         match self {
             Self::Foreign(foreign) => foreign.passed_by(name).then_some(false),
             Self::Form(form) if !form.detached && name != "form" => form.passed_by(name).then_some(true),
@@ -583,6 +586,10 @@ pub(super) struct Foreign {
     open: Outside,
     /// How deep the count of the root's tag stands.
     depth: usize,
+    /// What reading back answered each end tag since what is open last changed (`Outside::changes`, as it stood at
+    /// `read_at`): a crafted message can hold `OPEN_LIMIT` open and write an end tag for every few of its characters.
+    reads: HashMap<String, ReadBack>,
+    read_at: usize,
 }
 
 /// Where reading back for an end tag stops in a dropped `<svg>` or `<math>` (`Foreign::read_back`).
@@ -719,7 +726,14 @@ impl Foreign {
     /// name, or at HTML. Where an `<svg>`'s element is open last a browser gives the end tag of an `<svg>`'s element's
     /// name that name's own case (`SVG_CASED`), and compares names by case: so `</foreignObject>` closes a
     /// `<foreignObject>` only from an `<svg>`'s element, and a `<math>`'s element of that name only from a `<math>`'s.
-    fn read_back(&self, name: &str) -> ReadBack {
+    fn read_back(&mut self, name: &str) -> ReadBack {
+        if self.read_at != self.open.changes() {
+            self.reads.clear();
+            self.read_at = self.open.changes();
+        }
+        if let Some(read) = self.reads.get(name) {
+            return *read;
+        }
         let open = self.open.open();
         let cased = SVG_CASED.contains(&name);
         let in_svg = matches!(open.last(), Some(Open::Foreign(element)) if !element.math);
@@ -727,19 +741,24 @@ impl Foreign {
             Open::Foreign(element) => element.name == name && !(cased && element.math == in_svg),
             Open::Html(_) => true,
         });
-        match at {
+        let read = match at {
             Some(at) if matches!(open[at], Open::Html(_)) => ReadBack::Html,
             Some(at) => ReadBack::Element(at),
             None => ReadBack::Past {
                 stopped: open.iter().any(|open| matches!(open, Open::Foreign(element) if element.stops_scope())),
             },
+        };
+        if self.reads.len() >= READ_LIMIT {
+            self.reads.clear();
         }
+        self.reads.insert(name.to_owned(), read);
+        read
     }
 
     /// Whether a table's part closes the `<svg>` or `<math>` with the cell, row or section it stands in: its start tag
     /// read as HTML, and its end tag, but where an element of theirs of that name answers it first; neither where a
     /// table or template is open in the HTML it holds.
-    fn closed_by_table(&self, name: &str, start: bool) -> bool {
+    fn closed_by_table(&mut self, name: &str, start: bool) -> bool {
         if self.open.is_open("table") || self.open.is_open("template") {
             return false;
         }
@@ -752,7 +771,7 @@ impl Foreign {
     /// Whether the end tag `name` reaches past the `<svg>` or `<math>`, as nothing open in it answers it. Past an
     /// element of theirs that stops a browser's scope only a template's does. In an `<svg>`'s element a browser reads
     /// an end tag of an `<svg>`'s element's name by that name's own case, which matches no HTML element.
-    fn passed_by(&self, name: &str) -> bool {
+    fn passed_by(&mut self, name: &str) -> bool {
         if matches!(name, "p" | "br") {
             return false;
         }
