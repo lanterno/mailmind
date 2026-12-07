@@ -318,6 +318,11 @@ final class Mailbox {
     /// again, the list by the window (`MailApp.heard`) and the rail's count with the brief's (the desk's `heard`), and
     /// the digest, whose AI says whether mail still waits to be read (`summarizing`).
     func heard(_ event: CoreEvent) {
+        // A move answered at the click that its server refused after: said now, as the page's toast says it, while
+        // the list read again below brings its message back.
+        if let refused = OutboxTray.givenBack(event) {
+            say(refused, refused: true)
+        }
         if event.name == MailApp.summarized {
             lane?.refresh()
             rereadOutside()

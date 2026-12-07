@@ -57,6 +57,34 @@ final class OutboxTray {
                               "folder_gone": "its folder was deleted or renamed in another app",
                               "account removed": "its account is gone"]
 
+    // What a change couldn't do, said when one is given back (`givenBack`).
+    private static let couldnt = ["archive": "archive", "trash": "delete", "junk": "mark junk", "move": "move",
+                                  "flag": "change a flag"]
+
+    /// What `commands-changed` says of a change given back (`given_back`), when it says one was.
+    private struct Changed: Decodable {
+        struct Change: Decodable {
+            let op: String?
+            let why: String?
+        }
+
+        let givenBack: Change?
+
+        enum CodingKeys: String, CodingKey {
+            case givenBack = "given_back"
+        }
+    }
+
+    /// The words for a change given back, as the page's `givenBackWords` says them, or nil when `event` tells of
+    /// none: a move is answered as soon as it is accepted, so a server that refuses it later says so on the event
+    /// stream, and its message is listed where it was again. Why is the tray's.
+    static func givenBack(_ event: CoreEvent) -> String? {
+        guard event.name == "commands-changed",
+              let given = event.decoded(Changed.self)?.givenBack else { return nil }
+        let what = couldnt[given.op ?? ""] ?? "make a change"
+        return "Couldn’t \(what) — \(why[given.why ?? ""] ?? "couldn’t reach the server")"
+    }
+
     static func whatItDoes(_ change: API.PendingChange) -> String {
         if change.op == "flag" {
             guard let first = change.flags?.sorted(by: { $0.key < $1.key }).first,
