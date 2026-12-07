@@ -562,6 +562,16 @@ fn an_ancestors_end_tag_closes_what_is_dropped_in_it() {
         &format!("<b>{}<svg>y{}z", "<div>".repeat(300), "</b>".repeat(10_000)),
         &format!("<b>{}", "<div>".repeat(300)),
     )]);
+    // In an <svg> or <math> open last in a form or button, a browser reads an HTML end tag past them, and it reaches
+    // the ancestor too, closing what it holds.
+    shows(&[
+        ("<pre><form><svg></pre></form>a<p>b", "<pre></pre>a<p>b"),
+        ("<div><button><svg></div>a<p>b</p>", "<div></div>a<p>b</p>"),
+        ("<div><form><svg><path></div>a", "<div></div>a"),
+        ("<center><option>a<button><svg></center>b", "<center>a</center>b"),
+        ("<form><div><svg></div>a</form>b", "b"),
+        ("<applet><button><svg></applet>b", "b"),
+    ]);
     // What is open in it answers the end tag first.
     shows(&[
         ("<div><button><div>a</div>b</button>c</div>d", "<div>c</div>d"),
@@ -572,6 +582,7 @@ fn an_ancestors_end_tag_closes_what_is_dropped_in_it() {
     shows(&[
         ("<div><svg><foreignObject><p>a</div>after", "<div>"),
         ("<div><math><mi>a</div>after", "<div>"),
+        ("<div><button><svg><foreignObject></div>after", "<div>"),
         ("<foreignObject><svg>a</foreignObject>after", ""),
     ]);
 }
