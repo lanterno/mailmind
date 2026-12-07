@@ -50,3 +50,12 @@ fn a_snippet_is_one_paragraph_of_visible_words() {
     assert_eq!(snippet_of(&"w ".repeat(200)).chars().count(), 280);
     assert_eq!(snippet_of(""), "");
 }
+
+#[test]
+fn what_a_noembed_or_noframes_holds_is_no_text_as_the_reader_hides_it_and_a_noscripts_is() {
+    let html = "<p>Your order</p><noembed>No plugin</noembed><NOFRAMES>No frames</noframes>\
+                <noscript>has shipped</noscript>";
+    let text = of(None, Some(html));
+    assert!(!text.contains("plugin") && !text.contains("frames"), "{text}");
+    assert_eq!(snippet_of(&text), "Your order has shipped");
+}
