@@ -968,9 +968,10 @@ final class RemoveAccountTests: XCTestCase {
             on this Mac.
             """)
         XCTAssertEqual(RemoveAccount.backups, """
-            Copies of its mail in MailMind’s backups folder stay there: newer backups replace them in time, and a copy \
-            Start Fresh kept stays until you delete it.
-            """, "a copy Start Fresh kept is never replaced, so the words don't say every copy is")
+            Copies of its mail in MailMind’s backups folder stay there: newer backups replace them as MailMind \
+            upgrades, and a copy Start Fresh kept stays until you delete it. To remove them now, delete the files in \
+            that folder.
+            """, "a copy Start Fresh kept is never replaced, so the words don't say every copy is, and they say how to remove them")
     }
 }
 
