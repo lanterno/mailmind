@@ -262,10 +262,6 @@ fn text_given(held: &Value) -> bool {
     held.as_str().is_some_and(|t| !text::strip(t).is_empty())
 }
 
-/// The fields `credential_from` reads of a credential a request gives: its style, and the one that style reads. A
-/// route hands on these alone.
-pub const ASKED: [&str; 4] = ["style", "value", "ref", "var"];
-
 /// What a request's `{style, value|ref|var}` asks for (`credential_from`): None keeps the credential there is,
 /// for one with no style it reads. One it can't take is refused in a sentence that holds nothing typed.
 pub fn credential_from(asked: Option<&Value>) -> Result<Option<Asked>, Problem> {
