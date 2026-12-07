@@ -7,7 +7,7 @@ import type { Light } from "../../lib/light";
 import { shownLight } from "../../lib/prefs";
 import { toast } from "../../lib/toast";
 import { linkRisk } from "./linkRisk";
-import { bodyUrl, foldPlainQuote, lookOf, quoteDoc, type FrameTheme, type Look, type MailPrefs } from "./mailDoc";
+import { bodyUrl, foldPlainQuote, frameZoom, lookOf, quoteDoc, type FrameTheme, type Look, type MailPrefs } from "./mailDoc";
 import { FONTS, readPrefs, SIZES, type ReadPrefs } from "./readPrefs";
 
 const MAX_HEIGHT = 5000;
@@ -23,7 +23,7 @@ function frameTheme(name: Light): FrameTheme {
   return { light: name !== "night", panel: tk(body, "--panel"), night: { bg: tk(root, "--bg"), ink: tk(root, "--ink"), primaryInk: tk(root, "--primary-ink"), lineHi: tk(root, "--line-hi"), mute: tk(root, "--mute") } };
 }
 
-export interface MailBody { key: number; folder: string; uid: number; has_html?: boolean; from_addr?: string; from_name?: string; subject?: string }
+export interface MailBody { key: number; folder: string; uid: number; has_html?: boolean; designed?: boolean; from_addr?: string; from_name?: string; subject?: string }
 
 function wireLinks(doc: Document, senderDomain: string | undefined) {
   const take = (e: MouseEvent) => {
@@ -89,18 +89,42 @@ function contentHeight(doc: Document): number | undefined {
   return needs;
 }
 
+// How a frame stands in its box: its height in the mail's own pixels (null until measured), and, for a mail laid out wider than the
+// box, the width it is laid out at and how much smaller it is drawn.
+interface Fitted { height: number | null; width: number | null; zoom: number }
+
+// A mail laid out wider than its frame (a card 600 wide in a narrow column) is drawn smaller, whole, as a mail app shows one: never
+// cut off at the frame's edge or scrolled across. The frame is made as wide as the box over the zoom, so the mail lays out at its own
+// width, and a transform draws it smaller; a box grown wide enough again shows it at its size. `own` is how wide the mail was found
+// laid out, which only a wider layout changes: zoomed out, the frame is as wide as the mail. Set on the frame at once, so the height
+// measured next is the height at that width.
+function fitWidth(f: HTMLIFrameElement, doc: Document, room: number, own: { width: number | null }): { width: number | null; zoom: number } {
+  const root = doc.documentElement;
+  if (root.scrollWidth > root.clientWidth + 1) own.width = root.scrollWidth;
+  const zoom = frameZoom(room, own.width);
+  const width = zoom < 1 ? Math.round(room / zoom) : null;
+  f.style.width = width === null ? "" : `${width}px`;
+  f.style.transform = zoom < 1 ? `scale(${zoom})` : "";
+  return { width, zoom };
+}
+
 export function MailFrame({ body, images, minHeight, pad }: { body: MailBody; images: boolean; minHeight: number; pad: number }) {
   const name = shownLight.useValue();
   const prefs = readPrefs.useValue();
   const isHtml = Boolean(body.has_html);
-  const look = lookOf(isHtml, mailPrefs(prefs), frameTheme(name));
+  const designed = isHtml && Boolean(body.designed);
+  const look = lookOf(isHtml, mailPrefs(prefs), frameTheme(name), designed);
   const src = bodyUrl(body, images);
+  const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState<number | null>(null);
+  const own = useRef<{ width: number | null }>({ width: null });
+  const [fitted, setFitted] = useState<Fitted>({ height: null, width: null, zoom: 1 });
   const fit = () => {
-    const doc = frame.current?.contentDocument;
+    const f = frame.current, doc = f?.contentDocument;
     if (doc && !doc.URL.endsWith(src)) return;      // the blank document before the mail's: nothing of the mail to fit yet
-    setHeight(Math.min(((doc && contentHeight(doc)) || minHeight) + pad, MAX_HEIGHT));
+    const room = box.current?.clientWidth ?? 0;
+    const across = f && doc?.documentElement && room > 0 ? fitWidth(f, doc, room, own.current) : { width: null, zoom: 1 };
+    setFitted({ height: Math.min(((doc && contentHeight(doc)) || minHeight) + pad, MAX_HEIGHT), ...across });
   };
   // True once there is nothing more to wait for: the frame's document is dressed, or it has none this page may reach.
   const dress = () => {
@@ -127,11 +151,11 @@ export function MailFrame({ body, images, minHeight, pad }: { body: MailBody; im
     });
     return () => cancelAnimationFrame(tick);
   }, [src, look.css, look.inverted]);
-  // A narrower or wider column reflows the content, so fit again whenever the frame's width changes.
+  // A narrower or wider column reflows the content, or draws it smaller or larger, so fit again whenever the box's width changes.
   useEffect(() => {
-    const f = frame.current;
-    if (!f || typeof ResizeObserver === "undefined") return;
-    let width = Math.round(f.getBoundingClientRect().width);
+    const b = box.current;
+    if (!b || typeof ResizeObserver === "undefined") return;
+    let width = Math.round(b.getBoundingClientRect().width);
     const seen = new ResizeObserver(([entry]) => {
       const now = Math.round(entry!.contentRect.width);
       if (now !== width) {
@@ -139,21 +163,27 @@ export function MailFrame({ body, images, minHeight, pad }: { body: MailBody; im
         fit();
       }
     });
-    seen.observe(f);
+    seen.observe(b);
     return () => seen.disconnect();
   });
+  const { height, width, zoom } = fitted;
+  // Drawn smaller, the frame still takes its own height in the layout, so it gives back what the drawing doesn't fill; its box hides
+  // the width it was laid out at past the drawing.
+  const smaller = width === null ? {} : { width, transform: `scale(${zoom})`, marginBottom: height === null ? 0 : -height * (1 - zoom) };
   return (
-    // A new URL is a new frame: setting src on one that has loaded would add a history entry, and Back would step inside it.
-    <iframe
-      key={src}
-      ref={frame}
-      className="rd-iframe"
-      title={`Email body — from ${body.from_name || body.from_addr || "sender"}: ${body.subject || "(no subject)"}`}
-      sandbox="allow-same-origin"
-      src={src}
-      style={height === null ? undefined : { height }}
-      onLoad={dress}
-    />
+    <div ref={box} className="rd-frame" data-designed={designed || undefined}>
+      {/* A new URL is a new frame: setting src on one that has loaded would add a history entry, and Back would step inside it. */}
+      <iframe
+        key={src}
+        ref={frame}
+        className="rd-iframe"
+        title={`Email body — from ${body.from_name || body.from_addr || "sender"}: ${body.subject || "(no subject)"}`}
+        sandbox="allow-same-origin"
+        src={src}
+        style={height === null ? undefined : { height, ...smaller }}
+        onLoad={dress}
+      />
+    </div>
   );
 }
 

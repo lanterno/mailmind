@@ -36,10 +36,26 @@ export function foldPlainQuote(t: string): { head: string; quoted: string } | nu
 const isDark = (isHtml: boolean, p: MailPrefs, t: FrameTheme) =>
   p.colors !== "auto" ? p.colors === "dark" : t.light ? false : !isHtml;
 
-export function lookOf(isHtml: boolean, prefs: MailPrefs, theme: FrameTheme): Look {
+// A mail its sender laid out (the server's `designed`: a receipt, a newsletter) is a white sheet of its own in every light, in its
+// own colours and type, with a browser's plain defaults under what it doesn't say, as the Mac shows one. Its margin is padding,
+// which a mail that fills its page sets to none.
+const SHEET = `html{background:#ffffff}body{margin:0;padding:16px;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;color:#1a1a1a;overflow-wrap:break-word;display:flow-root}a{color:#0b66c3}img{max-width:100%;height:auto;max-height:8000px}table{max-width:100%}blockquote{border-left:3px solid #ccc;margin:0 0 0 4px;padding-left:12px;color:#555}${QUOTE}`;
+
+// The smallest a mail laid out wider than its frame is drawn: past it the words can't be read, and the frame scrolls across the rest.
+const LEAST_ZOOM = 0.5;
+
+// How much smaller a mail laid out `laidOut` pixels wide is drawn in a frame `frame` wide to show whole, or 1 for one never wider
+// than its frame (null).
+export function frameZoom(frame: number, laidOut: number | null): number {
+  if (laidOut === null || laidOut <= 0 || frame <= 0) return 1;
+  return Math.min(1, Math.max(LEAST_ZOOM, frame / laidOut));
+}
+
+export function lookOf(isHtml: boolean, prefs: MailPrefs, theme: FrameTheme, designed = false): Look {
   const dark = isDark(isHtml, prefs, theme);
   // Invert the mail to darken its usually light backgrounds, and invert media back so photos stay true.
   if (isHtml && dark) return { inverted: true, css: `html{background:${theme.night.bg}}body{margin:14px;overflow-wrap:break-word}.mm-dark{filter:invert(.92) hue-rotate(180deg)}.mm-dark img,.mm-dark picture,.mm-dark video,.mm-dark svg,.mm-dark [style*=background-image]{filter:invert(1) hue-rotate(180deg)}img{max-width:100%;height:auto;max-height:8000px}table{max-width:100%}${QUOTE}` };
+  if (isHtml && designed) return { inverted: false, css: SHEET };
   if (isHtml) return { inverted: false, css: `body{font:15px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;color:#1a1a1a;background:${theme.light ? theme.panel : "#ffffff"};margin:14px;overflow-wrap:break-word}a{color:#0b66c3}img{max-width:100%;height:auto;max-height:8000px}blockquote{border-left:3px solid #ccc;margin:0 0 0 4px;padding-left:12px;color:#555}table{max-width:100%}${QUOTE}` };
   const { night } = theme;
   const ink = dark ? night.ink : "#24221E", bg = dark ? night.bg : "#FFFDF8", link = dark ? night.primaryInk : "#2D4B70";
