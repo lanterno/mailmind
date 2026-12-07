@@ -1,14 +1,15 @@
 //! The IMAP gates: a job holds its account's gate, a held gate turns away a job that won't wait, a job never waits
-//! inside a job, waiting jobs go in priority order, and a job on two accounts takes both their gates together.
+//! inside a job, waiting jobs go in priority order, a job on two accounts takes both their gates together, and a job
+//! that yields first stands aside for any other until its time is up.
 
 #![allow(clippy::unwrap_used)]
 
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use mm_mailbox::gates::{Gates, Priority, Refused, Wait, on_gate, on_gates};
+use mm_mailbox::gates::{Gates, Priority, Refused, Wait, on_gate, on_gate_yielding, on_gates};
 use mm_server::gates::AccountGates;
 
 const ADA: &str = "ada@example.test";
@@ -196,4 +197,82 @@ fn a_job_that_panics_holds_nothing_after() {
     }));
     assert!(panicked.is_err());
     assert!(!gates.holds(ADA) && !gates.held(ADA));
+}
+
+#[test]
+fn a_job_that_yields_first_lets_a_job_asked_meanwhile_go_before_it() {
+    let gates = Arc::new(AccountGates::new());
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let started = Instant::now();
+    let first = Duration::from_millis(400);
+    let yielding = {
+        let (gates, order) = (gates.clone(), order.clone());
+        thread::spawn(move || {
+            on_gate_yielding(&*gates, ADA, Priority::AfterUser, Wait::Ever, first, || {
+                order.lock().unwrap().push(("try", started.elapsed()));
+            })
+            .unwrap();
+        })
+    };
+    thread::sleep(Duration::from_millis(30));
+    // A person's read asked after it, while it yields: the gate is free, and the read goes at once.
+    assert!(!gates.held(ADA), "a job yielding holds nothing");
+    let read = || order.lock().unwrap().push(("read", started.elapsed()));
+    on_gate(&*gates, ADA, Priority::Interactive, Wait::Ever, read).unwrap();
+    yielding.join().unwrap();
+    let order = order.lock().unwrap();
+    assert_eq!(order.iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["read", "try"]);
+    assert!(order[1].1 >= first, "it ran only once its time to yield was up: {order:?}");
+}
+
+#[test]
+fn a_job_that_has_yielded_waits_in_the_place_it_asked_in() {
+    let gates = Arc::new(AccountGates::new());
+    let release = hold(&gates, ADA);
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let yielding = {
+        let (gates, order) = (gates.clone(), order.clone());
+        thread::spawn(move || {
+            let first = Duration::from_millis(30);
+            on_gate_yielding(&*gates, ADA, Priority::AfterUser, Wait::Ever, first, || {
+                order.lock().unwrap().push("try")
+            })
+            .unwrap();
+        })
+    };
+    thread::sleep(Duration::from_millis(80));
+    // Its time to yield is over and the gate is still held: a job of its priority that asks after it waits behind it.
+    let later = {
+        let (gates, order) = (gates.clone(), order.clone());
+        thread::spawn(move || {
+            on_gate(&*gates, ADA, Priority::AfterUser, Wait::Ever, || order.lock().unwrap().push("later")).unwrap();
+        })
+    };
+    thread::sleep(Duration::from_millis(30));
+    drop(release);
+    yielding.join().unwrap();
+    later.join().unwrap();
+    assert_eq!(*order.lock().unwrap(), ["try", "later"]);
+}
+
+#[test]
+fn a_job_that_yields_first_counts_its_wait_from_the_end_of_its_yield() {
+    let gates = Arc::new(AccountGates::new());
+    let first = Duration::from_millis(60);
+    // On a free gate, a job that won't wait runs once its time to yield is up.
+    let started = Instant::now();
+    assert_eq!(on_gate_yielding(&*gates, ADA, Priority::AfterUser, Wait::Not, first, || 1), Ok(1));
+    assert!(started.elapsed() >= first);
+    // On a held one, it yields, then waits its wait, and is turned away.
+    let release = hold(&gates, ADA);
+    let started = Instant::now();
+    let wait = Wait::For(Duration::from_millis(60));
+    assert_eq!(on_gate_yielding(&*gates, ADA, Priority::AfterUser, wait, first, || 2), Err(Refused::Busy));
+    assert!(started.elapsed() >= Duration::from_millis(120), "{:?}", started.elapsed());
+    drop(release);
+    // Inside a job it is refused, as any job that would wait there is.
+    let inner = on_gate(&*gates, BEA, Priority::Interactive, Wait::Ever, || {
+        on_gate_yielding(&*gates, ADA, Priority::AfterUser, Wait::Not, first, || 3)
+    });
+    assert_eq!(inner, Ok(Err(Refused::Nested)));
 }

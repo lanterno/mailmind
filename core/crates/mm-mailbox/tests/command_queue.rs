@@ -1,14 +1,15 @@
 //! The change queue's tries, as its worker and a click make them, when one panics: it is an attempt that failed
 //! (`Panic`), so its row never stays claimed until a restart with its message hidden; it is tried again after its
 //! back-off, its message is listed again at its last attempt, and the rest of the pass still applies. And a try a
-//! person was answered before (`submit_after_answer`): it waits behind what a person waits for on the gate, and one
-//! that won't happen goes to the tray, told, as the worker's does. A world of stand-ins; every address is fictional.
+//! person was answered before (`submit_after_answer`): it waits behind what a person waits for on the gate, leaving
+//! the gate first to what they ask next, and one that won't happen goes to the tray, told, as the worker's does. A world of stand-ins; every address is fictional.
 
 #![allow(clippy::unwrap_used)]
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use mm_kernel::errors::{Fault, PANIC, READ_ONLY};
 use mm_kernel::seams::{Clock, Moment};
@@ -40,6 +41,8 @@ struct World {
     said: Mutex<Vec<MailboxEvent>>,
     /// The priority of each job run on a gate, in order.
     gated: Mutex<Vec<Priority>>,
+    /// How long each job run on a gate left it to others first.
+    yielded: Mutex<Vec<Duration>>,
     /// The clock, in seconds.
     now: AtomicI64,
 }
@@ -364,6 +367,18 @@ impl Gates for World {
         Ok(())
     }
 
+    fn run_yielding(
+        &self,
+        account: &str,
+        priority: Priority,
+        wait: Wait,
+        first: Duration,
+        job: &mut dyn FnMut(),
+    ) -> Result<(), Refused> {
+        self.yielded.lock().unwrap().push(first);
+        self.run(account, priority, wait, job)
+    }
+
     fn held(&self, _account: &str) -> bool {
         false
     }
@@ -513,6 +528,7 @@ fn a_try_after_the_answer_waits_behind_what_a_person_waits_for_and_one_that_wont
     let accepted = Accepted { id: Some(1), account: GONE.to_owned(), created: true, undoable: true, claimed };
     assert_eq!(commands(&world).submit_after_answer(&accepted, MailCommands::YIELD), Ok(Outcome::Removed));
     assert_eq!(*world.gated.lock().unwrap(), [Priority::AfterUser], "a body read waiting for the gate goes first");
+    assert_eq!(*world.yielded.lock().unwrap(), [MailCommands::YIELD], "and one asked a moment after the answer");
     // No one waits on its answer: it stays for the tray, given up on, its message listed again, and the clients told.
     let given_up = world.row(1);
     assert_eq!((given_up.state.as_str(), given_up.last_error.as_deref()), ("error", Some("account removed")));
@@ -537,4 +553,5 @@ fn a_click_whose_try_it_waits_for_goes_first_on_the_gate() {
     let accepted = Accepted { id: Some(1), account: PANICS.to_owned(), created: true, undoable: true, claimed };
     assert_eq!(commands(&world).submit(&accepted), Err(PANIC));
     assert_eq!(*world.gated.lock().unwrap(), [Priority::Interactive]);
+    assert_eq!(*world.yielded.lock().unwrap(), [Duration::ZERO], "someone waits on it: it yields to nothing");
 }
