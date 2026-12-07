@@ -16,7 +16,7 @@ from email.message import EmailMessage
 import pytest
 
 import stored
-from fictional_pdf import a_pdf
+from fictional_pdf import a_pdf, a_pdf_holding
 from fixtures import world as w
 from server_constants import PAGE_POLICY
 
@@ -40,6 +40,8 @@ PREVIEW_NOT_REACHED = "Couldn’t load this file: its mail server didn’t answe
 PREVIEW_MAX_BYTES = 10 << 20
 # mm-content, pdf.rs: PAGES, the most pages a PDF's preview draws.
 PAGES = 3
+# mm-server, pdf_pages.rs: MEMORY, the most the child that draws a PDF holds.
+MEMORY = 512 << 20
 
 
 def with_a_file(app, world, data, filename="photo.png", maintype="image", subtype="png"):
@@ -270,3 +272,12 @@ def test_too_large_a_pdf_is_a_note_and_is_never_drawn(app, world):
     over = pdf + b"%" * (PREVIEW_MAX_BYTES + 1 - len(pdf))
     r = preview(app, with_a_file(app, world, over, "huge.pdf", "application", "pdf"))
     assert a_note(r) and len(r.body) < 1000
+
+
+def test_a_pdf_asking_for_more_memory_than_its_child_holds_is_a_note_and_the_server_goes_on(app, world):
+    # A gigabyte of zeros in a few megabytes: drawn in the server itself, it would be held there, and drawn as a blank
+    # page. Drawn by a child, the child ends at its limit, and the preview is a note.
+    bomb = a_pdf_holding(2 * MEMORY)
+    assert len(bomb) < PREVIEW_MAX_BYTES
+    assert a_note(preview(app, with_a_file(app, world, bomb, "bomb.pdf", "application", "pdf")))
+    assert app.get("/api/debug/health").status == 200
