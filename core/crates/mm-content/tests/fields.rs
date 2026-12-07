@@ -82,6 +82,13 @@ fn a_bodys_text_keeps_what_a_noscript_holds_as_the_reader_shows_it() {
 }
 
 #[test]
+fn a_bodys_text_leaves_out_what_a_noembed_or_noframes_holds_as_the_reader_hides_it() {
+    let html = b"Content-Type: text/html\r\n\r\n<p>Your order</p><noembed>No plugin</noembed>\
+<noframes>No frames</noframes><p>has shipped</p>\r\n";
+    assert_eq!(text_body(html), "Your order has shipped");
+}
+
+#[test]
 fn an_invite_is_a_calendar_part_or_an_ics_file() {
     let invite = b"Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n\
 --b\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\nBEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n--b--\r\n";
