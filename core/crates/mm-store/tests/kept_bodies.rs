@@ -152,3 +152,32 @@ fn the_text_of_a_message_left_to_be_opened_is_kept_for_search_and_its_body_still
     assert_eq!(database.message(2).unwrap().unwrap()["body_text"], "Herringbone lunch at noon?");
     assert!(found(&database, "something").is_empty());
 }
+
+/// Message 1's parts as kept, by part and file name, with its has_attach.
+fn kept_parts(database: &Database) -> (Vec<(String, String)>, i64) {
+    database
+        .read(|c| {
+            let mut parts = c.prepare("SELECT part_id, filename FROM attachments WHERE message_pk=1 ORDER BY id")?;
+            let parts = parts.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+            let has = c.query_row("SELECT has_attach FROM messages WHERE pk=1", [], |r| r.get(0))?;
+            Ok((parts, has))
+        })
+        .unwrap()
+}
+
+#[test]
+fn parts_an_older_reading_kept_are_replaced_by_the_reading_now_and_has_attach_follows() {
+    let dir = tempfile::tempdir().unwrap();
+    let database = database(dir.path());
+    database.read(|c| c.execute_batch("UPDATE messages SET has_attach=1 WHERE pk=1")).unwrap();
+    // A body read to hold no file now: the stale row goes, and the paperclip with it.
+    database.keep_parts(1, &[]).unwrap();
+    assert_eq!(kept_parts(&database), (Vec::new(), 0));
+    let parts = mm_content::mime::parse(RAW).attachments;
+    database.keep_parts(1, &parts).unwrap();
+    assert_eq!(kept_parts(&database), (vec![("2".to_owned(), "menu.pdf".to_owned())], 1));
+    // The same reading again writes nothing.
+    database.read(|c| c.execute_batch("UPDATE messages SET has_attach=0 WHERE pk=1")).unwrap();
+    database.keep_parts(1, &parts).unwrap();
+    assert_eq!(kept_parts(&database).1, 0, "nothing was written");
+}

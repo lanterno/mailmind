@@ -257,12 +257,8 @@ impl StoredBodies for Store {
         Ok(None)
     }
 
-    fn has_parts(&self, pk: i64) -> Result<bool, Fault> {
-        Ok(self.parts.lock().unwrap().get(&pk).is_some_and(|p| !p.is_empty()))
-    }
-
     fn keep_parts(&self, pk: i64, parts: &[Attachment]) -> Result<(), Fault> {
-        self.parts.lock().unwrap().entry(pk).or_default().extend_from_slice(parts);
+        self.parts.lock().unwrap().insert(pk, parts.to_vec());
         Ok(())
     }
 }
@@ -358,6 +354,18 @@ fn a_part_a_parsing_change_took_away_comes_back_as_the_body_is_read() {
     world.store.parts.lock().unwrap().clear();
     world.fetching.fetch(1).unwrap();
     assert_eq!(world.store.parts.lock().unwrap()[&1].len(), 1);
+}
+
+#[test]
+fn parts_an_older_reading_kept_give_way_to_the_reading_now_as_the_body_is_read() {
+    let world = World::new(Body::Gives);
+    world.fetching.fetch(1).unwrap();
+    let now = world.store.parts.lock().unwrap()[&1].clone();
+    let mut stale = now.clone();
+    stale[0].filename = "stale.bin".to_owned();
+    world.store.parts.lock().unwrap().insert(1, stale);
+    world.fetching.fetch(1).unwrap();
+    assert_eq!(world.store.parts.lock().unwrap()[&1], now);
 }
 
 #[test]
