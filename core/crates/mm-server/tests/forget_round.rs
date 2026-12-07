@@ -113,6 +113,7 @@ fn app(home: &Path, profile: &str) -> (Arc<App>, Database) {
         sanitizer: Arc::new(Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+        gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     (Arc::new(App::assemble(&environment, &settings, home.join("dist"), 0, &seams).unwrap()), database)
 }

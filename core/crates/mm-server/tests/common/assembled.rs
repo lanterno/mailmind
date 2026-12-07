@@ -67,6 +67,7 @@ pub fn assembled(port: u16) -> (Arc<App>, tempfile::TempDir) {
         sanitizer: Arc::new(mm_server::real::Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+        gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     let app = App::assemble(&environment, &settings, dist, port, &seams).unwrap();
     (Arc::new(app), home)

@@ -138,6 +138,7 @@ fn run() -> Result<(), String> {
         sanitizer: sanitizer.clone(),
         mail_hosts: Arc::new(SystemMailHosts::asking(tripwire.clone(), nameserver)),
         local_ai: Arc::new(local_ai),
+        gate_time: Arc::new(mm_server::gates::Monotonic),
     };
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|_| "no runtime")?;

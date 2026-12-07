@@ -374,6 +374,7 @@ fn mailbox_sending(imap: &Imap, smtp_port: u16) -> Mailbox {
         sanitizer: Arc::new(mm_server::real::Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+        gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     let settings = Settings { home: home.path().to_path_buf() };
     let assembly = Assembly { own: Own::loopback(8721), mode: Mode::Person, limit: None };
@@ -750,6 +751,7 @@ impl Installed {
             sanitizer: Arc::new(mm_server::real::Sanitizing),
             mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
             local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+            gate_time: Arc::new(mm_server::gates::Monotonic),
         };
         let parts = PeopleParts {
             home,

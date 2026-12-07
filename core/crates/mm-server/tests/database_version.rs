@@ -90,6 +90,7 @@ fn start_with(home: &Path, environment: &Environment, keychain: Arc<Held>) -> Re
         sanitizer: Arc::new(Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+        gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     App::assemble(environment, &settings, home.join("dist"), 8721, &seams).map(|_| ())
 }
@@ -192,6 +193,7 @@ fn of_two_servers_starting_at_once_the_second_takes_the_firsts_key_and_never_rep
         sanitizer: Arc::new(Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+        gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     let settings = Settings { home: home.path().to_path_buf() };
     let started = App::assemble(&Environment::default(), &settings, home.path().join("dist"), 8721, &seams);

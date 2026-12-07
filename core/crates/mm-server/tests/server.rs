@@ -88,6 +88,7 @@ fn running(config: &str, built: bool) -> Running {
         sanitizer: Arc::new(Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+        gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     let app = Arc::new(App::assemble(&environment, &settings, dist, port, &seams).unwrap());
     let csrf = app.csrf.clone();

@@ -121,6 +121,7 @@ fn running_with(config: &Value, pairs: &[(&str, &str)], local: &[(&str, &str)], 
             outside.clone(),
             local.iter().map(|(name, url)| ((*name).to_owned(), (*url).to_owned())).collect(),
         )),
+        gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     let app = Arc::new(App::assemble(&environment, &settings, home.path().join("dist"), port, &seams).unwrap());
     let (stop, stopped) = tokio::sync::watch::channel(false);

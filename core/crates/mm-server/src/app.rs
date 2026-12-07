@@ -62,6 +62,9 @@ pub struct Seams {
     /// The model servers running on this Mac, which Settings looks for (`local_ai::LocalModelServers`): the known
     /// ones, a test's stand-ins, or none.
     pub local_ai: Arc<dyn mm_assistant::ports::LocalServers>,
+    /// The time the IMAP gates' yields and waits count on: the system's monotonic clock (`gates::Monotonic`), which a
+    /// test may hold still to keep a move's try standing aside as long as it likes.
+    pub gate_time: Arc<dyn crate::gates::GateTime>,
 }
 
 /// How an app is assembled, beside its seams: the names it answers to, the mode it runs in, and in a webmail
@@ -382,7 +385,7 @@ impl App {
             Some(chosen) => chosen.clone(),
             None => own_zone,
         };
-        let gates: Arc<dyn Gates> = Arc::new(AccountGates::new());
+        let gates: Arc<dyn Gates> = Arc::new(AccountGates::timed(seams.gate_time.clone()));
         // Every session on a mail server but IDLE's, which keeps one of its own: each account keeps one connection for
         // the jobs that hold its gate and one for the sessions that don't (the sync, the older mail, the folder rail).
         let kept = Arc::new(mm_mailbox::kept::KeptServers::new(mm_mailbox::kept::KeptParts {

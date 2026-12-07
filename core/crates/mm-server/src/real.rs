@@ -1,7 +1,7 @@
 //! The seams as `mailmind-server` runs: the system's clock, nothing between the app and its files, hosts and
-//! programs, the sanitizer itself, the system's nameservers, and the model servers MailMind knows of. Its Keychain is
-//! the login Keychain (`login_keychain`), or on a server with none the install's sealed items (`sealed_keychain`).
-//! Where the log goes is `logging`'s.
+//! programs, the sanitizer itself, the system's nameservers, the model servers MailMind knows of, and the system's
+//! monotonic clock for the IMAP gates. Its Keychain is the login Keychain (`login_keychain`), or on a server with none
+//! the install's sealed items (`sealed_keychain`). Where the log goes is `logging`'s.
 
 use std::io::Write;
 use std::path::Path;
@@ -33,6 +33,7 @@ pub fn seams() -> Seams {
         sanitizer: Arc::new(Sanitizing),
         mail_hosts: Arc::new(crate::mail_hosts::SystemMailHosts::new(Arc::new(Unguarded))),
         local_ai: Arc::new(crate::local_ai::LocalModelServers::known(Arc::new(Unguarded))),
+        gate_time: Arc::new(crate::gates::Monotonic),
     }
 }
 
@@ -62,6 +63,7 @@ pub fn seams_for_person(parts: &PeopleParts, folder: &Path, id: &PersonId) -> Re
         sanitizer: base.sanitizer.clone(),
         mail_hosts: base.mail_hosts.clone(),
         local_ai: Arc::new(crate::local_ai::NoLocalServers),
+        gate_time: Arc::new(crate::gates::Monotonic),
     })
 }
 

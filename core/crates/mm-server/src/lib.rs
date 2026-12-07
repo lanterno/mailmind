@@ -6,8 +6,8 @@
 //! `environment` is the one place the environment is read.
 //!
 //! The app holds no test hooks. What a test must control comes in through `Seams`: the clock, the Keychain,
-//! `Outside`, asked before a file is opened or a host reached, the sanitizer a body's HTML goes through, and the
-//! nameservers a domain's mail servers are asked of.
+//! `Outside`, asked before a file is opened or a host reached, the sanitizer a body's HTML goes through, the
+//! nameservers a domain's mail servers are asked of, and the time the IMAP gates' yields and waits count on.
 //! `mailmind-server` passes the real ones (`real::seams`); the test launcher (`mm-served`) passes a frozen clock, a
 //! Keychain of its own, a tripwire and a sanitizer it can take away. The one exception is `asked`, the names each route
 //! reads of a request, recorded only in mm-served's build (the `asked` feature) and nothing in `mailmind-server`'s.

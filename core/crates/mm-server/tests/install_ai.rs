@@ -186,6 +186,7 @@ fn running(
         sanitizer: Arc::new(Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+        gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     let person = PersonId::parse(&"ad".repeat(16)).unwrap();
     let limit = matches!(mode, Mode::Person).then(|| AdminLimit::new(install_config.clone(), person));

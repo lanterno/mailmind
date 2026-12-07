@@ -6,11 +6,13 @@
 //! is never starved. A job that yields first (`run_yielding`, a move's try after its answer) waits in the place it
 //! asked in from the start, but until its time is up it stands aside for a job a person waits on (`Interactive`),
 //! which may take the gate meanwhile; any other job, the background's above all, waits behind it or is turned away.
-//! A job runs on its caller's own thread, and a thread already holding a gate may not wait for one.
+//! A job runs on its caller's own thread, and a thread already holding a gate may not wait for one. A yield and a
+//! wait count on the gates' time (`GateTime`): the system's monotonic clock, which a test may hold still.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::fmt;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait};
@@ -53,17 +55,45 @@ impl State {
     }
 }
 
+/// The time the gates' yields and waits count on.
+pub trait GateTime: Send + Sync + fmt::Debug {
+    fn now(&self) -> Instant;
+}
+
+/// The system's monotonic clock: the gates' time but in a test that holds it still.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Monotonic;
+
+impl GateTime for Monotonic {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+}
+
 /// The gates of one process.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct AccountGates {
     state: Mutex<State>,
     changed: Condvar,
+    time: Arc<dyn GateTime>,
+}
+
+impl Default for AccountGates {
+    fn default() -> AccountGates {
+        AccountGates::new()
+    }
 }
 
 impl AccountGates {
-    /// A gate for each account.
+    /// A gate for each account, on the system's monotonic clock.
     pub fn new() -> AccountGates {
-        AccountGates::default()
+        AccountGates::timed(Arc::new(Monotonic))
+    }
+
+    /// A gate for each account, its yields and waits counted on `time`. A gate waiting on a time that stands still
+    /// looks at it again as often as the time it waits for would have taken on the system's clock.
+    pub fn timed(time: Arc<dyn GateTime>) -> AccountGates {
+        AccountGates { state: Mutex::default(), changed: Condvar::new(), time }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -79,7 +109,7 @@ impl AccountGates {
         let mut state = self.state();
         state.arrival += 1;
         let key = (priority, state.arrival);
-        let asked = Instant::now();
+        let asked = self.time.now();
         let yields = (!first.is_zero()).then(|| asked + first);
         if yields.is_none() && state.admissible(key, gates) {
             state.hold(gates);
@@ -99,7 +129,7 @@ impl AccountGates {
             queued = true;
         }
         let had = loop {
-            let now = Instant::now();
+            let now = self.time.now();
             let yielding = yields.filter(|until| now < *until);
             if yielding.is_none() {
                 if !queued {

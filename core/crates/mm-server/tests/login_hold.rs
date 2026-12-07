@@ -190,6 +190,7 @@ fn world(otherwise: &'static str) -> World {
         sanitizer: Arc::new(mm_server::real::Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+        gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     let app = App::assemble(&environment, &settings, home.path().join("dist"), 1, &seams).unwrap();
     World { app, imap, smtp, clock, _home: home }
