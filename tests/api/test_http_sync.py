@@ -296,3 +296,26 @@ def test_older_mail_undo_brings_back_is_read_as_far_as_recent_mail(app, world):
     [back] = rows("SELECT snippet, body_fetched FROM messages WHERE account=? AND folder='INBOX' AND message_key=?",
                   w.ADA, key)
     assert back == {"snippet": "The old plans, attached.", "body_fetched": 1}
+
+
+NEWSLETTER = "ada-inbox-03-newsletter.eml"      # from news@loom.example.test
+
+
+def test_new_mail_is_sorted_by_the_rule_book_the_rules_routes_keep(app, world):
+    """The sync's classifier reads the rule book as the rules routes, the Screener and a sweep's plan do: a block
+    written in any case holds for the next message from that sender."""
+    assert app.post("/api/rules", {"token": "News@Loom.example.test", "verdict": "block"}).status == 200
+    uid = world.deliver(w.ADA, "INBOX", w.variant(NEWSLETTER, Message_ID="<issue-301@loom.example.test>"))
+    assert (row(uid)["bucket"], row(uid)["is_junk"]) == ("blocked", 1)
+
+
+def test_a_rule_book_that_isnt_one_stops_no_sync(app, world):
+    """A rules document that won't read as rules fails the rules routes, but new mail still comes in, sorted as if no
+    rule had been made."""
+    with store.write() as c:
+        c.execute("INSERT INTO documents(name, body, changed_at) VALUES('rules', ?, '2026-10-30T09:00:00') "
+                  "ON CONFLICT(name) DO UPDATE SET body=excluded.body",
+                  (json.dumps({"block_senders": ["news@loom.example.test"], "filters": 7}),))
+    assert app.get("/api/rules").status == 500
+    uid = world.deliver(w.ADA, "INBOX", w.variant(NEWSLETTER, Message_ID="<issue-302@loom.example.test>"))
+    assert row(uid)["bucket"] != "blocked"
