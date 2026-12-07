@@ -12,6 +12,10 @@ use std::collections::HashMap;
 /// element at the end tag of one it didn't open.
 const OPEN_LIMIT: usize = 256;
 
+/// How many of `reaches`'s answers it keeps: more than the names it can have open, each of which an answer may take a
+/// look through all that is open for.
+const REACHED_LIMIT: usize = 1024;
+
 /// The elements with no content, and those a browser ignores the start tag of in a body: they open nothing.
 #[rustfmt::skip]
 const OPENS_NOTHING: &[&str] = &[
@@ -78,6 +82,8 @@ pub(super) struct Outside {
     /// may not close, a dropped one that ends at a cell's end, say, and only a `</form>` clears it. Where it errs it is
     /// clear, and a form a browser ignores is dropped, as one always was.
     form: bool,
+    /// What `reaches` answered since what is open last changed, as an element's end tags ask it again and again.
+    reached: HashMap<(String, bool), bool>,
 }
 
 impl Outside {
@@ -177,14 +183,26 @@ impl Outside {
 
     /// An end tag read outside any dropped element.
     pub(super) fn end(&mut self, name: &str) {
-        if let Some(at) = self.closes(name) {
-            if FORMATTING.contains(&name) && self.open[at + 1..].iter().any(|open| SPECIAL.contains(&open.as_str())) {
-                // A browser's formatting algorithm takes the element off and moves what is in it.
-                self.remove(at);
-            } else {
-                self.truncate(at);
+        let Some(at) = self.closes(name) else { return };
+        if FORMATTING.contains(&name) && self.open[at + 1..].iter().any(|open| SPECIAL.contains(&open.as_str())) {
+            // A browser's formatting algorithm moves what each special element holds into a copy of the formatting
+            // element, and closes what is open after the last.
+            if let Some(from) = self.adopted(at) {
+                self.truncate(from);
             }
+            self.remove(at);
+        } else {
+            self.truncate(at);
         }
+    }
+
+    /// Where what a browser's formatting algorithm closes at the end tag of the formatting element open at `at`
+    /// starts: past the last special element open after it, each of which it moves what is open in into a copy of
+    /// the formatting element, one at a time. It gives up after eight and closes nothing.
+    fn adopted(&self, at: usize) -> Option<usize> {
+        let special = |open: &String| SPECIAL.contains(&open.as_str());
+        (self.open[at + 1..].iter().filter(|open| special(open)).count() < 8)
+            .then(|| self.open[at + 1..].iter().rposition(special).map_or(at, |last| at + 1 + last) + 1)
     }
 
     /// The element of those open that an end tag `name` closes, read from what is open last, by the reach a browser
@@ -254,6 +272,7 @@ impl Outside {
     }
 
     fn push(&mut self, name: &str) {
+        self.reached.clear();
         if self.open.len() < OPEN_LIMIT {
             self.open.push(name.to_owned());
             *self.counts.entry(name.to_owned()).or_default() += 1;
@@ -262,6 +281,7 @@ impl Outside {
 
     /// Closes the element open at `at` and all opened after it.
     fn truncate(&mut self, at: usize) {
+        self.reached.clear();
         for closed in self.open.drain(at..) {
             if let Some(count) = self.counts.get_mut(&closed) {
                 *count -= 1;
@@ -271,6 +291,7 @@ impl Outside {
 
     /// Closes the element open at `at` alone.
     fn remove(&mut self, at: usize) {
+        self.reached.clear();
         let closed = self.open.remove(at);
         if let Some(count) = self.counts.get_mut(&closed) {
             *count -= 1;
@@ -301,12 +322,24 @@ impl Outside {
 
     /// Whether the end tag `name`, reaching past the element being dropped, closes one of the elements open outside
     /// it, and the dropped element with it. `special` is whether the element being dropped is of a browser's special
-    /// category, past which an end tag of no special element doesn't reach. A formatting element's end tag closes what
-    /// is open after it only where no special element is: past one, a browser moves what is open and keeps it open.
-    pub(super) fn reaches(&self, name: &str, special: bool) -> bool {
+    /// category, past which an end tag of no special element doesn't reach. A formatting element's end tag closes
+    /// what is open after the last special element open after it (see `adopted`), so it closes the element being
+    /// dropped but where that is special itself.
+    pub(super) fn reaches(&mut self, name: &str, special: bool) -> bool {
+        if let Some(reached) = self.reached.get(&(name.to_owned(), special)) {
+            return *reached;
+        }
+        let reached = self.reaches_now(name, special);
+        if self.reached.len() >= REACHED_LIMIT {
+            self.reached.clear();
+        }
+        self.reached.insert((name.to_owned(), special), reached);
+        reached
+    }
+
+    fn reaches_now(&self, name: &str, special: bool) -> bool {
         if FORMATTING.contains(&name) {
-            let Some(at) = self.in_scope(name, &[]) else { return false };
-            return !special && !self.open[at + 1..].iter().any(|open| SPECIAL.contains(&open.as_str()));
+            return !special && self.in_scope(name, &[]).is_some_and(|at| self.adopted(at).is_some());
         }
         if special && !SPECIAL.contains(&name) {
             return false;
