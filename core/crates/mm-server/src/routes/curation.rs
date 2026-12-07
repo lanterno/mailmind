@@ -43,11 +43,12 @@ async fn rules(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Respons
 async fn rules_expiry(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
     let asked = query(&uri);
     let token = asked.text("token").map(str::to_owned);
-    let hours = match asked.text("hours").map(|given| crate::query::as_int(given).ok_or_else(Problem::bad_request)) {
-        Some(Ok(hours)) => Some(hours),
-        Some(Err(problem)) => return refused(problem, &method, &uri),
-        None => None,
-    };
+    let hours =
+        match asked.text("hours").map(|given| mm_kernel::parsed::text_as_int(given).ok_or_else(Problem::bad_request)) {
+            Some(Ok(hours)) => Some(hours),
+            Some(Err(problem)) => return refused(problem, &method, &uri),
+            None => None,
+        };
     super::run(&app, &method, &uri, move |app| app.cleanups.expiry.preview(token.as_deref(), hours)).await
 }
 

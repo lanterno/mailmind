@@ -3,7 +3,8 @@
 #![allow(clippy::unwrap_used)]
 
 use mm_kernel::errors::Problem;
-use mm_server::query::{Query, as_int};
+use mm_kernel::parsed::text_as_int;
+use mm_server::query::Query;
 
 #[test]
 fn each_names_first_value_counts_and_a_blank_one_is_none() {
@@ -28,11 +29,11 @@ fn escapes_are_read_as_utf_8_and_a_plus_is_a_space() {
 #[test]
 fn a_number_is_what_int_reads_up_to_two_to_the_fifty_three() {
     for (given, read) in [("7", Some(7)), (" -7 ", Some(-7)), ("+7", Some(7)), ("1_000", Some(1000))] {
-        assert_eq!(as_int(given), read, "{given:?}");
+        assert_eq!(text_as_int(given), read, "{given:?}");
     }
-    assert_eq!(as_int("9007199254740992"), Some(1 << 53));
+    assert_eq!(text_as_int("9007199254740992"), Some(1 << 53));
     for given in ["9007199254740993", "lots", "7.5", "", "_1", "1__0", "1e3", "99999999999999999999999"] {
-        assert_eq!(as_int(given), None, "{given:?}");
+        assert_eq!(text_as_int(given), None, "{given:?}");
     }
     assert_eq!(Query::parse(b"limit=lots").number("limit", 80), Err(Problem::bad_request()));
 }

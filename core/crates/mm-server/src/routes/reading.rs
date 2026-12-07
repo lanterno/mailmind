@@ -18,7 +18,8 @@ use serde_json::Value;
 
 use crate::answer;
 use crate::app::App;
-use crate::query::{Query, as_int};
+use crate::query::Query;
+use mm_kernel::parsed::text_as_int;
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
@@ -80,7 +81,7 @@ async fn messages(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Resp
 /// One message's row as its folder lists it, by its UID there or its key.
 async fn listed_copy(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
     let given = query(&uri);
-    let number = |name: &str| given.text(name).map(|n| as_int(n).ok_or_else(Problem::bad_request)).transpose();
+    let number = |name: &str| given.text(name).map(|n| text_as_int(n).ok_or_else(Problem::bad_request)).transpose();
     let (uid, key) = match (number("uid"), number("key")) {
         (Ok(uid), Ok(key)) => (uid, key),
         (Err(problem), _) | (_, Err(problem)) => return refused(problem, &method, &uri),

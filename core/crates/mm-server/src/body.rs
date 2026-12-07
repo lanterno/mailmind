@@ -8,6 +8,7 @@
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, Response, header};
 use mm_kernel::errors::Problem;
+use mm_kernel::parsed;
 use serde_json::{Map, Value};
 
 use crate::answer;
@@ -68,29 +69,6 @@ async fn taken(body: Body, cap: usize, declared: bool) -> Result<Fields, Unread>
     }
 }
 
-/// A JSON value as a whole number: true is 1 and false 0, a number loses its fraction, and text reads as
-/// `query::as_int` reads it. None for what doesn't read as a number or is past 2^53 either way.
-pub fn as_int(given: &Value) -> Option<i64> {
-    match given {
-        Value::Bool(b) => Some(i64::from(*b)),
-        Value::Number(n) => match n.as_i64() {
-            Some(whole) => (whole.abs() <= MOST).then_some(whole),
-            None => n.as_f64().filter(|f| f.is_finite() && f.abs() < LARGER).map(f64::trunc).and_then(|f| {
-                // Past 2^53 has been refused, so the truncated value is a whole number an i64 holds.
-                #[allow(clippy::cast_possible_truncation)]
-                let whole = f as i64;
-                (whole.abs() <= MOST).then_some(whole)
-            }),
-        },
-        Value::String(text) => crate::query::as_int(text),
-        _ => None,
-    }
-}
-
-const MOST: i64 = 1 << 53;
-/// A float this large truncates to more than MOST: refused before it is cast.
-const LARGER: f64 = 9_007_199_254_740_994.0;
-
 impl Fields {
     /// What the body says for `name`, the route asked it.
     fn at(&self, name: &str) -> Option<&Value> {
@@ -107,7 +85,7 @@ impl Fields {
     pub fn number(&self, name: &str) -> Result<Option<i64>, Problem> {
         match self.at(name) {
             None | Some(Value::Null) => Ok(None),
-            Some(given) => as_int(given).map(Some).ok_or_else(Problem::bad_request),
+            Some(given) => parsed::as_int(given).map(Some).ok_or_else(Problem::bad_request),
         }
     }
 

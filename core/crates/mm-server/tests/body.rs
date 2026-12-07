@@ -5,7 +5,8 @@
 use axum::body::Body;
 use axum::http::Request;
 use mm_kernel::errors::Problem;
-use mm_server::body::{self, Fields, Unread, as_int};
+use mm_kernel::parsed::as_int;
+use mm_server::body::{self, Fields, Unread};
 use serde_json::json;
 
 fn read(body: &'static str, declared: bool) -> Result<Fields, Unread> {

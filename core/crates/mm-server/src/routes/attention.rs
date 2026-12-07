@@ -15,7 +15,8 @@ use serde_json::Value;
 
 use crate::answer;
 use crate::app::App;
-use crate::posted::{self, Posted, as_int};
+use crate::posted::{self, Posted};
+use mm_kernel::parsed::as_int;
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()

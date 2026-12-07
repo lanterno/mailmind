@@ -3,16 +3,17 @@
 //! object.
 //!
 //! A field is read as its schema reads it, and a value the schema refuses is the `bad request` refusal: text is text
-//! or nothing, never a number; a number is what `as_int` reads as one; a flag is true or false and nothing else.
+//! or nothing, never a number; a number is what `mm_kernel::parsed::as_int` reads as one; a flag is true or false and nothing else.
 
 use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{Method, Response};
 use mm_kernel::errors::Problem;
+use mm_kernel::parsed;
 use serde_json::{Map, Value};
 
 use crate::asked::{self, Here, Part};
-use crate::{answer, problem, query, serve};
+use crate::{answer, problem, serve};
 
 /// A POST's JSON object, and the request it came with, whose route each field read is asked of (`asked`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -35,23 +36,6 @@ pub async fn read(request: Request) -> Result<Posted, Box<Response<Body>>> {
         Ok(Value::Object(fields)) => Ok(Posted(fields, asked::here())),
         _ => Err(Box::new(answer::problem(&Problem::bad_request()))),
     }
-}
-
-/// A JSON value as a whole number: true is 1 and false 0, a number loses its fraction, and text reads as
-/// `query::as_int` reads it. None for what doesn't read as a number or is past 2^53 either way.
-pub fn as_int(value: &Value) -> Option<i64> {
-    const MOST: i64 = 1 << 53;
-    let n = match value {
-        Value::Bool(b) => i64::from(*b),
-        Value::Number(n) => match (n.as_i64(), n.as_f64()) {
-            (Some(i), _) => i,
-            (None, Some(f)) if f.is_finite() && f.trunc().abs() <= MOST as f64 => f.trunc() as i64,
-            _ => return None,
-        },
-        Value::String(s) => return query::as_int(s),
-        _ => return None,
-    };
-    (n.abs() <= MOST).then_some(n)
 }
 
 impl Posted {
@@ -77,7 +61,7 @@ impl Posted {
 
     /// `Number | None`.
     pub fn number(&self, name: &str) -> Result<Option<i64>, Problem> {
-        self.get(name).map(|v| as_int(v).ok_or_else(Problem::bad_request)).transpose()
+        self.get(name).map(|v| parsed::as_int(v).ok_or_else(Problem::bad_request)).transpose()
     }
 
     /// A `Number` the request must give.

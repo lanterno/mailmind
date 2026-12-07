@@ -381,7 +381,7 @@ async fn write_delta(State(app): State<Arc<App>>, request: Request) -> Response<
         let since = match body.get("since") {
             None => None,
             Some(Value::String(s)) => Some(Value::String(s.clone())),
-            Some(v) => Some(json!(posted::as_int(v).ok_or_else(Problem::bad_request)?)),
+            Some(v) => Some(json!(mm_kernel::parsed::as_int(v).ok_or_else(Problem::bad_request)?)),
         };
         Ok((body.text("account")?.map(Value::String), since))
     })();
@@ -402,8 +402,11 @@ async fn draft_ahead(State(app): State<Arc<App>>, request: Request) -> Response<
     let (method, uri, headers) = (request.method().clone(), request.uri().clone(), request.headers().clone());
     let given = Query::parse(uri.query().unwrap_or_default().as_bytes());
     let read = (|| -> Result<_, Problem> {
-        let key = given.text("key").and_then(crate::query::as_int).ok_or_else(Problem::bad_request)?;
-        let uid = given.text("uid").map(|u| crate::query::as_int(u).ok_or_else(Problem::bad_request)).transpose()?;
+        let key = given.text("key").and_then(mm_kernel::parsed::text_as_int).ok_or_else(Problem::bad_request)?;
+        let uid = given
+            .text("uid")
+            .map(|u| mm_kernel::parsed::text_as_int(u).ok_or_else(Problem::bad_request))
+            .transpose()?;
         Ok((key, given.text("folder").map(str::to_owned), uid, given.text("peek") == Some("1")))
     })();
     let (key, folder, uid, peek) = match read {

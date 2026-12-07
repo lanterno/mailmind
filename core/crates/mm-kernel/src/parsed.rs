@@ -23,7 +23,7 @@ pub fn as_int(value: &Value) -> Option<i64> {
         Value::String(text) => return text_as_int(text),
         _ => return None,
     };
-    (read.abs() <= MOST).then_some(read)
+    (read.unsigned_abs() <= MOST.unsigned_abs()).then_some(read)
 }
 
 /// The whole number a text writes: an optional sign and ASCII digits, which underscores may group, spaces around; or

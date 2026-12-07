@@ -5,26 +5,15 @@
 //! A field is `T | None` unless it is required: null is taken as null, and the use case words what it makes of it.
 
 use mm_kernel::errors::Problem;
+use mm_kernel::parsed;
 use serde_json::{Map, Number, Value};
 
 use crate::asked::{self, Part};
-use crate::query;
 
-/// What a client's numbers hold: a sum on one still fits a row's 64 bits.
-const MOST: f64 = 9_007_199_254_740_992.0;
-
-/// `Number`: a whole number, or what reads as one: true is 1, 7.9 is 7, `" 7 "` is 7; nothing past 2^53 either way.
+/// `Number`: a whole number, or what reads as one (`mm_kernel::parsed::as_int`): true is 1, 7.9 is 7, `" 7 "` is 7;
+/// nothing past 2^53 either way.
 pub fn number(value: &Value) -> Option<Value> {
-    let read = match value {
-        Value::Bool(b) => Some(i64::from(*b)),
-        Value::Number(n) => match n.as_i64() {
-            Some(i) => Some(i).filter(|i| i.unsigned_abs() <= 1 << 53),
-            None => n.as_f64().filter(|f| f.is_finite() && f.trunc().abs() <= MOST).map(|f| f.trunc() as i64),
-        },
-        Value::String(s) => query::as_int(s),
-        _ => None,
-    };
-    read.map(Value::from)
+    parsed::as_int(value).map(Value::from)
 }
 
 /// `Flag`: true or false, and nothing that reads as one.

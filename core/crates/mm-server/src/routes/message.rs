@@ -19,8 +19,9 @@ use serde_json::{Map, Value};
 
 use super::reading::{query, run};
 use crate::app::App;
-use crate::query::{Query, as_int};
+use crate::query::Query;
 use crate::{answer, problem, schema};
+use mm_kernel::parsed::text_as_int;
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
@@ -56,11 +57,11 @@ fn refused(problem: Problem, method: &Method, uri: &Uri) -> Response<Body> {
 /// The copy a request names (`CopyArgs`): a key and a folder it must give, and a uid it may, each number as the
 /// schemas read one.
 fn copy_named(given: &Query) -> Result<(i64, String, Option<i64>), Problem> {
-    let key = given.text("key").and_then(as_int).ok_or_else(Problem::bad_request)?;
+    let key = given.text("key").and_then(text_as_int).ok_or_else(Problem::bad_request)?;
     let folder = given.text("folder").ok_or_else(Problem::bad_request)?.to_owned();
     let uid = match given.text("uid") {
         None => None,
-        Some(uid) => Some(as_int(uid).ok_or_else(Problem::bad_request)?),
+        Some(uid) => Some(text_as_int(uid).ok_or_else(Problem::bad_request)?),
     };
     Ok((key, folder, uid))
 }
