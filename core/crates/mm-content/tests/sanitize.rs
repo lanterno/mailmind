@@ -599,6 +599,24 @@ fn an_applet_object_or_marquee_end_tag_closes_what_is_dropped_in_it() {
     ]);
 }
 
+/// A formatting element's end tag past a form still open, with no special element between, runs a browser's
+/// formatting algorithm on the form: it moves what is open in the form into a copy of the formatting element, and its
+/// next round closes it all, so the form ends at its end tag. Chromium shows what follows.
+#[test]
+fn a_formatting_elements_end_tag_past_a_form_closes_what_it_holds() {
+    shows(&[
+        ("<b><form><span>a</b></form>b<p>c</p>d", "<b>b<p>c</p>d"),
+        ("<i><form><ruby></i></form>a", "<i>a"),
+        ("<font><form></font><form></form>a", "<font>a"),
+        ("<table><tr><td><b><form><span>a</b></form>b</td></tr></table>", "<table><tr><td><b>b</td></tr></table>"),
+        // A special element between: the algorithm moves that one, and the form stays as it was in it.
+        ("<em><pre><form></em></pre>a", "<em><pre></pre>a"),
+    ]);
+    // Something special open in the form: where it ends is past telling, and it keeps to its end tag, though Chromium
+    // shows nothing past it.
+    shows(&[("<b><form><div>a</b></form>b", "<b>b")]);
+}
+
 /// Where a browser forgets the form because its end tag doesn't reach it, or what is open in it is past telling, where
 /// the rest ends turns on elements the sanitizer doesn't follow, the form's ancestors among them. It keeps to the end
 /// tag then, though Chromium shows less: what it shows is in the comment.
