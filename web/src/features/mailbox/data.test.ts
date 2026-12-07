@@ -4,8 +4,8 @@ import { ApiError } from "../../lib/api/client";
 import type { Copy } from "../../lib/copy";
 import { cleanup, renderHook, testClient, waitFor } from "../../lib/testing/renderHook";
 
-const api = vi.hoisted(() => ({ get: vi.fn(), scope: "all" }));
-vi.mock("../../lib/api/client", async (real) => ({ ...(await real<typeof import("../../lib/api/client")>()), get: api.get }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), scope: "all" }));
+vi.mock("../../lib/api/client", async (real) => ({ ...(await real<typeof import("../../lib/api/client")>()), get: api.get, post: api.post }));
 vi.mock("../../lib/prefs", async () => {
   const { createStore } = await import("../../lib/store");
   const scope = createStore("all");
@@ -14,11 +14,15 @@ vi.mock("../../lib/prefs", async () => {
 
 const A = "ada@example.test";
 const asked = () => api.get.mock.calls.map(([path]) => path as string);
+const posted = () => api.post.mock.calls.map(([path, body]) => [path as string, body as object]);
 const item = (key: number, over: object = {}) => ({
   key, uid: key * 10, account: A, folder: "INBOX", from_name: "Bo", from_addr: "bo@example.test", subject: `s${key}`, snippet: "", when: "9:00",
   bucket: null, ...over,
 });
 const page = (keys: number[], over: object = {}) => ({ items: keys.map((k) => item(k)), has_more: false, total: keys.length, ...over });
+// A view's batch: the rows from `first` it sends, and what it holds.
+const batch = (first: number, keys: number[], held: [number, number], total: number) =>
+  ({ total, held_first: held[0], held_count: held[1], ranges: [{ first, rows: keys.map((k) => item(k)) }] });
 
 const load = async () => {
   vi.resetModules();
@@ -27,6 +31,7 @@ const load = async () => {
 
 beforeEach(() => {
   api.get.mockReset();
+  api.post.mockReset();
   api.scope = "all";
 });
 afterEach(async () => {
@@ -84,24 +89,35 @@ describe("a list", () => {
     return { r, client, settled: () => waitFor(() => expect(r.result.isSuccess || r.result.isError).toBe(true)) };
   }
 
-  it("reads a folder in pages of 200, as conversations when grouped, and says whether it is still syncing", async () => {
-    api.get.mockResolvedValue(page([1, 2], { syncing: true }));
+  it("opens a folder as the core's view, its first window of 200, as conversations when grouped, and says whether it is still syncing", async () => {
+    api.post.mockResolvedValue({ ok: true, view: 1, total: 2, syncing: true, batch: batch(0, [1, 2], [0, 2], 2) });
     const { r, settled } = await listing({ kind: "folder", account: A, folder: "INBOX" }, true);
     await settled();
-    expect(asked()).toEqual([`/api/messages?account=${encodeURIComponent(A)}&folder=INBOX&limit=200&offset=0&group=thread`]);
+    expect(posted()).toEqual([["/api/view/open", { list: "folder", account: A, folder: "INBOX", grouped: true, first: 0, count: 200 }]]);
+    expect(asked()).toEqual([]);
     const first = r.result.data!.pages[0]!;
     expect(first.rows.map((row) => row.id)).toEqual(["1:10:INBOX", "2:20:INBOX"]);
     expect(first).toMatchObject({ syncing: true, syncFailed: false, catchingUp: false, hasMore: false, total: 2 });
   });
-  it("reads the next page from after the rows it holds, and stops when the server says there are no more", async () => {
-    api.get.mockResolvedValueOnce(page([1, 2, 3], { has_more: true, total: 5 })).mockResolvedValueOnce(page([4, 5]));
+  it("shows the next window from after the rows it holds, and stops at the list's total", async () => {
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 5, batch: batch(0, [1, 2, 3], [0, 3], 5) })
+      .mockResolvedValueOnce({ ok: true, batch: batch(3, [4, 5], [0, 5], 5) });
     const { r, settled } = await listing({ kind: "folder", account: A, folder: "Lists" });
     await settled();
     expect(r.result.hasNextPage).toBe(true);
     await r.result.fetchNextPage();
     await waitFor(() => expect(r.result.data?.pages).toHaveLength(2));
-    expect(asked()[1]).toContain("offset=3");
+    expect(posted()[1]).toEqual(["/api/view/visible", { view: 1, first: 3, count: 200 }]);
+    expect(r.result.data!.pages[1]!.rows.map((row) => row.key)).toEqual([4, 5]);
     expect(r.result.hasNextPage).toBe(false);
+  });
+  it("reads a virtual folder of one account through its route, which reads it whole", async () => {
+    api.get.mockResolvedValue(page([1], { muted: true }));
+    const { settled } = await listing({ kind: "folder", account: A, folder: "__muted__" });
+    await settled();
+    expect(asked()).toEqual([`/api/messages?account=${encodeURIComponent(A)}&folder=__muted__&limit=200&offset=0`]);
+    expect(posted()).toEqual([]);
   });
   it("reads a virtual folder over every account without naming one", async () => {
     api.get.mockResolvedValue(page([]));
@@ -109,11 +125,11 @@ describe("a list", () => {
     await settled();
     expect(asked()).toEqual(["/api/messages?folder=__snoozed__&limit=200&offset=0"]);
   });
-  it("reads every Inbox for All inboxes", async () => {
-    api.get.mockResolvedValue(page([1], { syncing: true }));
+  it("opens every Inbox as one view for All inboxes", async () => {
+    api.post.mockResolvedValue({ ok: true, view: 1, total: 1, syncing: true, batch: batch(0, [1], [0, 1], 1) });
     const { r, settled } = await listing({ kind: "allInboxes" });
     await settled();
-    expect(asked()).toEqual(["/api/inboxes?limit=200&offset=0"]);
+    expect(posted()).toEqual([["/api/view/open", { list: "inboxes", grouped: false, first: 0, count: 200 }]]);
     expect(r.result.data!.pages[0]).toMatchObject({ syncing: true, syncFailed: false });
   });
   it("reads nothing for Documents or the Screener, which list on their own, nor with nowhere to be", async () => {
@@ -122,6 +138,7 @@ describe("a list", () => {
       expect(r.result.fetchStatus).toBe("idle");
     }
     expect(asked()).toEqual([]);
+    expect(posted()).toEqual([]);
   });
 });
 
