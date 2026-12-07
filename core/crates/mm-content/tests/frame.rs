@@ -91,12 +91,49 @@ fn a_letter_is_not_designed() {
     assert!(!is_designed("<blockquote>On Tue, Hana wrote:<br>Happy with v2.</blockquote>"));
     assert!(!is_designed("<p>The table's widths were fine.</p>"));
     assert!(!is_designed(""));
+    // The words of a letter are never read for a layout's marks.
+    assert!(!is_designed(
+        "<p>Background: the vendor asked for a revised quote.</p><p>bgcolor= and background-color too</p>"
+    ));
+    // Outlook's letter: a style sheet of its type, its colours, its margins and its page.
+    assert!(!is_designed(OUTLOOK));
+    // A highlighted phrase, as Gmail and Outlook write one.
+    assert!(!is_designed(
+        "<div dir=\"ltr\">Please <span style=\"background-color:rgb(255,255,0)\">sign by Friday</span>.</div>"
+    ));
+    assert!(!is_designed(
+        "<p class=\"MsoNormal\"><span style='background:yellow;mso-highlight:yellow'>Friday</span></p>"
+    ));
+    // A signature held to a width at most, and its cells' own.
+    assert!(!is_designed(
+        "<p>Thanks,</p><table style=\"max-width:400px;min-width: 200px\"><tr><td style=\"max-width:120px\">Ren</td></tr></table>"
+    ));
+}
+
+/// The start of a reply Outlook writes, as the sanitizer keeps it: its head's style sheet sets the letter's type.
+const OUTLOOK: &str = "<style>@font-face{font-family:\"Cambria Math\";panose-1:2 4 5 3 5 4 6 3 2 4;}\
+p.MsoNormal, li.MsoNormal, div.MsoNormal{margin:0cm;font-size:11.0pt;font-family:\"Calibri\",sans-serif;}\
+a:link, span.MsoHyperlink{mso-style-priority:99;color:#0563C1;text-decoration:underline;}\
+span.EmailStyle17{mso-style-type:personal-compose;font-family:\"Calibri\",sans-serif;color:windowtext;}\
+.MsoChpDefault{mso-style-type:export-only;font-size:10.0pt;mso-ligatures:none;}\
+@page WordSection1{size:612.0pt 792.0pt;margin:72.0pt 72.0pt 72.0pt 72.0pt;}div.WordSection1{page:WordSection1;}</style>\
+<div class=\"WordSection1\"><p class=\"MsoNormal\">Hi Ada,</p><p class=\"MsoNormal\">The quote is attached.</p>\
+<div style=\"border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0cm 0cm 0cm\"><p class=\"MsoNormal\"><b>From:</b> Ren</p></div></div>";
+
+#[test]
+fn a_style_sheet_that_lays_out_a_box_is_a_layouts() {
+    assert!(is_designed("<style>.card{font-size:15px;padding:8px}</style><div class=\"card\">Hello</div>"));
+    assert!(is_designed(
+        "<style>@media (max-width:600px){.col{width:100%!important}}</style><div class=\"col\">Hi</div>"
+    ));
+    assert!(is_designed("<style>body{background-color:#f4efe6}</style><p>Sale</p>"));
+    assert!(!is_designed("<style>p{}</style><p>Hi</p>"));
 }
 
 #[test]
 fn only_a_mails_start_says_it_is_designed() {
-    assert!(!is_designed(&format!("{}<style>p{{}}</style>", "<p>word</p>".repeat(7000))));
+    assert!(!is_designed(&format!("{}<center>", "<p>word</p>".repeat(7000))));
     // A read that would end inside a character stops before it.
-    assert!(!is_designed(&format!("{}\u{e9}<style>", "a".repeat(65_535))));
-    assert!(is_designed(&format!("{}\u{e9}<style>", "a".repeat(65_000))));
+    assert!(!is_designed(&format!("{}\u{e9}<center>", "a".repeat(65_535))));
+    assert!(is_designed(&format!("{}\u{e9}<center>", "a".repeat(65_000))));
 }

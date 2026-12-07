@@ -168,6 +168,16 @@ def mail(subject, body, ctype="text/html"):
     ("A plain note", '<table width="600"> is only text here', "text/plain", False),
     # The sanitizer takes a script's tag out and keeps its words as text: what was taken out lays nothing out.
     ("A hostile one", '<script>document.write("<center>")</script><p>Hello</p>', "text/html", False),
+    # A letter whose words name a layout's marks, Outlook's with its style sheet of type and margins, a highlighted
+    # phrase and a signature held to a width at most: letters all, whatever the old rule's text search said.
+    ("A note on the quote", "<p>Background: the vendor asked for a revised quote.</p>", "text/html", False),
+    ("An Outlook reply", '<html><head><style>p.MsoNormal{margin:0cm;font-size:11.0pt;font-family:"Calibri",sans-serif}'
+     "a:link{color:#0563C1;text-decoration:underline}</style></head><body><div class=\"WordSection1\">"
+     '<p class="MsoNormal">Hi Ada,</p></div></body></html>', "text/html", False),
+    ("A highlighted line", '<div dir="ltr">Please <span style="background-color:rgb(255,255,0)">sign by Friday</span>.</div>',
+     "text/html", False),
+    ("A signed reply", '<p>Thanks,</p><table style="max-width:400px"><tr><td>Ren, Kumo Studio</td></tr></table>',
+     "text/html", False),
 ])
 def test_the_reader_is_told_whether_the_sender_laid_the_mail_out(app, world, subject, body, ctype, designed):
     _, key = delivered(world, mail(subject, body, ctype))
