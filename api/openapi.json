@@ -7069,6 +7069,11 @@
       "title": "Date",
       "type": "string"
      },
+     "designed": {
+      "description": "Whether the sender laid the mail out (a style sheet, a background of its own, a table with a width): a shell shows it on a white sheet in its own colours and type, at a wider measure. Always false for plain text.",
+      "title": "Designed",
+      "type": "boolean"
+     },
      "draft_id": {
       "anyOf": [
        {
@@ -7285,6 +7290,7 @@
      "html",
      "text",
      "has_html",
+     "designed",
      "attachments",
      "invite",
      "invite_part",

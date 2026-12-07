@@ -6,6 +6,10 @@
 //!
 //! HTML given to `of_html` must have been through the sanitizer.
 
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 use crate::pdf::Pages;
 
 /// Text as HTML shows it, and safe in an attribute: `&`, `<`, `>` and both quotes escaped.
@@ -58,6 +62,27 @@ pub fn of_html(safe_html: Option<&str>) -> String {
 pub fn of_text(text: Option<&str>) -> String {
     let text = text.filter(|t| !t.is_empty()).unwrap_or("(no content)");
     document(&format!("<pre>{}</pre>", escape(text)))
+}
+
+/// How much of a body's start `is_designed` reads, in bytes: a layout shows itself there.
+const DESIGN_READ: usize = 65_536;
+
+/// A table given a width, by an attribute or a style.
+static WIDE_TABLE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<table[^>]*\bwidth").expect("a pattern written in this crate compiles"));
+
+/// Whether sanitized HTML was laid out by its sender, not written: it has a style sheet, a background of its own, or a
+/// table with a width. Such a mail (a receipt, a newsletter) expects a white page and a browser's defaults, and every
+/// shell shows it on a sheet of its own, in its own colours and type; a letter (a reply typed in a mail app) has none
+/// of these and reads as prose. Only the start is read, where a layout shows itself.
+pub fn is_designed(safe_html: &str) -> bool {
+    let mut end = safe_html.len().min(DESIGN_READ);
+    while !safe_html.is_char_boundary(end) {
+        end -= 1;
+    }
+    let start = safe_html[..end].to_ascii_lowercase();
+    ["<style", "bgcolor=", "background-color", "background:", "<center"].iter().any(|mark| start.contains(mark))
+        || WIDE_TABLE.is_match(&start)
 }
 
 /// Which of the four kinds of image a preview shows these bytes are, by how they begin and never by what the

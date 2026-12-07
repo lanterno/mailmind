@@ -203,6 +203,8 @@ impl Bodies {
         // The person said to always show this sender's images: the body here still holds them back, and the reader
         // asks.
         let images_allowed = self.image_senders.allowed(col(&row, "from_addr").as_str())?;
+        // Read from what the frame shows, so a layout the sanitizer took out doesn't count.
+        let designed = html.as_deref().is_some_and(frame::is_designed);
         let mut answer = json!({
             "ok": true,
             "key": col(&row, "message_key"),
@@ -211,6 +213,7 @@ impl Bodies {
             "html": html,
             "text": parsed.text.as_deref(),
             "has_html": parsed.html.as_deref().is_some_and(|h| !h.is_empty()),
+            "designed": designed,
             "attachments": parsed.attachments.iter().map(listed).collect::<Vec<_>>(),
             "invite": invite,
             "invite_part": invite_part,
