@@ -432,6 +432,12 @@ impl<W: Watched> Supervisor<W> {
             .collect()
     }
 
+    /// How many workers serve on a connection now, one made ready and not yet closed: none resting after a failure,
+    /// still connecting, or ended.
+    pub fn serving(&self) -> usize {
+        held(&self.inner.table).watchers.iter().filter(|(_, watch)| held(&watch.conn).is_some()).count()
+    }
+
     /// What `key`'s worker rests if its connection fails now: the first rest, twice as long after each failure in a
     /// row up to the longest, and the first again once a connection serves. None when it has no worker.
     pub fn next_rest(&self, key: &str) -> Option<Duration> {

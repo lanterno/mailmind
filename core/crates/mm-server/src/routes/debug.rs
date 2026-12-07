@@ -70,7 +70,8 @@ async fn health(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Respon
 /// How the IMAP connections kept stand. The Rust server keeps every account's, whatever `MAILMIND_POOL` or an
 /// account's `"pool"` asks (`mm_mailbox::kept`): on, for all, with what it has counted and how each connection stands,
 /// in its lane (`jobs` for those holding the account's gate, `background` for the sync, the older mail and the folder
-/// rail), and how many IDLE connections its workers keep, one an account; no account named.
+/// rail), and how many IDLE's workers hold a connection in IDLE now, one an account at most (one resting after a
+/// failure, or still logging in, holds none); no account named.
 async fn pool(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
     super::run(&app, &method, &uri, |app| {
         let stats = app.kept.stats();
@@ -80,7 +81,7 @@ async fn pool(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response
             .iter()
             .map(|slot| json!({"lane": slot.lane.name(), "open": slot.open, "uses": slot.lendings, "age": slot.age}))
             .collect();
-        let idle = app.realtime.watching().iter().filter(|(_, running)| *running).count();
+        let idle = app.realtime.serving();
         Ok(json!({
             "ok": true,
             "enabled": true,

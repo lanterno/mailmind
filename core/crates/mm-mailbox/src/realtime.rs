@@ -286,6 +286,11 @@ impl Realtime {
         self.supervisor.watching()
     }
 
+    /// How many workers hold a connection in IDLE now: none resting after a failure, still logging in, or ended.
+    pub fn serving(&self) -> usize {
+        self.supervisor.serving()
+    }
+
     /// How many worker threads still run, retired ones on their way out included.
     pub fn running(&self) -> usize {
         self.supervisor.running()
