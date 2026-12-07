@@ -113,44 +113,46 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit) {
     var search by rememberSaveable(model.query) { mutableStateOf(model.query) }
     var folderChoice by remember { mutableStateOf<String?>(null) }
     var choosing by remember { mutableStateOf(false) }
-    Header(if (model.query.isNotBlank()) "Search results" else model.folder ?: "Inbox")
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton(onClick = { choosing = true }, enabled = !model.busy) { Text("Mailboxes") }
-        TextButton(onClick = { model.compose() }, enabled = model.accounts.any { !it.disabled }) { Text("Compose") }
-        TextButton(onClick = accounts) { Text("Accounts") }
-    }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            search, { search = it }, Modifier.weight(1f), label = { Text("Search mail") }, singleLine = true,
-        )
-        TextButton(onClick = { model.navigate(search = search.trim()) }, enabled = !model.busy) { Text("Search") }
-    }
-    Row(Modifier.padding(horizontal = 12.dp)) {
-        TextButton(onClick = { model.reload(refresh = true) }, enabled = !model.busy) { Text("Refresh") }
-        if (model.undoAvailable) {
-            TextButton(onClick = model::undo, enabled = !model.busy) { Text("Undo filing") }
+    Column(Modifier.fillMaxSize()) {
+        Header(if (model.query.isNotBlank()) "Search results" else model.folder ?: "Inbox")
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = { choosing = true }, enabled = !model.busy) { Text("Mailboxes") }
+            TextButton(onClick = { model.compose() }, enabled = model.accounts.any { !it.disabled }) { Text("Compose") }
+            TextButton(onClick = accounts) { Text("Accounts") }
         }
-    }
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (model.page.rows.isEmpty() && !model.busy) item {
-            Text("No messages", Modifier.padding(20.dp), style = MaterialTheme.typography.bodyLarge)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                search, { search = it }, Modifier.weight(1f), label = { Text("Search mail") }, singleLine = true,
+            )
+            TextButton(onClick = { model.navigate(search = search.trim()) }, enabled = !model.busy) { Text("Search") }
         }
-        items(model.page.rows, key = { "${it.copy.key}:${it.copy.folder}:${it.copy.uid}" }) { row ->
-            Column(Modifier.fillMaxWidth().clickable(enabled = !model.busy) { model.read(row, draft = model.folderRole == "drafts") }.padding(16.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(row.sender, Modifier.weight(1f), fontWeight = if (row.seen) FontWeight.Normal else FontWeight.Bold)
-                    Text(row.date, style = MaterialTheme.typography.labelMedium)
-                }
-                Text(row.subject, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    row.snippet, style = MaterialTheme.typography.bodySmall, maxLines = 2,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        Row(Modifier.padding(horizontal = 12.dp)) {
+            TextButton(onClick = { model.reload(refresh = true) }, enabled = !model.busy) { Text("Refresh") }
+            if (model.undoAvailable) {
+                TextButton(onClick = model::undo, enabled = !model.busy) { Text("Undo filing") }
             }
-            HorizontalDivider()
         }
-        if (model.page.hasMore) item {
-            TextButton(onClick = model::more, enabled = !model.busy) { Text("Load more") }
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (model.page.rows.isEmpty() && !model.busy) item {
+                Text("No messages", Modifier.padding(20.dp), style = MaterialTheme.typography.bodyLarge)
+            }
+            items(model.page.rows, key = { "${it.copy.key}:${it.copy.folder}:${it.copy.uid}" }) { row ->
+                Column(Modifier.fillMaxWidth().clickable(enabled = !model.busy) { model.read(row, draft = model.folderRole == "drafts") }.padding(16.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(row.sender, Modifier.weight(1f), fontWeight = if (row.seen) FontWeight.Normal else FontWeight.Bold)
+                        Text(row.date, style = MaterialTheme.typography.labelMedium)
+                    }
+                    Text(row.subject, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        row.snippet, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HorizontalDivider()
+            }
+            if (model.page.hasMore) item {
+                TextButton(onClick = model::more, enabled = !model.busy) { Text("Load more") }
+            }
         }
     }
     if (choosing) Picker("Mailboxes", dismiss = { choosing = false }) {
