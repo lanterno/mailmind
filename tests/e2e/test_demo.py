@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.parse
 
 import guard
 from fixtures import tiny_build
@@ -57,6 +58,13 @@ def test_the_demo_runs_on_the_fictional_world_and_leaves_nothing(tmp_path, tmp_p
         assert all(i["from_addr"].endswith((".test", ".example")) or "example" in i["from_addr"] for i in items)
         assert json.loads(get(port, "/api/digest")[1])["send_accounts"]
         assert json.loads(get(port, "/api/ai/local")[1]) == {"ok": True, "servers": []}   # and none asked: see below
+        # The Document Hub's PDF draws: Ada's report, opened, previews as its pages.
+        [report] = [i for i in items if i["subject"] == "The quarterly report"]
+        copy = {"key": report["key"], "folder": report["folder"], "uid": report["uid"]}
+        [part] = json.loads(get(port, "/api/message/body?" + urllib.parse.urlencode(copy))[1])["attachments"]
+        status, page = get(port, "/api/message/attachment/preview.html?" + urllib.parse.urlencode(
+            {**copy, "part_id": part["part_id"]}))
+        assert status == 200 and page.count(b"data:image/png;base64,") == 3, page[:300]
         assert [p.name for p in tmp_path.iterdir()][0].startswith("mailmind-demo-")
         proc.send_signal(signal.SIGINT)
         assert proc.wait(timeout=20) in (0, -signal.SIGINT, 130)
