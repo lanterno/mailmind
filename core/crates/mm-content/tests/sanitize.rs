@@ -601,23 +601,43 @@ fn an_objects_fallback_shows_where_a_browser_shows_it() {
         // Through the same allowlist.
         ("<object data=x><iframe src='https://e.example.test/'></iframe><script>alert(1)</script>fb</object>z", "fbz"),
         ("<object data=x><form action='https://e.example.test/'><button>go</button></form>fb</object>z", "fbz"),
+        // Whatever the scheme: the policy loads nothing from any.
+        ("<object data='file:///x'>fb</object>z", "fbz"),
+        ("<object data='ftp://e.example.test/x'>fb</object>z", "fbz"),
+        ("<object data='mailto:ada@example.test'>fb</object>z", "fbz"),
+        ("<object data='unknown-scheme:x'>fb</object>z", "fbz"),
+        // An image's too, wherever it is, and one of a type Chromium doesn't show as an image where it names none.
+        ("<object type='IMAGE/GIF' data='https://e.example.test/x.gif'>fb</object>z", "fbz"),
+        ("<object type='image/png' data='x.png'>fb</object>z", "fbz"),
+        (
+            "<object type='image/png' data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8\
+             z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='>fb</object>z",
+            "fbz",
+        ),
+        ("<object type='image/png' data='file:///x.png'>fb</object>z", "fbz"),
+        ("<object type='image/png' data='about:blank'>fb</object>z", "fbz"),
+        ("<object type='image/svg+xml'>fb</object>z", "fbz"),
+        ("<object type='image/svg+xml' data='x.svg'>fb</object>z", "fbz"),
+        ("<object type='image/tiff'>fb</object>z", "fbz"),
+        ("<object type=' image/png'>fb</object>z", "fbz"),
+        ("<object type='image/png '>fb</object>z", "fbz"),
     ]);
-    // An image shows in an object's place, and an about: page or the document's own address with a fragment in a
-    // frame of its own. The sanitizer keeps any image type dropped, and any scheme but those it names, though
-    // Chromium shows the fallback of a remote image, an image/svg+xml, a file: and an ftp: one. Unwrapped, an object
-    // would lose what may hide it.
+    // An image of nothing shows in the place of an object of an image type that names nothing to load, and an about:
+    // page in a frame of its own. The sanitizer keeps an object dropped, too, at the document's own address with a
+    // fragment. Unwrapped, an object would lose what may hide it.
     shows(&[
         ("<object type='image/png'>fb</object>z", "z"),
-        ("<object type='IMAGE/GIF' data='https://e.example.test/x.gif'>fb</object>z", "z"),
-        ("<object type='image/svg+xml'>fb</object>z", "z"),
+        ("<object type='IMAGE/JPEG' data=''>fb</object>z", "z"),
+        ("<object type='image/webp' data=' '>fb</object>z", "z"),
+        ("<object type='image/png;q=1'>fb</object>z", "z"),
         ("<object type=image/png><object data=y>inner</object>outer</object>z", "z"),
         ("<object data='about:blank'>fb</object>z", "z"),
         ("<object data=' ABOUT:blank'>fb</object>z", "z"),
+        ("<object type='text/html' data='about:srcdoc'>fb</object>z", "z"),
         ("<object data='#x'>fb</object>z", "z"),
-        ("<object data='file:///x'>fb</object>z", "z"),
-        ("<object data='ftp://e.example.test/x'>fb</object>z", "z"),
         ("<object data='x' hidden>fb</object>z", "z"),
         ("<object data='x' style='display:none'>fb</object>z", "z"),
+        ("<object type='image/png' data='x' hidden>fb</object>z", "z"),
     ]);
 }
 
