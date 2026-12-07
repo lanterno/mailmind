@@ -65,7 +65,8 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   reader (`MailSheet.phoneDocument`, `FrameFit.fit` from `MobileWebDocument`) show one on a white sheet, wider, drawn
   smaller when wider than its frame. The mobile reader's is checked only by its pure parts on the Mac: open a receipt
   laid out 600 wide on an iPhone simulator, and on an iPad turned both ways, and see that `pageZoom` draws it whole
-  and that a letter keeps its measure.
+  (`FrameFit.measured` sets it to 1 for a moment to read a mail that follows its frame's width again) and that a letter
+  keeps its measure; then say so in the README's iPhone and iPad section, which says nothing of it yet.
 - **Why the iPhone smoke check once ended before its first rows** · medium value · effort S ·
   [#14](https://github.com/lanterno/mailmind/issues/14) — `just apple smoke` passes on CI's iPhone simulator, but in one
   run of six (47452095120) the app launched, printed nothing for 72 seconds, well inside its limit, and the check
