@@ -58,7 +58,6 @@ mod mailbox_sync;
 pub mod page;
 // The page's own state, and what the app says of itself.
 pub mod places;
-mod rule_book;
 pub mod schema;
 mod sync_state;
 // The undo stack, as Tidy reads its groups.

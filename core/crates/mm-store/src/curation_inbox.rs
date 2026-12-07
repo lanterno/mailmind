@@ -1,13 +1,12 @@
 //! What Curation reads of the database for a sweep's stored plan (`mm_curation::ports`): each account's stored
-//! inbox, the same with where each message is once a first scan has read it whole (`ScannedInbox`, a sweep's preview),
-//! and the rule book, the `rules` row of `documents`.
+//! inbox, and the same with where each message is once a first scan has read it whole (`ScannedInbox`, a sweep's
+//! preview). The rule book is `curation`'s (`RuleBook`).
 
 use mm_curation::cleanup_ports::{InboxCopy, ScannedInbox};
-use mm_curation::ports::{RulesDocument, Stored, StoredInbox};
+use mm_curation::ports::{Stored, StoredInbox};
 use mm_kernel::errors::Fault;
 use mm_mailbox::sync_plan::Scan;
 use rusqlite::{OptionalExtension, Row};
-use serde_json::Value;
 
 use crate::db::Database;
 
@@ -57,12 +56,5 @@ impl ScannedInbox for Database {
             .collect::<Result<Vec<_>, _>>()
             .map(Some)
         })
-    }
-}
-
-impl RulesDocument for Database {
-    fn rules(&self) -> Result<Option<Value>, Fault> {
-        let body: Option<String> = self.read(|c| crate::blocks::document_text(c, "rules"))?;
-        body.map(|body| serde_json::from_str(&body).map_err(|_| Fault::new("MalformedRules"))).transpose()
     }
 }

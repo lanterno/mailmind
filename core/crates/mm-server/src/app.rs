@@ -5,7 +5,7 @@
 //! person or under a test.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use mm_accounts::Directory;
 use mm_accounts::health::Health;
@@ -431,7 +431,10 @@ impl App {
             Arc::new(ImageSenders::new(Arc::new(ImageSendersDocument::new(database.clone(), seams.clock.clone()))));
         let syncs = MailboxSyncs(SyncRecords::new(database.clone()), live_sync.clone());
         let health = Health::new(Arc::new(syncs), seams.clock.clone());
-        let plans = CurationPlans(StoredPlans::new(database.clone(), database.clone()));
+        let plans = CurationPlans(StoredPlans::new(
+            database.clone(),
+            Arc::new(mm_store::curation::CurationStore::new(database.clone(), seams.clock.clone())),
+        ));
         let stats =
             Arc::new(LiveStats::new(Arc::new(ListedAccounts(directory.clone())), Arc::new(plans), seams.clock.clone()));
         let labels = Labels::new(database.clone());
@@ -450,7 +453,10 @@ impl App {
                 Arc::new(DirectoryAccounts(directory.clone())),
                 servers.clone(),
                 database.clone(),
-                Arc::new(RuleBookClassifier { database: database.clone(), last: Mutex::new(None) }),
+                Arc::new(RuleBookClassifier(Arc::new(mm_store::curation::CurationStore::new(
+                    database.clone(),
+                    seams.clock.clone(),
+                )))),
                 mailbox_events.clone(),
                 seams.clock.clone(),
             )

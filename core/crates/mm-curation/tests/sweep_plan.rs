@@ -5,10 +5,11 @@
 use std::sync::Arc;
 
 use mm_curation::classifier::Bucket;
-use mm_curation::ports::{RulesDocument, Stored, StoredInbox};
+use mm_curation::ports::{RuleBook, Stored, StoredInbox};
+use mm_curation::rulebook::Rules;
 use mm_curation::rules::RuleSets;
 use mm_curation::sweep_plan::{self, StoredPlans};
-use mm_kernel::errors::Fault;
+use mm_kernel::errors::{Failure, Fault};
 use serde_json::{Value, json};
 
 fn from(addr: &str) -> Stored {
@@ -102,26 +103,6 @@ fn a_stored_message_with_nothing_said_is_judged_all_the_same() {
 }
 
 #[test]
-fn a_rule_book_s_lists_are_read_lower_cased() {
-    let sets =
-        sweep_plan::sets_of(&json!({"block_senders": ["Lin@Example.test"], "keep_domains": ["CAFE.example.test"]}))
-            .unwrap();
-    assert!(sets.blocks_sender("lin@example.test"));
-    assert!(sets.keeps_domain("cafe.example.test"));
-    assert!(!sets.keeps_sender("lin@example.test"));
-}
-
-#[test]
-fn a_document_that_isnt_rules_reads_as_none() {
-    for document in
-        [json!([]), json!("rules"), json!({"keep_senders": "a@example.test"}), json!({"block_domains": [1]})]
-    {
-        assert!(sweep_plan::sets_of(&document).is_none(), "{document}");
-    }
-    assert!(sweep_plan::sets_of(&json!({"expire_hours": {}, "filters": []})).is_some());
-}
-
-#[test]
 fn the_buckets_are_listed_with_whether_each_is_junk() {
     let listed = sweep_plan::buckets();
     let junk: Vec<&str> = listed
@@ -147,9 +128,17 @@ impl StoredInbox for Inbox {
 #[derive(Debug)]
 struct Book(Option<Value>);
 
-impl RulesDocument for Book {
-    fn rules(&self) -> Result<Option<Value>, Fault> {
-        Ok(self.0.clone())
+/// A rule book kept as the store keeps one: none is the empty book, and a document that isn't rules fails.
+impl RuleBook for Book {
+    fn load(&self) -> Result<Rules, Fault> {
+        match &self.0 {
+            None => Ok(Rules::default()),
+            Some(document) => Rules::normalized(document).ok_or(Fault::new("MalformedRules")),
+        }
+    }
+
+    fn change(&self, _apply: &mut dyn FnMut(&mut Rules) -> Result<(), Failure>) -> Result<(), Failure> {
+        unreachable!("a plan changes no rule")
     }
 }
 

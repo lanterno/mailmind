@@ -7,12 +7,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mm_curation::cleanup_ports::ScannedInbox;
-use mm_curation::ports::{RulesDocument, Stored, StoredInbox};
+use mm_curation::ports::{RuleBook, Stored, StoredInbox};
+use mm_curation::rulebook::Rules;
 use mm_kernel::errors::Fault;
-use mm_kernel::seams::{Outside, Tripped};
+use mm_kernel::seams::{Clock, Moment, Outside, Tripped};
 use mm_mailbox::ports::{StoredLabels, StoredSyncs};
+use mm_store::curation::CurationStore;
 use mm_store::{Database, DbKey, Store};
-use serde_json::json;
 
 #[derive(Debug)]
 struct Open;
@@ -28,6 +29,15 @@ impl Outside for Open {
 
     fn run(&self, _program: &str) -> Result<(), Tripped> {
         Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct Frozen;
+
+impl Clock for Frozen {
+    fn now(&self) -> Moment {
+        Moment::from_micros(1_793_620_800_000_000)
     }
 }
 
@@ -136,20 +146,22 @@ fn a_stored_inbox_is_a_sweeps_to_read_once_a_first_scan_has_read_it_whole() {
 }
 
 #[test]
-fn the_rule_book_is_its_document_none_before_a_rule_is_made_and_a_fault_when_it_wont_parse() {
+fn the_rule_book_is_its_document_empty_before_a_rule_is_made_and_a_fault_when_it_wont_parse() {
     let (_dir, database) = database();
-    assert_eq!(database.rules().unwrap(), None);
+    let database = Arc::new(database);
+    let book = CurationStore::new(database.clone(), Arc::new(Frozen));
+    assert_eq!(book.load().unwrap(), Rules::default());
     database
         .read(|c| {
             c.execute(
-                "INSERT INTO documents(name, body) VALUES('rules', '{\"keep_senders\": [\"a@example.test\"]}')",
+                "INSERT INTO documents(name, body) VALUES('rules', '{\"keep_senders\": [\"A@example.test\"]}')",
                 [],
             )
         })
         .unwrap();
-    assert_eq!(database.rules().unwrap(), Some(json!({"keep_senders": ["a@example.test"]})));
+    assert_eq!(book.load().unwrap().list("keep_senders"), ["a@example.test"]);
     database.read(|c| c.execute("UPDATE documents SET body='{' WHERE name='rules'", [])).unwrap();
-    assert_eq!(database.rules().unwrap_err(), Fault::new("MalformedRules"));
+    assert_eq!(book.load().unwrap_err(), Fault::new("MalformedRules"));
 }
 
 #[test]

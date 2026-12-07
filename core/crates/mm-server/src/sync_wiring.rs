@@ -2,17 +2,17 @@
 //! (`login_wiring`), read-only ones in a read-only process; the accounts' kinds; and Curation's classifier over the
 //! rule book. What a sync says happened is heard in `heard`.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use mm_accounts::Directory;
 use mm_curation::classifier;
+use mm_curation::ports::RuleBook;
 use mm_curation::rules::RuleSets;
 use mm_kernel::errors::Fault;
+use mm_kernel::log;
 use mm_mailbox::session::{MailServer, MailServers, ReadOnly, ServerError};
 use mm_mailbox::sync_ports::{Classifier, Envelope, SyncAccount, SyncAccounts, Verdict};
-use mm_store::Database;
-use serde_json::Value;
 
 use crate::login_wiring::ImapLogin;
 
@@ -58,44 +58,27 @@ impl SyncAccounts for DirectoryAccounts {
     }
 }
 
-/// Curation's classifier over the rule book in the database, its lists read again only when its version moved.
+/// Curation's classifier over the rule book, read as every use case reads it (`RuleBook::load`) once for each batch
+/// a sync classifies.
 #[derive(Debug)]
-pub(crate) struct RuleBookClassifier {
-    pub(crate) database: Arc<Database>,
-    pub(crate) last: Mutex<Option<(i64, Arc<RuleSets>)>>,
-}
-
-const KEYS: [&str; 4] = ["keep_senders", "block_senders", "keep_domains", "block_domains"];
-
-/// The four lists of a rules document, lower-cased; none when it doesn't read as rules.
-fn rule_sets(body: &str) -> RuleSets {
-    let parsed: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-    let [keep_senders, block_senders, keep_domains, block_domains] = KEYS.map(|key| {
-        parsed
-            .get(key)
-            .and_then(Value::as_array)
-            .map(|list| list.iter().filter_map(Value::as_str).map(str::to_lowercase).collect::<Vec<_>>())
-            .unwrap_or_default()
-    });
-    RuleSets::new(keep_senders, block_senders, keep_domains, block_domains)
-}
+pub(crate) struct RuleBookClassifier(pub(crate) Arc<dyn RuleBook>);
 
 impl RuleBookClassifier {
-    fn sets(&self) -> Result<Arc<RuleSets>, Fault> {
-        let poisoned = Fault::new("PoisonedLock");
-        let known = self.last.lock().map_err(|_| poisoned)?.as_ref().map(|(v, _)| *v);
-        let Some((version, body)) = self.database.rules_document(known)? else {
-            return Ok(Arc::new(RuleSets::default()));
-        };
-        let mut last = self.last.lock().map_err(|_| poisoned)?;
-        match (body, last.as_ref()) {
-            (None, Some((v, sets))) if *v == version => Ok(sets.clone()),
-            (Some(body), _) => {
-                let sets = Arc::new(rule_sets(&body));
-                *last = Some((version, sets.clone()));
-                Ok(sets)
+    /// The keep and block lists as they stand. A rule book that isn't one stops no sync: new mail is classified as
+    /// if no rule had been made, and the rules routes say what is wrong with it.
+    fn sets(&self) -> Result<RuleSets, Fault> {
+        match self.0.load() {
+            Ok(rules) => Ok(rules.sets()),
+            Err(fault) if fault.class == "MalformedRules" => {
+                log::warning(
+                    "sync",
+                    "the rule book isn't one: new mail is sorted with no rule",
+                    &[],
+                    Some(fault.class),
+                );
+                Ok(RuleSets::default())
             }
-            (None, _) => Ok(Arc::new(RuleSets::default())),
+            Err(fault) => Err(fault),
         }
     }
 }

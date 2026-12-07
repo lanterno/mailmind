@@ -168,9 +168,3 @@ pub trait StoredInbox: Send + Sync + fmt::Debug {
     /// read of the store serves them all.
     fn stored_inboxes(&self, accounts: &[&str]) -> Result<Vec<Vec<Stored>>, Fault>;
 }
-
-/// The rule book as it is stored, for the sweep plan to read.
-pub trait RulesDocument: Send + Sync + fmt::Debug {
-    /// The rules document as written, or None when no rule has been made.
-    fn rules(&self) -> Result<Option<Value>, Fault>;
-}

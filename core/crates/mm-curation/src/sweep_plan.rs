@@ -8,34 +8,12 @@ use mm_kernel::errors::Fault;
 use serde_json::{Map, Value, json};
 
 use crate::classifier::{self, Bucket};
-use crate::ports::{RulesDocument, Stored, StoredInbox};
+use crate::ports::{RuleBook, Stored, StoredInbox};
 use crate::rules::RuleSets;
 use crate::text;
 
 /// How many of a bucket's senders a plan names.
 pub const TOP_SENDERS: usize = 4;
-
-/// The rule book's four lists, in the order `rulebook.KEYS` names them.
-const KEYS: [&str; 4] = ["keep_senders", "block_senders", "keep_domains", "block_domains"];
-
-/// The keep and block sets a stored rule book holds, lower-cased as `rulebook.normalized` reads them. None for a
-/// document that isn't rules: not an object, or a list that isn't one of text.
-pub fn sets_of(document: &Value) -> Option<RuleSets> {
-    let book = document.as_object()?;
-    let mut lists: [Vec<String>; 4] = Default::default();
-    for (key, list) in KEYS.into_iter().zip(lists.iter_mut()) {
-        match book.get(key) {
-            None => {}
-            Some(Value::Array(entries)) => {
-                *list =
-                    entries.iter().map(|e| e.as_str().map(|e| text::lower(e).into_owned())).collect::<Option<_>>()?;
-            }
-            Some(_) => return None,
-        }
-    }
-    let [keep_senders, block_senders, keep_domains, block_domains] = lists;
-    Some(RuleSets::new(keep_senders, block_senders, keep_domains, block_domains))
-}
 
 /// Whether a stored message came from a list, as a sweep reads its List headers live. The store keeps no List header:
 /// what ingest saw of them shows in the bucket it gave, or in the way out it kept.
@@ -104,11 +82,11 @@ pub fn buckets() -> Value {
 #[derive(Debug)]
 pub struct StoredPlans {
     inbox: Arc<dyn StoredInbox>,
-    rules: Arc<dyn RulesDocument>,
+    rules: Arc<dyn RuleBook>,
 }
 
 impl StoredPlans {
-    pub fn new(inbox: Arc<dyn StoredInbox>, rules: Arc<dyn RulesDocument>) -> StoredPlans {
+    pub fn new(inbox: Arc<dyn StoredInbox>, rules: Arc<dyn RuleBook>) -> StoredPlans {
         StoredPlans { inbox, rules }
     }
 
@@ -119,10 +97,7 @@ impl StoredPlans {
     pub fn plans_stored(&self, accounts: &[(&str, &str)]) -> Result<Vec<Map<String, Value>>, Fault> {
         let named: Vec<&str> = accounts.iter().map(|(account, _)| *account).collect();
         let inboxes = self.inbox.stored_inboxes(&named)?;
-        let sets = match self.rules.rules()? {
-            None => RuleSets::default(),
-            Some(document) => sets_of(&document).ok_or(Fault::new("MalformedRules"))?,
-        };
+        let sets = self.rules.load()?.sets();
         let plan = |(account, kind): &(&str, &str), rows: &[Stored]| {
             let mut plan = Map::new();
             plan.insert("account".into(), json!(account));
