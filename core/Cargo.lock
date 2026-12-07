@@ -1424,6 +1424,7 @@ dependencies = [
  "mail-builder",
  "mail-parser",
  "mm-accounts",
+ "mm-app",
  "mm-assistant",
  "mm-attention",
  "mm-calendar",
