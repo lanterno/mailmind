@@ -8310,6 +8310,79 @@
     "title": "OnThread",
     "type": "object"
    },
+   "OpenViewBody": {
+    "description": "A list to hold as a view, a window at a time: one account's folder (`list` \"folder\", with `account` and `folder`) or\nevery account's Inbox (`list` \"inboxes\"), as one row a conversation when `grouped`; and, if it says, the rows it\nshows first, `count` of them from `first`, no more than 500.",
+    "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account"
+     },
+     "count": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Count"
+     },
+     "first": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "First"
+     },
+     "folder": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Folder"
+     },
+     "grouped": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Grouped"
+     },
+     "list": {
+      "enum": [
+       "folder",
+       "inboxes"
+      ],
+      "title": "List",
+      "type": "string"
+     }
+    },
+    "required": [
+     "list"
+    ],
+    "title": "OpenViewBody",
+    "type": "object"
+   },
    "Outbox": {
     "additionalProperties": false,
     "description": "`Outbox.tray`: the newest sends; the saves that should have reached their server by now (`drafts`); and every save\nnot on its server yet, due or not (`unpushed_drafts`), as removing an account warns of what only this Mac holds.\nNeither names a draft whose send is queued or going.",
@@ -14279,6 +14352,53 @@
     ],
     "type": "string"
    },
+   "ViewBatch": {
+    "additionalProperties": false,
+    "description": "What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for\n`held_count` rows, dropping any others it has.",
+    "properties": {
+     "held_count": {
+      "title": "Held Count",
+      "type": "integer"
+     },
+     "held_first": {
+      "title": "Held First",
+      "type": "integer"
+     },
+     "ranges": {
+      "items": {
+       "$ref": "#/components/schemas/ViewRowRange"
+      },
+      "title": "Ranges",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "total",
+     "held_first",
+     "held_count",
+     "ranges"
+    ],
+    "title": "ViewBatch",
+    "type": "object"
+   },
+   "ViewBody": {
+    "description": "A view the page no longer shows.",
+    "properties": {
+     "view": {
+      "title": "View",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "view"
+    ],
+    "title": "ViewBody",
+    "type": "object"
+   },
    "ViewChange": {
     "properties": {
      "id": {
@@ -14328,6 +14448,21 @@
     "title": "ViewChange",
     "type": "object"
    },
+   "ViewClosed": {
+    "additionalProperties": false,
+    "properties": {
+     "ok": {
+      "const": true,
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok"
+    ],
+    "title": "ViewClosed",
+    "type": "object"
+   },
    "ViewCounts": {
     "additionalProperties": false,
     "description": "How many rows each view that isn't a folder holds.",
@@ -14362,6 +14497,154 @@
      "replylater"
     ],
     "title": "ViewCounts",
+    "type": "object"
+   },
+   "ViewOpened": {
+    "additionalProperties": false,
+    "description": "A view opened: its id, the rows in its list, how its sync went as it opened, as the list's route says on its\nfirst page, and the first window's batch when the body named one.",
+    "properties": {
+     "batch": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ViewBatch"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Batch"
+     },
+     "catching_up": {
+      "anyOf": [
+       {
+        "const": true,
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Catching Up"
+     },
+     "ok": {
+      "const": true,
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "sync_failed": {
+      "anyOf": [
+       {
+        "const": true,
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sync Failed"
+     },
+     "syncing": {
+      "anyOf": [
+       {
+        "const": true,
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Syncing"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     },
+     "view": {
+      "title": "View",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "ok",
+     "view",
+     "total"
+    ],
+    "title": "ViewOpened",
+    "type": "object"
+   },
+   "ViewRowRange": {
+    "additionalProperties": false,
+    "description": "Rows that start at one place in the list.",
+    "properties": {
+     "first": {
+      "title": "First",
+      "type": "integer"
+     },
+     "rows": {
+      "items": {
+       "$ref": "#/components/schemas/FolderRow"
+      },
+      "title": "Rows",
+      "type": "array"
+     }
+    },
+    "required": [
+     "first",
+     "rows"
+    ],
+    "title": "ViewRowRange",
+    "type": "object"
+   },
+   "ViewShown": {
+    "additionalProperties": false,
+    "description": "The rows the page lacks of what it is to hold, or null when it lacks none.",
+    "properties": {
+     "batch": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ViewBatch"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Batch"
+     },
+     "ok": {
+      "const": true,
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok",
+     "batch"
+    ],
+    "title": "ViewShown",
+    "type": "object"
+   },
+   "ViewShownBody": {
+    "description": "The rows of a view the page shows: `count` of them from `first`, no more than 500.",
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "first": {
+      "title": "First",
+      "type": "integer"
+     },
+     "view": {
+      "title": "View",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "view",
+     "first",
+     "count"
+    ],
+    "title": "ViewShownBody",
     "type": "object"
    },
    "ViewVerb": {
@@ -33836,6 +34119,417 @@
      }
     },
     "summary": "Upcoming"
+   }
+  },
+  "/api/view/close": {
+   "post": {
+    "operationId": "close_api_view_close_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ViewBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ViewClosed"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    }
+   }
+  },
+  "/api/view/open": {
+   "post": {
+    "operationId": "open_api_view_open_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OpenViewBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ViewOpened"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    }
+   }
+  },
+  "/api/view/visible": {
+   "post": {
+    "operationId": "visible_api_view_visible_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ViewShownBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ViewShown"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    }
    }
   },
   "/api/views": {

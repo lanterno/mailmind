@@ -1,0 +1,170 @@
+//! The page's lists held as the core's views (#90): `mm_app::ListView` over the Mailbox's lists, a window at a time.
+//!
+//! The page opens a list (`/api/view/open`), says which of its rows it shows (`/api/view/visible`) and lets it go
+//! (`/api/view/close`). The view decides what the page holds: the rows shown and a page of 50 on each side, and sends
+//! only those the page lacks, so a scroll inside what it holds asks nothing of the database. Each window is served on
+//! the request's thread, and its batch is the request's answer.
+//!
+//! A view's rows are those its route lists (`Lists::held_rows`), read by their place in the list as the page scrolls,
+//! so mail that arrives while a view is open moves what follows it by one: the page opens the list again when the
+//! event stream says it changed, as it read it again before. An App holds the last `HELD` views opened, and a view
+//! past them is gone: asked for, it is not found, and the page opens its list again.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+
+use mm_app::{ListView, Refusal, RowSource, ViewBatch, ViewObserver};
+use mm_kernel::errors::{Failure, Fault, Problem};
+use mm_mailbox::lists::Held;
+use mm_mailbox::ports::Opened;
+use serde_json::{Map, Value, json};
+
+use crate::app::App;
+
+/// Views an App holds at once: a page's lists, over a few tabs. Opening one more lets the oldest go.
+pub const HELD: usize = 16;
+
+/// The most rows a window may show: a tall screen's, many times over.
+pub const MOST_SHOWN: u32 = 500;
+
+/// The views open on one App, oldest first.
+#[derive(Debug, Default)]
+pub struct Views {
+    open: Mutex<Open>,
+}
+
+#[derive(Debug, Default)]
+struct Open {
+    next: u32,
+    held: VecDeque<(u32, Arc<Kept>)>,
+}
+
+/// A view and what it last said. `turn` keeps two requests on one view from taking each other's batch.
+#[derive(Debug)]
+struct Kept {
+    view: Arc<ListView<Value>>,
+    heard: Arc<Heard>,
+    turn: Mutex<()>,
+}
+
+/// What a view said while one window was served: its batch, or why it had none.
+#[derive(Debug, Default)]
+struct Heard {
+    batch: Mutex<Option<ViewBatch<Value>>>,
+    refused: Mutex<Option<Refusal>>,
+    /// The use case's own failure behind a refusal, which the request answers as its route would.
+    failure: Mutex<Option<Failure>>,
+}
+
+impl ViewObserver<Value> for Heard {
+    fn on_batch(&self, batch: ViewBatch<Value>) {
+        *lock(&self.batch) = Some(batch);
+    }
+
+    fn on_refusal(&self, refusal: Refusal) {
+        *lock(&self.refused) = Some(refusal);
+    }
+}
+
+/// A held list's rows, read through the App's lists.
+struct Rows {
+    app: Weak<App>,
+    list: Held,
+    grouped: bool,
+    heard: Arc<Heard>,
+}
+
+impl RowSource<Value> for Rows {
+    fn rows(&self, start: u32, end: u32) -> Result<Vec<Value>, Refusal> {
+        let app = self.app.upgrade().ok_or_else(|| Refusal::storage("the app has closed"))?;
+        app.reading.lists.held_rows(&self.list, self.grouped, start.into(), end.into()).map_err(|failure| {
+            *lock(&self.heard.failure) = Some(failure);
+            Refusal::storage("the list could not be read")
+        })
+    }
+}
+
+impl Views {
+    /// Open `list` as a view, and serve its first window if one is given. The answer names the view, how many rows
+    /// the list has and how its sync went as it opened, as its route's first page says.
+    pub fn open(&self, app: &Arc<App>, list: Held, grouped: bool, shown: Option<(u32, u32)>) -> Result<Value, Failure> {
+        let opening = app.reading.lists.open_held(&list, grouped)?;
+        let total = u32::try_from(opening.total.max(0)).unwrap_or(u32::MAX);
+        let heard = Arc::new(Heard::default());
+        let rows = Rows { app: Arc::downgrade(app), list, grouped, heard: heard.clone() };
+        let view = ListView::serving(total, Box::new(rows), heard.clone());
+        let kept = Arc::new(Kept { view, heard, turn: Mutex::new(()) });
+        let id = {
+            let mut open = lock(&self.open);
+            open.next = open.next.wrapping_add(1).max(1);
+            let id = open.next;
+            open.held.push_back((id, kept.clone()));
+            while open.held.len() > HELD {
+                open.held.pop_front();
+            }
+            id
+        };
+        let mut answer = Map::new();
+        answer.insert("ok".into(), json!(true));
+        answer.insert("view".into(), json!(id));
+        answer.insert("total".into(), json!(total));
+        match opening.scan {
+            Opened::Done => {}
+            Opened::Syncing => _ = answer.insert("syncing".into(), json!(true)),
+            Opened::SyncFailed => _ = answer.insert("sync_failed".into(), json!(true)),
+            Opened::CatchingUp => _ = answer.insert("catching_up".into(), json!(true)),
+        }
+        if let Some((first, count)) = shown {
+            answer.insert("batch".into(), serve(&kept, first, count)?);
+        }
+        Ok(Value::Object(answer))
+    }
+
+    /// The page shows `count` rows from `first`: the rows it lacks of what it is to hold, or null when it lacks
+    /// none.
+    pub fn visible(&self, id: u32, first: u32, count: u32) -> Result<Value, Failure> {
+        let kept = self.find(id)?;
+        Ok(json!({"ok": true, "batch": serve(&kept, first, count)?}))
+    }
+
+    /// The page no longer shows the view.
+    pub fn close(&self, id: u32) -> Result<Value, Failure> {
+        let mut open = lock(&self.open);
+        let at = open.held.iter().position(|(held, _)| *held == id).ok_or_else(gone)?;
+        open.held.remove(at);
+        Ok(json!({"ok": true}))
+    }
+
+    fn find(&self, id: u32) -> Result<Arc<Kept>, Failure> {
+        let open = lock(&self.open);
+        open.held.iter().find(|(held, _)| *held == id).map(|(_, kept)| kept.clone()).ok_or_else(gone)
+    }
+}
+
+fn gone() -> Failure {
+    Problem::not_found("This list is no longer open.").into()
+}
+
+/// One window served, on this thread: the batch the view sent, or null when the page already holds every row.
+fn serve(kept: &Kept, first: u32, count: u32) -> Result<Value, Failure> {
+    let _turn = lock(&kept.turn);
+    *lock(&kept.heard.batch) = None;
+    *lock(&kept.heard.refused) = None;
+    *lock(&kept.heard.failure) = None;
+    kept.view.set_visible(first, count);
+    if let Some(failure) = lock(&kept.heard.failure).take() {
+        return Err(failure);
+    }
+    if lock(&kept.heard.refused).take().is_some() {
+        return Err(Fault::new("ViewRefused").into());
+    }
+    match lock(&kept.heard.batch).take() {
+        Some(batch) => serde_json::to_value(batch).map_err(|_| Fault::new("ViewUnwritten").into()),
+        None => Ok(Value::Null),
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    // A request that panicked while holding the lock left nothing half-made: each holds it for one assignment.
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}

@@ -45,6 +45,8 @@ pub mod reading;
 pub mod real;
 pub mod routes;
 pub mod serve;
+// The page's lists held as the core's views, a window at a time.
+pub mod views;
 // The people a webmail install serves, each in a folder and an App of their own; and what each App may touch.
 pub mod people;
 pub mod person_outside;

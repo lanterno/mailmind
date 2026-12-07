@@ -230,6 +230,8 @@ pub struct App {
     /// The zone a webmail person chose, which every use case of their App reads the clock in: a change to their
     /// `time_zone` preference changes it at once. None on the desktop, which is in the machine's own zone.
     pub chosen_zone: Option<Arc<mm_store::zone_file::ChosenZone>>,
+    /// The page's lists held as the core's views, a window at a time (`/api/view/open`).
+    pub views: crate::views::Views,
 }
 
 impl App {
@@ -755,6 +757,7 @@ impl App {
             secrets_kept,
             stalwart_admin_url: None,
             chosen_zone,
+            views: crate::views::Views::default(),
         })
     }
 }

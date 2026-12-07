@@ -39,6 +39,21 @@ pub struct Paging {
     pub grouped: bool,
 }
 
+/// A list a shell holds as a view, a window at a time (`mm_app::ListView`): one account's folder, or every account's
+/// Inbox as one. Its rows are those `messages_in` and `all_inboxes` list, in their order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Held {
+    Folder { account: String, folder: String },
+    Inboxes,
+}
+
+/// What a held list says as it opens: how many rows it has, and how its sync went as it opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Opening {
+    pub total: i64,
+    pub scan: Opened,
+}
+
 impl Lists {
     pub fn new(
         accounts: Arc<dyn AccountBook>,
@@ -197,6 +212,42 @@ impl Lists {
         let count = items.len();
         Ok(json!({"ok": true, "account": account, "thread_id": thread_id, "items": items, "count": count,
                   "reply_key": reply_key}))
+    }
+
+    /// A held list opened: a folder's starts its sync as `messages_in`'s first page does, and the Inboxes' a first
+    /// scan of any account still to have one, as `all_inboxes` does. A view that isn't a folder (Snoozed and the
+    /// rest) is refused: it is read whole, not a window at a time.
+    pub fn open_held(&self, list: &Held, grouped: bool) -> Result<Opening, Failure> {
+        match list {
+            Held::Folder { account, folder } => {
+                if [SNOOZED, MUTED, WAITING, REPLY_LATER].contains(&folder.as_str()) {
+                    return Err(Problem::refused("not a folder").into());
+                }
+                let scan = self.syncs.on_open(account, folder)?;
+                let total = self.stored.folder_page(account, folder, grouped, 0, 0)?.total;
+                Ok(Opening { total, scan })
+            }
+            Held::Inboxes => {
+                let emails = self.accounts.emails()?;
+                let mut scanning = false;
+                for email in &emails {
+                    scanning |= self.syncs.scanning_first(email, INBOX)?;
+                }
+                let total = self.stored.inboxes_page(&emails, grouped, 0, 0)?.total;
+                Ok(Opening { total, scan: if scanning { Opened::Syncing } else { Opened::Done } })
+            }
+        }
+    }
+
+    /// A held list's rows from `start` up to `end`, as its route lists them.
+    pub fn held_rows(&self, list: &Held, grouped: bool, start: i64, end: i64) -> Result<Vec<Value>, Failure> {
+        let limit = end.saturating_sub(start).max(0);
+        let found = match list {
+            Held::Folder { account, folder } => self.stored.folder_page(account, folder, grouped, limit, start)?,
+            Held::Inboxes => self.stored.inboxes_page(&self.accounts.emails()?, grouped, limit, start)?,
+        };
+        let now = self.clock.now();
+        Ok(found.rows.iter().map(|r| listing::listed_item(r, grouped, now, &*self.zone)).collect())
     }
 
     /// The views that aren't folders, counted over every account, for the rail on All inboxes.

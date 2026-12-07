@@ -20,6 +20,8 @@ mod documents;
 mod export;
 mod message;
 mod reading;
+// The page's lists held as the core's views.
+mod views;
 // The page's own state: preferences, places, the event stream and what the app says of itself.
 mod debug;
 mod events;
@@ -65,6 +67,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(accounts::routes())
         .merge(mailbox::routes())
         .merge(reading::routes())
+        .merge(views::routes())
         .merge(export::routes())
         .merge(compose::routes())
         .merge(documents::routes())
