@@ -71,7 +71,11 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   now measures launch to first rows, idle memory (the app's and its web view's own pages) and the 95th percentile of
   frame times while scrolling a screen a frame, and the clients workflow's desktop job runs it on the Windows and Linux
   runners, writing `windows_*` and `linux_*` numbers into its summary. Left: read them off the first run, add them to
-  `budgets.toml`'s `[desktop]` with a limit each (the owner's call: the Mac's are 800 ms and 200 MB), and decide each
+  `budgets.toml`'s `[desktop]` with a limit each (the owner's call: the Mac's are 800 ms and 200 MB; the frame figure
+  is the gap between `requestAnimationFrame` callbacks, so the display's refresh is its floor, about 16.7 ms a frame on
+  time and 33 ms one dropped, and its limit is counted in frames, not comparable to `apple.mac_frame_p95_ms`'s 8 ms of
+  main-thread time), and confirm on that run that Windows reports frames at all (`MAILMIND_MEASURE=frames` leans on
+  `requestAnimationFrame`, which a WebView2 window it takes for hidden may throttle), and decide each
   platform's shell from them (see The desktop app). In Docker on an Apple silicon Mac, Linux under Xvfb idled at
   202 MB (the app 53, WebKitWebProcess 129, WebKitNetworkProcess 21); its times there were taken under heavy load
   and say nothing.

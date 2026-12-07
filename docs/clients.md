@@ -60,7 +60,7 @@ a machine shared with other builds, so numbers vary by 10 to 20% run to run.
 | Browser (Chromium) | Runs and scrolls; measured, and scrolled in CI |
 | iPhone and iPad | Builds for device and simulator; CI's smoke test scrolls it in an iPhone simulator, not yet run |
 | Android | Runs and scrolls on CI's emulator (API 29, x86_64); no SDK here, not measured |
-| Windows and Linux, Tauri | Run and scroll in CI; not measured |
+| Windows and Linux, Tauri | Run and scroll in CI; measured on CI's runners (launch, idle memory, frame times, in the clients run's summary), with no limits in `[desktop]` yet |
 
 | What | Measured | Limit |
 | --- | --- | --- |
