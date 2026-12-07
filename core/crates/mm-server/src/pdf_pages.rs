@@ -6,7 +6,10 @@
 //! input, and reads the pictures back on standard output (`encode`, `decode`). The child holds at most `MEMORY` bytes,
 //! counted by `Capped`, the allocator each program that can be the child sets: past that an allocation fails and the
 //! child ends. Past `TIME` it is stopped. At most `AT_ONCE` draw at a time in the whole process, a webmail install's
-//! people together, and a PDF that won't draw, for whatever reason, is a preview that says it can't be shown.
+//! people together; at most `WAITING` more wait for a turn, each `WAIT` at most, and one past either is not drawn, so
+//! slow PDFs asked for again and again hold no more than a few of the threads every route runs on. A PDF that won't
+//! draw, for whatever reason, is a preview that says it can't be shown. The child starts in `/`, away from the data
+//! folder; nothing else of the system confines it (see docs/security.md).
 //!
 //! The child is this very program (`current_exe`), never one found on a path or named by a person, so `Outside`, which
 //! guards the programs a process reaches out to, isn't asked: a webmail person's App, which starts no program of the
@@ -27,6 +30,8 @@ pub const SUBCOMMAND: &str = "pdf-pages";
 
 /// The most PDFs drawn at once, each in a child of its own.
 pub const AT_ONCE: usize = 2;
+/// The most previews that wait for a turn to draw while `AT_ONCE` are drawing.
+pub const WAITING: usize = 2 * AT_ONCE;
 
 /// What draws a PDF's first pages for this build: the process's children where the build carries the renderer, one
 /// set of them however many Apps ask, and otherwise nothing.
@@ -60,7 +65,7 @@ mod drawing {
     use std::path::PathBuf;
     use std::process::{Child, Command, ExitCode, Stdio};
     use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
-    use std::sync::{Arc, Condvar, Mutex, OnceLock};
+    use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
     use std::time::{Duration, Instant};
 
     use mm_content::pdf::{self, Pages};
@@ -68,13 +73,15 @@ mod drawing {
     use mm_mailbox::bodies::PREVIEW_MAX_BYTES;
     use mm_mailbox::ports::PdfPages;
 
-    use super::{AT_ONCE, SUBCOMMAND};
+    use super::{AT_ONCE, SUBCOMMAND, WAITING};
 
     /// The most memory the child holds, its own program included: a page drawn is a few megabytes, and a scanned
     /// page's picture a few tens.
     pub const MEMORY: usize = 512 << 20;
     /// The longest the child is given to draw.
     pub const TIME: Duration = Duration::from_secs(20);
+    /// The longest a preview waits for a turn to draw.
+    const WAIT: Duration = Duration::from_secs(5);
     /// How often the child is asked whether it has ended.
     const POLL: Duration = Duration::from_millis(10);
     /// The most the child's answer is read of: `pdf::PAGES` pictures at most `pdf::WIDEST` by `pdf::TALLEST`.
@@ -223,32 +230,35 @@ mod drawing {
     /// The process's children that draw, at most `AT_ONCE` at a time: the program this process runs.
     #[derive(Debug)]
     struct Children {
+        /// The program, and what it is started with.
         program: Option<PathBuf>,
-        drawing: Mutex<usize>,
+        args: Vec<&'static str>,
+        /// How long a child may draw, and a preview wait for its turn.
+        time: Duration,
+        wait: Duration,
+        /// How many draw, and how many wait.
+        drawing: Mutex<(usize, usize)>,
         freed: Condvar,
     }
 
     /// The process's one set of children.
     pub(super) fn children() -> Arc<dyn PdfPages> {
         static CHILDREN: OnceLock<Arc<Children>> = OnceLock::new();
-        CHILDREN
-            .get_or_init(|| {
-                Arc::new(Children {
-                    program: std::env::current_exe().ok(),
-                    drawing: Mutex::new(0),
-                    freed: Condvar::new(),
-                })
-            })
-            .clone()
+        CHILDREN.get_or_init(|| Arc::new(Children::new(std::env::current_exe().ok(), vec![SUBCOMMAND]))).clone()
     }
 
     impl Children {
+        fn new(program: Option<PathBuf>, args: Vec<&'static str>) -> Children {
+            Children { program, args, time: TIME, wait: WAIT, drawing: Mutex::new((0, 0)), freed: Condvar::new() }
+        }
+
         /// One child, from its start to its answer read.
         fn draw(&self, pdf: &[u8]) -> Option<Pages> {
             let program = self.program.as_ref()?;
             let mut child = Command::new(program)
-                .arg(SUBCOMMAND)
+                .args(&self.args)
                 .env_clear()
+                .current_dir("/")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -264,7 +274,7 @@ mod drawing {
                     let mut answer = Vec::new();
                     output.take(ANSWER_MAX + 1).read_to_end(&mut answer).ok().map(|_| answer)
                 });
-                let ended = waited(&mut child);
+                let ended = waited(&mut child, self.time);
                 // A child stopped has let go of its pipes, so the threads end too.
                 let answer = reading.join().ok().flatten();
                 ended.then_some(answer).flatten()
@@ -275,14 +285,27 @@ mod drawing {
             decode(&answer)
         }
 
-        /// A turn to draw, waited for while `AT_ONCE` are drawing.
-        fn turn(&self) -> Turn<'_> {
-            let mut drawing = self.drawing.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            while *drawing >= AT_ONCE {
-                drawing = self.freed.wait(drawing).unwrap_or_else(std::sync::PoisonError::into_inner);
+        /// A turn to draw, waited for while `AT_ONCE` are drawing: none where `WAITING` wait already, or where none
+        /// comes within `wait`.
+        fn turn(&self) -> Option<Turn<'_>> {
+            let mut counts = self.drawing.lock().unwrap_or_else(PoisonError::into_inner);
+            if counts.0 >= AT_ONCE {
+                if counts.1 >= WAITING {
+                    return None;
+                }
+                counts.1 += 1;
+                let busy = |counts: &mut (usize, usize)| counts.0 >= AT_ONCE;
+                let (waited, _) =
+                    self.freed.wait_timeout_while(counts, self.wait, busy).unwrap_or_else(PoisonError::into_inner);
+                counts = waited;
+                counts.1 -= 1;
+                if counts.0 >= AT_ONCE {
+                    log::warning("preview", "no turn to draw a PDF came in time", &[], Some("Busy"));
+                    return None;
+                }
             }
-            *drawing += 1;
-            Turn(self)
+            counts.0 += 1;
+            Some(Turn(self))
         }
     }
 
@@ -291,15 +314,15 @@ mod drawing {
 
     impl Drop for Turn<'_> {
         fn drop(&mut self) {
-            let mut drawing = self.0.drawing.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            *drawing = drawing.saturating_sub(1);
+            let mut counts = self.0.drawing.lock().unwrap_or_else(PoisonError::into_inner);
+            counts.0 = counts.0.saturating_sub(1);
             self.0.freed.notify_one();
         }
     }
 
-    /// Whether the child ended well within `TIME`; past it, it is stopped.
-    fn waited(child: &mut Child) -> bool {
-        let deadline = Instant::now() + TIME;
+    /// Whether the child ended well within `time`; past it, it is stopped.
+    fn waited(child: &mut Child, time: Duration) -> bool {
+        let deadline = Instant::now() + time;
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => return status.success(),
@@ -324,7 +347,7 @@ mod drawing {
             if !pdf::is_pdf(pdf) || pdf.len() > PREVIEW_MAX_BYTES {
                 return None;
             }
-            let _turn = self.turn();
+            let _turn = self.turn()?;
             self.draw(pdf)
         }
     }
