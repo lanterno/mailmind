@@ -3,7 +3,7 @@
 //! keeps (Curation's) and whether a search can be a filter (Discovery's). A context never names another, so it is
 //! answered here.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use mm_accounts::Directory;
@@ -18,7 +18,7 @@ use mm_curation::ports::{Conditions, Filing, FilterIds, Mailboxes, RuleBook as _
 use mm_curation::screener::{Audit, Screener};
 use mm_discovery::contacts::Contacts;
 use mm_discovery::known::KnownContacts;
-use mm_discovery::ports::{AccountNames, FolderRoles, KeptSenders};
+use mm_discovery::ports::{FolderRoles, KeptSenders};
 use mm_discovery::search::Search;
 use mm_discovery::suggest::Suggesting;
 use mm_discovery::views::{Ids, SavedViews};
@@ -45,20 +45,6 @@ impl FolderRoles for ListedRoles {
 
     fn role_by_name(&self, folder: &str) -> String {
         mm_mailbox::roles::role_by_name(folder, None).to_owned()
-    }
-}
-
-/// The accounts as the Directory names them.
-#[derive(Debug)]
-pub(crate) struct Names(pub(crate) Arc<Directory>);
-
-impl AccountNames for Names {
-    fn emails(&self) -> Result<Vec<String>, Fault> {
-        Ok(self.0.accounts()?.into_iter().map(|a| a.email).collect())
-    }
-
-    fn aliases(&self) -> Result<BTreeMap<String, Option<String>>, Fault> {
-        self.0.alias_map()
     }
 }
 
@@ -108,7 +94,7 @@ impl Discovery {
         zone: &Arc<dyn Zone>,
     ) -> Discovery {
         let store = Arc::new(DiscoveryStore::new(database.clone(), clock.clone()));
-        let names = Arc::new(Names(directory.clone()));
+        let names = Arc::new(crate::wiring::KnownAccounts(directory.clone()));
         let roles = Arc::new(ListedRoles(folders.clone()));
         Discovery {
             search: Search::new(store.clone(), names.clone(), roles.clone(), clock.clone(), zone.clone()),
