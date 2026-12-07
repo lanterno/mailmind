@@ -1846,7 +1846,7 @@ extension API {
 
     public struct DraftBody: Codable, Hashable, Sendable {
         public var account: String?
-        public var attachments: [JSONValue]?
+        public var attachments: [FileGiven]?
         public var autosave: Bool?
         public var baseVersion: Int?
         public var bcc: DraftBodyBcc?
@@ -1857,12 +1857,12 @@ extension API {
         public var idempotencyKey: String?
         public var mode: ComposeMode?
         public var originalKey: Int?
-        public var resume: [String: JSONValue]?
+        public var resume: HandedOver?
         public var subject: String?
         public var text: String?
         public var to: DraftBodyTo?
 
-        public init(account: String? = nil, attachments: [JSONValue]? = nil, autosave: Bool? = nil, baseVersion: Int? = nil, bcc: DraftBodyBcc? = nil, cc: DraftBodyCc? = nil, delete: Bool? = nil, draftId: Int? = nil, forwardAttachments: Bool? = nil, idempotencyKey: String? = nil, mode: ComposeMode? = nil, originalKey: Int? = nil, resume: [String: JSONValue]? = nil, subject: String? = nil, text: String? = nil, to: DraftBodyTo? = nil) {
+        public init(account: String? = nil, attachments: [FileGiven]? = nil, autosave: Bool? = nil, baseVersion: Int? = nil, bcc: DraftBodyBcc? = nil, cc: DraftBodyCc? = nil, delete: Bool? = nil, draftId: Int? = nil, forwardAttachments: Bool? = nil, idempotencyKey: String? = nil, mode: ComposeMode? = nil, originalKey: Int? = nil, resume: HandedOver? = nil, subject: String? = nil, text: String? = nil, to: DraftBodyTo? = nil) {
             self.account = account
             self.attachments = attachments
             self.autosave = autosave
@@ -2411,6 +2411,33 @@ extension API {
             case calls
             case costMicros = "cost_micros"
             case label
+        }
+    }
+
+    /// A file a composer sends, as `attachments::decode` reads one: its name, its type, its bytes in base64 and, for a picture
+    /// in the text, the token its mark names it by. What it can't take is refused in its own words; a field it doesn't
+    /// read is left out.
+    public struct FileGiven: Codable, Hashable, Sendable {
+        /// The file's bytes in standard base64.
+        public var b64: String?
+        /// The token a picture in the text names it by.
+        public var cid: String?
+        /// Its MIME type; left out, `application/octet-stream`.
+        public var contentType: String?
+        public var filename: String?
+
+        public init(b64: String? = nil, cid: String? = nil, contentType: String? = nil, filename: String? = nil) {
+            self.b64 = b64
+            self.cid = cid
+            self.contentType = contentType
+            self.filename = filename
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case b64
+            case cid
+            case contentType = "content_type"
+            case filename
         }
     }
 
@@ -5645,7 +5672,7 @@ extension API {
 
     public struct SendBody: Codable, Hashable, Sendable {
         public var account: String?
-        public var attachments: [JSONValue]?
+        public var attachments: [FileGiven]?
         public var bcc: SendBodyBcc?
         public var cc: SendBodyCc?
         public var draftId: Int?
@@ -5653,13 +5680,13 @@ extension API {
         public var idempotencyKey: String?
         public var mode: ComposeMode?
         public var originalKey: Int?
-        public var resume: [String: JSONValue]?
+        public var resume: HandedOver?
         public var sendAfter: Int?
         public var subject: String?
         public var text: String?
         public var to: SendBodyTo?
 
-        public init(account: String? = nil, attachments: [JSONValue]? = nil, bcc: SendBodyBcc? = nil, cc: SendBodyCc? = nil, draftId: Int? = nil, forwardAttachments: Bool? = nil, idempotencyKey: String? = nil, mode: ComposeMode? = nil, originalKey: Int? = nil, resume: [String: JSONValue]? = nil, sendAfter: Int? = nil, subject: String? = nil, text: String? = nil, to: SendBodyTo? = nil) {
+        public init(account: String? = nil, attachments: [FileGiven]? = nil, bcc: SendBodyBcc? = nil, cc: SendBodyCc? = nil, draftId: Int? = nil, forwardAttachments: Bool? = nil, idempotencyKey: String? = nil, mode: ComposeMode? = nil, originalKey: Int? = nil, resume: HandedOver? = nil, sendAfter: Int? = nil, subject: String? = nil, text: String? = nil, to: SendBodyTo? = nil) {
             self.account = account
             self.attachments = attachments
             self.bcc = bcc
