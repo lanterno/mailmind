@@ -261,6 +261,82 @@ def test_dark_rich_mail_is_inverted_onto_night_paper_whichever_theme_the_app_is_
     clean(page)
 
 
+RECEIPT = '<table width="600" bgcolor="#f4efe6"><tr><td>Order 4521: one brass wind bell</td></tr></table>'
+WHITE = "rgb(255, 255, 255)"
+
+
+@pytest.mark.parametrize("clicks", THEMES.values(), ids=THEMES.keys())
+def test_a_mail_laid_out_by_its_sender_is_a_white_sheet_in_its_own_type_whichever_theme_the_app_is_in(page, world, clicks):
+    pk, key = arrives(world, RECEIPT)
+    frame = reading(page, key)
+    for _ in range(clicks):
+        page.locator("#themeBtn").click()
+    root, body = "getComputedStyle(f.contentDocument.documentElement)", "getComputedStyle(f.contentDocument.body)"
+    until(page, lambda: frame.evaluate(f"f => {root}.backgroundColor") == WHITE, "the sheet wasn't white")
+    assert frame.evaluate(f"f => {body}.filter") == "none"
+    # A browser's plain type under what the mail doesn't say, not the reading face or the paper's leading.
+    assert frame.evaluate(f"f => [{body}.fontSize, {body}.lineHeight]") == ["15px", "22.5px"]
+    assert frame.evaluate(f"f => {body}.color") == "rgb(26, 26, 26)"
+    clean(page)
+
+
+def test_a_letter_stays_on_the_reading_paper(page, world):
+    pk, key = arrives(world, "<p>See you on <b>Saturday</b>.</p>")
+    frame = reading(page, key)
+    assert frame.evaluate("f => getComputedStyle(f.contentDocument.documentElement).backgroundColor") != WHITE
+    assert frame.evaluate("f => getComputedStyle(f.contentDocument.body).lineHeight") == "24px"
+    assert page.locator(".rd-frame[data-designed]").count() == 0
+    clean(page)
+
+
+def test_a_mail_laid_out_by_its_sender_takes_a_wider_column_than_a_letter(page, world):
+    page.pw.set_viewport_size({"width": 1900, "height": 900})
+    _, letter = arrives(world, "<p>See you on <b>Saturday</b>.</p>", subject="A letter")
+    _, receipt = arrives(world, RECEIPT, subject="A receipt")
+    widths = {}
+    for name, key in (("letter", letter), ("receipt", receipt)):
+        reading(page, key)
+        widths[name] = page.evaluate("""() => [document.querySelector('.rd-frame').getBoundingClientRect().width,
+            document.querySelector('.rd-subj').getBoundingClientRect().width]""")
+    assert widths["letter"] == [760, 760]           # the reading measure, Medium
+    assert widths["receipt"] == [1040, 1040]        # the whole column, its head and all
+    clean(page)
+
+
+# Wider than the column a 1440 window gives a designed mail (its pane less the margins), and narrower than the widest it grows to.
+WIDE = '<div style="width:1000px;background:#f4efe6">A banner laid out 1000 wide</div><p>Thanks for your order.</p>'
+
+
+def drawn(frame):
+    """Where the frame's box stands and how wide the frame is drawn, and how far its document scrolls across."""
+    return frame.evaluate("""f => ({ box: f.parentElement.getBoundingClientRect().width, height: f.parentElement.getBoundingClientRect().height,
+        drawn: f.getBoundingClientRect().width, scrolls: f.contentDocument.documentElement.scrollWidth - f.contentDocument.documentElement.clientWidth })""")
+
+
+def test_a_mail_laid_out_wider_than_its_column_is_drawn_smaller_to_show_whole(page, world):
+    pk, key = arrives(world, WIDE)
+    frame = reading(page, key)
+    until(page, lambda: "scale" in frame.evaluate("f => f.style.transform"), "it was never drawn smaller")
+    at = drawn(frame)
+    assert at["drawn"] <= at["box"] and at["scrolls"] <= 1, at        # whole: nothing cut off or scrolled across
+    assert at["drawn"] >= at["box"] - 4, at                             # and no smaller than it needs to be
+    zoom = at["drawn"] / frame.evaluate("f => f.offsetWidth")
+    assert at["height"] == pytest.approx(frame.evaluate("f => parseInt(f.style.height)") * zoom + 2, abs=2)   # its box as tall as it is drawn
+    # A column wide enough shows it at its own size again.
+    page.pw.set_viewport_size({"width": 2600, "height": 900})
+    until(page, lambda: frame.evaluate("f => f.style.transform") == "", "it stayed drawn smaller")
+    assert drawn(frame)["scrolls"] <= 1
+    clean(page)
+
+
+def test_a_mail_that_fits_its_column_is_drawn_at_its_size(page, world):
+    pk, key = arrives(world, RECEIPT)
+    frame = reading(page, key)
+    until(page, lambda: frame.evaluate("f => parseInt(f.style.height) > 0"), "the frame was never sized")
+    assert frame.evaluate("f => [f.style.transform, f.style.width]") == ["", ""]
+    clean(page)
+
+
 def test_a_reading_setting_darkens_rich_mail_without_fetching_it(page, world):
     pk, key = arrives(world, "<p>Rich words.</p>")
     documents = asked(page, "/body.html")

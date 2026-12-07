@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bodyUrl, foldPlainQuote, lookOf, quoteDoc, type FrameTheme, type MailPrefs } from "./mailDoc";
+import { bodyUrl, foldPlainQuote, frameZoom, lookOf, quoteDoc, type FrameTheme, type MailPrefs } from "./mailDoc";
 
 const theme: FrameTheme = { light: true, panel: "#eee", night: { bg: "#111", ink: "#fff", primaryInk: "#9cf", lineHi: "#555", mute: "#888" } };
 const prefs: MailPrefs = { colors: "auto", font: "serif", lineHeight: 1.6, sizePx: 16 };
@@ -36,8 +36,36 @@ describe("a mail's look", () => {
     expect(lookOf(false, { ...prefs, font: "mono", sizePx: 20 }, theme).css).toContain("font:20px/1.6 mono");
     expect(lookOf(true, { ...prefs, font: "mono", sizePx: 20 }, theme).css).not.toContain("mono");
   });
+  it("sets a designed mail on a white sheet of its own in every theme, in its own colours and a browser's type", () => {
+    for (const t of [theme, { ...theme, light: false }]) {
+      const look = lookOf(true, prefs, t, true);
+      expect(look.inverted).toBe(false);
+      expect(look.css).toContain("html{background:#ffffff}");
+      expect(look.css).toContain("font:15px/1.5 -apple-system");
+      expect(look.css).not.toContain(t.panel);
+    }
+    expect(lookOf(true, { ...prefs, font: "mono", sizePx: 20 }, theme, true).css).not.toContain("mono");
+  });
+  it("still darkens a designed mail when dark is asked for, and never makes plain text one", () => {
+    expect(lookOf(true, { ...prefs, colors: "dark" }, theme, true).inverted).toBe(true);
+    expect(lookOf(false, prefs, theme, true)).toEqual(lookOf(false, prefs, theme));
+  });
+  it("keeps a letter on the reading paper", () => {
+    expect(lookOf(true, prefs, theme).css).toContain("background:#eee");
+    expect(lookOf(true, prefs, theme).css).not.toContain("html{background:#ffffff}");
+  });
   it("draws the fold in every look", () => {
     for (const look of [lookOf(true, prefs, theme), lookOf(true, { ...prefs, colors: "dark" }, theme), lookOf(false, prefs, theme)]) expect(look.css).toContain("details.mm-quote");
+  });
+});
+
+describe("a mail laid out wider than its frame", () => {
+  it("is drawn smaller to show whole, never larger than its size, and never so small it can't be read", () => {
+    expect(frameZoom(520, null)).toBe(1);
+    expect(frameZoom(520, 650)).toBe(0.8);
+    expect(frameZoom(800, 650)).toBe(1);
+    expect(frameZoom(200, 1000)).toBe(0.5);
+    expect(frameZoom(0, 650)).toBe(1);
   });
 });
 
