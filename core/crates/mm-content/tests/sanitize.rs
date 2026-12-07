@@ -1318,3 +1318,24 @@ fn a_long_message_is_read_whole() {
     let out = sanitize(&paragraphs, false, true).html;
     assert_eq!(out, "<p>Line <b>bold</b> &amp; more</p>".repeat(20_000));
 }
+
+#[test]
+fn a_dropped_element_holding_all_it_can_open_answers_each_end_tag_without_reading_it_all() {
+    // A body as long as a reader shows (`HTML_CAP`, two million characters), with as much open in a dropped button or
+    // form as the sanitizer keeps track of, then end tags to the end: each answered by counts, not by reading all that
+    // is open, each in well under a second in a test build. Read all through for each, the first took 18 seconds.
+    const CAP: usize = 2_000_000;
+    let bodies = [
+        format!("{}<button>{}", "<b>".repeat(300), "<span>".repeat(250)),
+        format!("{}<button>{}", "<b>".repeat(300), "<div>".repeat(250)),
+        format!("<table><tr><td>{}<form>{}", "<span>".repeat(300), "<i>".repeat(250)),
+        format!("<form>{}<svg>", "<div>".repeat(250)),
+    ];
+    for (body, end) in bodies.iter().zip(["</q>", "</h1>", "</b>", "</ul>"]) {
+        let html = format!("{body}{}", end.repeat((CAP - body.len()) / end.len()));
+        let started = std::time::Instant::now();
+        let _ = sanitize(&html, false, true);
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(6), "{end}: {took:?}");
+    }
+}
