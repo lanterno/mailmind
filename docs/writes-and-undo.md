@@ -231,7 +231,9 @@
   whole message (`Incoming::body`), with the row in the step's one transaction, so that mail is never asked for again;
   one cut off (at 16 KiB for mail past sixty days, as above) keeps only its snippet and waits for the backfill, or
   for being opened past the backfill's twelve months, unless it carries an invite, whose calendar needs its
-  whole body at once. A draft's opening is read the same way in any folder, so the Drafts list says what each says,
+  whole body at once. Mail is worth less the older it is (the owner's call, 2026-12-07): mail past those twelve months
+  that is never opened keeps the text its 16 KiB opening reached, at least a list's preview of it, so search and Ask
+  may see less of it than of recent mail. A draft's opening is read the same way in any folder, so the Drafts list says what each says,
   and so is each message Undo reads back (`ingest_messages`), junk too, so its row shows as it did before it left
   (`sync_plan::reads_text`).
 - Undo is a LIFO stack in the database (`undo_entries`; `mm_mailbox::undo`; `Undo::undo_group` reaches one group wherever it stands, for Tidy's review strip),
