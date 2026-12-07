@@ -113,6 +113,9 @@ targets:
       # When the driver may start, which DriverSafetyTests hold
       - Sources/Dev/Driver/DriverSafety.swift
       - Sources/ListModel.swift
+      # Step 0's mailbox and what measure mode says of its opening
+      - Sources/Demo.swift
+      - Sources/OpeningWatch.swift
       - Generated/MailMindCore.swift
       # The seams the app reaches the system through, which the tests put their own into
       - Sources/Seams
