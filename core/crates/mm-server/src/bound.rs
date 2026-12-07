@@ -286,3 +286,72 @@ impl Tidying {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::sync::Arc;
+
+    use mm_accounts::Directory;
+    use mm_accounts::ports::ConfigFile;
+    use mm_kernel::errors::Fault;
+    use mm_kernel::seams::{Clock, Keychain, KeychainProblem, Moment, Secret};
+    use serde_json::{Map, Value, json};
+
+    use crate::wiring::KnownAccounts;
+
+    #[derive(Debug)]
+    struct File(Map<String, Value>);
+
+    impl ConfigFile for File {
+        fn read(&self) -> Result<Map<String, Value>, Fault> {
+            Ok(self.0.clone())
+        }
+
+        fn write(&self, _raw: &Map<String, Value>) -> Result<(), Fault> {
+            Err(Fault::new("ReadOnly"))
+        }
+    }
+
+    #[derive(Debug)]
+    struct Empty;
+
+    impl Keychain for Empty {
+        fn find(&self, _item: &str) -> Result<Option<Secret>, KeychainProblem> {
+            Ok(None)
+        }
+    }
+
+    #[derive(Debug)]
+    struct Frozen;
+
+    impl Clock for Frozen {
+        fn now(&self) -> Moment {
+            Moment::from_micros(1_793_620_800_000_000)
+        }
+    }
+
+    fn entry(email: &str, disabled: bool) -> Value {
+        json!({"email": email, "type": "imap", "host": "127.0.0.1", "port": 1143, "disabled": disabled})
+    }
+
+    #[test]
+    fn every_context_is_told_the_same_accounts_by_the_one_adapter_disabled_ones_left_out() {
+        let Value::Object(raw) = json!({"accounts": [
+            entry("ada@example.test", false),
+            entry("bea@example.test", true),
+            entry("cy@example.test", false),
+        ]}) else {
+            unreachable!()
+        };
+        let accounts = KnownAccounts(Arc::new(Directory::new(Arc::new(File(raw)), Arc::new(Empty), Arc::new(Frozen))));
+        let enabled = vec!["ada@example.test".to_owned(), "cy@example.test".to_owned()];
+        let known: HashSet<String> = enabled.iter().cloned().collect();
+
+        assert_eq!(mm_curation::ports::Mailboxes::known(&accounts).ok(), Some(known), "Curation's Screener");
+        assert_eq!(mm_attention::ports::Accounts::emails(&accounts).ok(), Some(enabled.clone()), "Attention's");
+        assert_eq!(mm_mailbox::ports::AccountBook::emails(&accounts).ok(), Some(enabled.clone()), "the Mailbox's");
+        assert_eq!(mm_discovery::ports::AccountNames::emails(&accounts).ok(), Some(enabled.clone()), "Discovery's");
+        assert_eq!(mm_assistant::ports::AccountList::emails(&accounts).ok(), Some(enabled), "the Assistant's");
+    }
+}
