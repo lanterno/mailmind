@@ -1,6 +1,7 @@
 """The page's lists held as the core's views, over HTTP (`/api/view/open`, `/api/view/visible`, `/api/view/close`): a
-folder of one account or every account's Inbox, its rows those its route lists, in its order; the rows shown and a page
-of 50 on each side held, and only those the page lacks sent; how its folder's sync went as it opened; a view let go,
+folder of one account or every account's Inbox, its rows those its route lists, in the order they had as it opened (mail
+that lands while it is held moves none, and a window holding a row the list no longer has is not found); the rows shown
+and a page of 50 on each side held, and only those the page lacks sent; how its folder's sync went as it opened; a view let go,
 past the 16 an App holds or from before the server started again, not found; and a window that asks too much, a view
 that isn't a folder or a body that names no list, refused."""
 from urllib.parse import quote
@@ -69,6 +70,72 @@ def test_only_the_rows_the_page_lacks_are_sent(app, world):
     assert (batch["held_first"], batch["held_count"]) == (0, 150)
     assert [(r["first"], len(r["rows"])) for r in batch["ranges"]] == [(100, 50)]
     assert [rows_of(batch)[i] for i in range(100, 150)] == route["items"][100:150]
+
+
+def apart(world, tag, n):
+    """`n` more messages in Ada's Inbox, each a conversation of its own, synced as one. The newest lists first."""
+    for i in range(n):
+        world.server.deliver(w.ADA, "INBOX", w.variant(
+            "ada-inbox-02-lunch-confirm.eml", Message_ID=f"<{tag}-{i}@example.test>", Subject=f"{tag} {i}",
+            In_Reply_To=f"<{tag}-none-{i}@example.test>", References=f"<{tag}-none-{i}@example.test>"))
+    world.sync(w.ADA, "INBOX")
+
+
+def window(app, view, first, count):
+    r = app.post("/api/view/visible", {"view": view["view"], "first": first, "count": count})
+    assert r.status == 200, r.json
+    return r.json["batch"]
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+def test_mail_that_lands_while_a_view_is_held_moves_none_of_its_rows(app, world, grouped):
+    apart(world, "held", 160)
+    before = listed(app, w.ADA, "INBOX", grouped)
+    view = opened(app, list="folder", account=w.ADA, folder="INBOX", grouped=grouped, first=0, count=20)
+    apart(world, "late", 3)
+    assert listed(app, w.ADA, "INBOX", grouped)["total"] == before["total"] + 3     # its route lists them
+    batch = window(app, view, 50, 20)
+    assert batch["total"] == view["total"] == before["total"]
+    assert [rows_of(batch)[i] for i in range(100, 150)] == before["items"][100:150]
+
+
+def test_every_accounts_inbox_held_moves_none_of_its_rows_as_mail_lands(app, world):
+    apart(world, "held", 160)
+    before = app.get("/api/inboxes?limit=500").json
+    view = opened(app, list="inboxes", first=0, count=20)
+    apart(world, "late", 3)
+    batch = window(app, view, 50, 20)
+    assert batch["total"] == before["total"]
+    assert [rows_of(batch)[i] for i in range(100, 150)] == before["items"][100:150]
+
+
+def test_a_conversation_mail_lands_in_keeps_its_place_and_shows_what_it_holds_now(app, world):
+    apart(world, "held", 160)
+    before = listed(app, w.ADA, "INBOX", grouped=True)
+    at = before["items"][120]
+    view = opened(app, list="folder", account=w.ADA, folder="INBOX", grouped=True, first=0, count=20)
+    i = at["subject"].split()[1]
+    world.deliver(w.ADA, "INBOX", w.variant(
+        "ada-inbox-02-lunch-confirm.eml", Message_ID="<held-reply@example.test>", Subject=f"Re: {at['subject']}",
+        Date="Mon, 02 Nov 2026 04:00:00 +0000", In_Reply_To=f"<held-{i}@example.test>", References=f"<held-none-{i}@example.test> <held-{i}@example.test>"))
+    now = listed(app, w.ADA, "INBOX", grouped=True)
+    assert now["items"][0]["thread_id"] == at["thread_id"] and now["total"] == before["total"]  # its route lists it first
+    row = rows_of(window(app, view, 100, 30))[120]
+    assert row == now["items"][0]                       # as it stands now, at the place it had
+    assert (row["count"], row["subject"]) == (2, f"Re: {at['subject']}")
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+def test_a_window_holding_a_row_the_list_no_longer_has_is_not_found_and_the_list_opens_again_without_it(app, world, grouped):
+    apart(world, "held", 160)
+    before = listed(app, w.ADA, "INBOX", grouped)
+    gone = before["items"][120]
+    view = opened(app, list="folder", account=w.ADA, folder="INBOX", grouped=grouped, first=0, count=20)
+    assert app.post("/api/mute", {k: gone[k] for k in ("key", "folder", "uid")}).status == 200
+    assert app.post("/api/view/visible", {"view": view["view"], "first": 50, "count": 20}).status == 404
+    again = opened(app, list="folder", account=w.ADA, folder="INBOX", grouped=grouped, first=100, count=30)
+    assert again["total"] == before["total"] - 1
+    assert gone not in rows_of(again["batch"]).values()
 
 
 def test_a_view_says_how_its_folders_sync_went_as_its_route_does(app):
