@@ -307,3 +307,22 @@ fn a_folder_no_bigger_than_the_newest_read_has_no_window() {
     assert_eq!(world.reads(), (1, 400));
     assert_eq!(world.stored(1), SEEN);
 }
+
+#[test]
+fn a_batch_of_the_window_the_server_refuses_holds_back_neither_the_newest_nor_the_rest() {
+    // The server can no longer read message 1,200 and refuses any flag read that names it: the 500 of the window's
+    // read that hold it are passed over, the newest and the window's other batches are read, and the next sync goes
+    // on below the window, not back to the refused batch.
+    let world = World::with(3_000);
+    let ingest = world.ingest();
+    world.mail().refused.insert(1_200);
+    for uid in [2_900, 1_100, 700] {
+        world.read_elsewhere(uid);
+    }
+    sync(&ingest);
+    assert_eq!([2_900, 1_100, 700].map(|uid| world.stored(uid)), [SEEN, UNSEEN, SEEN]);
+    assert_eq!(world.mail().changed, [2]);
+    world.reads();
+    sync(&ingest);
+    assert_eq!(world.reads(), (1, 1_000));
+}
