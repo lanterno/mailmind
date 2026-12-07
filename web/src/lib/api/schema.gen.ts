@@ -3839,7 +3839,7 @@ export interface components {
             /** Account */
             account?: string | null;
             /** Attachments */
-            attachments?: unknown[] | null;
+            attachments?: components["schemas"]["FileGiven"][] | null;
             /** Autosave */
             autosave?: boolean | null;
             /** Base Version */
@@ -3860,9 +3860,7 @@ export interface components {
             /** Original Key */
             original_key?: number | null;
             /** Resume */
-            resume?: {
-                [key: string]: unknown;
-            } | null;
+            resume?: components["schemas"]["HandedOver"] | null;
             /** Subject */
             subject?: string | null;
             /** Text */
@@ -4230,6 +4228,31 @@ export interface components {
             cost_micros: number;
             /** Label */
             label: string;
+        };
+        /**
+         * FileGiven
+         * @description A file a composer sends, as `attachments::decode` reads one: its name, its type, its bytes in base64 and, for a picture
+         *     in the text, the token its mark names it by. What it can't take is refused in its own words; a field it doesn't
+         *     read is left out.
+         */
+        FileGiven: {
+            /**
+             * B64
+             * @description The file's bytes in standard base64.
+             */
+            b64?: string | null;
+            /**
+             * Cid
+             * @description The token a picture in the text names it by.
+             */
+            cid?: string | null;
+            /**
+             * Content Type
+             * @description Its MIME type; left out, `application/octet-stream`.
+             */
+            content_type?: string | null;
+            /** Filename */
+            filename?: string | null;
         };
         /** Filed */
         Filed: {
@@ -6475,7 +6498,7 @@ export interface components {
             /** Account */
             account?: string | null;
             /** Attachments */
-            attachments?: unknown[] | null;
+            attachments?: components["schemas"]["FileGiven"][] | null;
             /** Bcc */
             bcc?: string | string[] | null;
             /** Cc */
@@ -6490,9 +6513,7 @@ export interface components {
             /** Original Key */
             original_key?: number | null;
             /** Resume */
-            resume?: {
-                [key: string]: unknown;
-            } | null;
+            resume?: components["schemas"]["HandedOver"] | null;
             /** Send After */
             send_after?: number | null;
             /** Subject */
