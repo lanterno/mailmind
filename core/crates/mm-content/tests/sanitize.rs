@@ -576,6 +576,17 @@ fn an_ancestors_end_tag_closes_what_is_dropped_in_it() {
     ]);
 }
 
+/// A special element's end tag that a body reads as any other's, from what is open last back to the first special
+/// element, stops at a dropped form or button: Chromium leaves what follows in it.
+#[test]
+fn an_end_tag_read_as_any_others_stops_at_a_dropped_form_or_button() {
+    shows(&[
+        ("<p>a<noscript><form></noscript>b</form>c", "<p>ac"),
+        ("<p>a<noscript><button></noscript>b</button>c", "<p>ac"),
+        ("<noscript><div><svg></noscript>a", "<div>"),
+    ]);
+}
+
 /// Where a browser forgets the form because its end tag doesn't reach it, or what is open in it is past telling, where
 /// the rest ends turns on elements the sanitizer doesn't follow, the form's ancestors among them. It keeps to the end
 /// tag then, though Chromium shows less: what it shows is in the comment.
