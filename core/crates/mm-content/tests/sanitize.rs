@@ -1457,10 +1457,18 @@ fn a_dropped_element_holding_all_it_can_open_answers_each_end_tag_without_readin
     // form or svg as the sanitizer keeps track of, then end tags to the end: each answered by counts, or by what an
     // end tag of its name was answered last, not by reading all that is open, so the body takes about as long as the
     // same end tags with nothing open. Read all through for each, the first took 18 seconds, dozens of times the plain
-    // run's, and the svg four times as long. The two are timed side by side, against each other, so a machine busy
-    // with other work slows both alike; a try past the bound is timed once more before it fails.
+    // run's, and the svg four times as long.
+    //
+    // The two are timed in turn, round by round, and the least of each compared, until it is within three times or
+    // three rounds have run. A machine busy with other work (other test binaries, other builds) can give the test's
+    // process a tenth of the time that passes, and a burst of it falls on one timing only; the least of each is the
+    // time the sanitizer took itself.
     const CAP: usize = 2_000_000;
-    const AS_LONG: f64 = 3.0;
+    let time = |html: &str| {
+        let started = std::time::Instant::now();
+        let _ = sanitize(html, false, true);
+        started.elapsed()
+    };
     let bodies = [
         format!("{}<button>{}", "<b>".repeat(300), "<span>".repeat(250)),
         format!("{}<button>{}", "<b>".repeat(300), "<div>".repeat(250)),
@@ -1468,17 +1476,17 @@ fn a_dropped_element_holding_all_it_can_open_answers_each_end_tag_without_readin
         format!("<form>{}<svg>", "<div>".repeat(250)),
         format!("<svg>{}", "<g>".repeat(250)),
     ];
-    let timed = |html: &str| {
-        let started = std::time::Instant::now();
-        let _ = sanitize(html, false, true);
-        started.elapsed().as_secs_f64()
-    };
     for (body, end) in bodies.iter().zip(["</q>", "</h1>", "</b>", "</ul>", "</q>"]) {
         let html = format!("{body}{}", end.repeat((CAP - body.len()) / end.len()));
-        let plain = end.repeat(CAP / end.len());
-        let times = || timed(&html) / timed(&plain);
-        let first = times();
-        let times = if first < AS_LONG { first } else { times() };
-        assert!(times < AS_LONG, "{end}: {times:.1} times as long as the end tags with nothing open");
+        let bare = end.repeat(CAP / end.len());
+        let (mut took, mut nothing_open) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        for _ in 0..3 {
+            took = took.min(time(&html));
+            nothing_open = nothing_open.min(time(&bare));
+            if took < nothing_open * 3 {
+                break;
+            }
+        }
+        assert!(took < nothing_open * 3, "{end}: {took:?} against {nothing_open:?} with nothing open");
     }
 }
