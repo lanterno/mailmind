@@ -55,6 +55,19 @@ Subject: Ma\xf1ana, d\xc3\xa9j\xc3\xa0 vu\r\n\r\n",
 }
 
 #[test]
+fn what_a_sync_read_before_8_bit_bytes_read_as_windows_1252_is_kept_beside() {
+    // The identity's fields as every sync read them before #21, each such byte U+FFFD, so mail stored then is known.
+    let f = fields(b"From: <caf\xe9@example.test>\r\nSubject: Ma\xf1ana\r\nMessage-ID: <a\xe9@example.test>\r\n\r\n");
+    let before = f.read_before.unwrap();
+    assert_eq!(before.from_addr, "caf\u{fffd}@example.test");
+    assert_eq!(before.subject, "Ma\u{fffd}ana");
+    assert_eq!(before.message_id, "<a\u{fffd}@example.test>");
+    // An 8-bit byte only in a field an identity isn't made of, or a block that is UTF-8, reads as it did.
+    assert_eq!(fields(b"From: <cafe@example.test>\r\nTo: L\xe9a <lea@example.test>\r\n\r\n").read_before, None);
+    assert_eq!(fields("From: <caf\u{e9}@example.test>\r\n\r\n".as_bytes()).read_before, None);
+}
+
+#[test]
 fn senders_that_differ_only_in_a_byte_that_isnt_utf8_stay_two() {
     // U+FFFD for each such byte would make them one address, and a rule naming one would name both. Only a capital
     // and its small letter read as one, as every address is lower-cased: the 34 capitals among the 128 bytes are

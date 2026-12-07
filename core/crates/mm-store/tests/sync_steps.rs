@@ -239,3 +239,47 @@ fn a_window_of_older_mail_is_read_with_the_flag_changes_waiting_then() {
     assert_eq!(window.iter().map(|r| (r.uid, r.flags[0])).collect::<Vec<_>>(), [(7, 0), (6, 0), (5, 1)]);
     assert_eq!(waiting.into_iter().collect::<Vec<_>>(), ["<note-5@example.test>"]);
 }
+
+#[test]
+fn a_message_stored_before_8_bit_headers_read_as_windows_1252_keeps_its_key_in_a_copy_synced_after() {
+    // No Message-ID, and a Latin-1 From and Subject: before #21 a sync read each such byte as U+FFFD, and the message's
+    // identity was made of that. A copy of it synced now, in another folder, is known as the same message and gets its
+    // key; the identity kept is the one a sync reads now.
+    let dir = tempfile::tempdir().unwrap();
+    let database = database(dir.path());
+    let raw = b"From: Caf\xe9 <caf\xe9@example.test>\r\nSubject: Ma\xf1ana\r\n\
+Date: Mon, 02 Nov 2026 09:00:00 +0000\r\n\r\n";
+    let now = mime::fields(raw);
+    let before = now.read_before.clone().unwrap();
+    assert_eq!((before.from_addr.as_str(), before.subject.as_str()), ("caf\u{fffd}@example.test", "Ma\u{fffd}ana"));
+    let mut then = message(1);
+    then.fields = mime::Fields {
+        from_addr: before.from_addr,
+        subject: before.subject,
+        message_id: before.message_id,
+        read_before: None,
+        ..now.clone()
+    };
+    database.store_step(&ada(), "INBOX", &[then], &place(1, Some(Scan::Whole), None)).unwrap();
+    assert!(database.is_known(ADA, &now).unwrap());
+    let mut copy = message(7);
+    copy.fields = now.clone();
+    database.store_step(&ada(), "Archive", &[copy], &place(7, Some(Scan::Whole), None)).unwrap();
+    let (keys, identities): (Vec<i64>, Vec<String>) = database
+        .read(|c| {
+            let keys = c
+                .prepare("SELECT message_key FROM messages WHERE account=? ORDER BY folder DESC")?
+                .query_map([ADA], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            let identities = c
+                .prepare("SELECT identity FROM message_identity")?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            Ok((keys, identities))
+        })
+        .unwrap();
+    assert_eq!(keys.len(), 2);
+    assert_eq!(keys[0], keys[1]);
+    let read_now = mm_kernel::identity::of(Some(""), Some(&now.from_addr), now.date_iso.as_deref(), Some(&now.subject));
+    assert_eq!(identities, [read_now]);
+}
