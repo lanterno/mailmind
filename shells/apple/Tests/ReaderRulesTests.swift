@@ -158,10 +158,10 @@ final class MailLookTests: XCTestCase {
         XCTAssertEqual(FrameFit.zoom(frame: 800, laidOut: 650), 1, "a frame wide enough shows it at its size")
         XCTAssertEqual(FrameFit.zoom(frame: 200, laidOut: 1000), 0.5)
         XCTAssertEqual(FrameFit.zoom(frame: 0, laidOut: 650), 1)
-        XCTAssertNil(FrameMessage.width(["kind": "width", "value": "650"]))
-        XCTAssertNil(FrameMessage.width(["kind": "width", "value": 650, "more": 1]))
-        XCTAssertNil(FrameMessage.width(["kind": "height", "value": 650]))
-        XCTAssertEqual(FrameMessage.width(["kind": "width", "value": 650]), 650)
+        XCTAssertNil(FrameFit.width(["kind": "width", "value": "650"]))
+        XCTAssertNil(FrameFit.width(["kind": "width", "value": 650, "more": 1]))
+        XCTAssertNil(FrameFit.width(["kind": "height", "value": 650]))
+        XCTAssertEqual(FrameFit.width(["kind": "width", "value": 650]), 650)
     }
 
     func testRichMailIsDarkenedByInvertingItAndMediaBack() {
