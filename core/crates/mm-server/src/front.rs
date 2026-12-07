@@ -68,6 +68,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
 use crate::answer;
+use crate::asked::{self, Part};
 use crate::install_tokens::{Grant, SIGN_IN_NEEDED};
 use crate::people::{BindRefused, People, Person, PersonId, SigningIn, Unopened};
 use crate::perimeter::{self, Own, Refusal};
@@ -335,10 +336,12 @@ impl Front {
             }
             return self.health().await;
         }
+        // What the sign-in's routes read of a request is asked of them, as an App's routes' is (`asked`).
+        let (asking, at) = (method.as_str(), path);
         match path {
-            LOGIN if method == Method::GET => return self.login(headers, query).await,
-            CALLBACK if method == Method::GET => return self.callback(headers, query).await,
-            LOGOUT if method == Method::POST => return self.logout(headers, body).await,
+            LOGIN if method == Method::GET => return asked::within(asking, at, self.login(headers, query)).await,
+            CALLBACK if method == Method::GET => return asked::within(asking, at, self.callback(headers, query)).await,
+            LOGOUT if method == Method::POST => return asked::within(asking, at, self.logout(headers, body)).await,
             LOGIN | CALLBACK => return not_allowed("GET"),
             LOGOUT => return not_allowed("POST"),
             _ => {}
@@ -361,7 +364,7 @@ impl Front {
             }
             // What it reads of the request is asked of its route, as an App's routes' is (`asked`).
             let answering = self.admin.answer(Request::from_parts(parts, body), path, &session, person);
-            return crate::asked::within(method.as_str(), path, answering).await;
+            return asked::within(method.as_str(), path, answering).await;
         }
         let opened = match self.people.get(&person) {
             Some(opened) => Ok(opened),
@@ -781,13 +784,14 @@ impl futures_core::Stream for Relayed {
 /// The `csrf` field of a form's body (`application/x-www-form-urlencoded`, at most `LOGOUT_FORM_LONGEST` bytes), or
 /// None for any other body.
 async fn form_token(headers: &HeaderMap, body: Body) -> Option<String> {
+    asked::ask(Part::Body, "csrf");
     let kind = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
     let kind = kind.split(';').next().unwrap_or_default().trim();
     if !kind.eq_ignore_ascii_case("application/x-www-form-urlencoded") {
         return None;
     }
     let bytes = axum::body::to_bytes(body, LOGOUT_FORM_LONGEST).await.ok()?;
-    query_value(Some(std::str::from_utf8(&bytes).ok()?), "csrf")
+    pair_value(Some(std::str::from_utf8(&bytes).ok()?), "csrf")
 }
 
 /// The two compared in time that depends on their lengths alone.
@@ -874,8 +878,16 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .map(|(_, value)| value)
 }
 
-/// The value `name` has in a query string, decoded (`+` a space), or None when it names none or its value isn't text.
+/// The value `name` has in a request's query string, decoded (`+` a space), or None when it names none or its value
+/// isn't text; asked of the request's route (`asked`).
 fn query_value(query: Option<&str>, name: &str) -> Option<String> {
+    asked::ask(Part::Query, name);
+    pair_value(query, name)
+}
+
+/// The value `name` has in `name=value` pairs parted at `&`, decoded (`+` a space), or None when they name none or its
+/// value isn't text.
+fn pair_value(query: Option<&str>, name: &str) -> Option<String> {
     query?
         .split('&')
         .filter_map(|pair| pair.split_once('=').or(Some((pair, ""))))
