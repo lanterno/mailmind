@@ -3875,6 +3875,27 @@ extension API {
         }
     }
 
+    /// A list to hold as a view, a window at a time: one account's folder (`list` "folder", with `account` and `folder`) or
+    /// every account's Inbox (`list` "inboxes"), as one row a conversation when `grouped`; and, if it says, the rows it
+    /// shows first, `count` of them from `first`, no more than 500.
+    public struct OpenViewBody: Codable, Hashable, Sendable {
+        public var account: String?
+        public var count: Int?
+        public var first: Int?
+        public var folder: String?
+        public var grouped: Bool?
+        public var list: String
+
+        public init(account: String? = nil, count: Int? = nil, first: Int? = nil, folder: String? = nil, grouped: Bool? = nil, list: String) {
+            self.account = account
+            self.count = count
+            self.first = first
+            self.folder = folder
+            self.grouped = grouped
+            self.list = list
+        }
+    }
+
     /// `Outbox.tray`: the newest sends; the saves that should have reached their server by now (`drafts`); and every save
     /// not on its server yet, due or not (`unpushed_drafts`), as removing an account warns of what only this Mac holds.
     /// Neither names a draft whose send is queued or going.
@@ -6830,6 +6851,42 @@ extension API {
         case block
     }
 
+    /// What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for
+    /// `held_count` rows, dropping any others it has.
+    public struct ViewBatch: Codable, Hashable, Sendable {
+        public var heldCount: Int
+        public var heldFirst: Int
+        public var ranges: [ViewRowRange]
+        public var total: Int
+
+        public init(heldCount: Int, heldFirst: Int, ranges: [ViewRowRange], total: Int) {
+            self.heldCount = heldCount
+            self.heldFirst = heldFirst
+            self.ranges = ranges
+            self.total = total
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case heldCount = "held_count"
+            case heldFirst = "held_first"
+            case ranges
+            case total
+        }
+
+        /// The keys it names, and those it requires, which a union's decoding goes by.
+        static let named: Set<String> = ["held_count", "held_first", "ranges", "total"]
+        static let required: Set<String> = ["held_count", "held_first", "ranges", "total"]
+    }
+
+    /// A view the page no longer shows.
+    public struct ViewBody: Codable, Hashable, Sendable {
+        public var view: Int
+
+        public init(view: Int) {
+            self.view = view
+        }
+    }
+
     public struct ViewChange: Codable, Hashable, Sendable {
         public var id: String?
         public var name: String?
@@ -6841,6 +6898,14 @@ extension API {
             self.name = name
             self.q = q
             self.verb = verb
+        }
+    }
+
+    public struct ViewClosed: Codable, Hashable, Sendable {
+        public var ok: Bool
+
+        public init(ok: Bool) {
+            self.ok = ok
         }
     }
 
@@ -6858,6 +6923,73 @@ extension API {
             self.replylater = replylater
             self.snoozed = snoozed
             self.waiting = waiting
+        }
+    }
+
+    /// A view opened: its id, the rows in its list, how its sync went as it opened, as the list's route says on its
+    /// first page, and the first window's batch when the body named one.
+    public struct ViewOpened: Codable, Hashable, Sendable {
+        public var batch: ViewBatch?
+        public var catchingUp: Bool?
+        public var ok: Bool
+        public var syncFailed: Bool?
+        public var syncing: Bool?
+        public var total: Int
+        public var view: Int
+
+        public init(batch: ViewBatch? = nil, catchingUp: Bool? = nil, ok: Bool, syncFailed: Bool? = nil, syncing: Bool? = nil, total: Int, view: Int) {
+            self.batch = batch
+            self.catchingUp = catchingUp
+            self.ok = ok
+            self.syncFailed = syncFailed
+            self.syncing = syncing
+            self.total = total
+            self.view = view
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case batch
+            case catchingUp = "catching_up"
+            case ok
+            case syncFailed = "sync_failed"
+            case syncing
+            case total
+            case view
+        }
+    }
+
+    /// Rows that start at one place in the list.
+    public struct ViewRowRange: Codable, Hashable, Sendable {
+        public var first: Int
+        public var rows: [FolderRow]
+
+        public init(first: Int, rows: [FolderRow]) {
+            self.first = first
+            self.rows = rows
+        }
+    }
+
+    /// The rows the page lacks of what it is to hold, or null when it lacks none.
+    public struct ViewShown: Codable, Hashable, Sendable {
+        public var batch: ViewBatch?
+        public var ok: Bool
+
+        public init(batch: ViewBatch? = nil, ok: Bool) {
+            self.batch = batch
+            self.ok = ok
+        }
+    }
+
+    /// The rows of a view the page shows: `count` of them from `first`, no more than 500.
+    public struct ViewShownBody: Codable, Hashable, Sendable {
+        public var count: Int
+        public var first: Int
+        public var view: Int
+
+        public init(count: Int, first: Int, view: Int) {
+            self.count = count
+            self.first = first
+            self.view = view
         }
     }
 
@@ -7980,6 +8112,12 @@ extension API {
         public enum Unmute {}
         /// POST /api/unsnooze
         public enum Unsnooze {}
+        /// POST /api/view/close
+        public enum ViewClose {}
+        /// POST /api/view/open
+        public enum ViewOpen {}
+        /// POST /api/view/visible
+        public enum ViewVisible {}
         /// POST /api/views
         public enum Views {}
     }
@@ -8762,6 +8900,24 @@ extension API.Post.Unsnooze: PostRoute {
     public static let path = "/api/unsnooze"
     public typealias Answer = API.Unsnoozed
     public typealias Body = API.NamesThreadOrMessages
+}
+
+extension API.Post.ViewClose: PostRoute {
+    public static let path = "/api/view/close"
+    public typealias Answer = API.ViewClosed
+    public typealias Body = API.ViewBody
+}
+
+extension API.Post.ViewOpen: PostRoute {
+    public static let path = "/api/view/open"
+    public typealias Answer = API.ViewOpened
+    public typealias Body = API.OpenViewBody
+}
+
+extension API.Post.ViewVisible: PostRoute {
+    public static let path = "/api/view/visible"
+    public typealias Answer = API.ViewShown
+    public typealias Body = API.ViewShownBody
 }
 
 extension API.Post.Views: PostRoute {
