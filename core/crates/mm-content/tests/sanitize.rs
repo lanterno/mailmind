@@ -473,7 +473,10 @@ fn what_a_form_left_open_at_its_end_tag_holds_what_follows() {
         // open.
         ("<section><form><div>a</form>b</section>c", "<section></section>c"),
         ("<div><form><div>a</form>b</div>c</div>d", "<div>c</div>d"),
-        ("<table><tr><td><form><div>a</form>b</td><td>c</td></tr></table>d", "<table><tr><td><td>c</td></tr></table>d"),
+        (
+            "<table><tr><td><form><div>a</form>b</td><td>c</td></tr></table>d",
+            "<table><tr><td></td><td>c</td></tr></table>d",
+        ),
         ("<table><tr><td><form><div>a</form>b<td>c</td></tr></table>d", "<table><tr><td><td>c</td></tr></table>d"),
         ("<ul><li><form><div>a</form>b<li>c</ul>d", "<ul><li><li>c</ul>d"),
         ("<a><form><span>a</form>b<a>c</a>d", "<a><a>c</a>d"),
@@ -485,6 +488,73 @@ fn what_a_form_left_open_at_its_end_tag_holds_what_follows() {
         ("<form><div>a</form>b<form>c</form>d</div>e", "d</div>e"),
         // c: the <g> holds b.
         ("<form><div><svg><g></form>a</g>b</div>c", "b</div>c"),
+    ]);
+}
+
+/// In a table, a section or a row, outside a cell, a browser opens a `<form>` empty and closes it at once, and what
+/// follows is the table's: Chromium shows it.
+#[test]
+fn a_form_in_a_table_outside_a_cell_is_empty() {
+    shows(&[
+        ("<table><tr><form><td>a</td></form><td>b</td></tr></table>c", "<table><tr><td>a</td><td>b</td></tr></table>c"),
+        ("<table><form><tr><td>a</td></tr></table>b", "<table><tr><td>a</td></tr></table>b"),
+        ("<table><tbody><form>a<tr><td>b</td></tr></table>c", "<table><tbody>a<tr><td>b</td></tr></table>c"),
+    ]);
+    // In a cell it holds what follows as anywhere else.
+    shows(&[("<table><tr><td><form>a</td><td>b</td></tr></table>c", "<table><tr><td></td><td>b</td></tr></table>c")]);
+}
+
+/// A cell's end tag, or the next cell's or row's start tag, closes what the cell holds, an `<svg>`, `<math>`,
+/// `<select>` or form dropped with it, as Chromium closes it. In an `<svg>` or `<math>` the start tag is theirs.
+#[test]
+fn a_cells_end_closes_what_is_dropped_in_it() {
+    shows(&[
+        ("<table><tr><td><svg><g>a</td><td>b</td></tr></table>c", "<table><tr><td></td><td>b</td></tr></table>c"),
+        ("<table><tr><td><math><mi>a</td><td>b</td></tr></table>c", "<table><tr><td></td><td>b</td></tr></table>c"),
+        (
+            "<table><tr><td><select><option>a</td><td>b</td></tr></table>c",
+            "<table><tr><td></td><td>b</td></tr></table>c",
+        ),
+        ("<table><tr><td><form><div>a</td><td>b</td></tr></table>c", "<table><tr><td></td><td>b</td></tr></table>c"),
+        ("<table><tr><td><form>a<td>b</td></tr></table>c", "<table><tr><td><td>b</td></tr></table>c"),
+        ("<table><tr><td><button>a<tr><td>b</td></tr></table>c", "<table><tr><td><tr><td>b</td></tr></table>c"),
+        ("<table><tr><td><svg>a</tr>b</table>c", "<table><tr><td></tr>b</table>c"),
+        ("<table><tr><td><svg>a<td>b</td></tr></table>c", "<table><tr><td></td></tr></table>c"),
+        ("<table><tr><td><math>a<tr><td>b</td></tr></table>c", "<table><tr><td></td></tr></table>c"),
+    ]);
+    // A table of its own stands between: the cell's end tag in it ends nothing.
+    shows(&[(
+        "<table><tr><td><form><table><tr><td>a</td></tr></table>b</form>c</td></tr></table>d",
+        "<table><tr><td>c</td></tr></table>d",
+    )]);
+}
+
+/// An end tag that nothing open in an `<svg>`, `<math>`, form or button answers reaches past it, and closes the
+/// ancestor it names with it, as Chromium closes it.
+#[test]
+fn an_ancestors_end_tag_closes_what_is_dropped_in_it() {
+    shows(&[
+        ("<div><svg><g>a</div>after", "<div></div>after"),
+        ("<span><svg>a</span>after", "<span></span>after"),
+        ("<b><svg>a</b>after", "<b></b>after"),
+        ("<ul><li><svg>a</li>after</ul>z", "<ul><li></li>after</ul>z"),
+        ("<div><math>a</div>after", "<div></div>after"),
+        ("<div><form><span>a</div>after", "<div></div>after"),
+        ("<div><button><i>a</div>after", "<div></div>after"),
+        ("<h1><button>a</h1>after", "<h1></h1>after"),
+        ("<div><button><p>a</div>after", "<div></div>after"),
+    ]);
+    // What is open in it answers the end tag first.
+    shows(&[
+        ("<div><button><div>a</div>b</button>c</div>d", "<div>c</div>d"),
+        ("<div><svg><g>a</g>b</svg>c</div>d", "<div>c</div>d"),
+    ]);
+    // An <svg>'s or <math>'s element HTML is read in stops the end tag, and an <svg>'s own name in it is no HTML
+    // element's: Chromium shows nothing past it.
+    shows(&[
+        ("<div><svg><foreignObject><p>a</div>after", "<div>"),
+        ("<div><math><mi>a</div>after", "<div>"),
+        ("<foreignObject><svg>a</foreignObject>after", ""),
     ]);
 }
 
