@@ -72,7 +72,7 @@ describe("what the stream says changed", () => {
   it("new mail reads the lists again at once, and the digest a moment later", async () => {
     await open();
     await send("new-mail", { account: "a@example.test", folder: "INBOX", count: 1 });
-    expect(readKeys()).toEqual(["messages", "folders", "screener", "tidy"]);
+    expect(readKeys()).toEqual(["messages", "folders", "screener", "tidy", "stats"]);
     await act(async () => vi.advanceTimersByTime(400));
     expect(readKeys()).toContain("digest");
   });
@@ -93,17 +93,17 @@ describe("what the stream says changed", () => {
     expect(reads().every(([, how]) => how === "none")).toBe(true);
     page.hidden = false;
     await send("new-mail");
-    expect(reads().at(-1)).toEqual(["tidy", "active"]);
+    expect(reads().at(-1)).toEqual(["stats", "active"]);
   });
   it("mail gone from a server reads the lists again as new mail does", async () => {
     await open();
     await send("reconcile", { account: "a@example.test", pruned: 2 });
-    expect(readKeys()).toEqual(["messages", "folders", "screener", "tidy"]);
+    expect(readKeys()).toEqual(["messages", "folders", "screener", "tidy", "stats"]);
   });
   it("an account removed reads its own lists no more, and the digest at once to take it off the rail", async () => {
     await open();
     await send("reconcile", { account: "bo@example.test", pruned: 3, removed: true });
-    expect(readKeys()).toEqual(["messages", "folders", "screener", "tidy", "digest"]);
+    expect(readKeys()).toEqual(["messages", "folders", "screener", "tidy", "stats", "digest"]);
     const folders = vi.mocked(qc.invalidateQueries).mock.calls[1]![0]!;
     const reads = (key: string[]) => folders.predicate!({ queryKey: key } as never);
     expect(reads(["folders", "bo@example.test"])).toBe(false);

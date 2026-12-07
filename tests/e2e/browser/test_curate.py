@@ -388,3 +388,16 @@ def test_the_drawer_and_the_plan_pass_axe(page, world, every_theme):
     page.pw.evaluate(FADES_DONE)
     assert found() == []
     clean(page)
+
+
+def test_the_sweep_count_follows_a_mark_another_client_changed_once_a_sync_reads_it(page, app, world):
+    """Curate stays open while Loom's issue is read in another client: the sync that reads the mark changes the card's
+    Sweep count, with nothing clicked."""
+    body = drawer(page)
+    button = body.locator("button.sweep")
+    expect(button).to_have_text(re.compile(r"^Sweep \d+$"))
+    count = int(button.inner_text().split()[1])
+    world.server_flags(NEWS, "\\Seen")
+    app.work("sync", w.ADA, "INBOX")
+    expect(button).to_have_text(f"Sweep {count + 1}")
+    clean(page)
