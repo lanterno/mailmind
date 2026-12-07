@@ -45,6 +45,19 @@ pub struct Fields {
     pub recipient_addrs: Vec<String>,
     /// To and Cc as the text search reads.
     pub recipients: String,
+    /// What a sync read of the fields a message's identity is made of before it read a header byte that isn't UTF-8
+    /// as windows-1252 (#21), where that differs from what it reads now. Mail stored then is known by it.
+    pub read_before: Option<ReadBefore>,
+}
+
+/// The Message-ID, the From address and the Subject as a sync read them with each header byte that isn't UTF-8 as
+/// U+FFFD, as every sync did before #21.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReadBefore {
+    pub message_id: String,
+    /// Lower-case.
+    pub from_addr: String,
+    pub subject: String,
 }
 
 /// Bytes 0x80 to 0x9F as windows-1252 reads them, in WHATWG's table: the five it leaves unassigned read as the C1
@@ -83,7 +96,11 @@ pub(super) fn header_text(raw: &[u8]) -> Cow<'_, str> {
 /// The header block's fields: each field's name lower-case, and its value after the colon with leading blanks gone
 /// and its folds kept.
 fn raw_fields(raw: &[u8]) -> Vec<(String, String)> {
-    let text = header_text(raw);
+    fields_of(&header_text(raw))
+}
+
+/// The header block's fields, from its text.
+fn fields_of(text: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for line in text.split_inclusive('\n') {
         if line.trim_end_matches(['\r', '\n']).is_empty() {
@@ -179,12 +196,35 @@ fn list_unsub(lu: &str, post: &str) -> (&'static str, String) {
     (method, raw.chars().take(UNSUB_RAW_MAX).collect())
 }
 
+/// The fields of an identity as a sync read them before #21, from a header block that isn't UTF-8: each byte that
+/// isn't as U+FFFD. None where they read the same now.
+fn read_before(raw: &[u8], now: &ReadBefore) -> Option<ReadBefore> {
+    if std::str::from_utf8(raw).is_ok() {
+        return None;
+    }
+    let fields = fields_of(&String::from_utf8_lossy(raw));
+    let get = |name: &str| first(&fields, name);
+    let (_, addr) = get("from").map(|from| addresses(from).into_iter().next().unwrap_or_default()).unwrap_or_default();
+    let before = ReadBefore {
+        message_id: strip(get("message-id").unwrap_or_default()).to_owned(),
+        from_addr: addr.to_lowercase(),
+        subject: dec(get("subject")),
+    };
+    (before != *now).then_some(before)
+}
+
 /// The fields a sync stores, from a header fetch's bytes.
 pub fn fields(raw: &[u8]) -> Fields {
     let fields = raw_fields(raw);
     let get = |name: &str| first(&fields, name);
     let (name, addr) =
         get("from").map(|from| addresses(from).into_iter().next().unwrap_or_default()).unwrap_or_default();
+    let now = ReadBefore {
+        message_id: strip(get("message-id").unwrap_or_default()).to_owned(),
+        from_addr: addr.to_lowercase(),
+        subject: dec(get("subject")),
+    };
+    let read_before = read_before(raw, &now);
     let (date_iso, ts, date_unzoned) = date::dated(get("date").unwrap_or_default())
         .map_or((None, 0, false), |(iso, ts, zoned)| (Some(iso), ts, !zoned));
     let (unsub_method, unsub_raw) = list_unsub(&dec(get("list-unsubscribe")), &dec(get("list-unsubscribe-post")));
@@ -199,12 +239,12 @@ pub fn fields(raw: &[u8]) -> Fields {
     let recipients = format!("{} {}", dec(get("to")), dec(get("cc")));
     Fields {
         from_name: strip(&name.replace(['\r', '\n'], " ")).to_owned(),
-        from_addr: addr.to_lowercase(),
-        subject: dec(get("subject")),
+        from_addr: now.from_addr,
+        subject: now.subject,
         date_iso,
         ts,
         date_unzoned,
-        message_id: strip(get("message-id").unwrap_or_default()).to_owned(),
+        message_id: now.message_id,
         in_reply_to: strip(get("in-reply-to").unwrap_or_default()).to_owned(),
         refs: strip(&get("references").unwrap_or_default().replace('\n', " ")).to_owned(),
         has_list_unsub: get("list-unsubscribe").is_some_and(|v| !v.is_empty())
@@ -213,6 +253,7 @@ pub fn fields(raw: &[u8]) -> Fields {
         unsub_method,
         recipient_addrs,
         recipients: strip(&recipients).chars().take(RECIPIENTS_CHARS).collect(),
+        read_before,
     }
 }
 

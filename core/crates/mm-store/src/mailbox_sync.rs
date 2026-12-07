@@ -61,16 +61,25 @@ pub(crate) fn delete_message(c: &Connection, pk: i64, now: i64) -> rusqlite::Res
     Ok(())
 }
 
-/// The message's key, minted the first time any copy of it is seen (`mint_key`).
-pub(crate) fn mint_key(
-    c: &Connection,
-    account: &str,
-    message_id: &str,
-    from_addr: &str,
-    date_iso: Option<&str>,
-    subject: &str,
-) -> rusqlite::Result<i64> {
-    let who = identity::of(Some(message_id), Some(from_addr), date_iso, Some(subject));
+/// A message's identity as its header fields read now, and as a sync read them before #21 where that differs.
+fn identities(f: &Fields) -> (String, Option<String>) {
+    let who = identity::of(Some(&f.message_id), Some(&f.from_addr), f.date_iso.as_deref(), Some(&f.subject));
+    let was = f.read_before.as_ref().map(|before| {
+        identity::of(Some(&before.message_id), Some(&before.from_addr), f.date_iso.as_deref(), Some(&before.subject))
+    });
+    (who.clone(), was.filter(|was| *was != who))
+}
+
+/// The message's key, minted the first time any copy of it is seen (`mint_key`). A message stored before a sync read
+/// a header byte that isn't UTF-8 as windows-1252 (#21) is known by the identity it read then: that identity becomes
+/// the one it reads now and keeps its key, so the message keeps what is kept under it (a snooze, a mute, the AI's
+/// reading) and isn't new mail again.
+pub(crate) fn mint_key(c: &Connection, account: &str, f: &Fields) -> rusqlite::Result<i64> {
+    let (who, was) = identities(f);
+    if let Some(was) = was {
+        c.prepare_cached("UPDATE OR IGNORE message_identity SET identity=? WHERE account=? AND identity=?")?
+            .execute(params![who, account, was])?;
+    }
     c.prepare_cached("INSERT OR IGNORE INTO message_identity(account, identity) VALUES(?,?)")?
         .execute(params![account, who])?;
     c.prepare_cached("SELECT key FROM message_identity WHERE account=? AND identity=?")?
@@ -79,7 +88,7 @@ pub(crate) fn mint_key(
 
 fn upsert(c: &Connection, account: &SyncAccount, folder: &str, m: &Incoming) -> rusqlite::Result<i64> {
     let f = &m.fields;
-    let key = mint_key(c, &account.email, &f.message_id, &f.from_addr, f.date_iso.as_deref(), &f.subject)?;
+    let key = mint_key(c, &account.email, f)?;
     c.prepare_cached("UPDATE message_identity SET gone_at=NULL WHERE key=? AND gone_at IS NOT NULL")?.execute([key])?;
     c.prepare_cached(
         "INSERT INTO messages (account,kind,folder,uid,message_id,gmail_thread,from_addr,from_name,subject,date_iso,ts,\
@@ -777,10 +786,16 @@ impl SyncStore for Database {
     }
 
     fn is_known(&self, account: &str, f: &Fields) -> Result<bool, Fault> {
-        let who = identity::of(Some(&f.message_id), Some(&f.from_addr), f.date_iso.as_deref(), Some(&f.subject));
+        let (who, was) = identities(f);
         self.read(|c| {
-            c.prepare_cached("SELECT 1 FROM message_identity WHERE account=? AND identity=?")?
-                .exists(params![account, who])
+            let mut known = c.prepare_cached("SELECT 1 FROM message_identity WHERE account=? AND identity=?")?;
+            if known.exists(params![account, who])? {
+                return Ok(true);
+            }
+            match was {
+                Some(was) => known.exists(params![account, was]),
+                None => Ok(false),
+            }
         })
     }
 
