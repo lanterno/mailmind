@@ -9,6 +9,9 @@
 //! so mail that arrives while a view is open moves what follows it by one: the page opens the list again when the
 //! event stream says it changed, as it read it again before. An App holds the last `HELD` views opened, and a view
 //! past them is gone: asked for, it is not found, and the page opens its list again.
+//!
+//! A view's id is counted from a place each run draws at random, so an id a page kept from before the server started
+//! again names no view of this run (and is not found) rather than another list's.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -28,12 +31,12 @@ pub const HELD: usize = 16;
 pub const MOST_SHOWN: u32 = 500;
 
 /// The views open on one App, oldest first.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Views {
     open: Mutex<Open>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Open {
     next: u32,
     held: VecDeque<(u32, Arc<Kept>)>,
@@ -85,6 +88,13 @@ impl RowSource<Value> for Rows {
 }
 
 impl Views {
+    /// No views yet, their ids counted from a place drawn from the operating system's random source.
+    pub fn new() -> Result<Views, getrandom::Error> {
+        let mut drawn = [0u8; 4];
+        getrandom::fill(&mut drawn)?;
+        Ok(Views { open: Mutex::new(Open { next: u32::from_le_bytes(drawn), held: VecDeque::new() }) })
+    }
+
     /// Open `list` as a view, and serve its first window if one is given. The answer names the view, how many rows
     /// the list has and how its sync went as it opened, as its route's first page says.
     pub fn open(&self, app: &Arc<App>, list: Held, grouped: bool, shown: Option<(u32, u32)>) -> Result<Value, Failure> {

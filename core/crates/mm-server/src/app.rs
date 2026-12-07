@@ -757,7 +757,7 @@ impl App {
             secrets_kept,
             stalwart_admin_url: None,
             chosen_zone,
-            views: crate::views::Views::default(),
+            views: crate::views::Views::new().map_err(|_| "the system's random source failed")?,
         })
     }
 }
