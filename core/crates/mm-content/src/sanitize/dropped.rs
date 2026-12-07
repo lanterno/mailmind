@@ -500,6 +500,23 @@ impl Dropped {
         }
     }
 
+    /// A formatting element's end tag past the element, a form or button still open, has run a browser's formatting
+    /// algorithm on it (`Outside::adopts`): it moves what is open in the element into a copy of the formatting element,
+    /// and where none of that is special, the algorithm's next round closes all of it. Otherwise where a form ends is
+    /// past telling, and it keeps to its end tag.
+    pub(super) fn adopted(&mut self) {
+        let (inside, lost) = match self {
+            Self::Form(form) => (&mut form.inside, Some(&mut form.lost)),
+            Self::Control { tag: "button", inside, .. } => (inside, None),
+            _ => return,
+        };
+        if inside.special.is_empty() && inside.blocking.is_empty() {
+            inside.truncate(0);
+        } else if let Some(lost) = lost {
+            *lost = true;
+        }
+    }
+
     /// Where `next` leaves the element: past telling, it goes on to the end tag of `tag` that ends it by the count,
     /// `depth` deep.
     fn next(&mut self, next: Next, tag: &'static str, depth: usize) -> Step {

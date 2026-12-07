@@ -537,7 +537,15 @@ impl Sanitizer {
             let closes_it = if TABLE_ENDS.contains(&name) {
                 dropped.closed_by_table(name, false, true) && self.outside.reaches(name, false)
             } else {
-                dropped.passed_by(name).is_some_and(|special| self.outside.reaches(name, special))
+                match dropped.passed_by(name) {
+                    Some(special) if self.outside.reaches(name, special) => true,
+                    // A formatting element's end tag past the special element being dropped moves what that holds.
+                    Some(true) if self.outside.adopts(name) => {
+                        dropped.adopted();
+                        false
+                    }
+                    _ => false,
+                }
             };
             let step = if closes_it { Step::EndsBefore } else { dropped.end(name) };
             match step {

@@ -94,7 +94,8 @@ pub(super) struct Outside {
     /// clear, and a form a browser ignores is dropped, as one always was.
     form: bool,
     /// What `reaches` answered since what is open last changed, as an element's end tags ask it again and again.
-    reached: HashMap<(String, bool), bool>,
+    /// `reaches`'s are under `Some(special)`, `adopts`'s under None.
+    reached: HashMap<(String, Option<bool>), bool>,
 }
 
 impl Outside {
@@ -337,14 +338,19 @@ impl Outside {
     /// template's. A formatting element's end tag closes what is open after the last special element open after it (see
     /// `adopted`), so it closes the element being dropped but where that is special itself.
     pub(super) fn reaches(&mut self, name: &str, special: bool) -> bool {
-        if let Some(reached) = self.reached.get(&(name.to_owned(), special)) {
+        self.answer(name, Some(special), |outside| outside.reaches_now(name, special))
+    }
+
+    /// `ask`'s answer for `name`, kept until what is open changes.
+    fn answer(&mut self, name: &str, asked: Option<bool>, ask: impl Fn(&Self) -> bool) -> bool {
+        if let Some(reached) = self.reached.get(&(name.to_owned(), asked)) {
             return *reached;
         }
-        let reached = self.reaches_now(name, special);
+        let reached = ask(self);
         if self.reached.len() >= REACHED_LIMIT {
             self.reached.clear();
         }
-        self.reached.insert((name.to_owned(), special), reached);
+        self.reached.insert((name.to_owned(), asked), reached);
         reached
     }
 
@@ -357,6 +363,19 @@ impl Outside {
             return false;
         }
         self.closes(name).is_some()
+    }
+
+    /// Whether the end tag `name` of a formatting element open outside the special element being dropped, in scope
+    /// and with no special element open after it, makes the dropped element the one a browser's formatting algorithm
+    /// moves what it holds out of, in a way the sanitizer doesn't follow. Past a special element open outside, the
+    /// algorithm moves that one, and the dropped element stays as it was in it.
+    pub(super) fn adopts(&mut self, name: &str) -> bool {
+        self.answer(name, None, |outside| {
+            FORMATTING.contains(&name)
+                && outside
+                    .in_scope(name, &[])
+                    .is_some_and(|at| !outside.open[at + 1..].iter().any(|open| SPECIAL.contains(&open.as_str())))
+        })
     }
 
     /// A `<form>` read outside any dropped element: whether a browser ignores it, as a form is open, and otherwise that
