@@ -22,10 +22,6 @@ L = a week-plus.
 
 ## Speed and the connection layer
 
-- **Read a smaller opening of older mail in a first scan** · medium value · effort S ·
-  [#53](https://github.com/lanterno/mailmind/issues/53) — A first scan reads every message's first 64 KiB
-  (`mm_mailbox::ingest::HEAD_BYTES`) for its preview, mail past 30 days too, which nothing summarizes unasked and whose
-  preview needs far less. Read a smaller opening there, and leave the rest to the backfill or to opening it.
 - **A move's try that yields to the next message's body, and the Mac and iPhone apps' words for a later refusal** ·
   low value · effort S · [#80](https://github.com/lanterno/mailmind/issues/80) — a move is answered once it is
   accepted and tried after (`Filing::try_accepted`), behind a body read already waiting for the account's gate

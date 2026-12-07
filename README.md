@@ -628,7 +628,10 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   list filling as they come; quit meanwhile and it goes on where it stopped, and a Mac waking from sleep goes on at
   once. The status says how far it has got ("Reading your inbox: 2,300 of 41,000"), a message opens while it reads,
   and one account's slow server holds up no other. It reads each message's first 64 KiB for its preview, keeping a
-  message that fits in them whole, and downloads no attachment. Mail that was there before is no new mail: no notification, no badge,
+  message that fits in them whole, and downloads no attachment. Of mail older than 30 days, which the AI doesn't
+  summarize unasked, it reads only the first 16 KiB, enough for the same preview (more only where those end before
+  any text), so a large, old Inbox downloads far less; the rest comes with the body backfill or on
+  opening. Mail that was there before is no new mail: no notification, no badge,
   no "N new".
 - **Adding an account starts at its address.** MailMind knows Gmail, iCloud, Yahoo, AOL, Fastmail and Proton by an
   address's domain, or by the mail servers its domain names, and fills in their servers, with the page where the
