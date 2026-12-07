@@ -161,9 +161,17 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: just apple smoke
 
+      # The app's own output, then what the simulator logged of it and any crash report, which smoke.sh keeps only
+      # when the iPhone app never showed mail far down.
       - name: The iPhone app's output, when the check failed
         if: failure()
-        run: cat shells/apple/build/smoke/ios.log 2>/dev/null || true
+        run: |
+          cd shells/apple/build/smoke 2>/dev/null || exit 0
+          for file in ios.log ios-system.log MailMind*; do
+            [ -f "$file" ] || continue
+            echo "## $file"
+            tail -n 400 "$file"
+          done
 
       # The release recipe end to end with a throwaway update key, never the owner's: the universal app signed ad hoc,
       # its acknowledgements, the .dmg and its window, the signed appcast, and the checks a person's Mac and Sparkle
