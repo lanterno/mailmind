@@ -141,10 +141,8 @@ impl Fetching {
         if raw.is_empty() {
             return Ok(None);
         }
-        let parts = mm_content::mime::parse(&raw).attachments;
-        if !parts.is_empty() && !self.stored.has_parts(pk)? {
-            self.stored.keep_parts(pk, &parts)?;
-        }
+        // As it reads now: a body stored before a change to how MIME reads keeps no file it no longer holds.
+        self.stored.keep_parts(pk, &mm_content::mime::parse(&raw).attachments)?;
         Ok(Some(raw))
     }
 

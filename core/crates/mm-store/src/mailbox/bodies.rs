@@ -34,18 +34,62 @@ impl StoredBodies for Database {
         })
     }
 
-    fn has_parts(&self, pk: i64) -> Result<bool, Fault> {
-        self.read(|c| {
-            c.prepare_cached("SELECT 1 FROM attachments WHERE message_pk=?")?
-                .query_row([pk], |_| Ok(()))
-                .optional()
-                .map(|found| found.is_some())
+    fn keep_parts(&self, pk: i64, parts: &[Attachment]) -> Result<(), Fault> {
+        let wanted: Vec<KeptPart> = parts.iter().map(KeptPart::of).collect();
+        if self.read(|c| kept_parts(c, pk))? == wanted {
+            return Ok(());
+        }
+        self.write(|c| {
+            c.prepare_cached("DELETE FROM attachments WHERE message_pk=?")?.execute([pk])?;
+            insert_parts(c, pk, parts)?;
+            c.prepare_cached("UPDATE messages SET has_attach=? WHERE pk=?")?
+                .execute(params![i64::from(!parts.is_empty()), pk])?;
+            Ok(())
         })
     }
+}
 
-    fn keep_parts(&self, pk: i64, parts: &[Attachment]) -> Result<(), Fault> {
-        self.write(|c| insert_parts(c, pk, parts))
+/// A part as a row of `attachments` keeps it.
+#[derive(Debug, PartialEq, Eq)]
+struct KeptPart {
+    part_id: Option<String>,
+    filename: Option<String>,
+    content_type: Option<String>,
+    size: Option<i64>,
+    content_id: Option<String>,
+    is_inline: Option<i64>,
+}
+
+impl KeptPart {
+    fn of(a: &Attachment) -> KeptPart {
+        KeptPart {
+            part_id: Some(a.part_id.to_string()),
+            filename: Some(a.filename.clone()),
+            content_type: Some(a.content_type.clone()),
+            size: Some(i64::try_from(a.size).unwrap_or(i64::MAX)),
+            content_id: a.content_id.clone(),
+            is_inline: Some(i64::from(a.is_inline)),
+        }
     }
+}
+
+/// What is kept of a message's parts, in the order they were kept.
+fn kept_parts(c: &Connection, pk: i64) -> rusqlite::Result<Vec<KeptPart>> {
+    c.prepare_cached(
+        "SELECT part_id,filename,content_type,size,content_id,is_inline FROM attachments WHERE message_pk=? \
+         ORDER BY id",
+    )?
+    .query_map([pk], |r| {
+        Ok(KeptPart {
+            part_id: r.get(0)?,
+            filename: r.get(1)?,
+            content_type: r.get(2)?,
+            size: r.get(3)?,
+            content_id: r.get(4)?,
+            is_inline: r.get(5)?,
+        })
+    })?
+    .collect()
 }
 
 /// How many rows of who a message went to are kept: a forged To can be as long as it likes.

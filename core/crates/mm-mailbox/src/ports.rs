@@ -199,9 +199,9 @@ pub trait StoredBodies: Send + Sync + fmt::Debug {
     fn raw(&self, pk: i64) -> Result<Option<Vec<u8>>, Fault>;
     /// What is kept of one of its parts: its filename and content type.
     fn part(&self, pk: i64, part_id: &str) -> Result<Option<Row>, Fault>;
-    /// Whether any of its parts is kept.
-    fn has_parts(&self, pk: i64) -> Result<bool, Fault>;
-    /// Keep what its parts are (`insert_attachments`).
+    /// Keep what its parts are (`insert_attachments`), in place of what was kept where that differs, its `has_attach`
+    /// following: a body stored before the MIME reading changed lists, and downloads, the files it is read to hold
+    /// now. Nothing is written where they are the same.
     fn keep_parts(&self, pk: i64, parts: &[mm_content::mime::Attachment]) -> Result<(), Fault>;
 }
 
