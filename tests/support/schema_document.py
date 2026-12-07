@@ -38,12 +38,12 @@ def document():
     return _document
 
 
-def operations():
+def operations(fronts=False):
     """Every operation an App serves that the document names, as (METHOD, path, operation), in the document's order: not
-    a webmail install's front's own (`x-front`), which no App answers."""
+    a webmail install's front's own (`x-front`), which no App answers, unless `fronts` asks for those too."""
     return [(method.upper(), path, operation)
             for path, item in document()["paths"].items() for method, operation in item.items()
-            if method in METHODS and not operation.get("x-front")]
+            if method in METHODS and (fronts or not operation.get("x-front"))]
 
 
 def _pattern(path):
@@ -55,10 +55,11 @@ def _pattern(path):
 
 
 def operation_for(method, path):
-    """The operation that answers this request, or None. `path` is as sent, with or without a query."""
+    """The operation that answers this request, or None. `path` is as sent, with or without a query. A webmail install's
+    front's own (`x-front`, its admin routes and its sign-in's) are among them: their answers are held too."""
     global _routes
     if _routes is None:
-        _routes = [(m, _pattern(p), p, op) for m, p, op in operations()]
+        _routes = [(m, _pattern(p), p, op) for m, p, op in operations(fronts=True)]
     path = path.split("?", 1)[0]
     literal = [(p, op) for m, _, p, op in _routes if m == method and p == path]
     if literal:
