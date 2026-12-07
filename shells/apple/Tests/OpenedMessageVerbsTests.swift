@@ -41,7 +41,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
     nonisolated static let away = MailCopy(key: 90, folder: "INBOX", uid: 90, account: Fixture.ada)
     /// Its head as the reader opened it, naming its conversation.
     nonisolated static func head(_ copy: MailCopy = away, thread: String? = "t90") -> API.MessageOpened {
-        API.MessageOpened(account: copy.account, attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "", date: "Mon",
+        API.MessageOpened(account: copy.account, attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "", date: "Mon", designed: false,
                           folder: copy.folder, fromAddr: "cy@example.test", fromName: "Cy Young", hasHtml: false,
                           imagesAllowed: false, key: copy.key, ok: true, replyTo: "", subject: "Whenever suits", text: "No rush.",
                           threadId: thread, to: Fixture.ada, uid: copy.uid)

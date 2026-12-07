@@ -417,10 +417,12 @@ private enum Mail {
     }
 
     static func opened(_ row: API.FolderRow, to: String = Fixture.ada, html: Bool = false, body: String? = nil,
-                       attachments: [API.AttachmentPart] = [], facts: API.SenderFacts? = nil, blocked: Int = 0,
+                       designed: Bool = false, attachments: [API.AttachmentPart] = [],
+                       facts: API.SenderFacts? = nil, blocked: Int = 0,
                        invite: API.Invite? = nil) -> API.MessageOpened {
         API.MessageOpened(account: row.account, attachments: attachments, blockedCssUrls: 0, blockedImages: blocked,
-                          cc: "", date: row.when, folder: row.folder, fromAddr: row.fromAddr, fromName: row.fromName,
+                          cc: "", date: row.when, designed: designed, folder: row.folder, fromAddr: row.fromAddr,
+                          fromName: row.fromName,
                           hasHtml: html || body != nil, html: body, imagesAllowed: false, invite: invite,
                           invitePart: invite == nil ? nil : "2", key: row.key,
                           messageId: "<m\(row.key)@example.test>", ok: true, replyTo: "", sender: facts,
@@ -455,7 +457,8 @@ private enum Mail {
         """
 
     static let receipt: (row: API.FolderRow, opened: API.MessageOpened) = (shopRow, opened(
-        shopRow, body: receiptHTML, facts: API.SenderFacts(count: 6, firstAgo: "1y", replied: 0), blocked: 2))
+        shopRow, body: receiptHTML, designed: true, facts: API.SenderFacts(count: 6, firstAgo: "1y", replied: 0),
+        blocked: 2))
 
     static let invite: (row: API.FolderRow, opened: API.MessageOpened) = (clinicRow, opened(
         clinicRow, facts: API.SenderFacts(count: 1, replied: 0),
@@ -571,7 +574,7 @@ final class PictureRoutes: Routes, @unchecked Sendable {
             } else if let key, let member = Mail.thread.items.first(where: { $0.key == key }) {
                 value = API.MessageOpened(
                     account: Fixture.work, attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "",
-                    date: member.when, folder: member.folder, fromAddr: member.fromAddr, fromName: member.fromName,
+                    date: member.when, designed: false, folder: member.folder, fromAddr: member.fromAddr, fromName: member.fromName,
                     hasHtml: false, imagesAllowed: false, key: member.key, ok: true, replyTo: "", subject: member.subject,
                     to: Fixture.work, uid: member.uid)
             } else {

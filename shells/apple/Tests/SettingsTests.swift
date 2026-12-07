@@ -674,7 +674,7 @@ final class SettingsCoreTests: XCTestCase {
         XCTAssertEqual(new.body, "\n\n-- \nAda Lovelace, engines", "a new message signs with what was just kept")
         // A reply as `Composing.reply` opens one, once it has read the message it answers.
         let original = API.MessageOpened(account: "ada@example.test", attachments: [], blockedCssUrls: 0,
-                                         blockedImages: 0, cc: "", date: "Mon", folder: "INBOX",
+                                         blockedImages: 0, cc: "", date: "Mon", designed: false, folder: "INBOX",
                                          fromAddr: "bo@example.test", fromName: "Bo Brown", hasHtml: false, imagesAllowed: false, key: 7,
                                          ok: true, replyTo: "", subject: "Plans", text: "Thursday?", threadId: nil,
                                          to: "ada@example.test", uid: 7)

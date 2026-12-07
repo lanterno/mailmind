@@ -39,12 +39,12 @@ final class ReaderDocumentTests: XCTestCase {
         XCTAssertEqual(PaneLayout(width: 0, measure: 680).content, 0)
     }
 
-    /// A designed mail takes the pane's width, whatever a letter's lines are set to; a letter, plain or rich,
-    /// keeps the reading measure. In a pane of 900 the mail has all of it but the margins.
+    /// A designed mail, as the core says, takes the pane's width, whatever a letter's lines are set to; a letter,
+    /// plain or rich, keeps the reading measure. In a pane of 900 the mail has all of it but the margins.
     func testADesignedMailIsReadWiderThanALetter() {
         var prefs = ReadingPrefs()
         prefs.look.size = .xl
-        var mail = Self.mail(html: "<table width=\"600\"><tr><td>Your receipt</td></tr></table>")
+        var mail = Self.mail(html: "<table width=\"600\"><tr><td>Your receipt</td></tr></table>", designed: true)
         for width in [API.ReadWidth.narrow, .medium, .wide] {
             prefs.width = width
             XCTAssertEqual(prefs.measure(for: mail), MailLook.designedMeasure)
@@ -53,9 +53,13 @@ final class ReaderDocumentTests: XCTestCase {
         XCTAssertEqual(PaneLayout(width: 900, measure: prefs.measure(for: mail)).main, 852)
         XCTAssertEqual(PaneLayout.asideLine, 44, "a folded card is a line beside the chips; taller, it stands under them")
         mail.html = "<div dir=\"ltr\">See you on Saturday.</div>"
+        mail.designed = false
         XCTAssertEqual(prefs.measure(for: mail), 840, "a rich letter keeps the reading measure")
         mail.hasHtml = false
         mail.html = nil
+        mail.designed = true
+        XCTAssertEqual(prefs.measure(for: mail), 840, "plain text is never read as designed")
+        mail.designed = false
         XCTAssertEqual(prefs.measure(for: mail), 840)
         XCTAssertEqual(prefs.measure(for: nil), 840)
     }
@@ -185,9 +189,9 @@ final class ReaderDocumentTests: XCTestCase {
         XCTAssertNil(ImageSenders.rememberable(mail, mine: mine))
     }
 
-    private static func mail(html: String?) -> API.MessageOpened {
+    private static func mail(html: String?, designed: Bool = false) -> API.MessageOpened {
         API.MessageOpened(account: "ada@example.test", attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "",
-                          date: "", folder: "INBOX", fromAddr: "shop@example.test", hasHtml: html != nil, html: html,
+                          date: "", designed: designed, folder: "INBOX", fromAddr: "shop@example.test", hasHtml: html != nil, html: html,
                           imagesAllowed: false, key: 1, ok: true, replyTo: "", to: "ada@example.test", uid: 1)
     }
 
@@ -718,7 +722,7 @@ final class ReaderDocumentTests: XCTestCase {
         let composing = Composing()
         let routes = FakeRoutes()
         let opened = API.MessageOpened(
-            account: Fixture.ada, attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "", date: "Mon",
+            account: Fixture.ada, attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "", date: "Mon", designed: false,
             folder: "INBOX", fromAddr: "bo@example.test", fromName: "Bo Brown", hasHtml: false, imagesAllowed: false, key: 7,
             messageId: "<m7@example.test>", ok: true, replyTo: "", subject: "Lunch", text: "Thursday?",
             to: Fixture.ada, uid: 7)

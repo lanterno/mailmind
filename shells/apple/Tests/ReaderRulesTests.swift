@@ -150,24 +150,6 @@ final class MailLookTests: XCTestCase {
         }
     }
 
-    /// A mail was laid out when it has a style sheet, a background of its own or a table with a width; a reply
-    /// typed in a mail app, a signature's table and plain text were not.
-    func testWhichMailWasLaidOut() {
-        XCTAssertTrue(MailLook.isDesigned("<style>.card{padding:8px}</style><div class=\"card\">Hello</div>"))
-        XCTAssertTrue(MailLook.isDesigned("<table WIDTH=\"600\"><tr><td>Receipt</td></tr></table>"))
-        XCTAssertTrue(MailLook.isDesigned("<table style=\"width:100%\"><tr><td>News</td></tr></table>"))
-        XCTAssertTrue(MailLook.isDesigned("<div style=\"background-color:#102030;color:#fff\">Sale</div>"))
-        XCTAssertTrue(MailLook.isDesigned("<table><tr><td bgcolor=\"#102030\">Sale</td></tr></table>"))
-        XCTAssertTrue(MailLook.isDesigned("<center><b>Welcome</b></center>"))
-        XCTAssertFalse(MailLook.isDesigned("<div dir=\"ltr\">See you on <b>Saturday</b>.</div>"))
-        XCTAssertFalse(MailLook.isDesigned("<p>Thanks,</p><table><tr><td>Ren</td><td>Kumo Studio</td></tr></table>"))
-        XCTAssertFalse(MailLook.isDesigned("<blockquote>On Tue, Hana wrote:<br>Happy with v2.</blockquote>"))
-        XCTAssertFalse(MailLook.isDesigned(""))
-        XCTAssertFalse(MailLook.isDesigned(nil))
-        // Only a mail's start is read: a layout shows itself there.
-        XCTAssertFalse(MailLook.isDesigned(String(repeating: "<p>word</p>", count: 7000) + "<style>p{}</style>"))
-    }
-
     /// A mail laid out wider than its frame is drawn smaller to show whole, never larger than its size, and never
     /// so small it can't be read.
     func testHowMuchSmallerAWideMailIsDrawn() {

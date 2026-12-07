@@ -28,7 +28,7 @@ final class MeadowDialogTests: XCTestCase {
         let mine = SendGuard.mineSet(["ada@example.test"])
         let theirs = API.MessageOpened(
             account: "ada@example.test", attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "",
-            date: "Mon", folder: "INBOX", fromAddr: "otto@example.test", fromName: "Otto Brandt", hasHtml: false,
+            date: "Mon", designed: false, folder: "INBOX", fromAddr: "otto@example.test", fromName: "Otto Brandt", hasHtml: false,
             imagesAllowed: false, key: 7, messageId: "<m7@example.test>", ok: true, replyTo: "", subject: "Stall layout", text: "Hi",
             to: "ada@example.test", uid: 7)
         let reply = Seeds.reply(theirs, all: false, mine: mine)
