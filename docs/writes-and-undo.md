@@ -14,11 +14,13 @@
   `status: accepted` and whether Undo can take it back, and `Filing::try_accepted` tries it after, as work the request
   set going (`Work::spawn`, which a stop and a test's `settle` wait for). That try (`MailCommands::submit_after_answer`)
   waits behind what a person waits for on the gate (`Priority::AfterUser`), so a body read already waiting for the gate
-  goes first; one asked once the try has taken a free gate still waits for the try's exchange with the server (#80
-  keeps that open). It tells what became of it through the events the clients read: a landing as `commands-changed`, a wait as
-  `outbox` (the tray), and a refusal as `commands-changed` with `given_back: {op, why}`, the tray's words, which the
-  page says in a toast. A flag change, a plan's moves, a sweep, Tidy's run and a block's trash still wait for their try
-  (`MailCommands::submit`).
+  goes first, and the request's first try leaves the gate to any job for `MailCommands::YIELD` (300 ms) before it asks
+  (`Gates::run_yielding`), so the next message's body, asked as the answer comes, is read before the try rather than
+  after its whole exchange with the server; the request's other tries follow it with no pause. It tells what became of
+  it through the events the clients read: a landing as `commands-changed`, a wait as `outbox` (the tray), and a refusal
+  as `commands-changed` with `given_back: {op, why}`, the tray's words, which the page says in a toast and the Mac and
+  iPhone apps say as theirs (`OutboxTray.givenBack`). A flag change, a plan's moves, a sweep, Tidy's run and a block's
+  trash still wait for their try (`MailCommands::submit`).
 - A connection failure is a `ServerError::Unreachable`: the worker has the command (status `queued`). A refusal that
   someone waits for (`Outcome::wont_happen`: `refused`, `no_folder` or a removed account) leaves nothing behind: they
   hear of it, the message is as it was, and the undo entry and the row go. Where nobody is waiting, on the worker and

@@ -20,19 +20,6 @@ L = a week-plus.
   mail read or starred in another client is counted on the wrong side; Confirm reads the server and moves only what is
   still read and unstarred there, so what it moves can differ from what the preview listed.
 
-## Speed and the connection layer
-
-- **A move's try that yields to the next message's body, and the Mac and iPhone apps' words for a later refusal** ·
-  low value · effort S · [#80](https://github.com/lanterno/mailmind/issues/80) — a move is answered once it is
-  accepted and tried after (`Filing::try_accepted`), behind a body read already waiting for the account's gate
-  (`Priority::AfterUser`). A body asked a moment after the answer, once the try has taken the free gate, still waits
-  for the try's whole exchange with the server (`MailCommands::submit_after_answer`), which the page's prefetch of the
-  next two bodies (`prefetchNext`) mostly hides: have the try yield to a person's read that comes just after it, and
-  test that the body comes back first with the move's try held. A refusal then comes as `commands-changed` with
-  `given_back: {op, why}`, which the page says in a toast (`givenBackWords`). The Mac app (`Verbs`' `comeBack`,
-  `Composing`'s event loop) and the iPhone app (`MobileMail`) read their lists and the outbox panel again, which says
-  why, but say nothing at the moment: have them say it as the page does.
-
 ## The Rust core
 
 The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the Python app it replaced was removed on
@@ -161,6 +148,3 @@ implementation.
    ([#96](https://github.com/lanterno/mailmind/issues/96)); then the phases after it in order.
 2. **Developer ID signing** (medium) — the Mac app signed and notarized
    ([#42](https://github.com/lanterno/mailmind/issues/42)), which a developer with an Apple account is doing.
-3. **The rest of answering a move once accepted** (low) — its try still holds up a body asked just after it, and the
-   Mac and iPhone apps show a later refusal only in the outbox panel, where the page says so in a toast
-   ([#80](https://github.com/lanterno/mailmind/issues/80)).

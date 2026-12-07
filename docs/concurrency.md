@@ -37,7 +37,9 @@ opened there is read to its oldest message. Opening an Inbox whose first scan ha
   the user. The draft push job is the exception: it waits `PUSH_WAIT` (`mm_compose::drafting`) at `AfterUser`, so a draft closed reaches its server
   in seconds while the account is busy, and a person's own change still goes first. `Wait::For` refuses with `Busy` a job not let in by then, and it never runs.
   A job that waits on a gate from inside a job is refused (`Refused::Nested`) instead of hanging; one that
-  takes another account's gate with `Wait::Not` may. An Undo entry that names no account (a snooze) asks no
+  takes another account's gate with `Wait::Not` may. A person's move tried after its answer yields first
+  (`Gates::run_yielding`): for `MailCommands::YIELD` it stands aside for every job, then waits in the place it asked
+  in, its `Wait` counted from then. An Undo entry that names no account (a snooze) asks no
   server and takes no gate.
 - Tests ask `Gates::held(account)`, and hold the gate on a thread of their own, which runs a job like any caller
   (`mm-server/tests/gates.rs`). A `Fault` with `stall` set black-holes a command of the fake IMAP server

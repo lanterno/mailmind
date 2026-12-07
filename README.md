@@ -621,8 +621,9 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   out at once and waits four seconds at most, so a Mac whose network has gone still quits promptly.
 - **A move never waits for the mail server.** Archive, delete, junk and move, of a message, a conversation or the
   rows you marked, are answered as soon as MailMind accepts them, with Undo offered at once; the server is asked after,
-  and a move it refuses then says so ("Couldn’t archive — the server refused it") and is listed where it was again,
-  with the outbox panel saying why. Archive on an account with no Archive folder says so once, however many you marked.
+  a moment later, so the next message you open is fetched before the move goes. A move it refuses then says so, in the page and
+  the Mac and iPhone apps alike ("Couldn’t archive — the server refused it"), and is listed where it was again, with
+  the outbox panel saying why. Archive on an account with no Archive folder says so once, however many you marked.
 - **A hung server costs a click about twelve seconds, not two minutes,** for a read mark, a star or a folder change;
   the worker keeps trying. Two processes changing your rules can't lose each other's change. One account's server
   that never answers holds up only that account: each account's queued changes go on their own, and a body whose
