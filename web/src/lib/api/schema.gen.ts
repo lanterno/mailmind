@@ -20595,8 +20595,8 @@ export interface operations {
                 q?: string | null;
                 scope?: string | null;
                 account?: string | null;
-                limit?: string | null;
-                offset?: string | null;
+                limit?: number;
+                offset?: number;
                 thread?: string | null;
                 lane?: string | null;
             };
