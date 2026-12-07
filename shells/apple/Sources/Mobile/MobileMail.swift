@@ -241,7 +241,9 @@ struct MobileMail: View {
                 NavigationSplitView {
                     messageList(core)
                 } detail: {
-                    if let selected { reader(core, selected) }
+                    // A stack of its own for each message: what was opened from one (its formatted view) goes with
+                    // it when another is chosen, and has a back button to the message it came from.
+                    if let selected { NavigationStack { reader(core, selected) }.id(selected) }
                     else {
                         ContentUnavailableView("Select a message", systemImage: "envelope.open",
                                                description: Text("Choose an email from your inbox to read it here."))
