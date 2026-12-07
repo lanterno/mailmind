@@ -30,6 +30,10 @@ NEW = "ghcr.io/lanterno/mailmind-server@sha256:" + "b" * 64
 SNAPSHOT = "c" * 64
 # What the stand-in compose runs when .env names no image: the repo's build, by its generation.
 BUILT = "mailmind-server:local#{}"
+# How long an update on stand-ins may take. One rolled back past two versions that never answer asks each its health
+# check HEALTH_TRIES times, about 240 programs started, which takes 2 s on an idle Mac and past a minute on one running
+# the whole suite with browsers beside it.
+RUN_TIMEOUT = 240
 
 
 def run(*args, check=True, timeout=60, **kwargs):
@@ -169,8 +173,8 @@ class StandInUpdate:
             "SNAPSHOT": SNAPSHOT,
             **{name: str(value) for name, value in settings.items()},
         }
-        return subprocess.run(["bash", str(self.folder / "install.sh")], capture_output=True, text=True, timeout=60,
-                              env=environment, stdin=subprocess.DEVNULL)
+        return subprocess.run(["bash", str(self.folder / "install.sh")], capture_output=True, text=True,
+                              timeout=RUN_TIMEOUT, env=environment, stdin=subprocess.DEVNULL)
 
     def calls(self):
         calls = self.home / "calls"
