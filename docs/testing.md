@@ -43,6 +43,7 @@ uv run pytest tests/api/test_http_events.py                # the live event stre
 uv run pytest tests/api/test_http_send.py                  # a send end to end: the outbox, the bytes over SMTP, the Sent copy, the draft cleaned up (20)
 uv run pytest tests/api/test_http_export.py                # the archive as it downloads (3)
 uv run pytest tests/api/test_http_declared_fields.py        # every field the schema document says a POST takes is read as the kind it says (1 walk, 276 fields)
+uv run pytest tests/api/test_http_declared_kinds.py         # every field inside a POST's field, every list's items and every query parameter is read as the kind the schema document says (4)
 uv run pytest tests/api/test_http_asked_names.py            # every name a route reads of a body or a query string is one the schema document declares, each name it declares inside a field and each query parameter it declares is read (3)
 uv run pytest tests/api/test_http_error_scrubbing.py        # every route with a secret planted in what fails: no answer and no log line shows it (22)
 uv run pytest tests/api/test_http_imap_wire.py              # no line break or NUL reaches an IMAP server, from the routes in (25)
@@ -233,7 +234,8 @@ reaches it over HTTP, with the CSRF token its page carries, and over a line prot
   sanitizer had missed everything, so a test shows the frame's sandbox and policy hold alone; `off` sanitizes them again.
   `mm-served` hands the server a sanitizer it can switch off, through its seams.
 - `events` says the id of the last event published on the live stream (`app.high_water()`).
-- `asked` says each name a route read of a request's body or query string since the last `asked` (`app.asked()`):
+- `asked` says each name a route read of a request's body or query string since the last `asked` (`app.asked()`; in
+  people mode the front's admin and sign-in routes' too):
   `mm-served` builds the server with `mm-server`'s `asked` feature, which records them (`mm_server::asked`), and
   `mailmind-server` is never built with it.
 - The end of its input stops it; `app.restart()` starts it again on the same port, over what it stored.
@@ -257,8 +259,13 @@ it. Each JSON answer a served test gets is held to the schema the document gives
 (`tests/support/schema_document.py`), a webmail install's front's own routes (`x-front`, the admin routes among them)
 too, and the test fails as it ends if one doesn't fit. `tests/support/route_tables.py` reads the same document for the
 suites that walk every App route: each top-level field a POST declares is read as its kind
-(`test_http_declared_fields.py`), and each name a route reads is one the document declares, as each name the document
-declares inside a field (`copies.key`) is one its route reads (`test_http_asked_names.py`).
+(`test_http_declared_fields.py`), as is each field inside one (`copies.key`, a file's `b64`), each list's items and each
+query parameter (`test_http_declared_kinds.py`), and each name a route reads is one the document declares, as each name
+the document declares inside a field is one its route reads (`test_http_asked_names.py`). A value a use case judges in
+its own words (an account's `credential`, a composer's `attachments` and `resume`) is handed on with only the names its
+route picked out of it (`Fields::picked`), so those are asked too. The walks leave the front's routes out, and their
+names are held where those routes are tested: the admin routes' in `test_http_admin.py`, the sign-in's in
+`test_http_sign_in.py`.
 With `SCHEMA_DOCUMENT_ANSWERED` naming a folder, a run writes down each JSON answer's method, route and status there,
 and `schema_document.answered` reads them back, to say which of the document's answers no test receives.
 

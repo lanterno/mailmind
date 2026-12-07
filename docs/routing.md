@@ -114,6 +114,7 @@ as on a computer. With no live session, an `/api/` path or any method but GET an
 problem (`/problems/sign-in`, its `login` naming `/auth/login`), and a page's GET is sent to `/auth/login?next=` the
 path it asked for. The front's routes are in the schema document like the rest, marked `x-front`: their answers are
 held to it as every route's are (`schema_document.fault_in`), and the served suites' walks over the route table leave
-them out (`tests/support/route_tables.py`).
+them out (`tests/support/route_tables.py`). What they read of a request is asked of them as an App route's is
+(`mm_server::asked`), so the names they read are held to the document where they are tested.
 
 Consequence: to find a route, grep the literal path.
