@@ -606,8 +606,9 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   an account, never two jobs at once; the background sync, a new account's older mail and the folder list share a
   second, so a long sync never holds up what you open, and IDLE keeps one of its own. An account logs in again only
   when one of them is replaced, not for each sync. Each is checked before each use, replaced after ten minutes or 200
-  uses (90 seconds or 40 for Proton Bridge, with its low connection cap), dropped when the Mac wakes from sleep, and
-  logged out when you change or remove the account, or rename or delete the folder it has open. Quitting logs them all
+  uses (90 seconds or 40 for Proton Bridge, with its low connection cap, so there only syncs close together share a
+  login) and logged out within half a minute of that rather than held until next used, dropped when the Mac wakes from
+  sleep, and logged out when you change or remove the account, or rename or delete the folder it has open. Quitting logs them all
   out at once and waits four seconds at most, so a Mac whose network has gone still quits promptly.
 - **A move never waits for the mail server.** Archive, delete, junk and move, of a message, a conversation or the
   rows you marked, are answered as soon as MailMind accepts them, with Undo offered at once; the server is asked after,

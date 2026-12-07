@@ -59,7 +59,11 @@ borrows the background's where it is free; only a session that finds each it may
 after. IDLE keeps one connection of its own an account (`mm_mailbox::realtime`), opened again only after it fails or a
 renewal asks. Each kept connection is checked and replaced alike: a NOOP,
 under ten seconds, checks it before each lending; one ten minutes old or lent 200 times is logged out and another
-opened, and a Proton Bridge connection after 90 seconds or 40 lendings (`kept_wiring::keeping_of`). Each job starts as
+opened, and a Proton Bridge connection after 90 seconds or 40 lendings (`kept_wiring::keeping_of`). One kept that has
+served its time is logged out within `kept::SWEEP_SECONDS` (30) by the `kept` job (`KeptServers::retire_spent`), rather
+than left logged in until its next lending finds it spent. On Bridge the periodic sync, every five minutes, comes long
+after its connection's 90 seconds: there only syncs that come close together (IDLE's) share a login, the periodic sync
+logs in again, and the background connection is not held against Bridge's few between them. Each job starts as
 on a new connection: a command that needs a folder is refused until the job selects one (an APPEND, which names its
 own, goes on regardless), and a job that selected one gives it back with UNSELECT where the server offers it (RFC
 3691, never CLOSE, which expunges), so the server holds no folder open between jobs. That is a round trip at the end of
@@ -75,7 +79,8 @@ Ctrl-C's SIGINT or a SIGTERM, and exits 0. A kept connection sends ENABLE CONDST
 MODSEQ (a folder's sync), before that job's SELECT, where the server offers it; one whose server offers no UNSELECT,
 where a job's folder stays selected after it, sends it as it opens, since ENABLE can't follow a SELECT.
 `/api/debug/pool` says what is kept: each connection with its lane (`jobs` or `background`), how often it was lent and
-its age, and how many IDLE connections the workers keep; no account named.
+its age, and how many of IDLE's workers hold a connection in IDLE now (one resting after a failure, or still logging
+in, holds none); no account named.
 
 IDLE's workers follow the configuration. `Realtime` (`mm_mailbox::realtime`) runs them on a `Supervisor`
 (`mm_mailbox::idle_supervisor`), and says what a
