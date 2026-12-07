@@ -1,6 +1,7 @@
 //! The IMAP gates: a job holds its account's gate, a held gate turns away a job that won't wait, a job never waits
 //! inside a job, waiting jobs go in priority order, a job on two accounts takes both their gates together, and a job
-//! that yields first stands aside for any other until its time is up.
+//! that yields first stands aside only for a job a person waits on until its time is up, keeping its place ahead of
+//! the rest.
 
 #![allow(clippy::unwrap_used)]
 
@@ -230,29 +231,63 @@ fn a_job_that_has_yielded_waits_in_the_place_it_asked_in() {
     let gates = Arc::new(AccountGates::new());
     let release = hold(&gates, ADA);
     let order = Arc::new(Mutex::new(Vec::new()));
+    let started = Instant::now();
+    let first = Duration::from_millis(200);
     let yielding = {
         let (gates, order) = (gates.clone(), order.clone());
         thread::spawn(move || {
-            let first = Duration::from_millis(30);
             on_gate_yielding(&*gates, ADA, Priority::AfterUser, Wait::Ever, first, || {
                 order.lock().unwrap().push("try")
             })
             .unwrap();
         })
     };
-    thread::sleep(Duration::from_millis(80));
-    // Its time to yield is over and the gate is still held: a job of its priority that asks after it waits behind it.
+    thread::sleep(Duration::from_millis(50));
+    // While it yields, with the gate held, a job of its priority asks after it: from the end of the yield it waits
+    // behind it, as it asked first.
     let later = {
         let (gates, order) = (gates.clone(), order.clone());
         thread::spawn(move || {
             on_gate(&*gates, ADA, Priority::AfterUser, Wait::Ever, || order.lock().unwrap().push("later")).unwrap();
         })
     };
-    thread::sleep(Duration::from_millis(30));
+    thread::sleep(first.saturating_sub(started.elapsed()) + Duration::from_millis(50));
     drop(release);
     yielding.join().unwrap();
     later.join().unwrap();
     assert_eq!(*order.lock().unwrap(), ["try", "later"]);
+}
+
+#[test]
+fn a_background_job_asked_while_a_job_yields_waits_behind_it_or_is_turned_away() {
+    let gates = Arc::new(AccountGates::new());
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let first = Duration::from_millis(300);
+    let yielding = {
+        let (gates, order) = (gates.clone(), order.clone());
+        thread::spawn(move || {
+            on_gate_yielding(&*gates, ADA, Priority::AfterUser, Wait::Ever, first, || {
+                order.lock().unwrap().push("try")
+            })
+            .unwrap();
+        })
+    };
+    thread::sleep(Duration::from_millis(50));
+    // The gate is free, but a background job that won't wait is turned away, as when a job holds the gate.
+    assert!(!gates.held(ADA));
+    assert_eq!(on_gate(&*gates, ADA, Priority::Maintenance, Wait::Not, || ()), Err(Refused::Busy));
+    // One that waits, a sync's say, goes after the try; a person's read asked then goes before it.
+    let sync = {
+        let (gates, order) = (gates.clone(), order.clone());
+        thread::spawn(move || {
+            on_gate(&*gates, ADA, Priority::Sync, Wait::Ever, || order.lock().unwrap().push("sync")).unwrap();
+        })
+    };
+    thread::sleep(Duration::from_millis(30));
+    on_gate(&*gates, ADA, Priority::Interactive, Wait::Ever, || order.lock().unwrap().push("read")).unwrap();
+    yielding.join().unwrap();
+    sync.join().unwrap();
+    assert_eq!(*order.lock().unwrap(), ["read", "try", "sync"]);
 }
 
 #[test]
