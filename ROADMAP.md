@@ -3,8 +3,8 @@
 Only outstanding work is listed, re-verified against the tree on 2026-11-14: shipped behaviour is
 described in the README and in the code itself, not here. The app is the React one in `web/src`, at `/`,
 served by `mailmind-server` (`just run`), and the Mac app over the same core. Each item says what is still missing
-there or on the server. The Rust core's items, the clients' and those on showing and sorting mail were added on
-2026-11-13, from the tree; those the Python app's removal left were added on 2026-12-04.
+there or on the server. The Rust core's items and the clients' were added on 2026-11-13, from the tree; those the
+Python app's removal left were added on 2026-12-04.
 
 Each item links its GitHub issue, which closes when the item leaves this list, and says which items it waits on; the
 issues carry the same links. Items cite functions and symbols rather
@@ -93,16 +93,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   lockfile. chrono is locked but never built: serde_with, under tauri-utils, names it in a weak feature of its `std`,
   and Cargo locks what a weak feature names. Look at it again before then; it goes once serde_with or tauri-utils stops
   naming chrono.
-
-## Showing and sorting mail
-
-- **HTML in an svg's or math's integration point, in the reader** · low value · effort M ·
-  [#37](https://github.com/lanterno/mailmind/issues/37) — `mm_content::sanitize` follows a browser's tree builder for
-  what it drops (`dropped`, `outside`), but HTML inside an `<svg>`'s or `<math>`'s `foreignObject`, `desc`, `title`,
-  `mi`/`mtext` or HTML-encoded `annotation-xml` keeps to the end tag's count (`Foreign::start`'s `Next::Counted`). Where
-  that HTML's end tag closes an `<svg>` or `<math>` opened in it, the count never comes back down and the rest of the
-  message is lost: `<svg><foreignObject><div><svg></div></foreignObject></svg>after` shows nothing, Chromium `after`.
-  Follow the HTML there, as `dropped` follows it in a form.
 
 ## The webmail
 
