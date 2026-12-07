@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
 use mm_store::Store;
 
-pub use list::{ListQuery, ListView, MessageRow, RowRange, ViewBatch, ViewObserver};
+pub use list::{ListQuery, ListView, MessageRow, RowRange, RowSource, ViewBatch, ViewObserver};
 pub use mm_kernel::{MessageKey, Refusal};
 pub use mm_store::DbKey;
 
@@ -49,7 +49,7 @@ pub(crate) enum Runner {
 
 /// What the view thread is asked to do.
 pub(crate) enum Job {
-    Serve(std::sync::Weak<ListView>),
+    Serve(std::sync::Weak<dyn list::Served>),
     /// Answer once every job before this one is done.
     Settle(mpsc::SyncSender<()>),
 }

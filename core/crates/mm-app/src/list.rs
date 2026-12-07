@@ -41,44 +41,55 @@ pub struct MessageRow {
 
 /// Rows that start at one position in the list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-pub struct RowRange {
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, concrete(R = MessageRow)))]
+pub struct RowRange<R = MessageRow> {
     pub first: u32,
-    pub rows: Vec<MessageRow>,
+    pub rows: Vec<R>,
 }
 
 /// What a view sends a shell: the rows it lacks, and which to keep.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-pub struct ViewBatch {
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, concrete(R = MessageRow)))]
+pub struct ViewBatch<R = MessageRow> {
     /// Rows in the whole list.
     pub total: u32,
     /// The shell keeps rows from `held_first` for `held_count` rows, and drops any others it has.
     pub held_first: u32,
     pub held_count: u32,
     /// Rows the shell does not have yet, all inside the held range.
-    pub ranges: Vec<RowRange>,
+    pub ranges: Vec<RowRange<R>>,
 }
 
 /// What a shell gives a view to hear from it. Calls come on the core's thread: the shell moves to its own.
-pub trait ViewObserver: Send + Sync {
-    fn on_batch(&self, batch: ViewBatch);
+pub trait ViewObserver<R = MessageRow>: Send + Sync {
+    fn on_batch(&self, batch: ViewBatch<R>);
     fn on_refusal(&self, refusal: Refusal);
 }
 
-/// An open list. Dropping the last handle to it cancels whatever it was about to do.
-pub struct ListView {
-    order: Vec<i64>,
-    observer: Arc<dyn ViewObserver>,
-    state: Mutex<State>,
-    serving: Mutex<()>,
-    session: Weak<Inner>,
-    me: Weak<ListView>,
+/// Where a view's rows come from, by their place in the list. A session's own lists read them from the store in
+/// the order it took as the list opened; a program that binds lists of its own (the server, whose rows are what
+/// its routes list) gives a view a source of its own with `ListView::serving`.
+pub trait RowSource<R>: Send + Sync {
+    /// The rows from `start` up to `end`, which the view has held to the list's total.
+    fn rows(&self, start: u32, end: u32) -> Result<Vec<R>, Refusal>;
 }
 
-impl std::fmt::Debug for ListView {
+/// An open list. Dropping the last handle to it cancels whatever it was about to do.
+pub struct ListView<R = MessageRow> {
+    total: u32,
+    source: Box<dyn RowSource<R>>,
+    observer: Arc<dyn ViewObserver<R>>,
+    state: Mutex<State>,
+    serving: Mutex<()>,
+    page: u32,
+    /// The session whose runner serves this view, or none to serve each window on the caller's thread.
+    session: Option<Weak<Inner>>,
+    me: Weak<ListView<R>>,
+}
+
+impl<R> std::fmt::Debug for ListView<R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ListView").field("total", &self.order.len()).finish_non_exhaustive()
+        f.debug_struct("ListView").field("total", &self.total).finish_non_exhaustive()
     }
 }
 
@@ -93,27 +104,72 @@ struct State {
 /// Snippets are cut to this many characters: a list never shows more.
 const SNIPPET_CHARS: usize = 140;
 
-impl ListView {
+/// A session's list: the order it took from the store as the list opened, read a window at a time.
+struct Stored {
+    order: Vec<i64>,
+    session: Weak<Inner>,
+}
+
+impl RowSource<MessageRow> for Stored {
+    fn rows(&self, start: u32, end: u32) -> Result<Vec<MessageRow>, Refusal> {
+        let inner = self.session.upgrade().ok_or_else(|| Refusal::storage("the session has closed"))?;
+        let pks = self.order.get(start as usize..end as usize).ok_or_else(|| Refusal::not_found("these rows"))?;
+        let found = lock(&inner.store).rows(pks)?;
+        found
+            .into_iter()
+            .map(|row| row.map(shown).ok_or_else(|| Refusal::not_found("a message in this list")))
+            .collect()
+    }
+}
+
+impl ListView<MessageRow> {
     pub(crate) fn new(order: Vec<i64>, observer: Arc<dyn ViewObserver>, inner: &Arc<Inner>) -> Arc<ListView> {
+        let total = u32::try_from(order.len()).unwrap_or(u32::MAX);
+        let source = Box::new(Stored { order, session: Arc::downgrade(inner) });
+        ListView::made(total, source, observer, inner.page, Some(Arc::downgrade(inner)))
+    }
+}
+
+impl<R: Send + Sync + 'static> ListView<R> {
+    /// A list of `total` rows read from `source`, a page at a time as a session's are, each window served on the
+    /// caller's thread before `set_visible` returns: for a program that answers a request with the batch it makes,
+    /// as the server does.
+    pub fn serving(total: u32, source: Box<dyn RowSource<R>>, observer: Arc<dyn ViewObserver<R>>) -> Arc<ListView<R>> {
+        ListView::made(total, source, observer, crate::PAGE, None)
+    }
+
+    fn made(
+        total: u32,
+        source: Box<dyn RowSource<R>>,
+        observer: Arc<dyn ViewObserver<R>>,
+        page: u32,
+        session: Option<Weak<Inner>>,
+    ) -> Arc<ListView<R>> {
         Arc::new_cyclic(|me| ListView {
-            order,
+            total,
+            source,
             observer,
             state: Mutex::new(State::default()),
             serving: Mutex::new(()),
-            session: Arc::downgrade(inner),
+            page,
+            session,
             me: me.clone(),
         })
     }
 
     /// Rows in the whole list.
     pub fn total(&self) -> u32 {
-        u32::try_from(self.order.len()).unwrap_or(u32::MAX)
+        self.total
     }
 
     /// The shell shows rows from `first`, `count` of them. The answer comes through the observer.
     pub fn set_visible(&self, first: u32, count: u32) {
-        let Some(inner) = self.session.upgrade() else {
-            return;
+        let inner = match &self.session {
+            None => None,
+            Some(session) => match session.upgrade() {
+                Some(inner) => Some(inner),
+                None => return,
+            },
         };
         {
             let mut state = lock(&self.state);
@@ -123,17 +179,25 @@ impl ListView {
             }
             state.queued = true;
         }
-        match &inner.runner {
-            Runner::Inline => self.serve(&inner),
-            Runner::Thread(worker) => {
-                if worker.send(Job::Serve(self.me.clone())).is_err() {
+        match inner.as_deref().map(|inner| &inner.runner) {
+            None | Some(Runner::Inline) => self.serve(),
+            Some(Runner::Thread(worker)) => {
+                let me: Weak<dyn Served> = self.me.clone();
+                if worker.send(Job::Serve(me)).is_err() {
                     lock(&self.state).queued = false;
                 }
             }
         }
     }
+}
 
-    fn serve(&self, inner: &Inner) {
+/// A view a session's thread serves, whatever its rows are.
+pub(crate) trait Served: Send + Sync {
+    fn serve(&self);
+}
+
+impl<R: Send + Sync + 'static> Served for ListView<R> {
+    fn serve(&self) {
         let _one_at_a_time = lock(&self.serving);
         let (first, count, held, sent) = {
             let mut state = lock(&self.state);
@@ -143,14 +207,14 @@ impl ListView {
             };
             (first, count, state.held, state.sent)
         };
-        let total = self.total();
-        let wanted = held_range(first, count, total, inner.page);
+        let total = self.total;
+        let wanted = held_range(first, count, total, self.page);
         if sent && wanted == held {
             return;
         }
         let mut ranges = Vec::new();
         for (start, end) in missing(wanted, held) {
-            match self.load(inner, start, end) {
+            match self.source.rows(start, end) {
                 Ok(rows) => ranges.push(RowRange { first: start, rows }),
                 Err(refusal) => return self.observer.on_refusal(refusal),
             }
@@ -161,15 +225,6 @@ impl ListView {
             state.sent = true;
         }
         self.observer.on_batch(ViewBatch { total, held_first: wanted.0, held_count: wanted.1 - wanted.0, ranges });
-    }
-
-    fn load(&self, inner: &Inner, start: u32, end: u32) -> Result<Vec<MessageRow>, Refusal> {
-        let pks = &self.order[start as usize..end as usize];
-        let found = lock(&inner.store).rows(pks)?;
-        found
-            .into_iter()
-            .map(|row| row.map(shown).ok_or_else(|| Refusal::not_found("a message in this list")))
-            .collect()
     }
 }
 
@@ -182,11 +237,9 @@ pub(crate) fn spawn_worker() -> Result<mpsc::Sender<Job>, Refusal> {
             for job in receiver {
                 match job {
                     Job::Serve(view) => {
-                        let Some(view) = view.upgrade() else { continue };
-                        let Some(inner) = view.session.upgrade() else {
-                            continue;
-                        };
-                        view.serve(&inner);
+                        if let Some(view) = view.upgrade() {
+                            view.serve();
+                        }
                     }
                     Job::Settle(done) => {
                         let _ = done.send(());
