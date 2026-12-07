@@ -22,11 +22,15 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   are) or in Settings.
 - **What nothing holds the schema document to** · low value · effort S · [#88](https://github.com/lanterno/mailmind/issues/88) — `api/openapi.json` is kept by
   hand, and held to the router's paths, to each name a route reads and each kind it reads it as, the front's own
-  routes (`x-front`) among them, and to each JSON answer the served suites get. One value is still handed on whole:
-  `/api/preferences/import`'s `held`, which the document declares as any object, while `preferences::importable` keeps
-  each of its names that is a preference (`DEFAULTS`). Pick those names in the route (`Fields::picked`, as an
-  account's `credential` and a composer's `attachments` and `resume` are) and declare them in `HeldPreferences`, each
-  of any kind, since a value no preference can be is left out, not refused.
+  routes (`x-front`) among them, and to each JSON answer the served suites get. Two values are still handed on whole,
+  so a name their use case reads that the document doesn't declare would go unseen. `/api/preferences/import`'s
+  `held`, which the document declares as any object, while `preferences::importable` keeps each of its names that is a
+  preference (`DEFAULTS`): pick those in the route (`Fields::picked`, as a composer's `attachments` and `resume` are)
+  and declare them in `HeldPreferences`, each of any kind, since a value no preference can be is left out, not
+  refused. And an account's `credential` (`credential::credential_from`, the test's `READ_BY_A_USE_CASE`), whose
+  declared names are held only by their kinds: picking them would let a webmail person's edit through with one that
+  names only what no style reads (`{"env": …}`), which `Directory::update_account` refuses as a credential that says
+  anything at all, so that refusal would first have to say which names count.
 - **Confine the child that draws a PDF** · medium value · effort M · (issue to open) — A PDF's preview is drawn by
   `mailmind-server pdf-pages` (`mm_server::pdf_pages`), held only to its memory (`Capped`), its time (`TIME`), an empty
   environment and `/` as its folder. It runs as the server's user and could still read the data folder and
