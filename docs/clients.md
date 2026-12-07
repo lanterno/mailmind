@@ -225,8 +225,11 @@ lists, the commands and the other screens still go through their routes.
 CI runs a check that each list opens and scrolls: Chromium jumps nine tenths down, the desktop app scrolls itself
 (`just desktop smoke`) on macOS, Windows and Linux, the Apple app does on the Mac and in an iPhone simulator
 (`just apple smoke`), and Android's instrumented test jumps to row 90,000 and the last on an emulator. Each waits for
-mail in the rows it lands on, not just for the scroll. When the iPhone app never shows that mail, the check keeps the
-simulator's log of the app and any crash report from the run in `shells/apple/build/smoke`, and CI prints them.
+mail in the rows it lands on, not just for the scroll. Before its first rows the Apple app says each stage of its
+mailbox's opening (`stage=starting`, `making_mailbox`, `open`, each with its time since launch), and quits saying why
+when the mailbox fails or no rows come in four minutes (`OpeningWatch`), so a run cut short says how far it got. When
+the iPhone app never shows that mail, the check keeps the simulator's log of the app and any crash report from the run
+in `shells/apple/build/smoke`, and CI prints them.
 
 ## Commands
 

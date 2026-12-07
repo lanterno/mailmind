@@ -61,8 +61,8 @@ Select the **MailMind-iOS** scheme and an iPhone or iPad simulator, then choose 
 own device, select your development team and a bundle identifier it can sign in the iOS target’s Signing & Capabilities settings.
 
 CI opens the iPhone app in an iPhone simulator on a fictional 100,000-message mailbox, jumps nine tenths down the
-list and waits for mail in the rows there (`just apple smoke`). If that mail never shows, the check keeps the
-simulator's log and any crash report.
+list and waits for mail in the rows there (`just apple smoke`). The app says each stage of its mailbox's opening as
+it goes, and if that mail never shows, the check keeps the simulator's log and any crash report.
 
 ## Accounts and setup
 

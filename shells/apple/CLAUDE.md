@@ -85,7 +85,7 @@ and `mailto:` registration), its Swift module still `MailMind`.
 | `Sources/InboxView.swift` | The inbox screen, the list in it, and how a row's date is shown. |
 | `Sources/MessageTable+macOS.swift` | The Mac's list: an `NSTableView` with one row height, its rows and placeholders drawn with Core Text. |
 | `Sources/MessageTable+iOS.swift` | The iPhone and iPad list: a `UICollectionView` over a fixed-row layout, its rows and placeholders. |
-| `Sources/Measure.swift` | Measure mode, run only when `MAILMIND_MEASURE` is set. |
+| `Sources/Measure.swift` | Measure mode, run only when `MAILMIND_MEASURE` is set. Before step 0's first rows it says each stage of the mailbox's opening, and quits saying why when the mailbox fails or no rows come in four minutes (`OpeningWatch.swift`). |
 | `Sources/Acknowledgements.swift` | **MailMind › Acknowledgements**: the licences a release put in the app, in a window of their own. |
 | `Sources/Updates.swift` | Sparkle's updater and **Check for Updates…** in the app menu (`UpdateCommands`), on the Mac only. |
 | `Sources/Seams/` | `AppSeams`, every way the app reaches the system, in one place: `clock` (`AppClock`: the time, a reading that only moves forward, `sleep(for:ticking:)` and `after`; `SystemClock` is `Date()`, `ContinuousClock`, `Task.sleep` and `asyncAfter`), `pasteboard`, `links` (`Links`: `NSWorkspace`'s open and Finder's reveal), `notifications` (`SystemNotifier.forThisProcess`'s), `loginItem` (`OpenAtLogin`'s) and `layouts` (what `SingleKey` reads). A test puts its own in (`Tests/TestSeams.swift`). |

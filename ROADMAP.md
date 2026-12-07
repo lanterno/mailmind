@@ -69,10 +69,12 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   and say nothing.
 - **Why the iPhone smoke check once ended before its first rows** · medium value · effort S ·
   [#14](https://github.com/lanterno/mailmind/issues/14) — `just apple smoke` passes on CI's iPhone simulator, but in one
-  run of six (47452095120) the app launched, printed nothing for 72 seconds, well inside its limit, and the check
-  failed with neither `first_rows_ms` nor `Measure.scrollFar`'s `stuck:` line. The check now keeps the simulator's log
-  of the app and any crash report (`shells/apple/Measure/smoke.sh`), and CI prints them: find the cause from those the
-  next time it fails.
+  of the nine runs that reached it since 2026-11-29 (47452095120) the app ended on its own, well inside the five
+  minutes, with no word on standard output or error: no `first_rows_ms`, no `stuck:` line, no Swift or Rust panic
+  message. The 72 seconds the log seemed to show were the simulator shutting down: simctl prints the app's pid only as
+  it exits. That run kept nothing else, so its cause is unknown. The check now keeps the simulator's log of the app and
+  any crash report (`shells/apple/Measure/smoke.sh`), and the app says each stage of its mailbox's opening and why it
+  quits (`OpeningWatch`): find the cause from those the next time it fails.
 - **Real app identifiers** · medium value · effort S · [#15](https://github.com/lanterno/mailmind/issues/15) — `app.mailmind` is a placeholder on Android
   (`shells/android/app/build.gradle.kts`, the Kotlin package in `core/crates/mm-ffi/uniffi.toml`); the Apple app is
   `io.github.lanterno.mailmind`. Android's needs the domain and the entity the store listings will name (#27).
