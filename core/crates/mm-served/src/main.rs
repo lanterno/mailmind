@@ -25,8 +25,9 @@
 //! mail host and the fakes on loopback, by name alone (`Outside` is told no port), and resolving no other name. Its
 //! clock is frozen, no App runs workers, and the only lines it answers are `clock`, `settle` (every open App's
 //! requests), `work <job> <JSON>` (one pass of the job in every open App, answering the first that failed, or `ok`),
-//! `check`, `asked` (each name a route read of a request, the front's admin routes' among them), `open`, which answers
-//! `open <n>`: how many people's Apps are open, so a test can tell one was closed, and `reconcile [start]`, which runs reconcile once (a nightly run, or the one as the install starts)
+//! `check`, `asked` (each name a route read of a request, the front's admin and sign-in routes' among them), `open`,
+//! which answers `open <n>`: how many people's Apps are open, so a test can tell one was closed, and
+//! `reconcile [start]`, which runs reconcile once (a nightly run, or the one as the install starts)
 //! against the directory of the issuer, with the API key the fake Keychain holds (`stalwart-api-key`), and answers
 //! `reconcile <JSON>`, what it did in counts. It never runs on its own.
 //!
