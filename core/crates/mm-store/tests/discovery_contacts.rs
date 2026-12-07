@@ -52,13 +52,35 @@ INSERT INTO messages (account, kind, folder, uid, from_addr, from_name, ts, mess
 ";
 
 fn store() -> (tempfile::TempDir, DiscoveryStore) {
+    store_with("")
+}
+
+/// The people, and what `more` changes or adds.
+fn store_with(more: &str) -> (tempfile::TempDir, DiscoveryStore) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mailmind.db");
     let key = DbKey::from_bytes([0x5e; 32]);
     Store::open(&path, &key).unwrap().create_list_tables().unwrap();
     let database = Arc::new(Database::new(path, key, Arc::new(Open)));
-    database.read(|c| c.execute_batch(PEOPLE)).unwrap();
+    database.read(|c| c.execute_batch(&format!("{PEOPLE}{more}"))).unwrap();
     (dir, DiscoveryStore::new(database, Arc::new(Frozen)))
+}
+
+/// What a message opens with of its sender and their card are one tally: a message with copies in two folders counts
+/// once, an answered one counts once as replied, and the first and last times span them all.
+#[test]
+fn a_senders_tally_is_one_for_their_facts_and_their_card() {
+    let (_dir, store) = store_with(
+        "UPDATE messages SET answered=1 WHERE uid=2;
+         INSERT INTO messages (account, kind, folder, uid, from_addr, from_name, ts, message_key, answered) VALUES
+           ('ada@example.test', 'imap', 'Archive', 20, 'mae@guild.example.test', 'Mae Lindqvist', 200, 2, 1);",
+    );
+    let tally = store.tally("mae@guild.example.test").unwrap();
+    assert_eq!((tally.n, tally.replied, tally.first, tally.last), (3, 1, Some(100), Some(300)));
+    assert_eq!(tally.name.as_deref(), Some("Mae Lindqvist"));
+    assert_eq!(store.card("mae@guild.example.test").unwrap().0, tally);
+    let nobody = store.tally("nobody@example.test").unwrap();
+    assert_eq!((nobody.n, nobody.replied, nobody.first), (0, 0, None));
 }
 
 fn addresses(store: &DiscoveryStore, needle: &str) -> Vec<String> {
