@@ -16,7 +16,7 @@
 //! message left unclosed, for the browser to close. It follows the builder only to tell where a dropped element ends
 //! (`dropped`): at its end tag, or where a browser ends it when the text after it would otherwise be lost. A dropped
 //! `<head>`'s style sheets are kept, as a browser applies them, and what a browser shows of a `<noscript>`, an
-//! `<object>`'s fallback and an `<xml>` left unclosed is unwrapped, through the same allowlist.
+//! `<applet>`, an `<object>`'s fallback and an `<xml>` left unclosed is unwrapped, through the same allowlist.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -34,8 +34,8 @@ use super::dropped::{Dropped, Step};
 use super::text::{self, pattern, space};
 
 /// Tags dropped with all they hold, to where `Dropped` ends each, but a `<head>`'s `<style>` sheets, which are kept,
-/// and what a browser shows of a `<noscript>`, an `<object>` and an `<xml>` (see `Sanitizer::open`). A browser shows
-/// none of what a `<noembed>` or `<noframes>` holds, as it does none of a `<script>`'s.
+/// and what a browser shows of a `<noscript>`, an `<applet>`, an `<object>` and an `<xml>` (see `Sanitizer::open`). A
+/// browser shows none of what a `<noembed>` or `<noframes>` holds, as it does none of a `<script>`'s.
 const DROP_WITH_CONTENT: &[&str] = &[
     "script", "head", "title", "iframe", "object", "applet", "form", "button", "select", "textarea", "noscript",
     "template", "svg", "math", "frameset", "xml", "noembed", "noframes",
@@ -448,10 +448,11 @@ impl Sanitizer {
             return;
         }
         // A browser shows what these hold where no attribute may hide it: a <noscript>'s, as the frame runs no
-        // script, an <object>'s fallback, as the frame loads no object (see `shows_fallback`), and an <xml>'s, as
-        // any element's (see `xml`).
+        // script, an <applet>'s, as a browser runs none and shows it as any element it doesn't know, an <object>'s
+        // fallback, as the frame loads no object (see `shows_fallback`), and an <xml>'s, as any element's (see
+        // `xml`).
         match name {
-            "noscript" if !hides(&tag.attrs) => return,
+            "noscript" | "applet" if !hides(&tag.attrs) => return,
             "object" if shows_fallback(&tag.attrs) => return,
             "xml" if !hides(&tag.attrs) => {
                 if self.xml.is_none() {
