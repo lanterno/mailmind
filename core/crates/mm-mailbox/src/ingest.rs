@@ -8,14 +8,14 @@
 //!
 //! A message's text comes from its first `HEAD_BYTES` (`BODY.PEEK[]<0.65536>`), so no attachment is downloaded for a
 //! snippet. Of mail older than `RECENT` by its Date, which nothing summarizes unasked, a sync reads only the first
-//! `OLDER_HEAD_BYTES` (`BODY.PEEK[]<0.16384>`), enough for its preview: one cut off before any of its text is read
-//! again as far as recent mail is. Undo reads what it brings back as recent mail, whatever its age. An opening that
-//! holds the whole message is kept as its body, with its row in the step's transaction, as
-//! opening it would keep it: search finds what it says, opening it asks no server, and the body backfill never fetches
-//! it again. One cut off keeps only its snippet, and waits for the backfill or to be opened. The whole of one cut off
-//! is fetched only for an invite, which is kept as its body so Today & next finds it. A message whose opening the
-//! server won't send costs only its own text, and one whose headers it won't send is left out of a read of older mail;
-//! a connection lost part way stores nothing of the step, which is read again.
+//! `OLDER_HEAD_BYTES` (`BODY.PEEK[]<0.16384>`), enough for its preview: one cut off with less of its text than a list
+//! shows, where more may follow, is read again as far as recent mail is. Undo reads what it brings back as recent mail,
+//! whatever its age. An opening that holds the whole message is kept as its body, with its row in the step's
+//! transaction, as opening it would keep it: search finds what it says, opening it asks no server, and the body
+//! backfill never fetches it again. One cut off keeps only its snippet, and waits for the backfill or to be opened. The
+//! whole of one cut off is fetched only for an invite, which is kept as its body so Today & next finds it. A message
+//! whose opening the server won't send costs only its own text, and one whose headers it won't send is left out of a
+//! read of older mail; a connection lost part way stores nothing of the step, which is read again.
 //!
 //! Mail new to the Inbox that MailMind has never seen before is judged by the person's filters as it is stored, and
 //! what they ask is queued for the server (`arrival_flags`).
@@ -39,6 +39,7 @@ use crate::arrival_ports::ArrivalFilters;
 use crate::fetch_ports::KeptBody;
 use crate::flights::{Flight, Flights};
 use crate::folders::Folders;
+use crate::listing::SNIPPET_CHARS;
 use crate::session::{
     HEADER_BATCH, HEADER_FIELDS, Headers, MailServer, MailServers, Search, ServerError, found_by_message_id,
     select_or_gone,
@@ -521,14 +522,15 @@ impl Ingest {
         }
         let mut heads: BTreeMap<u32, (Vec<u8>, u32)> =
             openings(s, &recent, HEAD_BYTES)?.into_iter().map(|(uid, head)| (uid, (head, HEAD_BYTES))).collect();
-        // An older message's opening cut off before any of its text (a long header block, an HTML head and its style)
-        // is read again as far as a recent one's, so its preview says what the message does.
+        // An older message's opening cut off with less of its text than a list shows, where more may follow (a long
+        // header block, an HTML head and its style, a body of styled tables) is read again as far as a recent one's,
+        // so its preview says what the message does. Text that ends before a later part, a file's, is all there.
         let mut texts = BTreeMap::new();
         let mut again = Vec::new();
         for (uid, head) in openings(s, &older, OLDER_HEAD_BYTES)? {
             if cut_off(&head, OLDER_HEAD_BYTES) {
                 let text = mime::text_body(&head);
-                if text.is_empty() {
+                if text.chars().count() < SNIPPET_CHARS && !mime::text_ends_in(&head) {
                     again.push(uid);
                 } else {
                     texts.insert(uid, text);

@@ -217,6 +217,42 @@ pub fn inline_parts(raw: &[u8]) -> Vec<Inline<'_>> {
     }
 }
 
+/// Whether an opening cut off part way holds all the text `text_body` reads from it: another part follows the one
+/// that text comes from, so the cut fell past its end. Text in a message's last part, or in a message of one, may go
+/// on past the cut.
+pub fn text_ends_in(opening: &[u8]) -> bool {
+    match reading(opening) {
+        Reading::Raw(Some(message)) => text_ends_before_last(&message),
+        Reading::Raw(None) => false,
+        Reading::Mended(copy) => read(&copy).is_some_and(|message| text_ends_before_last(&message)),
+    }
+}
+
+/// Whether the part `parse` takes the text from (its first plain text, else its first HTML) has a part after it.
+fn text_ends_before_last(message: &Message<'_>) -> bool {
+    let (mut text, mut html, mut last) = (None, None, 0_usize);
+    for (at, node) in Walk::new(message).enumerate() {
+        last = at;
+        match node {
+            Node::Unparted(_) => {
+                text.get_or_insert(at);
+            }
+            Node::Leaf(_, part) => {
+                let facts = walk::Facts::of(&part);
+                if facts.listed() || facts.content_id.as_deref().is_some_and(|cid| !cid.is_empty()) {
+                    continue;
+                }
+                match facts.content_type.as_str() {
+                    "text/plain" => _ = text.get_or_insert(at),
+                    "text/html" => _ = html.get_or_insert(at),
+                    _ => {}
+                }
+            }
+        }
+    }
+    text.or(html).is_some_and(|at| at < last)
+}
+
 fn inline_from<'r>(raw: &'r [u8], message: &Message<'r>) -> Vec<Inline<'r>> {
     let mut found: Vec<Inline<'_>> = Vec::new();
     for node in Walk::new(message) {
