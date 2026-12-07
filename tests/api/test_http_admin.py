@@ -11,6 +11,7 @@ import pytest
 
 import conftest
 import guard
+import schema_document
 import served
 from app_client import AppClient
 from fakes.oidc_server import FakeOIDC
@@ -101,6 +102,20 @@ def test_an_admin_lists_everyone_the_directory_does(webmail):
     assert listed.json["complete"] is True
     assert listed.json["retention_days"] == 30
     assert listed.json["ai_key_set"] is False
+
+
+def test_each_admin_answer_is_held_to_the_schema_document(webmail):
+    """The front's own routes (`x-front`) are among those whose answers api/openapi.json holds, as each App route's
+    are: the admin page's types are written from it, so an answer renamed there would fail here."""
+    admin(webmail)
+    listed = webmail.get(PEOPLE)
+    assert schema_document.fault_in("GET", PEOPLE, 200, "application/json", json.dumps(listed.json).encode()) is None
+    renamed = {**listed.json, "retention": listed.json["retention_days"]}
+    del renamed["retention_days"]
+    assert "retention_days" in schema_document.fault_in("GET", PEOPLE, 200, "application/json", json.dumps(renamed).encode())
+    kept = webmail.post(RETENTION, {"days": 60})
+    assert kept.status == 200, kept.body
+    assert schema_document.fault_in("POST", RETENTION, 200, "application/json", json.dumps({"ok": 1}).encode())
 
 
 def test_a_change_without_the_sessions_token_or_with_another_persons_is_refused(webmail):
