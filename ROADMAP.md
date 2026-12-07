@@ -88,11 +88,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   already log in with a token, by OAUTHBEARER or XOAUTH2, as the webmail does. Microsoft can come first; Google waits
   on the owner: a Cloud project, restricted-scope verification for `https://mail.google.com/` (and perhaps the Gmail API
   in place of IMAP), and possibly a yearly security assessment.
-- **A removed account's mail stays in the backups** · medium value · effort S ·
-  [#60](https://github.com/lanterno/mailmind/issues/60) — Removing an account can delete its mail from the database,
-  but `backups/` keeps it: the copy before each upgrade until newer ones replace it (the newest three are kept), and a
-  copy Start Fresh moved aside until it is deleted, since nothing prunes those. Take it out of them too, or say in
-  Settings that they keep it, and until when.
 - **Tauri's accepted advisories** · medium value · effort S · [#16](https://github.com/lanterno/mailmind/issues/16) — `shells/desktop/src-tauri/osv-scanner.toml` ignores eight
   until 2027-02-12 (chrono's until 2027-02-24). Tauri 2.11.6 is the newest 2.x and settles none of them; they go with
   webkit2gtk 2.0 and GTK 3. Look at each again before then, or move to Tauri 3 once it leaves alpha.
