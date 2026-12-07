@@ -469,6 +469,9 @@ fn what_a_form_left_open_at_its_end_tag_holds_what_follows() {
         ("<form><svg></form>after", ""),
         ("<form><svg></form><p>x</p>y", "<p>x</p>y"),
         ("<form><div><svg></form>a</div>b", "</div>b"),
+        // A </p> or </br> breaks out of the <svg> past all it left open, and is read after the form.
+        ("<form><svg></form></p>a", "</p>a"),
+        ("<form><svg></form></br>a<b>b", "<br/>a<b>b"),
         // An ancestor's end tag, a cell of the table it stands in or an item of its list closes what the form left
         // open.
         ("<section><form><div>a</form>b</section>c", "<section></section>c"),
