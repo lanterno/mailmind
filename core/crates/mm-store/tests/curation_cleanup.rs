@@ -221,6 +221,22 @@ fn a_blocks_reversal_gathers_under_its_group() {
     );
 }
 
+/// The undo stack has one writer, the Mailbox's (`mm_mailbox::undo`): what a cleanup or a sweep puts there is written
+/// as a move's reversal is, with what isn't ASCII escaped.
+#[test]
+fn a_cleanups_reversal_is_written_as_undo_writes_every_entry() {
+    let (_dir, store, database) = store();
+    store.push_undo(&json!({"kind": "unblock", "token": LOOM, "label": "Cleaned up Caf\u{e9}"}), "cleanup:1").unwrap();
+    store.push_undo_many(&[json!({"kind": "move", "subject": "Caf\u{e9} news"})], "sweep:1").unwrap();
+    let written: Vec<String> = database
+        .read(|c| c.prepare("SELECT entry FROM undo_entries ORDER BY id")?.query_map([], |r| r.get(0))?.collect())
+        .unwrap();
+    assert_eq!(written.len(), 2);
+    for entry in &written {
+        assert!(entry.is_ascii() && entry.contains("Caf\\u00e9"), "what isn't ASCII is escaped: {entry}");
+    }
+}
+
 #[test]
 fn a_sweeps_reversals_go_under_its_group_at_one_write_after_what_was_there() {
     let (_dir, store, database) = store();
