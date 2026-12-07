@@ -537,6 +537,12 @@ fn a_vertical_tab_at_a_parameter_names_edge_is_white_space() {
             "Content-Type: multipart/mixed; {param}\r\n\r\n--\x0bb1\r\nContent-Type: text/plain\r\n\r\nfirst\r\n--\x0bb1--\r\n"
         ));
         assert_eq!(part(&value_start, 1), Some((b"first".to_vec(), "text/plain".to_owned())), "{param:?}");
+        // Where the delimiter lines don't write the tab, it is white space at the boundary's start, as at its end,
+        // and stripped, as Python's `email` strips it.
+        let stripped = message(&format!(
+            "Content-Type: multipart/mixed; {param}\r\n\r\n--b1\r\nContent-Type: text/plain\r\n\r\nfirst\r\n--b1--\r\n"
+        ));
+        assert_eq!(part(&stripped, 1), Some((b"first".to_vec(), "text/plain".to_owned())), "{param:?}");
     }
 }
 
@@ -551,6 +557,13 @@ fn a_boundary_of_blanks_alone_is_an_empty_one() {
         assert_eq!(part(&raw, 1), Some((b"first".to_vec(), "text/plain".to_owned())), "{param:?}");
         assert_eq!(part(&raw, 2), Some((b"<b>x</b>".to_vec(), "text/html".to_owned())), "{param:?}");
     }
+    // Delimiter lines that write the tab after their `--` split as written, the closing one too.
+    let written = message(
+        "Content-Type: multipart/mixed; boundary=\x0b\r\n\r\n--\x0b\r\nContent-Type: text/plain\r\n\r\nfirst\r\n\
+         --\x0b--\r\n",
+    );
+    assert_eq!(part(&written, 1), Some((b"first".to_vec(), "text/plain".to_owned())));
+    assert_eq!(text(&written).as_deref(), Some("first"));
     let spaces = message(&format!("Content-Type: multipart/mixed; boundary= \t{body}"));
     assert_eq!(text(&spaces).as_deref(), body.strip_prefix("\r\n\r\n"));
 }
