@@ -61,6 +61,9 @@ fn the_file_on_disk_is_unreadable_without_the_key() {
 fn a_file_another_connection_has_locked_is_not_a_wrong_key() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mail.db");
+    // Keyed through the store first, which waits until SQLCipher is active in the process: the holder's own key,
+    // given straight to SQLCipher, would be refused while another test's first open is still activating it (#70).
+    drop(Store::open_in_memory(&key()).unwrap());
     let holder = rusqlite::Connection::open(&path).unwrap();
     holder.execute_batch(&format!("PRAGMA key = \"x'{}'\";", "42".repeat(32))).unwrap();
     holder.execute_batch("PRAGMA journal_mode=DELETE; CREATE TABLE t(x); BEGIN EXCLUSIVE;").unwrap();

@@ -112,11 +112,7 @@ fn active() -> rusqlite::Result<()> {
 }
 
 /// `active`, with what it knows, how it looks and how many times.
-fn activated(
-    known: &Mutex<Activation>,
-    probe: impl Fn() -> rusqlite::Result<()>,
-    tries: u32,
-) -> rusqlite::Result<()> {
+fn activated(known: &Mutex<Activation>, probe: impl Fn() -> rusqlite::Result<()>, tries: u32) -> rusqlite::Result<()> {
     let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
     match *known {
         Activation::Active => return Ok(()),
@@ -163,4 +159,43 @@ fn digit(c: u8) -> Result<u8, Refusal> {
 
 fn hex(n: u8) -> char {
     char::from(b"0123456789abcdef"[usize::from(n)])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    fn failing() -> rusqlite::Result<()> {
+        Err(rusqlite::Error::InvalidQuery)
+    }
+
+    #[test]
+    fn an_activation_that_failed_is_not_waited_for_again() {
+        let known = Mutex::new(Activation::Unknown);
+        let looked = Cell::new(0);
+        let probe = || {
+            looked.set(looked.get() + 1);
+            failing()
+        };
+        assert!(activated(&known, probe, 3).is_err());
+        assert_eq!(looked.get(), 3);
+        let refused = activated(&known, probe, 3).unwrap_err();
+        assert_eq!(looked.get(), 3, "said at once, with nothing looked at");
+        assert!(refused.to_string().contains("the database's encryption did not start"), "{refused}");
+    }
+
+    #[test]
+    fn an_activation_seen_once_is_never_looked_for_again() {
+        let known = Mutex::new(Activation::Unknown);
+        let looked = Cell::new(0);
+        let probe = || {
+            looked.set(looked.get() + 1);
+            if looked.get() < 2 { failing() } else { Ok(()) }
+        };
+        assert!(activated(&known, probe, 3).is_ok());
+        assert!(activated(&known, probe, 3).is_ok());
+        assert_eq!(looked.get(), 2);
+    }
 }
