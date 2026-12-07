@@ -31,10 +31,12 @@ The page's lists held as views over HTTP (`/api/view/*`, [step 5](#step-5-the-pa
 not a carrier: they share the contract's windowing (`ListView`), but their rows are the routes' JSON rather than
 `MessageRow`, so a change to `MessageRow` does not reach the page yet.
 
-The Mac, iPhone and iPad apps run the mail engine in their own process. `mm-host` runs `mm-server`'s `App`, and
+The Mac, iPhone, iPad and Android apps run the mail engine in their own process. `mm-host` runs `mm-server`'s `App`, and
 `mm-ffi`'s `CoreHost` hands Swift the response and event stream. The native mailbox and reader call the mail routes
 through the same perimeter as the served app, with Swift types written from the routes' schemas
-(`just apple gen-api`; `just verify` fails when they are stale).
+(`just apple gen-api`; `just verify` fails when they are stale). Android calls the same routes through Kotlin
+bindings and supplies an Android Keystore-backed credential store. See [the Android shell](../shells/android/CLAUDE.md)
+for its available workflows and test commands.
 
 ## How a list works
 

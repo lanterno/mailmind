@@ -1,7 +1,9 @@
 package app.mailmind.android
 
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,19 +14,29 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelProvider
 
-/** The one screen of step 0: the inbox of the demo mailbox. */
+/** The real mailbox and the separately stored, fictional scrolling demo. */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // The model outlives a rotation, so the mailbox opens once per visit rather than once per configuration.
-        val model = ViewModelProvider(this)[MailListModel::class.java]
+        val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val showDemo = debug && intent.getBooleanExtra("demo", false)
         setContent {
             MailMindTheme {
-                MailListScreen(model)
+                var demo by rememberSaveable { mutableStateOf(showDemo) }
+                if (demo) {
+                    BackHandler { demo = false }
+                    MailListScreen(ViewModelProvider(this)[MailListModel::class.java]) { demo = false }
+                } else {
+                    MailScreens(ViewModelProvider(this)[MailModel::class.java]) { demo = true }
+                }
             }
         }
     }
