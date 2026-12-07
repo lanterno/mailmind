@@ -11,15 +11,6 @@ issues carry the same links. Items cite functions and symbols rather
 than line numbers, which drift. Value and effort are relative to this codebase — S = an afternoon, M = a few days,
 L = a week-plus.
 
-## Search, rules and organization
-
-- **Keep the sweep's stored preview true to marks changed elsewhere** · low value · effort S ·
-  [#65](https://github.com/lanterno/mailmind/issues/65) — Once a first scan has read the Inbox whole, Sweep's preview
-  and the Curate card count from the stored read and star marks (`ScannedInbox`, `StoredPlans`), which a sync reads
-  again only for the newest 500 stored messages (`sync_plan::FLAG_REFRESH`) where the server has no CONDSTORE. Older
-  mail read or starred in another client is counted on the wrong side; Confirm reads the server and moves only what is
-  still read and unstarred there, so what it moves can differ from what the preview listed.
-
 ## The Rust core
 
 The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the Python app it replaced was removed on

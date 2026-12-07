@@ -199,7 +199,13 @@
 - An incremental sync reads flags again (`Ingest`'s `refresh_flags`). On a CONDSTORE server it compares
   the select's HIGHESTMODSEQ with the mark in `sync_state.highest_modseq`: nothing if they
   match, else what a search for what changed since names (`Search::ChangedSince`), however old. A server without it (Proton Bridge), or one
-  refusing the search, has its `FLAG_REFRESH` newest stored UIDs read instead. It reads the stored rows
+  refusing the search, has its `FLAG_REFRESH` newest stored UIDs read instead, and a window of `OLDER_FLAG_REFRESH`
+  stored below them (`sync_plan::older_window`): each sync's window starts below where the last one got to, and one
+  that comes short, having reached the oldest, sends the next back to the top (`next_window`). Where it got to is kept
+  in memory (`Ingest`'s `older_flags`), so a restart starts again below the newest; a window whose flags the server
+  didn't send is read again. So a mark another client changed on older mail is read within a few syncs, and what is
+  built on the stored marks (a sweep's preview, `ScannedInbox`, and the Curate card's count, `StoredPlans`) follows it.
+  It reads the stored rows
   before the flags and writes each change only where the row still holds the flags it read (a click may
   land meanwhile, since the sync takes no IMAP gate), skipping rows with a flag change still queued or a
   move pending. The mark stays behind those two and a refused search, so what was skipped is read again.

@@ -274,7 +274,8 @@ and the AI provider you chose (Claude by default).
 - **Clean up several senders at once.** Mark them in the drawer and do it from one preview, each with its reason from
   the AI, under one Undo.
 - **Sweep an inbox's junk, with a look first.** Curate's **Sweep** lists what would go at once, from what MailMind
-  has stored of the Inbox (or from the server, until the account's first scan has read it all): each junk bucket with
+  has stored of the Inbox (or from the server, until the account's first scan has read it all), read and starred as the
+  syncs have read the marks, older mail's too (see **Flags follow other clients**): each junk bucket with
   its count, the senders with the most of it and its newest subjects. Confirm reads the Inbox on the server before
   anything moves, and moves only what is still junk, read and unstarred there, none of it older than what the list
   could name. Starred and unread mail always stays, and the plan says how much; the button counts only what would go. A
@@ -604,8 +605,10 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   next sync.
 - **Flags follow other clients.** Each sync reads the read, star and answered marks again, so mail
   you read on your phone shows read here too: whatever changed, however old, where the server can say,
-  and a folder's newest 500 messages where it can't. A change you make meanwhile, or one still queued
-  offline, keeps its own.
+  and where it can't (Proton Bridge), a folder's newest 500 messages and 2,000 older ones, the next 2,000 down
+  at each sync and back to the top once the oldest are read, so older mail catches up within a few syncs and Sweep's
+  list from the stored Inbox counts it as it is now. A change you make meanwhile, or one still queued offline, keeps
+  its own.
 - **Phantom messages clean themselves up.** A background loop reconciles one account
   per tick against the server, every folder MailMind has synced, yields instantly to anything
   you're doing, and pushes an event so open lists drop messages deleted in another client. It prunes only what it read
