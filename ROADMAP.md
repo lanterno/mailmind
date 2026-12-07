@@ -67,13 +67,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   platform's shell from them (see The desktop app). In Docker on an Apple silicon Mac, Linux under Xvfb idled at
   202 MB (the app 53, WebKitWebProcess 129, WebKitNetworkProcess 21); its times there were taken under heavy load
   and say nothing.
-- **A laid-out mail's own look on iPhone and iPad, seen on a device** · medium value · effort S · [#77](https://github.com/lanterno/mailmind/issues/77) — the core
-  says a mail is `designed`, and the Mac, the page (`mailDoc.lookOf`, `MailFrame`'s `fitWidth`) and the iPhone and iPad
-  reader (`MailSheet.phoneDocument`, `FrameFit.fit` from `MobileWebDocument`) show one on a white sheet, wider, drawn
-  smaller when wider than its frame. The mobile reader's is checked only by its pure parts on the Mac: open a receipt
-  laid out 600 wide on an iPhone simulator, and on an iPad turned both ways, and see that `pageZoom` draws it whole
-  (`FrameFit.measured` sets it to 1 for a moment to read a mail that follows its frame's width again) and that a letter
-  keeps its measure; then say so in the README's iPhone and iPad section, which says nothing of it yet.
 - **Why the iPhone smoke check once ended before its first rows** · medium value · effort S ·
   [#14](https://github.com/lanterno/mailmind/issues/14) — `just apple smoke` passes on CI's iPhone simulator, but in one
   run of six (47452095120) the app launched, printed nothing for 72 seconds, well inside its limit, and the check

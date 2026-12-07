@@ -31,6 +31,11 @@ In **Accounts**, enter your address to detect a provider, or choose Gmail, Gentl
 You can test the connection before saving it. Proton Bridge requires the desktop app.
 Mail is encrypted on the device and account passwords are stored in its Keychain.
 
+**View formatted message** shows a mail a sender laid out, a receipt or a newsletter, on a white sheet in its own
+colours and type. One laid out wider than the screen is drawn smaller as a whole, its type with it, so it shows
+whole on iPhone and on iPad held either way, and at its own size where the screen is wide enough. A letter keeps a
+reading measure. On iPad, choosing another message in the list shows that one.
+
 Open a message’s **Message actions** menu to forward, reply to everyone, snooze, summarize, or find dates
 and tasks. The **Brief** tab brings together your inbox, upcoming invitations and saved tasks. With AI
 configured, you can ask questions with links to source messages, request a weekly review, or preview a bulk
