@@ -206,10 +206,36 @@ fn a_window_of_older_mail_is_the_rows_below_a_uid_newest_first_none_on_its_way_o
             c.execute("UPDATE messages SET seen=1, flagged=1 WHERE account=? AND uid=5", [ADA])
         })
         .unwrap();
-    let (window, _) = database.flag_rows_below(ADA, "INBOX", 8, 3).unwrap();
+    let (window, waiting) = database.flag_rows_below(ADA, "INBOX", 8, 3).unwrap();
     assert_eq!(window.iter().map(|r| r.uid).collect::<Vec<_>>(), [7, 5, 4]);
+    assert!(waiting.is_empty());
     assert_eq!(window[1].flags, [1, 1, 0, 0, 0]);
     assert!(window.iter().all(|r| !r.pending_removal && r.message_id == format!("<note-{}@example.test>", r.uid)));
     assert!(database.flag_rows_below(ADA, "INBOX", 1, 3).unwrap().0.is_empty());
     assert!(database.flag_rows_below(ADA, "Archive", 8, 3).unwrap().0.is_empty());
+}
+
+#[test]
+fn a_window_of_older_mail_is_read_with_the_flag_changes_waiting_then() {
+    // A person marked message 5 read once the newest had been read: its row and its queued change were written in one
+    // transaction, so the window that reads the row says the change is waiting too. One already on the server isn't.
+    let dir = tempfile::tempdir().unwrap();
+    let database = database(dir.path());
+    database.store_step(&ada(), "INBOX", &messages(1, 10), &place(10, Some(Scan::Whole), None)).unwrap();
+    database
+        .write(|c| {
+            c.execute("UPDATE messages SET seen=1 WHERE account=? AND uid IN (4, 5)", [ADA])?;
+            for (uid, applied) in [(5, 0), (4, 1)] {
+                c.execute(
+                    "INSERT INTO mail_commands(account, idempotency_key, kind, message_id, src_folder, params, \
+                     applied, created_at) VALUES (?, ?, 'flag', ?, 'INBOX', '{}', ?, ?)",
+                    rusqlite::params![ADA, format!("mark-{uid}"), format!("<note-{uid}@example.test>"), applied, WHEN],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let (window, waiting) = database.flag_rows_below(ADA, "INBOX", 8, 3).unwrap();
+    assert_eq!(window.iter().map(|r| (r.uid, r.flags[0])).collect::<Vec<_>>(), [(7, 0), (6, 0), (5, 1)]);
+    assert_eq!(waiting.into_iter().collect::<Vec<_>>(), ["<note-5@example.test>"]);
 }
