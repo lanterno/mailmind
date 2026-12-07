@@ -709,6 +709,16 @@ pub struct World {
 /// The app over a data directory of a database at the newest schema, its accounts on `imap`, with `more` of the
 /// environment.
 pub fn world(imap: Imap, emails: &[&str], more: &[(&str, &str)]) -> World {
+    world_timed(imap, emails, more, Arc::new(mm_server::gates::Monotonic))
+}
+
+/// The app as `world` makes it, its IMAP gates' yields and waits counted on `gate_time`.
+pub fn world_timed(
+    imap: Imap,
+    emails: &[&str],
+    more: &[(&str, &str)],
+    gate_time: Arc<dyn mm_server::gates::GateTime>,
+) -> World {
     let keychain = Arc::new(Keys::default());
     for email in emails {
         keychain.put(&format!("account:{email}"), &Secret::new(PASSWORD.to_owned())).unwrap();
@@ -736,7 +746,7 @@ pub fn world(imap: Imap, emails: &[&str], more: &[(&str, &str)]) -> World {
         sanitizer: Arc::new(mm_server::real::Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
-        gate_time: Arc::new(mm_server::gates::Monotonic),
+        gate_time,
     };
     let dist: PathBuf = home.path().join("dist");
     let app = Arc::new(App::assemble(&environment, &settings, dist, 1, &seams).unwrap());

@@ -8,7 +8,7 @@
 
 mod stand_in;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,7 @@ use mm_mailbox::filing::{Filing, FilingParts};
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait};
 use mm_mailbox::server_ops::ServerOps;
 use mm_mailbox::sync_ports::{Events, MailboxEvent};
+use mm_server::gates::GateTime;
 use stand_in::{ADA, World, note, with_pdf, world};
 
 /// Ada's Inbox of two notes and her Archive, synced.
@@ -74,32 +75,64 @@ fn heard_at(w: &World, is: impl Fn(&str) -> bool) -> Option<usize> {
     w.imap.held().heard.iter().position(|h| h.user == ADA && is(&h.command))
 }
 
+/// The gates' time, standing still until a test moves it on, and how often a gate has looked at it.
+#[derive(Debug)]
+struct StandingStill {
+    from: Instant,
+    passed: Mutex<Duration>,
+    looked: AtomicUsize,
+}
+
+impl StandingStill {
+    fn new() -> StandingStill {
+        StandingStill { from: Instant::now(), passed: Mutex::default(), looked: AtomicUsize::new(0) }
+    }
+
+    fn pass(&self, how_long: Duration) {
+        *self.passed.lock().unwrap() += how_long;
+    }
+
+    fn looked(&self) -> usize {
+        self.looked.load(Ordering::SeqCst)
+    }
+}
+
+impl GateTime for StandingStill {
+    fn now(&self) -> Instant {
+        self.looked.fetch_add(1, Ordering::SeqCst);
+        self.from + *self.passed.lock().unwrap()
+    }
+}
+
 #[test]
 fn a_body_asked_a_moment_after_the_answer_comes_back_before_the_moves_try() {
     // Each too large for the opening a sync reads to hold it whole, so each is fetched as it is opened.
     let imap = stand_in::Imap::start();
     imap.add(ADA, "INBOX", (1..=2).map(|uid| (uid, with_pdf(uid, "The plans, attached.", 100))));
     imap.add(ADA, "Archive", []);
-    let w = world(imap, &[ADA], &[]);
+    // The gates' time stands still, so the try's yield lasts until the test lets it end, however slow the machine.
+    let time = Arc::new(StandingStill::new());
+    let w = stand_in::world_timed(imap, &[ADA], &[], time.clone());
     w.app.syncing.sync_once();
     w.app.folders.of_account(ADA).unwrap();
     let (_, accepting) = w.app.filing.file("archive", w.pk(ADA, "INBOX", 1), None, Some("m-1"), None).unwrap();
     let next = w.pk(ADA, "INBOX", 2);
-    let (answered, told) = std::sync::mpsc::channel();
+    let tried = |c: &str| c.starts_with("UID MOVE") || c.starts_with("UID COPY");
+    let looked = time.looked();
     std::thread::scope(|scope| {
-        scope.spawn(|| {
-            answered.send(()).unwrap();
-            w.app.filing.try_accepted(accepting);
-        });
-        // The answer has gone, and the person opens the next message a moment after.
-        told.recv().unwrap();
-        std::thread::sleep(MailCommands::YIELD / 6);
+        let trying = scope.spawn(|| w.app.filing.try_accepted(accepting));
+        // The answer has gone and the try has asked for the gate; then the person opens the next message.
+        stand_in::until(|| time.looked() > looked);
         let opened = w.app.reading.bodies.message_body(next, false).unwrap();
         assert!(opened["ok"].as_bool().unwrap(), "{opened}");
-        assert_eq!(heard_at(&w, |c| c.starts_with("UID MOVE") || c.starts_with("UID COPY")), None, "the try held back");
+        assert_eq!(heard_at(&w, tried), None, "the try held back");
+        assert!(!trying.is_finished(), "and is yielding still");
+        // Its yield over, it takes the gate.
+        time.pass(MailCommands::YIELD);
+        trying.join().unwrap();
     });
     let body = heard_at(&w, |c| c.starts_with("UID FETCH") && c.ends_with("BODY.PEEK[])")).unwrap();
-    let moved = heard_at(&w, |c| c.starts_with("UID MOVE") || c.starts_with("UID COPY")).unwrap();
+    let moved = heard_at(&w, tried).unwrap();
     assert!(body < moved, "the body came back first, then the move was tried");
     assert_eq!(w.imap.ids_in(ADA, "Archive"), ["<plans-1@example.test>"]);
 }
