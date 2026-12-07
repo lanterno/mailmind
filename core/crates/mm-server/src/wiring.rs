@@ -17,9 +17,17 @@ use serde_json::{Value, json};
 /// What a session waits for each answer when opened with none named.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
-/// The Mailbox's accounts: those the Directory may use.
+/// The accounts, from the Directory: the one adapter every context's port that names them is answered by (the
+/// Mailbox's, Discovery's, Curation's, Attention's and the Assistant's).
 #[derive(Debug)]
 pub(crate) struct KnownAccounts(pub(crate) Arc<Directory>);
+
+impl KnownAccounts {
+    /// The addresses of the accounts the app may use, disabled ones left out.
+    pub(crate) fn emails(&self) -> Result<Vec<String>, Fault> {
+        Ok(self.0.accounts()?.into_iter().map(|a| a.email).collect())
+    }
+}
 
 impl Accounts for KnownAccounts {
     fn known(&self, account: &str) -> Result<bool, Fault> {
@@ -34,7 +42,7 @@ impl Accounts for KnownAccounts {
 /// The accounts the Mailbox's lists read over: those the Directory may use; and what the page names each by.
 impl mm_mailbox::ports::AccountBook for KnownAccounts {
     fn emails(&self) -> Result<Vec<String>, Fault> {
-        Ok(self.0.accounts()?.into_iter().map(|a| a.email).collect())
+        KnownAccounts::emails(self)
     }
 
     fn faces(&self) -> Result<mm_mailbox::ports::Faces, Fault> {
@@ -132,7 +140,7 @@ impl mm_compose::ports::DraftFolders for DraftsFolder {
 /// The accounts the Document Hub reads over: those the Directory may use, and each one's alias.
 impl mm_discovery::ports::AccountNames for KnownAccounts {
     fn emails(&self) -> Result<Vec<String>, Fault> {
-        Ok(self.0.accounts()?.into_iter().map(|a| a.email).collect())
+        KnownAccounts::emails(self)
     }
 
     fn aliases(&self) -> Result<std::collections::BTreeMap<String, Option<String>>, Fault> {

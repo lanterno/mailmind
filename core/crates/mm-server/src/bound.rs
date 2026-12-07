@@ -30,6 +30,8 @@ use mm_store::attention::{AttentionStore, UndoStack};
 use mm_store::curation::CurationStore;
 use mm_store::discovery::DiscoveryStore;
 
+use crate::wiring::KnownAccounts;
+
 /// Which folder plays which part on an account: what the account's last LIST that worked said of it, its SPECIAL-USE
 /// attribute first (`Folders::role_as_listed`), so a Trash, a Junk or a Sent folder of any name, in any language, is
 /// one to a search and to whom you have written. A folder no LIST has named since the start, and one asked after
@@ -94,7 +96,7 @@ impl Discovery {
         zone: &Arc<dyn Zone>,
     ) -> Discovery {
         let store = Arc::new(DiscoveryStore::new(database.clone(), clock.clone()));
-        let names = Arc::new(crate::wiring::KnownAccounts(directory.clone()));
+        let names = Arc::new(KnownAccounts(directory.clone()));
         let roles = Arc::new(ListedRoles(folders.clone()));
         Discovery {
             search: Search::new(store.clone(), names.clone(), roles.clone(), clock.clone(), zone.clone()),
@@ -111,19 +113,17 @@ impl Discovery {
     }
 }
 
-/// The accounts the app may use, by address: disabled ones left out.
-#[derive(Debug)]
-pub(crate) struct Enabled(pub(crate) Arc<Directory>);
-
-impl Mailboxes for Enabled {
+/// The accounts Curation's Screener may file for: those the Directory may use.
+impl Mailboxes for KnownAccounts {
     fn known(&self) -> Result<HashSet<String>, Fault> {
-        Ok(self.0.accounts()?.into_iter().map(|a| a.email).collect())
+        Ok(self.emails()?.into_iter().collect())
     }
 }
 
-impl Accounts for Enabled {
+/// The accounts Attention mutes and follows up on: those the Directory may use.
+impl Accounts for KnownAccounts {
     fn emails(&self) -> Result<Vec<String>, Fault> {
-        Ok(self.0.accounts()?.into_iter().map(|a| a.email).collect())
+        KnownAccounts::emails(self)
     }
 }
 
@@ -182,7 +182,7 @@ impl Curation {
             screener: Arc::new(Screener::new(
                 store.clone(),
                 store.clone(),
-                Arc::new(Enabled(directory.clone())),
+                Arc::new(KnownAccounts(directory.clone())),
                 filing,
                 clock.clone(),
                 zone.clone(),
@@ -223,7 +223,7 @@ impl Attention {
         read_only: bool,
     ) -> Attention {
         let book = Arc::new(AttentionStore::new(database.clone()));
-        let accounts = Arc::new(Enabled(directory.clone()));
+        let accounts = Arc::new(KnownAccounts(directory.clone()));
         Attention {
             snoozing: Arc::new(Snoozing::new(SnoozingParts {
                 book: book.clone(),

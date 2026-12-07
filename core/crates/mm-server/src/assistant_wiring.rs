@@ -667,7 +667,7 @@ impl Around for Surroundings {
 /// The accounts a request may name.
 impl AccountList for crate::wiring::KnownAccounts {
     fn emails(&self) -> Result<Vec<String>, Fault> {
-        Ok(self.0.accounts()?.into_iter().map(|a| a.email).collect())
+        crate::wiring::KnownAccounts::emails(self)
     }
 }
 
