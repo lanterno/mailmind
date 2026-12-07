@@ -103,7 +103,16 @@ final class ListKeysTests: XCTestCase {
     func testUnderANonLatinLayoutEachKeyIsTheOneItStandsOn() async throws {
         let close = try KeyLayouts.arabic()
         defer { close() }
-        let server = Fixture.server(rows: Array(Fixture.inbox.prefix(6)))
+        let inbox = Array(Fixture.inbox.prefix(6))
+        let server = Fixture.server(rows: inbox)
+        // Sent has rows of its own, none of them the Inbox's, so a key that reaches a list other than Sent's shows.
+        let sentRows = (101...106).map { Fixture.row($0, folder: "Sent") }
+        server.on("GET", API.Get.Messages.path) { asked in
+            let rows = asked.query["folder"] == "Sent" ? sentRows : inbox
+            return FakeServer.ok(API.MessagesAnswer.folderListing(API.FolderListing(
+                account: asked.query["account"], folder: asked.query["folder"] ?? "INBOX",
+                grouped: asked.query["group"] != nil, hasMore: false, items: rows, offset: 0, ok: true, total: rows.count)))
+        }
         let (app, controller) = try await table(server: server)
         let table = controller.table
         // A message or its conversation, as the list shows them.
@@ -153,7 +162,9 @@ final class ListKeysTests: XCTestCase {
         window.sendEvent(try KeyLayouts.event("ت", 38, in: window))
         let moved = try XCTUnwrap(app.selection.copy, "ت opens a row, as j does")
         XCTAssertNotEqual(moved, before, "ت moves the list, as j does")
-        XCTAssertNotNil(sent.position(of: moved), "to one of Sent's rows")
+        XCTAssertEqual(moved.folder, "Sent", "to one of Sent's rows")
+        XCTAssertTrue(sentRows.contains { $0.key == moved.key }, "to one of Sent's rows")
+        XCTAssertNotNil(sent.position(of: moved))
         XCTAssertTrue(window.firstResponder === table, "and the list has the keyboard")
         window.contentView = nil
     }
