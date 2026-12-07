@@ -295,6 +295,20 @@ fn a_stray_quote_or_a_name_that_is_none_names_no_file() {
         assert_eq!(parsed.html.as_deref(), Some("<b>x</b>\r\n"), "{params:?}");
         assert!(parsed.attachments.is_empty(), "{params:?}");
     }
+    // A stray quote in the file name's own value reads as written to its `;`, whether or not a parameter follows, and
+    // what follows it is swallowed.
+    for (params, name) in [
+        ("name=a\"b.pdf; size=1", "a\"b.pdf"),
+        ("name=a\"b.pdf", "a\"b.pdf"),
+        ("charset=x; name=12\"ruler.pdf; size=1234; creation-date=x", "12\"ruler.pdf"),
+    ] {
+        let raw = message(&format!("Content-Type: application/pdf; {params}\r\n\r\nxx\r\n"));
+        assert_eq!(parse(&raw).attachments, [file(1, name, "application/pdf", 4)], "{params:?}");
+    }
+    let raw = message(
+        "Content-Type: application/pdf\r\nContent-Disposition: attachment; filename=12\"ruler.pdf; size=1234\r\n\r\nxx\r\n",
+    );
+    assert_eq!(parse(&raw).attachments, [file(1, "12\"ruler.pdf", "application/pdf", 4)]);
     // A disposition's file name that is none leaves the Content-Type's to name the file.
     let raw = message(
         "Content-Type: text/html; name=b.pdf\r\nContent-Disposition: attachment; *filename=a.pdf\r\n\r\n<b>x</b>\r\n",
@@ -317,6 +331,23 @@ fn a_stray_quote_or_a_name_that_is_none_names_no_file() {
 }
 
 #[test]
+fn a_quote_in_a_comment_swallows_nothing() {
+    // RFC 822 lexes a comment's quote as text, and RFC 2045 lets a comment into a parameter list: the parameters after
+    // it are read.
+    let body = "--b1\r\nContent-Type: text/plain\r\n\r\nfirst\r\n--b1\r\nContent-Type: text/html\r\n\r\n<b>x</b>\r\n--b1--\r\n";
+    for params in ["charset=x (a\"b); boundary=b1", "charset=x (it\"s; a); boundary=b1"] {
+        let raw = message(&format!("Content-Type: multipart/mixed; {params}\r\n\r\n{body}"));
+        assert_eq!(part(&raw, 1), Some((b"first".to_vec(), "text/plain".to_owned())), "{params:?}");
+        assert_eq!(part(&raw, 2), Some((b"<b>x</b>".to_vec(), "text/html".to_owned())), "{params:?}");
+    }
+    let raw = message("Content-Type: text/html; charset=x (it\"s); name=a.pdf\r\n\r\n<b>x</b>\r\n");
+    assert_eq!(parse(&raw).attachments, [file(1, "a.pdf", "text/html", 10)]);
+    // A quote outside the comment still swallows what follows.
+    let raw = message("Content-Type: text/html; charset=x (c) \"y; name=a.pdf\r\n\r\n<b>x</b>\r\n");
+    assert!(parse(&raw).attachments.is_empty());
+}
+
+#[test]
 fn a_value_not_in_quotes_reads_as_written_to_its_end() {
     // RFC 2045 lets no tspecial into a token and RFC 2231 reads a `'` only in a name a `*` ends. Mail clients read
     // such a value as written to its `;`, an encoded word with its `=?` among them, and so does the core.
@@ -328,6 +359,10 @@ fn a_value_not_in_quotes_reads_as_written_to_its_end() {
         ("a'.pdf", "a'.pdf"),
         ("a'b'.pdf", "a'b'.pdf"),
         ("=?utf-8?Q?r=C3=A9.pdf?=", "r\u{e9}.pdf"),
+        // A value an `=` or a backslash starts, quotes and all: no escape, and no quoted string the `=` cut off.
+        ("=\"a.pdf\"", "=\"a.pdf\""),
+        ("\\a.pdf", "\\a.pdf"),
+        ("a\\b.pdf", "a\\b.pdf"),
     ] {
         let raw = message(&format!("Content-Type: text/html; name={value}\r\n\r\n<b>x</b>\r\n"));
         assert_eq!(parse(&raw).attachments, [file(1, name, "text/html", 10)], "{value:?}");
