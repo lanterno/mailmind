@@ -797,16 +797,16 @@ final class Composer: Identifiable {
         }
 
         func draft(autosave: Bool, baseVersion: Int?) -> API.DraftBody {
-            API.DraftBody(account: account, attachments: attachments.map(\.json), autosave: autosave ? true : nil,
+            API.DraftBody(account: account, attachments: attachments.map(\.sent), autosave: autosave ? true : nil,
                           baseVersion: baseVersion, bcc: .strings(bcc), cc: .strings(cc), draftId: draftId,
-                          idempotencyKey: key, mode: mode, originalKey: originalKey, resume: resume?.json,
+                          idempotencyKey: key, mode: mode, originalKey: originalKey, resume: resume?.sent,
                           subject: subject, text: text, to: .strings(to))
         }
 
         func send(after: Int) -> API.SendBody {
-            API.SendBody(account: account, attachments: attachments.map(\.json), bcc: .strings(bcc), cc: .strings(cc),
+            API.SendBody(account: account, attachments: attachments.map(\.sent), bcc: .strings(bcc), cc: .strings(cc),
                          draftId: draftId, idempotencyKey: key, mode: mode, originalKey: originalKey,
-                         resume: resume?.json, sendAfter: after, subject: subject, text: text, to: .strings(to))
+                         resume: resume?.sent, sendAfter: after, subject: subject, text: text, to: .strings(to))
         }
     }
 
@@ -1099,8 +1099,8 @@ final class Composer: Identifiable {
         var updated = body
         updated.draftId = draftId
         if let resume, body.resume == nil {
-            updated.resume = resume.json
-            updated.attachments = attachments.map(\.json)
+            updated.resume = resume.sent
+            updated.attachments = attachments.map(\.sent)
         }
         return updated
     }

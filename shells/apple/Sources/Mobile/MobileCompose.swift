@@ -351,10 +351,10 @@ struct MobileCompose: View {
     private func save(_ snapshot: Snapshot, autosave: Bool) async throws -> Bool {
         let value = snapshot.envelope
         guard let address = Seeds.sendingAccount(for: value.from, among: accounts)?.email else { return false }
-        let saved = try await core.post(API.Post.Draft.self, .init(account: address, attachments: snapshot.files.map(\.json),
+        let saved = try await core.post(API.Post.Draft.self, .init(account: address, attachments: snapshot.files.map(\.sent),
             autosave: autosave, baseVersion: seed.version, bcc: .strings(Addresses.split(value.bcc)),
             cc: .strings(Addresses.split(value.cc)), draftId: seed.draftId, idempotencyKey: idempotencyKey,
-            mode: seed.mode, originalKey: seed.origKey, resume: seed.resume?.json, subject: value.subject,
+            mode: seed.mode, originalKey: seed.origKey, resume: seed.resume?.sent, subject: value.subject,
             text: value.body, to: .strings(Addresses.split(value.to))))
         guard case .draftSaved(let result) = saved else { return false }
         seed.draftId = result.draftId
@@ -413,10 +413,10 @@ struct MobileCompose: View {
         if let preserving { await preserving.value }
         do {
             if sending {
-                _ = try await core.post(API.Post.Send.self, .init(account: address, attachments: files.map(\.json),
+                _ = try await core.post(API.Post.Send.self, .init(account: address, attachments: files.map(\.sent),
                     bcc: .strings(Addresses.split(envelope.bcc)), cc: .strings(Addresses.split(envelope.cc)),
                     draftId: seed.draftId, idempotencyKey: idempotencyKey, mode: seed.mode,
-                    originalKey: seed.origKey, resume: seed.resume?.json, sendAfter: scheduled ? Int(delivery.timeIntervalSince1970) : nil, subject: envelope.subject, text: envelope.body,
+                    originalKey: seed.origKey, resume: seed.resume?.sent, sendAfter: scheduled ? Int(delivery.timeIntervalSince1970) : nil, subject: envelope.subject, text: envelope.body,
                     to: .strings(Addresses.split(envelope.to))))
                 didQueue()
             } else if try await !save(current, autosave: false) {

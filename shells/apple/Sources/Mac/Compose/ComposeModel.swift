@@ -37,11 +37,9 @@ struct ComposeFile: Hashable, Sendable {
     var base64: String
     var cid: String?
 
-    var json: JSONValue {
-        var fields: [String: JSONValue] = ["filename": .string(filename), "content_type": .string(contentType),
-                                           "b64": .string(base64)]
-        if let cid { fields["cid"] = .string(cid) }
-        return .object(fields)
+    /// The file as a save or a send carries it.
+    var sent: API.FileGiven {
+        API.FileGiven(b64: base64, cid: cid, contentType: contentType, filename: filename)
     }
 }
 
@@ -72,8 +70,9 @@ struct ResumeFields: Hashable, Sendable {
     var references: String
     var tailText: String
 
-    var json: [String: JSONValue] {
-        ["in_reply_to": .string(inReplyTo), "references": .string(references), "tail_text": .string(tailText)]
+    /// The fields as a save or a send carries them back.
+    var sent: API.HandedOver {
+        API.HandedOver(inReplyTo: inReplyTo, references: references, tailText: tailText)
     }
 }
 
