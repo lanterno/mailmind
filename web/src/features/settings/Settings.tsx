@@ -418,8 +418,9 @@ function ConnectionRow({ r, h, live, status, edit, again, testNow, testing, shel
           <div className="set-remove">
             <label><input type="checkbox" checked={deleteMail} onChange={(e) => setDeleteMail(e.target.checked)} /> Also delete its mail from this Mac</label>
             <div className="set-help">Its mail on the server stays as it is.</div>
-            {/* An upgrade's copy of the database keeps the account's mail until newer copies replace it (#60). */}
-            {deleteMail && <div className="set-help">Copies of its mail in MailMind’s backups folder stay there until newer backups replace them.</div>}
+            {/* An upgrade's copy of the database keeps the account's mail until newer copies replace it, which only
+                upgrades bring, so the person is told how to remove them now (#60). */}
+            {deleteMail && <div className="set-help">Copies of its mail in MailMind’s backups folder, beside its database, stay there until newer backups replace them as MailMind upgrades. To remove them now, delete the files in that folder.</div>}
           </div>
         )}
       </div>
