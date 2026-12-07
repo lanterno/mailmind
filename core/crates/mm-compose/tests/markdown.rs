@@ -1023,18 +1023,21 @@ fn nothing_past_the_cap_is_rendered() {
     }
 }
 
-/// How long rendering `text` `times` over takes, the least of three tries.
-fn time_to_render(text: &str, times: usize) -> std::time::Duration {
-    (0..3)
-        .map(|_| {
-            let began = std::time::Instant::now();
-            for _ in 0..times {
-                std::hint::black_box(md(text));
-            }
-            began.elapsed()
-        })
-        .min()
-        .unwrap()
+/// How long rendering `long` once takes, and `short` eight times over: each the least of five tries, the two timed in
+/// turn, round by round. Timed one after the other instead, a burst of load on a busy machine (other test binaries,
+/// other builds) can fall on all of one's tries and none of the other's, and a text eight times as long took four
+/// times as long as eight of the short one with no blowup in the renderer at all.
+fn times_to_render(long: &str, short: &str) -> (std::time::Duration, std::time::Duration) {
+    let time = |text: &str, times: usize| {
+        let began = std::time::Instant::now();
+        for _ in 0..times {
+            std::hint::black_box(md(text));
+        }
+        began.elapsed()
+    };
+    (0..5).fold((std::time::Duration::MAX, std::time::Duration::MAX), |(one, eight), _| {
+        (one.min(time(long, 1)), eight.min(time(short, 8)))
+    })
 }
 
 /// Text eight times as long takes about as long as eight of the short one, where a quadratic would take eight times
@@ -1064,7 +1067,7 @@ fn the_time_it_takes_follows_the_length_of_the_text() {
     for unit in units {
         let n = (MAX_TEXT - 1) / (8 * unit.chars().count());
         let (short, long) = (unit.repeat(n), unit.repeat(8 * n));
-        let (one, eight) = (time_to_render(&long, 1), time_to_render(&short, 8));
+        let (one, eight) = times_to_render(&long, &short);
         assert!(one < eight * 3, "{unit:?}: {one:?} against {eight:?}");
     }
 }
