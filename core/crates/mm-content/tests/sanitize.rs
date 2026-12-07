@@ -587,6 +587,18 @@ fn an_end_tag_read_as_any_others_stops_at_a_dropped_form_or_button() {
     ]);
 }
 
+/// An `<applet>`'s, `<object>`'s or `<marquee>`'s end tag closes its element by scope, past a special element, and a
+/// form or button dropped in it with it: Chromium shows what follows.
+#[test]
+fn an_applet_object_or_marquee_end_tag_closes_what_is_dropped_in_it() {
+    shows(&[
+        ("<applet code=A.class><form><p>a</applet>b<p>c</p>d", "b<p>c</p>d"),
+        ("<applet><form><h1></applet>b", "b"),
+        ("<object data='x.swf'><form><h1></object>b", "b"),
+        ("<marquee><button><div></marquee>b", "b"),
+    ]);
+}
+
 /// Where a browser forgets the form because its end tag doesn't reach it, or what is open in it is past telling, where
 /// the rest ends turns on elements the sanitizer doesn't follow, the form's ancestors among them. It keeps to the end
 /// tag then, though Chromium shows less: what it shows is in the comment.
