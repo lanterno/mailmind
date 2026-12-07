@@ -101,6 +101,12 @@ case "$1" in
 esac
 """
 
+# df: every file system DISK_USED percent full (10 unless said), whatever the disk of the machine running the tests holds.
+STAND_IN_DF = """#!/usr/bin/env bash
+echo 'Filesystem 1024-blocks Used Available Capacity Mounted on'
+echo "/dev/stand-in 1000 ${DISK_USED:-10}0 0 ${DISK_USED:-10}% /"
+"""
+
 # timeout: runs what it is given, but SMTP's banner on 25, which it says itself.
 STAND_IN_TIMEOUT = """#!/usr/bin/env bash
 shift
@@ -136,6 +142,7 @@ class StandInWatch:
         _program(self.stand_ins / "docker", STAND_IN_DOCKER)
         _program(self.stand_ins / "curl", STAND_IN_CURL)
         _program(self.stand_ins / "openssl", STAND_IN_OPENSSL)
+        _program(self.stand_ins / "df", STAND_IN_DF)
         _program(self.stand_ins / "timeout", STAND_IN_TIMEOUT)
         # flock: the lock is another run's when FLOCK_HELD=1.
         _program(self.stand_ins / "flock", '#!/usr/bin/env bash\n[ "${FLOCK_HELD:-0}" != 1 ]\n')
@@ -213,6 +220,8 @@ def test_nothing_on_443_is_caddy_down(watch):
 
 
 def test_a_disk_as_full_as_the_setting_is_disk_low(watch):
+    assert watch.codes(DISK_USED=89) == []
+    assert watch.codes(DISK_USED=90) == ["disk_low"]        # WATCH_DISK_PERCENT's default
     watch.monitor("WATCH_DISK_PERCENT=0\n")
     assert watch.codes() == ["disk_low"]
 
