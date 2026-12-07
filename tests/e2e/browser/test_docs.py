@@ -358,7 +358,7 @@ def test_the_hub_is_a_place_in_the_rail_that_a_reload_and_back_come_back_to(page
     expect(page.locator("#threadToggle")).to_have_count(0)
     expect(page.locator("#count")).to_have_count(0)
     asked = []
-    page.pw.on("request", lambda r: asked.append(r.url) if "/api/inboxes" in r.url else None)
+    page.pw.on("request", lambda r: asked.append(r.url) if "/api/inboxes" in r.url or "/api/view/" in r.url else None)
     page.reload()
     expect(page.locator("#docList .doc-fn").filter(has_text="report-")).to_have_count(2)
     assert asked == []                                          # it reads files, and no list of mail behind them

@@ -1,6 +1,4 @@
 """The first-run guide: offered once when there's mail to show, skippable at every step, and reachable again from the help."""
-import re
-
 import pytest
 from axe_playwright_python.sync_playwright import Axe
 from playwright.sync_api import expect
@@ -101,7 +99,8 @@ def test_the_help_shows_it_again_from_anywhere(page, world):
 
 
 def test_it_is_not_offered_while_the_inbox_is_empty(page, app, world, first_run):
-    page.pw.route(re.compile(r"/api/messages\?"), lambda route: route.fulfill(json={"ok": True, "items": [], "has_more": False, "total": 0}))
+    page.pw.route("**/api/view/open", lambda route: route.fulfill(json={
+        "ok": True, "view": 1, "total": 0, "batch": {"total": 0, "held_first": 0, "held_count": 0, "ranges": []}}))
     page.goto(f"/m/{w.ADA}/INBOX")
     expect(page.locator("#rows")).to_be_visible()
     expect(page.locator(".guide-card")).to_have_count(0)

@@ -712,7 +712,7 @@ def test_mail_back_from_snooze_says_so_where_no_list_shows_it(page, app, world):
     page.pw.add_init_script(STREAM)
     opened(page)
     stream_open(page)
-    with page.pw.expect_request(re.compile(r"/api/(messages|inboxes)\?")):    # the list is read again: the event was heard here
+    with page.pw.expect_request("**/api/view/open"):    # the list is opened again: the event was heard here
         wake(app, minutes=11)
     expect(page.locator("#newPill")).to_have_count(0)     # it's on the list you're looking at
     page.locator("#search").fill("from:lin")
@@ -1049,7 +1049,7 @@ def test_a_tab_nobody_is_looking_at_counts_as_no_one_and_reads_what_it_missed_on
     page.heard_all_asked()
     assert [p for p in asked if p.startswith("/api/") and p not in UI_QUIET] == []
     page.evaluate("window.away = false; document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))")
-    until(page, lambda: "/api/digest" in asked and "/api/messages" in asked, "what it missed was never read")
+    until(page, lambda: "/api/digest" in asked and "/api/view/open" in asked, "what it missed was never read")
     page.clock.run_for(1_600)
     until(page, lambda: "/api/briefing/since" in asked, "the pill's line was never asked for")
     clean(page)
@@ -1080,10 +1080,10 @@ def test_a_list_or_a_search_that_fails_says_so(page, app, world):
     page.goto(f"/m/{w.ADA}/INBOX")
     archive = page.locator("#folderrail .frow", has_text=re.compile("^Archive"))
     expect(archive).to_be_visible()
-    page.route("**/api/messages*", lambda route: route.abort())
+    page.route("**/api/view/*", lambda route: route.abort())
     archive.click()
     expect(page.locator("#rows")).to_contain_text("Couldn\u2019t load messages.")
-    page.unroute("**/api/messages*")
+    page.unroute("**/api/view/*")
     page.locator("#rows .btn-retry").click()
     expect(page.locator("#rows .row[data-key]")).to_have_count(1)
     page.route("**/api/search*", lambda route: route.abort())
