@@ -56,6 +56,12 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   hand, and held to the router's paths, to each field's kind, to the names a route reads of a body or a query
   (`test_http_asked_names.py`) and to each JSON answer the served suites get. Not held yet: the fields of a list's items
   read raw (`Posted::list`, as `copies` in `routes/attention.rs`), and a nested field the walk gives no value.
+- **Confine the child that draws a PDF** · medium value · effort M · (issue to open) — A PDF's preview is drawn by
+  `mailmind-server pdf-pages` (`mm_server::pdf_pages`), held only to its memory (`Capped`), its time (`TIME`), an empty
+  environment and `/` as its folder. It runs as the server's user and could still read the data folder and
+  `MAILMIND_INSTALL_KEY_FILE`'s file, and hayro's libraries decode a stranger's bytes with unsafe code (zune-jpeg's SIMD,
+  zlib-rs, hayro-syntax). Once it has read its PDF, deny it the filesystem and the network: Landlock and seccomp with
+  `setrlimit` on Linux, a deny-all sandbox profile on macOS.
 - **Step 5: the page on the core's views** · high value · effort L · [#90](https://github.com/lanterno/mailmind/issues/90) — The page moves from routes to the core's views and
   commands (`mm-app`), screen by screen, starting with the message list.
 

@@ -62,8 +62,9 @@ getrandom = "=0.4.3"
 # The HTML tokenizer browsers' parsing follows, for the sanitizer (mm-content).
 html5ever = "0.40.1"
 # A PDF's first pages drawn as pictures, for the Document Hub's preview (mm-content's `pdf` feature, which only the
-# server turns on): pure Rust that forbids unsafe code, with the 14 standard fonts and Adobe's CMaps built in, so a
-# PDF that leans on either still draws its text.
+# server turns on, and draws in a child process): pure Rust, forbidding unsafe code itself though the libraries it
+# decodes with have some, with the 14 standard fonts and Adobe's CMaps built in, so a PDF that leans on either still
+# draws its text.
 hayro = { version = "=0.9.0", default-features = false, features = ["embed-fonts", "embed-cmaps"] }
 # An IMAP server's answers, read into values (mm-imap): RFC 3501 with the extensions MailMind uses, Gmail's among them.
 imap-proto = "=0.17.0"

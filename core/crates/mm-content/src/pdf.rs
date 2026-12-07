@@ -41,8 +41,9 @@ pub fn scale(width: f32, height: f32) -> Option<f32> {
 }
 
 /// The first pages of `data` drawn, white behind them; none for what isn't a PDF, or one that can't be read (a
-/// damaged one, or one locked with a password) or has no page that draws. The renderer is pure Rust that forbids
-/// unsafe code; should it ever panic, that is a PDF that can't be drawn.
+/// damaged one, or one locked with a password) or has no page that draws. The renderer forbids unsafe code, but the
+/// libraries it decodes with have some, so only a child process calls this (`mm_server::pdf_pages`); should it ever
+/// panic, that is a PDF that can't be drawn.
 #[cfg(feature = "pdf")]
 pub fn render(data: &[u8]) -> Option<Pages> {
     if !is_pdf(data) {
