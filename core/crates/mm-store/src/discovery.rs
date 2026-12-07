@@ -333,6 +333,19 @@ const TALLY: &str = "SELECT COUNT(DISTINCT message_key) n, MAX(ts) last, MIN(ts)
                      COUNT(DISTINCT CASE WHEN answered=1 THEN message_key END) replied \
                      FROM messages WHERE lower(from_addr)=?";
 
+/// What the mail says of the sender `addr` (`TALLY`).
+fn tally(c: &Connection, addr: &str) -> rusqlite::Result<Tally> {
+    c.query_row(TALLY, [addr], |r| {
+        Ok(Tally {
+            n: r.get::<_, Option<i64>>("n")?.unwrap_or(0),
+            last: r.get("last")?,
+            first: r.get("first")?,
+            name: r.get("name")?,
+            replied: r.get::<_, Option<i64>>("replied")?.unwrap_or(0),
+        })
+    })
+}
+
 fn strings(c: &Connection, sql: &str, params: impl rusqlite::Params) -> rusqlite::Result<Vec<String>> {
     c.prepare_cached(sql)?.query_map(params, |r| r.get::<_, Option<String>>(0))?.filter_map(Result::transpose).collect()
 }
@@ -393,17 +406,13 @@ impl ContactMail for DiscoveryStore {
         })
     }
 
+    fn tally(&self, addr: &str) -> Result<Tally, Fault> {
+        self.db.read(|c| tally(c, addr))
+    }
+
     fn card(&self, addr: &str) -> Result<(Tally, Vec<String>, Vec<Recent>), Fault> {
         self.db.read(|c| {
-            let tally = c.query_row(TALLY, [addr], |r| {
-                Ok(Tally {
-                    n: r.get::<_, Option<i64>>("n")?.unwrap_or(0),
-                    last: r.get("last")?,
-                    first: r.get("first")?,
-                    name: r.get("name")?,
-                    replied: r.get::<_, Option<i64>>("replied")?.unwrap_or(0),
-                })
-            })?;
+            let tally = tally(c, addr)?;
             let accounts = strings(
                 c,
                 "SELECT account, COUNT(*) k FROM messages WHERE lower(from_addr)=? GROUP BY account ORDER BY k DESC",

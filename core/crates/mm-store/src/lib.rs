@@ -60,8 +60,6 @@ pub mod page;
 pub mod places;
 mod rule_book;
 pub mod schema;
-// What Discovery reads of a sender as a message opens.
-mod senders;
 mod sync_state;
 // The undo stack, as Tidy reads its groups.
 pub mod undo;

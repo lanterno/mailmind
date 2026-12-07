@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use mm_kernel::errors::{Failure, Problem};
-use mm_kernel::relative::{ago, rel_time};
+use mm_kernel::relative::rel_time;
 use mm_kernel::seams::Clock;
 use mm_kernel::text::strip;
 use mm_kernel::zone::Zone;
@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::ports::ContactMail;
 use crate::search::{NO_SUBJECT, cut};
+use crate::senders::since;
 
 /// What autocomplete looks for: the start of what was typed is plenty.
 pub fn needle(q: Option<&str>) -> String {
@@ -53,7 +54,6 @@ impl Contacts {
         let a = address(addr).ok_or_else(|| Problem::refused("bad address"))?;
         let (tally, accounts, recent) = self.mail.card(&a)?;
         let now = self.clock.now();
-        let said = |ts: Option<i64>| ts.filter(|t| *t != 0).map(|t| ago(Some(t), now));
         let recent: Vec<Value> = recent
             .iter()
             .map(|r| {
@@ -70,9 +70,9 @@ impl Contacts {
             "name": tally.name.unwrap_or_default(),
             "count": tally.n,
             "replied": tally.replied,
-            "first_ago": said(tally.first),
+            "first_ago": since(tally.first, now),
             "known": tally.n > 0,
-            "last_ago": said(tally.last),
+            "last_ago": since(tally.last, now),
             "accounts": accounts,
             "recent": recent,
         }))

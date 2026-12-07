@@ -14,6 +14,7 @@ use mm_mailbox::folders::Folders;
 use mm_mailbox::lists::Lists;
 use mm_mailbox::ports::{BodyFetch, FolderSyncs};
 use mm_store::Database;
+use mm_store::discovery::DiscoveryStore;
 use mm_store::export::Exports;
 
 use crate::app::Seams;
@@ -71,7 +72,7 @@ impl Reading {
         let clock = seams.clock.clone();
         let opening = MessageOpening {
             drafts: Drafts::new(database.clone(), Arc::new(DraftsFolder(folders)), clock.clone()),
-            senders: SenderFacts::new(database.clone(), clock.clone()),
+            senders: SenderFacts::new(Arc::new(DiscoveryStore::new(database.clone(), clock.clone())), clock.clone()),
             invites,
         };
         let exports = Exports::new(database.clone(), seams.outside.clone(), clock.clone(), environment.temporary());

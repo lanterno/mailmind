@@ -9,7 +9,7 @@ use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Moment};
 use serde_json::{Value, json};
 
-use crate::ports::{Row, StoredTally};
+use crate::ports::{ContactMail, Tally};
 
 /// The address a sender's facts are for, lowercase, or None for what couldn't be one.
 pub fn address(addr: Option<&str>) -> Option<String> {
@@ -17,25 +17,18 @@ pub fn address(addr: Option<&str>) -> Option<String> {
     a.contains('@').then_some(a)
 }
 
-fn number_or_zero(v: Option<&Value>) -> Value {
-    match v {
-        Some(Value::Number(n)) if n.as_f64().is_some_and(|f| f != 0.0) => Value::Number(n.clone()),
-        _ => json!(0),
-    }
+/// How long ago a moment a tally holds was, as a sender's facts and card say it; None for none, or for 0.
+pub fn since(ts: Option<i64>, now: Moment) -> Option<String> {
+    ts.filter(|t| *t != 0).map(|t| ago(Some(t), now))
 }
 
 /// The facts of a tally.
-pub fn facts(tally: &Row, now: Moment) -> Value {
-    let first = tally.get("first").and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)));
-    json!({
-        "count": number_or_zero(tally.get("n")),
-        "replied": number_or_zero(tally.get("replied")),
-        "first_ago": first.filter(|f| *f != 0).map(|f| ago(Some(f), now)),
-    })
+pub fn facts(tally: &Tally, now: Moment) -> Value {
+    json!({"count": tally.n, "replied": tally.replied, "first_ago": since(tally.first, now)})
 }
 
 pub struct SenderFacts {
-    stored: Arc<dyn StoredTally>,
+    mail: Arc<dyn ContactMail>,
     clock: Arc<dyn Clock>,
 }
 
@@ -46,13 +39,13 @@ impl fmt::Debug for SenderFacts {
 }
 
 impl SenderFacts {
-    pub fn new(stored: Arc<dyn StoredTally>, clock: Arc<dyn Clock>) -> SenderFacts {
-        SenderFacts { stored, clock }
+    pub fn new(mail: Arc<dyn ContactMail>, clock: Arc<dyn Clock>) -> SenderFacts {
+        SenderFacts { mail, clock }
     }
 
     /// What is said of the sender `addr`, null for what can't be an address.
     pub fn facts(&self, addr: Option<&str>) -> Result<Value, Fault> {
         let Some(a) = address(addr) else { return Ok(Value::Null) };
-        Ok(facts(&self.stored.tally(&a)?, self.clock.now()))
+        Ok(facts(&self.mail.tally(&a)?, self.clock.now()))
     }
 }

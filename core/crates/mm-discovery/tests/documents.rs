@@ -1,7 +1,7 @@
 //! The Document Hub, and what is said of a sender as a message opens.
 
 use mm_discovery::documents::{asked, is_document, kind_of, page, previewable};
-use mm_discovery::ports::Row;
+use mm_discovery::ports::{Row, Tally};
 use mm_discovery::senders::{address, facts};
 use mm_kernel::seams::Moment;
 use serde_json::{Value, json};
@@ -105,8 +105,8 @@ fn a_sender_is_an_address_and_what_is_known_of_them() {
     assert_eq!(address(Some("nobody")), None);
     assert_eq!(address(None), None);
     let now = Moment::from_micros(1_793_620_800_000_000);
-    let tally = row(json!({"n": 3, "replied": null, "first": 1_793_620_800 - 3 * 86_400, "last": 1, "name": "Lin"}));
+    let tally = Tally { n: 3, replied: 0, first: Some(1_793_620_800 - 3 * 86_400), last: Some(1), name: None };
     assert_eq!(facts(&tally, now), json!({"count": 3, "replied": 0, "first_ago": "3d"}));
-    let none = row(json!({"n": 0, "replied": 0, "first": null}));
+    let none = Tally::default();
     assert_eq!(facts(&none, now), json!({"count": 0, "replied": 0, "first_ago": null}));
 }

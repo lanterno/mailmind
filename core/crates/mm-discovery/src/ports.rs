@@ -127,6 +127,10 @@ pub trait ContactMail: Send + Sync + fmt::Debug {
     fn senders_like(&self, needle: &str) -> Result<Vec<Sender>, Fault>;
     /// (domain, count) of the domains people have written from that hold `needle`, the commonest first.
     fn sender_domains_like(&self, needle: &str) -> Result<Vec<(Option<String>, i64)>, Fault>;
+    /// What the mail says of one sender, by their lowercase address: their messages counted, how many were answered,
+    /// the first and last times one came and the name they wrote under.
+    fn tally(&self, addr: &str) -> Result<Tally, Fault>;
+    /// A sender's card: their tally, the accounts they write to, the most often first, and their latest messages.
     fn card(&self, addr: &str) -> Result<(Tally, Vec<String>, Vec<Recent>), Fault>;
     fn known_facts(&self, forms: &[String], min_history: i64) -> Result<Facts, Fault>;
     fn written_copies(&self, own: &[String], sent: &[String]) -> Result<Vec<Recipient>, Fault>;
@@ -159,10 +163,4 @@ pub type Row = serde_json::Map<String, serde_json::Value>;
 /// way out, the newest message first and then in the order they were stored.
 pub trait StoredDocuments: Send + Sync + fmt::Debug {
     fn attachments(&self, accounts: &[String]) -> Result<Vec<Row>, Fault>;
-}
-
-/// What the mail says of one sender, by their lowercase address (`tally`): `n` messages, `replied` of them
-/// answered, the `first` and `last` times one came, and the `name` they wrote under.
-pub trait StoredTally: Send + Sync + fmt::Debug {
-    fn tally(&self, address: &str) -> Result<Row, Fault>;
 }
