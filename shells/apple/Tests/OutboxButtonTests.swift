@@ -156,6 +156,21 @@ final class OutboxButtonTests: XCTestCase {
         XCTAssertNil(said("{}"), "a change that landed")
         XCTAssertNil(said(#"{"given_back": {"op": "archive", "why": "refused"}}"#, name: "outbox"))
     }
+
+    /// The iPhone app says a change given back as a refusal, with a warning and no Undo, in place of the notice before
+    /// it ("Archived", and its Undo). A change that landed, or any other event, leaves the notice as it is.
+    func testTheIPhoneSaysAChangeGivenBackAsARefusalWithNoUndo() {
+        func heard(_ data: String, name: String = "commands-changed") -> MobileNotice? {
+            MobileNotice.heard(CoreEvent(id: "1", name: name, data: data))
+        }
+        let refused = heard(#"{"given_back": {"op": "archive", "why": "refused"}}"#)
+        XCTAssertEqual(refused?.text, "Couldn’t archive — the server refused it")
+        XCTAssertEqual(refused?.refused, true)
+        XCTAssertEqual(refused?.undoable, false)
+        XCTAssertNil(refused?.subject)
+        XCTAssertNil(heard("{}"), "a change that landed")
+        XCTAssertNil(heard(#"{"given_back": {"op": "archive", "why": "refused"}}"#, name: "outbox"))
+    }
 }
 
 /// Holds the first outbox read until the test lets it go; every other read goes at once.

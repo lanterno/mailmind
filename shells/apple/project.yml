@@ -127,6 +127,8 @@ targets:
       # Every area's models and views: Settings and the status, the mailbox, the reader and its pane, the composer,
       # and what they share.
       - Sources/Mac
+      # What the iPhone app says at the foot of its list, which an event from the core decides
+      - Sources/Mobile/MobileNotice.swift
       # Meadow's typefaces, which the tests register as the app does
       - path: Fonts
         includes: ["*.ttf"]
