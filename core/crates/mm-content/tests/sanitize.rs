@@ -522,8 +522,13 @@ fn a_cells_end_closes_what_is_dropped_in_it() {
         ("<table><tr><td><form>a<td>b</td></tr></table>c", "<table><tr><td><td>b</td></tr></table>c"),
         ("<table><tr><td><button>a<tr><td>b</td></tr></table>c", "<table><tr><td><tr><td>b</td></tr></table>c"),
         ("<table><tr><td><svg>a</tr>b</table>c", "<table><tr><td></tr>b</table>c"),
-        ("<table><tr><td><svg>a<td>b</td></tr></table>c", "<table><tr><td></td></tr></table>c"),
-        ("<table><tr><td><math>a<tr><td>b</td></tr></table>c", "<table><tr><td></td></tr></table>c"),
+    ]);
+    // There the start tag opens an element of theirs, and the end tag closes that first: a later end tag of the table
+    // closes the cell.
+    shows(&[
+        ("<table><tr><td><svg>a<td>b</td></tr></table>c", "<table><tr><td></tr></table>c"),
+        ("<table><tr><td><math>a<tr><td>b</td></tr></table>c", "<table><tr><td></table>c"),
+        ("<table><tr><td><svg><td>a</td>b</svg>c</td></tr></table>d", "<table><tr><td>c</td></tr></table>d"),
     ]);
     // A table of its own stands between: the cell's end tag in it ends nothing.
     shows(&[(
