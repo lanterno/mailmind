@@ -38,8 +38,9 @@ opened there is read to its oldest message. Opening an Inbox whose first scan ha
   in seconds while the account is busy, and a person's own change still goes first. `Wait::For` refuses with `Busy` a job not let in by then, and it never runs.
   A job that waits on a gate from inside a job is refused (`Refused::Nested`) instead of hanging; one that
   takes another account's gate with `Wait::Not` may. A person's move tried after its answer yields first
-  (`Gates::run_yielding`): for `MailCommands::YIELD` it stands aside for every job, then waits in the place it asked
-  in, its `Wait` counted from then. An Undo entry that names no account (a snooze) asks no
+  (`Gates::run_yielding`): it waits in the place it asked in from the start, but for `MailCommands::YIELD` it stands
+  aside for a job a person waits on (`Interactive`), while background work asking then waits behind it or is turned
+  away, and its `Wait` counts from the end of the yield. An Undo entry that names no account (a snooze) asks no
   server and takes no gate.
 - Tests ask `Gates::held(account)`, and hold the gate on a thread of their own, which runs a job like any caller
   (`mm-server/tests/gates.rs`). A `Fault` with `stall` set black-holes a command of the fake IMAP server

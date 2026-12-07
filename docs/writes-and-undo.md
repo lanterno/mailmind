@@ -14,8 +14,8 @@
   `status: accepted` and whether Undo can take it back, and `Filing::try_accepted` tries it after, as work the request
   set going (`Work::spawn`, which a stop and a test's `settle` wait for). That try (`MailCommands::submit_after_answer`)
   waits behind what a person waits for on the gate (`Priority::AfterUser`), so a body read already waiting for the gate
-  goes first, and the request's first try leaves the gate to any job for `MailCommands::YIELD` (300 ms) before it asks
-  (`Gates::run_yielding`), so the next message's body, asked as the answer comes, is read before the try rather than
+  goes first, and the request's first try leaves the gate to a job a person waits on for `MailCommands::YIELD` (300 ms) before it
+  takes it, keeping its place ahead of background work (`Gates::run_yielding`), so the next message's body, asked as the answer comes, is read before the try rather than
   after its whole exchange with the server; the request's other tries follow it with no pause. It tells what became of
   it through the events the clients read: a landing as `commands-changed`, a wait as `outbox` (the tray), and a refusal
   as `commands-changed` with `given_back: {op, why}`, the tray's words, which the page says in a toast and the Mac and
