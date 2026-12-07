@@ -155,6 +155,25 @@ def test_it_is_what_the_sanitizer_left(app, world):
         assert got.startswith("<!doctype html>")
 
 
+def mail(subject, body, ctype="text/html"):
+    return (f"From: Lantern Weekly <news@lantern.example.test>\r\nTo: Ada Park <ada@example.test>\r\nSubject: {subject}\r\n"
+            f"Date: Sun, 01 Nov 2026 09:00:00 +0000\r\nMessage-ID: <{subject.replace(' ', '-')}@lantern.example.test>\r\n"
+            f"MIME-Version: 1.0\r\nContent-Type: {ctype}; charset=utf-8\r\n\r\n{body}").encode()
+
+
+@pytest.mark.parametrize("subject,body,ctype,designed", [
+    ("A newsletter", '<table width="600" bgcolor="#f4efe6"><tr><td>This week</td></tr></table>', "text/html", True),
+    ("A sale", '<style>.card{padding:8px}</style><div class="card">Sale</div>', "text/html", True),
+    ("A letter", "<div>See you on <b>Saturday</b>.</div>", "text/html", False),
+    ("A plain note", '<table width="600"> is only text here', "text/plain", False),
+    # The sanitizer takes a script's tag out and keeps its words as text: what was taken out lays nothing out.
+    ("A hostile one", '<script>document.write("<center>")</script><p>Hello</p>', "text/html", False),
+])
+def test_the_reader_is_told_whether_the_sender_laid_the_mail_out(app, world, subject, body, ctype, designed):
+    _, key = delivered(world, mail(subject, body, ctype))
+    assert opened(app, key).json["designed"] is designed
+
+
 def test_an_inline_image_comes_inside_it_once_images_are_asked_for(app, world):
     key = world.key("ada-inbox-11-html-cid.eml")
     assert b"data:image/png;base64," not in document(app, key, images="0").body
