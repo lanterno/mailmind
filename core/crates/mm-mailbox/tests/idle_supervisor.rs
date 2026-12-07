@@ -472,6 +472,22 @@ fn a_worker_rests_twice_as_long_each_time_up_to_the_longest() {
 }
 
 #[test]
+fn only_a_worker_serving_on_a_connection_counts_as_holding_one() {
+    let b = build(&["a", "b"]);
+    *b.w.never_ready.lock().unwrap() = BTreeSet::from(["b".to_owned()]);
+    started(&b, AN_HOUR);
+    until(|| b.w.serving("a"));
+    // b's connection never did: its worker ended, and holds none.
+    until(|| b.sup.watching() == watching(&[("a", true), ("b", false)]));
+    assert_eq!(b.sup.serving(), 1);
+    // a's connection fails before it served a while: its worker rests an hour, with none open.
+    b.w.line_of("a", 0).drop_it();
+    until(|| b.w.said() == ["failed a OSError"]);
+    assert_eq!(b.sup.watching(), watching(&[("a", true), ("b", false)]), "a's worker still runs");
+    assert_eq!(b.sup.serving(), 0);
+}
+
+#[test]
 fn a_connection_that_serves_starts_the_rests_over() {
     let b = build(&["a"]);
     *b.w.refuse_connect.lock().unwrap() = 3;

@@ -214,7 +214,7 @@ fn the_debug_route_says_how_the_kept_connections_stand() {
     assert!(first["age"].as_f64().unwrap() >= 0.0);
     let counters = &pool["counters"];
     assert_eq!((&counters["created"], &counters["discard_dirty"]), (&json!(2), &json!(0)), "{pool}");
-    // IDLE's connections, one an account at most.
-    assert!(pool["idle"].as_u64().is_some_and(|idle| idle <= 1), "{pool}");
+    // This server offers no IDLE: Ada's worker holds no connection in it.
+    assert_eq!(pool["idle"], json!(0), "{pool}");
     host.close();
 }

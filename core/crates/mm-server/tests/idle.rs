@@ -28,6 +28,7 @@ use rcgen::{CertificateParams, KeyPair};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde_json::{Map, Value, json};
+use tower_service::Service;
 
 const ADA: &str = "ada@example.test";
 const BEA: &str = "bea@example.test";
@@ -421,6 +422,17 @@ impl World {
         self.watching().into_iter().map(|(k, _)| k).collect()
     }
 
+    /// How many IDLE connections `/api/debug/pool` says the workers hold.
+    fn pool_idle(&self) -> u64 {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let mut routes = mm_server::routes::router(self.app.clone());
+        let asked = axum::http::Request::get("/api/debug/pool").body(axum::body::Body::empty()).unwrap();
+        let answered = runtime.block_on(routes.call(asked)).unwrap();
+        assert_eq!(answered.status(), 200);
+        let body = runtime.block_on(axum::body::to_bytes(answered.into_body(), 1 << 20)).unwrap();
+        serde_json::from_slice::<Value>(&body).unwrap()["idle"].as_u64().unwrap()
+    }
+
     fn edit(&self, body: Value) {
         self.app.connections.edit(&object(body)).unwrap();
     }
@@ -447,6 +459,7 @@ fn start_watches_every_account() {
     w.start(quick());
     w.all_idling(&[ADA, BEA, CY]);
     assert_eq!(w.watching(), watched(&[(ADA, true), (BEA, true), (CY, true)]));
+    assert_eq!(w.pool_idle(), 3, "the debug route counts each connection in IDLE");
     // Logged in as every session is, its INBOX selected, then IDLE.
     assert_eq!(w.imap.idle_connection(ADA), ["LOGIN", "SELECT", "IDLE"]);
 }
@@ -506,6 +519,9 @@ fn an_idle_whose_server_went_away_says_so_at_once_and_clears_once_it_answers() {
         frames.contains(said)
     });
     assert_eq!(frames.matches("event: sync-trouble").count(), 1, "said once, however often it tries");
+    // Ada's worker still runs, resting between tries with no connection: the debug route counts Bea's alone.
+    assert_eq!(w.watching(), watched(&[(ADA, true), (BEA, true)]));
+    assert_eq!(w.pool_idle(), 1);
     assert!(!w.app.syncing.status().unwrap().contains_key(BEA));
     // The server answers again: IDLE's connection asks for a sync, which ends the trouble.
     w.imap.back(ADA);
