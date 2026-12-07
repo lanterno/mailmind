@@ -79,6 +79,9 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     var upcoming by mutableStateOf<List<JSONObject>>(emptyList())
         private set
 
+    var thread by mutableStateOf<List<JSONObject>>(emptyList())
+        private set
+
     private val worker = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private var cleared = false
@@ -166,6 +169,57 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         accounts = it
         notice = "Account added. Refresh Inbox to check for mail."
         after()
+    }
+
+    fun testSavedAccount(account: MailAccount) = withMail({ testSavedAccount(account.email) }) {
+        notice = "Connection successful."
+    }
+
+    fun editAccount(account: MailAccount, password: String, after: () -> Unit) = withMail({
+        editAccount(account, password)
+        accounts()
+    }) {
+        accounts = it
+        notice = "Account settings saved."
+        after()
+    }
+
+    fun deleteAccount(email: String, deleteMail: Boolean, after: () -> Unit) = withMail({
+        deleteAccount(email, deleteMail)
+        accounts() to page("", null, null, 0)
+    }) { (available, current) ->
+        accounts = available
+        folderAccount = null
+        folderRole = null
+        folder = null
+        query = ""
+        page = current
+        notice = "Account removed."
+        after()
+    }
+
+    fun createFolder(account: String, name: String) = withMail({
+        createFolder(account, name)
+        folders(account)
+    }) {
+        folders = it
+        notice = "Folder created."
+    }
+
+    fun renameFolder(account: String, folder: String, name: String) = withMail({
+        renameFolder(account, folder, name)
+        folders(account)
+    }) {
+        folders = it
+        notice = "Folder renamed."
+    }
+
+    fun deleteFolder(account: String, folder: String, confirm: Boolean) = withMail({
+        deleteFolder(account, folder, confirm)
+        folders(account)
+    }) {
+        folders = it
+        notice = "Folder deleted."
     }
 
     fun read(row: MailRow, draft: Boolean = false) {
@@ -291,6 +345,11 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         reader = it
     }
 
+    fun loadThread(row: MailRow, after: () -> Unit) = withMail({ thread(row) }) {
+        thread = it
+        after()
+    }
+
     fun closeReader() {
         formatted = null
         reader = null
@@ -361,6 +420,21 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
                 else -> subject
             },
         )
+    }
+
+    fun composeLink(link: android.net.MailTo): Boolean {
+        val account = accounts.firstOrNull { !it.disabled } ?: return false
+        if (composition != null) return false
+        composition = Composition(
+            idempotencyKey = UUID.randomUUID().toString(),
+            account = account.email,
+            to = link.to.orEmpty(),
+            cc = link.cc.orEmpty(),
+            bcc = link.headers["bcc"].orEmpty(),
+            subject = link.subject.orEmpty(),
+            text = link.body.orEmpty(),
+        )
+        return true
     }
 
     fun changeComposition(value: Composition) {

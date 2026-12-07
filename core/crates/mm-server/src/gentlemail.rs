@@ -88,6 +88,7 @@ use mm_store::Database;
 use mm_store::gentlemail::{self as gentlemail_ids, Listed};
 use serde_json::json;
 use sha2::{Digest, Sha256};
+#[cfg(any(test, target_os = "macos"))]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 const INVALID: ServerError = ServerError::Refused("InvalidGentleMailResponse");
@@ -183,6 +184,7 @@ fn digest_of(message_id: &str) -> [u8; 32] {
 
 /// Where the connection kept `account`'s numbers before migration 53: a plain SQLite file of its own, named for the
 /// SHA-256 of the service's host and the address, in `root`. None when the account names no host the service may be.
+#[cfg(any(test, target_os = "macos"))]
 fn old_ids_file(root: &Path, account: &Account) -> Option<PathBuf> {
     let host = service_host(account.host.as_str())?;
     let identity = format!("{host}\n{}", account.email);
@@ -193,6 +195,7 @@ fn old_ids_file(root: &Path, account: &Account) -> Option<PathBuf> {
 /// Each GentleMail account's numbers and Message-IDs, from the plain file its connection kept them in before migration
 /// 53, carried into the database once and the file deleted, as the app starts. A file that can't be carried is left
 /// for the next start, and the log says so by its count alone.
+#[cfg(target_os = "macos")]
 pub(crate) fn import_old_ids(directory: &Directory, database: &Database) {
     let (Some(root), Ok(accounts)) = (crate::environment::gentlemail_mapping_dir(), directory.accounts()) else {
         return;
@@ -201,6 +204,7 @@ pub(crate) fn import_old_ids(directory: &Directory, database: &Database) {
 }
 
 /// `import_old_ids` for `accounts`, with the old files in `root`: how many were left for the next start.
+#[cfg(any(test, target_os = "macos"))]
 fn import_old_ids_from(root: &Path, accounts: &[Account], database: &Database) -> usize {
     let mut left = 0;
     for account in accounts.iter().filter(|a| a.kind == "gentlemail") {

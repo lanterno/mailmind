@@ -167,7 +167,7 @@ impl From<LoginTrouble> for Refused {
 impl LoginProbe for ServerProbe {
     /// Whatever the hold says, since someone asked, and counted as any login is (`try_login`).
     fn saved(&self, account: &Account, timeout: Duration) -> Result<(), LoginTrouble> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "android"))]
         if account.kind == "gentlemail" {
             let key = self.login.directory.password(account).map_err(|f| LoginTrouble(f.class))?;
             return crate::gentlemail::Client::for_host(account.host.as_str(), key)
@@ -181,7 +181,7 @@ impl LoginProbe for ServerProbe {
 
     /// Where the draft was typed: no hold is asked or told (`session_for`).
     fn draft(&self, draft: &Draft, timeout: Duration) -> Result<(), LoginTrouble> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "android"))]
         if draft.gentlemail {
             let client = crate::gentlemail::Client::for_host(
                 draft.host.as_deref(),

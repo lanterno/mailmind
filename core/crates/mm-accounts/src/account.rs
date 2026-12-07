@@ -228,7 +228,7 @@ impl Account {
             Some(Value::String(t)) => t.clone(),
             _ => "imap".to_owned(),
         };
-        if kind == "gentlemail" && !cfg!(target_os = "macos") {
+        if kind == "gentlemail" && !cfg!(any(target_os = "macos", target_os = "android")) {
             return None;
         }
         Some(Account {
@@ -401,8 +401,8 @@ pub fn validate_new(entry: &Map<String, Value>) -> Result<(), Problem> {
     let Some(kind) = kind else {
         return Err(Problem::refused("type must be gmail, imap, or proton"));
     };
-    if kind == "gentlemail" && !cfg!(target_os = "macos") {
-        return Err(Problem::refused("GentleMail accounts require macOS"));
+    if kind == "gentlemail" && !cfg!(any(target_os = "macos", target_os = "android")) {
+        return Err(Problem::refused("GentleMail accounts require macOS or Android"));
     }
     let host = match entry.get("host") {
         Some(v) if truthy(v) => match v {

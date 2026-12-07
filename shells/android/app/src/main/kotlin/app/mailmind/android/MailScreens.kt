@@ -1,6 +1,7 @@
 package app.mailmind.android
 
 import android.net.Uri
+import android.print.PrintManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -44,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -53,6 +56,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 @Composable
 internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
     var section by rememberSaveable { mutableStateOf("mail") }
+    var selectedAccount by rememberSaveable { mutableStateOf<String?>(null) }
     val tools = ToolSection.entries.firstOrNull { it.name == section }
     BackHandler(enabled = section != "mail" || model.reader != null || model.composition != null) {
         if (!model.busy) {
@@ -60,6 +64,8 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                 model.composition != null -> Unit // The composer owns the draft confirmation.
                 model.formatted != null -> model.closeFormatted()
                 model.reader != null -> model.closeReader()
+                section == "account-folders" -> section = "manage-account"
+                section == "manage-account" || section == "ai" -> section = "accounts"
                 else -> section = "mail"
             }
         }
@@ -76,9 +82,22 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                     TextButton(onClick = tryDemo) { Text("Try demo") }
                 }
                 model.composition != null -> Composer(model, checkNotNull(model.composition))
-                section == "accounts" -> Accounts(model, { section = "mail" }, tryDemo) {
-                    model.loadAiSettings()
-                    section = "ai"
+                section == "accounts" -> Accounts(
+                    model,
+                    back = { section = "mail" },
+                    tryDemo = tryDemo,
+                    openAccount = { selectedAccount = it.email; section = "manage-account" },
+                    aiSettings = { model.loadAiSettings(); section = "ai" },
+                )
+                section == "manage-account" -> {
+                    val account = model.accounts.firstOrNull { it.email == selectedAccount }
+                    if (account == null) Header("Accounts") { section = "accounts" }
+                    else ManageAccount(model, account, { section = "accounts" }) {
+                        model.loadFolders(account.email) { section = "account-folders" }
+                    }
+                }
+                section == "account-folders" -> selectedAccount?.let {
+                    ManageFolders(model, it) { section = "manage-account" }
                 }
                 section == "ai" -> AiSettingsScreen(model) { section = "accounts" }
                 section == "outbox" -> Outbox(model) { section = "mail" }
@@ -201,25 +220,44 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, to
 }
 
 @Composable
-private fun Accounts(model: MailModel, back: () -> Unit, tryDemo: () -> Unit, aiSettings: () -> Unit) {
+private fun Accounts(
+    model: MailModel,
+    back: () -> Unit,
+    tryDemo: () -> Unit,
+    openAccount: (MailAccount) -> Unit,
+    aiSettings: () -> Unit,
+) {
     var input by remember { mutableStateOf(AccountInput()) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         Header("Accounts", back)
         for (account in model.accounts) {
-            Text(account.label(), Modifier.padding(vertical = 8.dp))
+            TextButton(onClick = { openAccount(account) }) { Text(account.label()) }
         }
         Text("Add an account", style = MaterialTheme.typography.titleMedium)
         Row {
             TextButton(onClick = { input = input.copy(kind = "gmail") }, enabled = input.kind != "gmail") { Text("Gmail") }
             TextButton(onClick = { input = input.copy(kind = "imap") }, enabled = input.kind != "imap") { Text("Other IMAP") }
+            TextButton(
+                onClick = { input = input.copy(kind = "gentlemail", host = "", password = "") },
+                enabled = input.kind != "gentlemail",
+            ) { Text("GentleMail") }
         }
         MailField(input.email, { input = input.copy(email = it) }, "Email address", KeyboardType.Email)
         OutlinedTextField(
             input.password, { input = input.copy(password = it) }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            label = { Text(if (input.kind == "gmail") "Google app password" else "Password") },
+            label = {
+                Text(when (input.kind) {
+                    "gmail" -> "Google app password"
+                    "gentlemail" -> "Mailbox API key"
+                    else -> "Password"
+                })
+            },
             singleLine = true, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
+        if (input.kind == "gentlemail") {
+            MailField(input.host, { input = input.copy(host = it) }, "GentleMail hostname")
+        }
         if (input.kind == "imap") {
             MailField(input.host, { input = input.copy(host = it) }, "IMAP server")
             MailField(input.imapPort, { input = input.copy(imapPort = it) }, "IMAP port", KeyboardType.Number)
@@ -234,7 +272,8 @@ private fun Accounts(model: MailModel, back: () -> Unit, tryDemo: () -> Unit, ai
                 Text("Use SMTP STARTTLS")
             }
         }
-        val canSubmit = !model.busy && input.email.isNotBlank() && input.password.isNotBlank()
+        val canSubmit = !model.busy && input.email.isNotBlank() && input.password.isNotBlank() &&
+            (input.kind == "gmail" || input.host.isNotBlank())
         Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(onClick = { model.testAccount(input) }, enabled = canSubmit) { Text("Test connection") }
             Button(onClick = { model.addAccount(input, back) }, enabled = canSubmit) { Text("Add account") }
@@ -250,6 +289,9 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
     var snoozing by remember { mutableStateOf(false) }
     var addingTask by remember { mutableStateOf(false) }
     var showSuggestions by remember { mutableStateOf(false) }
+    var showThread by remember { mutableStateOf(false) }
+    var find by remember { mutableStateOf(false) }
+    var term by rememberSaveable { mutableStateOf("") }
     var taskTitle by rememberSaveable { mutableStateOf("") }
     var taskDue by rememberSaveable { mutableStateOf("") }
     var move by remember { mutableStateOf(false) }
@@ -277,6 +319,14 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
             TextButton(onClick = { model.compose("reply") }, enabled = !model.busy) { Text("Reply") }
             TextButton(onClick = { actions = true }, enabled = !model.busy) { Text("Message actions") }
         }
+        Row {
+            if (row.threadId.isNotBlank()) {
+                TextButton(onClick = { model.loadThread(row) { showThread = true } }, enabled = !model.busy) {
+                    Text("Conversation")
+                }
+            }
+            TextButton(onClick = { find = !find }) { Text("Find in message") }
+        }
         if (mail.hasHtml) {
             TextButton(onClick = model::showFormatted, enabled = !model.busy) { Text("View formatted message") }
         }
@@ -300,10 +350,26 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
             Text(summary)
         }
         HorizontalDivider()
-        Text(
-            mail.text.ifBlank { if (mail.hasHtml) "Open the formatted message to read it." else "This message has no text." },
-            Modifier.padding(vertical = 16.dp),
-        )
+        if (find) MailField(term, { term = it }, "Find text")
+        val body = mail.text.ifBlank {
+            if (mail.hasHtml) "Open the formatted message to read it." else "This message has no text."
+        }
+        val fill = MaterialTheme.colorScheme.tertiaryContainer
+        val ink = MaterialTheme.colorScheme.onTertiaryContainer
+        val highlighted = remember(body, term, find, fill, ink) {
+            buildAnnotatedString {
+                append(body)
+                if (find && term.isNotBlank()) {
+                    var offset = body.indexOf(term, ignoreCase = true)
+                    while (offset >= 0) {
+                        val end = offset + term.length
+                        addStyle(SpanStyle(color = ink, background = fill), offset, end)
+                        offset = body.indexOf(term, end, ignoreCase = true)
+                    }
+                }
+            }
+        }
+        Text(highlighted, Modifier.padding(vertical = 16.dp))
         for (part in mail.attachments) {
             TextButton(
                 onClick = { attachment = part; save.launch(part.filename) },
@@ -347,6 +413,16 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
             TextButton(onClick = { snoozing = false; model.attention(row, AttentionAction.SNOOZE, value) }) {
                 Text(title)
             }
+        }
+    }
+    if (showThread) Picker("Conversation", { showThread = false }) {
+        for (message in model.thread) {
+            val label = message.string("subject").ifBlank { "(No subject)" }
+            TextButton(onClick = {
+                showThread = false
+                model.readSource(message.put("account", row.account))
+            }) { Text(label) }
+            Text(message.string("from_name").ifBlank { message.string("from_addr") }, style = MaterialTheme.typography.bodySmall)
         }
     }
     if (showSuggestions) Picker("Dates and tasks", { showSuggestions = false }) {
@@ -413,7 +489,28 @@ private fun FormattedMail(html: String, back: () -> Unit) {
         }
     }
     DisposableEffect(view) { onDispose { view.destroy() } }
+    var find by remember { mutableStateOf(false) }
+    var term by rememberSaveable { mutableStateOf("") }
     Header("Formatted message", back)
+    Row(Modifier.padding(horizontal = 12.dp)) {
+        TextButton(onClick = {
+            find = !find
+            if (!find) view.clearMatches()
+        }) { Text("Find") }
+        TextButton(onClick = {
+            context.getSystemService(PrintManager::class.java)
+                ?.print("MailMind message", view.createPrintDocumentAdapter("MailMind message"), null)
+        }) { Text("Print") }
+    }
+    if (find) Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            MailField(term, {
+                term = it
+                if (it.isBlank()) view.clearMatches() else view.findAllAsync(it)
+            }, "Find text")
+        }
+        TextButton(onClick = { view.findNext(true) }, enabled = term.isNotBlank()) { Text("Next") }
+    }
     key(html) {
         AndroidView(
             factory = {
@@ -586,4 +683,4 @@ private fun Feedback(words: String?, error: Boolean, dismiss: () -> Unit) {
     }
 }
 
-private fun MailAccount.label(): String = if (alias.isBlank()) email else "$alias · $email"
+internal fun MailAccount.label(): String = if (alias.isBlank()) email else "$alias · $email"

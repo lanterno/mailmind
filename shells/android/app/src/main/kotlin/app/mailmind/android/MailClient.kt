@@ -28,6 +28,7 @@ internal data class MailRow(
     val date: String,
     val seen: Boolean,
     val flagged: Boolean,
+    val threadId: String,
 ) {
     constructor(row: JSONObject) : this(
         Copy(row),
@@ -35,12 +36,19 @@ internal data class MailRow(
         row.string("from_name").ifBlank { row.string("from_addr") },
         row.string("subject").ifBlank { "(No subject)" },
         row.string("snippet"), row.string("when"), row.getBoolean("seen"), row.getBoolean("flagged"),
+        row.string("thread_id"),
     )
 }
 
 internal data class MailPage(val rows: List<MailRow>, val hasMore: Boolean)
-internal data class MailFolder(val name: String, val role: String)
-internal data class MailAccount(val email: String, val alias: String, val kind: String, val disabled: Boolean)
+internal data class MailFolder(val name: String, val role: String, val changeable: Boolean)
+internal data class MailAccount(
+    val email: String,
+    val alias: String,
+    val kind: String,
+    val disabled: Boolean,
+    val signature: String,
+)
 internal data class Attachment(val part: String, val filename: String)
 internal data class OpenMail(
     val text: String,
@@ -70,6 +78,7 @@ internal data class AccountInput(
             .put("email", email.trim())
             .put("type", kind)
             .put("credential", JSONObject().put("style", "keychain").put("value", password))
+        if (kind == "gentlemail") fields.put("host", host.trim())
         if (kind == "imap") {
             val imap = imapPort.toIntOrNull()?.takeIf { it in 1..65535 }
             val smtp = smtpPort.toIntOrNull()?.takeIf { it in 1..65535 }
@@ -122,12 +131,15 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
     }
 
     fun accounts(): List<MailAccount> = get("/api/accounts").objects("accounts").map {
-        MailAccount(it.getString("email"), it.string("alias"), it.getString("type"), it.getBoolean("disabled"))
+        MailAccount(
+            it.getString("email"), it.string("alias"), it.getString("type"),
+            it.getBoolean("disabled"), it.string("signature"),
+        )
     }
 
     fun folders(account: String): List<MailFolder> =
         get("/api/folders", mapOf("account" to account)).objects("folders").map {
-            MailFolder(it.getString("name"), it.getString("role"))
+            MailFolder(it.getString("name"), it.getString("role"), it.optBoolean("changeable"))
         }
 
     fun page(query: String, folder: String?, account: String?, offset: Int): MailPage {
@@ -154,6 +166,9 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
         )
     }
 
+    fun thread(row: MailRow) = get("/api/thread", mapOf("account" to row.account, "thread_id" to row.threadId))
+        .objects("items")
+
     fun formatted(copy: Copy): String =
         request("GET", "/api/message/body.html", copy.query()).body.toString(Charsets.UTF_8)
 
@@ -169,6 +184,38 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
 
     fun add(input: AccountInput) {
         post("/api/accounts/add", input.body())
+    }
+
+    fun testSavedAccount(email: String) {
+        val reply = post("/api/accounts/test", JSONObject().put("email", email))
+        if (!reply.optBoolean("connect")) {
+            throw MailProblem(reply.string("says").ifBlank { "The connection test failed." })
+        }
+    }
+
+    fun editAccount(account: MailAccount, password: String) {
+        val fields = JSONObject().put("email", account.email).put("alias", account.alias.trim())
+            .put("signature", account.signature).put("disabled", account.disabled)
+        if (password.isNotBlank()) {
+            fields.put("credential", JSONObject().put("style", "keychain").put("value", password))
+        }
+        post("/api/accounts/edit", fields)
+    }
+
+    fun deleteAccount(email: String, deleteMail: Boolean) {
+        post("/api/accounts/delete", JSONObject().put("email", email).put("delete_mail", deleteMail))
+    }
+
+    fun createFolder(account: String, name: String) {
+        post("/api/folders/create", JSONObject().put("account", account).put("name", name))
+    }
+
+    fun renameFolder(account: String, folder: String, name: String) {
+        post("/api/folders/rename", JSONObject().put("account", account).put("folder", folder).put("name", name))
+    }
+
+    fun deleteFolder(account: String, folder: String, confirm: Boolean) {
+        post("/api/folders/delete", JSONObject().put("account", account).put("folder", folder).put("confirm", confirm))
     }
 
     fun refresh() = post("/api/refresh", JSONObject())

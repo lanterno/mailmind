@@ -67,7 +67,7 @@ pub(crate) struct SmtpTransport {
     pub(crate) directory: Arc<Directory>,
     pub(crate) outside: Arc<dyn Outside>,
     /// The database, where a GentleMail account's connection finds the message a reply answers.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "macos", target_os = "android")), allow(dead_code))]
     pub(crate) database: Arc<Database>,
     pub(crate) read_only: bool,
     /// A webmail person's tokens; None on the desktop.
@@ -100,7 +100,7 @@ impl Transport for SmtpTransport {
             return Err(NotSent { said: error.said(), permanent: false, unanswered: false });
         }
         let Ok(Some(account)) = self.directory.get(email) else { return Err(SEND_FAILED) };
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "android"))]
         if account.kind == "gentlemail" {
             return crate::gentlemail::send(
                 &account,
