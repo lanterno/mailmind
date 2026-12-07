@@ -8,3 +8,5 @@ ffi_module_filename = "MailMindCoreFFI"
 [bindings.kotlin]
 package_name = "app.mailmind.core"
 cdylib_name = "mailmind_core"
+# Kotlin's generated AutoCloseable.close() drops the host, whose Rust Drop already shuts it down.
+exclude = ["CoreHost.close"]

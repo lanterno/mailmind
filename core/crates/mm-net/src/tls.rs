@@ -61,7 +61,32 @@ pub fn config(loopback: bool) -> Result<Arc<ClientConfig>, Lost> {
         return pinned_after().map_err(|_| Lost("TlsError"));
     }
     static SYSTEM: OnceLock<Result<Arc<ClientConfig>, Lost>> = OnceLock::new();
-    SYSTEM.get_or_init(|| verified(rustls_native_certs::load_native_certs().certs)).clone()
+    SYSTEM.get_or_init(|| verified(system_roots())).clone()
+}
+
+#[cfg(not(target_os = "android"))]
+fn system_roots() -> Vec<CertificateDer<'static>> {
+    rustls_native_certs::load_native_certs().certs
+}
+
+#[cfg(target_os = "android")]
+fn system_roots() -> Vec<CertificateDer<'static>> {
+    use rustls::pki_types::pem::PemObject;
+
+    // Newer Android versions ship the system roots with Conscrypt; older ones keep them under /system.
+    for directory in ["/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"] {
+        let Ok(entries) = std::fs::read_dir(directory) else { continue };
+        let roots: Vec<_> = entries
+            .flatten()
+            .filter_map(|entry| CertificateDer::pem_file_iter(entry.path()).ok())
+            .flatten()
+            .filter_map(Result::ok)
+            .collect();
+        if !roots.is_empty() {
+            return roots;
+        }
+    }
+    Vec::new()
 }
 
 /// TLS that verifies a server's certificate on `roots` alone. `config` gives it the system's; a test gives it a

@@ -143,6 +143,22 @@ pub struct CoreHost {
     inner: mm_host::Host,
 }
 
+#[cfg(feature = "android-host")]
+#[uniffi::export]
+impl CoreHost {
+    /// Open an Android profile with its platform credential store.
+    #[uniffi::constructor]
+    pub fn open_device(
+        folder: String,
+        credentials: Arc<dyn crate::device::DeviceCredentials>,
+    ) -> Result<Arc<CoreHost>, HostProblem> {
+        mm_host::log_panics();
+        let inner = mm_host::Host::open_device(folder.into(), Arc::new(crate::device::DeviceKeychain(credentials)))
+            .map_err(|not| HostProblem::NotOpened { why: not.why, kind: not.kind.into() })?;
+        Ok(Arc::new(CoreHost { inner }))
+    }
+}
+
 #[uniffi::export]
 impl CoreHost {
     /// Open `home`: its database made or upgraded, the app assembled and its background workers started. It reads
