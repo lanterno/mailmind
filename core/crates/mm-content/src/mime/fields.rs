@@ -194,10 +194,10 @@ static NONCONTENT: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         .collect()
 });
 /// What an opening cut off part way leaves unfinished at its end, once every finished block and comment is gone: a
-/// script, style, title or noscript block, a comment, or a tag. None of it is text. A head left open is not: its end
-/// tag may be left out, so what follows it can be the body.
+/// script, style, title, noembed or noframes block, a comment, or a tag. None of it is text. A head left open is not:
+/// its end tag may be left out, so what follows it can be the body; nor a noscript, whose text the reader shows.
 static UNFINISHED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?is)(<(script|style|title|noscript)\b|<!--|<[a-z/!][^>]*\z).*\z")
+    Regex::new(r"(?is)(<(script|style|title|noembed|noframes)\b|<!--|<[a-z/!][^>]*\z).*\z")
         .expect("a pattern written in this crate compiles")
 });
 pub(super) static COMMENT: LazyLock<Regex> =
