@@ -90,6 +90,11 @@ pub enum Pin {
     Other,
     /// No account is saved under that address, as for a draft being tried: nothing is pinned for it.
     NoAccount,
+    /// The install's own mailbox, which provisioning wrote: nothing is pinned for it. Its server is the one the install
+    /// names (MAILMIND_MAIL_HOST), reached on this machine as the install reaches its sign-in's back channel, in the
+    /// clear; and the certificate Stalwart shows there changes at each of its starts (one it makes for itself, with
+    /// no certificate of Let's Encrypt's) and at each renewal, so a pin would cut every person off at the next.
+    Install,
 }
 
 /// What the page names each account by, for every entry with an address, disabled ones too, so mail stored before
@@ -391,13 +396,16 @@ impl Directory {
     }
 
     /// The certificate pinned for `email` at `endpoint`, against `seen`: the one pinned before, or `seen`, pinned now
-    /// on first use, which writes the file.
+    /// on first use, which writes the file. The install's own mailbox pins nothing (`Pin::Install`).
     pub fn tls_pin(&self, email: &str, endpoint: &str, seen: &str) -> Result<Pin, Fault> {
         let same = |pinned: &Value| if pinned.as_str() == Some(seen) { Pin::Kept } else { Pin::Other };
         let mut raw = self.file.read()?;
         let Some(entry) = account::find(&mut raw, email) else {
             return Ok(Pin::NoAccount);
         };
+        if account::provisioned(entry) {
+            return Ok(Pin::Install);
+        }
         if let Some(pinned) = entry.get("tls_pins").and_then(|pins| pins.get(endpoint)).filter(|p| truthy(p)) {
             return Ok(same(pinned));
         }

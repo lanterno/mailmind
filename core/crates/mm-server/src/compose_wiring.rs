@@ -125,7 +125,7 @@ impl Transport for SmtpTransport {
             if loopback {
                 let seen = tls_pin::fingerprint(server.certificate());
                 let pin = self.directory.tls_pin(&account.email, &tls_pin::endpoint(&host, port), &seen);
-                if !matches!(pin, Ok(Pin::Kept | Pin::NoAccount)) {
+                if !matches!(pin, Ok(Pin::Kept | Pin::NoAccount | Pin::Install)) {
                     return Err(SEND_FAILED);
                 }
             }
