@@ -7,7 +7,10 @@
 //! at a time, newest first, each step giving way to a sync that read the folder afresh meanwhile.
 //!
 //! A message's text comes from its first `HEAD_BYTES` (`BODY.PEEK[]<0.65536>`), so no attachment is downloaded for a
-//! snippet. An opening that holds the whole message is kept as its body, with its row in the step's transaction, as
+//! snippet. Of mail older than `RECENT` by its Date, which nothing summarizes unasked, a sync reads only the first
+//! `OLDER_HEAD_BYTES` (`BODY.PEEK[]<0.16384>`), enough for its preview: one cut off before any of its text is read
+//! again as far as recent mail is. Undo reads what it brings back as recent mail, whatever its age. An opening that
+//! holds the whole message is kept as its body, with its row in the step's transaction, as
 //! opening it would keep it: search finds what it says, opening it asks no server, and the body backfill never fetches
 //! it again. One cut off keeps only its snippet, and waits for the backfill or to be opened. The whole of one cut off
 //! is fetched only for an invite, which is kept as its body so Today & next finds it. A message whose opening the
@@ -52,6 +55,13 @@ const TIMEOUT_SECONDS: u64 = 60;
 pub const FLAG_BATCH: usize = 500;
 /// How much of a message a sync reads for its text: the rest, attachments mostly, waits to be opened.
 pub const HEAD_BYTES: u32 = 65_536;
+/// How much a sync reads of a message older than `RECENT`: its header block and the start of its text, enough for
+/// its preview. The rest waits for the body backfill or to be opened.
+pub const OLDER_HEAD_BYTES: u32 = 16_384;
+/// How old a message is, in seconds by its Date, before a sync reads only `OLDER_HEAD_BYTES` of it: thirty days, as
+/// far back as the AI summarizes in the background (the Assistant's `RECENT_DAYS`). Mail older than that is summarized
+/// only when a person asks.
+pub const RECENT: i64 = 30 * 86_400;
 
 /// Why a sync didn't finish: the server, or the store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,6 +171,28 @@ fn may_hold_invite(head: &[u8]) -> bool {
     [&b"text/calendar"[..], b"application/ics", b".ics"]
         .iter()
         .any(|said| lower.windows(said.len()).any(|w| w == *said))
+}
+
+/// Whether an opening of the first `asked` bytes may have left some of its message out: it is that long.
+fn cut_off(head: &[u8], asked: u32) -> bool {
+    head.len() >= usize::try_from(asked).unwrap_or(usize::MAX)
+}
+
+/// The first `bytes` of each of `uids` the server sends (`MailServer::heads`), none asked for where there are none.
+/// A FETCH it refuses leaves them with no text; a connection lost part way stores nothing of the step, which is read
+/// again, rather than its mail with no text.
+fn openings(s: &mut dyn MailServer, uids: &[u32], bytes: u32) -> Result<BTreeMap<u32, Vec<u8>>, SyncError> {
+    if uids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    match s.heads(uids, bytes) {
+        Ok(heads) => Ok(heads),
+        Err(e) if e.is_unreachable() => Err(e.into()),
+        Err(e) => {
+            log::warning(TAG, "a body fetch was refused", &[], Some(e.class()));
+            Ok(BTreeMap::new())
+        }
+    }
 }
 
 /// The headers of `uids` a server will send, for a read of older mail: a FETCH it refuses is asked again a message at a
@@ -470,37 +502,62 @@ impl Ingest {
                 body: None,
             })
             .collect();
-        let wanted: Vec<u32> = fetched
+        // Mail past `RECENT` has a smaller opening read, but for what Undo brings back, which shows as it did before
+        // it left. A Date that won't read says nothing of its age.
+        let older_than = self.clock.now().whole_seconds().saturating_sub(RECENT);
+        let (mut recent, mut older) = (Vec::new(), Vec::new());
+        for f in fetched
             .iter()
             .filter(|f| sync_plan::reads_text(pass.with_body, pass.restoring, f.verdict.is_junk, &f.flags))
-            .map(|f| f.uid)
-            .collect();
-        if wanted.is_empty() {
+        {
+            if !pass.restoring && f.fields.ts != 0 && f.fields.ts < older_than {
+                older.push(f.uid);
+            } else {
+                recent.push(f.uid);
+            }
+        }
+        if recent.is_empty() && older.is_empty() {
             return Ok(fetched);
         }
-        let mut heads = match s.heads(&wanted, HEAD_BYTES) {
-            Ok(heads) => heads,
-            // A connection lost part way stores nothing of the step, which is read again, rather than its mail with
-            // no text.
-            Err(e) if e.is_unreachable() => return Err(e.into()),
-            Err(e) => {
-                log::warning(TAG, "a body fetch was refused", &[], Some(e.class()));
-                BTreeMap::new()
+        let mut heads: BTreeMap<u32, (Vec<u8>, u32)> =
+            openings(s, &recent, HEAD_BYTES)?.into_iter().map(|(uid, head)| (uid, (head, HEAD_BYTES))).collect();
+        // An older message's opening cut off before any of its text (a long header block, an HTML head and its style)
+        // is read again as far as a recent one's, so its preview says what the message does.
+        let mut texts = BTreeMap::new();
+        let mut again = Vec::new();
+        for (uid, head) in openings(s, &older, OLDER_HEAD_BYTES)? {
+            if cut_off(&head, OLDER_HEAD_BYTES) {
+                let text = mime::text_body(&head);
+                if text.is_empty() {
+                    again.push(uid);
+                } else {
+                    texts.insert(uid, text);
+                }
             }
-        };
+            heads.insert(uid, (head, OLDER_HEAD_BYTES));
+        }
+        for (uid, head) in openings(s, &again, HEAD_BYTES)? {
+            heads.insert(uid, (head, HEAD_BYTES));
+        }
         let now = self.now();
         for f in &mut fetched {
-            let Some(head) = heads.remove(&f.uid) else { continue };
-            f.snippet = mime::text_body(&head);
-            f.body = self.body_of(s, f.uid, head)?.map(|raw| KeptBody::of(raw, now.clone()));
+            let Some((head, asked)) = heads.remove(&f.uid) else { continue };
+            f.snippet = texts.remove(&f.uid).unwrap_or_else(|| mime::text_body(&head));
+            f.body = self.body_of(s, f.uid, head, asked)?.map(|raw| KeptBody::of(raw, now.clone()));
         }
         Ok(fetched)
     }
 
-    /// The whole message to keep as its body, or None: its opening, where that held all of it; or, where it was cut
-    /// off naming a calendar part, the whole message fetched for the invite it carries.
-    fn body_of(&self, s: &mut dyn MailServer, uid: u32, head: Vec<u8>) -> Result<Option<Vec<u8>>, SyncError> {
-        if head.len() < usize::try_from(HEAD_BYTES).unwrap_or(usize::MAX) {
+    /// The whole message to keep as its body, or None: its opening of the first `asked` bytes, where that held all of
+    /// it; or, where it was cut off naming a calendar part, the whole message fetched for the invite it carries.
+    fn body_of(
+        &self,
+        s: &mut dyn MailServer,
+        uid: u32,
+        head: Vec<u8>,
+        asked: u32,
+    ) -> Result<Option<Vec<u8>>, SyncError> {
+        if !cut_off(&head, asked) {
             return Ok((!head.is_empty()).then_some(head));
         }
         if !(mime::has_invite(&head) || may_hold_invite(&head)) {
