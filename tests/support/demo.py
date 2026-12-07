@@ -7,7 +7,7 @@ tests' launcher, with MAILMIND_TEST_LIVE: the system's clock and the background 
 directory that goes when it stops, its database encrypted with a key made for the run (never the Keychain's), the
 accounts' passwords in the tests' stand-in for the Keychain (a file in that directory), and with the suite's tripwire
 on, here and in the server: it refuses the real data files, any host off this machine and the programs that hold your
-credentials. The server says each refusal as "Tripwire: ..." as it stops, though the app swallows the error. Settings
+credentials. Ada's Inbox also has a report with a fictional PDF that draws, for the Document Hub's preview. The server says each refusal as "Tripwire: ..." as it stops, though the app swallows the error. Settings
 finds no model server on this Mac, as the Mac app's demo finds none: the server is told there are none to ask. What a
 send sends lands in the fake SMTP server, and what a filing moves moves on the fake IMAP server.
 
@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
+from email.message import EmailMessage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = os.path.dirname(HERE)
@@ -32,6 +33,7 @@ import guard                                        # noqa: E402
 guard.install()                                     # before the world keeps a password: never in the login Keychain
 
 import fake_keychain                                # noqa: E402
+from fictional_pdf import a_pdf                     # noqa: E402
 from fakes.anthropic_api import FakeAnthropic      # noqa: E402
 from fakes.imap_server import FakeIMAPServer       # noqa: E402
 from fakes.smtp_server import FakeSMTPServer       # noqa: E402
@@ -56,6 +58,20 @@ def populate(server):
         server.add_account(address, kind=kind, folders=extra)
     for name, account, folder, flags, thread in w.MAIL:
         server.deliver(account, folder, moved_up(w.raw(name)), flags=flags, thread_of=moved_up(w.raw(thread)) if thread else None)
+    server.deliver(w.ADA, "INBOX", a_report())
+
+
+def a_report():
+    """A message with a PDF that draws, so the Document Hub's preview shows pages: the corpus's own PDF is a stub that
+    holds the parser's goldens and draws nothing."""
+    m = EmailMessage()
+    m["From"], m["To"], m["Subject"] = "Dee Park <dee@example.test>", w.ADA, "The quarterly report"
+    m["Message-ID"] = "<demo-report@example.test>"
+    m["Date"] = email.utils.format_datetime(datetime.now(timezone.utc))
+    m.set_content("Here is the report, four pages.")
+    m.add_attachment(a_pdf(pages=4, width=420, height=560), maintype="application", subtype="pdf",
+                     filename="quarterly-report.pdf")
+    return m.as_bytes()
 
 
 def interrupted(*_):
