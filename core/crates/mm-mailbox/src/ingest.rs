@@ -7,15 +7,15 @@
 //! at a time, newest first, each step giving way to a sync that read the folder afresh meanwhile.
 //!
 //! A message's text comes from its first `HEAD_BYTES` (`BODY.PEEK[]<0.65536>`), so no attachment is downloaded for a
-//! snippet. Of mail older than `RECENT` by its Date, which nothing summarizes unasked, a sync reads only the first
-//! `OLDER_HEAD_BYTES` (`BODY.PEEK[]<0.16384>`), enough for its preview: one cut off with less of its text than a list
-//! shows, where more may follow, is read again as far as recent mail is. Undo reads what it brings back as recent mail,
-//! whatever its age. An opening that holds the whole message is kept as its body, with its row in the step's
-//! transaction, as opening it would keep it: search finds what it says, opening it asks no server, and the body
-//! backfill never fetches it again. One cut off keeps only its snippet, and waits for the backfill or to be opened. The
-//! whole of one cut off is fetched only for an invite, which is kept as its body so Today & next finds it. A message
-//! whose opening the server won't send costs only its own text, and one whose headers it won't send is left out of a
-//! read of older mail; a connection lost part way stores nothing of the step, which is read again.
+//! snippet. Of mail older than `RECENT` by its Date, which nothing summarizes unasked and Today & next reads no invite
+//! from, a sync reads only the first `OLDER_HEAD_BYTES` (`BODY.PEEK[]<0.16384>`), enough for its preview: one cut off
+//! with less of its text than a list shows, where more may follow, is read again as far as recent mail is. Undo reads
+//! what it brings back as recent mail, whatever its age. An opening that holds the whole message is kept as its body,
+//! with its row in the step's transaction, as opening it would keep it: search finds what it says, opening it asks no
+//! server, and the body backfill never fetches it again. One cut off keeps only its snippet, and waits for the backfill
+//! or to be opened. The whole of one cut off is fetched only for an invite, which is kept as its body so Today & next
+//! finds it. A message whose opening the server won't send costs only its own text, and one whose headers it won't send
+//! is left out of a read of older mail; a connection lost part way stores nothing of the step, which is read again.
 //!
 //! Mail new to the Inbox that MailMind has never seen before is judged by the person's filters as it is stored, and
 //! what they ask is queued for the server (`arrival_flags`).
@@ -59,10 +59,11 @@ pub const HEAD_BYTES: u32 = 65_536;
 /// How much a sync reads of a message older than `RECENT`: its header block and the start of its text, enough for
 /// its preview. The rest waits for the body backfill or to be opened.
 pub const OLDER_HEAD_BYTES: u32 = 16_384;
-/// How old a message is, in seconds by its Date, before a sync reads only `OLDER_HEAD_BYTES` of it: thirty days, as
-/// far back as the AI summarizes in the background (the Assistant's `RECENT_DAYS`). Mail older than that is summarized
-/// only when a person asks.
-pub const RECENT: i64 = 30 * 86_400;
+/// How old a message is, in seconds by its Date, before a sync reads only `OLDER_HEAD_BYTES` of it: sixty days, the
+/// longer of how far back the AI summarizes in the background (the Assistant's `RECENT_DAYS`, thirty) and how far back
+/// Today & next reads invites (the server's `AGENDA_DAYS`), so an invite it can show is fetched whole as it was. Mail
+/// older than that is summarized only when a person asks.
+pub const RECENT: i64 = 60 * 86_400;
 
 /// Why a sync didn't finish: the server, or the store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

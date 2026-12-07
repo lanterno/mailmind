@@ -621,8 +621,10 @@ pub(crate) struct Surroundings {
     folders: Arc<Folders>,
 }
 
-/// The days of mail Today & next reads invites from (`upcoming`'s `days`).
+/// The days of mail Today & next reads invites from (`upcoming`'s `days`). A sync reads as much of mail this recent
+/// as of today's (`ingest::RECENT`), so an invite whose calendar part comes late is fetched whole.
 const AGENDA_DAYS: i64 = 60;
+const _: () = assert!(mm_mailbox::ingest::RECENT >= AGENDA_DAYS * 86_400);
 
 impl Surroundings {
     /// Over the invites stored mail holds, a TZID read in the system's zone database.
