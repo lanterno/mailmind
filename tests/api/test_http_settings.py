@@ -199,6 +199,37 @@ def test_a_sweeps_preview_reads_the_server_until_a_first_scan_has_read_the_inbox
     assert header_reads(world) > since
 
 
+def note(n):
+    """A short unread note from Lin: Inbox mail that is no junk."""
+    return (f"From: Lin Mori <lin@example.test>\r\nTo: Ada Park <{w.ADA}>\r\nSubject: Note {n}\r\n"
+            f"Date: Mon, 02 Nov 2026 09:00:00 +0000\r\nMessage-ID: <note-{n}@example.test>\r\n\r\nNote {n} says hi.\r\n")
+
+
+def test_a_sweeps_preview_follows_marks_another_client_changed_on_older_mail_on_a_server_without_condstore(app, world):
+    """Ada's server keeps no mod-sequences (as Proton Bridge), so a sync can't ask what changed since the last: it reads
+    the marks of her newest 500 stored messages, and of a window of older ones. Five hundred and twenty notes have come
+    since Loom's issue, so it is older than those 500. Another client reads it, then marks it unread again: after each
+    sync the preview, from the stored Inbox, counts it on the side it is now on."""
+    world.server.without.add("CONDSTORE")
+    for n in range(520):
+        world.server.deliver(w.ADA, "INBOX", note(n))
+    app.work("sync", w.ADA, "INBOX")
+
+    def planned():
+        [plan] = app.post("/api/sweep", {"account": w.ADA, "dry_run": True}).json["results"]
+        return {b["bucket"]: b["count"] for b in plan["going"]}.get("newsletters/marketing", 0)
+
+    assert planned() == 0
+    world.server_flags("ada-inbox-03-newsletter.eml", "\\Seen")
+    app.work("sync", w.ADA, "INBOX")
+    assert [r["seen"] for r in world.where("ada-inbox-03-newsletter.eml")["db"]] == [1]
+    assert planned() == 1
+    world.server_flags("ada-inbox-03-newsletter.eml")
+    app.work("sync", w.ADA, "INBOX")
+    assert planned() == 0
+    assert not any("MODSEQ" in c["line"].upper() for c in world.server.commands_for(w.ADA))
+
+
 def test_a_sweep_reads_the_inbox_off_the_server_once_and_moves_what_it_says_is_still_read_and_unstarred(app, world):
     """The preview, from what is stored, says all three junk messages go. Before Confirm, another client stars the CI
     mail and marks the scam unread, and MailMind isn't told: Confirm reads the Inbox off the server, the only time this

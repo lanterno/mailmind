@@ -1,6 +1,7 @@
 //! A sync's step as the store keeps it: its messages and where the sync got to in one transaction, so a first scan
 //! that stops goes on from the last step stored; a step that holds the folder to a place a fresh read has left stores
-//! nothing; and what a first scan has begun counts for opening the folder.
+//! nothing; what a first scan has begun counts for opening the folder; and a window of older mail whose flags a sync
+//! reads again.
 
 #![allow(clippy::unwrap_used)]
 
@@ -192,4 +193,23 @@ fn a_body_a_sync_read_whole_is_kept_with_its_row_and_a_later_sync_that_read_none
     // Synced again with no body read, it keeps the one it has.
     database.store_step(&ada(), "INBOX", &[message(11), message(12)], &place(12, None, None)).unwrap();
     assert_eq!(texts(&database, "cabin"), (vec![(11, cabin, true), (12, None, false)], vec![11]));
+}
+
+#[test]
+fn a_window_of_older_mail_is_the_rows_below_a_uid_newest_first_none_on_its_way_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let database = database(dir.path());
+    database.store_step(&ada(), "INBOX", &messages(1, 10), &place(10, Some(Scan::Whole), None)).unwrap();
+    database
+        .write(|c| {
+            c.execute("UPDATE messages SET pending_removal=1 WHERE account=? AND uid=6", [ADA])?;
+            c.execute("UPDATE messages SET seen=1, flagged=1 WHERE account=? AND uid=5", [ADA])
+        })
+        .unwrap();
+    let window = database.flag_rows_below(ADA, "INBOX", 8, 3).unwrap();
+    assert_eq!(window.iter().map(|r| r.uid).collect::<Vec<_>>(), [7, 5, 4]);
+    assert_eq!(window[1].flags, [1, 1, 0, 0, 0]);
+    assert!(window.iter().all(|r| !r.pending_removal && r.message_id == format!("<note-{}@example.test>", r.uid)));
+    assert!(database.flag_rows_below(ADA, "INBOX", 1, 3).unwrap().is_empty());
+    assert!(database.flag_rows_below(ADA, "Archive", 8, 3).unwrap().is_empty());
 }

@@ -3,7 +3,8 @@
 
 use mm_mailbox::session::Search;
 use mm_mailbox::sync_plan::{
-    CHUNK, CUT, Scan, Step, WHOLE, columns_of, older_steps, plan_flags, plan_folder, reads_bodies, still_to_say,
+    CHUNK, CUT, FLAG_REFRESH, OLDER_FLAG_REFRESH, Scan, Step, WHOLE, columns_of, next_window, older_steps,
+    older_window, plan_flags, plan_folder, reads_bodies, still_to_say,
 };
 
 fn uids(from: u32, to: u32) -> Vec<u32> {
@@ -71,6 +72,64 @@ fn stored_flags_are_read_by_mod_sequence_where_the_server_keeps_one() {
     assert_eq!(since.mark(true, true), None, "a row held back leaves the mark");
     let ahead = plan_flags(Some(9), Some(12));
     assert_eq!((ahead.changed_since, ahead.mark(false, false)), (None, Some(9)));
+}
+
+/// The UIDs whose flags each of `syncs` syncs reads of a folder holding `stored`, with nothing to say what changed:
+/// the newest `FLAG_REFRESH`, then the window below them that `older_window` and `next_window` move down.
+fn flag_reads(stored: &[u32], syncs: usize) -> Vec<Vec<u32>> {
+    let mut got_to = None;
+    let mut reads = Vec::new();
+    for _ in 0..syncs {
+        let mut read: Vec<u32> = stored.iter().rev().take(FLAG_REFRESH).copied().collect();
+        if let Some(below) = older_window(read.len(), read.iter().copied().min(), got_to) {
+            let older: Vec<u32> =
+                stored.iter().rev().filter(|uid| **uid < below).take(OLDER_FLAG_REFRESH).copied().collect();
+            got_to = next_window(older.len(), older.iter().copied().min());
+            read.extend(older);
+        }
+        reads.push(read);
+    }
+    reads
+}
+
+#[test]
+fn without_a_mod_sequence_the_older_mails_flags_are_read_a_window_a_sync_down_to_the_oldest_and_again() {
+    let stored = uids(1, 6_000);
+    let reads = flag_reads(&stored, 4);
+    for read in &reads {
+        assert_eq!(
+            read[..FLAG_REFRESH],
+            uids(5_501, 6_000).into_iter().rev().collect::<Vec<_>>(),
+            "the newest each time"
+        );
+    }
+    let windows: Vec<(u32, u32, usize)> = reads
+        .iter()
+        .map(|read| {
+            let older = &read[FLAG_REFRESH..];
+            (older.iter().copied().min().unwrap(), older.iter().copied().max().unwrap(), older.len())
+        })
+        .collect();
+    // Down a window a sync, to the oldest, then from the top again.
+    assert_eq!(windows, [(3_501, 5_500, 2_000), (1_501, 3_500, 2_000), (1, 1_500, 1_500), (3_501, 5_500, 2_000)]);
+}
+
+#[test]
+fn a_folder_no_bigger_than_the_newest_read_reads_no_window() {
+    let newest: Vec<u32> = uids(1, 500).into_iter().rev().collect();
+    assert_eq!(flag_reads(&uids(1, 500), 2), [newest.clone(), newest]);
+    assert_eq!(older_window(499, Some(1), None), None);
+    assert_eq!(older_window(FLAG_REFRESH, None, None), None, "nothing stored");
+}
+
+#[test]
+fn a_window_starts_below_the_newest_read_however_far_it_got_before() {
+    // New mail came, so the newest read starts higher; a window that had got lower goes on from there.
+    assert_eq!(older_window(FLAG_REFRESH, Some(800), Some(300)), Some(300));
+    // Mail was taken away above it, so the newest read reaches lower than where it got to: it starts below those.
+    assert_eq!(older_window(FLAG_REFRESH, Some(200), Some(300)), Some(200));
+    assert_eq!(next_window(OLDER_FLAG_REFRESH, Some(42)), Some(42));
+    assert_eq!(next_window(OLDER_FLAG_REFRESH - 1, Some(1)), None, "it reached the oldest");
 }
 
 #[test]
