@@ -45,15 +45,69 @@ describe("a list held as the core's view", () => {
     expect(r).toMatchObject({ total: 1000, syncing: false });
   });
 
-  it("keeps only what the view says to hold", async () => {
+  it("keeps only what the view says to hold, and opens the list again where it no longer holds a window asked for", async () => {
     const { shown } = await load();
     api.post
       .mockResolvedValueOnce(opened(1, batch(0, 250, [0, 250])))
-      .mockResolvedValueOnce({ ok: true, batch: batch(650, 900, [650, 900]) })
-      .mockResolvedValueOnce({ ok: true, batch: null });
+      .mockResolvedValueOnce({ ok: true, batch: batch(250, 450, [150, 450]) })
+      .mockResolvedValueOnce({ ok: true, batch: batch(450, 650, [350, 650]) })
+      .mockResolvedValueOnce({ ok: true, batch: null })
+      .mockResolvedValueOnce(opened(2, batch(350, 650, [350, 650])))
+      .mockResolvedValue({ ok: true });
     await shown(INBOX, 0, 200);
-    expect(keys(await shown(INBOX, 700, 200))).toEqual(rows(700, 900).map((x) => x.key));
-    expect(keys(await shown(INBOX, 100, 50))).toEqual([]);    // dropped at the jump, and the view sent nothing more
+    await shown(INBOX, 200, 200);
+    expect(keys(await shown(INBOX, 400, 200))).toEqual(rows(400, 600).map((x) => x.key));
+    // The view says it holds 350 to 650, and sent nothing more: the page lacks 600 to 650, so it opens the list there.
+    expect(keys(await shown(INBOX, 600, 200))).toEqual(rows(600, 650).map((x) => x.key));
+    expect(posted().map(([path]) => path).slice(3)).toEqual(["/api/view/visible", "/api/view/open", "/api/view/close"]);
+  });
+
+  it("asks a window again that failed on its way, and opens the list again when the view thinks the page has it", async () => {
+    const { shown } = await load();
+    api.post
+      .mockResolvedValueOnce(opened(1, batch(0, 250, [0, 250])))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))       // the view sent 250 to 450, but the page never had them
+      .mockResolvedValueOnce({ ok: true, batch: null })              // the same window again: the view thinks it holds them
+      .mockResolvedValueOnce(opened(2, batch(150, 450, [150, 450])))
+      .mockResolvedValue({ ok: true });
+    await shown(INBOX, 0, 200);
+    await expect(shown(INBOX, 200, 200)).rejects.toThrow("Failed to fetch");
+    const r = await shown(INBOX, 200, 200);
+    expect(posted().slice(1, 4)).toEqual([
+      ["/api/view/visible", { view: 1, first: 200, count: 200 }],
+      ["/api/view/visible", { view: 1, first: 200, count: 200 }],
+      ["/api/view/open", { ...INBOX, first: 200, count: 200 }],
+    ]);
+    expect(keys(r)).toEqual(rows(200, 400).map((x) => x.key));
+    expect(r.syncing).toBe(false);
+  });
+
+  it("opens the list again, at its total now, when a window comes back short of what the view counted as it opened", async () => {
+    const { shown } = await load();
+    api.post
+      .mockResolvedValueOnce(opened(1, batch(0, 250, [0, 250], 350)))
+      .mockResolvedValueOnce({ ok: true, batch: batch(250, 330, [150, 350], 350) })   // twenty rows left the list since
+      .mockResolvedValueOnce(opened(2, batch(150, 330, [150, 330], 330)))
+      .mockResolvedValue({ ok: true });
+    await shown(INBOX, 0, 200);
+    const r = await shown(INBOX, 200, 200);
+    expect(posted()[2]).toEqual(["/api/view/open", { ...INBOX, first: 200, count: 200 }]);
+    expect(keys(r)).toEqual(rows(200, 330).map((x) => x.key));
+    expect(r.total).toBe(330);
+  });
+
+  it("opens the list again at the next window when rows were filed off what the page shows, rather than lining it up with the view's places", async () => {
+    const { shown } = await load();
+    api.post
+      .mockResolvedValueOnce(opened(1, batch(0, 250, [0, 250])))
+      .mockResolvedValueOnce(opened(2, batch(145, 445, [145, 445], 995)))
+      .mockResolvedValue({ ok: true });
+    await shown(INBOX, 0, 200);
+    // Five of the first 200 were archived and taken off the page: its next window starts at 195, at the list's places now.
+    const r = await shown(INBOX, 195, 200);
+    expect(posted()[1]).toEqual(["/api/view/open", { ...INBOX, first: 195, count: 200 }]);
+    expect(keys(r)).toEqual(rows(195, 395).map((x) => x.key));
+    expect(r.total).toBe(995);
   });
 
   it("stops at the list's end", async () => {

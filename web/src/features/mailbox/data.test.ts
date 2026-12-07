@@ -112,6 +112,20 @@ describe("a list", () => {
     expect(r.result.data!.pages[1]!.rows.map((row) => row.key)).toEqual([4, 5]);
     expect(r.result.hasNextPage).toBe(false);
   });
+  it("ends the list at a window that brings no rows, whatever its total says", async () => {
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 5, batch: batch(0, [1, 2, 3], [0, 3], 5) })
+      .mockResolvedValueOnce({ ok: true, batch: null })
+      .mockResolvedValueOnce({ ok: true, view: 2, total: 5, batch: { total: 5, held_first: 0, held_count: 3, ranges: [] } })
+      .mockResolvedValue({ ok: true });
+    const { r, settled } = await listing({ kind: "folder", account: A, folder: "Lists" });
+    await settled();
+    expect(r.result.data?.pages).toHaveLength(1);
+    await r.result.fetchNextPage();
+    await waitFor(() => expect(r.result.data?.pages).toHaveLength(2));
+    expect(r.result.data!.pages[1]!.rows).toEqual([]);
+    expect(r.result.hasNextPage).toBe(false);
+  });
   it("reads a virtual folder of one account through its route, which reads it whole", async () => {
     api.get.mockResolvedValue(page([1], { muted: true }));
     const { settled } = await listing({ kind: "folder", account: A, folder: "__muted__" });
