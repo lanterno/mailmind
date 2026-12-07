@@ -737,12 +737,16 @@ impl Foreign {
     }
 
     /// Whether a table's part closes the `<svg>` or `<math>` with the cell, row or section it stands in: its start tag
-    /// read as HTML, and its end tag; neither where a table or template is open in the HTML it holds.
+    /// read as HTML, and its end tag, but where an element of theirs of that name answers it first; neither where a
+    /// table or template is open in the HTML it holds.
     fn closed_by_table(&self, name: &str, start: bool) -> bool {
         if self.open.is_open("table") || self.open.is_open("template") {
             return false;
         }
-        !start || self.html_here(name) || breaks_out(name, &[])
+        if start {
+            return self.html_here(name) || breaks_out(name, &[]);
+        }
+        !matches!(self.read_back(name), ReadBack::Element(_))
     }
 
     /// Whether the end tag `name` reaches past the `<svg>` or `<math>`, as nothing open in it answers it. Past an
