@@ -30118,15 +30118,9 @@
       "name": "limit",
       "required": false,
       "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Limit"
+       "default": 80,
+       "title": "Limit",
+       "type": "integer"
       }
      },
      {
@@ -30134,15 +30128,9 @@
       "name": "offset",
       "required": false,
       "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Offset"
+       "default": 0,
+       "title": "Offset",
+       "type": "integer"
       }
      },
      {
