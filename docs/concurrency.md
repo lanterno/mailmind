@@ -40,7 +40,9 @@ opened there is read to its oldest message. Opening an Inbox whose first scan ha
   takes another account's gate with `Wait::Not` may. A person's move tried after its answer yields first
   (`Gates::run_yielding`): it waits in the place it asked in from the start, but for `MailCommands::YIELD` it stands
   aside for a job a person waits on (`Interactive`), while background work asking then waits behind it or is turned
-  away, and its `Wait` counts from the end of the yield. An Undo entry that names no account (a snooze) asks no
+  away, and its `Wait` counts from the end of the yield. The yield and the waits count on the gates' time
+  (`Seams::gate_time`): the system's monotonic clock in every program, which `mm-server/tests/answered_moves.rs` holds still to
+  keep a try yielding until it has read a body. An Undo entry that names no account (a snooze) asks no
   server and takes no gate.
 - Tests ask `Gates::held(account)`, and hold the gate on a thread of their own, which runs a job like any caller
   (`mm-server/tests/gates.rs`). A `Fault` with `stall` set black-holes a command of the fake IMAP server

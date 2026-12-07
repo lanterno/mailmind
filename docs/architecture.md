@@ -63,7 +63,7 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
   `idle_wiring` and `kept_wiring`, with `bound` (Discovery, Curation, Attention), `reading`, `assistant_wiring`,
   `compose_wiring`, `cleanup_wiring` and `calendar_wiring` assembling a context's own. Nothing is global, and the app
   holds no test hooks: what a test must control comes in as `Seams` (the clock, the Keychain, `Outside`, the sanitizer,
-  the nameservers, the model servers on this Mac). `mailmind-server` passes the real ones (`real::seams`), and the
+  the nameservers, the model servers on this Mac, the time the IMAP gates count on). `mailmind-server` passes the real ones (`real::seams`), and the
   served suites' launcher (`mm-served`) a frozen clock, a Keychain of its own and a tripwire.
 - There is no bus. A context says what happened through an events port of its own: the Mailbox's
   `mm_mailbox::sync_ports::Events` (`MailboxEvent`), Attention's `mm_attention::ports::Events` (`AttentionEvent`),
