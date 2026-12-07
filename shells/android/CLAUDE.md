@@ -1,8 +1,10 @@
 # shells/android: the Android app over the Rust core
 
 A Compose and Material 3 app that uses the shared Rust host in process. Open Gmail or a custom IMAP/SMTP account,
-search and read mail, file messages with Undo, compose and save drafts, and manage delivery in Outbox. The
-100,000-message scrolling fixture is available from **Try demo**, in a separate database.
+search and read mail, file messages with Undo, compose and save drafts, and manage delivery in Outbox.
+Mailboxes also opens attention views, Documents, Tasks, Brief, Weekly review, Rules and filters, and Screener.
+AI settings are under Accounts. The 100,000-message scrolling fixture is available from **Try demo**, in a
+separate database.
 
 Two Gradle modules:
 

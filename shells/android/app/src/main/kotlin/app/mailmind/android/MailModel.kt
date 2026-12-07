@@ -49,6 +49,36 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     var undoAvailable by mutableStateOf(false)
         private set
 
+    var snoozePresets by mutableStateOf<List<JSONObject>>(emptyList())
+        private set
+    var documents by mutableStateOf<List<JSONObject>>(emptyList())
+        private set
+    var tasks by mutableStateOf<List<JSONObject>>(emptyList())
+        private set
+    var brief by mutableStateOf<JSONObject?>(null)
+        private set
+    var review by mutableStateOf<JSONObject?>(null)
+        private set
+    var answer by mutableStateOf<JSONObject?>(null)
+        private set
+    var summary by mutableStateOf<String?>(null)
+        private set
+
+    var aiSettings by mutableStateOf<AiSettings?>(null)
+        private set
+    var suggestions by mutableStateOf<JSONObject?>(null)
+        private set
+
+    var rules by mutableStateOf<JSONObject?>(null)
+        private set
+    var screener by mutableStateOf<List<JSONObject>>(emptyList())
+        private set
+    var cleanupPreview by mutableStateOf<JSONObject?>(null)
+        private set
+
+    var upcoming by mutableStateOf<List<JSONObject>>(emptyList())
+        private set
+
     private val worker = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private var cleared = false
@@ -144,9 +174,121 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         } else {
             withMail({ open(row.copy) }) {
                 formatted = null
+                summary = null
                 reader = row to it
             }
         }
+    }
+
+    fun loadSnoozePresets(open: () -> Unit) = withMail({ snoozePresets() }) {
+        snoozePresets = it
+        open()
+    }
+
+    fun attention(row: MailRow, action: AttentionAction, preset: String? = null) =
+        withMail({ attention(row.copy, action, preset); page(query, folder, folderAccount, 0) }) {
+            closeReader()
+            page = it
+        }
+
+    fun loadDocuments(query: String = "") = withMail({ documents(query) }) { documents = it }
+
+    fun loadTasks() = withMail({ tasks() }) { tasks = it }
+
+    fun addTask(copy: Copy, title: String, due: String) = withMail({ addTask(copy, title, due) }) {
+        notice = "Task saved."
+    }
+
+    fun setTaskDone(id: Long, done: Boolean) = withMail({ setTaskDone(id, done); tasks() }) { tasks = it }
+
+    fun loadRules() = withMail({ rules() }) { rules = it }
+
+    fun changeRule(token: String, verdict: String, hours: Int? = null) = withMail({
+        rule(token, verdict, hours)
+        rules() to screener()
+    }) { (updated, pending) ->
+        rules = updated
+        screener = pending
+    }
+
+    fun saveFilter(query: String, read: Boolean, star: Boolean) = withMail({
+        saveFilter(query, read, star)
+        rules()
+    }) { rules = it }
+
+    fun removeFilter(id: String) = withMail({
+        removeFilter(id)
+        rules()
+    }) { rules = it }
+
+    fun loadScreener() = withMail({ screener() }) { screener = it }
+
+    fun previewCleanup(sender: String) = withMail({ cleanupPreview(sender) }) { cleanupPreview = it }
+
+    fun dismissCleanup() {
+        cleanupPreview = null
+    }
+
+    fun cleanUp(preview: JSONObject) = withMail({ cleanup(preview) }) {
+        cleanupPreview = null
+        notice = "Cleanup queued."
+    }
+
+    fun loadBrief(generate: Boolean = false) = withMail({ brief(generate) to upcoming() }) { (loaded, events) ->
+        brief = loaded
+        upcoming = events
+    }
+
+    fun loadReview(generate: Boolean = false) = withMail({ review(generate) }) { review = it }
+
+    fun ask(question: String) = withMail({ ask(question) }) { answer = it }
+
+    fun summarize(copy: Copy) = withMail({ summarize(copy).string("tldr") }) { summary = it }
+
+    fun loadAiSettings() = withMail({ aiSettings() }) { aiSettings = it }
+
+    fun saveAiSettings(settings: AiSettings, key: String, finished: () -> Unit) = withMail({
+        saveAi(settings, key)
+        aiSettings()
+    }) {
+        aiSettings = it
+        notice = "AI settings saved."
+        finished()
+    }
+
+    fun extract(copy: Copy, finished: () -> Unit) = withMail({ extract(copy) }) {
+        suggestions = it
+        finished()
+    }
+
+    fun makeEventFile(copy: Copy, proposal: JSONObject, ready: (JSONObject) -> Unit) =
+        withMail({ eventFile(copy, proposal) }, finished = ready)
+
+    fun saveEventFile(file: JSONObject, uri: Uri) = withMail({
+        val resolver = getApplication<Application>().contentResolver
+        resolver.openOutputStream(uri, "w")?.bufferedWriter(Charsets.UTF_8)?.use {
+            it.write(file.getString("ics"))
+        } ?: throw MailProblem("The selected destination could not be opened.")
+    }) {
+        notice = "Calendar file saved."
+    }
+
+    fun rewrite(operation: String, ready: (String) -> Unit) {
+        val text = composition?.text ?: return
+        withMail({ rewrite(text, operation) }, finished = ready)
+    }
+
+    fun rsvp(copy: Copy, decision: String) = withMail({ rsvp(copy, decision) }) {
+        notice = "RSVP queued in Outbox."
+    }
+
+    fun readSource(source: JSONObject) = withMail({
+        val copy = Copy(source)
+        source(copy, source.string("account")) to open(copy)
+    }) {
+        formatted = null
+        summary = null
+        reader = it
     }
 
     fun closeReader() {
