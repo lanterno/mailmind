@@ -66,6 +66,17 @@ const SPECIAL: &[&str] = &[
     "template", "textarea", "tfoot", "th", "thead", "title", "tr", "track", "ul", "wbr", "xmp",
 ];
 
+/// The end tags a body closes an element at by its scope, past what is open after it, special or not: of a special
+/// element with a rule of its own, and of an applet, a marquee or an object. Any other special element's a body reads
+/// as any other end tag, from what is open last back to the first special element.
+#[rustfmt::skip]
+const BY_SCOPE: &[&str] = &[
+    "address", "applet", "article", "aside", "blockquote", "button", "center", "dd", "details", "dialog", "dir", "div",
+    "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header",
+    "hgroup", "li", "listing", "main", "marquee", "menu", "nav", "object", "ol", "p", "pre", "search", "section",
+    "summary", "ul",
+];
+
 /// The start tags of a table's parts that close the cell, row or section open, and with it all open in that.
 pub(super) const TABLE_STARTS: &[&str] = &["caption", "col", "colgroup", "tbody", "td", "tfoot", "th", "thead", "tr"];
 
@@ -224,7 +235,7 @@ impl Outside {
                     .rposition(|open| HEADINGS.contains(&open.as_str()) || SCOPE.contains(&open.as_str()))?;
                 HEADINGS.contains(&self.open[at].as_str()).then_some(at)
             }
-            _ if FORMATTING.contains(&name) || SPECIAL.contains(&name) => self.in_scope(name, &[]),
+            _ if FORMATTING.contains(&name) || BY_SCOPE.contains(&name) => self.in_scope(name, &[]),
             _ => {
                 if !self.is_open(name) {
                     return None;
@@ -320,11 +331,11 @@ impl Outside {
         self.table_part_open().is_some_and(|at| self.open[at] != "template")
     }
 
-    /// Whether the end tag `name`, reaching past the element being dropped, closes one of the elements open outside
-    /// it, and the dropped element with it. `special` is whether the element being dropped is of a browser's special
-    /// category, past which an end tag of no special element doesn't reach. A formatting element's end tag closes
-    /// what is open after the last special element open after it (see `adopted`), so it closes the element being
-    /// dropped but where that is special itself.
+    /// Whether the end tag `name`, reaching past the element being dropped, closes one of the elements open outside it,
+    /// and the dropped element with it. `special` is whether the element being dropped is of a browser's special
+    /// category, past which only an end tag a body closes its element at by scope reaches (`BY_SCOPE`), or a
+    /// template's. A formatting element's end tag closes what is open after the last special element open after it (see
+    /// `adopted`), so it closes the element being dropped but where that is special itself.
     pub(super) fn reaches(&mut self, name: &str, special: bool) -> bool {
         if let Some(reached) = self.reached.get(&(name.to_owned(), special)) {
             return *reached;
@@ -341,7 +352,8 @@ impl Outside {
         if FORMATTING.contains(&name) {
             return !special && self.in_scope(name, &[]).is_some_and(|at| self.adopted(at).is_some());
         }
-        if special && !SPECIAL.contains(&name) {
+        // Read as any other end tag, from what is open last, it stops at the special element being dropped.
+        if special && !BY_SCOPE.contains(&name) && name != "template" {
             return false;
         }
         self.closes(name).is_some()
