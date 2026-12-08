@@ -203,7 +203,10 @@ pub fn probe_rows(count: u32) -> Vec<MessageRow> {
 struct Forward(Arc<dyn ViewObserver>);
 
 impl mm_app::ViewObserver for Forward {
+    /// A session's batch: its `moved` is never set, since nothing tells a session's list it changed (only a program
+    /// that binds lists of its own does, with `ListView::changed`), so the rows a shell holds keep their places.
     fn on_batch(&self, batch: mm_app::ViewBatch) {
+        debug_assert!(batch.moved.is_none(), "a session's list is never told it changed");
         self.0.on_batch(ViewBatch {
             total: batch.total,
             held_first: batch.held_first,

@@ -4,6 +4,10 @@
 //! the shell does not have yet, and the range it should keep. Rows load a page at a time, with one page kept on
 //! each side, so a scroll of a few rows sends nothing and a shell's memory does not grow with the mailbox.
 //! Calls that arrive faster than the core can answer collapse into one: only the latest window is served.
+//!
+//! A list that changes under its view (mail landed, or was filed, read or starred) is told so with `changed`: the view
+//! reads the window it holds again and sends only what moved. The rows the shell holds that the list still holds as
+//! they were keep their places or move to new ones (`ViewBatch::moved`), and only the rows it lacks now are sent.
 
 use std::sync::{Arc, Mutex, Weak, mpsc};
 
@@ -58,6 +62,23 @@ pub struct ViewBatch<R = MessageRow> {
     pub held_count: u32,
     /// Rows the shell does not have yet, all inside the held range.
     pub ranges: Vec<RowRange<R>>,
+    /// Set where the list changed under the view (`ListView::changed`): the runs of rows the shell holds that the list
+    /// still holds as they were, each from its place before the change to its place now. The shell keeps those, at
+    /// their new places, and lets go of every other row it holds before it takes `ranges`. None where the list is as
+    /// it was, and the rows the shell holds keep their places.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub moved: Option<Vec<Moved>>,
+}
+
+/// Rows a shell holds that a changed list still holds as they were: `count` of them, from place `from` before the
+/// change to place `to` after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Moved {
+    pub from: u32,
+    pub to: u32,
+    pub count: u32,
 }
 
 /// What a shell gives a view to hear from it. Calls come on the core's thread: the shell moves to its own.
@@ -76,8 +97,7 @@ pub trait RowSource<R>: Send + Sync {
 
 /// An open list. Dropping the last handle to it cancels whatever it was about to do.
 pub struct ListView<R = MessageRow> {
-    total: u32,
-    source: Box<dyn RowSource<R>>,
+    listed: Mutex<Listed<R>>,
     observer: Arc<dyn ViewObserver<R>>,
     state: Mutex<State>,
     serving: Mutex<()>,
@@ -89,8 +109,16 @@ pub struct ListView<R = MessageRow> {
 
 impl<R> std::fmt::Debug for ListView<R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ListView").field("total", &self.total).finish_non_exhaustive()
+        f.debug_struct("ListView").field("total", &lock(&self.listed).total).finish_non_exhaustive()
     }
+}
+
+/// The list as the view reads it now, and the rows the shell holds of it: one a place of the held range, as they were
+/// sent (none where a window was cut short).
+struct Listed<R> {
+    total: u32,
+    source: Arc<dyn RowSource<R>>,
+    rows: Vec<Option<R>>,
 }
 
 #[derive(Default)]
@@ -99,6 +127,8 @@ struct State {
     queued: bool,
     held: (u32, u32),
     sent: bool,
+    /// The window last served: where the view holds the list again once it changes.
+    shown: Option<(u32, u32)>,
 }
 
 /// Snippets are cut to this many characters: a list never shows more.
@@ -130,7 +160,7 @@ impl ListView<MessageRow> {
     }
 }
 
-impl<R: Send + Sync + 'static> ListView<R> {
+impl<R: Clone + PartialEq + Send + Sync + 'static> ListView<R> {
     /// A list of `total` rows read from `source`, a page at a time as a session's are, each window served on the
     /// caller's thread before `set_visible` returns: for a program that answers a request with the batch it makes,
     /// as the server does.
@@ -146,8 +176,7 @@ impl<R: Send + Sync + 'static> ListView<R> {
         session: Option<Weak<Inner>>,
     ) -> Arc<ListView<R>> {
         Arc::new_cyclic(|me| ListView {
-            total,
-            source,
+            listed: Mutex::new(Listed { total, source: Arc::from(source), rows: Vec::new() }),
             observer,
             state: Mutex::new(State::default()),
             serving: Mutex::new(()),
@@ -159,7 +188,48 @@ impl<R: Send + Sync + 'static> ListView<R> {
 
     /// Rows in the whole list.
     pub fn total(&self) -> u32 {
-        self.total
+        lock(&self.listed).total
+    }
+
+    /// The list changed: it holds `total` rows now, read from `source`. The view reads the rows it holds again, at the
+    /// places of the window last shown, and sends the shell what moved, on the caller's thread before this returns: the
+    /// rows it holds that the list still holds as they were (`ViewBatch::moved`), and those it lacks now. A list as it
+    /// was sends nothing. Where the rows can't be read the shell hears the refusal and the view stays as it was.
+    pub fn changed(&self, total: u32, source: Box<dyn RowSource<R>>) {
+        let _one_at_a_time = lock(&self.serving);
+        let source: Arc<dyn RowSource<R>> = Arc::from(source);
+        let (held, sent, shown) = {
+            let state = lock(&self.state);
+            (state.held, state.sent, state.shown)
+        };
+        if !sent {
+            // The shell holds nothing yet: its first window is read from the list as it is now.
+            let mut listed = lock(&self.listed);
+            (listed.total, listed.source) = (total, source);
+            return;
+        }
+        let (first, count) = shown.unwrap_or((held.0, held.1 - held.0));
+        let wanted = held_range(first, count, total, self.page);
+        let now = if wanted.0 < wanted.1 {
+            match source.rows(wanted.0, wanted.1) {
+                Ok(rows) => rows,
+                Err(refusal) => return self.observer.on_refusal(refusal),
+            }
+        } else {
+            Vec::new()
+        };
+        let mut listed = lock(&self.listed);
+        let (moved, ranges) = moves(&listed.rows, held.0, wanted.0, &now);
+        let same = listed.total == total && wanted == held && ranges.is_empty() && moved.iter().all(|m| m.from == m.to);
+        listed.source = source;
+        if same {
+            return;
+        }
+        (listed.total, listed.rows) = (total, now.into_iter().map(Some).collect());
+        drop(listed);
+        lock(&self.state).held = wanted;
+        let (held_first, held_count) = (wanted.0, wanted.1 - wanted.0);
+        self.observer.on_batch(ViewBatch { total, held_first, held_count, ranges, moved: Some(moved) });
     }
 
     /// The shell shows rows from `first`, `count` of them. The answer comes through the observer.
@@ -196,7 +266,7 @@ pub(crate) trait Served: Send + Sync {
     fn serve(&self);
 }
 
-impl<R: Send + Sync + 'static> Served for ListView<R> {
+impl<R: Clone + PartialEq + Send + Sync + 'static> Served for ListView<R> {
     fn serve(&self) {
         let _one_at_a_time = lock(&self.serving);
         let (first, count, held, sent) = {
@@ -205,27 +275,97 @@ impl<R: Send + Sync + 'static> Served for ListView<R> {
             let Some((first, count)) = state.wanted.take() else {
                 return;
             };
+            state.shown = Some((first, count));
             (first, count, state.held, state.sent)
         };
-        let total = self.total;
+        let (total, source) = {
+            let listed = lock(&self.listed);
+            (listed.total, listed.source.clone())
+        };
         let wanted = held_range(first, count, total, self.page);
         if sent && wanted == held {
             return;
         }
         let mut ranges = Vec::new();
         for (start, end) in missing(wanted, held) {
-            match self.source.rows(start, end) {
+            match source.rows(start, end) {
                 Ok(rows) => ranges.push(RowRange { first: start, rows }),
                 Err(refusal) => return self.observer.on_refusal(refusal),
             }
+        }
+        {
+            let mut listed = lock(&self.listed);
+            let was = std::mem::take(&mut listed.rows);
+            listed.rows = kept(was, held.0, wanted, &ranges);
         }
         {
             let mut state = lock(&self.state);
             state.held = wanted;
             state.sent = true;
         }
-        self.observer.on_batch(ViewBatch { total, held_first: wanted.0, held_count: wanted.1 - wanted.0, ranges });
+        let batch = ViewBatch { total, held_first: wanted.0, held_count: wanted.1 - wanted.0, ranges, moved: None };
+        self.observer.on_batch(batch);
     }
+}
+
+/// The rows a shell holds once it takes a batch: those it held from `was_first` that `wanted` still holds, and the
+/// batch's `ranges`, one a place of `wanted`.
+fn kept<R: Clone>(was: Vec<Option<R>>, was_first: u32, wanted: (u32, u32), ranges: &[RowRange<R>]) -> Vec<Option<R>> {
+    let mut rows: Vec<Option<R>> = (wanted.0..wanted.1).map(|_| None).collect();
+    let mut put = |place: u32, row: Option<R>| {
+        if (wanted.0..wanted.1).contains(&place) {
+            rows[(place - wanted.0) as usize] = row;
+        }
+    };
+    for (place, row) in (was_first..).zip(was) {
+        put(place, row);
+    }
+    for range in ranges {
+        for (place, row) in (range.first..).zip(&range.rows) {
+            put(place, Some(row.clone()));
+        }
+    }
+    rows
+}
+
+/// What moved between the rows a shell holds (`was`, from place `was_first`) and the rows the list holds now (`now`,
+/// from place `first`): the runs of rows it holds that are among them as they were, from their old places to their
+/// new ones, and the rows it lacks. A row held matches one row now at most. Each row now is looked for first where the
+/// run before it would put it, so a list that only moved by a few rows is matched in one pass.
+pub(crate) fn moves<R: Clone + PartialEq>(
+    was: &[Option<R>],
+    was_first: u32,
+    first: u32,
+    now: &[R],
+) -> (Vec<Moved>, Vec<RowRange<R>>) {
+    let mut used = vec![false; was.len()];
+    let mut moved: Vec<Moved> = Vec::new();
+    let mut ranges: Vec<RowRange<R>> = Vec::new();
+    // Where the row before was held, less where it is now: the next row is looked for one on from there.
+    let mut shift = i64::from(first) - i64::from(was_first);
+    for ((place, row), at) in (first..).zip(now).zip(0_i64..) {
+        let is = |i: usize| !used[i] && was[i].as_ref() == Some(row);
+        let guess = usize::try_from(at + shift).ok().filter(|&i| i < was.len());
+        let found = guess.filter(|&i| is(i)).or_else(|| (0..was.len()).find(|&i| is(i)));
+        let Some(i) = found else {
+            match ranges.last_mut() {
+                Some(range) if u64::from(range.first) + range.rows.len() as u64 == u64::from(place) => {
+                    range.rows.push(row.clone());
+                }
+                _ => ranges.push(RowRange { first: place, rows: vec![row.clone()] }),
+            }
+            continue;
+        };
+        used[i] = true;
+        let index = i64::try_from(i).unwrap_or(i64::MAX);
+        shift = index - at;
+        let from = was_first.saturating_add(u32::try_from(i).unwrap_or(u32::MAX));
+        match moved.last_mut() {
+            Some(run) if run.from + run.count == from && run.to + run.count == place => run.count += 1,
+            _ => moved.push(Moved { from, to: place, count: 1 }),
+        }
+    }
+    (moved, ranges)
 }
 
 /// The thread that serves views for a session. It ends when the session does.
