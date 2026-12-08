@@ -8366,7 +8366,7 @@
     "type": "object"
    },
    "OpenViewBody": {
-    "description": "A list to hold as a view, a window at a time: one account's folder (`list` \"folder\", with `account` and `folder`) or\nevery account's Inbox (`list` \"inboxes\"), as one row a conversation when `grouped`; and, if it says, the rows it\nshows first, `count` of them from `first`, no more than 500.",
+    "description": "A list to hold as a view, a window at a time: one account's folder (`list` \"folder\", with `account` and `folder`) or\nevery account's Inbox (`list` \"inboxes\"), as one row a conversation when `grouped`; held to the rows one of the\nInbox's tabs shows when `only` names one, with the copy open in the reader (`keep`) held where it stands whatever\nit is now; and, if it says, the rows it shows first, `count` of them from `first`, no more than 500.",
     "properties": {
      "account": {
       "anyOf": [
@@ -8423,6 +8423,16 @@
       ],
       "title": "Grouped"
      },
+     "keep": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Copy"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "list": {
       "enum": [
        "folder",
@@ -8430,6 +8440,16 @@
       ],
       "title": "List",
       "type": "string"
+     },
+     "only": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ViewTab"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "required": [
@@ -14557,7 +14577,7 @@
    },
    "ViewOpened": {
     "additionalProperties": false,
-    "description": "A view opened: its id, the rows in its list, how its sync went as it opened, as the list's route says on its\nfirst page, and the first window's batch when the body named one.",
+    "description": "A view opened: its id, the rows in its list, how its sync went as it opened, as the list's route says on its\nfirst page, how many rows each tab holds when it was opened as one, and the first window's batch when the body\nnamed one.",
     "properties": {
      "batch": {
       "anyOf": [
@@ -14581,6 +14601,16 @@
        }
       ],
       "title": "Catching Up"
+     },
+     "counts": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ViewTabCounts"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "ok": {
       "const": true,
@@ -14701,6 +14731,41 @@
      "count"
     ],
     "title": "ViewShownBody",
+    "type": "object"
+   },
+   "ViewTab": {
+    "description": "Which of a held list's rows one of the Inbox's tabs shows: every one, those that need you, or those unread.",
+    "enum": [
+     "everything",
+     "needs_you",
+     "unread"
+    ],
+    "title": "ViewTab",
+    "type": "string"
+   },
+   "ViewTabCounts": {
+    "additionalProperties": false,
+    "description": "How many rows each of a held list's tabs holds, the copy kept in the reader left out.",
+    "properties": {
+     "everything": {
+      "title": "Everything",
+      "type": "integer"
+     },
+     "needs_you": {
+      "title": "Needs You",
+      "type": "integer"
+     },
+     "unread": {
+      "title": "Unread",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "everything",
+     "needs_you",
+     "unread"
+    ],
+    "title": "ViewTabCounts",
     "type": "object"
    },
    "ViewVerb": {

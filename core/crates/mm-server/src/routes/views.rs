@@ -8,7 +8,8 @@ use axum::extract::State;
 use axum::http::{HeaderMap, Method, Response, Uri};
 use axum::routing::post;
 use mm_kernel::errors::{Failure, Problem};
-use mm_mailbox::lists::Held;
+use mm_mailbox::lists::{Held, Kept, Only, Tab};
+use serde_json::Value;
 
 use crate::app::App;
 use crate::body::Fields;
@@ -22,7 +23,8 @@ pub(super) fn routes() -> Router<Arc<App>> {
 }
 
 /// `OpenViewBody`: one account's folder (`list` "folder", with `account` and `folder`) or every account's Inbox
-/// (`list` "inboxes"), as one row a conversation when `grouped`, and the rows it shows first, if it says.
+/// (`list` "inboxes"), as one row a conversation when `grouped`, held to the rows a tab shows (`only`, with the copy
+/// open in the reader, `keep`) if it says, and the rows it shows first, if it says.
 async fn open(State(app): State<Arc<App>>, method: Method, uri: Uri, headers: HeaderMap, body: Body) -> Response<Body> {
     let given = match crate::body::object(uri.path(), &headers, body).await {
         Ok(body) => opening(&body),
@@ -30,8 +32,8 @@ async fn open(State(app): State<Arc<App>>, method: Method, uri: Uri, headers: He
     };
     let me = app.clone();
     super::run(&app, &method, &uri, move |_| {
-        let (list, grouped, shown) = given?;
-        me.views.open(&me, list, grouped, shown)
+        let (list, grouped, tab, shown) = given?;
+        me.views.open(&me, list, grouped, tab, shown)
     })
     .await
 }
@@ -70,7 +72,11 @@ async fn close(
     super::run(&app, &method, &uri, move |app| app.views.close(given?)).await
 }
 
-type Opening = (Held, bool, Option<(u32, u32)>);
+type Opening = (Held, bool, Option<Tab>, Option<(u32, u32)>);
+
+/// The tabs a held list may be opened as, by the name `only` gives each.
+const TABS: [(&str, Only); 3] =
+    [("everything", Only::Everything), ("needs_you", Only::NeedsYou), ("unread", Only::Unread)];
 
 fn opening(body: &Fields) -> Result<Opening, Failure> {
     let list = match body.one_of("list", &["folder", "inboxes"])? {
@@ -81,7 +87,28 @@ fn opening(body: &Fields) -> Result<Opening, Failure> {
         Some(_) => Held::Inboxes,
         None => return Err(Problem::bad_request().into()),
     };
-    Ok((list, body.flag("grouped")?.unwrap_or(false), shown(body)?))
+    Ok((list, body.flag("grouped")?.unwrap_or(false), tab(body)?, shown(body)?))
+}
+
+/// `only`, one of `TABS`, and `keep`, the copy open in the reader (`key`, `folder` and `uid`). Without a tab every row
+/// is held, the kept copy among them.
+fn tab(body: &Fields) -> Result<Option<Tab>, Failure> {
+    let keep = match body.given("keep") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(fields)) => Some(crate::asked::inside("keep", || {
+            let copy = body.nested(fields);
+            let (key, folder, uid) =
+                (copy.required_number("key"), copy.required_text("folder"), copy.required_number("uid"));
+            Ok::<_, Problem>(Kept { key: key?, folder: folder?.to_owned(), uid: uid? })
+        })?),
+        Some(_) => return Err(Problem::bad_request().into()),
+    };
+    let names = TABS.map(|(name, _)| name);
+    let Some(named) = body.one_of("only", &names)? else {
+        return Ok(None);
+    };
+    let only = TABS.iter().find(|(name, _)| *name == named).map_or(Only::Everything, |(_, only)| *only);
+    Ok(Some(Tab { only, keep }))
 }
 
 fn view(body: &Fields) -> Result<u32, Failure> {

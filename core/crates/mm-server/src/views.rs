@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use mm_app::{ListView, Refusal, RowSource, ViewBatch, ViewObserver};
 use mm_kernel::errors::{Failure, Fault, Kind, Problem};
-use mm_mailbox::lists::Held;
+use mm_mailbox::lists::{Held, HeldOrder, Tab};
 use mm_mailbox::ports::{Opened, Order};
 use serde_json::{Map, Value, json};
 
@@ -98,23 +98,31 @@ impl Views {
         Ok(Views { open: Mutex::new(Open { next: u32::from_le_bytes(drawn), held: VecDeque::new() }) })
     }
 
-    /// Open `list` as a view, and serve its first window if one is given. The answer names the view, how many rows
-    /// the list has and how its sync went as it opened, as its route's first page says.
-    pub fn open(&self, app: &Arc<App>, list: Held, grouped: bool, shown: Option<(u32, u32)>) -> Result<Value, Failure> {
-        let opening = app.reading.lists.open_held(&list, grouped)?;
+    /// Open `list` as a view, held to the rows `tab` shows if it names one, and serve its first window if one is given.
+    /// The answer names the view, how many rows the list has and how its sync went as it opened, as its route's first
+    /// page says, and with a tab how many rows each tab holds.
+    pub fn open(
+        &self,
+        app: &Arc<App>,
+        list: Held,
+        grouped: bool,
+        tab: Option<Tab>,
+        shown: Option<(u32, u32)>,
+    ) -> Result<Value, Failure> {
+        let opening = app.reading.lists.open_held(&list, grouped, tab.as_ref())?;
         let lists = &app.reading.lists;
-        let (kept, total, batch) = first_served(
+        let (kept, total, counts, batch) = first_served(
             opening.order,
-            |order| {
+            |HeldOrder { order, counts }| {
                 let total = u32::try_from(order.len()).unwrap_or(u32::MAX);
                 let heard = Arc::new(Heard::default());
                 let rows = Rows { app: Arc::downgrade(app), list: list.clone(), order, heard: heard.clone() };
                 let view = ListView::serving(total, Box::new(rows), heard.clone());
                 let kept = Arc::new(Kept { view, heard, turn: Mutex::new(()) });
                 let batch = shown.map(|(first, count)| serve(&kept, first, count)).transpose()?;
-                Ok((kept, total, batch))
+                Ok((kept, total, counts, batch))
             },
-            || lists.held_order(&list, grouped),
+            || lists.held_order(&list, grouped, tab.as_ref()),
         )?;
         let id = {
             let mut open = lock(&self.open);
@@ -135,6 +143,12 @@ impl Views {
             Opened::Syncing => _ = answer.insert("syncing".into(), json!(true)),
             Opened::SyncFailed => _ = answer.insert("sync_failed".into(), json!(true)),
             Opened::CatchingUp => _ = answer.insert("catching_up".into(), json!(true)),
+        }
+        if let Some(counts) = counts {
+            answer.insert(
+                "counts".into(),
+                json!({"everything": counts.everything, "needs_you": counts.needs_you, "unread": counts.unread}),
+            );
         }
         if let Some(batch) = batch {
             answer.insert("batch".into(), batch);
