@@ -43,7 +43,7 @@ const readKeys = () => reads().map(([key]) => key);
 
 async function open(build = "b1") {
   vi.resetModules();
-  vi.stubGlobal("document", { get hidden() { return page.hidden; }, querySelector: () => ({ content: build }) });
+  vi.stubGlobal("document", { get hidden() { return page.hidden; }, querySelector: () => ({ content: build }), body: { classList: { toggle: () => false }, dataset: {} } });
   vi.stubGlobal("location", { pathname: "/all", search: "" });
   vi.stubGlobal("EventSource", Stream);
   const realtime = await import("./realtime");
@@ -237,6 +237,61 @@ describe("a folder's read finishing", () => {
     await send("folder-synced", { account: "a@example.test", folder: "Lists", ok: false });
     expect(qc.getQueryData<ListData>(all)).toMatchObject({ syncing: false, syncFailed: false });
     expect(qc.getQueryData<ListData>(other)).toMatchObject({ syncing: true });
+  });
+});
+
+describe("a list held as the core's view", () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  const key = ["messages", "folder", "a@example.test", "INBOX", true, ""];
+  const held = (over: Partial<Held> = {}): Held => ({
+    view: 7, first: 0, count: 0, asked: { first: 0, count: 50 }, total: 0, rows: [], counts: null,
+    syncing: false, syncFailed: false, catchingUp: false, ...over,
+  });
+  // The list on screen: a query something watches, which reads nothing of its own.
+  async function onScreen(data: Held) {
+    await open();
+    fetchMock.mockReset().mockResolvedValue(new Response(JSON.stringify({ ok: true, batch: null }), { headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    qc.setQueryData(key, data);
+    const { QueryObserver } = await import("@tanstack/react-query");
+    return new QueryObserver(qc, { queryKey: key, queryFn: () => new Promise<never>(() => undefined), staleTime: Infinity }).subscribe(() => undefined);
+  }
+  // Whether the stream's last word read `query` again.
+  const readAgain = (query: unknown[]) => {
+    const it = qc.getQueryCache().find({ queryKey: query, exact: true })!;
+    return vi.mocked(qc.invalidateQueries).mock.calls.some(([f]) => (f!.queryKey as string[])[0] === "messages" && f!.predicate!(it));
+  };
+  const askedOf = () => fetchMock.mock.calls.map(([url]) => String(url));
+
+  it("hears new mail from its view, which sends only what moved, rather than open the list again", async () => {
+    const stop = await onScreen(held());
+    await send("new-mail", { account: "a@example.test", folder: "INBOX", count: 1 });
+    expect(askedOf()).toEqual(["/api/view/changed"]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))).toEqual({ view: 7 });
+    expect(readAgain(key)).toBe(false);
+    stop();
+  });
+  it("hears a change the server gave back, a resync and summaries landing alike", async () => {
+    const stop = await onScreen(held());
+    for (const topic of ["commands-changed", "resync", "summarized"]) await send(topic);
+    expect(askedOf()).toEqual(["/api/view/changed", "/api/view/changed", "/api/view/changed"]);
+    stop();
+  });
+  it("opens again while its folder is still being read, so it says how that went", async () => {
+    const stop = await onScreen(held({ syncing: true }));
+    await send("new-mail");
+    expect(askedOf()).toEqual([]);
+    expect(readAgain(key)).toBe(true);
+    stop();
+  });
+  it("in a tab nobody is looking at, hears nothing and is read once the tab is back", async () => {
+    const stop = await onScreen(held());
+    page.hidden = true;
+    await send("new-mail");
+    expect(askedOf()).toEqual([]);
+    expect(reads()[0]).toEqual(["messages", "none"]);
+    expect(readAgain(key)).toBe(true);
+    stop();
   });
 });
 

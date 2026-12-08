@@ -23,7 +23,7 @@ it("gives each undo group an id of its own across page loads, since the undo sta
 });
 
 describe("snoozing marked rows", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn() } as unknown as QueryClient;
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
   const marked = (n: number): Copy[] => Array.from({ length: n }, (_, i) => ({ key: i + 1, folder: "INBOX", uid: 1000 + i }));
   const sent = () => vi.mocked(post).mock.calls.map(([path, body]) => ({ path, ...(body as { copies: Copy[]; preset: string; undo_group: string }) }));
   const snoozing = (copies: Copy[]) => snooze(qc, { copies }, { preset: "tomorrow" }, copies.map((c) => `${c.key}:${c.uid}:${c.folder}`), null);
@@ -69,7 +69,7 @@ describe("snoozing marked rows", () => {
 });
 
 describe("moving to a folder someone picked", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn() } as unknown as QueryClient;
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
   const marked = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${i + 1}:${1000 + i}:INBOX`, key: i + 1, folder: "INBOX", uid: 1000 + i, threadId: null })) as unknown as Row[];
   const sent = () => vi.mocked(post).mock.calls.map(([path, body]) => ({ path, ...(body as { to: string; rows: unknown[]; undo_group: string }) }));
 
@@ -123,7 +123,7 @@ describe("moving to a folder someone picked", () => {
 });
 
 describe("a conversation row's star and read buttons", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn() } as unknown as QueryClient;
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
   const member = (key: number, seen: boolean, flagged: boolean) => ({ key, folder: "INBOX", uid: 100 + key, seen, flagged });
   const row = (over: Partial<Row>): Row => ({ id: "1:101:INBOX", key: 1, folder: "INBOX", uid: 101, account: "ada@example.test", threadId: "t1", seen: false, flagged: false, count: 3, ...over }) as Row;
   const asked = () => vi.mocked(post).mock.calls.map(([path, body]) => [path, (body as Copy).key, (body as { seen?: boolean; on?: boolean }).seen ?? (body as { on?: boolean }).on]);
@@ -174,7 +174,7 @@ describe("a conversation row's star and read buttons", () => {
 });
 
 describe("a marked row filed on its own", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn() } as unknown as QueryClient;
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
   const filed = { id: "7:70:INBOX", key: 7, folder: "INBOX", uid: 70 } as unknown as Row;
   const other = { id: "8:80:INBOX", key: 8, folder: "INBOX", uid: 80 } as unknown as Row;
 
@@ -204,7 +204,7 @@ describe("a marked row filed on its own", () => {
 });
 
 describe("a change read only refuses", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), removeQueries: vi.fn() } as unknown as QueryClient;
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), removeQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
   const WORDS = "Read only is on, so nothing was changed.";
   // The server's 409, as the client throws it: what the page reads is `readOnly`.
   const refused = () => Object.assign(new Error("MailMind is running read-only"), { status: 409, readOnly: true });
@@ -287,7 +287,7 @@ describe("a change read only refuses", () => {
 });
 
 describe("opening a message", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn() } as unknown as QueryClient;
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
   const one: Copy = { key: 7, folder: "INBOX", uid: 70 };
 
   beforeEach(() => {

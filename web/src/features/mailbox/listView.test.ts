@@ -99,6 +99,66 @@ describe("a window taken", () => {
   });
 });
 
+describe("a change its view heard, taken", () => {
+  async function opening(held: [number, number]) {
+    const listView = await load();
+    api.post.mockResolvedValueOnce(opened(1, batch(held[0], held[1], held)));
+    return { ...listView, held: await listView.openHeld(INBOX, null, { first: held[0], count: 20 }) };
+  }
+  // What a view sends once it heard its list change: the runs of rows the page holds that moved, the rows sent, the range held.
+  const change = (moved: { from: number; to: number; count: number }[], ranges: { first: number; rows: object[] }[], held: [number, number], total = 1000) =>
+    ({ total, held_first: held[0], held_count: held[1] - held[0], ranges, moved }) as unknown as Parameters<typeof import("./listView").taken>[1];
+  const arrived = { ...row(0), key: 5000, subject: "new" };
+
+  it("carries the rows the list still holds as they were to their new places, takes the rows sent and lets go of the rest", async () => {
+    const { taken, held } = await opening([0, 100]);
+    const next = taken(held, change([{ from: 0, to: 1, count: 99 }], [{ first: 0, rows: [arrived] }], [0, 100], 1001), held.asked)!;
+    expect(places(next)).toEqual(range(0, 100));
+    expect(next.rows.map((r) => r.key).slice(0, 3)).toEqual([5000, 1, 2]);    // the rows held moved down one
+    expect(next.rows.some((r) => r.subject === "s99")).toBe(false);            // and the last let go
+    expect(next).toMatchObject({ total: 1001, first: 0, count: 100, asked: held.asked });
+  });
+
+  it("lets go of a row the list no longer holds, and moves the rows after it up", async () => {
+    const { taken, held } = await opening([0, 100]);
+    const next = taken(held, change([{ from: 0, to: 0, count: 10 }, { from: 11, to: 10, count: 89 }], [{ first: 99, rows: [row(100)] }], [0, 100], 999), held.asked)!;
+    expect(next.rows.map((r) => r.subject)).toEqual([...range(0, 10), ...range(11, 101)].map((at) => `s${at}`));
+    expect(places(next)).toEqual(range(0, 100));
+  });
+
+  it("keeps a row the page took off its list off, wherever the view moves its place", async () => {
+    const { taken, held } = await opening([0, 100]);
+    const filed = { ...held, rows: held.rows.filter((r) => r.at !== 5) };
+    const next = taken(filed, change([{ from: 0, to: 1, count: 99 }], [{ first: 0, rows: [arrived] }], [0, 100], 1001), held.asked)!;
+    expect(places(next)).toEqual(range(0, 100).filter((at) => at !== 6));
+    expect(next.rows.some((r) => r.subject === "s5")).toBe(false);
+  });
+
+  it("says the page and the view no longer line up where a change moves rows the page never held", async () => {
+    const { taken, held } = await opening([0, 100]);
+    expect(taken(held, change([{ from: 50, to: 50, count: 100 }], [], [50, 150]), held.asked)).toBeNull();
+  });
+
+  it("says so too where a change would leave the page lacking a row it is to hold", async () => {
+    const { taken, held } = await opening([0, 100]);
+    expect(taken(held, change([{ from: 0, to: 1, count: 99 }], [], [0, 100], 1001), held.asked)).toBeNull();   // the new row 0 never came
+  });
+
+  it("asks the view to hear the change and answers what moved and how many each tab holds, or that the view is gone", async () => {
+    const { changesOf, GONE } = await load();
+    const counts = { everything: 3, needs_you: 1, unread: 2 };
+    const moved = change([{ from: 0, to: 1, count: 2 }], [], [0, 3], 3);
+    api.post
+      .mockResolvedValueOnce({ ok: true, batch: moved, counts })
+      .mockResolvedValueOnce({ ok: true, batch: null })
+      .mockRejectedValueOnce(new ApiError(404, { detail: "This list is no longer open." }));
+    expect(await changesOf(1)).toEqual({ batch: moved, counts });
+    expect(await changesOf(1)).toEqual({ batch: null, counts: null });
+    expect(await changesOf(1)).toBe(GONE);
+    expect(posted()).toEqual([["/api/view/changed", { view: 1 }], ["/api/view/changed", { view: 1 }], ["/api/view/changed", { view: 1 }]]);
+  });
+});
+
 describe("asking a view for a window", () => {
   it("answers with the batch the view sends, or none where the page lacks nothing", async () => {
     const { windowOf } = await load();

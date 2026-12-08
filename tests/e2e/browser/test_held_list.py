@@ -135,6 +135,74 @@ def test_each_inbox_tab_counts_the_whole_list_and_holds_only_its_own_rows(page, 
     clean(page)
 
 
+def lands(app, world, n, tag="late"):
+    """`n` messages that land in Ada's Inbox while the page is open, each a conversation of its own and newer than any
+    there, "Late 0" the newest: a round of the sync stores them, and the event stream says new mail came."""
+    for i in range(n):
+        world.server.deliver(w.ADA, "INBOX", w.variant(
+            "ada-inbox-02-lunch-confirm.eml", Message_ID=f"<{tag}-{i}@example.test>", Subject=f"Late {i}",
+            In_Reply_To=f"<{tag}-none-{i}@example.test>", References=f"<{tag}-none-{i}@example.test>",
+            Date=f"Mon, 02 Nov 2026 04:{59 - i:02d}:00 +0000"))
+    assert app.post("/api/refresh", {}).json["ok"]
+    app.settle()
+
+
+def asks(page, path):
+    """The bodies of each request the page sends to `path` from now on."""
+    asked = []
+    page.pw.on("request", lambda req: asked.append(req.post_data) if req.url.endswith(path) else None)
+    return asked
+
+
+def test_mail_that_lands_moves_the_rows_held_without_opening_the_list_again_and_the_row_on_screen_stays(page, app, world):
+    a_long_inbox(world)
+    everything(page)
+    scroll_to(page, 0.5)
+    page.wait_for_timeout(300)
+    shown = page.locator("#list").evaluate("""list => {
+        const top = list.getBoundingClientRect().top;
+        return [...list.querySelectorAll('#rows .row[data-at]')].find((row) => row.getBoundingClientRect().top >= top).dataset.at;
+    }""")
+    on_screen = page.locator(f'#rows .row[data-at="{int(shown) + 2}"]')
+    subject = on_screen.locator(".sj").text_content()
+    at, top = int(on_screen.get_attribute("data-at")), on_screen.bounding_box()["y"]
+    opened, heard = asks(page, "/api/view/open"), asks(page, "/api/view/changed")
+    lands(app, world, 3)
+    expect(page.locator("#count")).to_have_text(re.compile(rf"^{MANY + CORPUS + 3} conversations"))
+    again = held(page).filter(has=page.locator(".sj", has_text=re.compile(f"^{re.escape(subject)}$")))
+    expect(again).to_have_attribute("data-at", str(at + 3))            # three rows came above it
+    assert abs(again.bounding_box()["y"] - top) < 2                    # and it stayed where it stood on screen
+    assert heard and opened == []                                      # the view sent what moved: nothing opened again
+    assert held(page).count() < HELD_AT_MOST
+    scroll_to(page, 0)
+    subject_shown(page, "Late 0")
+    clean(page)
+
+
+def test_the_reader_and_the_marks_keep_their_place_as_mail_lands_above_them(page, app, world):
+    a_long_inbox(world)
+    everything(page)
+    total = MANY + CORPUS
+    page.locator('#rows .row[data-at="5"]').click()
+    expect(page.locator(".rd-pos")).to_have_text(f"6 of {total}")
+    open_subject = page.locator(".rd-subj").text_content()
+    marked = page.locator('#rows .row[data-at="8"]')
+    marked_subject = marked.locator(".sj").text_content()
+    marked.hover()
+    marked.locator(".cbx").click()
+    expect(page.locator(".bulkbar .bcount")).to_have_text("1 selected")
+    lands(app, world, 2)
+    expect(page.locator(".rd-pos")).to_have_text(f"8 of {total + 2}")
+    expect(page.locator(".rd-subj")).to_have_text(open_subject)
+    expect(page.locator('#rows .row[data-at="7"]')).to_have_attribute("aria-selected", "true")
+    expect(page.locator('#rows .row[data-at="10"] .sj')).to_have_text(marked_subject)
+    expect(page.locator('#rows .row[data-at="10"]')).to_have_attribute("aria-checked", "true")
+    expect(page.locator(".bulkbar .bcount")).to_have_text("1 selected")
+    page.keyboard.press("j")
+    expect(page.locator(".rd-pos")).to_have_text(f"9 of {total + 2}")
+    clean(page)
+
+
 def asks_for_rows(page):
     """Each window the page asks a held list's view for, from now on."""
     asked = []
