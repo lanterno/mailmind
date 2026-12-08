@@ -1,6 +1,8 @@
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListSource } from "../../app/route";
 import { ApiError } from "../../lib/api/client";
+import type { ViewTab } from "../../lib/api/types";
 import type { Copy } from "../../lib/copy";
 import { cleanup, renderHook, testClient, waitFor } from "../../lib/testing/renderHook";
 
@@ -82,74 +84,184 @@ describe("making a body ready before it opens", () => {
 });
 
 describe("a list", () => {
-  async function listing(source: ListSource | null, grouped = false) {
+  type Props = { source: ListSource | null; only?: ViewTab | null; kept?: Copy | null };
+  async function listing(source: ListSource | null, grouped = false, only: ViewTab | null = null, kept: Copy | null = null) {
     const { useMessages } = await load();
     const client = testClient();
-    const r = await renderHook((p: { source: ListSource | null }) => useMessages(p.source, grouped), { props: { source }, client });
+    const r = await renderHook((p: Props) => useMessages(p.source, grouped, p.only ?? null, p.kept ?? null), { props: { source, only, kept }, client });
     return { r, client, settled: () => waitFor(() => expect(r.result.isSuccess || r.result.isError).toBe(true)) };
   }
+  const inbox: ListSource = { kind: "folder", account: A, folder: "INBOX" };
+  const keys = (rows: { key: number }[]) => rows.map((row) => row.key);
+  // A view's batch of `n` rows from `first`, their keys counting on from there, holding `held` (its first and how many).
+  const from = (first: number, n: number, held: [number, number], total: number) =>
+    batch(first, Array.from({ length: n }, (_, i) => first + i + 1), held, total);
+  const placesFrom = (first: number, n: number) => Array.from({ length: n }, (_, i) => first + i);
 
-  it("opens a folder as the core's view, its first window of 200, as conversations when grouped, and says whether it is still syncing", async () => {
+  it("opens a real folder as the core's view, at its top, as conversations when grouped, and says whether it is still syncing", async () => {
     api.post.mockResolvedValue({ ok: true, view: 1, total: 2, syncing: true, batch: batch(0, [1, 2], [0, 2], 2) });
-    const { r, settled } = await listing({ kind: "folder", account: A, folder: "INBOX" }, true);
+    const { r, settled } = await listing({ kind: "folder", account: A, folder: "Lists" }, true);
     await settled();
-    expect(posted()).toEqual([["/api/view/open", { list: "folder", account: A, folder: "INBOX", grouped: true, first: 0, count: 200 }]]);
+    expect(posted()).toEqual([["/api/view/open", { list: "folder", account: A, folder: "Lists", grouped: true, first: 0, count: 50 }]]);
     expect(asked()).toEqual([]);
-    const first = r.result.data!.pages[0]!;
-    expect(first.rows.map((row) => row.id)).toEqual(["1:10:INBOX", "2:20:INBOX"]);
-    expect(first).toMatchObject({ syncing: true, syncFailed: false, catchingUp: false, hasMore: false, total: 2 });
+    expect(r.result.rows.map((row) => [row.id, row.at])).toEqual([["1:10:INBOX", 0], ["2:20:INBOX", 1]]);
+    expect(r.result).toMatchObject({ syncing: true, syncFailed: false, catchingUp: false, hasMore: false });
+    expect(r.result.held).toMatchObject({ view: 1, total: 2 });
   });
-  it("shows the next window from after the rows it holds, and stops at the list's total", async () => {
-    api.post
-      .mockResolvedValueOnce({ ok: true, view: 1, total: 5, batch: batch(0, [1, 2, 3], [0, 3], 5) })
-      .mockResolvedValueOnce({ ok: true, batch: batch(3, [4, 5], [0, 5], 5) });
-    const { r, settled } = await listing({ kind: "folder", account: A, folder: "Lists" });
+  it("opens an Inbox tab as a view of its own, which holds the copy open in the reader where it stands", async () => {
+    const counts = { everything: 9, needs_you: 1, unread: 4 };
+    api.post.mockResolvedValue({ ok: true, view: 1, total: 1, counts, batch: batch(0, [1], [0, 1], 1) });
+    const kept = { key: 7, folder: "INBOX", uid: 70 };
+    const { r, settled } = await listing(inbox, false, "needs_you", kept);
     await settled();
-    expect(r.result.hasNextPage).toBe(true);
-    await r.result.fetchNextPage();
-    await waitFor(() => expect(r.result.data?.pages).toHaveLength(2));
-    expect(posted()[1]).toEqual(["/api/view/visible", { view: 1, first: 3, count: 200 }]);
-    expect(r.result.data!.pages[1]!.rows.map((row) => row.key)).toEqual([4, 5]);
-    expect(r.result.hasNextPage).toBe(false);
+    expect(posted()).toEqual([["/api/view/open", { list: "folder", account: A, folder: "INBOX", grouped: false, only: "needs_you", keep: kept, first: 0, count: 50 }]]);
+    expect(r.result.held!.counts).toEqual(counts);
   });
-  it("ends the list at a window that brings no rows, whatever its total says", async () => {
+  it("opens nothing again as another copy opens: the tab keeps the one it held until it is read again", async () => {
+    api.post.mockResolvedValue({ ok: true, view: 1, total: 1, batch: batch(0, [1], [0, 1], 1) });
+    const { r, settled } = await listing(inbox, false, "unread", { key: 1, folder: "INBOX", uid: 10 });
+    await settled();
+    await r.rerender({ source: inbox, only: "unread", kept: { key: 2, folder: "INBOX", uid: 20 } });
+    expect(posted()).toHaveLength(1);
+  });
+  it("shows another tab's rows of the same list until its own come, but never another list's", async () => {
+    let answer: (v: object) => void = () => undefined;
     api.post
-      .mockResolvedValueOnce({ ok: true, view: 1, total: 5, batch: batch(0, [1, 2, 3], [0, 3], 5) })
-      .mockResolvedValueOnce({ ok: true, batch: null })
-      .mockResolvedValueOnce({ ok: true, view: 2, total: 5, batch: { total: 5, held_first: 0, held_count: 3, ranges: [] } })
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 2, batch: batch(0, [1, 2], [0, 2], 2) })
+      .mockImplementation(() => new Promise((done) => { answer = done; }));
+    const { r, settled } = await listing(inbox, false, "everything");
+    await settled();
+    await r.rerender({ source: inbox, only: "unread", kept: null });
+    expect(keys(r.result.rows)).toEqual([1, 2]);
+    await act(async () => answer({ ok: true, view: 2, total: 1, batch: batch(0, [2], [0, 1], 1) }));
+    await waitFor(() => expect(keys(r.result.rows)).toEqual([2]));
+    await r.rerender({ source: { kind: "folder", account: A, folder: "Lists" }, only: null, kept: null });
+    expect(r.result.rows).toEqual([]);
+  });
+  it("says what it shows as it scrolls: the view sends the rows it lacks, and the page lets go of the rest", async () => {
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) })
+      .mockResolvedValueOnce({ ok: true, batch: from(150, 150, [150, 150], 1000) });
+    const { r, settled } = await listing(inbox);
+    await settled();
+    await act(async () => r.result.show(200, 20));
+    await waitFor(() => expect(r.result.held!.first).toBe(150));
+    expect(posted()[1]).toEqual(["/api/view/visible", { view: 1, first: 200, count: 20 }]);
+    expect(r.result.rows.map((row) => row.at)).toEqual(placesFrom(150, 150));
+  });
+  it("asks one window at a time, and of those asked meanwhile only the last", async () => {
+    let answer: (v: object) => void = () => undefined;
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) })
+      .mockImplementationOnce(() => new Promise((done) => { answer = done; }))
+      .mockResolvedValueOnce({ ok: true, batch: from(200, 150, [200, 150], 1000) });
+    const { r, settled } = await listing(inbox);
+    await settled();
+    await act(async () => {
+      r.result.show(60, 20);
+      r.result.show(150, 20);
+      r.result.show(250, 20);
+    });
+    expect(posted()).toHaveLength(2);
+    await act(async () => answer({ ok: true, batch: from(100, 50, [0, 150], 1000) }));
+    await waitFor(() => expect(r.result.held!.first).toBe(200));
+    expect(posted().slice(1).map(([, body]) => body)).toEqual([{ view: 1, first: 60, count: 20 }, { view: 1, first: 250, count: 20 }]);
+    expect(r.result.rows.map((row) => row.at)).toEqual(placesFrom(200, 150));
+  });
+  it("asks nothing for the window it was last served", async () => {
+    api.post.mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) });
+    const { r, settled } = await listing(inbox);
+    await settled();
+    await act(async () => r.result.show(0, 50));
+    expect(posted()).toHaveLength(1);
+  });
+  it("opens the list again at the window shown where its view is gone, and says nothing of the sync then", async () => {
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 1000, syncing: true, batch: from(0, 100, [0, 100], 1000) })
+      .mockRejectedValueOnce(new ApiError(404, { detail: "This list is no longer open." }))
+      .mockResolvedValueOnce({ ok: true, view: 2, total: 990, syncing: true, batch: from(400, 150, [400, 150], 990) })
       .mockResolvedValue({ ok: true });
-    const { r, settled } = await listing({ kind: "folder", account: A, folder: "Lists" });
+    const { r, settled } = await listing(inbox);
     await settled();
-    expect(r.result.data?.pages).toHaveLength(1);
-    await r.result.fetchNextPage();
-    await waitFor(() => expect(r.result.data?.pages).toHaveLength(2));
-    expect(r.result.data!.pages[1]!.rows).toEqual([]);
-    expect(r.result.hasNextPage).toBe(false);
+    await act(async () => r.result.show(500, 20));
+    await waitFor(() => expect(r.result.held!.view).toBe(2));
+    expect(posted()[2]).toEqual(["/api/view/open", { list: "folder", account: A, folder: "INBOX", grouped: false, first: 500, count: 20 }]);
+    expect(r.result).toMatchObject({ syncing: false, held: { total: 990, first: 400 } });
+  });
+  it("opens the list again where a batch would leave the page lacking rows the view thinks it has", async () => {
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) })
+      .mockResolvedValueOnce({ ok: true, batch: from(200, 100, [150, 150], 1000) })      // 150 to 200 never came
+      .mockResolvedValueOnce({ ok: true, view: 2, total: 1000, batch: from(150, 150, [150, 150], 1000) })
+      .mockResolvedValue({ ok: true });
+    const { r, settled } = await listing(inbox);
+    await settled();
+    await act(async () => r.result.show(200, 20));
+    await waitFor(() => expect(r.result.held!.view).toBe(2));
+    expect(r.result.rows.map((row) => row.at)).toEqual(placesFrom(150, 150));
+  });
+  it("keeps a row filed while its window was on its way off the rows the batch leaves", async () => {
+    let answer: (v: object) => void = () => undefined;
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) })
+      .mockImplementationOnce(() => new Promise((done) => { answer = done; }));
+    const { r, client, settled } = await listing(inbox);
+    await settled();
+    await act(async () => r.result.show(100, 20));
+    const { editList } = await import("./listData");
+    await act(async () => {
+      for (const query of client.getQueryCache().findAll({ queryKey: ["messages"] })) {
+        client.setQueryData(query.queryKey, (d: Parameters<typeof editList>[0] | undefined) => d && editList(d, (rows) => rows.filter((row) => row.at !== 60)));
+      }
+    });
+    await act(async () => answer({ ok: true, batch: from(100, 100, [50, 150], 1000) }));
+    await waitFor(() => expect(r.result.held!.first).toBe(50));
+    expect(r.result.rows.map((row) => row.at)).not.toContain(60);
+    expect(r.result.rows).toHaveLength(149);
+  });
+  it("opens again, as the event stream asks it to read the list again, at the window it shows", async () => {
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) })
+      .mockResolvedValueOnce({ ok: true, batch: from(300, 150, [300, 150], 1000) })
+      .mockResolvedValueOnce({ ok: true, view: 2, total: 1001, batch: from(300, 150, [300, 150], 1001) })
+      .mockResolvedValue({ ok: true });
+    const { r, client, settled } = await listing(inbox);
+    await settled();
+    await act(async () => r.result.show(350, 20));
+    await waitFor(() => expect(r.result.held!.first).toBe(300));
+    await act(async () => client.invalidateQueries({ queryKey: ["messages"] }));
+    await waitFor(() => expect(r.result.held!.view).toBe(2));
+    expect(posted()[2]).toEqual(["/api/view/open", { list: "folder", account: A, folder: "INBOX", grouped: false, first: 350, count: 20 }]);
   });
   it("reads a virtual folder of one account through its route, which reads it whole", async () => {
     api.get.mockResolvedValue(page([1], { muted: true }));
-    const { settled } = await listing({ kind: "folder", account: A, folder: "__muted__" });
+    const { r, settled } = await listing({ kind: "folder", account: A, folder: "__muted__" });
     await settled();
     expect(asked()).toEqual([`/api/messages?account=${encodeURIComponent(A)}&folder=__muted__&limit=200&offset=0`]);
     expect(posted()).toEqual([]);
+    expect(r.result).toMatchObject({ held: null, hasMore: false });
   });
-  it("reads a virtual folder over every account without naming one", async () => {
-    api.get.mockResolvedValue(page([]));
-    const { settled } = await listing({ kind: "across", folder: "__snoozed__" });
+  it("reads the next page of a list read through its route when asked, each copy once", async () => {
+    api.get.mockResolvedValueOnce(page([1, 2], { has_more: true, total: 3 })).mockResolvedValueOnce(page([2, 3], { total: 3 }));
+    const { r, settled } = await listing({ kind: "across", folder: "__snoozed__" });
     await settled();
-    expect(asked()).toEqual(["/api/messages?folder=__snoozed__&limit=200&offset=0"]);
+    expect(r.result.hasMore).toBe(true);
+    await act(async () => r.result.loadMore());
+    await waitFor(() => expect(keys(r.result.rows)).toEqual([1, 2, 3]));
+    expect(asked()[1]).toBe("/api/messages?folder=__snoozed__&limit=200&offset=2");
+    expect(r.result.hasMore).toBe(false);
   });
   it("opens every Inbox as one view for All inboxes", async () => {
     api.post.mockResolvedValue({ ok: true, view: 1, total: 1, syncing: true, batch: batch(0, [1], [0, 1], 1) });
-    const { r, settled } = await listing({ kind: "allInboxes" });
+    const { r, settled } = await listing({ kind: "allInboxes" }, false, "unread");
     await settled();
-    expect(posted()).toEqual([["/api/view/open", { list: "inboxes", grouped: false, first: 0, count: 200 }]]);
-    expect(r.result.data!.pages[0]).toMatchObject({ syncing: true, syncFailed: false });
+    expect(posted()).toEqual([["/api/view/open", { list: "inboxes", grouped: false, only: "unread", first: 0, count: 50 }]]);
+    expect(r.result).toMatchObject({ syncing: true, syncFailed: false });
   });
   it("reads nothing for Documents or the Screener, which list on their own, nor with nowhere to be", async () => {
     for (const source of [{ kind: "documents" }, { kind: "folder", account: A, folder: "__screener__" }, null] as (ListSource | null)[]) {
       const { r } = await listing(source);
-      expect(r.result.fetchStatus).toBe("idle");
+      expect(r.result.isFetching).toBe(false);
     }
     expect(asked()).toEqual([]);
     expect(posted()).toEqual([]);
@@ -168,7 +280,7 @@ describe("a search", () => {
     api.get.mockResolvedValue({ items: [item(1, { date: "2026-11-01" })], has_more: false, total: 1 });
     const r = await searching({ kind: "search", q: "from:bo", account: A });
     expect(asked()[0]).toBe(`/api/search?q=from%3Abo&scope=all&account=${encodeURIComponent(A)}&limit=200&offset=0`);
-    expect(r.result.data!.pages[0]!.rows[0]).toMatchObject({ id: "1:10:INBOX", date: "2026-11-01" });
+    expect(r.result.rows[0]).toMatchObject({ id: "1:10:INBOX", date: "2026-11-01" });
   });
   it("asks for a lane's list as one, which leaves out the Trash and Junk, and a search of the same words as none", async () => {
     api.get.mockResolvedValue({ items: [], has_more: false, total: 0 });
@@ -197,7 +309,7 @@ describe("a search", () => {
   it("that the index can't read shows the server's words where its results would be", async () => {
     api.get.mockRejectedValue(new ApiError(400, { detail: "Unbalanced quote in the search" }));
     const r = await searching({ kind: "search", q: '"bills', account: A });
-    expect(r.result.data!.pages[0]).toMatchObject({ rows: [], total: 0, hasMore: false, error: "Unbalanced quote in the search" });
+    expect(r.result).toMatchObject({ rows: [], hasMore: false, error: "Unbalanced quote in the search" });
   });
   it("that the server failed on is a failure, not an empty list", async () => {
     api.get.mockRejectedValue(new ApiError(502, {}));
@@ -219,13 +331,13 @@ describe("the brief's lists", () => {
     const { useMessages } = await load();
     const r = await renderHook(() => useMessages(source, false), { client: testClient() });
     await waitFor(() => expect(r.result.isSuccess).toBe(true));
-    return r.result.data!.pages[0]!;
+    return r.result;
   }
 
   it("Needs you lists what needs you, the weightiest first", async () => {
     const list = await brief({ kind: "digest", list: "needs" });
     expect(list.rows.map((row) => row.key)).toEqual([2, 1]);
-    expect(list).toMatchObject({ total: 2, hasMore: false });
+    expect(list).toMatchObject({ hasMore: false, held: null });
   });
   it("Safe to file lists what is", async () => {
     expect((await brief({ kind: "digest", list: "tidy" })).rows.map((row) => row.key)).toEqual([3]);

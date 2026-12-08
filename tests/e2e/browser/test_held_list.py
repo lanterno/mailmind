@@ -1,0 +1,120 @@
+"""A long list held as the core's view (#90): the page holds only the rows near the screen and says which it shows as it
+scrolls, so its view sends the rows it lacks; j and k, marks, the Inbox's tabs and the reader's place read the view."""
+import re
+
+import pytest
+from playwright.sync_api import expect
+
+from fixtures import world as w
+
+pytestmark = pytest.mark.browser
+
+MANY = 400
+# The most rows the page may hold of a list that long: what a tall screen shows and a page of 50 on each side, many times
+# under the list's length.
+HELD_AT_MOST = 250
+# The conversations the corpus's Inbox holds before them.
+CORPUS = 11
+
+
+def clean(page):
+    assert page.problems == [], page.problems
+    assert page.blocked == [], page.blocked
+
+
+def a_long_inbox(world, n=MANY):
+    """`n` more unread messages in Ada's Inbox, each a conversation of its own, the newest "Note 0", synced as one."""
+    for i in range(n):
+        world.server.deliver(w.ADA, "INBOX", w.variant(
+            "ada-inbox-02-lunch-confirm.eml", Message_ID=f"<note-{i}@example.test>", Subject=f"Note {i}",
+            In_Reply_To=f"<note-none-{i}@example.test>", References=f"<note-none-{i}@example.test>",
+            Date=f"Sun, 01 Nov 2026 {(i // 60) % 24:02d}:{i % 60:02d}:00 +0000"))
+    world.sync(w.ADA, "INBOX")
+
+
+def everything(page):
+    page.goto("/")
+    page.get_by_role("tab", name=re.compile("^Everything")).click()
+    expect(page.get_by_role("option").first).to_be_visible()
+
+
+def held(page):
+    return page.locator("#rows .row[data-key]")
+
+
+def scroll_to(page, where):
+    """The list scrolled to `where`, a share of its whole height (0 its top, 1 its end)."""
+    page.locator("#list").evaluate("(el, at) => el.scrollTop = (el.scrollHeight - el.clientHeight) * at", where)
+
+
+def subject_shown(page, subject):
+    expect(page.locator("#rows .row .sj").filter(has_text=re.compile(f"^{re.escape(subject)}$"))).to_be_in_viewport()
+
+
+def test_a_long_list_holds_only_the_rows_near_the_screen_wherever_it_is_scrolled(page, world):
+    a_long_inbox(world)
+    everything(page)
+    total = MANY + CORPUS
+    expect(page.locator("#count")).to_have_text(re.compile(rf"^{total} conversations"))
+    assert held(page).count() < HELD_AT_MOST
+    scroll_to(page, 1)
+    subject_shown(page, "Re: Lunch on Thursday?")            # the oldest conversation, at the list's end
+    assert held(page).count() < HELD_AT_MOST
+    expect(page.locator("#rows .row .sj").filter(has_text=re.compile("^Note 399$"))).to_have_count(0)   # the top, let go
+    scroll_to(page, 0.5)
+    expect(held(page).filter(has=page.locator(".sj", has_text=re.compile(r"^Note \d+$"))).first).to_be_visible()
+    assert held(page).count() < HELD_AT_MOST
+    scroll_to(page, 0)
+    subject_shown(page, "Note 399")
+    clean(page)
+
+
+def test_j_walks_on_past_the_rows_the_page_held_as_it_opened_and_the_reader_says_where_it_is(page, world):
+    a_long_inbox(world)
+    everything(page)
+    scroll_to(page, 0.6)
+    page.wait_for_timeout(300)
+    middle = held(page).filter(has=page.locator(".sj", has_text=re.compile(r"^Note \d+$")))
+    first = middle.nth(5)
+    first.click()
+    at = int(first.get_attribute("data-at"))
+    expect(page.locator(".rd-pos")).to_have_text(f"{at + 1} of {MANY + CORPUS}")
+    for step in range(1, 4):
+        page.keyboard.press("j")
+        expect(page.locator(f'#rows .row[data-at="{at + step}"]')).to_have_attribute("aria-selected", "true")
+    expect(page.locator(".rd-pos")).to_have_text(f"{at + 4} of {MANY + CORPUS}")
+    clean(page)
+
+
+def test_marks_scrolled_far_out_of_what_the_page_holds_are_still_filed_together(page, world):
+    a_long_inbox(world)
+    everything(page)
+    top = held(page).filter(has=page.locator(".sj", has_text=re.compile("^Note 399$")))
+    top.hover()
+    top.locator(".cbx").click()
+    scroll_to(page, 1)
+    end = held(page).filter(has=page.locator(".sj", has_text=re.compile(r"^Note 0$")))
+    expect(end).to_be_visible()
+    end.hover()
+    end.locator(".cbx").click()
+    expect(page.locator(".bulkbar .bcount")).to_have_text("2 selected")
+    expect(page.locator(".rows-box .row", has_text="Note 399")).to_have_count(0)   # the page no longer holds it
+    page.locator(".bulkbar .bb").filter(has_text="Archive").click()
+    expect(page.locator("#toast")).to_have_text("Archived 2")
+    clean(page)
+
+
+def test_each_inbox_tab_counts_the_whole_list_and_holds_only_its_own_rows(page, world):
+    a_long_inbox(world)
+    page.goto("/")
+    unread = page.get_by_role("tab", name=re.compile("^Unread"))
+    unread.click()
+    expect(unread).to_have_attribute("aria-selected", "true")
+    expect(unread.locator(".n")).to_have_text(str(MANY + CORPUS - 1))     # the corpus's CI note is read
+    expect(page.get_by_role("tab", name=re.compile("^Everything")).locator(".n")).to_have_text(str(MANY + CORPUS))
+    expect(page.get_by_role("option").first).to_be_visible()
+    assert held(page).count() < HELD_AT_MOST
+    scroll_to(page, 1)
+    expect(held(page).last).to_be_in_viewport()
+    assert held(page).filter(has=page.locator(".sj", has_text="Build #412")).count() == 0   # read: not in this tab
+    clean(page)
