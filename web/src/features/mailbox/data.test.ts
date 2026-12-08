@@ -233,6 +233,44 @@ describe("a list", () => {
     await waitFor(() => expect(r.result.held!.view).toBe(2));
     expect(posted()[2]).toEqual(["/api/view/open", { list: "folder", account: A, folder: "INBOX", grouped: false, first: 350, count: 20 }]);
   });
+  it("opens at its top again, come back to from another list, rather than where it was scrolled", async () => {
+    const lists: ListSource = { kind: "folder", account: A, folder: "Lists" };
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) })
+      .mockResolvedValueOnce({ ok: true, batch: from(300, 150, [300, 150], 1000) })
+      .mockResolvedValueOnce({ ok: true, view: 2, total: 2, batch: batch(0, [1, 2], [0, 2], 2) })
+      .mockResolvedValueOnce({ ok: true, view: 3, total: 1000, batch: from(0, 100, [0, 100], 1000) })
+      .mockResolvedValue({ ok: true });
+    const { r, settled } = await listing(inbox);
+    await settled();
+    await act(async () => r.result.show(350, 20));
+    await waitFor(() => expect(r.result.held!.first).toBe(300));
+    await r.rerender({ source: lists, only: null, kept: null });
+    await waitFor(() => expect(r.result.held!.view).toBe(2));
+    await r.rerender({ source: inbox, only: null, kept: null });
+    expect(r.result.rows).toEqual([]);          // nothing of where it was scrolled shows first
+    await waitFor(() => expect(r.result.held!.view).toBe(3));
+    expect(posted()[3]).toEqual(["/api/view/open", { list: "folder", account: A, folder: "INBOX", grouped: false, first: 0, count: 50 }]);
+    expect(r.result.rows[0]!.at).toBe(0);
+  });
+  it("keeps where it was scrolled as it goes to another of its tabs and back", async () => {
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) })
+      .mockResolvedValueOnce({ ok: true, batch: from(300, 150, [300, 150], 1000) })
+      .mockResolvedValueOnce({ ok: true, view: 2, total: 2, batch: batch(0, [1, 2], [0, 2], 2) })
+      .mockResolvedValueOnce({ ok: true, view: 3, total: 1000, batch: from(300, 150, [300, 150], 1000) })
+      .mockResolvedValue({ ok: true });
+    const { r, settled } = await listing(inbox, false, "everything");
+    await settled();
+    await act(async () => r.result.show(350, 20));
+    await waitFor(() => expect(r.result.held!.first).toBe(300));
+    await r.rerender({ source: inbox, only: "unread", kept: null });
+    await waitFor(() => expect(r.result.held!.view).toBe(2));
+    await r.rerender({ source: inbox, only: "everything", kept: null });
+    expect(r.result.held!.first).toBe(300);
+    await waitFor(() => expect(r.result.held!.view).toBe(3));
+    expect(posted()[3]).toEqual(["/api/view/open", { list: "folder", account: A, folder: "INBOX", grouped: false, only: "everything", first: 350, count: 20 }]);
+  });
   it("reads a virtual folder of one account through its route, which reads it whole", async () => {
     api.get.mockResolvedValue(page([1], { muted: true }));
     const { r, settled } = await listing({ kind: "folder", account: A, folder: "__muted__" });

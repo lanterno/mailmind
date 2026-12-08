@@ -32,6 +32,21 @@ def a_long_inbox(world, n=MANY):
     world.sync(w.ADA, "INBOX")
 
 
+def a_long_archive(world, n=MANY):
+    """`n` messages in Ada's Archive, each a conversation of its own, the newest "Note 0", synced as one."""
+    for i in range(n):
+        world.server.deliver(w.ADA, "Archive", w.variant(
+            "ada-inbox-02-lunch-confirm.eml", Message_ID=f"<note-{i}@example.test>", Subject=f"Note {i}",
+            In_Reply_To=f"<note-none-{i}@example.test>", References=f"<note-none-{i}@example.test>",
+            Date=f"Sun, 01 Nov 2026 {(i // 60) % 24:02d}:{i % 60:02d}:00 +0000"))
+    world.sync(w.ADA, "Archive")
+
+
+def folder(page, name, title):
+    page.locator(f'#folderrail .frow[data-folder="{name}"]').first.click()
+    expect(page.locator("#listTitle")).to_have_text(title)
+
+
 def everything(page):
     page.goto("/")
     page.get_by_role("tab", name=re.compile("^Everything")).click()
@@ -170,4 +185,21 @@ def test_a_marked_row_filed_on_its_own_is_no_longer_marked_and_the_marked_verbs_
     expect(page.locator(".bulkbar .bcount")).to_have_text("1 selected")
     page.locator(".bulkbar .bb").filter(has_text="Archive").click()
     expect(page.locator("#toast")).to_have_text("Archived 1")
+    clean(page)
+
+
+def test_a_folder_come_back_to_after_scrolling_it_opens_at_its_top_on_its_first_message(page, world):
+    a_long_archive(world)
+    page.goto("/")
+    folder(page, "Archive", "Archive")
+    expect(page.locator(".rd-pos")).to_have_text(re.compile(r"^1 of "))
+    first = page.locator(".rd-subj").text_content()
+    scroll_to(page, 0.7)
+    expect(held(page).first).not_to_have_attribute("data-at", "0")      # the page let go of the folder's top
+    folder(page, "INBOX", "Inbox")
+    folder(page, "Archive", "Archive")
+    expect(page.locator(".rd-pos")).to_have_text(re.compile(r"^1 of "))
+    expect(page.locator(".rd-subj")).to_have_text(first)
+    expect(held(page).first).to_have_attribute("data-at", "0")
+    expect(held(page).first).to_be_in_viewport()
     clean(page)
