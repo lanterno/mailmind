@@ -1,6 +1,7 @@
 package app.mailmind.android
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,10 +24,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
 internal data class MailPreferences(
@@ -62,8 +65,17 @@ internal fun PreferencesScreen(model: MailModel, back: () -> Unit) {
     val loaded = model.preferences
     var draft by remember(loaded) { mutableStateOf(loaded) }
     var undoSeconds by remember(loaded) { mutableStateOf(loaded.undoSendSeconds.toString()) }
+    val context = LocalContext.current
+    var canNotify by remember(context) {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) draft = draft.copy(notifyNewMail = true)
+        canNotify = allowed
+        draft = draft.copy(notifyNewMail = allowed)
     }
     Header("Preferences", back)
     Column(
@@ -92,8 +104,8 @@ internal fun PreferencesScreen(model: MailModel, back: () -> Unit) {
         }
 
         Text("Notifications", style = MaterialTheme.typography.titleMedium)
-        TogglePreference("New mail notifications", draft.notifyNewMail) { enabled ->
-            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        TogglePreference("New mail notifications", draft.notifyNewMail && canNotify) { enabled ->
+            if (enabled && !canNotify && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
                 draft = draft.copy(notifyNewMail = enabled)
@@ -109,7 +121,7 @@ internal fun PreferencesScreen(model: MailModel, back: () -> Unit) {
         Button(
             onClick = {
                 val seconds = undoSeconds.toIntOrNull() ?: return@Button
-                model.savePreferences(draft.copy(undoSendSeconds = seconds), back)
+                model.savePreferences(draft.copy(notifyNewMail = draft.notifyNewMail && canNotify, undoSendSeconds = seconds), back)
             },
             enabled = !model.busy && undoSeconds.toIntOrNull() != null,
         ) { Text("Save preferences") }
