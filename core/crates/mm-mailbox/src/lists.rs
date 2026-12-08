@@ -161,7 +161,7 @@ impl Lists {
     fn snoozed_in(&self, account: Option<&str>, page: Paging) -> Result<Value, Failure> {
         let found = self.stored.snoozed_page(&self.over(account)?, page.limit, page.offset)?;
         let now = self.clock.now();
-        let items: Vec<Value> = found.rows.iter().map(|r| listing::snoozed_item(r, now)).collect();
+        let items: Vec<Value> = found.rows.iter().map(|r| listing::snoozed_item(r, now, &*self.zone)).collect();
         let mut answer = Map::new();
         answer.insert("ok".into(), json!(true));
         answer.insert("account".into(), json!(account));

@@ -159,9 +159,9 @@ pub fn listed_item(r: &Row, grouped: bool, now: Moment, zone: &dyn Zone) -> Valu
 }
 
 /// A snoozed message, and when it wakes.
-pub fn snoozed_item(r: &Row, now: Moment) -> Value {
+pub fn snoozed_item(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
     let mut it = who(r);
-    let wakes = int(r, "snoozed_until").map(|ts| rel_time_future(ts, now)).unwrap_or_default();
+    let wakes = int(r, "snoozed_until").map(|ts| rel_time_future(ts, now, zone)).unwrap_or_default();
     it.insert("when".into(), Value::String(format!("wakes {wakes}")));
     it.insert("snoozed_until".into(), col(r, "snoozed_until").clone());
     marks(&mut it, r);

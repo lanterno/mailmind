@@ -107,10 +107,10 @@ fn how_long_ago_and_how_soon() {
     assert_eq!(ago(Some(SECS - 7200), NOW), "2h");
     assert_eq!(ago(Some(SECS - 3 * 86_400), NOW), "3d");
     assert_eq!(ago(Some(SECS + 50), NOW), "0m", "one in the future");
-    assert_eq!(rel_time_future(SECS - 1, NOW), "soon");
-    assert_eq!(rel_time_future(SECS + 600, NOW), "in 10m");
-    assert_eq!(rel_time_future(SECS + 3 * 3600 + 300, NOW), "today 3:05 PM");
-    assert_eq!(rel_time_future(SECS + 21 * 3600, NOW), "tomorrow 9:00 AM");
-    assert_eq!(rel_time_future(SECS + 4 * 86_400, NOW), "Fri 12:00 PM");
-    assert_eq!(rel_time_future(SECS + 30 * 86_400, NOW), "Dec 2");
+    assert_eq!(rel_time_future(SECS - 1, NOW, &Utc), "soon");
+    assert_eq!(rel_time_future(SECS + 600, NOW, &Utc), "in 10m");
+    assert_eq!(rel_time_future(SECS + 3 * 3600 + 300, NOW, &Utc), "today 3:05 PM");
+    assert_eq!(rel_time_future(SECS + 21 * 3600, NOW, &Utc), "tomorrow 9:00 AM");
+    assert_eq!(rel_time_future(SECS + 4 * 86_400, NOW, &Utc), "Fri 12:00 PM");
+    assert_eq!(rel_time_future(SECS + 30 * 86_400, NOW, &Utc), "Dec 2");
 }
