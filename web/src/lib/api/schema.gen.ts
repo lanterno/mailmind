@@ -5287,8 +5287,9 @@ export interface components {
         /**
          * OpenViewBody
          * @description A list to hold as a view, a window at a time: one account's folder (`list` "folder", with `account` and `folder`) or
-         *     every account's Inbox (`list` "inboxes"), as one row a conversation when `grouped`; and, if it says, the rows it
-         *     shows first, `count` of them from `first`, no more than 500.
+         *     every account's Inbox (`list` "inboxes"), as one row a conversation when `grouped`; held to the rows one of the
+         *     Inbox's tabs shows when `only` names one, with the copy open in the reader (`keep`) held where it stands whatever
+         *     it is now; and, if it says, the rows it shows first, `count` of them from `first`, no more than 500.
          */
         OpenViewBody: {
             /** Account */
@@ -5301,11 +5302,13 @@ export interface components {
             folder?: string | null;
             /** Grouped */
             grouped?: boolean | null;
+            keep?: components["schemas"]["Copy"] | null;
             /**
              * List
              * @enum {string}
              */
             list: "folder" | "inboxes";
+            only?: components["schemas"]["ViewTab"] | null;
         };
         /**
          * Outbox
@@ -7410,13 +7413,15 @@ export interface components {
         /**
          * ViewOpened
          * @description A view opened: its id, the rows in its list, how its sync went as it opened, as the list's route says on its
-         *     first page, and the first window's batch when the body named one.
+         *     first page, how many rows each tab holds when it was opened as one, and the first window's batch when the body
+         *     named one.
          */
         ViewOpened: {
             /** Batch */
             batch?: components["schemas"]["ViewBatch"] | null;
             /** Catching Up */
             catching_up?: true | null;
+            counts?: components["schemas"]["ViewTabCounts"] | null;
             /**
              * Ok
              * @constant
@@ -7465,6 +7470,24 @@ export interface components {
             first: number;
             /** View */
             view: number;
+        };
+        /**
+         * ViewTab
+         * @description Which of a held list's rows one of the Inbox's tabs shows: every one, those that need you, or those unread.
+         * @enum {string}
+         */
+        ViewTab: "everything" | "needs_you" | "unread";
+        /**
+         * ViewTabCounts
+         * @description How many rows each of a held list's tabs holds, the copy kept in the reader left out.
+         */
+        ViewTabCounts: {
+            /** Everything */
+            everything: number;
+            /** Needs You */
+            needs_you: number;
+            /** Unread */
+            unread: number;
         };
         /** @enum {string} */
         ViewVerb: "create" | "delete";
