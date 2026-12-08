@@ -19,7 +19,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use mm_app::{ListView, Refusal, RowSource, ViewBatch, ViewObserver};
-use mm_kernel::errors::{Failure, Fault, Problem};
+use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 use mm_mailbox::lists::Held;
 use mm_mailbox::ports::{Opened, Order};
 use serde_json::{Map, Value, json};
@@ -102,11 +102,20 @@ impl Views {
     /// the list has and how its sync went as it opened, as its route's first page says.
     pub fn open(&self, app: &Arc<App>, list: Held, grouped: bool, shown: Option<(u32, u32)>) -> Result<Value, Failure> {
         let opening = app.reading.lists.open_held(&list, grouped)?;
-        let total = u32::try_from(opening.order.len()).unwrap_or(u32::MAX);
-        let heard = Arc::new(Heard::default());
-        let rows = Rows { app: Arc::downgrade(app), list, order: opening.order, heard: heard.clone() };
-        let view = ListView::serving(total, Box::new(rows), heard.clone());
-        let kept = Arc::new(Kept { view, heard, turn: Mutex::new(()) });
+        let lists = &app.reading.lists;
+        let (kept, total, batch) = first_served(
+            opening.order,
+            |order| {
+                let total = u32::try_from(order.len()).unwrap_or(u32::MAX);
+                let heard = Arc::new(Heard::default());
+                let rows = Rows { app: Arc::downgrade(app), list: list.clone(), order, heard: heard.clone() };
+                let view = ListView::serving(total, Box::new(rows), heard.clone());
+                let kept = Arc::new(Kept { view, heard, turn: Mutex::new(()) });
+                let batch = shown.map(|(first, count)| serve(&kept, first, count)).transpose()?;
+                Ok((kept, total, batch))
+            },
+            || lists.held_order(&list, grouped),
+        )?;
         let id = {
             let mut open = lock(&self.open);
             open.next = open.next.wrapping_add(1).max(1);
@@ -127,8 +136,8 @@ impl Views {
             Opened::SyncFailed => _ = answer.insert("sync_failed".into(), json!(true)),
             Opened::CatchingUp => _ = answer.insert("catching_up".into(), json!(true)),
         }
-        if let Some((first, count)) = shown {
-            answer.insert("batch".into(), serve(&kept, first, count)?);
+        if let Some(batch) = batch {
+            answer.insert("batch".into(), batch);
         }
         Ok(Value::Object(answer))
     }
@@ -156,6 +165,27 @@ impl Views {
 
 fn gone() -> Failure {
     Problem::not_found("This list is no longer open.").into()
+}
+
+/// How many times opening a view takes its list's order again, where a row of it went (filed off, or expunged by the
+/// sync the open started) between taking the order and reading the first window.
+const RETAKES: usize = 2;
+
+/// A view opened over `order` and its first window served (`open`). Where that window finds the list changed since
+/// the order was taken, the list is not found, and the order is taken again (`retake`), `RETAKES` times at most: the
+/// view is held only once its first window is served.
+fn first_served<O, T>(
+    mut order: O,
+    mut open: impl FnMut(O) -> Result<T, Failure>,
+    mut retake: impl FnMut() -> Result<O, Failure>,
+) -> Result<T, Failure> {
+    for _ in 0..RETAKES {
+        match open(order) {
+            Err(Failure::Problem(problem)) if problem.kind == Kind::NotFound => order = retake()?,
+            served => return served,
+        }
+    }
+    open(order)
 }
 
 /// One window served, on this thread: the batch the view sent, or null when the page already holds every row.

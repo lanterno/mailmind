@@ -226,18 +226,28 @@ impl Lists {
                     return Err(Problem::refused("not a folder").into());
                 }
                 let scan = self.syncs.on_open(account, folder)?;
-                Ok(Opening { order: self.stored.folder_order(account, folder, grouped)?, scan })
+                Ok(Opening { order: self.held_order(list, grouped)?, scan })
             }
             Held::Inboxes => {
-                let emails = self.accounts.emails()?;
                 let mut scanning = false;
-                for email in &emails {
+                for email in &self.accounts.emails()? {
                     scanning |= self.syncs.scanning_first(email, INBOX)?;
                 }
-                let order = self.stored.inboxes_order(&emails, grouped)?;
-                Ok(Opening { order, scan: if scanning { Opened::Syncing } else { Opened::Done } })
+                Ok(Opening {
+                    order: self.held_order(list, grouped)?,
+                    scan: if scanning { Opened::Syncing } else { Opened::Done },
+                })
             }
         }
+    }
+
+    /// A held list's order as it stands now, with no sync started: what `open_held` takes, and takes again where a
+    /// row of it went before its first window was read.
+    pub fn held_order(&self, list: &Held, grouped: bool) -> Result<Order, Failure> {
+        Ok(match list {
+            Held::Folder { account, folder } => self.stored.folder_order(account, folder, grouped)?,
+            Held::Inboxes => self.stored.inboxes_order(&self.accounts.emails()?, grouped)?,
+        })
     }
 
     /// A held list's rows from `start` up to `end` of the order it took as it opened, as its route lists them now: a
