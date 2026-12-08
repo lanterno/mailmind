@@ -123,9 +123,9 @@ internal class MailProblem(message: String) : Exception(message)
 internal class MailClient private constructor(private val host: CoreHost) : AutoCloseable {
     private var subscription: EventSubscription? = null
 
-    fun listen(onChange: (String) -> Unit) {
+    fun listen(onChange: (CoreEvent) -> Unit) {
         subscription = host.subscribe(object : EventListener {
-            override fun onEvent(event: CoreEvent) = onChange(event.name)
+            override fun onEvent(event: CoreEvent) = onChange(event)
             override fun onEnd() = Unit
         })
     }
@@ -142,9 +142,10 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
             MailFolder(it.getString("name"), it.getString("role"), it.optBoolean("changeable"))
         }
 
-    fun page(query: String, folder: String?, account: String?, offset: Int): MailPage {
+    fun page(query: String, folder: String?, account: String?, offset: Int, grouped: Boolean = false): MailPage {
         val options = mutableMapOf<String, Any>("offset" to offset, "limit" to 60)
         if (account != null) options["account"] = account
+        if (grouped && folder != "__snoozed__") options["group"] = "thread"
         val path = when {
             query.isNotBlank() -> "/api/search".also { options["q"] = query }
             folder == null -> "/api/inboxes"
@@ -300,6 +301,15 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
     fun ask(question: String) = post("/api/ai/ask", JSONObject().put("question", question))
 
     fun summarize(copy: Copy) = post("/api/ai/summarize", copy.body())
+
+    fun preferences(): MailPreferences = MailPreferences(get("/api/preferences").getJSONObject("preferences"))
+
+    fun savePreferences(preferences: MailPreferences) {
+        post("/api/preferences", preferences.body())
+    }
+
+    fun notificationRow(account: String, folder: String, uid: Long): MailRow =
+        MailRow(get("/api/message/row", mapOf("account" to account, "folder" to folder, "uid" to uid)).getJSONObject("row"))
 
     fun aiSettings(): AiSettings {
         val prefs = get("/api/preferences").getJSONObject("preferences")
