@@ -363,6 +363,7 @@ private fun Accounts(
     preferences: () -> Unit,
 ) {
     var input by remember { mutableStateOf(AccountInput()) }
+    var provider by remember { mutableStateOf<ProviderPreset?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         Header("Accounts", back)
         for (account in model.accounts) {
@@ -370,14 +371,46 @@ private fun Accounts(
         }
         Text("Add an account", style = MaterialTheme.typography.titleMedium)
         Row {
-            TextButton(onClick = { input = input.copy(kind = "gmail") }, enabled = input.kind != "gmail") { Text("Gmail") }
-            TextButton(onClick = { input = input.copy(kind = "imap") }, enabled = input.kind != "imap") { Text("Other IMAP") }
+            TextButton(onClick = { input = input.copy(kind = "gmail", trash = null) }, enabled = input.kind != "gmail") { Text("Gmail") }
+            TextButton(onClick = { input = input.copy(kind = "imap", trash = null) }, enabled = input.kind != "imap") { Text("Other IMAP") }
             TextButton(
-                onClick = { input = input.copy(kind = "gentlemail", host = "", password = "") },
+                onClick = { input = input.copy(kind = "gentlemail", host = "", password = "", trash = null) },
                 enabled = input.kind != "gentlemail",
             ) { Text("GentleMail") }
         }
-        MailField(input.email, { input = input.copy(email = it) }, "Email address", KeyboardType.Email)
+        MailField(input.email, {
+            input = input.copy(email = it)
+            provider = null
+        }, "Email address", KeyboardType.Email)
+        if (input.kind != "gentlemail") {
+            val email = input.email.trim()
+            val domain = email.substringAfterLast('@', "")
+            TextButton(
+                onClick = {
+                    model.detectProvider(email) { found ->
+                        if (input.email.trim() == email && input.kind != "gentlemail") provider = found
+                    }
+                },
+                enabled = !model.busy && email.substringBefore('@').isNotBlank() && '.' in domain && domain.none(Char::isWhitespace),
+            ) { Text("Find provider settings") }
+            provider?.let { found ->
+                if (found.name.isBlank()) {
+                    Text("No provider settings found. Enter your IMAP and SMTP servers.")
+                    if (input.kind != "imap") {
+                        TextButton(onClick = { input = input.copy(kind = "imap", trash = null) }) { Text("Enter server settings") }
+                    }
+                } else {
+                    Text(if (found.sure) found.name else "Suggested provider: ${found.name}", style = MaterialTheme.typography.titleSmall)
+                    if (found.note.isNotBlank()) Text(found.note, style = MaterialTheme.typography.bodySmall)
+                    found.settings?.let { settings ->
+                        TextButton(onClick = {
+                            input = settings.copy(email = input.email)
+                            provider = null
+                        }) { Text("Use ${found.name} settings") }
+                    }
+                }
+            }
+        }
         OutlinedTextField(
             input.password, { input = input.copy(password = it) }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
             label = {
@@ -394,7 +427,7 @@ private fun Accounts(
             MailField(input.host, { input = input.copy(host = it) }, "GentleMail hostname")
         }
         if (input.kind == "imap") {
-            MailField(input.host, { input = input.copy(host = it) }, "IMAP server")
+            MailField(input.host, { input = input.copy(host = it, trash = null) }, "IMAP server")
             MailField(input.imapPort, { input = input.copy(imapPort = it) }, "IMAP port", KeyboardType.Number)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(input.startTls, { input = input.copy(startTls = it) })

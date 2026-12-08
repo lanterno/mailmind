@@ -234,6 +234,9 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     fun loadFolders(account: String, after: () -> Unit) =
         withMail({ folders(account) }) { folders = it; after() }
 
+    fun detectProvider(email: String, after: (ProviderPreset) -> Unit) =
+        withMail({ providerPreset(email) }, finished = after)
+
     fun testAccount(input: AccountInput) = withMail({ test(input) }) { notice = "Connection successful." }
 
     fun addAccount(input: AccountInput, after: () -> Unit) = withMail({
