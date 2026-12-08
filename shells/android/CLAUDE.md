@@ -1,14 +1,15 @@
 # shells/android: the Android app over the Rust core
 
-A Compose and Material 3 app that shows what the core (`../../core`) sends. At step 0 it is one screen: the
-inbox of a fictional mailbox of 100,000 messages that the core makes on first launch.
+A Compose and Material 3 app that uses the shared Rust host in process. Open Gmail or a custom IMAP/SMTP account,
+search and read mail, file messages with Undo, compose and save drafts, and manage delivery in Outbox. The
+100,000-message scrolling fixture is available from **Try demo**, in a separate database.
 
 Two Gradle modules:
 
 | Module | What it is |
 | --- | --- |
 | `core` | The core as an Android library: UniFFI's generated Kotlin (`app.mailmind.core`), JNA, and `libmailmind_core.so` per ABI in `src/main/jniLibs`. |
-| `app` | The app: `MailListModel` holds the rows the core sent, `MailList.kt` draws them. |
+| `app` | The app: `MailClient` calls the host on a worker thread, `MailModel` holds screen state, and `MailScreens` renders it. `MailListModel` and `MailList` are the scrolling demo. |
 
 ## Commands
 
@@ -36,12 +37,17 @@ oldest Android the core is compiled for.
 
 ## Rules
 
-- **The shell decides nothing about mail.** Which rows exist, their order, which sender name shows and how much of
-  the text: the core decides all of it. The shell formats dates and draws placeholders, and nothing else.
+- **The Rust host decides what happens to mail.** Use the existing routes from `api/openapi.json`; do not
+  repeat filing, search, sending or policy in the shell.
+- **Secrets use Android Keystore.** `AndroidCredentials` seals each credential with the app's non-exportable
+  AES key, under the same credential seam used on Apple. The encrypted mailbox and sealed items use the
+  app's no-backup directories.
+- **Formatted mail is isolated.** The WebView displays the core's sanitized document with scripts, network,
+  file access and navigation disabled.
 - **The core's thread is never the main thread.** Observer calls arrive on the core's thread; `OnMainThread` posts
   each to the main thread, in order, and only there does state change. Opening or making the mailbox reads the
   disk, so it runs on a thread of its own.
-- **The shell keeps only the held range.** Each `ViewBatch` names the rows to keep; every other row is dropped, so
+- **The demo keeps only the held range.** Each `ViewBatch` names the rows to keep; every other row is dropped, so
   memory does not grow with the mailbox.
 - **Generated files are never edited by hand.** `core/src/main/kotlin` is written by `just gen-bindings`; change the
   core and regenerate, and commit the generated diff on its own. CI fails when they differ.

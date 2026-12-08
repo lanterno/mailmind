@@ -43,7 +43,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderValue, Method, Request, Response, header};
 use futures_core::Stream;
-use mm_kernel::seams::{Clock, Moment};
+use mm_kernel::seams::{Clock, Keychain, Moment};
 use mm_server::environment::{Environment, Settings, TEST_NOW};
 use mm_server::real::{Sanitizing, SystemClock};
 use mm_server::workers::Workers;
@@ -190,6 +190,15 @@ impl Host {
     /// workers. It fails saying why in words a person can act on, naming no secret, with the kind of way on there is
     /// (`FailureKind`), which a shell offers its buttons by.
     pub fn open(home: Home) -> Result<Host, NotStarted> {
+        Self::open_with(home, None)
+    }
+
+    /// Open a real device home using the platform's credential store.
+    pub fn open_device(folder: PathBuf, keychain: Arc<dyn Keychain>) -> Result<Host, NotStarted> {
+        Self::open_with(Home { folder, variables: Vec::new(), stand_in: None }, Some(keychain))
+    }
+
+    fn open_with(home: Home, keychain: Option<Arc<dyn Keychain>>) -> Result<Host, NotStarted> {
         let environment = home.environment();
         if !home.folder.is_dir() {
             mm_server::logging::to_terminal(environment.log_debug());
@@ -204,6 +213,9 @@ impl Host {
             Some(file) => stand_in_seams(file.clone()),
             None => mm_server::real::seams(),
         };
+        if let Some(keychain) = keychain {
+            seams.keychain = keychain;
+        }
         if let Some(paused) = &paused {
             seams.clock = paused.clock();
         }

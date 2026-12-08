@@ -1300,6 +1300,7 @@ dependencies = [
  "mm-app",
  "mm-fixtures",
  "mm-host",
+ "mm-kernel",
  "uniffi",
  "zeroize",
 ]

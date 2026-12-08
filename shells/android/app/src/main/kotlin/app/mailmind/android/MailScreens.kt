@@ -1,0 +1,438 @@
+package app.mailmind.android
+
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+
+@Composable
+internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
+    var section by rememberSaveable { mutableStateOf("mail") }
+    BackHandler(enabled = section != "mail" || model.reader != null || model.composition != null) {
+        if (!model.busy) {
+            when {
+                model.composition != null -> Unit // The composer owns the draft confirmation.
+                model.formatted != null -> model.closeFormatted()
+                model.reader != null -> model.closeReader()
+                else -> section = "mail"
+            }
+        }
+    }
+
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Feedback(model.problem ?: model.notice, model.problem != null, model::dismissFeedback)
+            when {
+                !model.ready -> {
+                    Header("MailMind")
+                    if (!model.busy) TextButton(onClick = { model.reload() }) { Text("Try again") }
+                    TextButton(onClick = tryDemo) { Text("Try demo") }
+                }
+                model.composition != null -> Composer(model, checkNotNull(model.composition))
+                section == "accounts" -> Accounts(model, { section = "mail" }, tryDemo)
+                section == "outbox" -> Outbox(model) { section = "mail" }
+                model.formatted != null -> FormattedMail(checkNotNull(model.formatted), model::closeFormatted)
+                model.accounts.isEmpty() -> {
+                    Header("MailMind")
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Connect a mailbox to read, search and send mail.")
+                        Button(onClick = { section = "accounts" }) { Text("Add account") }
+                        TextButton(onClick = tryDemo) { Text("Try demo") }
+                    }
+                }
+                else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val opened = model.reader
+                    if (maxWidth >= 720.dp && opened != null) {
+                        Row(Modifier.fillMaxSize()) {
+                            Column(Modifier.weight(1f).fillMaxHeight()) {
+                                Inbox(model, { section = "accounts" }, { section = "outbox" })
+                            }
+                            Column(Modifier.weight(1.25f).fillMaxHeight()) {
+                                Reader(model, opened.first, opened.second)
+                            }
+                        }
+                    } else if (opened != null) {
+                        Reader(model, opened.first, opened.second)
+                    } else {
+                        Inbox(model, { section = "accounts" }, { section = "outbox" })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit) {
+    var search by rememberSaveable(model.query) { mutableStateOf(model.query) }
+    var folderChoice by remember { mutableStateOf<String?>(null) }
+    var choosing by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        Header(if (model.query.isNotBlank()) "Search results" else model.folder ?: "Inbox")
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = { choosing = true }, enabled = !model.busy) { Text("Mailboxes") }
+            TextButton(onClick = { model.compose() }, enabled = model.accounts.any { !it.disabled }) { Text("Compose") }
+            TextButton(onClick = accounts) { Text("Accounts") }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                search, { search = it }, Modifier.weight(1f), label = { Text("Search mail") }, singleLine = true,
+            )
+            TextButton(onClick = { model.navigate(search = search.trim()) }, enabled = !model.busy) { Text("Search") }
+        }
+        Row(Modifier.padding(horizontal = 12.dp)) {
+            TextButton(onClick = { model.reload(refresh = true) }, enabled = !model.busy) { Text("Refresh") }
+            if (model.undoAvailable) {
+                TextButton(onClick = model::undo, enabled = !model.busy) { Text("Undo filing") }
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (model.page.rows.isEmpty() && !model.busy) item {
+                Text("No messages", Modifier.padding(20.dp), style = MaterialTheme.typography.bodyLarge)
+            }
+            items(model.page.rows, key = { "${it.copy.key}:${it.copy.folder}:${it.copy.uid}" }) { row ->
+                Column(Modifier.fillMaxWidth().clickable(enabled = !model.busy) { model.read(row, draft = model.folderRole == "drafts") }.padding(16.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(row.sender, Modifier.weight(1f), fontWeight = if (row.seen) FontWeight.Normal else FontWeight.Bold)
+                        Text(row.date, style = MaterialTheme.typography.labelMedium)
+                    }
+                    Text(row.subject, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        row.snippet, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HorizontalDivider()
+            }
+            if (model.page.hasMore) item {
+                TextButton(onClick = model::more, enabled = !model.busy) { Text("Load more") }
+            }
+        }
+    }
+    if (choosing) Picker("Mailboxes", dismiss = { choosing = false }) {
+        TextButton(onClick = { model.navigate(); choosing = false }, enabled = !model.busy) { Text("Inbox") }
+        TextButton(onClick = { model.loadOutbox(); choosing = false; outbox() }) { Text("Outbox") }
+        for (account in model.accounts.filterNot { it.disabled }) {
+            TextButton(
+                onClick = { model.loadFolders(account.email) { folderChoice = account.email; choosing = false } },
+                enabled = !model.busy,
+            ) { Text(account.label()) }
+        }
+    }
+    folderChoice?.let { account ->
+        Picker("Folders", dismiss = { folderChoice = null }) {
+            for (folder in model.folders) {
+                TextButton(onClick = { model.navigate(folder.name, account, role = folder.role); folderChoice = null }) {
+                    Text(folder.name)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Accounts(model: MailModel, back: () -> Unit, tryDemo: () -> Unit) {
+    var input by remember { mutableStateOf(AccountInput()) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Header("Accounts", back)
+        for (account in model.accounts) {
+            Text(account.label(), Modifier.padding(vertical = 8.dp))
+        }
+        Text("Add an account", style = MaterialTheme.typography.titleMedium)
+        Row {
+            TextButton(onClick = { input = input.copy(kind = "gmail") }, enabled = input.kind != "gmail") { Text("Gmail") }
+            TextButton(onClick = { input = input.copy(kind = "imap") }, enabled = input.kind != "imap") { Text("Other IMAP") }
+        }
+        MailField(input.email, { input = input.copy(email = it) }, "Email address", KeyboardType.Email)
+        OutlinedTextField(
+            input.password, { input = input.copy(password = it) }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            label = { Text(if (input.kind == "gmail") "Google app password" else "Password") },
+            singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        )
+        if (input.kind == "imap") {
+            MailField(input.host, { input = input.copy(host = it) }, "IMAP server")
+            MailField(input.imapPort, { input = input.copy(imapPort = it) }, "IMAP port", KeyboardType.Number)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(input.startTls, { input = input.copy(startTls = it) })
+                Text("Use IMAP STARTTLS")
+            }
+            MailField(input.smtpHost, { input = input.copy(smtpHost = it) }, "SMTP server")
+            MailField(input.smtpPort, { input = input.copy(smtpPort = it) }, "SMTP port", KeyboardType.Number)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(input.smtpStartTls, { input = input.copy(smtpStartTls = it) })
+                Text("Use SMTP STARTTLS")
+            }
+        }
+        val canSubmit = !model.busy && input.email.isNotBlank() && input.password.isNotBlank()
+        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(onClick = { model.testAccount(input) }, enabled = canSubmit) { Text("Test connection") }
+            Button(onClick = { model.addAccount(input, back) }, enabled = canSubmit) { Text("Add account") }
+        }
+        if (model.accounts.isEmpty()) TextButton(onClick = tryDemo) { Text("Try demo") }
+    }
+}
+
+@Composable
+private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
+    var actions by remember { mutableStateOf(false) }
+    var move by remember { mutableStateOf(false) }
+    var attachment by remember { mutableStateOf<Attachment?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
+        val part = attachment
+        if (uri != null && part != null) model.saveAttachment(row.copy, part, uri)
+        attachment = null
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Header("Message", model::closeReader)
+        Text(row.subject, style = MaterialTheme.typography.headlineSmall)
+        Text(row.sender, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+        Text(mail.from)
+        if (mail.to.isNotBlank()) Text("To ${mail.to}", style = MaterialTheme.typography.bodySmall)
+        if (mail.cc.isNotBlank()) Text("Cc ${mail.cc}", style = MaterialTheme.typography.bodySmall)
+        if (mail.date.isNotBlank()) Text(mail.date, style = MaterialTheme.typography.bodySmall)
+        Row {
+            TextButton(onClick = { model.compose("reply") }, enabled = !model.busy) { Text("Reply") }
+            TextButton(onClick = { actions = true }, enabled = !model.busy) { Text("Message actions") }
+        }
+        if (mail.hasHtml) {
+            TextButton(onClick = model::showFormatted, enabled = !model.busy) { Text("View formatted message") }
+        }
+        HorizontalDivider()
+        Text(
+            mail.text.ifBlank { if (mail.hasHtml) "Open the formatted message to read it." else "This message has no text." },
+            Modifier.padding(vertical = 16.dp),
+        )
+        for (part in mail.attachments) {
+            TextButton(
+                onClick = { attachment = part; save.launch(part.filename) },
+                enabled = !model.busy,
+            ) { Text("Save ${part.filename}") }
+        }
+    }
+    if (actions) Picker("Message actions", { actions = false }) {
+        TextButton(onClick = { actions = false; model.compose("replyall") }) { Text("Reply all") }
+        TextButton(onClick = { actions = false; model.compose("forward") }) { Text("Forward") }
+        TextButton(onClick = { actions = false; model.markOrStar(row, false) }) {
+            Text(if (row.seen) "Mark unread" else "Mark read")
+        }
+        TextButton(onClick = { actions = false; model.markOrStar(row, true) }) { Text(if (row.flagged) "Unstar" else "Star") }
+        TextButton(onClick = { actions = false; model.loadFolders(row.account) { move = true } }) { Text("Move to folder") }
+        for (action in Filing.entries) {
+            TextButton(onClick = { actions = false; model.file(row, action) }) { Text(action.title) }
+        }
+    }
+    if (move) Picker("Move to folder", { move = false }) {
+        for (folder in model.folders.filter { it.name != row.copy.folder }) {
+            TextButton(onClick = { move = false; model.move(row, folder.name) }) { Text(folder.name) }
+        }
+    }
+}
+
+@Composable
+private fun FormattedMail(html: String, back: () -> Unit) {
+    val context = LocalContext.current
+    val view = remember(context) {
+        WebView(context).apply {
+            settings.javaScriptEnabled = false
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.blockNetworkLoads = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+            }
+        }
+    }
+    DisposableEffect(view) { onDispose { view.destroy() } }
+    Header("Formatted message", back)
+    key(html) {
+        AndroidView(
+            factory = {
+                view.apply { loadDataWithBaseURL(null, html, "text/html", "utf-8", null) }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+private fun Composer(model: MailModel, draft: Composition) {
+    var close by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
+    var scheduling by remember { mutableStateOf(false) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) model.attach(uri)
+    }
+    BackHandler { if (!model.busy) close = true }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Header(
+            when (draft.mode) {
+                "reply", "replyall" -> "Reply"
+                "forward" -> "Forward"
+                else -> "New message"
+            },
+            { close = true },
+        )
+        TextButton(onClick = { choosing = true }, enabled = !model.busy) { Text("From ${draft.account}") }
+        MailField(draft.to, { model.changeComposition(draft.copy(to = it)) }, "To", KeyboardType.Email)
+        MailField(draft.cc, { model.changeComposition(draft.copy(cc = it)) }, "Cc", KeyboardType.Email)
+        MailField(draft.bcc, { model.changeComposition(draft.copy(bcc = it)) }, "Bcc", KeyboardType.Email)
+        MailField(draft.subject, { model.changeComposition(draft.copy(subject = it)) }, "Subject")
+        OutlinedTextField(
+            draft.text, { model.changeComposition(draft.copy(text = it)) }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            label = { Text("Message") }, minLines = 6, enabled = !model.busy,
+        )
+        for ((index, file) in draft.files.withIndex()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(file.string("filename"), Modifier.weight(1f))
+                TextButton(onClick = {
+                    model.changeComposition(draft.copy(files = draft.files.filterIndexed { position, _ -> position != index }))
+                }, enabled = !model.busy) { Text("Remove") }
+            }
+        }
+        Row {
+            TextButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !model.busy) { Text("Attach file") }
+            TextButton(onClick = { scheduling = true }, enabled = !model.busy) { Text("Send later") }
+        }
+        Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(onClick = { model.deliver(draft = true) }, enabled = !model.busy) { Text("Save draft") }
+            Button(onClick = { model.deliver(draft = false) }, enabled = !model.busy) { Text("Send") }
+        }
+    }
+    if (choosing) Picker("From", { choosing = false }) {
+        for (account in model.accounts.filterNot { it.disabled }) {
+            TextButton(onClick = {
+                choosing = false
+                model.changeComposition(draft.copy(account = account.email))
+            }) { Text(account.label()) }
+        }
+    }
+    if (scheduling) Picker("Send later", { scheduling = false }) {
+        Text("Keep MailMind open for delivery.")
+        for ((label, seconds) in listOf("In one hour" to 3_600, "In 24 hours" to 86_400)) {
+            TextButton(onClick = {
+                scheduling = false
+                model.deliver(draft = false, scheduledAt = java.time.Instant.now().epochSecond + seconds)
+            }) { Text(label) }
+        }
+    }
+    if (close) AlertDialog(
+        onDismissRequest = { close = false },
+        title = { Text("Close composer?") },
+        confirmButton = { TextButton(onClick = { close = false; model.deliver(draft = true) }) { Text("Save draft") } },
+        dismissButton = { TextButton(onClick = model::closeComposer) { Text("Discard") } },
+    )
+}
+
+@Composable
+private fun Outbox(model: MailModel, back: () -> Unit) {
+    Header("Outbox", back)
+    TextButton(onClick = model::loadOutbox, enabled = !model.busy) { Text("Refresh outbox") }
+    LazyColumn(Modifier.fillMaxSize()) {
+        if (model.outbox.isEmpty() && !model.busy) item {
+            Text("Outbox is empty", Modifier.padding(20.dp))
+        }
+        items(model.outbox) { item ->
+            Column(Modifier.padding(16.dp)) {
+                Text(item.string("subject").ifBlank { "(No subject)" }, style = MaterialTheme.typography.titleMedium)
+                val state = item.string("state")
+                Text(state.replaceFirstChar { it.uppercase() })
+                if (state == "queued") {
+                    TextButton(onClick = { model.sendNow(item.getLong("id")) }, enabled = !model.busy) { Text("Send now") }
+                    TextButton(onClick = { model.cancelSend(item.getLong("id")) }, enabled = !model.busy) { Text("Cancel send") }
+                } else if (state == "error" && !item.optBoolean("unsure")) {
+                    TextButton(onClick = { model.retrySend(item.getLong("id")) }, enabled = !model.busy) { Text("Retry") }
+                }
+            }
+            HorizontalDivider()
+        }
+    }
+}
+
+@Composable
+private fun Header(title: String, back: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (back != null) TextButton(onClick = back) { Text("Back") }
+        Text(title, modifier = Modifier.padding(start = 4.dp), style = MaterialTheme.typography.headlineSmall)
+    }
+}
+
+@Composable
+private fun Picker(title: String, dismiss: () -> Unit, contents: @Composable ColumnScope.() -> Unit) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(title) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), content = contents) },
+        confirmButton = { TextButton(onClick = dismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun MailField(value: String, change: (String) -> Unit, label: String, keyboard: KeyboardType = KeyboardType.Text) {
+    OutlinedTextField(
+        value, change, Modifier.fillMaxWidth().padding(vertical = 4.dp), label = { Text(label) },
+        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+    )
+}
+
+@Composable
+private fun Feedback(words: String?, error: Boolean, dismiss: () -> Unit) {
+    if (words == null) return
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            words, Modifier.weight(1f),
+            color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+        TextButton(onClick = dismiss) { Text("Dismiss") }
+    }
+}
+
+private fun MailAccount.label(): String = if (alias.isBlank()) email else "$alias · $email"

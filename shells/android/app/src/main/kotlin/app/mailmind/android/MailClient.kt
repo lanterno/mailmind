@@ -1,0 +1,284 @@
+package app.mailmind.android
+
+import android.content.Context
+import android.net.Uri
+import android.text.util.Rfc822Tokenizer
+import app.mailmind.core.CoreAnswer
+import app.mailmind.core.CoreEvent
+import app.mailmind.core.CoreHost
+import app.mailmind.core.EventListener
+import app.mailmind.core.EventSubscription
+import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal data class Copy(val key: Long, val folder: String, val uid: Long) {
+    fun query(): Map<String, Any> = mapOf("key" to key, "folder" to folder, "uid" to uid)
+    fun body(): JSONObject = JSONObject(query())
+}
+
+internal data class MailRow(
+    val copy: Copy,
+    val account: String,
+    val sender: String,
+    val subject: String,
+    val snippet: String,
+    val date: String,
+    val seen: Boolean,
+    val flagged: Boolean,
+) {
+    constructor(row: JSONObject) : this(
+        Copy(row.getLong("key"), row.getString("folder"), row.getLong("uid")),
+        row.getString("account"),
+        row.string("from_name").ifBlank { row.string("from_addr") },
+        row.string("subject").ifBlank { "(No subject)" },
+        row.string("snippet"), row.string("when"), row.getBoolean("seen"), row.getBoolean("flagged"),
+    )
+}
+
+internal data class MailPage(val rows: List<MailRow>, val hasMore: Boolean)
+internal data class MailFolder(val name: String, val role: String)
+internal data class MailAccount(val email: String, val alias: String, val kind: String, val disabled: Boolean)
+internal data class Attachment(val part: String, val filename: String)
+internal data class OpenMail(
+    val text: String,
+    val hasHtml: Boolean,
+    val from: String,
+    val replyTo: String,
+    val to: String,
+    val cc: String,
+    val date: String,
+    val attachments: List<Attachment>,
+)
+
+internal data class AccountInput(
+    val email: String = "",
+    val password: String = "",
+    val kind: String = "gmail",
+    val host: String = "",
+    val imapPort: String = "993",
+    val smtpHost: String = "",
+    val smtpPort: String = "587",
+    val startTls: Boolean = false,
+    val smtpStartTls: Boolean = true,
+) {
+    fun body(): JSONObject {
+        val fields = JSONObject()
+            .put("email", email.trim())
+            .put("type", kind)
+            .put("credential", JSONObject().put("style", "keychain").put("value", password))
+        if (kind == "imap") {
+            val imap = imapPort.toIntOrNull()?.takeIf { it in 1..65535 }
+            val smtp = smtpPort.toIntOrNull()?.takeIf { it in 1..65535 }
+            if (imap == null || smtp == null) throw MailProblem("Enter valid IMAP and SMTP ports.")
+            fields.put("host", host.trim()).put("port", imap).put("starttls", startTls)
+                .put("smtp_host", smtpHost.trim()).put("smtp_port", smtp).put("smtp_starttls", smtpStartTls)
+        }
+        return fields
+    }
+}
+
+internal data class Composition(
+    val idempotencyKey: String,
+    val account: String,
+    val mode: String = "new",
+    val originalKey: Long? = null,
+    val draftId: Long? = null,
+    val version: Long? = null,
+    val resume: JSONObject? = null,
+    val files: List<JSONObject> = emptyList(),
+    val to: String = "",
+    val cc: String = "",
+    val bcc: String = "",
+    val subject: String = "",
+    val text: String = "",
+) {
+    fun body(): JSONObject = JSONObject()
+        .put("idempotency_key", idempotencyKey).put("account", account).put("mode", mode)
+        .put("original_key", originalKey).put("draft_id", draftId)
+        .put("subject", subject).put("text", text)
+        .put("base_version", version).put("resume", resume).put("attachments", JSONArray(files))
+        .put("to", recipients(to)).put("cc", recipients(cc)).put("bcc", recipients(bcc))
+
+    private fun recipients(value: String): JSONArray = JSONArray(
+        mailAddresses(value),
+    )
+}
+
+internal class MailProblem(message: String) : Exception(message)
+
+/** Uses the same in-process route handlers as Apple. All calls are blocking and belong off the UI thread. */
+internal class MailClient private constructor(private val host: CoreHost) : AutoCloseable {
+    private var subscription: EventSubscription? = null
+
+    fun listen(onChange: (String) -> Unit) {
+        subscription = host.subscribe(object : EventListener {
+            override fun onEvent(event: CoreEvent) = onChange(event.name)
+            override fun onEnd() = Unit
+        })
+    }
+
+    fun accounts(): List<MailAccount> = get("/api/accounts").objects("accounts").map {
+        MailAccount(it.getString("email"), it.string("alias"), it.getString("type"), it.getBoolean("disabled"))
+    }
+
+    fun folders(account: String): List<MailFolder> =
+        get("/api/folders", mapOf("account" to account)).objects("folders").map {
+            MailFolder(it.getString("name"), it.getString("role"))
+        }
+
+    fun page(query: String, folder: String?, account: String?, offset: Int): MailPage {
+        val options = mutableMapOf<String, Any>("offset" to offset, "limit" to 60)
+        if (account != null) options["account"] = account
+        val path = when {
+            query.isNotBlank() -> "/api/search".also { options["q"] = query }
+            folder == null -> "/api/inboxes"
+            else -> "/api/messages".also { options["folder"] = folder }
+        }
+        val payload = get(path, options)
+        return MailPage(payload.objects("items").map(::MailRow), payload.optBoolean("has_more"))
+    }
+
+    fun open(copy: Copy): OpenMail {
+        val mail = get("/api/message/body", copy.query())
+        return OpenMail(
+            mail.string("text"), mail.getBoolean("has_html"), mail.string("from_addr"),
+            mail.string("reply_to"), mail.string("to"), mail.string("cc"), mail.string("date"),
+            mail.objects("attachments").filter { it.optInt("is_inline") == 0 }.map {
+                Attachment(it.getString("part_id"), it.string("filename").ifBlank { "Attachment" })
+            },
+        )
+    }
+
+    fun formatted(copy: Copy): String =
+        request("GET", "/api/message/body.html", copy.query()).body.toString(Charsets.UTF_8)
+
+    fun attachment(copy: Copy, attachment: Attachment): ByteArray =
+        request("GET", "/api/message/attachment", copy.query() + ("part_id" to attachment.part)).body
+
+    fun test(input: AccountInput) {
+        val answer = post("/api/accounts/test", JSONObject().put("draft", input.body()))
+        if (!answer.optBoolean("connect")) {
+            throw MailProblem(answer.string("says").ifBlank { "The connection test failed." })
+        }
+    }
+
+    fun add(input: AccountInput) {
+        post("/api/accounts/add", input.body())
+    }
+
+    fun refresh() = post("/api/refresh", JSONObject())
+
+    fun mark(copy: Copy, seen: Boolean) = post("/api/seen", copy.body().put("seen", seen))
+
+    fun star(copy: Copy, on: Boolean) =
+        post("/api/flag", copy.body().put("flag", "flagged").put("on", on))
+
+    fun file(copy: Copy, action: Filing) = post(action.path, copy.body())
+
+    fun move(copy: Copy, folder: String) = post("/api/move", copy.body().put("to", folder))
+
+    fun undo() = post("/api/undo", JSONObject())
+
+    fun save(composition: Composition): Boolean = !post("/api/draft", composition.body()).optBoolean("empty")
+
+    fun resume(copy: Copy, newToken: String): Composition {
+        val draft = post("/api/draft/resume", copy.body())
+        val continuation = JSONObject().put("tail_text", draft.string("tail_text"))
+            .put("in_reply_to", draft.string("in_reply_to")).put("references", draft.string("references"))
+        return Composition(
+            idempotencyKey = newToken,
+            account = draft.getString("account"),
+            mode = draft.getString("mode"),
+            originalKey = draft.longOrNull("original_key"),
+            draftId = draft.getLong("draft_id"),
+            version = draft.getLong("version"),
+            resume = continuation,
+            files = draft.objects("files"),
+            to = draft.addresses("to"), cc = draft.addresses("cc"), bcc = draft.addresses("bcc"),
+            subject = draft.string("subject"), text = draft.string("text"),
+        )
+    }
+
+    fun retrySend(id: Long) = post("/api/outbox/retry", JSONObject().put("id", id))
+
+    fun sendNow(id: Long) = post("/api/outbox/sendnow", JSONObject().put("id", id))
+
+    fun send(composition: Composition, at: Long?): Long {
+        val fields = composition.body().put("send_after", at)
+        return post("/api/send", fields).getLong("outbox_id")
+    }
+
+    fun outbox(): List<JSONObject> = get("/api/outbox").objects("items")
+
+    fun cancelSend(id: Long) = post("/api/outbox/cancel", JSONObject().put("id", id))
+
+    override fun close() {
+        subscription?.cancel()
+        subscription?.close()
+        host.close()
+    }
+
+    private fun get(path: String, query: Map<String, Any> = emptyMap()): JSONObject =
+        JSONObject(request("GET", path, query).body.toString(Charsets.UTF_8))
+
+    private fun post(path: String, body: JSONObject): JSONObject =
+        JSONObject(request("POST", path, body = body).body.toString(Charsets.UTF_8))
+
+    private fun request(
+        method: String,
+        path: String,
+        query: Map<String, Any> = emptyMap(),
+        body: JSONObject? = null,
+    ): CoreAnswer {
+        val parameters = Uri.Builder().apply {
+            for ((name, value) in query) appendQueryParameter(name, value.toString())
+        }.build()
+        val target = parameters.encodedQuery?.let { "$path?$it" } ?: path
+        val bytes = body?.toString()?.toByteArray(Charsets.UTF_8) ?: byteArrayOf()
+        val response = try {
+            host.request(method, target, bytes)
+        } finally {
+            bytes.fill(0)
+        }
+        if (response.status.toInt() !in 200..299) {
+            val message = try {
+                JSONObject(response.body.toString(Charsets.UTF_8)).string("detail")
+            } catch (_: org.json.JSONException) {
+                ""
+            }
+            throw MailProblem(message.ifBlank { "MailMind could not complete the request." })
+        }
+        return response
+    }
+
+    companion object {
+        fun open(context: Context): MailClient {
+            val home = File(context.noBackupFilesDir, "mailmind")
+            if (!home.isDirectory && !home.mkdirs()) throw MailProblem("The mail folder could not be opened.")
+            return MailClient(CoreHost.openDevice(home.absolutePath, AndroidCredentials(context)))
+        }
+    }
+}
+
+internal enum class Filing(val title: String, val path: String) {
+    ARCHIVE("Archive", "/api/archive"),
+    TRASH("Trash", "/api/trash"),
+    JUNK("Mark as junk", "/api/junk"),
+}
+
+internal fun JSONObject.string(name: String): String = if (isNull(name)) "" else optString(name)
+internal fun JSONObject.objects(name: String): List<JSONObject> {
+    val items = optJSONArray(name) ?: JSONArray()
+    return List(items.length()) { items.getJSONObject(it) }
+}
+
+private fun JSONObject.longOrNull(name: String): Long? = if (isNull(name)) null else getLong(name)
+
+private fun JSONObject.addresses(name: String): String {
+    val items = optJSONArray(name) ?: JSONArray()
+    return List(items.length()) { items.getString(it) }.joinToString(", ")
+}
+
+internal fun mailAddresses(value: String): List<String> =
+    Rfc822Tokenizer.tokenize(value).mapNotNull { it.address?.takeIf(String::isNotBlank) }

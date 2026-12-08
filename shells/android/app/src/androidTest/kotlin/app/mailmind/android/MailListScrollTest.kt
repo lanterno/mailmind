@@ -3,6 +3,8 @@ package app.mailmind.android
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.lifecycle.ViewModelProvider
@@ -23,6 +25,7 @@ class MailListScrollTest {
 
     @Test
     fun theListOpensAndScrollsToItsFarEnd() {
+        compose.onNodeWithText("Try demo").performClick()
         // The activity's own model: the provider hands back the one the screen draws.
         val activity = compose.activity
         val model = compose.runOnUiThread { ViewModelProvider(activity)[MailListModel::class.java] }

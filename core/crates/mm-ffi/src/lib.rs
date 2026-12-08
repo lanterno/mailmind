@@ -10,7 +10,9 @@ use zeroize::Zeroize;
 
 uniffi::setup_scaffolding!();
 
-// The app in the shell's own process, which the Apple app runs: its routes answered, its events heard.
+// The app in the shell's own process: its routes answered, its events heard.
+#[cfg(feature = "android-host")]
+mod device;
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]
