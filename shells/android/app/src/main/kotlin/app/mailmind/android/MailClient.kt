@@ -101,6 +101,7 @@ internal data class ProviderPreset(
     val note: String,
     val sure: Boolean,
     val settings: AccountInput?,
+    val isProton: Boolean,
 )
 
 internal data class Composition(
@@ -285,10 +286,11 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
                 trash = it.string("trash").ifBlank { null },
             )
         }
-        val proton = result.string("preset") == "proton"
-        val note = if (proton) "" else result.string("note")
-        val androidSettings = if (proton) AccountInput(email = email, kind = "proton") else settings
-        return ProviderPreset(result.string("name"), note, result.optBoolean("sure"), androidSettings)
+        val isProton = result.string("preset") == "proton"
+        val note = if (isProton) {
+            "Proton Mail does not support direct sign-in from third-party Android mail apps."
+        } else result.string("note")
+        return ProviderPreset(result.string("name"), note, result.optBoolean("sure"), settings, isProton)
     }
 
     fun searchSuggestions(query: String) = get("/api/suggest", mapOf("q" to query)).objects("items")
