@@ -7,12 +7,18 @@ import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,8 +28,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -45,12 +53,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -141,7 +153,7 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                     MeadowHeading("MailMind", model.preferences.theme, welcome = true)
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Connect a mailbox to read, search and send mail.")
-                        Button(onClick = { section = "accounts" }) { Text("Add account") }
+                        Button(onClick = { section = "accounts" }) { MeadowAction(MeadowGlyph.MAIL, "Add account") }
                         TextButton(onClick = tryDemo) { Text("Try demo") }
                     }
                 }
@@ -190,16 +202,20 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, to
     Column(Modifier.fillMaxSize()) {
         val title = AttentionPlace.entries.firstOrNull { it.folder == model.folder }?.title ?: model.folder
         MeadowHeading(if (model.query.isNotBlank()) "Search results" else title ?: "Inbox", model.preferences.theme)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = { choosing = true }, enabled = !model.busy) { Text("Mailboxes") }
-            Button(onClick = { model.compose() }, enabled = model.accounts.any { !it.disabled }) { Text("Compose") }
-            TextButton(onClick = accounts) { Text("Accounts") }
+        val focus = LocalFocusManager.current
+        val submitSearch = {
+            focus.clearFocus()
+            model.navigate(search = search.trim())
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 search, { search = it }, Modifier.weight(1f), label = { Text("Search mail") }, singleLine = true,
+                leadingIcon = { MeadowIcon(MeadowGlyph.SEARCH) },
+                shape = RoundedCornerShape(24.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { if (!model.busy) submitSearch() }),
             )
-            TextButton(onClick = { model.navigate(search = search.trim()) }, enabled = !model.busy) { Text("Search") }
+            TextButton(onClick = submitSearch, enabled = !model.busy) { Text("Search") }
         }
         Row(Modifier.padding(horizontal = 12.dp)) {
             TextButton(onClick = { model.reload(refresh = true) }, enabled = !model.busy) { Text("Refresh") }
@@ -228,15 +244,36 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, to
                 Text("Actions")
             }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        val colors = MaterialTheme.colorScheme
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             if (model.page.rows.isEmpty() && !model.busy) item {
-                Text("No messages", Modifier.padding(20.dp), style = MaterialTheme.typography.bodyLarge)
+                MeadowIllustration(model.preferences.theme, Modifier.padding(top = 8.dp)) {
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 132.dp).padding(18.dp),
+                        contentAlignment = Alignment.BottomStart,
+                    ) {
+                        Surface(shape = RoundedCornerShape(50), color = colors.surface) {
+                            Row(
+                                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                MeadowIcon(MeadowGlyph.INBOX)
+                                Text(if (model.query.isBlank()) "No messages" else "No matching messages")
+                            }
+                        }
+                    }
+                }
             }
             items(model.page.rows, key = { "${it.copy.key}:${it.copy.folder}:${it.copy.uid}" }) { row ->
                 val verticalPadding = when (model.preferences.density) {
                     "compact" -> 6.dp
                     "cozy" -> 10.dp
-                    else -> 16.dp
+                    else -> 13.dp
                 }
                 val checked = row.copy in selected
                 val rowAction = if (selecting) {
@@ -244,38 +281,19 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, to
                 } else {
                     Modifier.clickable(enabled = !model.busy) { model.read(row, draft = model.folderRole == "drafts") }
                 }
-                Row(
-                    Modifier.fillMaxWidth().then(rowAction).padding(horizontal = 16.dp, vertical = verticalPadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (selecting) Checkbox(checked, onCheckedChange = null, modifier = Modifier.padding(end = 12.dp))
-                    if (!selecting) {
-                        val avatarColor = if (row.seen) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer
-                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = avatarColor) {
-                            androidx.compose.foundation.layout.Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                                Text(row.sender.trim().take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
-                            }
-                        }
-                        androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(row.sender, Modifier.weight(1f), fontWeight = if (row.seen) FontWeight.Normal else FontWeight.Bold)
-                            Text(row.date, style = MaterialTheme.typography.labelMedium)
-                        }
-                        Text(row.subject, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            row.snippet, style = MaterialTheme.typography.bodySmall, maxLines = 2,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                HorizontalDivider()
+                MailboxMessageCard(
+                    row, selecting = selecting, checked = checked,
+                    verticalPadding = verticalPadding, modifier = rowAction,
+                )
             }
             if (model.page.hasMore) item {
                 TextButton(onClick = model::more, enabled = !model.busy) { Text("Load more") }
             }
         }
+        MailboxDock(
+            canOpenMailboxes = !model.busy, canCompose = model.accounts.any { !it.disabled },
+            openMailboxes = { choosing = true }, compose = { model.compose() }, accounts = accounts,
+        )
     }
     viewQueryToSave?.let { query ->
         SaveViewDialog(query, model.busy, close = { viewQueryToSave = null }) { name ->
@@ -527,20 +545,24 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
         Text(row.subject, style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Serif)
         Surface(
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(row.sender, style = MaterialTheme.typography.titleMedium)
-                Text(mail.from, style = MaterialTheme.typography.bodyMedium)
-                if (mail.to.isNotBlank()) Text("To ${mail.to}", style = MaterialTheme.typography.bodySmall)
-                if (mail.cc.isNotBlank()) Text("Cc ${mail.cc}", style = MaterialTheme.typography.bodySmall)
-                if (mail.date.isNotBlank()) Text(mail.date, style = MaterialTheme.typography.labelMedium)
+            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SenderSeal(row.sender, unread = false)
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(row.sender, style = MaterialTheme.typography.titleMedium)
+                    Text(mail.from, style = MaterialTheme.typography.bodyMedium)
+                    if (mail.to.isNotBlank()) Text("To ${mail.to}", style = MaterialTheme.typography.bodySmall)
+                    if (mail.cc.isNotBlank()) Text("Cc ${mail.cc}", style = MaterialTheme.typography.bodySmall)
+                    if (mail.date.isNotBlank()) Text(mail.date, style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
         Row {
-            Button(onClick = { model.compose("reply") }, enabled = !model.busy) { Text("Reply") }
-            TextButton(onClick = { actions = true }, enabled = !model.busy) { Text("Message actions") }
+            Button(onClick = { model.compose("reply") }, enabled = !model.busy) { MeadowAction(MeadowGlyph.REPLY, "Reply") }
+            TextButton(onClick = { actions = true }, enabled = !model.busy) { MeadowAction(MeadowGlyph.MORE, "Message actions") }
         }
         Row {
             if (row.threadId.isNotBlank()) {
@@ -756,14 +778,25 @@ private fun Composer(model: MailModel, draft: Composition) {
     }
     BackHandler { if (!model.busy) close = true }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-        Header(
-            when (draft.mode) {
-                "reply", "replyall" -> "Reply"
-                "forward" -> "Forward"
-                else -> "New message"
-            },
-            { close = true },
-        )
+        TextButton(onClick = { close = true }) { Text("Back") }
+        val title = when (draft.mode) {
+            "reply", "replyall" -> "Reply"
+            "forward" -> "Forward"
+            else -> "New message"
+        }
+        MeadowIllustration(model.preferences.theme) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(Brush.horizontalGradient(listOf(Color(0xF5111F27), Color(0xB9172729), Color.Transparent)))
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MeadowIcon(MeadowGlyph.PEN, color = Color(0xFFE5BC79))
+                Text(title, color = Color(0xFFFFF3DC), fontFamily = FontFamily.Serif,
+                    style = MaterialTheme.typography.headlineSmall)
+            }
+        }
         TextButton(onClick = { choosing = true }, enabled = !model.busy) { Text("From ${draft.account}") }
         MailField(draft.to, { model.changeComposition(draft.copy(to = it)) }, "To", KeyboardType.Email)
         var showCopies by rememberSaveable(draft.idempotencyKey) {
@@ -789,14 +822,14 @@ private fun Composer(model: MailModel, draft: Composition) {
                 }, enabled = !model.busy) { Text("Remove") }
             }
         }
-        Row {
-            TextButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !model.busy) { Text("Attach file") }
-            TextButton(onClick = { scheduling = true }, enabled = !model.busy) { Text("Send later") }
+        FlowRow {
+            TextButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.CLIP, "Attach file") }
+            TextButton(onClick = { scheduling = true }, enabled = !model.busy) { MeadowAction(MeadowGlyph.CLOCK, "Send later") }
             TextButton(onClick = { chooseRewrite = true }, enabled = !model.busy && draft.text.isNotBlank()) {
                 Text("Rewrite")
             }
         }
-        Row {
+        FlowRow {
             TextButton(onClick = { model.composePreview { preview = it } }, enabled = !model.busy) { Text("Preview") }
             TextButton(onClick = { model.loadSnippets { chooseSnippet = true } }, enabled = !model.busy) { Text("Snippets") }
             if (draft.mode == "reply" || draft.mode == "replyall") {
@@ -805,7 +838,7 @@ private fun Composer(model: MailModel, draft: Composition) {
         }
         Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(onClick = { model.deliver(draft = true) }, enabled = !model.busy) { Text("Save draft") }
-            Button(onClick = { requestSend() }, enabled = !model.busy) { Text("Send") }
+            Button(onClick = { requestSend() }, enabled = !model.busy) { MeadowAction(MeadowGlyph.SEND, "Send") }
         }
     }
     if (choosing) Picker("From", { choosing = false }) {
