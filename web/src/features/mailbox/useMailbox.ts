@@ -58,9 +58,11 @@ export function useMailbox() {
   const all = list.rows.filter((r) => !hidden.has(r.id));
   const rows = inInbox && !searching ? inTab(all, tab, openId) : all;
   const openRow = openId === null ? undefined : all.find((r) => r.id === openId);
-  // What is marked, in the list's order, then any marked the page no longer holds, as they were when marked.
+  // What is marked, in the list's order, then any marked a held list let go of as it scrolled on, as they were when marked.
+  // One missing from where the page still holds the list has left it.
+  const letGo = (r: Row) => list.held !== null && r.at !== undefined && (r.at < list.held.first || r.at >= list.held.first + list.held.count);
   const markedRows = [...all.filter((r) => marks.has(r.id)),
-    ...[...marks].filter((id) => !hidden.has(id) && !all.some((r) => r.id === id)).flatMap((id) => actions.markedRow(id) ?? [])];
+    ...[...marks].filter((id) => !hidden.has(id) && !all.some((r) => r.id === id)).flatMap((id) => actions.markedRow(id) ?? []).filter(letGo)];
   const views = useViews().data?.views ?? [];
 
   // The next two rows' bodies, so moving down shows them at once. The server skips one it would have to wait for.

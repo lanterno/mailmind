@@ -49,6 +49,16 @@ export const clearMarks = () => {
   markedAs.clear();
   marked.set(new Set());
 };
+// Copies that left the list are no longer marked: a verb on what is marked must not reach one that has gone.
+function unmark(ids: Iterable<string>) {
+  const next = new Set(marked.get());
+  let changed = false;
+  for (const id of ids) {
+    markedAs.delete(id);
+    changed = next.delete(id) || changed;
+  }
+  if (changed) marked.set(next);
+}
 
 export const undoFloat = createFloat(OFFERS_MS);
 // A toast has just told a screen reader what happened: this adds what can be done about it.
@@ -100,6 +110,7 @@ export async function act<R extends object>(qc: QueryClient, { rows, after, call
     const r = (await call()) as R & Answer;
     const gone = new Set([...rows, ...(r.filed ?? []).map(copyId)]);
     editRows(qc, (list) => list.filter((x) => !gone.has(x.id)));
+    unmark(gone);
     qc.setQueryData<GetAnswers["/api/digest"]>(["digest"], (d) => d && { ...d, items: d.items.filter((x) => !gone.has(copyId(x))) });
     toast(say(r));
     const label = undoLabel?.(r);
