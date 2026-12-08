@@ -22,7 +22,9 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   are) or in Settings.
 - **What nothing holds the schema document to** · low value · effort S · [#88](https://github.com/lanterno/mailmind/issues/88) — `api/openapi.json` is kept by
   hand, and held to the router's paths, to each name a route reads and each kind it reads it as, the front's own
-  routes (`x-front`) among them, and to each JSON answer the served suites get. Two values are still handed on whole,
+  routes (`x-front`) among them, and to each JSON answer the served suites get; a credential's `style`, a closed set
+  the document names, is read as no credential at all where it is any other value, of any kind, as an edit that keeps
+  the saved one. Two values are still handed on whole,
   so a name their use case reads that the document doesn't declare would go unseen. `/api/preferences/import`'s
   `held`, which the document declares as any object, while `preferences::importable` keeps each of its names that is a
   preference (`DEFAULTS`): pick those in the route (`Fields::picked`, as a composer's `attachments` and `resume` are)
