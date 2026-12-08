@@ -488,10 +488,10 @@ private struct MobileWebDocument: UIViewRepresentable {
             Task {
                 let said = try? await view.callAsyncJavaScript(FrameFit.question, arguments: [:], in: nil,
                                                                contentWorld: FrameFit.world)
-                // Another fit may have laid it out wider while this one asked.
-                guard own == nil, let measured = FrameFit.width(said),
-                      let wide = MailSheet.phoneWidth(frame: view.bounds.width, laidOut: nil,
-                                                      measured: measured) else { return }
+                // Another fit may have laid it out wider while this one asked, and a frame that changed meanwhile
+                // was measured again by the fit its change called: the layout's width is the old frame's.
+                guard own == nil, view.bounds.width == frame, let measured = FrameFit.width(said),
+                      let wide = MailSheet.phoneWidth(frame: frame, laidOut: nil, measured: measured) else { return }
                 own = measured
                 laidOut = wide
                 load(view)
