@@ -310,25 +310,26 @@ def test_the_reader_keeps_its_place_as_the_list_scrolls_away_from_it_and_j_k_and
     clean(page)
 
 
-OPEN, VISIBLE, CLOSE = (re.compile(rf"/api/view/{verb}$") for verb in ("open", "visible", "close"))
+VISIBLE, CHANGED = (re.compile(rf"/api/view/{verb}$") for verb in ("visible", "changed"))
 
 
 @pytest.mark.parametrize("key, said", [("w", "^Muted$"), ("e", "^Archived")], ids=["muted", "archived"])
-def test_a_list_read_again_twice_at_once_keeps_open_the_view_it_shows_whichever_answers_first(page, world, key, said):
+def test_a_list_told_twice_at_once_that_it_changed_hears_it_from_the_view_it_shows_and_keeps_that_view_open(page, world, key, said):
     everything(page)
     r = held(page).filter(has=page.locator(".thr-count")).filter(has_text="unch").first
     r.click()
     expect(page.locator("#thread .tmsg")).to_have_count(3)
-    opens = []
-    page.pw.route(OPEN, lambda route: opens.append(route) if not opens else route.continue_())
-    with page.pw.expect_response(OPEN):                   # read again as the server answers, and as its event says
+    opened, closed = asks(page, "/api/view/open"), asks(page, "/api/view/close")
+    first = []
+    page.pw.route(CHANGED, lambda route: first.append(route) if not first else route.continue_())
+    with page.pw.expect_request(CHANGED):                 # told as the server answers, and as its event says
         page.keyboard.press(key)
     expect(page.locator("#toast")).to_have_text(re.compile(said))
-    assert len(opens) == 1, "the list wasn't read again twice"
-    with page.pw.expect_response(CLOSE), page.pw.expect_response(OPEN):    # the first asked answers last, and a view is let go
-        opens[0].continue_()
+    with page.pw.expect_response(CHANGED):                # the first told answers late, and the other waits for it
+        first[0].continue_()
     with page.pw.expect_response(VISIBLE) as shown:
         page.set_viewport_size({"width": 1440, "height": 500})     # the list shows fewer rows, and says so to its view
     assert shown.value.status == 200, shown.value.text()
     expect(r).to_have_count(0)
+    assert opened == [] and closed == [], "the list was opened again, or its view let go"
     clean(page)
