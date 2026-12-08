@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -136,8 +137,8 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                     }
                 }
                 tools != null && model.reader == null -> MailTools(model, tools) { section = "mail" }
-                model.accounts.isEmpty() -> {
-                    Header("MailMind")
+                model.accounts.isEmpty() -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                    MeadowHeading("MailMind", model.preferences.theme, welcome = true)
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Connect a mailbox to read, search and send mail.")
                         Button(onClick = { section = "accounts" }) { Text("Add account") }
@@ -188,10 +189,10 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, to
     var choosing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         val title = AttentionPlace.entries.firstOrNull { it.folder == model.folder }?.title ?: model.folder
-        Header(if (model.query.isNotBlank()) "Search results" else title ?: "Inbox")
+        MeadowHeading(if (model.query.isNotBlank()) "Search results" else title ?: "Inbox", model.preferences.theme)
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = { choosing = true }, enabled = !model.busy) { Text("Mailboxes") }
-            TextButton(onClick = { model.compose() }, enabled = model.accounts.any { !it.disabled }) { Text("Compose") }
+            Button(onClick = { model.compose() }, enabled = model.accounts.any { !it.disabled }) { Text("Compose") }
             TextButton(onClick = accounts) { Text("Accounts") }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -248,6 +249,15 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, to
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (selecting) Checkbox(checked, onCheckedChange = null, modifier = Modifier.padding(end = 12.dp))
+                    if (!selecting) {
+                        val avatarColor = if (row.seen) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = avatarColor) {
+                            androidx.compose.foundation.layout.Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                                Text(row.sender.trim().take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+                    }
                     Column(Modifier.weight(1f)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(row.sender, Modifier.weight(1f), fontWeight = if (row.seen) FontWeight.Normal else FontWeight.Bold)
@@ -478,14 +488,22 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         Header("Message", model::closeReader)
-        Text(row.subject, style = MaterialTheme.typography.headlineSmall)
-        Text(row.sender, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-        Text(mail.from)
-        if (mail.to.isNotBlank()) Text("To ${mail.to}", style = MaterialTheme.typography.bodySmall)
-        if (mail.cc.isNotBlank()) Text("Cc ${mail.cc}", style = MaterialTheme.typography.bodySmall)
-        if (mail.date.isNotBlank()) Text(mail.date, style = MaterialTheme.typography.bodySmall)
+        Text(row.subject, style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Serif)
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(row.sender, style = MaterialTheme.typography.titleMedium)
+                Text(mail.from, style = MaterialTheme.typography.bodyMedium)
+                if (mail.to.isNotBlank()) Text("To ${mail.to}", style = MaterialTheme.typography.bodySmall)
+                if (mail.cc.isNotBlank()) Text("Cc ${mail.cc}", style = MaterialTheme.typography.bodySmall)
+                if (mail.date.isNotBlank()) Text(mail.date, style = MaterialTheme.typography.labelMedium)
+            }
+        }
         Row {
-            TextButton(onClick = { model.compose("reply") }, enabled = !model.busy) { Text("Reply") }
+            Button(onClick = { model.compose("reply") }, enabled = !model.busy) { Text("Reply") }
             TextButton(onClick = { actions = true }, enabled = !model.busy) { Text("Message actions") }
         }
         Row {
@@ -712,8 +730,16 @@ private fun Composer(model: MailModel, draft: Composition) {
         )
         TextButton(onClick = { choosing = true }, enabled = !model.busy) { Text("From ${draft.account}") }
         MailField(draft.to, { model.changeComposition(draft.copy(to = it)) }, "To", KeyboardType.Email)
-        MailField(draft.cc, { model.changeComposition(draft.copy(cc = it)) }, "Cc", KeyboardType.Email)
-        MailField(draft.bcc, { model.changeComposition(draft.copy(bcc = it)) }, "Bcc", KeyboardType.Email)
+        var showCopies by rememberSaveable(draft.idempotencyKey) {
+            mutableStateOf(draft.cc.isNotBlank() || draft.bcc.isNotBlank())
+        }
+        if (!showCopies) TextButton(onClick = { showCopies = true }) { Text("Add Cc or Bcc") }
+        androidx.compose.animation.AnimatedVisibility(visible = showCopies) {
+            Column {
+                MailField(draft.cc, { model.changeComposition(draft.copy(cc = it)) }, "Cc", KeyboardType.Email)
+                MailField(draft.bcc, { model.changeComposition(draft.copy(bcc = it)) }, "Bcc", KeyboardType.Email)
+            }
+        }
         MailField(draft.subject, { model.changeComposition(draft.copy(subject = it)) }, "Subject")
         OutlinedTextField(
             draft.text, { model.changeComposition(draft.copy(text = it)) }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
