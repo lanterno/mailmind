@@ -102,6 +102,9 @@ const wanted = new Map<string, Shown>();
 // The held lists asking for a window now, each until the last window asked of it is in: one at a time each, so each batch is
 // taken on the rows the one before left.
 const asking = new Map<string, Promise<void>>();
+// The held lists a move (j, k, Next, Previous) asked a window of, each until that window is in: what the list says it shows
+// meanwhile is let be, as the list stands where the move left it, and says it again once the rows it moved to come.
+const moving = new Set<string>();
 
 // A list left for another forgets where it was scrolled, each of its tabs: come back to, it opens at its top, on its first
 // message, and what its cache holds of a window further down is let go rather than shown first.
@@ -119,9 +122,11 @@ const QUIET: Sync = { syncing: false, syncFailed: false, catchingUp: false };
 // Show the window `want` of the held list at `key`: the batch its view sends taken on the rows the page holds as it lands
 // (so rows filed meanwhile stay off), or the list opened again there. A window asked while another is on its way waits for
 // it, and only the last asked meanwhile goes; each ask is done once that one is in. A list not open yet opens at the last one
-// asked.
-function showWindow(qc: QueryClient, key: readonly unknown[], list: HeldList, kept: Copy | null, want: Shown): Promise<void> {
+// asked. One a move asks for (`move`) isn't taken over by what the list says it shows while it is on its way.
+function showWindow(qc: QueryClient, key: readonly unknown[], list: HeldList, kept: Copy | null, want: Shown, move = false): Promise<void> {
   const k = JSON.stringify(key);
+  if (move) moving.add(k);
+  else if (moving.has(k)) return asking.get(k) ?? Promise.resolve();
   wanted.set(k, want);
   const going = asking.get(k);
   if (going) return going;
@@ -158,6 +163,7 @@ async function serve(qc: QueryClient, key: readonly unknown[], k: string, list: 
     }
   } finally {
     asking.delete(k);
+    moving.delete(k);
   }
 }
 
@@ -230,7 +236,7 @@ export function useMessages(source: ListSource | null, grouped: boolean, only: V
       refetch: () => void view.refetch(),
       show: (first, count) => void showWindow(qc, heldKey, held, kept, { first, count }),
       rowAt: async (at) => {
-        await showWindow(qc, heldKey, held, kept, { first: at, count: 1 });
+        await showWindow(qc, heldKey, held, kept, { first: at, count: 1 }, true);
         const d = qc.getQueryData<ListData>(heldKey);
         return isHeld(d) ? d.rows.find((r) => r.at === at) : undefined;
       },
