@@ -263,6 +263,20 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
 
     fun searchSuggestions(query: String) = get("/api/suggest", mapOf("q" to query)).objects("items")
 
+    fun savedViews() = get("/api/views").objects("views").map(::savedView)
+
+    fun createView(name: String, query: String) {
+        post("/api/views", JSONObject().put("verb", "create").put("name", name).put("q", query))
+    }
+
+    fun deleteView(id: String) = post("/api/views", JSONObject().put("verb", "delete").put("id", id))
+        .objects("views").map(::savedView)
+
+    private fun savedView(row: JSONObject) = SavedView(
+        row.getString("id"), row.getString("name"), row.getString("q"),
+        row.optBoolean("builtin"), row.string("dynamic"),
+    )
+
     fun snippets() = get("/api/snippets").objects("snippets")
 
     fun saveSnippet(trigger: String, text: String) {

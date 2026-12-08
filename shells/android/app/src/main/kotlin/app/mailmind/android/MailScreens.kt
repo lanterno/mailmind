@@ -175,6 +175,8 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, to
     var bulkTools by remember { mutableStateOf(false) }
     var bulkMoveAccount by remember { mutableStateOf<String?>(null) }
     var suggest by remember { mutableStateOf(false) }
+    var viewQueryToSave by rememberSaveable { mutableStateOf<String?>(null) }
+    var showingViews by rememberSaveable { mutableStateOf(false) }
     fun clearSelection() {
         selecting = false
         selected = emptySet()
@@ -211,6 +213,13 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, to
             if (model.undoAvailable) {
                 TextButton(onClick = model::undo, enabled = !model.busy) { Text("Undo filing") }
             }
+        }
+        if (model.query.isNotBlank()) {
+            TextButton(
+                onClick = { viewQueryToSave = model.query },
+                modifier = Modifier.padding(horizontal = 12.dp),
+                enabled = !model.busy,
+            ) { Text("Save search as view") }
         }
         if (selecting) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${selected.size} selected", Modifier.weight(1f))
@@ -258,6 +267,17 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, to
             }
         }
     }
+    viewQueryToSave?.let { query ->
+        SaveViewDialog(query, model.busy, close = { viewQueryToSave = null }) { name ->
+            model.createView(name, query) { viewQueryToSave = null }
+        }
+    }
+    if (showingViews) SavedViewsDialog(
+        model, close = { showingViews = false }, open = { view ->
+            model.navigate(account = model.folderAccount, search = view.resolvedQuery())
+            showingViews = false
+        },
+    )
     if (suggest) Picker("Search suggestions", { suggest = false }) {
         if (model.suggestionsForSearch.isEmpty()) Text("No suggestions")
         for (item in model.suggestionsForSearch) {
@@ -295,6 +315,9 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, to
     if (choosing) Picker("Mailboxes", dismiss = { choosing = false }) {
         TextButton(onClick = { model.navigate(); choosing = false }, enabled = !model.busy) { Text("Inbox") }
         TextButton(onClick = { model.loadOutbox(); choosing = false; outbox() }) { Text("Outbox") }
+        TextButton(onClick = {
+            model.loadSavedViews { choosing = false; showingViews = true }
+        }, enabled = !model.busy) { Text("Saved views") }
         for (place in AttentionPlace.entries) {
             TextButton(onClick = { model.navigate(place.folder); choosing = false }) { Text(place.title) }
         }
