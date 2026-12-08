@@ -2210,6 +2210,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/view/changed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["changed_api_view_changed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/view/close": {
         parameters: {
             query?: never;
@@ -7353,13 +7369,17 @@ export interface components {
         /**
          * ViewBatch
          * @description What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for
-         *     `held_count` rows, dropping any others it has.
+         *     `held_count` rows, dropping any others it has. Where the list changed under the view (`/api/view/changed`),
+         *     `moved` says which rows the page holds the list still holds as they were, each run from its old place to its new
+         *     one: the page keeps those at their new places and lets go of every other row it holds before it takes `ranges`.
          */
         ViewBatch: {
             /** Held Count */
             held_count: number;
             /** Held First */
             held_first: number;
+            /** Moved */
+            moved?: components["schemas"]["ViewMoved"][] | null;
             /** Ranges */
             ranges: components["schemas"]["ViewRowRange"][];
             /** Total */
@@ -7382,6 +7402,21 @@ export interface components {
             /** Q */
             q?: string | null;
             verb?: components["schemas"]["ViewVerb"] | null;
+        };
+        /**
+         * ViewChanged
+         * @description What moved of the rows the page holds once the view read its list again, or null when nothing did, and how
+         *     many rows each tab holds now when it was opened as one.
+         */
+        ViewChanged: {
+            /** Batch */
+            batch: components["schemas"]["ViewBatch"] | null;
+            counts?: components["schemas"]["ViewTabCounts"] | null;
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
         };
         /** ViewClosed */
         ViewClosed: {
@@ -7409,6 +7444,19 @@ export interface components {
             snoozed: number;
             /** Waiting */
             waiting: number;
+        };
+        /**
+         * ViewMoved
+         * @description Rows the page holds that a changed list still holds as they were: `count` of them, from place `from` before
+         *     the change to place `to` after it.
+         */
+        ViewMoved: {
+            /** Count */
+            count: number;
+            /** From */
+            from: number;
+            /** To */
+            to: number;
         };
         /**
          * ViewOpened
@@ -24066,6 +24114,129 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Upcoming"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Payment Required */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    changed_api_view_changed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViewBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewChanged"];
                 };
             };
             /** @description Bad Request */
