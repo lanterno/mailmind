@@ -77,6 +77,7 @@ internal data class AccountInput(
     val smtpPort: String = "587",
     val startTls: Boolean = false,
     val smtpStartTls: Boolean = true,
+    val trash: String? = null,
 ) {
     fun body(): JSONObject {
         val fields = JSONObject()
@@ -94,6 +95,13 @@ internal data class AccountInput(
         return fields
     }
 }
+
+internal data class ProviderPreset(
+    val name: String,
+    val note: String,
+    val sure: Boolean,
+    val settings: AccountInput?,
+)
 
 internal data class Composition(
     val idempotencyKey: String,
@@ -260,6 +268,28 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
 
     fun moveCopies(copies: Set<Copy>, folder: String): JSONObject =
         post("/api/bulk/move", JSONObject().put("rows", JSONArray(copies.map(Copy::body))).put("to", folder))
+
+    fun providerPreset(email: String): ProviderPreset {
+        val result = get("/api/accounts/preset", mapOf("email" to email))
+        val fields = result.optJSONObject("settings")
+        val settings = fields?.takeIf { it.string("type") in setOf("gmail", "imap") }?.let {
+            AccountInput(
+                email = email,
+                kind = it.getString("type"),
+                host = it.string("host"),
+                imapPort = it.optInt("port", 993).toString(),
+                smtpHost = it.string("smtp_host"),
+                smtpPort = it.optInt("smtp_port", 587).toString(),
+                startTls = it.optBoolean("starttls"),
+                smtpStartTls = it.optBoolean("smtp_starttls", true),
+                trash = it.string("trash").ifBlank { null },
+            )
+        }
+        val note = if (fields?.string("type") == "proton") {
+            "Proton Mail requires Proton Mail Bridge on a desktop computer."
+        } else result.string("note")
+        return ProviderPreset(result.string("name"), note, result.optBoolean("sure"), settings)
+    }
 
     fun searchSuggestions(query: String) = get("/api/suggest", mapOf("q" to query)).objects("items")
 
