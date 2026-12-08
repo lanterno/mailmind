@@ -49,6 +49,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 @Composable
 internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
@@ -344,8 +348,15 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
         for (preset in model.snoozePresets) {
             val value = preset.string("preset")
             val title = value.replace('_', ' ').replaceFirstChar { it.uppercase() }
+            val wake = preset.optLong("until").takeIf { it > 0 }?.let {
+                DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+                    .format(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault()))
+            }
             TextButton(onClick = { snoozing = false; model.attention(row, AttentionAction.SNOOZE, value) }) {
-                Text(title)
+                Column {
+                    Text(title)
+                    if (wake != null) Text(wake, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }
