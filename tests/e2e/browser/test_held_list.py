@@ -118,3 +118,36 @@ def test_each_inbox_tab_counts_the_whole_list_and_holds_only_its_own_rows(page, 
     expect(held(page).last).to_be_in_viewport()
     assert held(page).filter(has=page.locator(".sj", has_text="Build #412")).count() == 0   # read: not in this tab
     clean(page)
+
+
+def asks_for_rows(page):
+    """Each window the page asks a held list's view for, from now on."""
+    asked = []
+    page.pw.on("request", lambda req: asked.append(req.post_data) if req.url.endswith("/api/view/visible") else None)
+    return asked
+
+
+@pytest.mark.parametrize("how", ["phone", "focus reading"])
+def test_a_hidden_list_asks_for_no_rows_and_keeps_the_one_open_in_the_reader(page, world, how):
+    a_long_inbox(world)
+    if how == "phone":
+        page.set_viewport_size({"width": 400, "height": 800})
+    everything(page)
+    page.wait_for_timeout(300)
+    asked = asks_for_rows(page)
+    page.locator('#rows .row[data-at="5"]').click()
+    total = MANY + CORPUS
+    expect(page.locator(".rd-pos")).to_have_text(f"6 of {total}")
+    if how == "focus reading":
+        page.keyboard.press("Enter")
+        expect(page.locator("body")).to_have_class(re.compile("read-focus"))
+    expect(page.locator("#list")).to_be_hidden()
+    page.wait_for_timeout(1000)
+    assert asked == []                   # hidden, the list shows nothing, so it asks for no rows
+    expect(page.locator('#rows .row[data-at="5"]')).to_have_count(1)
+    if how == "phone":
+        page.get_by_role("button", name="Next message").click()
+    else:
+        page.keyboard.press("j")
+    expect(page.locator(".rd-pos")).to_have_text(f"7 of {total}")
+    clean(page)
