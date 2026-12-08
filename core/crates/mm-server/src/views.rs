@@ -8,8 +8,8 @@
 //! A view's rows are those its route lists, in the order the list had as the view opened (`Lists::open_held`), each
 //! conversation's included: mail that arrives while a view is open moves none of its rows, and a window is read by
 //! those places (`Lists::held_rows`), each row as it stands now. A window holding a row the list no longer has (filed
-//! off, or its whole conversation) is not found, and the page opens its list again, as it does when the event stream
-//! says the list changed. An App holds the last `HELD` views opened, and a view past them is gone: asked for, it is
+//! off, or its whole conversation, or a conversation arriving mail joined to another, which goes on under the other's
+//! thread) is not found, and the page opens its list again, as it does when the event stream says the list changed. An App holds the last `HELD` views opened, and a view past them is gone: asked for, it is
 //! not found, and the page opens its list again.
 //!
 //! A view's id is counted from a place each run draws at random, so an id a page kept from before the server started

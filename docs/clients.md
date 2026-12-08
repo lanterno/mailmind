@@ -186,7 +186,8 @@ What is built:
   list does (`mm_mailbox::ports::Order`: each copy, or each conversation by its account and thread), and reads each
   window by those places, each row as it stands now: mail that lands while it is held moves none of its rows, and a
   conversation new mail lands in keeps its place and shows what it holds now. A window holding a row the list no
-  longer has (filed off, or its whole conversation) is not found, and the page opens the list again at that window.
+  longer has (filed off, or its whole conversation, or a conversation new mail joined to another, which goes on under
+  the other's thread) is not found, and the page opens the list again at that window.
   Each App (each webmail person's) holds the last 16 views opened,
   and a window shows at most 500 rows. A view's id is counted from a place each run draws at random, so an id a page
   kept from before the server started again is not found rather than naming another list's view.

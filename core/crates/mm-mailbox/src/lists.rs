@@ -252,8 +252,9 @@ impl Lists {
 
     /// A held list's rows from `start` up to `end` of the order it took as it opened, as its route lists them now: a
     /// conversation's row is its latest message and what all of it adds up to, as they stand. Not found where the
-    /// list no longer holds one of them (its copy filed off, or all of its conversation): the list has changed since
-    /// it opened, and is opened again.
+    /// list no longer holds one of them (its copy filed off, all of its conversation, or a conversation that arriving
+    /// mail joined to another, whose thread it goes on under): the list has changed since it opened, and is opened
+    /// again.
     pub fn held_rows(&self, list: &Held, order: &Order, start: usize, end: usize) -> Result<Vec<Value>, Failure> {
         let placed = order.places(start, end);
         let found = match list {

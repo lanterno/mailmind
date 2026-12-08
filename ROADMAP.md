@@ -44,7 +44,8 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   the rows are the routes' JSON (`ListView<serde_json::Value>` over `Lists::held_rows`, which `listing::listed_item`
   writes), not `mm_app`'s `MessageRow`, and they reach the page over HTTP (`/api/view/*`), not through one of the
   contract's carriers (`mm_app::wire`). A view takes its list's order as it opens (`Lists::open_held`'s
-  `mm_mailbox::ports::Order`), so mail that lands while it is held moves none of its rows. Left, in order: the page still
+  `mm_mailbox::ports::Order`), so mail that lands while it is held moves none of its rows, but where it joins two
+  conversations into one. Left, in order: the page still
   keeps every row it has scrolled through (`useMessages`' pages), since its keys, marks, tabs and day sections read them
   all: make `MessageList` keep only what its view holds and say what is visible as it scrolls; a change is heard by
   opening the list again (`app/realtime.ts`), and a window holding a row the list no longer has is not found, which
