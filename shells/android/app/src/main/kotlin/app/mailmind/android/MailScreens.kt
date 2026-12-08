@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -166,6 +168,19 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
 private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, tools: (ToolSection) -> Unit) {
     var search by rememberSaveable(model.query) { mutableStateOf(model.query) }
     var folderChoice by remember { mutableStateOf<String?>(null) }
+    var selecting by remember(model.folder, model.query) { mutableStateOf(false) }
+    var selected by remember(model.folder, model.query) { mutableStateOf(setOf<Copy>()) }
+    var bulkTools by remember { mutableStateOf(false) }
+    var bulkMoveAccount by remember { mutableStateOf<String?>(null) }
+    var suggest by remember { mutableStateOf(false) }
+    fun clearSelection() {
+        selecting = false
+        selected = emptySet()
+    }
+    fun toggle(copy: Copy) {
+        selected = if (copy in selected) selected - copy else selected + copy
+    }
+    BackHandler(enabled = selecting) { clearSelection() }
     var choosing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         val title = AttentionPlace.entries.firstOrNull { it.folder == model.folder }?.title ?: model.folder
@@ -183,8 +198,22 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, to
         }
         Row(Modifier.padding(horizontal = 12.dp)) {
             TextButton(onClick = { model.reload(refresh = true) }, enabled = !model.busy) { Text("Refresh") }
+            TextButton(
+                onClick = { model.suggestSearch(search.trim()) { suggest = true } },
+                enabled = search.isNotBlank() && !model.busy,
+            ) { Text("Suggestions") }
+            TextButton(
+                onClick = { if (selecting) clearSelection() else selecting = true },
+                enabled = !model.busy && model.page.rows.isNotEmpty(),
+            ) { Text(if (selecting) "Exit selection" else "Select") }
             if (model.undoAvailable) {
                 TextButton(onClick = model::undo, enabled = !model.busy) { Text("Undo filing") }
+            }
+        }
+        if (selecting) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${selected.size} selected", Modifier.weight(1f))
+            TextButton(onClick = { bulkTools = true }, enabled = selected.isNotEmpty() && !model.busy) {
+                Text("Actions")
             }
         }
         LazyColumn(Modifier.fillMaxSize()) {
@@ -197,26 +226,68 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, to
                     "cozy" -> 10.dp
                     else -> 16.dp
                 }
-                Column(
-                    Modifier.fillMaxWidth()
-                        .clickable(enabled = !model.busy) { model.read(row, draft = model.folderRole == "drafts") }
-                        .padding(horizontal = 16.dp, vertical = verticalPadding),
+                val checked = row.copy in selected
+                val rowAction = if (selecting) {
+                    Modifier.toggleable(checked, enabled = !model.busy, role = Role.Checkbox) { toggle(row.copy) }
+                } else {
+                    Modifier.clickable(enabled = !model.busy) { model.read(row, draft = model.folderRole == "drafts") }
+                }
+                Row(
+                    Modifier.fillMaxWidth().then(rowAction).padding(horizontal = 16.dp, vertical = verticalPadding),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(row.sender, Modifier.weight(1f), fontWeight = if (row.seen) FontWeight.Normal else FontWeight.Bold)
-                        Text(row.date, style = MaterialTheme.typography.labelMedium)
+                    if (selecting) Checkbox(checked, onCheckedChange = null, modifier = Modifier.padding(end = 12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(row.sender, Modifier.weight(1f), fontWeight = if (row.seen) FontWeight.Normal else FontWeight.Bold)
+                            Text(row.date, style = MaterialTheme.typography.labelMedium)
+                        }
+                        Text(row.subject, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            row.snippet, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Text(row.subject, style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        row.snippet, style = MaterialTheme.typography.bodySmall, maxLines = 2,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
                 HorizontalDivider()
             }
             if (model.page.hasMore) item {
                 TextButton(onClick = model::more, enabled = !model.busy) { Text("Load more") }
             }
+        }
+    }
+    if (suggest) Picker("Search suggestions", { suggest = false }) {
+        if (model.suggestionsForSearch.isEmpty()) Text("No suggestions")
+        for (item in model.suggestionsForSearch) {
+            TextButton(onClick = {
+                search = item.string("value")
+                suggest = false
+                if (item.optBoolean("complete")) model.navigate(search = search)
+            }) { Text(item.string("label")) }
+            if (item.string("detail").isNotBlank()) Text(item.string("detail"), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (bulkTools) Picker("${selected.size} messages", { bulkTools = false }) {
+        for (action in Filing.entries) {
+            TextButton(onClick = {
+                bulkTools = false
+                model.fileCopies(selected, action, ::clearSelection)
+            }, enabled = !model.busy) { Text(action.title) }
+        }
+        val account = model.page.rows.filter { it.copy in selected }.map(MailRow::account).distinct().singleOrNull()
+        if (account != null) {
+            TextButton(onClick = {
+                bulkTools = false
+                model.loadFolders(account) { bulkMoveAccount = account }
+            }, enabled = !model.busy) { Text("Move to folder") }
+        }
+    }
+    if (bulkMoveAccount != null) Picker("Move selected messages", { bulkMoveAccount = null }) {
+        for (folder in model.folders) {
+            TextButton(onClick = {
+                bulkMoveAccount = null
+                model.moveCopies(selected, folder.name, ::clearSelection)
+            }, enabled = !model.busy) { Text(folder.name) }
         }
     }
     if (choosing) Picker("Mailboxes", dismiss = { choosing = false }) {
@@ -550,6 +621,10 @@ private fun Composer(model: MailModel, draft: Composition) {
     var schedulingProblem by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     var chooseRewrite by remember { mutableStateOf(false) }
+    var chooseSnippet by remember { mutableStateOf(false) }
+    var makeSnippet by remember { mutableStateOf(false) }
+    var snippetTrigger by rememberSaveable { mutableStateOf("") }
+    var snippetText by rememberSaveable { mutableStateOf("") }
     var rewritten by remember { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf<FormattedDocument?>(null) }
     val shownPreview = preview
@@ -597,6 +672,7 @@ private fun Composer(model: MailModel, draft: Composition) {
         }
         Row {
             TextButton(onClick = { model.composePreview { preview = it } }, enabled = !model.busy) { Text("Preview") }
+            TextButton(onClick = { model.loadSnippets { chooseSnippet = true } }, enabled = !model.busy) { Text("Snippets") }
             if (draft.mode == "reply" || draft.mode == "replyall") {
                 TextButton(onClick = { model.draftReply { rewritten = it } }, enabled = !model.busy) { Text("Draft with AI") }
             }
@@ -614,6 +690,44 @@ private fun Composer(model: MailModel, draft: Composition) {
             }) { Text(account.label()) }
         }
     }
+    if (chooseSnippet) Picker("Snippets", { chooseSnippet = false }) {
+        if (model.snippets.isEmpty()) Text("No saved snippets")
+        for (snippet in model.snippets) {
+            val trigger = snippet.string("trigger")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    val text = draft.text
+                    val addition = snippet.string("text")
+                    model.changeComposition(draft.copy(text = if (text.isBlank()) addition else "$text\n\n$addition"))
+                    chooseSnippet = false
+                }, modifier = Modifier.weight(1f), enabled = !model.busy) { Text(trigger) }
+                TextButton(onClick = { model.deleteSnippet(trigger) }, enabled = !model.busy) { Text("Remove") }
+            }
+        }
+        TextButton(onClick = {
+            snippetTrigger = ""
+            snippetText = ""
+            chooseSnippet = false
+            makeSnippet = true
+        }) { Text("New snippet") }
+    }
+    if (makeSnippet) AlertDialog(
+        onDismissRequest = { makeSnippet = false },
+        title = { Text("New snippet") },
+        text = {
+            Column {
+                MailField(snippetTrigger, { snippetTrigger = it }, "Trigger")
+                OutlinedTextField(snippetText, { snippetText = it }, label = { Text("Text") }, minLines = 3)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                model.saveSnippet(snippetTrigger.trim(), snippetText)
+                makeSnippet = false
+            }, enabled = !model.busy && snippetTrigger.isNotBlank() && snippetText.isNotBlank()) { Text("Save snippet") }
+        },
+        dismissButton = { TextButton(onClick = { makeSnippet = false }) { Text("Cancel") } },
+    )
     if (chooseRewrite) Picker("Rewrite message", { chooseRewrite = false }) {
         for ((operation, label) in listOf(
             "shorten" to "Shorten", "elaborate" to "Expand", "formal" to "More formal",

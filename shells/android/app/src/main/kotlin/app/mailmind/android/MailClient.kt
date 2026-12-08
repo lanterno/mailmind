@@ -253,6 +253,26 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
 
     fun file(copy: Copy, action: Filing) = post(action.path, copy.body())
 
+    fun fileCopies(copies: Set<Copy>, action: Filing): JSONObject =
+        post("/api/bulk/file", JSONObject()
+            .put("rows", JSONArray(copies.map(Copy::body)))
+            .put("verb", action.path.substringAfterLast('/')))
+
+    fun moveCopies(copies: Set<Copy>, folder: String): JSONObject =
+        post("/api/bulk/move", JSONObject().put("rows", JSONArray(copies.map(Copy::body))).put("to", folder))
+
+    fun searchSuggestions(query: String) = get("/api/suggest", mapOf("q" to query)).objects("items")
+
+    fun snippets() = get("/api/snippets").objects("snippets")
+
+    fun saveSnippet(trigger: String, text: String) {
+        post("/api/snippets", JSONObject().put("trigger", trigger).put("text", text).put("verb", "save"))
+    }
+
+    fun deleteSnippet(trigger: String) {
+        post("/api/snippets", JSONObject().put("trigger", trigger).put("verb", "delete"))
+    }
+
     fun move(copy: Copy, folder: String) = post("/api/move", copy.body().put("to", folder))
 
     fun undo() = post("/api/undo", JSONObject())
