@@ -143,7 +143,8 @@ export function MessageList({ above, rows, held, mine, openId, marks, label, fol
   const measure = useEffectEvent(() => {
     frame.current = 0;
     const list = box.current, scroller = scrollerOf(list);
-    if (!held || !list || !scroller) return;
+    // A list hidden (a phone reading, focus reading) shows nothing: every row would measure 0 and seem past the screen.
+    if (!held || !list || !scroller || !scroller.clientHeight) return;
     const options = [...list.querySelectorAll<HTMLElement>("[role=option][data-at]")].map((el) => {
       const r = el.getBoundingClientRect();
       return { el, at: Number(el.dataset.at), top: r.top, bottom: r.bottom };
