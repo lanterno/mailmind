@@ -464,6 +464,8 @@ private struct MobileWebDocument: UIViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler {
         let document: MobileWebDocument
+        /// The width the mail was found laid out at where that is wider than the screen, or nil.
+        private var own: CGFloat?
         /// The width the document is laid out at where the mail is wider than the screen, or nil for the screen's.
         private var laidOut: CGFloat?
         init(_ document: MobileWebDocument) { self.document = document }
@@ -473,20 +475,32 @@ private struct MobileWebDocument: UIViewRepresentable {
         /// loads the document again, with the viewport that says so.
         func fit(_ view: WKWebView) {
             let frame = view.bounds.width
-            if laidOut != nil {
-                laidOut = MailSheet.phoneWidth(frame: frame, laidOut: laidOut, measured: nil)
-                if laidOut == nil { view.load(URLRequest(url: document.url)) }
+            guard frame > 0 else { return }
+            if let own {
+                let width = MailSheet.phoneWidth(frame: frame, laidOut: own, measured: nil)
+                if width == nil { self.own = nil }
+                if width != laidOut {
+                    laidOut = width
+                    load(view)
+                }
                 return
             }
             Task {
                 let said = try? await view.callAsyncJavaScript(FrameFit.question, arguments: [:], in: nil,
                                                                contentWorld: FrameFit.world)
                 // Another fit may have laid it out wider while this one asked.
-                guard laidOut == nil, let wide = MailSheet.phoneWidth(frame: view.bounds.width, laidOut: nil,
-                                                                      measured: FrameFit.width(said)) else { return }
+                guard own == nil, let measured = FrameFit.width(said),
+                      let wide = MailSheet.phoneWidth(frame: view.bounds.width, laidOut: nil,
+                                                      measured: measured) else { return }
+                own = measured
                 laidOut = wide
-                view.load(URLRequest(url: document.url))
+                load(view)
             }
+        }
+
+        /// The document loaded again, at the width `laidOut` says.
+        private func load(_ view: WKWebView) {
+            view.load(URLRequest(url: document.url))
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
