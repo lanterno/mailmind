@@ -101,6 +101,11 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         private set
     private var previewBytes: ByteArray? = null
 
+    var suggestionsForSearch by mutableStateOf<List<JSONObject>>(emptyList())
+        private set
+    var snippets by mutableStateOf<List<JSONObject>>(emptyList())
+        private set
+
     private val worker = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private var cleared = false
@@ -528,6 +533,44 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     fun file(row: MailRow, action: Filing) = withMail({ file(row.copy, action) }) {
         filed(row)
     }
+
+    fun fileCopies(copies: Set<Copy>, action: Filing, after: () -> Unit) =
+        changeCopies({ fileCopies(copies, action) }, after)
+
+    fun moveCopies(copies: Set<Copy>, folder: String, after: () -> Unit) =
+        changeCopies({ moveCopies(copies, folder) }, after)
+
+    private fun changeCopies(action: MailClient.() -> JSONObject, after: () -> Unit) = withMail({
+        val result = action()
+        result to page(query, folder, folderAccount, 0, grouped = preferences.conversations)
+    }) { (result, updated) ->
+        page = updated
+        undoAvailable = result.optBoolean("undoable")
+        val failed = result.optInt("failed")
+        val queued = result.optInt("queued")
+        notice = if (failed > 0) "Queued $queued changes. $failed could not be applied." else "Mail changes queued."
+        after()
+    }
+
+    fun suggestSearch(query: String, after: () -> Unit) = withMail({ searchSuggestions(query) }) {
+        suggestionsForSearch = it
+        after()
+    }
+
+    fun loadSnippets(after: () -> Unit) = withMail({ snippets() }) {
+        snippets = it
+        after()
+    }
+
+    fun saveSnippet(trigger: String, text: String) = withMail({
+        saveSnippet(trigger, text)
+        snippets()
+    }) { snippets = it }
+
+    fun deleteSnippet(trigger: String) = withMail({
+        deleteSnippet(trigger)
+        snippets()
+    }) { snippets = it }
 
     fun move(row: MailRow, destination: String) = withMail({ move(row.copy, destination) }) {
         filed(row)
