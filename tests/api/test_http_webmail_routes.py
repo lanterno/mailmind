@@ -98,7 +98,8 @@ WEBMAIL = {
         ("POST", "/api/thread/archive"), ("POST", "/api/thread/move"), ("POST", "/api/thread/trash"),
         ("GET", "/api/tidy"), ("POST", "/api/tidy/undo"), ("POST", "/api/trash"), ("POST", "/api/undo"),
         ("POST", "/api/unmute"), ("POST", "/api/unsnooze"), ("GET", "/api/upcoming"), ("POST", "/api/view/close"),
-        ("POST", "/api/view/open"), ("POST", "/api/view/visible"), ("GET", "/api/views"), ("POST", "/api/views"),
+        ("POST", "/api/view/changed"), ("POST", "/api/view/open"), ("POST", "/api/view/visible"), ("GET", "/api/views"),
+        ("POST", "/api/views"),
         ("GET", "/api/waiting-on-others")]},
 }
 # What each refusal's words are, to tell an allowed route's answer from one of them.

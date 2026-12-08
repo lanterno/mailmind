@@ -156,6 +156,175 @@ def test_a_window_holding_a_row_the_list_no_longer_has_is_not_found_and_the_list
     assert gone not in rows_of(again["batch"]).values()
 
 
+# -- a change heard (`/api/view/changed`) --------------------------------------------------------------------------------
+
+def heard(app, view):
+    r = app.post("/api/view/changed", {"view": view["view"]})
+    assert r.status == 200, r.json
+    return r.json
+
+
+class Page:
+    """What a page holds of a view, by place, taking each batch as listView.ts does: a change's moved runs carried to
+    their new places and every other row let go, then the rows sent, all held to the batch's range."""
+
+    def __init__(self, view):
+        self.view, self.rows = view, {}
+        self.take(view["batch"])
+
+    def take(self, batch):
+        if batch is None:
+            return
+        if batch.get("moved") is not None:
+            self.rows = {m["to"] + i: self.rows[m["from"] + i] for m in batch["moved"] for i in range(m["count"])}
+        self.rows.update(rows_of(batch))
+        first, end = batch["held_first"], batch["held_first"] + batch["held_count"]
+        self.rows = {at: row for at, row in self.rows.items() if first <= at < end}
+        assert sorted(self.rows) == list(range(first, end)), "the page lacks a row it is to hold"
+        self.total = batch["total"]
+
+    def shown(self, app, first, count):
+        self.take(window(app, self.view, first, count))
+
+    def hears(self, app):
+        said = heard(app, self.view)
+        self.take(said["batch"])
+        return said
+
+    def holds(self, items):
+        """Whether what the page holds is `items` where it holds them, the list's route's rows now."""
+        return self.total == len(items) and all(row == items[at] for at, row in self.rows.items())
+
+
+def sent(batch):
+    """The rows a batch carries, by their place."""
+    return rows_of(batch)
+
+
+# Each of these lists holds over 250 rows, so a window's held pages are whole.
+LONG = 260
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+def test_mail_that_lands_is_heard_as_the_rows_held_moved_down_and_only_the_new_rows_sent(app, world, grouped):
+    apart(world, "held", LONG)
+    page = Page(opened(app, list="folder", account=w.ADA, folder="INBOX", grouped=grouped, first=0, count=20))
+    apart(world, "late", 3)
+    batch = page.hears(app)["batch"]
+    now = listed(app, w.ADA, "INBOX", grouped)["items"]
+    landed = [at for at, row in enumerate(now) if row["subject"].startswith("late ")]
+    assert sorted(sent(batch)) == landed and len(landed) == 3
+    assert sum(m["count"] for m in batch["moved"]) == 97 and any(m["to"] > m["from"] for m in batch["moved"])
+    assert page.holds(now)
+    page.shown(app, 50, 20)                                       # what it lacks further down is of the list now
+    assert page.holds(now) and len(page.rows) == 150
+
+
+def test_every_accounts_inbox_hears_mail_land_too(app, world):
+    apart(world, "held", LONG)
+    page = Page(opened(app, list="inboxes", first=0, count=20))
+    apart(world, "late", 3)
+    batch = page.hears(app)["batch"]
+    now = app.get("/api/inboxes?limit=500").json["items"]
+    assert len(sent(batch)) == 3 and page.holds(now)
+
+
+def test_a_row_read_elsewhere_is_the_only_row_sent(app, world):
+    apart(world, "held", LONG)
+    before = listed(app, w.ADA, "INBOX")
+    page = Page(opened(app, list="folder", account=w.ADA, folder="INBOX", first=100, count=30))
+    read = before["items"][120]
+    assert not read["seen"]
+    assert app.post("/api/seen", {**{k: read[k] for k in ("key", "folder", "uid")}, "seen": True}).status == 200
+    batch = page.hears(app)["batch"]
+    assert list(sent(batch)) == [120] and batch["moved"] == [{"from": 50, "to": 50, "count": 70},
+                                                             {"from": 121, "to": 121, "count": 79}]
+    assert page.rows[120]["seen"] and page.rows[120]["key"] == read["key"]
+    assert page.holds(listed(app, w.ADA, "INBOX")["items"])
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+def test_a_row_the_list_no_longer_has_is_let_go_once_heard_and_its_windows_are_found_again(app, world, grouped):
+    apart(world, "held", LONG)
+    before = listed(app, w.ADA, "INBOX", grouped)
+    gone = before["items"][120]
+    page = Page(opened(app, list="folder", account=w.ADA, folder="INBOX", grouped=grouped, first=100, count=30))
+    assert app.post("/api/mute", {k: gone[k] for k in ("key", "folder", "uid")}).status == 200
+    batch = page.hears(app)["batch"]
+    assert batch["moved"] == [{"from": 50, "to": 50, "count": 70}, {"from": 121, "to": 120, "count": 79}]
+    assert list(sent(batch)) == [199]                             # the row after the held pages, moved up into them
+    now = listed(app, w.ADA, "INBOX", grouped)["items"]
+    assert gone not in page.rows.values() and page.holds(now)
+    page.shown(app, 0, 20)
+    assert page.holds(now) and min(page.rows) == 0
+
+
+def test_conversations_arriving_mail_joins_are_heard_as_one(app, world):
+    apart(world, "held", LONG)
+    before = listed(app, w.ADA, "INBOX", grouped=True)
+    one, other = before["items"][120], before["items"][130]
+    page = Page(opened(app, list="folder", account=w.ADA, folder="INBOX", grouped=True, first=100, count=30))
+    i, j = one["subject"].split()[1], other["subject"].split()[1]
+    world.deliver(w.ADA, "INBOX", w.variant(
+        "ada-inbox-02-lunch-confirm.eml", Message_ID="<held-both@example.test>", Subject="Re: both",
+        Date="Mon, 02 Nov 2026 04:00:00 +0000", In_Reply_To=f"<held-{i}@example.test>",
+        References=f"<held-{j}@example.test> <held-{i}@example.test>"))
+    page.hears(app)
+    now = listed(app, w.ADA, "INBOX", grouped=True)["items"]
+    assert len(now) == before["total"] - 1 and page.holds(now)
+    page.shown(app, 0, 20)
+    assert page.holds(now) and now[0]["count"] == 3 and page.rows[0] == now[0]
+
+
+def test_a_list_as_it_was_is_heard_as_nothing_moved(app):
+    page = Page(opened(app, list="folder", account=w.ADA, folder="INBOX", first=0, count=20))
+    assert heard(app, page.view) == {"ok": True, "batch": None}
+
+
+def test_a_view_that_never_showed_a_window_shows_the_list_as_it_is_once_heard(app, world):
+    view = opened(app, list="folder", account=w.ADA, folder="INBOX")
+    apart(world, "late", 3)
+    assert heard(app, view)["batch"] is None
+    assert window(app, view, 0, 20)["total"] == listed(app, w.ADA, "INBOX")["total"] == view["total"] + 3
+
+
+def test_a_tab_hears_its_rows_and_every_tabs_count_change(app, world):
+    whole = listed(app, w.ADA, "INBOX")["items"]
+    inbox = {"list": "folder", "account": w.ADA, "folder": "INBOX"}
+    view = opened(app, **inbox, only="unread", first=0, count=50)
+    page = Page(view)
+    read = next(r for r in whole if not r["seen"])
+    assert app.post("/api/seen", {**{k: read[k] for k in ("key", "folder", "uid")}, "seen": True}).status == 200
+    said = page.hears(app)
+    assert said["counts"] == {**view["counts"], "unread": view["counts"]["unread"] - 1}
+    assert read["key"] not in [r["key"] for r in page.rows.values()]
+    assert page.total == view["total"] - 1
+    assert "counts" not in heard(app, opened(app, **inbox))        # no tab, nothing counted
+
+
+def test_a_tab_hears_the_copy_open_in_the_reader_stay_where_it_stands(app, world):
+    whole = listed(app, w.ADA, "INBOX")["items"]
+    read = next(r for r in whole if not r["seen"])
+    keep = {k: read[k] for k in ("key", "folder", "uid")}
+    page = Page(opened(app, list="folder", account=w.ADA, folder="INBOX", only="unread", keep=keep, first=0, count=50))
+    at = next(i for i, r in page.rows.items() if r["key"] == read["key"])
+    assert app.post("/api/seen", {**keep, "seen": True}).status == 200
+    batch = page.hears(app)["batch"]
+    assert [(r["first"], len(r["rows"])) for r in batch["ranges"]] == [(at, 1)]
+    assert page.rows[at]["key"] == read["key"] and page.rows[at]["seen"]
+
+
+def test_a_view_let_go_is_not_found_when_asked_to_hear_a_change(app):
+    view = opened(app, list="folder", account=w.ADA, folder="INBOX")
+    assert app.post("/api/view/close", {"view": view["view"]}).status == 200
+    assert app.post("/api/view/changed", {"view": view["view"]}).status == 404
+
+
+@pytest.mark.parametrize("body", [{}, {"view": "one"}, {"view": -1}])
+def test_a_change_that_names_no_view_is_a_bad_request(app, body):
+    assert app.post("/api/view/changed", body).status == 400
+
+
 def test_a_view_says_how_its_folders_sync_went_as_its_route_does(app):
     route = listed(app, w.ADA, "INBOX")
     view = opened(app, list="folder", account=w.ADA, folder="INBOX")
