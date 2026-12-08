@@ -240,6 +240,19 @@ final class MailLookTests: XCTestCase {
         XCTAssertEqual(MailSheet.phoneWidth(frame: 0, laidOut: 616, measured: nil), 616, "a frame not laid out yet")
     }
 
+    func testAMailLoadedAgainAtAnotherWidthKeepsHowFarDownTheReaderWas() {
+        // Half way down a mail 4,000 high under a bar 100 high, its offset starting at minus the bar's height.
+        let place = MailSheet.place(offset: 1_900, inset: 100, height: 4_000)
+        XCTAssertEqual(place, 0.5)
+        XCTAssertEqual(MailSheet.place(offset: -100, inset: 100, height: 4_000), 0, "at the top")
+        XCTAssertEqual(MailSheet.place(offset: 0, inset: 0, height: 0), 0, "nothing laid out yet")
+        // Laid out wider it is drawn smaller, 2,600 high: half way down that.
+        XCTAssertEqual(MailSheet.offset(place: place, height: 2_600, visible: 700, inset: 100), 1_200)
+        // Never past its end, and a mail shorter than the screen stays at its top.
+        XCTAssertEqual(MailSheet.offset(place: 0.9, height: 1_000, visible: 700, inset: 100), 200)
+        XCTAssertEqual(MailSheet.offset(place: 0.5, height: 500, visible: 700, inset: 100), -100)
+    }
+
     func testRichMailIsDarkenedByInvertingItAndMediaBack() {
         let dark = look(html: true, colors: .dark)
         XCTAssertTrue(dark.inverted)
