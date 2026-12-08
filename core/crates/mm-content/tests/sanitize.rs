@@ -996,6 +996,16 @@ fn html_in_an_svgs_or_maths_integration_point_is_read_as_a_browser_reads_it() {
             "<table><tr><td></td><td>c</td></tr></table>d",
         ),
     ]);
+    // Past what the sanitizer keeps track of, the root ends at its end tag by the count, which an `<svg/>` read as HTML
+    // in it, closed at once, never raised.
+    let deep = |inside: &str| {
+        format!(
+            "<svg><foreignObject>{inside}{}{}</foreignObject></svg>after",
+            "<span>".repeat(260),
+            "</span>".repeat(260)
+        )
+    };
+    shows(&[(&deep(""), "after"), (&deep("<svg/>"), "after"), (&deep("<math/>"), "after")]);
 }
 
 #[test]
