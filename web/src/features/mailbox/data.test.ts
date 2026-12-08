@@ -271,6 +271,46 @@ describe("a list", () => {
     await waitFor(() => expect(r.result.held!.view).toBe(2));
     expect(posted()[2]).toEqual(["/api/view/open", { list: "folder", account: A, folder: "INBOX", grouped: false, first: 350, count: 20 }]);
   });
+  it("keeps open the view of the read asked last, though one asked before it answers after it", async () => {
+    let first: (v: object) => void = () => undefined;
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) })
+      .mockImplementationOnce(() => new Promise((done) => { first = done; }))
+      .mockResolvedValueOnce({ ok: true, view: 3, total: 999, batch: from(0, 100, [0, 100], 999) })
+      .mockResolvedValue({ ok: true, batch: null });
+    const { r, client, settled } = await listing(inbox);
+    await settled();
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: ["messages"] });      // as the server answers a filing
+      void client.invalidateQueries({ queryKey: ["messages"] });      // and as its event says the list changed
+    });
+    await waitFor(() => expect(r.result.held!.view).toBe(3));
+    await act(async () => first({ ok: true, view: 2, total: 999, batch: from(0, 100, [0, 100], 999) }));
+    const closed = () => posted().filter(([path]) => path === "/api/view/close").map(([, body]) => body);
+    await waitFor(() => expect(closed()).toEqual([{ view: 1 }, { view: 2 }]));
+    expect(r.result.held!.view).toBe(3);
+    await act(async () => r.result.show(10, 20));
+    expect(posted().at(-1)).toEqual(["/api/view/visible", { view: 3, first: 10, count: 20 }]);
+  });
+  it("lets the open it made where its view was gone go, where the list was read again meanwhile", async () => {
+    let reopened: (v: object) => void = () => undefined;
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) })
+      .mockRejectedValueOnce(new ApiError(404, { detail: "This list is no longer open." }))
+      .mockImplementationOnce(() => new Promise((done) => { reopened = done; }))
+      .mockResolvedValueOnce({ ok: true, view: 3, total: 1000, batch: from(0, 100, [0, 100], 1000) })
+      .mockResolvedValue({ ok: true, batch: null });
+    const { r, client, settled } = await listing(inbox);
+    await settled();
+    await act(async () => r.result.show(10, 20));
+    await waitFor(() => expect(posted()).toHaveLength(3));
+    await act(async () => client.invalidateQueries({ queryKey: ["messages"] }));
+    await waitFor(() => expect(r.result.held!.view).toBe(3));
+    await act(async () => reopened({ ok: true, view: 2, total: 1000, batch: from(0, 100, [0, 100], 1000) }));
+    const closed = () => posted().filter(([path]) => path === "/api/view/close").map(([, body]) => body);
+    await waitFor(() => expect(closed()).toEqual([{ view: 1 }, { view: 2 }]));
+    expect(r.result.held!.view).toBe(3);
+  });
   it("opens at its top again, come back to from another list, rather than where it was scrolled", async () => {
     const lists: ListSource = { kind: "folder", account: A, folder: "Lists" };
     api.post

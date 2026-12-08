@@ -133,6 +133,31 @@ describe("the views a page holds", () => {
     expect(posted().slice(2)).toEqual([["/api/view/close", { view: 1 }]]);
   });
 
+  it("lets an open no longer wanted as it answers go itself, and keeps the view the page shows open", async () => {
+    const { openHeld } = await load();
+    api.post.mockResolvedValueOnce(opened(1, batch(0, 10, [0, 10]))).mockResolvedValueOnce(opened(2, batch(0, 10, [0, 10]))).mockResolvedValue({ ok: true });
+    await openHeld(INBOX, null, { first: 0, count: 20 });
+    await openHeld(INBOX, null, { first: 0, count: 20 }, () => false);
+    expect(posted().slice(2)).toEqual([["/api/view/close", { view: 2 }]]);
+  });
+
+  it("closes a view let go only once the window asked of it is in", async () => {
+    const { openHeld, windowOf } = await load();
+    let answer: (v: object) => void = () => undefined;
+    api.post
+      .mockResolvedValueOnce(opened(1, batch(0, 10, [0, 10])))
+      .mockImplementationOnce(() => new Promise((done) => { answer = done; }))
+      .mockResolvedValueOnce(opened(2, batch(0, 10, [0, 10])))
+      .mockResolvedValue({ ok: true });
+    await openHeld(INBOX, null, { first: 0, count: 20 });
+    const shown = windowOf(1, 5, 20);
+    await openHeld(INBOX, null, { first: 0, count: 20 });
+    expect(posted().map(([path]) => path)).not.toContain("/api/view/close");
+    answer({ ok: true, batch: null });
+    expect(await shown).toBeNull();
+    expect(posted().slice(3)).toEqual([["/api/view/close", { view: 1 }]]);
+  });
+
   it("holds one for each list and tab, and lets the oldest go past eight", async () => {
     const { openHeld } = await load();
     let view = 0;
