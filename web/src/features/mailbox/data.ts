@@ -1,19 +1,20 @@
 // What the mailbox reads, and when it reads it again. The event stream says what changed (app/realtime.ts); a query
 // refetches in place, so the row you are on and what you were reading stay put.
-import { useInfiniteQuery, useQuery, type InfiniteData, useQueries } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient, useQueries } from "@tanstack/react-query";
 import { get, refusalOf } from "../../lib/api/client";
-import type { AnyOf, GetAnswers, SearchScope } from "../../lib/api/types";
+import type { AnyOf, GetAnswers, SearchScope, ViewTab } from "../../lib/api/types";
 import { sourceKey, type ListSource } from "../../app/route";
 import { pref } from "../../lib/prefs";
-import { copyId, copyQuery, type Copy } from "../../lib/copy";
+import { copyId, copyQuery, eachCopyOnce, type Copy } from "../../lib/copy";
 import { fromDigest, needsYou, safeToFile, topicItems, type DigestItem } from "./digest";
-import { shown, type HeldList } from "./listView";
+import { isHeld, type ListData, type ListPage, type Sync } from "./listData";
+import { GONE, openHeld, taken, windowOf, type Held, type HeldList, type Shown } from "./listView";
 import { fromFolder, fromSearch, type Row } from "./rows";
 
 const PAGE = 200;
 const q = encodeURIComponent;
 
-export interface ListPage { rows: Row[]; hasMore: boolean; total: number; syncing: boolean; syncFailed: boolean; catchingUp: boolean; error?: string }
+export type { ListData, ListPage } from "./listData";
 
 export const useDigest = () => useQuery({
   queryKey: ["digest"],
@@ -48,19 +49,8 @@ async function virtualPage(account: string, folder: string, grouped: boolean, of
   };
 }
 
-// A real folder, or every account's Inbox: a window of the core's view of it (listView.ts) a page at a time. A window that
-// brings no rows ends the list, whatever its total said.
-async function heldPage(list: HeldList, offset: number): Promise<ListPage> {
-  const { rows, total, ...sync } = await shown(list, offset, PAGE);
-  return { rows: rows.map((it) => fromFolder(it)), hasMore: rows.length > 0 && offset + rows.length < total, total, ...sync };
-}
-
 const isVirtual = (folder: string) => folder.startsWith("__");
 
-function folderPage(account: string, folder: string, grouped: boolean, offset: number): Promise<ListPage> {
-  if (!account || isVirtual(folder)) return virtualPage(account, folder, grouped, offset);
-  return heldPage({ list: "folder", account, folder, grouped }, offset);
-}
 
 // Search all your accounts or the one you're on, kept across reloads. With no account in mind, all of them.
 export type { SearchScope };
@@ -82,10 +72,6 @@ async function searchPage(query: string, account: string, offset: number, scope:
   return { rows: (d.items ?? []).map(fromSearch), hasMore: Boolean(d.has_more), total: d.total ?? 0, syncing: false, syncFailed: false, catchingUp: false };
 }
 
-// Every account's Inbox, newest first, from what is stored: an account that's away leaves the rest in place, and the sync
-// pill and the account alert speak for it.
-const allInboxesPage = (grouped: boolean, offset: number) => heldPage({ list: "inboxes", grouped }, offset);
-
 // What the digest answers, as a list. Nothing here asks the AI: a topic comes from the brief as it is stored.
 async function digestPage(source: Extract<ListSource, { kind: "digest" }>): Promise<ListPage> {
   const { items } = await get("/api/digest");
@@ -98,24 +84,145 @@ async function digestPage(source: Extract<ListSource, { kind: "digest" }>): Prom
   return { rows, hasMore: false, total: rows.length, syncing: false, syncFailed: false, catchingUp: false };
 }
 
-export function useMessages(source: ListSource | null, grouped: boolean) {
+// A real folder, or every account's Inbox (newest first, from what is stored: an account that's away leaves the rest in
+// place, and the sync pill and the account alert speak for it), is held as the core's view, held to an Inbox tab where it
+// is one. Anything else is read a page at a time through its route.
+export function heldListOf(source: ListSource | null, grouped: boolean, only: ViewTab | null): HeldList | null {
+  const tab = only ? { only } : {};
+  if (source?.kind === "folder" && source.account && !isVirtual(source.folder)) return { list: "folder", account: source.account, folder: source.folder, grouped, ...tab };
+  if (source?.kind === "allInboxes") return { list: "inboxes", grouped, ...tab };
+  return null;
+}
+
+// What a held list shows first, before it has said what it shows: its top.
+const FIRST: Shown = { first: 0, count: 50 };
+// The window each held list last asked for, by its query's key: where it opens again when what it holds changed.
+const wanted = new Map<string, Shown>();
+// The held lists asking for a window now: one at a time each, so each batch is taken on the rows the one before left.
+const asking = new Set<string>();
+
+const QUIET: Sync = { syncing: false, syncFailed: false, catchingUp: false };
+
+// Show the window `want` of the held list at `key`: the batch its view sends taken on the rows the page holds as it lands
+// (so rows filed meanwhile stay off), or the list opened again there. A window asked while another is on its way waits for
+// it, and only the last asked meanwhile goes. A list not open yet opens at the last one asked.
+async function showWindow(qc: QueryClient, key: readonly unknown[], list: HeldList, kept: Copy | null, want: Shown) {
+  const k = JSON.stringify(key);
+  wanted.set(k, want);
+  if (asking.has(k)) return;
+  asking.add(k);
+  try {
+    for (;;) {
+      const asked = wanted.get(k)!;
+      const held = qc.getQueryData<ListData>(key);
+      if (!isHeld(held) || (held.asked.first === asked.first && held.asked.count === asked.count)) return;
+      const sent = await windowOf(held.view, asked.first, asked.count);
+      const now = qc.getQueryData<ListData>(key);
+      if (isHeld(now) && now.view === held.view) {
+        const next = (sent !== GONE && taken(now, sent, asked)) || { ...(await openHeld(list, kept, asked)), ...QUIET };
+        const there = qc.getQueryData<ListData>(key);
+        if (isHeld(there) && there.view === now.view) qc.setQueryData<ListData>(key, next);
+      }
+      if (wanted.get(k) === asked) return;
+    }
+  } catch {
+    // What the view holds is unknown, or the server is away: the window is asked again as the list next moves.
+    const held = qc.getQueryData<ListData>(key);
+    if (isHeld(held)) {
+      const unsure: Held = { ...held, asked: { first: -1, count: 0 } };
+      qc.setQueryData<ListData>(key, unsure);
+    }
+  } finally {
+    asking.delete(k);
+  }
+}
+
+// What a list shows, from its view or its pages, and what can be done with it.
+export interface Listing {
+  rows: Row[];                 // the rows the page holds, in the list's order, each copy once
+  held: Held | null;           // a held list's view: its window, its total and how many each tab holds
+  syncing: boolean;
+  syncFailed: boolean;
+  catchingUp: boolean;
+  error: string | undefined;
+  isSuccess: boolean;
+  isPending: boolean;
+  isError: boolean;
+  isFetching: boolean;
+  hasMore: boolean;            // a list read a page at a time has another
+  loadingMore: boolean;
+  loadMore: () => void;
+  refetch: () => void;
+  show: (first: number, count: number) => void;   // the rows a held list shows now: its view sends what the page lacks
+}
+
+// A list, as the route says: `only` the Inbox tab it is held to, and `kept` the copy open in the reader, which a tab holds in
+// its place whatever it is now.
+export function useMessages(source: ListSource | null, grouped: boolean, only: ViewTab | null = null, kept: Copy | null = null): Listing {
+  const qc = useQueryClient();
   const scope = searchScope.useValue();
-  return useInfiniteQuery({
-    queryKey: ["messages", ...sourceKey(source), source?.kind === "folder" || source?.kind === "allInboxes" ? grouped : source?.kind === "search" ? scope : false],
-    enabled: Boolean(source) && source?.kind !== "documents" && !(source?.kind === "folder" && source.folder === "__screener__"),
+  const held = heldListOf(source, grouped, only);
+  const enabled = Boolean(source) && source?.kind !== "documents" && !(source?.kind === "folder" && source.folder === "__screener__");
+  const heldKey = ["messages", ...sourceKey(source), grouped, only ?? ""];
+  const view = useQuery({
+    queryKey: heldKey,
+    enabled: enabled && held !== null,
+    queryFn: (): Promise<ListData> => openHeld(held!, kept, wanted.get(JSON.stringify(heldKey)) ?? FIRST),
+    // The same list's other tab, until this one opens; never another list's rows.
+    placeholderData: (was, before) => (before && JSON.stringify(before.queryKey.slice(0, -1)) === JSON.stringify(heldKey.slice(0, -1)) ? was : undefined),
+  });
+  const paged = useInfiniteQuery({
+    queryKey: ["messages", ...sourceKey(source), source?.kind === "search" ? scope : grouped],
+    enabled: enabled && held === null,
     initialPageParam: 0,
     queryFn: ({ pageParam }) => {
-      if (source?.kind === "folder") return folderPage(source.account, source.folder, grouped, pageParam);
-      if (source?.kind === "across") return folderPage("", source.folder, grouped, pageParam);
+      if (source?.kind === "folder") return virtualPage(source.account, source.folder, grouped, pageParam);
+      if (source?.kind === "across") return virtualPage("", source.folder, grouped, pageParam);
       if (source?.kind === "search") return searchPage(source.q, source.account, pageParam, scope, source.thread, source.lane);
-      if (source?.kind === "digest") return digestPage(source);
-      return allInboxesPage(grouped, pageParam);
+      return digestPage(source as Extract<ListSource, { kind: "digest" }>);
     },
     getNextPageParam: (last, pages) => (last.hasMore ? pages.reduce((n, p) => n + p.rows.length, 0) : undefined),
   });
+  if (held !== null) {
+    const data = isHeld(view.data) ? view.data : null;
+    return {
+      rows: data?.rows ?? [],
+      held: data,
+      syncing: Boolean(data?.syncing),
+      syncFailed: Boolean(data?.syncFailed),
+      catchingUp: Boolean(data?.catchingUp),
+      error: undefined,
+      isSuccess: view.isSuccess,
+      isPending: view.isPending,
+      isError: view.isError,
+      isFetching: view.isFetching,
+      hasMore: false,
+      loadingMore: false,
+      loadMore: () => undefined,
+      refetch: () => void view.refetch(),
+      show: (first, count) => void showWindow(qc, heldKey, held, kept, { first, count }),
+    };
+  }
+  const pages = paged.data?.pages ?? [];
+  const last = pages.at(-1);
+  return {
+    rows: eachCopyOnce(pages.flatMap((p) => p.rows)),
+    held: null,
+    syncing: Boolean(last?.syncing),
+    syncFailed: Boolean(last?.syncFailed),
+    catchingUp: Boolean(last?.catchingUp),
+    error: last?.error,
+    isSuccess: paged.isSuccess,
+    isPending: paged.isPending,
+    isError: paged.isError,
+    isFetching: paged.isFetching,
+    hasMore: Boolean(paged.hasNextPage),
+    loadingMore: paged.isFetchingNextPage,
+    loadMore: () => void paged.fetchNextPage(),
+    refetch: () => void paged.refetch(),
+    show: () => undefined,
+  };
 }
-
-export type ListData = InfiniteData<ListPage, number>;
 
 // Every account's folders, so the palette reaches them all.
 export function useEveryAccountsFolders(accounts: string[]) {

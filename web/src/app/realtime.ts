@@ -7,7 +7,7 @@ import type { GetAnswers } from "../lib/api/types";
 import { onNewMail, onSnoozeWake } from "../features/assistant/NewMail";
 import { onDraftReady } from "../features/compose/draftAhead";
 import { givenBackWords } from "../features/compose/tray";
-import type { ListData } from "../features/mailbox/data";
+import { syncedList, type ListData } from "../features/mailbox/listData";
 import { createStore } from "../lib/store";
 import { toast } from "../lib/toast";
 import { shortAddress } from "../lib/text";
@@ -62,7 +62,7 @@ export function useRealtime() {
       if (d.ok) return mail();
       // A read that failed: the list says so and stays. Reading it again would read the folder again, and the end of that
       // would come back here, for as long as the server says no. Retry, or opening the folder again, is a person asking.
-      const settled = (failed: boolean) => (list?: ListData) => list && { ...list, pages: list.pages.map((p) => ({ ...p, syncing: false, catchingUp: false, syncFailed: p.syncFailed || (failed && p.syncing) })) };
+      const settled = (failed: boolean) => (list?: ListData) => list && syncedList(list, (p) => ({ syncing: false, catchingUp: false, syncFailed: p.syncFailed || (failed && p.syncing) }));
       qc.setQueriesData<ListData>({ queryKey: ["messages", "folder", d.account, d.folder] }, settled(true));
       qc.setQueriesData<ListData>({ queryKey: ["messages", "all"] }, settled(false));
     });

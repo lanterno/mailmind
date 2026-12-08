@@ -40,6 +40,7 @@ export interface Row {
   action: string;
   summary: string;
   needsYou: boolean;
+  at?: number;          // its place in its list, where the list is held as the core's view (listView.ts)
 }
 
 export function fromFolder(it: FolderRow): Row {

@@ -1,116 +1,106 @@
 // A folder's list and All inboxes, held as the core's views (#90). The server's view decides what the page holds: the rows it
-// shows and a page on each side, sending only the rows the page lacks. The list asks for its rows a page at a time as it
-// scrolls (data.ts), and each page is a window shown: the first opens the list again, as a list read again starts from its top,
-// and the rest are windows of that view. A view the server has let go (it holds a few per person) is opened again at the window
-// asked for.
+// shows and a page on each side, sending only the rows the page lacks, and the page keeps those and nothing else, so a list
+// of 90,000 holds as few rows at its end as at its top. The list says which of its rows it shows as it scrolls (MessageList),
+// and each window it shows is a window of its view (data.ts asks them one at a time).
 //
-// The server's view keeps the places the list had as it opened, and records what the page holds as it sends it. So a window
-// is a window of the view only when the page's rows still line up with it: it asks from where the last window it was served
-// ended, and the view's answer leaves it every row asked for. Otherwise (it took filed rows off its list, a window failed on its
-// way and was asked again, or the list grew shorter since it opened) the list is opened again at that window, at its places
-// now, as its route read them.
+// The server's view keeps the places the list had as it opened, and records what the page holds as it sends it. So the
+// page's rows line up with the view only while it has kept every batch the view sent: a window that fails on its way, a
+// batch that leaves the page lacking a row it is to hold, and a view the server has let go (it holds a few per person)
+// all open the list again at that window, at its places now. An Inbox tab is a view of its own (`only`), which holds the
+// copy open in the reader where it stands (`keep`).
 import { post, refusalOf } from "../../lib/api/client";
-import type { PostAnswers, PostBodies } from "../../lib/api/types";
+import type { PostAnswers, PostBodies, ViewTab, ViewTabCounts } from "../../lib/api/types";
+import { copyOf, type Copy } from "../../lib/copy";
+import { fromFolder, type Row } from "./rows";
 
 type Batch = NonNullable<PostAnswers["/api/view/visible"]["batch"]>;
 export type ViewRow = Batch["ranges"][number]["rows"][number];
 type Opened = PostAnswers["/api/view/open"];
 
-// Which list: one account's folder, or every account's Inbox, as one row a conversation when grouped.
-export type HeldList = { list: "folder"; account: string; folder: string; grouped: boolean } | { list: "inboxes"; grouped: boolean };
+// Which list: one account's folder, or every account's Inbox, as one row a conversation when grouped, and the Inbox tab it
+// is held to, if any.
+export type HeldList = ({ list: "folder"; account: string; folder: string } | { list: "inboxes" }) & { grouped: boolean; only?: ViewTab };
 
-// What a window brings: its rows, the list's total, and how its folder's sync went where the list was opened for it.
-export interface Shown { rows: ViewRow[]; total: number; syncing: boolean; syncFailed: boolean; catchingUp: boolean }
+// A window of a list: the rows it shows, `count` of them from `first`.
+export interface Shown { first: number; count: number }
 
-// One view, and the rows of it the page holds, by their place in the list.
-class Held {
-  readonly rows = new Map<number, ViewRow>();
-  readonly id: number;
+// What the page holds of a view: the rows from `first`, `count` of them, each with its place in the list (`Row.at`), but
+// any the page took off it since (filed); the window it was last served for (`asked`); the list's total, how many each tab
+// holds where it is one, and how its folder's sync went as it opened.
+export interface Held {
+  view: number;
+  first: number;
+  count: number;
+  asked: Shown;
   total: number;
-  // Where the last window the page was served of this view ended: the place a next window of it starts.
-  next = 0;
-  constructor(id: number, total: number) {
-    this.id = id;
-    this.total = total;
-  }
-
-  take(batch: Batch | null | undefined) {
-    if (!batch) return;
-    this.total = batch.total;
-    const end = batch.held_first + batch.held_count;
-    for (const at of this.rows.keys()) if (at < batch.held_first || at >= end) this.rows.delete(at);
-    for (const range of batch.ranges) range.rows.forEach((row, i) => this.rows.set(range.first + i, row));
-  }
-
-  // The rows from `first`, as far as the page holds them in a run.
-  run(first: number, count: number): ViewRow[] {
-    const out: ViewRow[] = [];
-    for (let at = first; at < Math.min(first + count, this.total); at++) {
-      const row = this.rows.get(at);
-      if (!row) break;
-      out.push(row);
-    }
-    return out;
-  }
-
-  // The rows from `first` as a window shows them, the next window to start where they end.
-  served(first: number, count: number): ViewRow[] {
-    const rows = this.run(first, count);
-    this.next = first + rows.length;
-    return rows;
-  }
+  rows: Row[];
+  counts: ViewTabCounts | null;
+  syncing: boolean;
+  syncFailed: boolean;
+  catchingUp: boolean;
 }
 
 // The views this page holds, by the list each is of, oldest first. Past `KEPT`, the oldest is let go.
 const KEPT = 8;
-const views = new Map<string, Held>();
+const views = new Map<string, number>();
 
-const keyOf = (list: HeldList) => JSON.stringify(list);
+export const keyOf = (list: HeldList) => JSON.stringify(list);
 
-function letGo(held: Held) {
-  void post("/api/view/close", { view: held.id }).catch(() => undefined);
+function letGo(view: number) {
+  void post("/api/view/close", { view }).catch(() => undefined);
 }
 
-function keep(key: string, held: Held) {
+function keep(key: string, view: number) {
   const was = views.get(key);
   views.delete(key);
-  if (was && was.id !== held.id) letGo(was);
-  views.set(key, held);
-  for (const [oldest, view] of views) {
+  if (was !== undefined && was !== view) letGo(was);
+  views.set(key, view);
+  for (const [oldest, id] of views) {
     if (views.size <= KEPT) break;
     views.delete(oldest);
-    letGo(view);
+    letGo(id);
   }
 }
 
-async function opened(key: string, list: HeldList, first: number, count: number): Promise<Shown> {
-  const body: PostBodies["/api/view/open"] = { ...list, first, count };
+const placed = (range: Batch["ranges"][number]) => range.rows.map((it, i) => ({ ...fromFolder(it), at: range.first + i }));
+
+// `was` with the batch its view sent for the window `asked` taken: what it held outside the batch's held range dropped, and
+// the rows it sent added. Null when the page would lack a row of that range, held neither before nor sent now: the view
+// and the page no longer line up.
+export function taken(was: Held, batch: Batch | null | undefined, asked: Shown): Held | null {
+  if (!batch) return { ...was, asked };
+  const first = batch.held_first, end = first + batch.held_count;
+  const sent = batch.ranges.flatMap(placed);
+  const has = new Set(sent.map((r) => r.at));
+  for (let at = first; at < end; at++) if ((at < was.first || at >= was.first + was.count) && !has.has(at)) return null;
+  const rows = [...was.rows.filter((r) => r.at! >= first && r.at! < end), ...sent].sort((a, b) => a.at! - b.at!);
+  return { ...was, first, count: end - first, asked, total: batch.total, rows };
+}
+
+// The list opened afresh at the window `asked`: a new view, and the one this list had let go. `kept` is the copy open in
+// the reader, which a tab holds where it stands.
+export async function openHeld(list: HeldList, kept: Copy | null, asked: Shown): Promise<Held> {
+  const body: PostBodies["/api/view/open"] = { ...list, ...(list.only && kept ? { keep: copyOf(kept) } : {}), ...asked };
   const a: Opened = await post("/api/view/open", body);
-  const held = new Held(a.view, a.total);
-  held.take(a.batch);
-  keep(key, held);
-  return { rows: held.served(first, count), total: held.total, syncing: Boolean(a.syncing), syncFailed: Boolean(a.sync_failed), catchingUp: Boolean(a.catching_up) };
+  keep(keyOf(list), a.view);
+  const empty: Held = {
+    view: a.view, first: 0, count: 0, asked, total: a.total, rows: [], counts: a.counts ?? null,
+    syncing: Boolean(a.syncing), syncFailed: Boolean(a.sync_failed), catchingUp: Boolean(a.catching_up),
+  };
+  return taken(empty, a.batch, asked) ?? empty;
 }
 
-const QUIET = { syncing: false, syncFailed: false, catchingUp: false };
+// What a window's answer says when the view no longer answers for what the page holds: let go, the list changed under it,
+// or the answer never came. The list is opened again there.
+export const GONE = "gone";
 
-// A later window opened afresh: it says nothing of the sync, which the first window said.
-const again = async (key: string, list: HeldList, first: number, count: number): Promise<Shown> =>
-  ({ ...(await opened(key, list, first, count)), ...QUIET });
-
-// `count` rows of the list from `first`. The first window opens the list afresh; a later one is a window of the view open on it,
-// while the page's rows line up with it.
-export async function shown(list: HeldList, first: number, count: number): Promise<Shown> {
-  const key = keyOf(list);
-  const held = views.get(key);
-  if (first === 0 || !held) return opened(key, list, first, count);
-  if (first !== held.next) return again(key, list, first, count);
+// The batch `view` sends for the window from `first`, `count` rows: null where the page lacks none of what it is to hold.
+export async function windowOf(view: number, first: number, count: number): Promise<Batch | null | typeof GONE> {
   try {
-    held.take((await post("/api/view/visible", { view: held.id, first, count })).batch);
+    return (await post("/api/view/visible", { view, first, count })).batch ?? null;
   } catch (e) {
-    if (refusalOf(e)?.status !== 404) throw e;
-    return again(key, list, first, count);
+    const no = refusalOf(e);
+    if (no && no.status !== 404) throw e;
+    return GONE;
   }
-  if (held.run(first, count).length < Math.min(first + count, held.total) - first) return again(key, list, first, count);
-  return { rows: held.served(first, count), total: held.total, ...QUIET };
 }

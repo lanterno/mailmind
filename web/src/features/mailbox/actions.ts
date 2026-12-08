@@ -9,7 +9,7 @@ import { createStore } from "../../lib/store";
 import { copyId, copyOf, type Copy } from "../../lib/copy";
 import { READ_ONLY_REFUSED, readOnlyOr, refusedReadOnly, undoWaits } from "../../lib/readOnly";
 import { createFloat, OFFERS_MS, toast } from "../../lib/toast";
-import type { ListData } from "./data";
+import { editList, type ListData } from "./listData";
 import { filedWords, type Row } from "./rows";
 
 export type Filing = FilingVerb;
@@ -32,12 +32,23 @@ const unhide = (ids: string[]) => filing.set(new Set([...filing.get()].filter((i
 
 // The rows x has marked, by copy. With any marked, the verb keys act on the whole set.
 export const marked = createStore<ReadonlySet<string>>(new Set());
-export function toggleMark(id: string) {
+// Each marked row as it was when marked: a held list keeps only the rows near what it shows, and a row marked and scrolled
+// far past is still among what the verbs act on.
+const markedAs = new Map<string, Row>();
+export function toggleMark(id: string, row?: Row) {
   const next = new Set(marked.get());
-  if (!next.delete(id)) next.add(id);
+  if (next.delete(id)) markedAs.delete(id);
+  else {
+    next.add(id);
+    if (row) markedAs.set(id, row);
+  }
   marked.set(next);
 }
-export const clearMarks = () => marked.set(new Set());
+export const markedRow = (id: string): Row | undefined => markedAs.get(id);
+export const clearMarks = () => {
+  markedAs.clear();
+  marked.set(new Set());
+};
 
 export const undoFloat = createFloat(OFFERS_MS);
 // A toast has just told a screen reader what happened: this adds what can be done about it.
@@ -55,8 +66,7 @@ export const moveAsk = createStore<MoveAsk | null>(null);
 export const undoGroup = () => `ug-${crypto.randomUUID()}`;
 
 function editRows(qc: QueryClient, edit: (rows: Row[]) => Row[]) {
-  qc.setQueriesData<ListData>({ queryKey: ["messages"] }, (data) =>
-    data && { ...data, pages: data.pages.map((page) => ({ ...page, rows: edit(page.rows) })) });
+  qc.setQueriesData<ListData>({ queryKey: ["messages"] }, (data) => data && editList(data, edit));
 }
 
 const patchRow = (qc: QueryClient, copy: Copy, change: Partial<Row>) =>

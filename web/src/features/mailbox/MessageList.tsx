@@ -1,12 +1,13 @@
 // The list: a real listbox. Focus stays on the box and aria-activedescendant says which row you're on, so j and k move a
 // screen reader's place too. A row's own actions are for the mouse: an option can't hold a control, and the keyboard has
 // e, d, h, u and s.
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { minute } from "../../lib/clock";
 import { avatarHue, dayGroup, initialsOf } from "../../lib/text";
 import { Icon } from "../../lib/ui/Icon";
 import { toggleMark, type Filing } from "./actions";
 import { warmBody } from "./data";
+import { onScreen } from "./onScreen";
 import { inDaySections, whoOf, type Row } from "./rows";
 
 // A row's DOM id, from its copy's (`Row.id`): a folder's name can hold a space, which an id can't.
@@ -48,11 +49,11 @@ function RowItem({ row, mine, whole, selected, isMarked, showAccount, onOpen, on
   useEffect(() => () => clearTimeout(resting.current), []);
   return (
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- focus stays on the listbox, which names this through aria-activedescendant, and the app's keys act on it
-    <div id={rowId(row.id)} role="option" aria-selected={selected} aria-checked={isMarked} className={className} data-key={row.key} data-folder={row.folder} data-uid={row.uid} data-tid={row.threadId || undefined} onClick={() => { stopResting(); onOpen(); }} onDoubleClick={(e) => { if (!(e.target as Element).closest(".cbx,.racts")) onFocusRead(); }}
+    <div id={rowId(row.id)} role="option" aria-selected={selected} aria-checked={isMarked} className={className} data-key={row.key} data-folder={row.folder} data-uid={row.uid} data-tid={row.threadId || undefined} data-at={row.at} onClick={() => { stopResting(); onOpen(); }} onDoubleClick={(e) => { if (!(e.target as Element).closest(".cbx,.racts")) onFocusRead(); }}
       onPointerEnter={(e) => { if (e.pointerType === "mouse" && !selected) resting.current = setTimeout(() => void warmBody(row), HOVER_MS); }}
       onPointerLeave={stopResting}>
       <div className="avwrap"><span className="av" style={{ "--h": avatarHue(who.avatarAddr || who.avatarName) } as React.CSSProperties} aria-hidden="true">{initialsOf(who.avatarName, who.avatarAddr)}</span>
-        <span className={isMarked ? "cbx on" : "cbx"} aria-hidden="true" title="Select (x)" onClick={(e) => { e.stopPropagation(); toggleMark(row.id); }}>{isMarked ? "✓" : ""}</span>
+        <span className={isMarked ? "cbx on" : "cbx"} aria-hidden="true" title="Select (x)" onClick={(e) => { e.stopPropagation(); toggleMark(row.id, row); }}>{isMarked ? "✓" : ""}</span>
       </div>
       <div className="cmsg-body">
         <div className="r1">
@@ -81,9 +82,30 @@ function RowItem({ row, mine, whole, selected, isMarked, showAccount, onOpen, on
   );
 }
 
-export function MessageList({ above, rows, mine, openId, marks, label, folder, isWhole, accountChip, onOpen, onFile, onSnooze, onStar, onSeen, onFocusRead, empty, footer }: {
+// A list held as the core's view: how many rows it has, and where to say which of them the list shows.
+export interface HeldWindow { total: number; show: (first: number, count: number) => void }
+
+// What a row is taken to be tall before any is measured: the rows the page doesn't hold stand in at the measured height.
+const ROW_GUESS = 76;
+
+// The element the list scrolls in.
+function scrollerOf(el: Element | null): HTMLElement | null {
+  for (let at = el?.parentElement; at; at = at.parentElement) {
+    const y = getComputedStyle(at).overflowY;
+    if (y === "auto" || y === "scroll") return at;
+  }
+  return null;
+}
+
+// A row on screen, and how far down the list's content it stood: the list keeps it there as rows come and go above it.
+interface Anchor { id: string; y: number }
+
+const yIn = (el: Element, scroller: HTMLElement) => el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+
+export function MessageList({ above, rows, held, mine, openId, marks, label, folder, isWhole, accountChip, onOpen, onFile, onSnooze, onStar, onSeen, onFocusRead, empty, footer }: {
   above?: React.ReactNode;
   rows: Row[];
+  held: HeldWindow | null;     // a list held as the core's view: `rows` are what it holds, each with its place
   mine: ReadonlySet<string>;   // your addresses: a row of your own mail names whom it went to
   openId: string | null;
   marks: ReadonlySet<string>;
@@ -105,9 +127,73 @@ export function MessageList({ above, rows, mine, openId, marks, label, folder, i
   const scrolled = useRef<string | null>(null);
   useEffect(() => {
     if (openId === null || scrolled.current === openId) return;
+    const el = document.getElementById(rowId(openId));
+    if (!el) return;      // not among the rows the page holds yet: it scrolls there once they come
     scrolled.current = openId;
-    document.getElementById(rowId(openId))?.scrollIntoView({ block: "nearest" });
-  }, [openId, rows.length]);
+    el.scrollIntoView({ block: "nearest" });
+  }, [openId, rows]);
+
+  // A held list draws the rows its view holds between two spaces standing in for the rest, and says which it shows as it
+  // scrolls, once a frame, so its view sends the rows it lacks and the page lets go of the rest.
+  const box = useRef<HTMLDivElement>(null);
+  const lead = useRef<HTMLDivElement>(null);
+  const [tall, setTall] = useState(ROW_GUESS);
+  const anchor = useRef<Anchor | null>(null);
+  const frame = useRef(0);
+  const measure = useEffectEvent(() => {
+    frame.current = 0;
+    const list = box.current, scroller = scrollerOf(list);
+    if (!held || !list || !scroller) return;
+    const options = [...list.querySelectorAll<HTMLElement>("[role=option][data-at]")].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { el, at: Number(el.dataset.at), top: r.top, bottom: r.bottom };
+    });
+    if (options.length) {
+      const average = (options.at(-1)!.bottom - options[0]!.top) / options.length;
+      if (average > 0 && Math.abs(average - tall) > 1) setTall(average);
+    }
+    const screen = scroller.getBoundingClientRect();
+    const start = lead.current?.getBoundingClientRect().top ?? screen.top;
+    const shown = onScreen(options, screen, start, tall, held.total);
+    const top = options.find((o) => o.bottom > screen.top);
+    anchor.current = top ? { id: top.el.id, y: yIn(top.el, scroller) } : null;
+    if (shown) held.show(shown.first, shown.count);
+  });
+  const soon = useEffectEvent(() => {
+    if (!frame.current) frame.current = requestAnimationFrame(() => measure());
+  });
+  // The list scrolls once it draws rows: an empty one draws its words alone.
+  const holding = held !== null && rows.length > 0;
+  useEffect(() => {
+    const scroller = scrollerOf(box.current);
+    if (!holding || !scroller) return;
+    // The list keeps its own place as rows come and go above it (`anchor`): the browser's would move it twice.
+    scroller.style.overflowAnchor = "none";
+    const onScroll = () => soon();
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    const resized = new ResizeObserver(onScroll);
+    resized.observe(scroller);
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      resized.disconnect();
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+      scroller.style.overflowAnchor = "";
+    };
+  }, [holding]);
+  // Rows that came or went above the one on screen moved it: put it back where it stood, then say what shows now.
+  useLayoutEffect(() => {
+    const scroller = scrollerOf(box.current), was = anchor.current;
+    if (!holding || !scroller) return;
+    const el = was && document.getElementById(was.id);
+    if (was && el) {
+      const moved = yIn(el, scroller) - was.y;
+      if (Math.abs(moved) > 0.5) scroller.scrollTop += moved;
+      anchor.current = { id: was.id, y: yIn(el, scroller) };
+    }
+    soon();
+  }, [holding, rows, tall]);
+
   if (!rows.length) return <div id="rows">{above}{empty}</div>;
   const active = openId !== null && rows.some((r) => r.id === openId) ? rowId(openId) : undefined;
   const items: React.ReactNode[] = [];
@@ -118,11 +204,15 @@ export function MessageList({ above, rows, mine, openId, marks, label, folder, i
     if (here) section = here;
     items.push(<RowItem key={row.id} row={row} mine={mine} whole={isWhole(row)} selected={row.id === openId} isMarked={marks.has(row.id)} showAccount={accountChip(row)} onOpen={() => onOpen(row)} onFile={(kind) => onFile(row, kind)} onSnooze={(anchor) => onSnooze(row, anchor)} onStar={() => onStar(row)} onSeen={() => onSeen(row)} onFocusRead={onFocusRead} />);
   }
+  const before = held ? (rows[0]!.at ?? 0) : 0;
+  const after = held ? Math.max(0, held.total - (rows.at(-1)!.at ?? 0) - 1) : 0;
   return (
     <div id="rows">
       {above}
-      <div className="rows-box" role="listbox" tabIndex={0} aria-label={label} aria-activedescendant={active}>
+      <div ref={box} className="rows-box" role="listbox" tabIndex={0} aria-label={label} aria-activedescendant={active}>
+        {held && <div ref={lead} className="rows-gap" role="presentation" style={{ height: before * tall }} />}
         {items}
+        {held && <div className="rows-gap" role="presentation" style={{ height: after * tall }} />}
       </div>
       {footer}
     </div>
