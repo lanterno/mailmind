@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import app.mailmind.core.CoreEvent
 import app.mailmind.core.HostProblem
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -82,6 +83,12 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     var thread by mutableStateOf<List<JSONObject>>(emptyList())
         private set
 
+    var preferences by mutableStateOf(MailPreferences())
+        private set
+
+    private val notifications = MailNotifications(application)
+    private var foreground = true
+
     private val worker = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private var cleared = false
@@ -100,7 +107,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
             mailChanged = false
             outboxChanged = false
             withMail({
-                val fresh = if (refreshMail) page(query, folder, folderAccount, 0) else null
+                val fresh = if (refreshMail) page(query, folder, folderAccount, 0, grouped = preferences.conversations) else null
                 val tray = if (refreshOutbox) outbox() else null
                 fresh to tray
             }, background = true) { (fresh, tray) ->
@@ -110,10 +117,26 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private fun changed(topic: String) {
+    private fun changed(event: CoreEvent) {
         ui.post {
             if (cleared) return@post
-            when (topic) {
+            if (event.name == "new-mail" && !foreground && notifications.allowed(preferences)) {
+                val data = runCatching { JSONObject(event.data) }.getOrNull()
+                if (data != null) worker.execute {
+                    val account = data.string("account")
+                    val folder = data.string("folder").ifBlank { "INBOX" }
+                    val uid = data.optLong("uid")
+                    val row = if (account.isNotBlank() && uid > 0) {
+                        runCatching { client?.notificationRow(account, folder, uid) }.getOrNull()
+                    } else {
+                        null
+                    }
+                    ui.post {
+                        if (!cleared && !foreground && notifications.allowed(preferences)) notifications.deliver(data, row)
+                    }
+                }
+            }
+            when (event.name) {
                 "outbox", "draft-ready" -> outboxChanged = true
                 "new-mail", "sync-done", "flags-changed", "reconcile", "folder-synced",
                 "commands-changed", "undo-done", "snooze-wake" -> mailChanged = true
@@ -135,15 +158,17 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     fun reload(refresh: Boolean = false) = withMail({
         if (refresh) refresh()
         val accounts = accounts()
-        accounts to page(query, folder, folderAccount, 0)
-    }) { (available, current) ->
+        val prefs = preferences()
+        Triple(accounts, page(query, folder, folderAccount, 0, grouped = prefs.conversations), prefs)
+    }) { (available, current, prefs) ->
+        preferences = prefs
         ready = true
         accounts = available
         page = current
     }
 
     fun navigate(nextFolder: String? = null, account: String? = null, search: String = "", role: String? = null) {
-        withMail({ page(search, nextFolder, account, 0) }) {
+        withMail({ page(search, nextFolder, account, 0, grouped = preferences.conversations) }) {
             query = search
             folder = nextFolder
             folderRole = role
@@ -153,9 +178,33 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun savePreferences(change: MailPreferences, after: () -> Unit) = withMail({
+        savePreferences(change)
+        val saved = preferences()
+        saved to page(query, folder, folderAccount, 0, grouped = saved.conversations)
+    }) { (saved, current) ->
+        preferences = saved
+        page = current
+        notice = "Preferences saved."
+        after()
+    }
+
+    fun setForeground(active: Boolean) {
+        foreground = active
+    }
+
+    fun readNotification(target: NotificationTarget) = withMail({
+        val row = notificationRow(target.account, target.folder, target.uid)
+        row to open(row.copy)
+    }) {
+        formatted = null
+        summary = null
+        reader = it
+    }
+
     fun more() {
         val offset = page.rows.size
-        withMail({ page(query, folder, folderAccount, offset) }) { next ->
+        withMail({ page(query, folder, folderAccount, offset, grouped = preferences.conversations) }) { next ->
             page = next.copy(rows = (page.rows + next.rows).distinctBy(MailRow::copy))
         }
     }
@@ -243,7 +292,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun attention(row: MailRow, action: AttentionAction, preset: String? = null) =
-        withMail({ attention(row.copy, action, preset); page(query, folder, folderAccount, 0) }) {
+        withMail({ attention(row.copy, action, preset); page(query, folder, folderAccount, 0, grouped = preferences.conversations) }) {
             closeReader()
             page = it
         }
@@ -396,7 +445,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         undoAvailable = true
     }
 
-    fun undo() = withMail({ undo(); page(query, folder, folderAccount, 0) }) {
+    fun undo() = withMail({ undo(); page(query, folder, folderAccount, 0, grouped = preferences.conversations) }) {
         page = it
         undoAvailable = false
     }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -47,10 +48,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.time.Instant
 import java.time.ZoneId
@@ -69,7 +72,7 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                 model.formatted != null -> model.closeFormatted()
                 model.reader != null -> model.closeReader()
                 section == "account-folders" -> section = "manage-account"
-                section == "manage-account" || section == "ai" -> section = "accounts"
+                section == "manage-account" || section == "ai" || section == "preferences" -> section = "accounts"
                 else -> section = "mail"
             }
         }
@@ -92,6 +95,7 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                     tryDemo = tryDemo,
                     openAccount = { selectedAccount = it.email; section = "manage-account" },
                     aiSettings = { model.loadAiSettings(); section = "ai" },
+                    preferences = { section = "preferences" },
                 )
                 section == "manage-account" -> {
                     val account = model.accounts.firstOrNull { it.email == selectedAccount }
@@ -104,6 +108,7 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                     ManageFolders(model, it) { section = "manage-account" }
                 }
                 section == "ai" -> AiSettingsScreen(model) { section = "accounts" }
+                section == "preferences" -> PreferencesScreen(model) { section = "accounts" }
                 section == "outbox" -> Outbox(model) { section = "mail" }
                 model.formatted != null -> FormattedMail(checkNotNull(model.formatted), model::closeFormatted)
                 tools != null && model.reader == null -> MailTools(model, tools) { section = "mail" }
@@ -167,7 +172,16 @@ private fun Inbox(model: MailModel, accounts: () -> Unit, outbox: () -> Unit, to
                 Text("No messages", Modifier.padding(20.dp), style = MaterialTheme.typography.bodyLarge)
             }
             items(model.page.rows, key = { "${it.copy.key}:${it.copy.folder}:${it.copy.uid}" }) { row ->
-                Column(Modifier.fillMaxWidth().clickable(enabled = !model.busy) { model.read(row, draft = model.folderRole == "drafts") }.padding(16.dp)) {
+                val verticalPadding = when (model.preferences.density) {
+                    "compact" -> 6.dp
+                    "cozy" -> 10.dp
+                    else -> 16.dp
+                }
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clickable(enabled = !model.busy) { model.read(row, draft = model.folderRole == "drafts") }
+                        .padding(horizontal = 16.dp, vertical = verticalPadding),
+                ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(row.sender, Modifier.weight(1f), fontWeight = if (row.seen) FontWeight.Normal else FontWeight.Bold)
                         Text(row.date, style = MaterialTheme.typography.labelMedium)
@@ -230,6 +244,7 @@ private fun Accounts(
     tryDemo: () -> Unit,
     openAccount: (MailAccount) -> Unit,
     aiSettings: () -> Unit,
+    preferences: () -> Unit,
 ) {
     var input by remember { mutableStateOf(AccountInput()) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
@@ -284,6 +299,7 @@ private fun Accounts(
         }
         if (model.accounts.isEmpty()) TextButton(onClick = tryDemo) { Text("Try demo") }
         TextButton(onClick = aiSettings, enabled = !model.busy) { Text("AI settings") }
+        TextButton(onClick = preferences, enabled = !model.busy) { Text("Preferences") }
     }
 }
 
@@ -373,7 +389,23 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
                 }
             }
         }
-        Text(highlighted, Modifier.padding(vertical = 16.dp))
+        val measure = when (model.preferences.readWidth) {
+            "narrow" -> 460.dp
+            "wide" -> 850.dp
+            else -> 620.dp
+        }
+        val font = when (model.preferences.readFont) {
+            "mono" -> FontFamily.Monospace
+            "serif" -> FontFamily.Serif
+            else -> FontFamily.SansSerif
+        }
+        val size = when (model.preferences.readSize) {
+            "s" -> 14.sp
+            "l" -> 19.sp
+            "xl" -> 23.sp
+            else -> 16.sp
+        }
+        Text(highlighted, Modifier.widthIn(max = measure).padding(vertical = 16.dp), fontFamily = font, fontSize = size)
         for (part in mail.attachments) {
             TextButton(
                 onClick = { attachment = part; save.launch(part.filename) },
