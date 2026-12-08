@@ -24,13 +24,14 @@ const the = vi.hoisted(() => ({
   go: vi.fn(),
   toast: vi.fn(),
   warmBody: vi.fn(),
+  rowAt: vi.fn(),                      // the row a held list shows the window of, as it is in
 }));
 const verbs = vi.hoisted(() => Object.fromEntries([
   "fileRow", "bulk", "moveRow", "moveMarked", "undo", "setStar", "starRow", "seenRow", "markUnread", "mute", "unmute", "dismissFollowup",
   "replyLater", "replyLaterDone", "snooze", "unsnooze",
 ].map((name) => [name, vi.fn()])));
 
-vi.mock("../../app/route", async (real) => ({ ...(await real<typeof import("../../app/route")>()), go: the.go, useRoute: () => the.route }));
+vi.mock("../../app/route", async (real) => ({ ...(await real<typeof import("../../app/route")>()), go: the.go, useRoute: () => the.route, currentRoute: () => the.route }));
 vi.mock("../../lib/toast", () => ({ toast: the.toast }));
 vi.mock("../../lib/prefs", async () => {
   const { createStore } = await import("../../lib/store");
@@ -43,7 +44,7 @@ vi.mock("./data", () => ({
     the.asked = asked.slice(2);
     return {
       rows: the.pages.flatMap((p) => p.rows), held: the.held, syncing: false, syncFailed: false, catchingUp: false, error: undefined,
-      isSuccess: true, isPending: false, isError: false, isFetching: false, hasMore: false, loadingMore: false, loadMore: vi.fn(), refetch: vi.fn(), show: vi.fn(),
+      isSuccess: true, isPending: false, isError: false, isFetching: false, hasMore: false, loadingMore: false, loadMore: vi.fn(), refetch: vi.fn(), show: vi.fn(), rowAt: the.rowAt,
     };
   },
   useFolders: () => ({ data: the.folders }),
@@ -77,7 +78,7 @@ const wentTo = () => the.go.mock.calls.map(([route, how]) => ({ ...(route as Rou
 
 beforeEach(async () => {
   Object.assign(the, { route: { source: inbox, opened: null }, pages: [], held: null, asked: [], markedAs: new Map(), digest: { accounts: [A], aliases: {} }, folders: undefined, views: [], grouped: true, phone: false });
-  [the.go, the.toast, the.warmBody, ...Object.values(verbs)].forEach((fn) => fn.mockReset());
+  [the.go, the.toast, the.warmBody, the.rowAt, ...Object.values(verbs)].forEach((fn) => fn.mockReset());
   kept.clear();
   client.clear();
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
@@ -369,11 +370,56 @@ describe("a list held as the core's view", () => {
     (await open()).result.move(1);
     expect(wentTo()[0]!.opened).toEqual(message(rows[30]!));
   });
-  it("goes up to the brief only from the Inbox's very first row", async () => {
+  it("goes up to the brief only from the Inbox's very first row, and above the first row it holds to the row before", async () => {
     const rows = holding(50, 100, 60, 4000);
+    const before = row(9050, { at: 49 });
+    the.rowAt.mockResolvedValue(before);
     the.route = { source: inbox, opened: message(rows[0]!) };
+    const m = (await open()).result;
+    await act(async () => m.move(-1));
+    expect(the.rowAt).toHaveBeenCalledWith(49);
+    expect(wentTo()).toEqual([{ source: inbox, opened: message(before), replace: true }]);
+    the.go.mockReset();
+    const top = holding(0, 100, 0, 4000);
+    the.route = { source: inbox, opened: message(top[0]!) };
     (await open()).result.move(-1);
-    expect(wentTo()).toEqual([{ source: inbox, opened: message(rows[0]!), replace: true }]);
+    expect(wentTo()).toEqual([{ source: inbox, opened: null, brief: true }]);
+  });
+  it("keeps the reader's place in the list as the page lets go of the row open, and j and k go on from there", async () => {
+    const rows = holding(0, 100, 0, 4000, { folder: "Lists" });
+    const opened = rows[10]!;
+    the.route = { source: lists, opened: message(opened) };
+    const r = await open();
+    expect(r.result.place).toEqual({ at: 10, of: 4000, more: false });
+    holding(300, 100, 320, 4000, { folder: "Lists" });             // scrolled on: the page let go of it
+    await r.rerender(undefined);
+    expect(r.result.openRow).toBe(opened);
+    expect(r.result.place).toEqual({ at: 10, of: 4000, more: false });
+    const next = row(9011, { at: 11, folder: "Lists" });
+    the.rowAt.mockResolvedValue(next);
+    await act(async () => r.result.move(1));
+    expect(the.rowAt).toHaveBeenCalledWith(11);
+    expect(wentTo()).toEqual([{ source: lists, opened: message(next), replace: true }]);
+  });
+  it("opens nothing it went to show once something else is open", async () => {
+    const rows = holding(0, 100, 0, 4000, { folder: "Lists" });
+    the.route = { source: lists, opened: message(rows[99]!) };
+    let answer: (r: Row) => void = () => undefined;
+    the.rowAt.mockReturnValue(new Promise((done) => { answer = done; }));
+    (await open()).result.move(1);
+    expect(the.rowAt).toHaveBeenCalledWith(100);
+    the.route = { source: lists, opened: message(rows[3]!) };
+    await act(async () => answer(row(9100, { at: 100, folder: "Lists" })));
+    expect(wentTo()).toEqual([]);
+  });
+  it("forgets the row open once it has left the list, rather than keeping a place it no longer has", async () => {
+    const rows = holding(0, 100, 0, 4000, { folder: "Lists" });
+    the.route = { source: lists, opened: message(rows[10]!) };
+    const r = await open();
+    the.pages = listing(...rows.filter((x) => x !== rows[10]));    // where the page holds the list, it isn't
+    await r.rerender(undefined);
+    expect(r.result.openRow).toBeUndefined();
+    expect(r.result.place).toBeNull();
   });
   it("files marked rows the page has let go of, as they were when marked", async () => {
     holding(100, 50, 110, 4000);

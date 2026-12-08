@@ -203,3 +203,34 @@ def test_a_folder_come_back_to_after_scrolling_it_opens_at_its_top_on_its_first_
     expect(held(page).first).to_have_attribute("data-at", "0")
     expect(held(page).first).to_be_in_viewport()
     clean(page)
+
+
+def test_the_reader_keeps_its_place_as_the_list_scrolls_away_from_it_and_j_k_and_next_go_on_from_there(page, world):
+    a_long_archive(world)
+    page.goto("/")
+    folder(page, "Archive", "Archive")
+    total = MANY + 1                        # the corpus's Archive holds one conversation
+    position = page.locator(".rd-pos")
+    expect(position).to_have_text(f"1 of {total}")
+    away = page.locator('#rows .row[data-at="0"]')
+    scroll_to(page, 1)
+    expect(away).to_have_count(0)           # the page let go of the row open in the reader
+    expect(position).to_have_text(f"1 of {total}")
+    page.keyboard.press("j")
+    expect(position).to_have_text(f"2 of {total}")
+    expect(page.locator('#rows .row[data-at="1"]')).to_have_attribute("aria-selected", "true")
+    scroll_to(page, 1)
+    expect(page.locator('#rows .row[data-at="1"]')).to_have_count(0)
+    page.get_by_role("button", name="Next message").click()
+    expect(position).to_have_text(f"3 of {total}")
+    scroll_to(page, 1)
+    expect(page.locator('#rows .row[data-at="2"]')).to_have_count(0)
+    page.keyboard.press("k")
+    expect(position).to_have_text(f"2 of {total}")
+    scroll_to(page, 1)
+    expect(page.locator('#rows .row[data-at="1"]')).to_have_count(0)
+    page.keyboard.press("x")                # marks the copy open, though the page doesn't hold its row
+    expect(page.locator(".bulkbar .bcount")).to_have_text("1 selected")
+    page.locator(".bulkbar .bb").filter(has_text="Delete").click()
+    expect(page.locator("#toast")).to_have_text("Trashed 1")
+    clean(page)

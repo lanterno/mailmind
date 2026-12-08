@@ -168,6 +168,24 @@ describe("a list", () => {
     expect(posted().slice(1).map(([, body]) => body)).toEqual([{ view: 1, first: 60, count: 20 }, { view: 1, first: 250, count: 20 }]);
     expect(r.result.rows.map((row) => row.at)).toEqual(placesFrom(200, 150));
   });
+  it("gives the row at a place the page doesn't hold once the window from it is in, after any window asked before it", async () => {
+    let answer: (v: object) => void = () => undefined;
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) })
+      .mockImplementationOnce(() => new Promise((done) => { answer = done; }))
+      .mockResolvedValueOnce({ ok: true, batch: from(450, 100, [450, 100], 1000) });
+    const { r, settled } = await listing(inbox);
+    await settled();
+    let found: { at?: number } | undefined;
+    await act(async () => {
+      r.result.show(300, 20);
+      void r.result.rowAt(500).then((row) => { found = row; });
+    });
+    expect(found).toBeUndefined();
+    await act(async () => answer({ ok: true, batch: from(250, 100, [250, 100], 1000) }));
+    await waitFor(() => expect(found?.at).toBe(500));
+    expect(posted().slice(1).map(([, body]) => body)).toEqual([{ view: 1, first: 300, count: 20 }, { view: 1, first: 500, count: 1 }]);
+  });
   it("asks nothing for the window it was last served", async () => {
     api.post.mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) });
     const { r, settled } = await listing(inbox);
