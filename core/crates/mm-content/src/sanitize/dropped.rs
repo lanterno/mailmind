@@ -429,7 +429,8 @@ impl Dropped {
                 ("form", &mut form.inside, form.depth)
             }
             Self::Foreign(foreign) => {
-                if name == foreign.root && counts {
+                // A root's tag written to close itself is closed at once, read as foreign or as HTML alike.
+                if name == foreign.root && !self_closing {
                     foreign.depth += 1;
                 }
                 let next = foreign.start(name, self_closing, attrs);
