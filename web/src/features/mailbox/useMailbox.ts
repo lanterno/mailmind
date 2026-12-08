@@ -1,9 +1,9 @@
 // The mailbox as the app's parts see it: where you are, what the list shows now, and each thing you can do from here.
 // The reader's buttons, the keys and the command palette all go through this one set of verbs.
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AnyOf, GetAnswers, ViewTab } from "../../lib/api/types";
-import { go, isVirtual, useRoute, type ListSource, type Opened, type Route } from "../../app/route";
+import { currentRoute, go, isVirtual, useRoute, type ListSource, type Opened, type Route } from "../../app/route";
 import { pref } from "../../lib/prefs";
 import { createStore, store, stored } from "../../lib/store";
 import { copyId, copyOf, sameCopy, type Copy } from "../../lib/copy";
@@ -57,7 +57,14 @@ export function useMailbox() {
 
   const all = list.rows.filter((r) => !hidden.has(r.id));
   const rows = inInbox && !searching ? inTab(all, tab, openId) : all;
-  const openRow = openId === null ? undefined : all.find((r) => r.id === openId);
+  // The row open, as the page holds it, or as it last held it where a held list let go of it as it scrolled on: the reader
+  // keeps its place in the list, and j and k walk on from there.
+  const heldOpen = openId === null ? undefined : all.find((r) => r.id === openId);
+  const [lastOpen, setLastOpen] = useState<Row | null>(null);
+  if (heldOpen && heldOpen !== lastOpen) setLastOpen(heldOpen);
+  const away = list.held && lastOpen && lastOpen.id === openId && !hidden.has(lastOpen.id) && lastOpen.at !== undefined
+    && (lastOpen.at < list.held.first || lastOpen.at >= list.held.first + list.held.count) ? lastOpen : undefined;
+  const openRow = heldOpen ?? away;
   // What is marked, in the list's order, then any marked a held list let go of as it scrolled on, as they were when marked.
   // One missing from where the page still holds the list has left it.
   const letGo = (r: Row) => list.held !== null && r.at !== undefined && (r.at < list.held.first || r.at >= list.held.first + list.held.count);
@@ -139,9 +146,24 @@ export function useMailbox() {
   // Where j and k start with nothing of the list open: its first row, or of a held list the first it shows.
   const shownFirst = () => (list.held ? Math.max(0, rows.findIndex((r) => (r.at ?? 0) >= list.held!.asked.first)) : 0);
   const move = (by: number) => {
-    const i = rows.findIndex((r) => r.id === openId);
-    if (by < 0 && i === 0 && (rows[0]?.at ?? 0) === 0 && inInbox && !searching) return showBrief();     // above the first row is the brief
-    const target = rows[i < 0 ? shownFirst() : Math.max(0, Math.min(rows.length - 1, i + by))];
+    const i = rows.findIndex((r) => r.id === openId), from = openRow?.at;
+    const atTop = i >= 0 ? i === 0 && (rows[0]?.at ?? 0) === 0 : from === 0;
+    if (by < 0 && atTop && inInbox && !searching) return showBrief();     // above the first row is the brief
+    const held = list.held, next = i >= 0 ? rows[i + by] : undefined;
+    if (held && !next && from !== undefined) {
+      // The next row of a held list is one the page doesn't hold now: its window is shown, and it opens once it is in,
+      // unless something else was opened meanwhile.
+      const want = from + by;
+      if (want < 0 || want >= held.total) return;
+      const there = rows.find((r) => r.at === want);
+      if (there) return open(there);
+      void list.rowAt(want).then((r) => {
+        const now = currentRoute();
+        if (r && now.opened && copyId(copyOf(now.opened)) === openId && JSON.stringify(now.source) === sourceNow) open(r);
+      });
+      return;
+    }
+    const target = next ?? rows[i < 0 ? shownFirst() : Math.max(0, Math.min(rows.length - 1, i + by))];
     if (target) open(target);
   };
   // Where the row open is in its list, and how many the list holds: a held list counts them all, its view says.

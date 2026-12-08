@@ -99,8 +99,9 @@ export function heldListOf(source: ListSource | null, grouped: boolean, only: Vi
 const FIRST: Shown = { first: 0, count: 50 };
 // The window each held list last asked for, by its query's key: where it opens again when what it holds changed.
 const wanted = new Map<string, Shown>();
-// The held lists asking for a window now: one at a time each, so each batch is taken on the rows the one before left.
-const asking = new Set<string>();
+// The held lists asking for a window now, each until the last window asked of it is in: one at a time each, so each batch is
+// taken on the rows the one before left.
+const asking = new Map<string, Promise<void>>();
 
 // A list left for another forgets where it was scrolled, each of its tabs: come back to, it opens at its top, on its first
 // message, and what its cache holds of a window further down is let go rather than shown first.
@@ -117,12 +118,23 @@ const QUIET: Sync = { syncing: false, syncFailed: false, catchingUp: false };
 
 // Show the window `want` of the held list at `key`: the batch its view sends taken on the rows the page holds as it lands
 // (so rows filed meanwhile stay off), or the list opened again there. A window asked while another is on its way waits for
-// it, and only the last asked meanwhile goes. A list not open yet opens at the last one asked.
-async function showWindow(qc: QueryClient, key: readonly unknown[], list: HeldList, kept: Copy | null, want: Shown) {
+// it, and only the last asked meanwhile goes; each ask is done once that one is in. A list not open yet opens at the last one
+// asked.
+function showWindow(qc: QueryClient, key: readonly unknown[], list: HeldList, kept: Copy | null, want: Shown): Promise<void> {
   const k = JSON.stringify(key);
   wanted.set(k, want);
-  if (asking.has(k)) return;
-  asking.add(k);
+  const going = asking.get(k);
+  if (going) return going;
+  let done: () => void = () => undefined;
+  const now = new Promise<void>((settle) => { done = settle; });
+  asking.set(k, now);
+  void serve(qc, key, k, list, kept).finally(done);
+  return now;
+}
+
+// The windows asked of the held list at `key`, one at a time, until the last asked is in. It is let go of in `asking` as
+// that one is, with nothing between, so a window asked after waits for no one.
+async function serve(qc: QueryClient, key: readonly unknown[], k: string, list: HeldList, kept: Copy | null) {
   try {
     for (;;) {
       const asked = wanted.get(k);
@@ -166,6 +178,7 @@ export interface Listing {
   loadMore: () => void;
   refetch: () => void;
   show: (first: number, count: number) => void;   // the rows a held list shows now: its view sends what the page lacks
+  rowAt: (at: number) => Promise<Row | undefined>;  // the row at place `at` of a held list, its window shown to have it
 }
 
 // A list, as the route says: `only` the Inbox tab it is held to, and `kept` the copy open in the reader, which a tab holds in
@@ -216,6 +229,11 @@ export function useMessages(source: ListSource | null, grouped: boolean, only: V
       loadMore: () => undefined,
       refetch: () => void view.refetch(),
       show: (first, count) => void showWindow(qc, heldKey, held, kept, { first, count }),
+      rowAt: async (at) => {
+        await showWindow(qc, heldKey, held, kept, { first: at, count: 1 });
+        const d = qc.getQueryData<ListData>(heldKey);
+        return isHeld(d) ? d.rows.find((r) => r.at === at) : undefined;
+      },
     };
   }
   const pages = paged.data?.pages ?? [];
@@ -236,6 +254,7 @@ export function useMessages(source: ListSource | null, grouped: boolean, only: V
     loadMore: () => void paged.fetchNextPage(),
     refetch: () => void paged.refetch(),
     show: () => undefined,
+    rowAt: async () => undefined,
   };
 }
 
