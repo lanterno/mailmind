@@ -114,3 +114,21 @@ fn how_long_ago_and_how_soon() {
     assert_eq!(rel_time_future(SECS + 4 * 86_400, NOW, &Utc), "Fri 12:00 PM");
     assert_eq!(rel_time_future(SECS + 30 * 86_400, NOW, &Utc), "Dec 2");
 }
+
+#[test]
+fn a_wake_is_said_on_the_persons_own_day_and_clock() {
+    let rule = |text| Rule::parse(text).expect("a rule");
+    let (paris, auckland, los_angeles) =
+        (rule("CET-1CEST,M3.5.0,M10.5.0/3"), rule("NZST-12NZDT,M9.5.0,M4.1.0/3"), rule("PST8PDT,M3.2.0,M11.1.0"));
+    // It is 13:00 on Monday the 2nd in Paris, 01:00 on Tuesday the 3rd in Auckland and 04:00 on Monday in Los Angeles.
+    // Tomorrow at 8:00 in Paris is 07:00 UTC on the 3rd.
+    assert_eq!(rel_time_future(SECS + 19 * 3600, NOW, &paris), "tomorrow 8:00 AM");
+    assert_eq!(rel_time_future(SECS + 19 * 3600, NOW, &Utc), "tomorrow 7:00 AM");
+    // Tomorrow at 8:00 in Auckland is Wednesday the 4th there, 19:00 UTC on the 3rd.
+    assert_eq!(rel_time_future(SECS + 31 * 3600, NOW, &auckland), "tomorrow 8:00 AM");
+    assert_eq!(rel_time_future(SECS + 31 * 3600, NOW, &Utc), "tomorrow 7:00 PM");
+    // 03:00 UTC on the 3rd is still Monday evening in Los Angeles; Friday at 9:00 there is 17:00 UTC.
+    assert_eq!(rel_time_future(SECS + 15 * 3600, NOW, &los_angeles), "today 7:00 PM");
+    assert_eq!(rel_time_future(SECS + 4 * 86_400 + 5 * 3600, NOW, &los_angeles), "Fri 9:00 AM");
+    assert_eq!(rel_time_future(SECS + 30 * 86_400 + 11 * 3600 + 30 * 60, NOW, &auckland), "Dec 3");
+}
