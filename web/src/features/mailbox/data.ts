@@ -148,9 +148,13 @@ async function serve(qc: QueryClient, key: readonly unknown[], k: string, list: 
       const sent = await windowOf(held.view, asked.first, asked.count);
       const now = qc.getQueryData<ListData>(key);
       if (isHeld(now) && now.view === held.view) {
-        const next = (sent !== GONE && taken(now, sent, asked)) || { ...(await openHeld(list, kept, asked)), ...QUIET };
-        const there = qc.getQueryData<ListData>(key);
-        if (isHeld(there) && there.view === now.view) qc.setQueryData<ListData>(key, next);
+        // Read again meanwhile, the list shows the view that brought, and an open of its own here is let go.
+        const still = () => {
+          const there = qc.getQueryData<ListData>(key);
+          return isHeld(there) && there.view === now.view;
+        };
+        const next = (sent !== GONE && taken(now, sent, asked)) || { ...(await openHeld(list, kept, asked, still)), ...QUIET };
+        if (still()) qc.setQueryData<ListData>(key, next);
       }
       if (wanted.get(k) === asked) return;
     }
@@ -201,7 +205,9 @@ export function useMessages(source: ListSource | null, grouped: boolean, only: V
   const view = useQuery({
     queryKey: heldKey,
     enabled: enabled && held !== null,
-    queryFn: (): Promise<ListData> => openHeld(held!, kept, wanted.get(JSON.stringify(heldKey)) ?? FIRST),
+    // Read again while an open is on its way, or left, the list cancels that open, whose view is let go as it answers: the
+    // list shows only the open asked last.
+    queryFn: ({ signal }): Promise<ListData> => openHeld(held!, kept, wanted.get(JSON.stringify(heldKey)) ?? FIRST, () => !signal.aborted),
     // The same list's other tab, until this one opens; never another list's rows.
     placeholderData: (was, before) => (before && JSON.stringify(before.queryKey.slice(0, -1)) === JSON.stringify(heldKey.slice(0, -1)) ? was : undefined),
   });

@@ -43,11 +43,16 @@ export interface Held {
 // The views this page holds, by the list each is of, oldest first. Past `KEPT`, the oldest is let go.
 const KEPT = 8;
 const views = new Map<string, number>();
+// The windows on their way from each view, and the views let go meanwhile: a view is closed once nothing asked of it is
+// still to come, so a window the list asked just before it opened again isn't refused for a view the page let go itself.
+const onTheWay = new Map<number, number>();
+const closing = new Set<number>();
 
 export const keyOf = (list: HeldList) => JSON.stringify(list);
 
 function letGo(view: number) {
-  void post("/api/view/close", { view }).catch(() => undefined);
+  if (onTheWay.has(view)) closing.add(view);
+  else void post("/api/view/close", { view }).catch(() => undefined);
 }
 
 function keep(key: string, view: number) {
@@ -78,11 +83,14 @@ export function taken(was: Held, batch: Batch | null | undefined, asked: Shown):
 }
 
 // The list opened afresh at the window `asked`: a new view, and the one this list had let go. `kept` is the copy open in
-// the reader, which a tab holds where it stands.
-export async function openHeld(list: HeldList, kept: Copy | null, asked: Shown): Promise<Held> {
+// the reader, which a tab holds where it stands. `wanted` says, as the answer comes, whether the page still shows what
+// it brings: a list read again twice at once shows only the open asked last, whichever answers first, so an open no
+// longer wanted lets its own view go, and leaves the one the page shows open.
+export async function openHeld(list: HeldList, kept: Copy | null, asked: Shown, wanted: () => boolean = () => true): Promise<Held> {
   const body: PostBodies["/api/view/open"] = { ...list, ...(list.only && kept ? { keep: copyOf(kept) } : {}), ...asked };
   const a: Opened = await post("/api/view/open", body);
-  keep(keyOf(list), a.view);
+  if (wanted()) keep(keyOf(list), a.view);
+  else letGo(a.view);
   const empty: Held = {
     view: a.view, first: 0, count: 0, asked, total: a.total, rows: [], counts: a.counts ?? null,
     syncing: Boolean(a.syncing), syncFailed: Boolean(a.sync_failed), catchingUp: Boolean(a.catching_up),
@@ -96,11 +104,19 @@ export const GONE = "gone";
 
 // The batch `view` sends for the window from `first`, `count` rows: null where the page lacks none of what it is to hold.
 export async function windowOf(view: number, first: number, count: number): Promise<Batch | null | typeof GONE> {
+  onTheWay.set(view, (onTheWay.get(view) ?? 0) + 1);
   try {
     return (await post("/api/view/visible", { view, first, count })).batch ?? null;
   } catch (e) {
     const no = refusalOf(e);
     if (no && no.status !== 404) throw e;
     return GONE;
+  } finally {
+    const left = onTheWay.get(view)! - 1;
+    if (left > 0) onTheWay.set(view, left);
+    else {
+      onTheWay.delete(view);
+      if (closing.delete(view)) letGo(view);
+    }
   }
 }
