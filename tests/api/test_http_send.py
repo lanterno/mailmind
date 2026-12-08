@@ -269,6 +269,25 @@ def test_send_refusals(send):
 
 # ── drafts ───────────────────────────────────────────────────────────────
 
+def test_a_reopened_drafts_quote_and_threading_reach_the_message_it_sends(app, world):
+    """The `resume` a reopened draft hands back is what the route picks out (`composing::RESUMED`) and the message is
+    built from (`Composing::spec`): a name one reads and the other doesn't would send a reply unthreaded."""
+    wired = len(world.smtp.messages)
+    r = app.post("/api/send", new(
+        mode="reply", subject="Re: Fabric order", text="Yes, half please.", idempotency_key="k-resumed",
+        resume={"in_reply_to": "<order-2@example.test>", "references": "<order-1@example.test> <order-2@example.test>",
+                "tail_text": "On Mon, Lin Mori wrote:\n> The linen came in. Want half?"}))
+    assert r.status == 200, r.json
+    app.clock.shift(timedelta(seconds=r.json["undo_seconds"] + 1))
+    app.work("outbox")
+    [sent] = world.smtp.messages[wired:]
+    message = email.message_from_bytes(sent.data, policy=email.policy.default)
+    assert message["In-Reply-To"] == "<order-2@example.test>"
+    assert message["References"] == "<order-1@example.test> <order-2@example.test>"
+    text = message.get_body(("plain",)).get_content()
+    assert "Yes, half please." in text and "> The linen came in. Want half?" in text
+
+
 def test_save_resave_resume_send_and_delete_drafts(send):
     first = send.post("save a draft", "/api/draft", new(subject="Fabric order (draft)")).json
     send.golden.note("server writes for the first save", send.world.writes(send.mark))
