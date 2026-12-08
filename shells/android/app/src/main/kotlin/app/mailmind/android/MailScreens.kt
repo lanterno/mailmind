@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -619,6 +621,12 @@ private fun Composer(model: MailModel, draft: Composition) {
     var choosing by remember { mutableStateOf(false) }
     var scheduling by remember { mutableStateOf(false) }
     var schedulingProblem by remember { mutableStateOf<String?>(null) }
+    var sendReview by remember { mutableStateOf<SendReview?>(null) }
+    fun requestSend(at: Long? = null) {
+        val review = checkSend(draft, model.accounts.map { it.email }, at)
+        if (review == null) model.deliver(draft = false, scheduledAt = at)
+        else sendReview = review
+    }
     val context = LocalContext.current
     var chooseRewrite by remember { mutableStateOf(false) }
     var chooseSnippet by remember { mutableStateOf(false) }
@@ -679,7 +687,7 @@ private fun Composer(model: MailModel, draft: Composition) {
         }
         Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(onClick = { model.deliver(draft = true) }, enabled = !model.busy) { Text("Save draft") }
-            Button(onClick = { model.deliver(draft = false) }, enabled = !model.busy) { Text("Send") }
+            Button(onClick = { requestSend() }, enabled = !model.busy) { Text("Send") }
         }
     }
     if (choosing) Picker("From", { choosing = false }) {
@@ -758,7 +766,7 @@ private fun Composer(model: MailModel, draft: Composition) {
         for ((label, seconds) in listOf("In one hour" to 3_600, "In 24 hours" to 86_400)) {
             TextButton(onClick = {
                 scheduling = false
-                model.deliver(draft = false, scheduledAt = Instant.now().epochSecond + seconds)
+                requestSend(Instant.now().epochSecond + seconds)
             }) { Text(label) }
         }
         TextButton(onClick = {
@@ -772,7 +780,7 @@ private fun Composer(model: MailModel, draft: Composition) {
                     if (delivery <= Instant.now().epochSecond) {
                         schedulingProblem = "Choose a time in the future."
                     } else {
-                        model.deliver(draft = false, scheduledAt = delivery)
+                        requestSend(delivery)
                     }
                 }, now.hour, now.minute, DateFormat.is24HourFormat(context)).show()
             }, today.year, today.monthValue - 1, today.dayOfMonth).apply {
@@ -786,6 +794,37 @@ private fun Composer(model: MailModel, draft: Composition) {
             title = { Text("Send later") },
             text = { Text(problem) },
             confirmButton = { TextButton(onClick = { schedulingProblem = null; scheduling = true }) { Text("Choose again") } },
+        )
+    }
+    sendReview?.let { review ->
+        var armed by remember(review) { mutableStateOf(false) }
+        LaunchedEffect(review) {
+            delay(700)
+            armed = true
+        }
+        AlertDialog(
+            onDismissRequest = { sendReview = null },
+            title = { Text("Review before sending") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (warning in review.warnings) Text(warning)
+                }
+            },
+            confirmButton = {
+                if (review.requiresEdit) TextButton(onClick = { sendReview = null }) { Text("Keep editing") }
+                else TextButton(enabled = armed && !model.busy, onClick = {
+                    sendReview = null
+                    val at = review.scheduledAt
+                    if (at != null && at <= Instant.now().epochSecond) {
+                        schedulingProblem = "Choose a time in the future."
+                    } else {
+                        model.deliver(draft = false, scheduledAt = at)
+                    }
+                }) { Text(if (review.scheduledAt == null) "Send anyway" else "Schedule anyway") }
+            },
+            dismissButton = {
+                if (!review.requiresEdit) TextButton(onClick = { sendReview = null }) { Text("Keep editing") }
+            },
         )
     }
     if (close) AlertDialog(
