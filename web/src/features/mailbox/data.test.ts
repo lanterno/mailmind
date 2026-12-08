@@ -186,6 +186,26 @@ describe("a list", () => {
     await waitFor(() => expect(found?.at).toBe(500));
     expect(posted().slice(1).map(([, body]) => body)).toEqual([{ view: 1, first: 300, count: 20 }, { view: 1, first: 500, count: 1 }]);
   });
+  it("gives the row a move asked for though the list said it shows another window while it was on its way", async () => {
+    let answer: (v: object) => void = () => undefined;
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(900, 100, [900, 100], 1000) })
+      .mockImplementationOnce(() => new Promise((done) => { answer = done; }))
+      .mockResolvedValue({ ok: true, batch: from(900, 100, [900, 100], 1000) });
+    const { r, settled } = await listing(inbox);
+    await settled();
+    let found: { at?: number } | undefined;
+    await act(async () => {
+      void r.result.rowAt(1).then((row) => { found = row; });
+      r.result.show(950, 20);              // the list, still scrolled to its end
+    });
+    await act(async () => answer({ ok: true, batch: from(0, 100, [0, 100], 1000) }));
+    await waitFor(() => expect(found?.at).toBe(1));
+    await waitFor(() => expect(r.result.held!.first).toBe(0));
+    expect(posted().slice(1).map(([, body]) => body)).toEqual([{ view: 1, first: 1, count: 1 }]);
+    await act(async () => r.result.show(950, 20));     // once it is in, the list says what it shows again
+    await waitFor(() => expect(r.result.held!.first).toBe(900));
+  });
   it("asks nothing for the window it was last served", async () => {
     api.post.mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) });
     const { r, settled } = await listing(inbox);
