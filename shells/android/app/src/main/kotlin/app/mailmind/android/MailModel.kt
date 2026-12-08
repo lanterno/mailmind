@@ -103,6 +103,8 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
 
     var suggestionsForSearch by mutableStateOf<List<JSONObject>>(emptyList())
         private set
+    var savedViews by mutableStateOf<List<SavedView>>(emptyList())
+        private set
     var snippets by mutableStateOf<List<JSONObject>>(emptyList())
         private set
 
@@ -554,6 +556,21 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
 
     fun suggestSearch(query: String, after: () -> Unit) = withMail({ searchSuggestions(query) }) {
         suggestionsForSearch = it
+        after()
+    }
+
+    fun loadSavedViews(after: () -> Unit) = withMail({ savedViews() }) {
+        savedViews = it
+        after()
+    }
+
+    fun createView(name: String, query: String, after: () -> Unit) = withMail({ createView(name, query) }) {
+        notice = "View saved."
+        after()
+    }
+
+    fun deleteView(view: SavedView, after: () -> Unit) = withMail({ deleteView(view.id) }) {
+        savedViews = it
         after()
     }
 
