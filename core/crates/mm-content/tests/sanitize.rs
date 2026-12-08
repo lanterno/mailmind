@@ -943,6 +943,11 @@ fn html_in_an_svgs_or_maths_integration_point_is_read_as_a_browser_reads_it() {
         ("<svg><foreignObject><svg><b>x</b></foreignObject></svg>after", "after"),
         // What a body closes by itself, and an end tag that closes nothing.
         ("<svg><foreignObject><ul><li>a<li>b</ul></foreignObject></svg>after", "after"),
+        ("<svg><foreignObject><p>a<hr></foreignObject></svg>after", "after"),
+        ("<svg><desc><p>a<hr></desc></svg>after", "after"),
+        ("<math><mi><p>a<hr></mi></math>after", "after"),
+        ("<svg><foreignObject><button>a<button>b</button></foreignObject></svg>after", "after"),
+        ("<svg><foreignObject><select><div>a</select></foreignObject></svg>after", "after"),
         ("<svg><foreignObject><div></p></div></foreignObject></svg>after", "after"),
         ("<svg><foreignObject></p></foreignObject></svg>after", "after"),
         ("<svg><foreignObject><table><tr><td><svg></td></tr></table></foreignObject></svg>after", "after"),
