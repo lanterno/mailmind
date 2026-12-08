@@ -191,15 +191,21 @@ What is built:
   Each App (each webmail person's) holds the last 16 views opened,
   and a window shows at most 500 rows. A view's id is counted from a place each run draws at random, so an id a page
   kept from before the server started again is not found rather than naming another list's view.
-- **The page reads a real folder and All inboxes through them** (`features/mailbox/listView.ts`). Each page the list
-  asks for as it scrolls is a window shown: the first opens the list again, the rest are windows of its view, and a view
-  the server let go is opened again at the window asked for. The view keeps the places the list had as it opened and
-  records what the page holds as it sends it, so a later window is the view's only while the page's rows line up with
-  it: it starts where the last window served ended, and the answer leaves the page every row asked for. Otherwise (rows
-  filed off the page, a failed window asked again, a list grown shorter) the list is opened again at that window. A
-  window that brings no rows ends the list. The page keeps a view a list, eight at most.
+- **An Inbox tab is a view of its own.** `/api/view/open` takes `only` (`everything`, `needs_you` or `unread`), and the
+  view holds just the rows that tab shows, in the list's order, with `counts` of what each tab holds as it opens. `keep`
+  names the copy open in the reader: a tab holds it where it stands in the list though it no longer fits (read, or
+  answered), so reading a mail in Unread doesn't pull it out from under you.
+- **The page holds only what its view holds** (`features/mailbox/listView.ts`, `data.ts`). `MessageList` draws the
+  rows the view holds, with spacers for the rest at the rows' measured height, and as it scrolls says which rows are
+  on screen (`onScreen`, by each row's place in `data-at`), once a frame. The view answers with the rows the page lacks
+  and how much it now holds; the page lets go of the rest, and keeps the row on screen where it stood as rows come
+  and go above it. One window is asked at a time, and of those asked meanwhile only the last. A view the server let go,
+  or a batch that would leave the page lacking rows the view thinks it has, opens the list again at the window shown.
+  j and k walk the rows held (starting from the first on screen), the reader's "N of M" and the list's count are the
+  view's, a mark outlives its row leaving the page (`actions.markedRow`), and the tabs' counts are the view's. The
+  page keeps a view a list, eight at most.
 
-What is left is ROADMAP's: the page still keeps every row it has scrolled through, a change is heard by opening the
+What is left is ROADMAP's: a change is heard by opening the
 list again rather than by the view sending the rows that moved, the
 page's rows are the routes' JSON over HTTP rather than `MessageRow` through a carrier of the contract's, and the other
 lists, the commands and the other screens still go through their routes.
