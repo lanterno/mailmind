@@ -19,8 +19,8 @@ use mm_mailbox::warm::{Warming, WarmingParts};
 use mm_mailbox::warm_ports::{WarmAccount, WarmAccounts};
 use mm_store::Database;
 
-use crate::command_wiring::DirectoryMoveAccounts;
 use crate::environment::Environment;
+use crate::wiring::KnownAccounts;
 
 /// What warming knows of each account, from the Directory.
 #[derive(Debug)]
@@ -81,7 +81,7 @@ pub(crate) fn backfill(
     })
     .forgetting_gone(folders.clone());
     Backfill::new(BackfillParts {
-        accounts: Arc::new(DirectoryMoveAccounts(directory.clone())),
+        accounts: Arc::new(KnownAccounts(directory.clone())),
         wanted: database.clone(),
         fetch: Arc::new(fetch),
         clock: clock.clone(),

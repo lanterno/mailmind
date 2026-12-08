@@ -34,7 +34,7 @@ use mm_store::mailbox_image_senders::ImageSendersDocument;
 use mm_store::places::Places;
 use mm_store::{ConfigFile, Database, DbKey, PageFiles};
 
-use crate::command_wiring::{DirectoryMoveAccounts, RandomTokens};
+use crate::command_wiring::RandomTokens;
 use crate::environment::{Environment, Settings};
 use crate::events::Hub;
 use crate::filing_wiring::{AroundRounds, CurationFiling, FilingFlags, MuteReverser, SnoozeReverser, UnblockReverser};
@@ -516,7 +516,7 @@ impl App {
         let tokens: Arc<dyn Tokens> = Arc::new(RandomTokens::default());
         let commands = Arc::new(MailCommands::new(CommandParts {
             store: database.clone(),
-            accounts: Arc::new(DirectoryMoveAccounts(directory.clone())),
+            accounts: Arc::new(KnownAccounts(directory.clone())),
             server: ServerOps::new(servers.clone(), environment.read_only()),
             gates: gates.clone(),
             clock: seams.clock.clone(),
@@ -587,7 +587,7 @@ impl App {
         );
         // The servers a cleanup, a sweep and expiry read and move live mail on.
         let cleanup_servers = servers.clone();
-        let move_accounts = Arc::new(DirectoryMoveAccounts(directory.clone()));
+        let move_accounts = Arc::new(KnownAccounts(directory.clone()));
         let folder_changes =
             mm_mailbox::folder_changes::FolderChanges::new(mm_mailbox::folder_changes::FolderChangeParts {
                 commands: commands.clone(),

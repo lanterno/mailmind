@@ -2,19 +2,17 @@
 //! one can guess, from the operating system's random source.
 
 use std::fmt::Write;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use mm_accounts::Directory;
 use mm_kernel::errors::Fault;
 use mm_mailbox::command_ports::{MoveAccount, MoveAccounts, Tokens};
 use mm_mailbox::destination::Provider;
 
-/// What a change to an account's mail needs of it: its Trash folder and its provider's ways.
-#[derive(Debug)]
-pub(crate) struct DirectoryMoveAccounts(pub(crate) Arc<Directory>);
+use crate::wiring::KnownAccounts;
 
-impl MoveAccounts for DirectoryMoveAccounts {
+/// What a change to an account's mail needs of it: its Trash folder and its provider's ways; and the accounts a change
+/// may name, those every other context is told of.
+impl MoveAccounts for KnownAccounts {
     fn move_account(&self, email: &str) -> Result<Option<MoveAccount>, Fault> {
         Ok(self.0.get(email)?.map(|a| MoveAccount {
             provider: Provider::of_kind(&a.kind),
@@ -24,7 +22,7 @@ impl MoveAccounts for DirectoryMoveAccounts {
     }
 
     fn emails(&self) -> Result<Vec<String>, Fault> {
-        Ok(self.0.accounts()?.into_iter().map(|a| a.email).collect())
+        KnownAccounts::emails(self)
     }
 }
 
