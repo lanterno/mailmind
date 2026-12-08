@@ -4,7 +4,7 @@ import { get, post } from "../../lib/api/client";
 import { LIMITS } from "../../lib/api/limits.gen";
 import { copyOf, type Copy } from "../../lib/copy";
 import { toast } from "../../lib/toast";
-import { armDwell, bulk, fileRow, filing, markOpenedRead, moveMarked, moveRow, readOnly, seenRow, snooze, starRow, undo } from "./actions";
+import { armDwell, bulk, clearMarks, fileRow, filing, marked, markedRow, markOpenedRead, moveMarked, moveRow, readOnly, seenRow, snooze, starRow, toggleMark, undo } from "./actions";
 import type { Row } from "./rows";
 
 vi.mock("../../lib/api/client", () => ({ get: vi.fn(), post: vi.fn(), refusalOf: vi.fn() }));
@@ -170,6 +170,36 @@ describe("a conversation row's star and read buttons", () => {
     await seenRow(qc, row({ seen: false }), true, false);
     expect(vi.mocked(qc.setQueriesData)).toHaveBeenCalledTimes(2);
     expect(toast).toHaveBeenCalledWith("Couldn’t update");
+  });
+});
+
+describe("a marked row filed on its own", () => {
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn() } as unknown as QueryClient;
+  const filed = { id: "7:70:INBOX", key: 7, folder: "INBOX", uid: 70 } as unknown as Row;
+  const other = { id: "8:80:INBOX", key: 8, folder: "INBOX", uid: 80 } as unknown as Row;
+
+  beforeEach(() => {
+    clearMarks();
+    vi.mocked(post).mockReset();
+    vi.stubGlobal("location", { pathname: "/", search: "" });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is no longer marked once it has gone, and the rest stay marked", async () => {
+    vi.mocked(post).mockResolvedValue({ ok: true, undoable: true });
+    toggleMark(filed.id, filed);
+    toggleMark(other.id, other);
+    await fileRow(qc, "archive", filed, false, null);
+    expect([...marked.get()]).toEqual([other.id]);
+    expect(markedRow(filed.id)).toBeUndefined();
+    expect(markedRow(other.id)).toBe(other);
+  });
+  it("stays marked when it didn't go", async () => {
+    vi.mocked(post).mockRejectedValue(new Error("HTTP 502"));
+    toggleMark(filed.id, filed);
+    await fileRow(qc, "archive", filed, false, null);
+    expect([...marked.get()]).toEqual([filed.id]);
+    expect(markedRow(filed.id)).toBe(filed);
   });
 });
 

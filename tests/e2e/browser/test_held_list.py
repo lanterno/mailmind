@@ -151,3 +151,23 @@ def test_a_hidden_list_asks_for_no_rows_and_keeps_the_one_open_in_the_reader(pag
         page.keyboard.press("j")
     expect(page.locator(".rd-pos")).to_have_text(f"7 of {total}")
     clean(page)
+
+
+def test_a_marked_row_filed_on_its_own_is_no_longer_marked_and_the_marked_verbs_never_reach_it(page, world):
+    everything(page)
+    first, second = held(page).nth(0), held(page).nth(1)
+    filed = first.locator(".sj").text_content()
+    first.hover()
+    first.locator(".cbx").click()
+    expect(page.locator(".bulkbar .bcount")).to_have_text("1 selected")
+    first.locator('.ract[title^="Archive"]').click()
+    expect(page.locator("#toast")).to_have_text(re.compile("^Archived"))
+    expect(held(page).filter(has=page.locator(".sj", has_text=re.compile(f"^{re.escape(filed)}$")))).to_have_count(0)
+    expect(page.locator(".bulkbar")).to_be_hidden()
+    second = held(page).nth(0)
+    second.hover()
+    second.locator(".cbx").click()
+    expect(page.locator(".bulkbar .bcount")).to_have_text("1 selected")
+    page.locator(".bulkbar .bb").filter(has_text="Archive").click()
+    expect(page.locator("#toast")).to_have_text("Archived 1")
+    clean(page)

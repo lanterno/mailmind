@@ -386,6 +386,16 @@ describe("a list held as the core's view", () => {
     m.bulk("archive");
     expect((verbs.bulk!.mock.calls[0]![2] as Row[]).map((r) => r.key)).toEqual([101, 1]);
   });
+  it("acts on no marked row missing from where the page holds the list, which has left it, nor on one a paged list lacks", async () => {
+    holding(100, 50, 110, 4000);
+    const gone = row(9000, { at: 120 });
+    the.markedAs.set(gone.id, gone);
+    const { marked } = await import("./actions");
+    marked.set(new Set([gone.id, row(101).id]));
+    expect((await open()).result.markedRows.map((r) => r.key)).toEqual([101]);
+    the.held = null;
+    expect((await open()).result.markedRows.map((r) => r.key)).toEqual([101]);
+  });
   it("stays on a draft the page let go of as the list scrolled on, which isn't gone", async () => {
     the.folders = { folders: [{ name: "Drafts", role: "drafts" }] };
     holding(300, 150, 320, 4000, { folder: "Drafts" });
