@@ -3903,23 +3903,28 @@ extension API {
     }
 
     /// A list to hold as a view, a window at a time: one account's folder (`list` "folder", with `account` and `folder`) or
-    /// every account's Inbox (`list` "inboxes"), as one row a conversation when `grouped`; and, if it says, the rows it
-    /// shows first, `count` of them from `first`, no more than 500.
+    /// every account's Inbox (`list` "inboxes"), as one row a conversation when `grouped`; held to the rows one of the
+    /// Inbox's tabs shows when `only` names one, with the copy open in the reader (`keep`) held where it stands whatever
+    /// it is now; and, if it says, the rows it shows first, `count` of them from `first`, no more than 500.
     public struct OpenViewBody: Codable, Hashable, Sendable {
         public var account: String?
         public var count: Int?
         public var first: Int?
         public var folder: String?
         public var grouped: Bool?
+        public var keep: Copy?
         public var list: String
+        public var only: ViewTab?
 
-        public init(account: String? = nil, count: Int? = nil, first: Int? = nil, folder: String? = nil, grouped: Bool? = nil, list: String) {
+        public init(account: String? = nil, count: Int? = nil, first: Int? = nil, folder: String? = nil, grouped: Bool? = nil, keep: Copy? = nil, list: String, only: ViewTab? = nil) {
             self.account = account
             self.count = count
             self.first = first
             self.folder = folder
             self.grouped = grouped
+            self.keep = keep
             self.list = list
+            self.only = only
         }
     }
 
@@ -6954,19 +6959,22 @@ extension API {
     }
 
     /// A view opened: its id, the rows in its list, how its sync went as it opened, as the list's route says on its
-    /// first page, and the first window's batch when the body named one.
+    /// first page, how many rows each tab holds when it was opened as one, and the first window's batch when the body
+    /// named one.
     public struct ViewOpened: Codable, Hashable, Sendable {
         public var batch: ViewBatch?
         public var catchingUp: Bool?
+        public var counts: ViewTabCounts?
         public var ok: Bool
         public var syncFailed: Bool?
         public var syncing: Bool?
         public var total: Int
         public var view: Int
 
-        public init(batch: ViewBatch? = nil, catchingUp: Bool? = nil, ok: Bool, syncFailed: Bool? = nil, syncing: Bool? = nil, total: Int, view: Int) {
+        public init(batch: ViewBatch? = nil, catchingUp: Bool? = nil, counts: ViewTabCounts? = nil, ok: Bool, syncFailed: Bool? = nil, syncing: Bool? = nil, total: Int, view: Int) {
             self.batch = batch
             self.catchingUp = catchingUp
+            self.counts = counts
             self.ok = ok
             self.syncFailed = syncFailed
             self.syncing = syncing
@@ -6977,6 +6985,7 @@ extension API {
         enum CodingKeys: String, CodingKey {
             case batch
             case catchingUp = "catching_up"
+            case counts
             case ok
             case syncFailed = "sync_failed"
             case syncing
@@ -7018,6 +7027,36 @@ extension API {
             self.first = first
             self.view = view
         }
+    }
+
+    /// Which of a held list's rows one of the Inbox's tabs shows: every one, those that need you, or those unread.
+    public enum ViewTab: String, Codable, Hashable, Sendable, CaseIterable {
+        case everything
+        case needsYou = "needs_you"
+        case unread
+    }
+
+    /// How many rows each of a held list's tabs holds, the copy kept in the reader left out.
+    public struct ViewTabCounts: Codable, Hashable, Sendable {
+        public var everything: Int
+        public var needsYou: Int
+        public var unread: Int
+
+        public init(everything: Int, needsYou: Int, unread: Int) {
+            self.everything = everything
+            self.needsYou = needsYou
+            self.unread = unread
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case everything
+            case needsYou = "needs_you"
+            case unread
+        }
+
+        /// The keys it names, and those it requires, which a union's decoding goes by.
+        static let named: Set<String> = ["everything", "needs_you", "unread"]
+        static let required: Set<String> = ["everything", "needs_you", "unread"]
     }
 
     public enum ViewVerb: String, Codable, Hashable, Sendable, CaseIterable {
