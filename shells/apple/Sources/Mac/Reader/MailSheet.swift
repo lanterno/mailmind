@@ -53,6 +53,18 @@ enum MailSheet {
         return min(wide, (frame / FrameFit.least).rounded(.down))
     }
 
+    /// How far down a mail the reader is, as a share of its `height`: what a new load of it at another width keeps.
+    /// `offset` is the scroll view's, which starts at minus `inset`, the space over the mail.
+    static func place(offset: CGFloat, inset: CGFloat, height: CGFloat) -> CGFloat {
+        height > 0 ? min(1, max(0, (offset + inset) / height)) : 0
+    }
+
+    /// The scroll view's offset that shows the mail at `place` (`place(offset:inset:height:)`) once it is `height`
+    /// high, `visible` of it shown under an `inset`: never past its end.
+    static func offset(place: CGFloat, height: CGFloat, visible: CGFloat, inset: CGFloat) -> CGFloat {
+        min(max(0, height - visible), max(0, place * height)) - inset
+    }
+
     /// The mail's type at the sizes it gives, which WebKit's text autosizing on iPhone would otherwise enlarge where
     /// a mail is drawn smaller to fit the screen: the page is drawn smaller as a whole, and its type keeps its
     /// proportions.

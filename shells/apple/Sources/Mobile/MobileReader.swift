@@ -468,11 +468,13 @@ private struct MobileWebDocument: UIViewRepresentable {
         private var own: CGFloat?
         /// The width the document is laid out at where the mail is wider than the screen, or nil for the screen's.
         private var laidOut: CGFloat?
+        /// How far down the mail the reader was as it was loaded again at another width (`MailSheet.place`).
+        private var place: CGFloat?
         init(_ document: MobileWebDocument) { self.document = document }
 
         /// Lay the mail out at its own width if it was found wider than the screen, so it is drawn smaller to show
         /// whole, or at the screen's again where the screen is now wide enough (`MailSheet.phoneWidth`). Either
-        /// loads the document again, with the viewport that says so.
+        /// loads the document again, with the viewport that says so, where the reader was in it.
         func fit(_ view: WKWebView) {
             let frame = view.bounds.width
             guard frame > 0 else { return }
@@ -498,12 +500,23 @@ private struct MobileWebDocument: UIViewRepresentable {
             }
         }
 
-        /// The document loaded again, at the width `laidOut` says.
+        /// The document loaded again, at the width `laidOut` says, keeping how far down the reader was.
         private func load(_ view: WKWebView) {
+            let scroll = view.scrollView
+            place = MailSheet.place(offset: scroll.contentOffset.y, inset: scroll.adjustedContentInset.top,
+                                    height: scroll.contentSize.height)
             view.load(URLRequest(url: document.url))
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if let place {
+                self.place = nil
+                let scroll = webView.scrollView
+                let inset = scroll.adjustedContentInset
+                let y = MailSheet.offset(place: place, height: scroll.contentSize.height,
+                                         visible: scroll.bounds.height - inset.top - inset.bottom, inset: inset.top)
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: false)
+            }
             // Laid out, with its images, and one with no size given may have widened it.
             fit(webView)
         }
