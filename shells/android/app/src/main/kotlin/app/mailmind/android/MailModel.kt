@@ -334,12 +334,17 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
 
     fun loadRules() = withMail({ rules() }) { rules = it }
 
-    fun changeRule(token: String, verdict: String, hours: Int? = null) = withMail({
+    fun previewShelfLife(token: String, hours: Int, after: (JSONObject) -> Unit) =
+        withMail({ previewShelfLife(token, hours) }, finished = after)
+
+    fun changeRule(token: String, verdict: String, hours: Int? = null, after: () -> Unit = {}) = withMail({
         rule(token, verdict, hours)
         rules() to screener()
     }) { (updated, pending) ->
         rules = updated
         screener = pending
+        if (verdict == "expire") notice = if (hours == 0) "Shelf life cleared." else "Shelf life saved."
+        after()
     }
 
     fun saveFilter(query: String, read: Boolean, star: Boolean) = withMail({

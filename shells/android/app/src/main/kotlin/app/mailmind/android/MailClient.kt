@@ -350,6 +350,9 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
 
     fun rules() = get("/api/rules").getJSONObject("rules")
 
+    fun previewShelfLife(token: String, hours: Int) =
+        get("/api/rules/expiry", mapOf("token" to token, "hours" to hours))
+
     fun rule(token: String, verdict: String, hours: Int? = null) {
         post("/api/rules", JSONObject().put("token", token).put("verdict", verdict).put("hours", hours))
     }
