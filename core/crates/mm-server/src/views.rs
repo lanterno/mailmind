@@ -211,3 +211,61 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     // A request that panicked while holding the lock left nothing half-made: each holds it for one assignment.
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use mm_kernel::errors::{Failure, Fault, Kind, Problem};
+
+    use super::{RETAKES, first_served};
+
+    fn changed() -> Failure {
+        Problem::not_found("This list has changed since it opened.").into()
+    }
+
+    #[test]
+    fn a_first_window_that_finds_the_list_changed_is_served_from_the_order_taken_again() {
+        let taken = Cell::new(0);
+        let served = first_served(
+            0,
+            |order| if order < 1 { Err(changed()) } else { Ok(order) },
+            || {
+                taken.set(taken.get() + 1);
+                Ok(taken.get())
+            },
+        );
+        assert_eq!(served.ok(), Some(1));
+        assert_eq!(taken.get(), 1, "taken again once");
+    }
+
+    #[test]
+    fn a_list_that_keeps_changing_is_not_found_once_the_retakes_are_spent() {
+        let tries = Cell::new(0);
+        let served = first_served(
+            (),
+            |()| -> Result<(), Failure> {
+                tries.set(tries.get() + 1);
+                Err(changed())
+            },
+            || Ok(()),
+        );
+        assert!(matches!(served, Err(Failure::Problem(p)) if p.kind == Kind::NotFound));
+        assert_eq!(tries.get(), RETAKES + 1);
+    }
+
+    #[test]
+    fn any_other_failure_is_answered_at_once() {
+        let tries = Cell::new(0);
+        let served = first_served(
+            (),
+            |()| -> Result<(), Failure> {
+                tries.set(tries.get() + 1);
+                Err(Fault::new("Broken").into())
+            },
+            || panic!("not taken again"),
+        );
+        assert_eq!(served, Err(Failure::Fault(Fault::new("Broken"))));
+        assert_eq!(tries.get(), 1);
+    }
+}
