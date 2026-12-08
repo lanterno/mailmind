@@ -29,7 +29,7 @@ impl MailServers for ImapServers {
     fn open(&self, account: &str, timeout_seconds: u64) -> Result<Box<dyn MailServer>, ServerError> {
         let failed = ServerError::Failed;
         let account = self.login.directory.get(account).map_err(failed)?.ok_or(failed(Fault::new("UnknownAccount")))?;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "android"))]
         if matches!(account.kind.as_str(), "gentlemail") {
             let connection = crate::gentlemail_session::Session::open(
                 &account,

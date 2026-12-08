@@ -69,8 +69,8 @@ fn host_of(draft: &Map<String, Value>, key: &str, default: Option<String>) -> Op
 /// (`account::as_kept`).
 pub fn throwaway_account(draft: &Map<String, Value>) -> Result<Draft, NotTried> {
     let gentlemail = draft.get("type").and_then(Value::as_str) == Some("gentlemail");
-    if gentlemail && !cfg!(target_os = "macos") {
-        return Err(NotTried::Refused("GentleMail accounts require macOS"));
+    if gentlemail && !cfg!(any(target_os = "macos", target_os = "android")) {
+        return Err(NotTried::Refused("GentleMail accounts require macOS or Android"));
     }
     let defaults = account::defaults(draft);
     let port = port_of(draft, "port", defaults.port).ok_or(NotTried::BadPort)?;
