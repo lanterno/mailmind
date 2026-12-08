@@ -6,11 +6,15 @@
 //! the request's thread, and its batch is the request's answer.
 //!
 //! A view's rows are those its route lists, in the order the list had as the view opened (`Lists::open_held`), each
-//! conversation's included: mail that arrives while a view is open moves none of its rows, and a window is read by
-//! those places (`Lists::held_rows`), each row as it stands now. A window holding a row the list no longer has (filed
-//! off, or its whole conversation, or a conversation arriving mail joined to another, which goes on under the other's
-//! thread) is not found, and the page opens its list again, as it does when the event stream says the list changed. An App holds the last `HELD` views opened, and a view past them is gone: asked for, it is
-//! not found, and the page opens its list again.
+//! conversation's included: mail that arrives while a view is open moves none of its rows until the view hears of it,
+//! and a window is read by those places (`Lists::held_rows`), each row as it stands now. When the event stream says
+//! the list may have changed, the page asks its view to hear it (`/api/view/changed`): the view takes its list's order
+//! again and sends only what moved (`ListView::changed`), the rows the page holds that the list still holds as they
+//! were, from their old places to their new ones, and the rows it lacks now. That goes in the answer, not on the
+//! stream, whose events carry ids and counts only. A window holding a row the list no longer has (filed off, or its
+//! whole conversation, or a conversation arriving mail joined to another, which goes on under the other's thread),
+//! asked before the view heard the change, is not found, and the page opens its list again. An App holds the last
+//! `HELD` views opened, and a view past them is gone: asked for, it is not found, and the page opens its list again.
 //!
 //! A view's id is counted from a place each run draws at random, so an id a page kept from before the server started
 //! again names no view of this run (and is not found) rather than another list's.
@@ -20,7 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use mm_app::{ListView, Refusal, RowSource, ViewBatch, ViewObserver};
 use mm_kernel::errors::{Failure, Fault, Kind, Problem};
-use mm_mailbox::lists::{Held, HeldOrder, Tab};
+use mm_mailbox::lists::{Held, HeldOrder, Tab, TabCounts};
 use mm_mailbox::ports::{Opened, Order};
 use serde_json::{Map, Value, json};
 
@@ -44,12 +48,16 @@ struct Open {
     held: VecDeque<(u32, Arc<Kept>)>,
 }
 
-/// A view and what it last said. `turn` keeps two requests on one view from taking each other's batch.
+/// A view, what it last said, and the list it is of, which it takes the order of again as it hears a change. `turn`
+/// keeps two requests on one view from taking each other's batch.
 #[derive(Debug)]
 struct Kept {
     view: Arc<ListView<Value>>,
     heard: Arc<Heard>,
     turn: Mutex<()>,
+    list: Held,
+    grouped: bool,
+    tab: Option<Tab>,
 }
 
 /// What a view said while one window was served: its batch, or why it had none.
@@ -118,7 +126,8 @@ impl Views {
                 let heard = Arc::new(Heard::default());
                 let rows = Rows { app: Arc::downgrade(app), list: list.clone(), order, heard: heard.clone() };
                 let view = ListView::serving(total, Box::new(rows), heard.clone());
-                let kept = Arc::new(Kept { view, heard, turn: Mutex::new(()) });
+                let (list, tab) = (list.clone(), tab.clone());
+                let kept = Arc::new(Kept { view, heard, turn: Mutex::new(()), list, grouped, tab });
                 let batch = shown.map(|(first, count)| serve(&kept, first, count)).transpose()?;
                 Ok((kept, total, counts, batch))
             },
@@ -145,10 +154,7 @@ impl Views {
             Opened::CatchingUp => _ = answer.insert("catching_up".into(), json!(true)),
         }
         if let Some(counts) = counts {
-            answer.insert(
-                "counts".into(),
-                json!({"everything": counts.everything, "needs_you": counts.needs_you, "unread": counts.unread}),
-            );
+            answer.insert("counts".into(), counted(counts));
         }
         if let Some(batch) = batch {
             answer.insert("batch".into(), batch);
@@ -161,6 +167,24 @@ impl Views {
     pub fn visible(&self, id: u32, first: u32, count: u32) -> Result<Value, Failure> {
         let kept = self.find(id)?;
         Ok(json!({"ok": true, "batch": serve(&kept, first, count)?}))
+    }
+
+    /// The list the view is of may have changed: it takes the list's order again and answers what moved of the rows
+    /// the page holds (null when nothing did), and with a tab how many rows each tab holds now. Not found where the
+    /// view is gone, or where the list keeps changing between taking its order and reading it.
+    pub fn changed(&self, app: &Arc<App>, id: u32) -> Result<Value, Failure> {
+        let kept = self.find(id)?;
+        let lists = &app.reading.lists;
+        let retake = || lists.held_order(&kept.list, kept.grouped, kept.tab.as_ref());
+        let (batch, counts) =
+            first_served(retake()?, |HeldOrder { order, counts }| Ok((hear(&kept, app, order)?, counts)), retake)?;
+        let mut answer = Map::new();
+        answer.insert("ok".into(), json!(true));
+        answer.insert("batch".into(), batch);
+        if let Some(counts) = counts {
+            answer.insert("counts".into(), counted(counts));
+        }
+        Ok(Value::Object(answer))
     }
 
     /// The page no longer shows the view.
@@ -179,6 +203,11 @@ impl Views {
 
 fn gone() -> Failure {
     Problem::not_found("This list is no longer open.").into()
+}
+
+/// How many rows each of a held list's tabs holds, as the page reads them.
+fn counted(counts: TabCounts) -> Value {
+    json!({"everything": counts.everything, "needs_you": counts.needs_you, "unread": counts.unread})
 }
 
 /// How many times opening a view takes its list's order again, where a row of it went (filed off, or expunged by the
@@ -204,11 +233,24 @@ fn first_served<O, T>(
 
 /// One window served, on this thread: the batch the view sent, or null when the page already holds every row.
 fn serve(kept: &Kept, first: u32, count: u32) -> Result<Value, Failure> {
+    said(kept, |view| view.set_visible(first, count))
+}
+
+/// The list `kept` is of read again over `order`, taken now: what moved of what the page holds, or null when
+/// nothing did. Where its rows can't be read the view stays as it was.
+fn hear(kept: &Kept, app: &Arc<App>, order: Order) -> Result<Value, Failure> {
+    let total = u32::try_from(order.len()).unwrap_or(u32::MAX);
+    let rows = Rows { app: Arc::downgrade(app), list: kept.list.clone(), order, heard: kept.heard.clone() };
+    said(kept, |view| view.changed(total, Box::new(rows)))
+}
+
+/// What the view said as `ask` was put to it, on this thread: its batch, or null when it sent none.
+fn said(kept: &Kept, ask: impl FnOnce(&ListView<Value>)) -> Result<Value, Failure> {
     let _turn = lock(&kept.turn);
     *lock(&kept.heard.batch) = None;
     *lock(&kept.heard.refused) = None;
     *lock(&kept.heard.failure) = None;
-    kept.view.set_visible(first, count);
+    ask(&kept.view);
     if let Some(failure) = lock(&kept.heard.failure).take() {
         return Err(failure);
     }

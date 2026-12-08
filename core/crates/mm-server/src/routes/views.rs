@@ -1,4 +1,4 @@
-//! The page's lists held as the core's views (`views`): one opened, the rows it shows said, and let go.
+//! The page's lists held as the core's views (`views`): one opened, the rows it shows said, a change heard, and let go.
 
 use std::sync::Arc;
 
@@ -19,6 +19,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/view/open", post(open))
         .route("/api/view/visible", post(visible))
+        .route("/api/view/changed", post(changed))
         .route("/api/view/close", post(close))
 }
 
@@ -55,6 +56,23 @@ async fn visible(
         app.views.visible(id, first, count)
     })
     .await
+}
+
+/// `ViewBody`: the view whose list the event stream says may have changed. It reads its list again and answers what
+/// moved of the rows the page holds.
+async fn changed(
+    State(app): State<Arc<App>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Body,
+) -> Response<Body> {
+    let given = match crate::body::object(uri.path(), &headers, body).await {
+        Ok(body) => view(&body),
+        Err(refused) => return *refused,
+    };
+    let me = app.clone();
+    super::run(&app, &method, &uri, move |_| me.views.changed(&me, given?)).await
 }
 
 /// `ViewBody`: the view the page no longer shows.
