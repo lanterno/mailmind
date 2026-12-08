@@ -62,6 +62,18 @@ def scroll_to(page, where):
     page.locator("#list").evaluate("(el, at) => el.scrollTop = (el.scrollHeight - el.clientHeight) * at", where)
 
 
+def first_on_screen(page):
+    """The place of the first row the list shows whole, once the window its scroll asked for is in."""
+    return int(page.pw.wait_for_function("""() => {
+        const list = document.querySelector('#list'), box = list.getBoundingClientRect();
+        const row = [...list.querySelectorAll('#rows .row[data-at]')].find((r) => {
+            const at = r.getBoundingClientRect();
+            return at.top >= box.top && at.bottom <= box.bottom;
+        });
+        return row && row.dataset.at;
+    }""").json_value())
+
+
 def subject_shown(page, subject):
     expect(page.locator("#rows .row .sj").filter(has_text=re.compile(f"^{re.escape(subject)}$"))).to_be_in_viewport()
 
@@ -88,11 +100,10 @@ def test_j_walks_on_past_the_rows_the_page_held_as_it_opened_and_the_reader_says
     a_long_inbox(world)
     everything(page)
     scroll_to(page, 0.6)
-    page.wait_for_timeout(300)
-    middle = held(page).filter(has=page.locator(".sj", has_text=re.compile(r"^Note \d+$")))
-    first = middle.nth(5)
+    at = first_on_screen(page) + 2
+    first = page.locator(f'#rows .row[data-at="{at}"]')
+    expect(first.locator(".sj")).to_have_text(re.compile(r"^Note \d+$"))
     first.click()
-    at = int(first.get_attribute("data-at"))
     expect(page.locator(".rd-pos")).to_have_text(f"{at + 1} of {MANY + CORPUS}")
     for step in range(1, 4):
         page.keyboard.press("j")
@@ -158,12 +169,7 @@ def test_mail_that_lands_moves_the_rows_held_without_opening_the_list_again_and_
     a_long_inbox(world)
     everything(page)
     scroll_to(page, 0.5)
-    page.wait_for_timeout(300)
-    shown = page.locator("#list").evaluate("""list => {
-        const top = list.getBoundingClientRect().top;
-        return [...list.querySelectorAll('#rows .row[data-at]')].find((row) => row.getBoundingClientRect().top >= top).dataset.at;
-    }""")
-    on_screen = page.locator(f'#rows .row[data-at="{int(shown) + 2}"]')
+    on_screen = page.locator(f'#rows .row[data-at="{first_on_screen(page) + 2}"]')
     subject = on_screen.locator(".sj").text_content()
     at, top = int(on_screen.get_attribute("data-at")), on_screen.bounding_box()["y"]
     opened, heard = asks(page, "/api/view/open"), asks(page, "/api/view/changed")
