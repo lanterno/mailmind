@@ -41,19 +41,18 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   `setrlimit` on Linux, a deny-all sandbox profile on macOS.
 - **Step 5: the page on the core's views** · high value · effort L · [#90](https://github.com/lanterno/mailmind/issues/90) — A real
   folder's list and All inboxes are the core's views now (`mm_app::ListView` over a `RowSource`, held by the server's
-  `views` behind `/api/view/open`, `visible` and `close`, read by the page's `features/mailbox/listView.ts`;
-  [docs/clients.md](docs/clients.md#step-5-the-page-on-the-cores-views)). Only the windowing is the contract's so far:
-  the rows are the routes' JSON (`ListView<serde_json::Value>` over `Lists::held_rows`, which `listing::listed_item`
-  writes), not `mm_app`'s `MessageRow`, and they reach the page over HTTP (`/api/view/*`), not through one of the
-  contract's carriers (`mm_app::wire`). A view takes its list's order as it opens (`Lists::open_held`'s
-  `mm_mailbox::ports::Order`), so mail that lands while it is held moves none of its rows, but where it joins two
-  conversations into one. The page holds only the rows near the screen and says what shows as it scrolls
-  (`MessageList`'s `onScreen`), and each Inbox tab is a view of its own (`HeldList.only`, keeping the copy open in the
-  reader, with every tab's count as it opens). Left, in order: a change is heard by opening the list again (`app/realtime.ts`), and a window holding a row the list no longer has is not found, which
-  opens it again too: have a view hear the change and send the rows that moved; make the page's rows `MessageRow`,
-  carried as the contract is, so a field added to it reaches the page and the shells alike; then the other lists (the views that
-  aren't folders, a search, the brief's lists, a conversation), the commands (filing, flags, snooze: `mm-app` has none
-  yet), the other screens, and the Mac app's lists (`Lists.swift`), which still ask the routes.
+  `views` behind `/api/view/open`, `visible`, `changed` and `close`, read by the page's `features/mailbox/listView.ts`;
+  [docs/clients.md](docs/clients.md#step-5-the-page-on-the-cores-views)). The windowing and the hearing of a change
+  are the contract's (`ListView::changed` sends only what moved, `ViewBatch::moved`), but the rows are the routes' JSON
+  (`ListView<serde_json::Value>` over `Lists::held_rows`, which `listing::listed_item` writes), not `mm_app`'s
+  `MessageRow`, and they reach the page over HTTP (`/api/view/*`), not through one of the contract's carriers
+  (`mm_app::wire`). The page holds only the rows near the screen and says what shows as it scrolls (`MessageList`'s
+  `onScreen`), each Inbox tab is a view of its own (`HeldList.only`, keeping the copy open in the reader, with every
+  tab's count), and a list on screen hears a change from its view (`data.ts`'s `listsChanged`) rather than opening
+  again. Left, in order: make the page's rows `MessageRow`, carried as the contract is, so a field added to it reaches
+  the page and the shells alike; then the other lists (the views that aren't folders, a search, the brief's lists, a
+  conversation), the commands (filing, flags, snooze: `mm-app` has none yet), the other screens, and the Mac app's
+  lists (`Lists.swift`), which still ask the routes.
 
 ## The clients
 

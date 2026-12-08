@@ -177,6 +177,13 @@ What is built:
   `RowSource`: a session's own list from the store, in the order it took as it opened, or one a program binds itself,
   made with `ListView::serving`, which serves each window on the caller's thread before `set_visible` returns. The
   windows are the same everywhere: the rows shown and a page of 50 on each side held, only what the shell lacks sent.
+- **A view hears its list change and sends only what moved.** `ListView::changed` gives a view its list as it stands
+  now (its total and a new source); the view reads again the rows it holds, at the places of the window last shown,
+  and its batch's `moved` names the runs of rows the shell holds that the list still holds as they were, each from its
+  old place to its new one, with only the rows the shell lacks now in `ranges`. The shell keeps those runs at their
+  new places and lets go of every other row it held. A list as it was sends nothing; one whose rows can't be read is
+  a refusal, and the view stays as it was. A view keeps the rows the shell holds to compare them, and a session's lists
+  are never told they changed, so `mm-ffi` carries no `moved`.
 - **The server holds the page's lists as views** (`mm_server::views`): one account's real folder, or every account's
   Inbox as one, as one row a conversation when grouped. `POST /api/view/open` opens one (the rows it has, how its
   folder's sync went as it opened, and the first window's batch when the body names one), `/api/view/visible` answers a
@@ -184,10 +191,14 @@ What is built:
   Mailbox's own (`Lists::open_held`, `Lists::held_rows`), the rows `/api/messages` and `/api/inboxes` list, as their
   JSON: `ListView<serde_json::Value>`, not `MessageRow`. A view takes its list's order as it opens, as a session's own
   list does (`mm_mailbox::ports::Order`: each copy, or each conversation by its account and thread), and reads each
-  window by those places, each row as it stands now: mail that lands while it is held moves none of its rows, and a
-  conversation new mail lands in keeps its place and shows what it holds now. A window holding a row the list no
-  longer has (filed off, or its whole conversation, or a conversation new mail joined to another, which goes on under
-  the other's thread) is not found, and the page opens the list again at that window.
+  window by those places, each row as it stands now: mail that lands while it is held moves none of its rows until the
+  view hears of it, and a conversation new mail lands in keeps its place and shows what it holds now.
+  `/api/view/changed` has a view hear that its list may have changed: it takes the list's order again
+  (`Lists::held_order`) and answers what moved (`ListView::changed`), null where nothing did, and a tab's `counts` as
+  they are now. That goes in the request's answer rather than on the event stream, whose events carry ids and counts
+  only. A window holding a row the list no longer has (filed off, or its whole conversation, or a conversation new
+  mail joined to another, which goes on under the other's thread), asked before the view heard the change, is not
+  found, and the page opens the list again at that window.
   Each App (each webmail person's) holds the last 16 views opened,
   and a window shows at most 500 rows. A view's id is counted from a place each run draws at random, so an id a page
   kept from before the server started again is not found rather than naming another list's view.
@@ -204,11 +215,15 @@ What is built:
   j and k walk the rows held (starting from the first on screen), the reader's "N of M" and the list's count are the
   view's, a mark outlives its row leaving the page (`actions.markedRow`), and the tabs' counts are the view's. The
   page keeps a view a list, eight at most.
+- **The page hears a change through its view** (`data.ts`'s `listsChanged`). When the event stream says mail changed
+  (`app/realtime.ts`), or the page changed mail itself (`actions.readAgain`), a held list on screen asks its view to
+  hear it (`hearChange`), in turn with the windows it asks, and takes what moved (`listView.taken`): the row on screen,
+  the reader's place and the marks stay with their rows as places shift. A list whose view is gone, or whose change
+  no longer lines up with what the page holds, opens again at the window shown; so does one still reading its folder
+  (opened again, it says how that went), and every list while nobody is looking at the tab, once the tab is back.
 
-What is left is ROADMAP's: a change is heard by opening the
-list again rather than by the view sending the rows that moved, the
-page's rows are the routes' JSON over HTTP rather than `MessageRow` through a carrier of the contract's, and the other
-lists, the commands and the other screens still go through their routes.
+What is left is ROADMAP's: the page's rows are the routes' JSON over HTTP rather than `MessageRow` through a carrier of
+the contract's, and the other lists, the commands and the other screens still go through their routes.
 
 ## The six questions
 
