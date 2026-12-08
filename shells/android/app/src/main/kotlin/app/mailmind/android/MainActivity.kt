@@ -5,18 +5,14 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.MailTo
 import android.net.ParseException
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -102,7 +98,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Material 3 in the system's light or dark, in the wallpaper's colours where Android offers them (12 and up). */
+/** Meadow colors follow the selected appearance and system contrast preferences. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MailMindTheme(preferences: MailPreferences, content: @Composable () -> Unit) {
     val systemDark = isSystemInDarkTheme()
@@ -111,12 +108,16 @@ private fun MailMindTheme(preferences: MailPreferences, content: @Composable () 
         "day" -> false
         else -> systemDark
     }
-    val colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val context = LocalContext.current
-        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        if (dark) darkColorScheme() else lightColorScheme()
-    }
+    val colors = if (dark) darkColorScheme(
+        primary = Color(0xFFA9C5EC), onPrimary = Color(0xFF142F4D),
+        primaryContainer = Color(0xFF344A57), onPrimaryContainer = Color(0xFFE0EDD9),
+        surface = Color(0xFF141E30), background = Color(0xFF141E30),
+    ) else lightColorScheme(
+        primary = Color(0xFF2D4B70), onPrimary = Color.White,
+        primaryContainer = Color(0xFFE0EADB), onPrimaryContainer = Color(0xFF304A36),
+        surface = Color(0xFFFCF9F2), background = Color(0xFFFCF9F2),
+        surfaceVariant = Color(0xFFF0EADB), onSurface = Color(0xFF24221E),
+    )
     val palette = if (preferences.highContrast) {
         if (dark) colors.copy(surface = Color.Black, background = Color.Black, onSurface = Color.White, onBackground = Color.White)
         else colors.copy(surface = Color.White, background = Color.White, onSurface = Color.Black, onBackground = Color.Black)
@@ -134,5 +135,5 @@ private fun MailMindTheme(preferences: MailPreferences, content: @Composable () 
             insets.isAppearanceLightNavigationBars = !dark
         }
     }
-    MaterialTheme(colorScheme = palette, content = content)
+    androidx.compose.material3.MaterialExpressiveTheme(colorScheme = palette, content = content)
 }
