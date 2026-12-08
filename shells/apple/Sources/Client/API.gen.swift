@@ -6884,16 +6884,20 @@ extension API {
     }
 
     /// What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for
-    /// `held_count` rows, dropping any others it has.
+    /// `held_count` rows, dropping any others it has. Where the list changed under the view (`/api/view/changed`),
+    /// `moved` says which rows the page holds the list still holds as they were, each run from its old place to its new
+    /// one: the page keeps those at their new places and lets go of every other row it holds before it takes `ranges`.
     public struct ViewBatch: Codable, Hashable, Sendable {
         public var heldCount: Int
         public var heldFirst: Int
+        public var moved: [ViewMoved]?
         public var ranges: [ViewRowRange]
         public var total: Int
 
-        public init(heldCount: Int, heldFirst: Int, ranges: [ViewRowRange], total: Int) {
+        public init(heldCount: Int, heldFirst: Int, moved: [ViewMoved]? = nil, ranges: [ViewRowRange], total: Int) {
             self.heldCount = heldCount
             self.heldFirst = heldFirst
+            self.moved = moved
             self.ranges = ranges
             self.total = total
         }
@@ -6901,12 +6905,13 @@ extension API {
         enum CodingKeys: String, CodingKey {
             case heldCount = "held_count"
             case heldFirst = "held_first"
+            case moved
             case ranges
             case total
         }
 
         /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["held_count", "held_first", "ranges", "total"]
+        static let named: Set<String> = ["held_count", "held_first", "moved", "ranges", "total"]
         static let required: Set<String> = ["held_count", "held_first", "ranges", "total"]
     }
 
@@ -6933,6 +6938,20 @@ extension API {
         }
     }
 
+    /// What moved of the rows the page holds once the view read its list again, or null when nothing did, and how
+    /// many rows each tab holds now when it was opened as one.
+    public struct ViewChanged: Codable, Hashable, Sendable {
+        public var batch: ViewBatch?
+        public var counts: ViewTabCounts?
+        public var ok: Bool
+
+        public init(batch: ViewBatch? = nil, counts: ViewTabCounts? = nil, ok: Bool) {
+            self.batch = batch
+            self.counts = counts
+            self.ok = ok
+        }
+    }
+
     public struct ViewClosed: Codable, Hashable, Sendable {
         public var ok: Bool
 
@@ -6955,6 +6974,20 @@ extension API {
             self.replylater = replylater
             self.snoozed = snoozed
             self.waiting = waiting
+        }
+    }
+
+    /// Rows the page holds that a changed list still holds as they were: `count` of them, from place `from` before
+    /// the change to place `to` after it.
+    public struct ViewMoved: Codable, Hashable, Sendable {
+        public var count: Int
+        public var `from`: Int
+        public var to: Int
+
+        public init(count: Int, `from`: Int, to: Int) {
+            self.count = count
+            self.`from` = `from`
+            self.to = to
         }
     }
 
@@ -8178,6 +8211,8 @@ extension API {
         public enum Unmute {}
         /// POST /api/unsnooze
         public enum Unsnooze {}
+        /// POST /api/view/changed
+        public enum ViewChanged {}
         /// POST /api/view/close
         public enum ViewClose {}
         /// POST /api/view/open
@@ -8966,6 +9001,12 @@ extension API.Post.Unsnooze: PostRoute {
     public static let path = "/api/unsnooze"
     public typealias Answer = API.Unsnoozed
     public typealias Body = API.NamesThreadOrMessages
+}
+
+extension API.Post.ViewChanged: PostRoute {
+    public static let path = "/api/view/changed"
+    public typealias Answer = API.ViewChanged
+    public typealias Body = API.ViewBody
 }
 
 extension API.Post.ViewClose: PostRoute {
