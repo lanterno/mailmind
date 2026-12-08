@@ -321,10 +321,10 @@ and the AI provider you chose (Claude by default).
   each Inbox as the check reads it. The server checks hourly. Expiry is independent of keep/block, so a kept
   sender can still age out. (`POST /api/rules` with `expire` and its `hours`, 0 to clear; `GET /api/rules/expiry`
   is the preview; `GET /api/rules` lists them.)
-- **Lists that heal.** A row leaves the list the moment you file it, a folder pages with
-  **Load 200 more** and a search with **Load more results**, capped counts read honestly as
-  `N+`, and switching accounts renders the folder rail from cache instead of blanking on a
-  live IMAP `LIST`.
+- **Lists that heal.** A row leaves the list the moment you file it, the lists that aren't folders
+  (Snoozed, Muted, Waiting, Reply later) page with **Load 200 more** and a search with **Load more results**,
+  capped counts read honestly as `N+`, and switching accounts renders the folder rail from cache instead of
+  blanking on a live IMAP `LIST`.
 
 ### Search
 
