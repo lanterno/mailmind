@@ -53,6 +53,7 @@ internal class MailNotifications(private val context: Context) {
         notices.createNotificationChannel(NotificationChannel(CHANNEL, "New mail", NotificationManager.IMPORTANCE_DEFAULT))
         val generic = Notification.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_email).setContentTitle("MailMind").setContentText("New mail")
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .build()
         val notification = Notification.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_email)
