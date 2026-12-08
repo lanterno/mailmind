@@ -13,6 +13,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class Copy(val key: Long, val folder: String, val uid: Long) {
+    constructor(item: JSONObject) : this(item.getLong("key"), item.getString("folder"), item.getLong("uid"))
+
     fun query(): Map<String, Any> = mapOf("key" to key, "folder" to folder, "uid" to uid)
     fun body(): JSONObject = JSONObject(query())
 }
@@ -28,7 +30,7 @@ internal data class MailRow(
     val flagged: Boolean,
 ) {
     constructor(row: JSONObject) : this(
-        Copy(row.getLong("key"), row.getString("folder"), row.getLong("uid")),
+        Copy(row),
         row.getString("account"),
         row.string("from_name").ifBlank { row.string("from_addr") },
         row.string("subject").ifBlank { "(No subject)" },
@@ -49,6 +51,7 @@ internal data class OpenMail(
     val cc: String,
     val date: String,
     val attachments: List<Attachment>,
+    val invite: JSONObject?,
 )
 
 internal data class AccountInput(
@@ -147,6 +150,7 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
             mail.objects("attachments").filter { it.optInt("is_inline") == 0 }.map {
                 Attachment(it.getString("part_id"), it.string("filename").ifBlank { "Attachment" })
             },
+            mail.optJSONObject("invite"),
         )
     }
 
@@ -179,6 +183,109 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
     fun move(copy: Copy, folder: String) = post("/api/move", copy.body().put("to", folder))
 
     fun undo() = post("/api/undo", JSONObject())
+
+    fun snoozePresets() = get("/api/snooze/presets").objects("presets")
+
+    fun attention(copy: Copy, action: AttentionAction, preset: String?) {
+        val body = copy.body()
+        if (preset != null) body.put("preset", preset)
+        when (action) {
+            AttentionAction.SNOOZE -> post("/api/snooze", body)
+            AttentionAction.UNSNOOZE -> post("/api/unsnooze", body)
+            AttentionAction.MUTE -> post("/api/mute", body)
+            AttentionAction.UNMUTE -> post("/api/unmute", body)
+            AttentionAction.REPLY_LATER -> post("/api/replylater", body.put("on", true))
+            AttentionAction.REPLY_LATER_CLEAR -> post("/api/replylater", body.put("on", false))
+        }
+    }
+
+    fun documents(query: String) = get("/api/documents", mapOf("q" to query, "limit" to 100)).objects("docs")
+
+    fun tasks() = get("/api/tasks").objects("items")
+
+    fun addTask(copy: Copy, title: String, due: String) {
+        post("/api/tasks", copy.body().put("title", title).put("due", due.ifBlank { null }))
+    }
+
+    fun setTaskDone(id: Long, done: Boolean) {
+        post("/api/tasks/done", JSONObject().put("id", id).put("done", done))
+    }
+
+    fun rules() = get("/api/rules").getJSONObject("rules")
+
+    fun rule(token: String, verdict: String, hours: Int? = null) {
+        post("/api/rules", JSONObject().put("token", token).put("verdict", verdict).put("hours", hours))
+    }
+
+    fun saveFilter(query: String, read: Boolean, star: Boolean) {
+        post("/api/filters", JSONObject().put("q", query).put("read", read).put("star", star).put("verb", "create"))
+    }
+
+    fun removeFilter(id: String) {
+        post("/api/filters", JSONObject().put("id", id).put("verb", "delete"))
+    }
+
+    fun screener() = get("/api/screener").objects("items")
+
+    fun cleanupPreview(sender: String) = get("/api/cleanup/sender", mapOf("addr" to sender))
+
+    fun cleanup(preview: JSONObject) {
+        val fields = JSONObject().put("from_addr", preview.getString("from_addr"))
+            .put("confirm_token", preview.getString("confirm_token"))
+        post("/api/cleanup/execute", fields)
+    }
+
+    fun upcoming() = get("/api/upcoming").objects("items")
+
+    fun eventFile(copy: Copy, proposal: JSONObject): JSONObject = post(
+        "/api/calendar/event",
+        copy.body().put("title", proposal.string("title")).put("start", proposal.string("start"))
+            .put("end", proposal.string("end").ifBlank { null }).put("place", proposal.string("place")),
+    )
+
+    fun rewrite(text: String, operation: String): String =
+        post("/api/ai/rewrite", JSONObject().put("text", text).put("op", operation)).getString("text")
+
+    fun brief(generate: Boolean) = if (generate) post("/api/briefing", JSONObject()) else get("/api/briefing")
+
+    fun review(generate: Boolean) = if (generate) post("/api/review", JSONObject()) else get("/api/review")
+
+    fun ask(question: String) = post("/api/ai/ask", JSONObject().put("question", question))
+
+    fun summarize(copy: Copy) = post("/api/ai/summarize", copy.body())
+
+    fun aiSettings(): AiSettings {
+        val prefs = get("/api/preferences").getJSONObject("preferences")
+        val kept = get("/api/ai/key").optJSONArray("kept") ?: JSONArray()
+        return AiSettings(
+            enabled = prefs.optBoolean("ai_enabled"),
+            provider = prefs.string("ai_provider"),
+            model = prefs.string("ai_model"),
+            url = prefs.string("ai_base_url"),
+            storedKeys = List(kept.length()) { kept.getString(it) }.toSet(),
+        )
+    }
+
+    fun saveAi(settings: AiSettings, key: String) {
+        if (settings.enabled && key.isNotBlank()) {
+            post("/api/ai/key", JSONObject().put("provider", settings.provider).put("key", key.trim()))
+        }
+        val fields = JSONObject().put("ai_enabled", settings.enabled)
+        if (settings.enabled) {
+            fields.put("ai_provider", settings.provider)
+                .put("ai_model", settings.model.trim()).put("ai_base_url", settings.url.trim())
+        }
+        post("/api/preferences", fields)
+    }
+
+    fun extract(copy: Copy) = post("/api/ai/extract", copy.body())
+
+    fun rsvp(copy: Copy, decision: String) = post("/api/invite/rsvp", copy.body().put("decision", decision))
+
+    fun source(copy: Copy, account: String): MailRow {
+        val row = get("/api/message/row", copy.query() + ("account" to account)).getJSONObject("row")
+        return MailRow(row)
+    }
 
     fun save(composition: Composition): Boolean = !post("/api/draft", composition.body()).optBoolean("empty")
 

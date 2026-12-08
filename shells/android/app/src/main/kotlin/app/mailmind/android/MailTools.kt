@@ -1,0 +1,168 @@
+package app.mailmind.android
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+
+internal enum class AttentionPlace(val folder: String, val title: String) {
+    SNOOZED("__snoozed__", "Snoozed"),
+    MUTED("__muted__", "Muted"),
+    WAITING("__waiting__", "Waiting"),
+    REPLY_LATER("__replylater__", "Reply Later"),
+}
+
+internal enum class AttentionAction(val title: String) {
+    SNOOZE("Snooze"),
+    UNSNOOZE("Unsnooze"),
+    MUTE("Mute"),
+    UNMUTE("Unmute"),
+    REPLY_LATER("Reply later"),
+    REPLY_LATER_CLEAR("Remove from Reply Later"),
+}
+
+internal enum class ToolSection(val title: String) {
+    BRIEF("Brief"),
+    REVIEW("Weekly review"),
+    DOCUMENTS("Documents"),
+    TASKS("Tasks"),
+    RULES("Rules and filters"),
+    SCREENER("Screener"),
+}
+
+@Composable
+internal fun MailTools(model: MailModel, section: ToolSection, back: () -> Unit) {
+    Header(section.title, back)
+    when (section) {
+        ToolSection.BRIEF -> Brief(model)
+        ToolSection.REVIEW -> Review(model)
+        ToolSection.DOCUMENTS -> Documents(model)
+        ToolSection.TASKS -> Tasks(model)
+        ToolSection.RULES -> RulesScreen(model)
+        ToolSection.SCREENER -> Screener(model)
+    }
+}
+
+@Composable
+private fun Brief(model: MailModel) {
+    var question by rememberSaveable { mutableStateOf("") }
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Text(model.brief?.string("narrative").orEmpty().ifBlank { "No brief has been generated." })
+            TextButton(onClick = { model.loadBrief(generate = true) }, enabled = !model.busy) { Text("Generate brief") }
+        }
+        for (group in model.brief?.objects("groups").orEmpty()) {
+            item {
+                Text(group.string("label"), style = MaterialTheme.typography.titleMedium)
+                Text("${group.optInt("count")} messages")
+            }
+        }
+        item { Text("Today and next", style = MaterialTheme.typography.titleMedium) }
+        if (model.upcoming.isEmpty()) item { Text("No upcoming invitations") }
+        items(model.upcoming) { event ->
+            ReaderLink(event, model, event.string("summary"))
+            Text(event.string("start"), style = MaterialTheme.typography.bodySmall)
+            val location = event.string("location")
+            if (location.isNotBlank()) Text(location, style = MaterialTheme.typography.bodySmall)
+        }
+        item {
+            HorizontalDivider()
+            MailField(question, { question = it }, "Ask about your mail")
+            Button(onClick = { model.ask(question.trim()) }, enabled = !model.busy && question.isNotBlank()) {
+                Text("Ask")
+            }
+        }
+        val answer = model.answer
+        if (answer != null) {
+            item { Text(answer.string("answer")) }
+            items(answer.objects("sources")) { source ->
+                ReaderLink(source, model, source.string("subject"))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Review(model: MailModel) {
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Text(model.review?.string("narrative").orEmpty().ifBlank { "No weekly review has been generated." })
+            TextButton(onClick = { model.loadReview(generate = true) }, enabled = !model.busy) {
+                Text("Generate weekly review")
+            }
+        }
+        items(model.review?.objects("needs").orEmpty()) { source ->
+            if (source.has("key") && source.has("uid") && source.has("account")) {
+                ReaderLink(source, model, source.string("subject"))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Documents(model: MailModel) {
+    var query by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { MailField(query, { query = it }, "Search attachments") }
+            TextButton(onClick = { model.loadDocuments(query.trim()) }, enabled = !model.busy) { Text("Search") }
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (model.documents.isEmpty() && !model.busy) item { Text("No matching attachments") }
+            items(model.documents) { document ->
+                ReaderLink(document, model, document.string("filename"))
+                Text(document.string("subject"), style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tasks(model: MailModel) {
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        if (model.tasks.isEmpty() && !model.busy) item { Text("No saved tasks") }
+        items(model.tasks, key = { it.getLong("id") }) { task ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = task.optBoolean("done"),
+                    onCheckedChange = { model.setTaskDone(task.getLong("id"), it) },
+                    enabled = !model.busy,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(task.string("title"))
+                    val due = task.string("due")
+                    if (due.isNotBlank()) Text(due, style = MaterialTheme.typography.bodySmall)
+                    if (!task.isNull("key") && !task.isNull("uid") && !task.isNull("folder")) {
+                        ReaderLink(task, model, "Open source message")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderLink(source: JSONObject, model: MailModel, title: String) {
+    TextButton(onClick = { model.readSource(source) }, enabled = !model.busy) {
+        Text(title.ifBlank { "Open message" })
+    }
+}
