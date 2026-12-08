@@ -234,6 +234,9 @@ final class MailLookTests: XCTestCase {
         // Laid out at its own width, it keeps it as the screen turns, until the screen shows it at its size.
         XCTAssertEqual(MailSheet.phoneWidth(frame: 454, laidOut: 616, measured: nil), 616)
         XCTAssertNil(MailSheet.phoneWidth(frame: 750, laidOut: 616, measured: nil))
+        // A screen narrowed past half its size holds it there, and widened again lays it out at its own width.
+        XCTAssertEqual(MailSheet.phoneWidth(frame: 420, laidOut: 1_100, measured: nil), 840)
+        XCTAssertEqual(MailSheet.phoneWidth(frame: 700, laidOut: 1_100, measured: nil), 1_100)
         XCTAssertEqual(MailSheet.phoneWidth(frame: 0, laidOut: 616, measured: nil), 616, "a frame not laid out yet")
     }
 
