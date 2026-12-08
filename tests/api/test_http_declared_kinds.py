@@ -29,6 +29,9 @@ JUDGED_WITH = {"/api/accounts/add": {"host": "imap.example.test"}}
 LISTED_WORDED = {(path, "attachments") for path in COMPOSING}
 # What a good body gives a field whose use case judges what is in it, past what `inside_given` makes: a file it takes.
 GOOD_INSIDE = {"attachments": [{"filename": "note.txt", "content_type": "text/plain", "b64": "aGk="}]}
+# What a good body gives a field its route takes only whole, past the empty object `inside_given` makes: the copy a held
+# list keeps in its place.
+WHOLE_INSIDE = {"keep": {"key": 5, "folder": "INBOX", "uid": 5}}
 # Fields inside a field whose kind the server doesn't refuse, with why. A credential's style: the document names its
 # closed set, and any other value, of any kind, is no credential at all, which an edit reads as keeping the saved one.
 # A draft account's endpoints and its credential, which the document leaves without a kind: what `/api/accounts/test`
@@ -40,7 +43,8 @@ LOOSE = {(path, "credential.style") for path in ACCOUNTS} \
 def good_body(world, path, schema):
     """A body the route takes, with a value in each field that names fields of its own (`inside_given`, `GOOD_INSIDE`)."""
     body = inside_given(schema, taken(world, path, schema))
-    return {**body, **{name: value for name, value in GOOD_INSIDE.items() if name in schema.get("properties", {})}}
+    given = {**GOOD_INSIDE, **WHOLE_INSIDE}
+    return {**body, **{name: value for name, value in given.items() if name in schema.get("properties", {})}}
 
 
 def wrong_for(found):

@@ -9,6 +9,7 @@ from urllib.parse import quote
 import pytest
 
 from fixtures import world as w
+import stored as store
 
 
 def listed(app, account, folder, grouped=False):
@@ -240,3 +241,79 @@ def test_a_body_that_names_no_list_it_can_hold_is_a_bad_request(app, body):
 @pytest.mark.parametrize("body", [{}, {"view": "one", "first": 0, "count": 10}, {"view": 1}, {"view": -1, "first": 0, "count": 1}])
 def test_a_window_that_names_no_view_or_rows_is_a_bad_request(app, body):
     assert app.post("/api/view/visible", body).status == 400
+
+
+CONFIRM = "ada-inbox-02-lunch-confirm.eml"
+INVITE = "ada-inbox-06-outlook-invite.eml"
+
+
+def needing(app, world):
+    """CONFIRM needs you by the step its verdict wrote, INVITE by its importance."""
+    with app.stopped():
+        c = store.conn()
+        try:
+            for name, importance, action in ((CONFIRM, 1, "Confirm the table for four"), (INVITE, 5, "")):
+                c.execute("INSERT OR REPLACE INTO assessments(message_key, summary, importance, category, action, model, "
+                          "created_at) VALUES(?,?,?,?,?,'stub','2026-11-02T11:00:00+00:00')",
+                          (world.key(name), "A summary.", importance, "info", action))
+            c.commit()
+        finally:
+            c.close()
+
+
+def everything(app, **body):
+    """Every row a view holds, in its order."""
+    view = opened(app, **body, first=0, count=500)
+    return [rows_of(view["batch"])[i] for i in range(view["total"])] if view["total"] else []
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+def test_a_tab_holds_only_the_rows_it_shows_in_the_lists_order_and_counts_every_tab(app, world, grouped):
+    needing(app, world)
+    whole = listed(app, w.ADA, "INBOX", grouped)["items"]
+    inbox = {"list": "folder", "account": w.ADA, "folder": "INBOX", "grouped": grouped}
+    counts = {"everything": len(whole), "needs_you": sum(r["needs_you"] for r in whole),
+              "unread": sum(not r["seen"] for r in whole)}
+    assert counts["needs_you"] >= 2 and 0 < counts["unread"] < len(whole)
+    for only, shows in (("needs_you", lambda r: r["needs_you"]), ("unread", lambda r: not r["seen"]),
+                        ("everything", lambda r: True)):
+        view = opened(app, **inbox, only=only)
+        assert view["counts"] == counts, only
+        assert view["total"] == len([r for r in whole if shows(r)]), only
+        assert everything(app, **inbox, only=only) == [r for r in whole if shows(r)], only
+    assert "counts" not in opened(app, **inbox)                  # no tab, nothing counted
+
+
+def test_every_accounts_inbox_holds_a_tab_too(app, world):
+    whole = app.get("/api/inboxes?limit=500").json["items"]
+    assert everything(app, list="inboxes", only="unread") == [r for r in whole if not r["seen"]]
+    assert {r["account"] for r in whole if not r["seen"]} >= {w.ADA, w.BEA}
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+def test_the_copy_open_in_the_reader_keeps_its_place_in_a_tab_it_no_longer_fits(app, world, grouped):
+    whole = listed(app, w.ADA, "INBOX", grouped)["items"]
+    read = next(r for r in whole if r["seen"])
+    keep = {k: read[k] for k in ("key", "folder", "uid")}
+    inbox = {"list": "folder", "account": w.ADA, "folder": "INBOX", "grouped": grouped}
+    assert everything(app, **inbox, only="unread", keep=keep) == [r for r in whole if not r["seen"] or r == read]
+    view = opened(app, **inbox, only="unread", keep=keep)
+    assert view["counts"]["unread"] == view["total"] - 1         # counted as the tab counts it, the kept copy left out
+
+
+def test_a_copy_kept_in_the_reader_and_already_in_its_tab_is_held_once(app):
+    whole = listed(app, w.ADA, "INBOX")["items"]
+    unread = next(r for r in whole if not r["seen"])
+    shown = everything(app, list="folder", account=w.ADA, folder="INBOX", only="unread",
+                       keep={k: unread[k] for k in ("key", "folder", "uid")})
+    assert shown == [r for r in whole if not r["seen"]]
+
+
+@pytest.mark.parametrize("body", [
+    {"list": "inboxes", "only": "starred"},
+    {"list": "inboxes", "keep": {"key": 1, "folder": "INBOX"}},
+    {"list": "inboxes", "only": "unread", "keep": {"key": 1, "folder": "INBOX"}},
+    {"list": "inboxes", "only": "unread", "keep": "INBOX"},
+])
+def test_a_tab_it_doesnt_know_or_a_kept_copy_it_cant_place_is_a_bad_request(app, body):
+    assert app.post("/api/view/open", body).status == 400
