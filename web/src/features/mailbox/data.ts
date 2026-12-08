@@ -1,7 +1,7 @@
 // What the mailbox reads, and when it reads it again. The event stream says what changed (app/realtime.ts); a query
 // refetches in place, so the row you are on and what you were reading stay put.
 import { useEffect } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient, useQueries } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient, type Query, type QueryClient, useQueries } from "@tanstack/react-query";
 import { get, refusalOf } from "../../lib/api/client";
 import type { AnyOf, GetAnswers, SearchScope, ViewTab } from "../../lib/api/types";
 import { sourceKey, type ListSource } from "../../app/route";
@@ -9,7 +9,7 @@ import { pref } from "../../lib/prefs";
 import { copyId, copyQuery, eachCopyOnce, type Copy } from "../../lib/copy";
 import { fromDigest, needsYou, safeToFile, topicItems, type DigestItem } from "./digest";
 import { isHeld, type ListData, type ListPage, type Sync } from "./listData";
-import { GONE, openHeld, taken, windowOf, type Held, type HeldList, type Shown } from "./listView";
+import { GONE, changesOf, openHeld, taken, windowOf, type Held, type HeldList, type Shown } from "./listView";
 import { fromFolder, fromSearch, type Row } from "./rows";
 
 const PAGE = 200;
@@ -119,6 +119,11 @@ function forgetScrolled(qc: QueryClient, list: readonly unknown[]) {
 
 const QUIET: Sync = { syncing: false, syncFailed: false, catchingUp: false };
 
+// The held lists whose view is to hear that its list may have changed, by their query's key, and the list and the copy open
+// in the reader each was last shown with, which it opens again with where its view is gone.
+const heard = new Set<string>();
+const openers = new Map<string, { list: HeldList; kept: Copy | null }>();
+
 // Show the window `want` of the held list at `key`: the batch its view sends taken on the rows the page holds as it lands
 // (so rows filed meanwhile stay off), or the list opened again there. A window asked while another is on its way waits for
 // it, and only the last asked meanwhile goes; each ask is done once that one is in. A list not open yet opens at the last one
@@ -128,23 +133,70 @@ function showWindow(qc: QueryClient, key: readonly unknown[], list: HeldList, ke
   if (move) moving.add(k);
   else if (moving.has(k)) return asking.get(k) ?? Promise.resolve();
   wanted.set(k, want);
+  openers.set(k, { list, kept });
+  return ask(qc, key, k);
+}
+
+// Have the view of the held list at `key` hear that its list may have changed: it sends only what moved of the rows the page
+// holds, taken in turn with the windows asked of it, so each batch is taken on the rows the one before left.
+export function hearChange(qc: QueryClient, key: readonly unknown[]): Promise<void> {
+  const k = JSON.stringify(key);
+  heard.add(k);
+  return ask(qc, key, k);
+}
+
+// What the lists show may have changed (the event stream said so, or the page changed mail itself): a held list on screen
+// hears it from its view, which sends only what moved, and the rest are read again, as are held lists still reading their
+// folder (opened again, they say how that went) and any list while nobody is looking at the tab, which is read once the tab
+// is back. `gone`: an account removed, whose own lists the server no longer answers for, so they aren't read again.
+export function listsChanged(qc: QueryClient, gone?: string) {
+  const away = typeof document !== "undefined" && document.hidden;
+  const theirs = (query: Query) => Boolean(gone) && query.queryKey.includes(gone);
+  const hearing = (query: Query) => {
+    const d = query.state.data as ListData | undefined;
+    return !away && query.isActive() && isHeld(d) && !d.syncing && !d.catchingUp;
+  };
+  const hear = qc.getQueryCache().findAll({ queryKey: ["messages"], predicate: (query) => !theirs(query) && hearing(query) });
+  void qc.invalidateQueries({ queryKey: ["messages"], refetchType: away ? "none" : "active", predicate: (query) => !theirs(query) && !hear.includes(query) });
+  for (const query of hear) void hearChange(qc, query.queryKey);
+}
+
+function ask(qc: QueryClient, key: readonly unknown[], k: string): Promise<void> {
   const going = asking.get(k);
   if (going) return going;
   let done: () => void = () => undefined;
   const now = new Promise<void>((settle) => { done = settle; });
   asking.set(k, now);
-  void serve(qc, key, k, list, kept).finally(done);
+  void serve(qc, key, k).finally(done);
   return now;
 }
 
-// The windows asked of the held list at `key`, one at a time, until the last asked is in. It is let go of in `asking` as
-// that one is, with nothing between, so a window asked after waits for no one.
-async function serve(qc: QueryClient, key: readonly unknown[], k: string, list: HeldList, kept: Copy | null) {
+// What moved of the held list at `key` once its view `held` heard the change, taken on the rows the page holds as it lands,
+// with how many each tab holds now. Where the view is gone, or what moved no longer lines up with what the page holds, the
+// list is read again: opened afresh at the window it shows.
+async function hear(qc: QueryClient, key: readonly unknown[], held: Held) {
+  const said = await changesOf(held.view);
+  const now = qc.getQueryData<ListData>(key);
+  if (!isHeld(now) || now.view !== held.view) return;
+  const next = said === GONE ? null : taken(now, said.batch, now.asked);
+  if (said === GONE || !next) return void qc.invalidateQueries({ queryKey: key, exact: true });
+  const counted: Held = { ...next, counts: said.counts ?? now.counts };
+  qc.setQueryData<ListData>(key, counted);
+}
+
+// The windows asked of the held list at `key`, and the changes it is to hear, one at a time, until the last asked is in. It
+// is let go of in `asking` as that one is, with nothing between, so a window asked after waits for no one.
+async function serve(qc: QueryClient, key: readonly unknown[], k: string) {
   try {
     for (;;) {
-      const asked = wanted.get(k);
       const held = qc.getQueryData<ListData>(key);
-      if (!asked || !isHeld(held) || (held.asked.first === asked.first && held.asked.count === asked.count)) return;
+      if (!isHeld(held)) return void heard.delete(k);
+      if (heard.delete(k)) {
+        await hear(qc, key, held);
+        continue;
+      }
+      const asked = wanted.get(k);
+      if (!asked || (held.asked.first === asked.first && held.asked.count === asked.count)) return;
       const sent = await windowOf(held.view, asked.first, asked.count);
       const now = qc.getQueryData<ListData>(key);
       if (isHeld(now) && now.view === held.view) {
@@ -153,10 +205,12 @@ async function serve(qc: QueryClient, key: readonly unknown[], k: string, list: 
           const there = qc.getQueryData<ListData>(key);
           return isHeld(there) && there.view === now.view;
         };
-        const next = (sent !== GONE && taken(now, sent, asked)) || { ...(await openHeld(list, kept, asked, still)), ...QUIET };
-        if (still()) qc.setQueryData<ListData>(key, next);
+        const opener = openers.get(k);
+        const next = (sent !== GONE && taken(now, sent, asked)) || (opener && { ...(await openHeld(opener.list, opener.kept, asked, still)), ...QUIET });
+        if (!next) void qc.invalidateQueries({ queryKey: key, exact: true });
+        else if (still()) qc.setQueryData<ListData>(key, next);
       }
-      if (wanted.get(k) === asked) return;
+      if (wanted.get(k) === asked && !heard.has(k)) return;
     }
   } catch {
     // What the view holds is unknown, or the server is away: the window is asked again as the list next moves.

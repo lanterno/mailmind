@@ -9,6 +9,7 @@ import { createStore } from "../../lib/store";
 import { copyId, copyOf, type Copy } from "../../lib/copy";
 import { READ_ONLY_REFUSED, readOnlyOr, refusedReadOnly, undoWaits } from "../../lib/readOnly";
 import { createFloat, OFFERS_MS, toast } from "../../lib/toast";
+import { listsChanged } from "./data";
 import { editList, type ListData } from "./listData";
 import { filedWords, type Row } from "./rows";
 
@@ -84,8 +85,10 @@ const patchRow = (qc: QueryClient, copy: Copy, change: Partial<Row>) =>
 
 let inFlight = 0;
 
+// What a change the page made may have moved: the lists (a held list's view hears it, and sends only what moved), the folders'
+// counts and the digest.
 export const readAgain = (qc: QueryClient) => {
-  void qc.invalidateQueries({ queryKey: ["messages"] });
+  listsChanged(qc);
   void qc.invalidateQueries({ queryKey: ["folders"] });
   void qc.invalidateQueries({ queryKey: ["digest"] });
 };

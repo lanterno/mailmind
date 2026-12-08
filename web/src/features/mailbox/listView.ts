@@ -3,11 +3,13 @@
 // of 90,000 holds as few rows at its end as at its top. The list says which of its rows it shows as it scrolls (MessageList),
 // and each window it shows is a window of its view (data.ts asks them one at a time).
 //
-// The server's view keeps the places the list had as it opened, and records what the page holds as it sends it. So the
-// page's rows line up with the view only while it has kept every batch the view sent: a window that fails on its way, a
-// batch that leaves the page lacking a row it is to hold, and a view the server has let go (it holds a few per person)
-// all open the list again at that window, at its places now. An Inbox tab is a view of its own (`only`), which holds the
-// copy open in the reader where it stands (`keep`).
+// The server's view keeps the places the list had as it opened, and records what the page holds as it sends it. When the
+// event stream says the list may have changed, the page asks the view to hear it (`changesOf`), and the view sends only what
+// moved: the rows the page holds that the list still holds as they were, to their new places, and the rows it lacks now.
+// So the page's rows line up with the view only while it has kept every batch the view sent: a window that fails on its
+// way, a batch that leaves the page lacking a row it is to hold, and a view the server has let go (it holds a few per
+// person) all open the list again at that window, at its places now. An Inbox tab is a view of its own (`only`), which
+// holds the copy open in the reader where it stands (`keep`).
 import { post, refusalOf } from "../../lib/api/client";
 import type { PostAnswers, PostBodies, ViewTab, ViewTabCounts } from "../../lib/api/types";
 import { copyOf, type Copy } from "../../lib/copy";
@@ -70,15 +72,33 @@ function keep(key: string, view: number) {
 const placed = (range: Batch["ranges"][number]) => range.rows.map((it, i) => ({ ...fromFolder(it), at: range.first + i }));
 
 // `was` with the batch its view sent for the window `asked` taken: what it held outside the batch's held range dropped, and
-// the rows it sent added. Null when the page would lack a row of that range, held neither before nor sent now: the view
-// and the page no longer line up.
+// the rows it sent added. A batch from a change its view heard (`moved`) carries the rows the page holds that the list
+// still holds as they were to their new places, and lets go of the rest. Null when the page would lack a row of that range,
+// held neither before nor sent now, or a change moves rows the page never held: the view and the page no longer line up.
+// A row the page took off itself (filed) stays off, wherever the view moves its place.
 export function taken(was: Held, batch: Batch | null | undefined, asked: Shown): Held | null {
   if (!batch) return { ...was, asked };
   const first = batch.held_first, end = first + batch.held_count;
   const sent = batch.ranges.flatMap(placed);
   const has = new Set(sent.map((r) => r.at));
-  for (let at = first; at < end; at++) if ((at < was.first || at >= was.first + was.count) && !has.has(at)) return null;
-  const rows = [...was.rows.filter((r) => r.at! >= first && r.at! < end), ...sent].sort((a, b) => a.at! - b.at!);
+  let kept: Row[];
+  if (batch.moved) {
+    const at = new Map(was.rows.map((r) => [r.at!, r]));
+    kept = [];
+    for (const run of batch.moved) {
+      if (run.from < was.first || run.from + run.count > was.first + was.count) return null;
+      for (let i = 0; i < run.count; i++) {
+        has.add(run.to + i);
+        const row = at.get(run.from + i);
+        if (row) kept.push({ ...row, at: run.to + i });
+      }
+    }
+    for (let place = first; place < end; place++) if (!has.has(place)) return null;
+  } else {
+    for (let place = first; place < end; place++) if ((place < was.first || place >= was.first + was.count) && !has.has(place)) return null;
+    kept = was.rows;
+  }
+  const rows = [...kept.filter((r) => r.at! >= first && r.at! < end), ...sent].sort((a, b) => a.at! - b.at!);
   return { ...was, first, count: end - first, asked, total: batch.total, rows };
 }
 
@@ -102,11 +122,12 @@ export async function openHeld(list: HeldList, kept: Copy | null, asked: Shown, 
 // or the answer never came. The list is opened again there.
 export const GONE = "gone";
 
-// The batch `view` sends for the window from `first`, `count` rows: null where the page lacks none of what it is to hold.
-export async function windowOf(view: number, first: number, count: number): Promise<Batch | null | typeof GONE> {
+// A request to `view` answered, or GONE where the view no longer answers for what the page holds. It counts as on its way
+// until it is in, so the view isn't closed under it.
+async function orGone<T>(view: number, asking: () => Promise<T>): Promise<T | typeof GONE> {
   onTheWay.set(view, (onTheWay.get(view) ?? 0) + 1);
   try {
-    return (await post("/api/view/visible", { view, first, count })).batch ?? null;
+    return await asking();
   } catch (e) {
     const no = refusalOf(e);
     if (no && no.status !== 404) throw e;
@@ -119,4 +140,17 @@ export async function windowOf(view: number, first: number, count: number): Prom
       if (closing.delete(view)) letGo(view);
     }
   }
+}
+
+// The batch `view` sends for the window from `first`, `count` rows: null where the page lacks none of what it is to hold.
+export async function windowOf(view: number, first: number, count: number): Promise<Batch | null | typeof GONE> {
+  const a = await orGone(view, () => post("/api/view/visible", { view, first, count }));
+  return a === GONE ? GONE : a.batch ?? null;
+}
+
+// What moved of the rows the page holds once `view` heard its list change (null where nothing did), and how many rows each
+// tab holds now where it is one.
+export async function changesOf(view: number): Promise<{ batch: Batch | null; counts: ViewTabCounts | null } | typeof GONE> {
+  const a = await orGone(view, () => post("/api/view/changed", { view }));
+  return a === GONE ? GONE : { batch: a.batch ?? null, counts: a.counts ?? null };
 }
