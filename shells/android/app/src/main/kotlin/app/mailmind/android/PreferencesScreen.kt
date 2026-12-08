@@ -62,6 +62,7 @@ internal data class MailPreferences(
 
 @Composable
 internal fun PreferencesScreen(model: MailModel, back: () -> Unit) {
+    var showSenders by remember { mutableStateOf(false) }
     val loaded = model.preferences
     var draft by remember(loaded) { mutableStateOf(loaded) }
     var undoSeconds by remember(loaded) { mutableStateOf(loaded.undoSendSeconds.toString()) }
@@ -103,6 +104,9 @@ internal fun PreferencesScreen(model: MailModel, back: () -> Unit) {
             draft = draft.copy(readWidth = it)
         }
 
+        TextButton(onClick = { model.loadImageSenders(); showSenders = true }, enabled = !model.busy) {
+            Text("Allowed image senders")
+        }
         Text("Notifications", style = MaterialTheme.typography.titleMedium)
         TogglePreference("New mail notifications", draft.notifyNewMail && canNotify) { enabled ->
             if (enabled && !canNotify && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -126,6 +130,14 @@ internal fun PreferencesScreen(model: MailModel, back: () -> Unit) {
             enabled = !model.busy && undoSeconds.toIntOrNull() != null,
         ) { Text("Save preferences") }
     }
+    if (showSenders) Picker("Allowed image senders", { showSenders = false }) {
+        if (model.allowedImageSenders.isEmpty() && !model.busy) Text("No senders are allowed.")
+        for (sender in model.allowedImageSenders) {
+            Text(sender)
+            TextButton(onClick = { model.stopImagesFor(sender) }, enabled = !model.busy) { Text("Stop showing images") }
+        }
+    }
+
 }
 
 @Composable

@@ -52,7 +52,7 @@ internal enum class ToolSection(val title: String) {
 internal fun MailTools(model: MailModel, section: ToolSection, back: () -> Unit) {
     Header(section.title, back)
     when (section) {
-        ToolSection.BRIEF -> Brief(model)
+        ToolSection.BRIEF -> Brief(model, back)
         ToolSection.REVIEW -> Review(model)
         ToolSection.DOCUMENTS -> Documents(model)
         ToolSection.TASKS -> Tasks(model)
@@ -62,8 +62,9 @@ internal fun MailTools(model: MailModel, section: ToolSection, back: () -> Unit)
 }
 
 @Composable
-private fun Brief(model: MailModel) {
+private fun Brief(model: MailModel, back: () -> Unit) {
     var question by rememberSaveable { mutableStateOf("") }
+    var command by rememberSaveable { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Text(model.brief?.string("narrative").orEmpty().ifBlank { "No brief has been generated." })
@@ -95,6 +96,47 @@ private fun Brief(model: MailModel) {
             item { Text(answer.string("answer")) }
             items(answer.objects("sources")) { source ->
                 ReaderLink(source, model, source.string("subject"))
+            }
+        }
+        item {
+            HorizontalDivider()
+            Text("Bulk actions", style = MaterialTheme.typography.titleMedium)
+            MailField(command, { command = it }, "Describe the mail to organize")
+            Button(onClick = { model.planMail(command.trim()) }, enabled = command.isNotBlank() && !model.busy) {
+                Text("Preview action")
+            }
+        }
+        val plan = model.bulkPlan
+        if (plan != null) {
+            item {
+                if (plan.string("intent") == "act") {
+                    val verb = plan.string("verb").replaceFirstChar { it.uppercase() }
+                    Text("$verb ${plan.optInt("count")} messages", style = MaterialTheme.typography.titleMedium)
+                    Text(plan.string("filter"))
+                    if (plan.optBoolean("capped")) Text("This action is capped at ${plan.optInt("cap")} messages.")
+                } else {
+                    Text("MailMind found a search for this request.")
+                    Text(plan.string("filter"))
+                }
+            }
+            items(plan.objects("sample")) { row ->
+                Text(row.string("subject"))
+                Text(row.string("from"), style = MaterialTheme.typography.bodySmall)
+            }
+            item {
+                Row {
+                    if (plan.string("intent") == "act") {
+                        TextButton(onClick = model::confirmPlan, enabled = !model.busy) { Text("Confirm action") }
+                    } else {
+                        val filter = plan.string("filter")
+                        TextButton(onClick = {
+                            model.navigate(search = filter)
+                            model.clearPlan()
+                            back()
+                        }, enabled = !model.busy && filter.isNotBlank()) { Text("Run search") }
+                    }
+                    TextButton(onClick = model::clearPlan) { Text("Cancel preview") }
+                }
             }
         }
     }

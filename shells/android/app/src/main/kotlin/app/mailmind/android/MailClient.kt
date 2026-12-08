@@ -49,7 +49,10 @@ internal data class MailAccount(
     val disabled: Boolean,
     val signature: String,
 )
-internal data class Attachment(val part: String, val filename: String)
+internal data class Attachment(val part: String, val filename: String, val contentType: String) {
+    val canPreview: Boolean
+        get() = contentType.equals("application/pdf", ignoreCase = true) || contentType.startsWith("image/", ignoreCase = true)
+}
 internal data class OpenMail(
     val text: String,
     val hasHtml: Boolean,
@@ -60,6 +63,8 @@ internal data class OpenMail(
     val date: String,
     val attachments: List<Attachment>,
     val invite: JSONObject?,
+    val imagesAllowed: Boolean,
+    val blockedImages: Boolean,
 )
 
 internal data class AccountInput(
@@ -161,17 +166,37 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
             mail.string("text"), mail.getBoolean("has_html"), mail.string("from_addr"),
             mail.string("reply_to"), mail.string("to"), mail.string("cc"), mail.string("date"),
             mail.objects("attachments").filter { it.optInt("is_inline") == 0 }.map {
-                Attachment(it.getString("part_id"), it.string("filename").ifBlank { "Attachment" })
+                Attachment(
+                    it.getString("part_id"), it.string("filename").ifBlank { "Attachment" }, it.string("content_type"),
+                )
             },
             mail.optJSONObject("invite"),
+            mail.optBoolean("images_allowed"),
+            mail.optInt("blocked_images") > 0 || mail.optInt("blocked_css_urls") > 0,
         )
     }
 
     fun thread(row: MailRow) = get("/api/thread", mapOf("account" to row.account, "thread_id" to row.threadId))
         .objects("items")
 
-    fun formatted(copy: Copy): String =
-        request("GET", "/api/message/body.html", copy.query()).body.toString(Charsets.UTF_8)
+    fun formatted(copy: Copy, images: Boolean): String =
+        request("GET", "/api/message/body.html", copy.query() + ("images" to if (images) 1 else 0))
+            .body.toString(Charsets.UTF_8)
+
+    fun allowedImageSenders(): List<String> {
+        val senders = get("/api/sender/images").getJSONArray("senders")
+        return List(senders.length()) { senders.getString(it) }
+    }
+
+    fun senderImages(address: String, allowed: Boolean) {
+        post("/api/sender/images", JSONObject().put("address", address).put("allow", allowed))
+    }
+
+    fun composePreview(text: String): String =
+        post("/api/compose/preview", JSONObject().put("text", text)).getString("html")
+
+    fun draftReply(copy: Copy, account: String): String =
+        post("/api/ai/draft-reply", copy.body().put("account", account)).getString("body")
 
     fun attachment(copy: Copy, attachment: Attachment): ByteArray =
         request("GET", "/api/message/attachment", copy.query() + ("part_id" to attachment.part)).body
@@ -300,6 +325,10 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
 
     fun ask(question: String) = post("/api/ai/ask", JSONObject().put("question", question))
 
+    fun plan(command: String) = post("/api/ai/do-plan", JSONObject().put("cmd", command))
+
+    fun confirmPlan(plan: String) = post("/api/ai/do-confirm", JSONObject().put("plan", plan))
+
     fun summarize(copy: Copy) = post("/api/ai/summarize", copy.body())
 
     fun preferences(): MailPreferences = MailPreferences(get("/api/preferences").getJSONObject("preferences"))
@@ -374,6 +403,12 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
     }
 
     fun outbox(): List<JSONObject> = get("/api/outbox").objects("items")
+
+    fun pending() = get("/api/pending").objects("items")
+
+    fun retryChange(id: Long) = post("/api/pending/retry", JSONObject().put("id", id))
+
+    fun discardChange(id: Long) = post("/api/pending/discard", JSONObject().put("id", id))
 
     fun cancelSend(id: Long) = post("/api/outbox/cancel", JSONObject().put("id", id))
 

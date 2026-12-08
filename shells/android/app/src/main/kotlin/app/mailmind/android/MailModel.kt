@@ -41,7 +41,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         private set
     var reader by mutableStateOf<Pair<MailRow, OpenMail>?>(null)
         private set
-    var formatted by mutableStateOf<String?>(null)
+    var formatted by mutableStateOf<FormattedDocument?>(null)
         private set
     var composition by mutableStateOf<Composition?>(null)
         private set
@@ -89,6 +89,18 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     private val notifications = MailNotifications(application)
     private var foreground = true
 
+    var bulkPlan by mutableStateOf<JSONObject?>(null)
+        private set
+    var pendingChanges by mutableStateOf<List<JSONObject>>(emptyList())
+        private set
+
+    var allowedImageSenders by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    var attachmentPreview by mutableStateOf<Pair<Attachment, PreviewPage>?>(null)
+        private set
+    private var previewBytes: ByteArray? = null
+
     private val worker = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private var cleared = false
@@ -108,11 +120,14 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
             outboxChanged = false
             withMail({
                 val fresh = if (refreshMail) page(query, folder, folderAccount, 0, grouped = preferences.conversations) else null
-                val tray = if (refreshOutbox) outbox() else null
+                val tray = if (refreshOutbox) outbox() to pending() else null
                 fresh to tray
             }, background = true) { (fresh, tray) ->
                 if (fresh != null) page = fresh
-                if (tray != null) outbox = tray
+                if (tray != null) {
+                    outbox = tray.first
+                    pendingChanges = tray.second
+                }
             }
         }
     }
@@ -349,6 +364,28 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
 
     fun ask(question: String) = withMail({ ask(question) }) { answer = it }
 
+    fun planMail(command: String) = withMail({ plan(command) }) { bulkPlan = it }
+
+    fun clearPlan() {
+        bulkPlan = null
+    }
+
+    fun confirmPlan() {
+        val token = bulkPlan?.string("plan")?.takeIf { it.isNotBlank() } ?: return
+        withMail({
+            val result = confirmPlan(token)
+            result to page(query, folder, folderAccount, 0, grouped = preferences.conversations)
+        }) { (result, current) ->
+            bulkPlan = null
+            page = current
+            undoAvailable = result.optBoolean("undoable")
+            val done = result.optInt("count")
+            val queued = result.optInt("queued")
+            val failed = result.optInt("failed")
+            notice = "Updated $done. Queued $queued. Failed $failed."
+        }
+    }
+
     fun summarize(copy: Copy) = withMail({ summarize(copy).string("tldr") }) { summary = it }
 
     fun loadAiSettings() = withMail({ aiSettings() }) { aiSettings = it }
@@ -407,13 +444,70 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         reader = null
     }
 
-    fun showFormatted() {
-        val copy = reader?.first?.copy ?: return
-        withMail({ formatted(copy) }) { formatted = it }
+    fun showFormatted(showImages: Boolean? = null) {
+        val (row, mail) = reader ?: return
+        val allowed = showImages ?: mail.imagesAllowed
+        withMail({ formatted(row.copy, allowed) }) {
+            formatted = FormattedDocument(it, "Formatted message", allowed)
+        }
+    }
+
+    fun loadImageSenders() = withMail({ allowedImageSenders() }) { allowedImageSenders = it }
+
+    fun stopImagesFor(address: String) = withMail({
+        senderImages(address, false)
+        allowedImageSenders()
+    }) { allowedImageSenders = it }
+
+    fun rememberImages(allowed: Boolean) {
+        val (row, mail) = reader ?: return
+        if (mail.from.isBlank()) return
+        withMail({
+            senderImages(mail.from, allowed)
+            formatted(row.copy, allowed)
+        }) {
+            reader = row to mail.copy(imagesAllowed = allowed)
+            formatted = FormattedDocument(it, "Formatted message", allowed)
+        }
+    }
+
+    fun composePreview(ready: (FormattedDocument) -> Unit) {
+        val draft = composition ?: return
+        withMail({ composePreview(draft.text) }) {
+            ready(FormattedDocument(it, "Message preview", allowsImages = false))
+        }
+    }
+
+    fun draftReply(ready: (String) -> Unit) {
+        val (row, _) = reader ?: return
+        val draft = composition ?: return
+        withMail({ draftReply(row.copy, draft.account) }, finished = ready)
     }
 
     fun closeFormatted() {
         formatted = null
+    }
+
+    fun previewAttachment(copy: Copy, attachment: Attachment) = withMail({
+        val content = attachment(copy, attachment)
+        val page = makeAttachmentPreview(getApplication(), content, attachment.contentType, 0)
+        content to page
+    }) { (content, page) ->
+        previewBytes = content
+        attachmentPreview = attachment to page
+    }
+
+    fun previewPage(index: Int) {
+        val (attachment, _) = attachmentPreview ?: return
+        val content = previewBytes ?: return
+        withMail({ makeAttachmentPreview(getApplication(), content, attachment.contentType, index) }) {
+            attachmentPreview = attachment to it
+        }
+    }
+
+    fun closeAttachmentPreview() {
+        attachmentPreview = null
+        previewBytes = null
     }
 
     fun saveAttachment(copy: Copy, attachment: Attachment, destination: Uri) = withMail({
@@ -538,7 +632,14 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun loadOutbox() = withMail({ outbox() }) { outbox = it }
+    fun loadOutbox() = withMail({ outbox() to pending() }) { (sends, changes) ->
+        outbox = sends
+        pendingChanges = changes
+    }
+
+    fun retryChange(id: Long) = withMail({ retryChange(id); pending() }) { pendingChanges = it }
+
+    fun discardChange(id: Long) = withMail({ discardChange(id); pending() }) { pendingChanges = it }
 
     fun cancelSend(id: Long) = withMail({ cancelSend(id); outbox() }) { outbox = it }
 
