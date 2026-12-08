@@ -44,8 +44,7 @@ pub fn decode(items: Option<&[Value]>) -> Result<Vec<Attachment>, &'static str> 
             None | Some(Value::Null) => "application/octet-stream".to_owned(),
             Some(Value::String(t)) if t.is_empty() => "application/octet-stream".to_owned(),
             Some(Value::String(t)) => t.clone(),
-            Some(other) if !truthy(other) => "application/octet-stream".to_owned(),
-            Some(other) => as_text(other),
+            Some(_) => return Err("bad attachment"),
         };
         if content_type.to_lowercase().starts_with("multipart/") {
             // A browser types .mhtml multipart/related: written as one, it has no boundary and every reader skips it.
@@ -67,27 +66,6 @@ pub fn decode(items: Option<&[Value]>) -> Result<Vec<Attachment>, &'static str> 
         });
     }
     Ok(out)
-}
-
-/// Whether a JSON value counts as set: not null, false, zero, or an empty text, list or object.
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
-
-/// A JSON value that isn't text, as text: `True` or `False` for a boolean, and any other as JSON writes it.
-fn as_text(v: &Value) -> String {
-    match v {
-        Value::Bool(true) => "True".to_owned(),
-        Value::Bool(false) => "False".to_owned(),
-        other => other.to_string(),
-    }
 }
 
 /// Base64 decoded strictly: the standard alphabet only, padded right, nothing after the padding.
