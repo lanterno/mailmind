@@ -1,5 +1,6 @@
 // What the mailbox reads, and when it reads it again. The event stream says what changed (app/realtime.ts); a query
 // refetches in place, so the row you are on and what you were reading stay put.
+import { useEffect } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient, useQueries } from "@tanstack/react-query";
 import { get, refusalOf } from "../../lib/api/client";
 import type { AnyOf, GetAnswers, SearchScope, ViewTab } from "../../lib/api/types";
@@ -101,6 +102,17 @@ const wanted = new Map<string, Shown>();
 // The held lists asking for a window now: one at a time each, so each batch is taken on the rows the one before left.
 const asking = new Set<string>();
 
+// A list left for another forgets where it was scrolled, each of its tabs: come back to, it opens at its top, on its first
+// message, and what its cache holds of a window further down is let go rather than shown first.
+function forgetScrolled(qc: QueryClient, list: readonly unknown[]) {
+  const whole = JSON.stringify(list), prefix = whole.slice(0, -1);
+  for (const k of [...wanted.keys()]) if (k === whole || k.startsWith(`${prefix},`)) wanted.delete(k);
+  qc.removeQueries({ queryKey: list, predicate: (query) => {
+    const d = query.state.data as ListData | undefined;
+    return isHeld(d) && d.first > 0;
+  } });
+}
+
 const QUIET: Sync = { syncing: false, syncFailed: false, catchingUp: false };
 
 // Show the window `want` of the held list at `key`: the batch its view sends taken on the rows the page holds as it lands
@@ -113,9 +125,9 @@ async function showWindow(qc: QueryClient, key: readonly unknown[], list: HeldLi
   asking.add(k);
   try {
     for (;;) {
-      const asked = wanted.get(k)!;
+      const asked = wanted.get(k);
       const held = qc.getQueryData<ListData>(key);
-      if (!isHeld(held) || (held.asked.first === asked.first && held.asked.count === asked.count)) return;
+      if (!asked || !isHeld(held) || (held.asked.first === asked.first && held.asked.count === asked.count)) return;
       const sent = await windowOf(held.view, asked.first, asked.count);
       const now = qc.getQueryData<ListData>(key);
       if (isHeld(now) && now.view === held.view) {
@@ -164,6 +176,9 @@ export function useMessages(source: ListSource | null, grouped: boolean, only: V
   const held = heldListOf(source, grouped, only);
   const enabled = Boolean(source) && source?.kind !== "documents" && !(source?.kind === "folder" && source.folder === "__screener__");
   const heldKey = ["messages", ...sourceKey(source), grouped, only ?? ""];
+  // Left for another list (not refreshed in place, nor another of its tabs), a held list forgets where it was scrolled.
+  const listNow = JSON.stringify(["messages", ...sourceKey(source)]);
+  useEffect(() => () => forgetScrolled(qc, JSON.parse(listNow) as unknown[]), [qc, listNow]);
   const view = useQuery({
     queryKey: heldKey,
     enabled: enabled && held !== null,
