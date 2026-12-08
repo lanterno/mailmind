@@ -1,10 +1,9 @@
 package app.mailmind.android
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.net.Uri
-import android.print.PrintManager
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,9 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,8 +51,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -65,10 +63,11 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
     var section by rememberSaveable { mutableStateOf("mail") }
     var selectedAccount by rememberSaveable { mutableStateOf<String?>(null) }
     val tools = ToolSection.entries.firstOrNull { it.name == section }
-    BackHandler(enabled = section != "mail" || model.reader != null || model.composition != null) {
+    BackHandler(enabled = section != "mail" || model.reader != null || model.composition != null || model.attachmentPreview != null) {
         if (!model.busy) {
             when {
                 model.composition != null -> Unit // The composer owns the draft confirmation.
+                model.attachmentPreview != null -> model.closeAttachmentPreview()
                 model.formatted != null -> model.closeFormatted()
                 model.reader != null -> model.closeReader()
                 section == "account-folders" -> section = "manage-account"
@@ -89,6 +88,10 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                     TextButton(onClick = tryDemo) { Text("Try demo") }
                 }
                 model.composition != null -> Composer(model, checkNotNull(model.composition))
+                model.attachmentPreview != null -> {
+                    val (attachment, page) = checkNotNull(model.attachmentPreview)
+                    AttachmentPreview(attachment.filename, page, model.busy, model::previewPage, model::closeAttachmentPreview)
+                }
                 section == "accounts" -> Accounts(
                     model,
                     back = { section = "mail" },
@@ -110,7 +113,24 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                 section == "ai" -> AiSettingsScreen(model) { section = "accounts" }
                 section == "preferences" -> PreferencesScreen(model) { section = "accounts" }
                 section == "outbox" -> Outbox(model) { section = "mail" }
-                model.formatted != null -> FormattedMail(checkNotNull(model.formatted), model::closeFormatted)
+                model.formatted != null -> {
+                    val document = checkNotNull(model.formatted)
+                    val mail = model.reader?.second
+                    FormattedMail(document, model::closeFormatted) {
+                        if (mail != null && (mail.blockedImages || document.allowsImages)) {
+                            if (!document.allowsImages) {
+                                TextButton(onClick = { model.showFormatted(showImages = true) }, enabled = !model.busy) {
+                                    Text("Show images")
+                                }
+                            }
+                            if (mail.from.isNotBlank()) {
+                                TextButton(onClick = { model.rememberImages(!mail.imagesAllowed) }, enabled = !model.busy) {
+                                    Text(if (mail.imagesAllowed) "Stop always showing" else "Always for this sender")
+                                }
+                            }
+                        }
+                    }
+                }
                 tools != null && model.reader == null -> MailTools(model, tools) { section = "mail" }
                 model.accounts.isEmpty() -> {
                     Header("MailMind")
@@ -407,10 +427,17 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
         }
         Text(highlighted, Modifier.widthIn(max = measure).padding(vertical = 16.dp), fontFamily = font, fontSize = size)
         for (part in mail.attachments) {
-            TextButton(
-                onClick = { attachment = part; save.launch(part.filename) },
-                enabled = !model.busy,
-            ) { Text("Save ${part.filename}") }
+            Column {
+                Text(part.filename)
+                Row {
+                    if (part.canPreview) {
+                        TextButton(onClick = { model.previewAttachment(row.copy, part) }, enabled = !model.busy) { Text("Preview attachment") }
+                    }
+                    TextButton(onClick = { attachment = part; save.launch(part.filename) }, enabled = !model.busy) {
+                        Text("Save attachment")
+                    }
+                }
+            }
         }
     }
     if (actions) Picker("Message actions", { actions = false }) {
@@ -516,61 +543,21 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
 }
 
 @Composable
-private fun FormattedMail(html: String, back: () -> Unit) {
-    val context = LocalContext.current
-    val view = remember(context) {
-        WebView(context).apply {
-            settings.javaScriptEnabled = false
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.blockNetworkLoads = true
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
-            }
-        }
-    }
-    DisposableEffect(view) { onDispose { view.destroy() } }
-    var find by remember { mutableStateOf(false) }
-    var term by rememberSaveable { mutableStateOf("") }
-    Header("Formatted message", back)
-    Row(Modifier.padding(horizontal = 12.dp)) {
-        TextButton(onClick = {
-            find = !find
-            if (!find) view.clearMatches()
-        }) { Text("Find") }
-        TextButton(onClick = {
-            context.getSystemService(PrintManager::class.java)
-                ?.print("MailMind message", view.createPrintDocumentAdapter("MailMind message"), null)
-        }) { Text("Print") }
-    }
-    if (find) Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            MailField(term, {
-                term = it
-                if (it.isBlank()) view.clearMatches() else view.findAllAsync(it)
-            }, "Find text")
-        }
-        TextButton(onClick = { view.findNext(true) }, enabled = term.isNotBlank()) { Text("Next") }
-    }
-    key(html) {
-        AndroidView(
-            factory = {
-                view.apply { loadDataWithBaseURL(null, html, "text/html", "utf-8", null) }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-}
-
-@Composable
 private fun Composer(model: MailModel, draft: Composition) {
     var close by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     var scheduling by remember { mutableStateOf(false) }
+    var schedulingProblem by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     var chooseRewrite by remember { mutableStateOf(false) }
     var rewritten by remember { mutableStateOf<String?>(null) }
+    var preview by remember { mutableStateOf<FormattedDocument?>(null) }
+    val shownPreview = preview
+    BackHandler(enabled = shownPreview != null) { preview = null }
+    if (shownPreview != null) {
+        FormattedMail(shownPreview, { preview = null })
+        return
+    }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) model.attach(uri)
     }
@@ -606,6 +593,12 @@ private fun Composer(model: MailModel, draft: Composition) {
             TextButton(onClick = { scheduling = true }, enabled = !model.busy) { Text("Send later") }
             TextButton(onClick = { chooseRewrite = true }, enabled = !model.busy && draft.text.isNotBlank()) {
                 Text("Rewrite")
+            }
+        }
+        Row {
+            TextButton(onClick = { model.composePreview { preview = it } }, enabled = !model.busy) { Text("Preview") }
+            if (draft.mode == "reply" || draft.mode == "replyall") {
+                TextButton(onClick = { model.draftReply { rewritten = it } }, enabled = !model.busy) { Text("Draft with AI") }
             }
         }
         Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -651,9 +644,35 @@ private fun Composer(model: MailModel, draft: Composition) {
         for ((label, seconds) in listOf("In one hour" to 3_600, "In 24 hours" to 86_400)) {
             TextButton(onClick = {
                 scheduling = false
-                model.deliver(draft = false, scheduledAt = java.time.Instant.now().epochSecond + seconds)
+                model.deliver(draft = false, scheduledAt = Instant.now().epochSecond + seconds)
             }) { Text(label) }
         }
+        TextButton(onClick = {
+            scheduling = false
+            val today = LocalDate.now()
+            val now = LocalTime.now()
+            DatePickerDialog(context, { _, year, month, day ->
+                val date = LocalDate.of(year, month + 1, day)
+                TimePickerDialog(context, { _, hour, minute ->
+                    val delivery = date.atTime(hour, minute).atZone(ZoneId.systemDefault()).toEpochSecond()
+                    if (delivery <= Instant.now().epochSecond) {
+                        schedulingProblem = "Choose a time in the future."
+                    } else {
+                        model.deliver(draft = false, scheduledAt = delivery)
+                    }
+                }, now.hour, now.minute, DateFormat.is24HourFormat(context)).show()
+            }, today.year, today.monthValue - 1, today.dayOfMonth).apply {
+                datePicker.minDate = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            }.show()
+        }) { Text("Choose date and time") }
+    }
+    schedulingProblem?.let { problem ->
+        AlertDialog(
+            onDismissRequest = { schedulingProblem = null },
+            title = { Text("Send later") },
+            text = { Text(problem) },
+            confirmButton = { TextButton(onClick = { schedulingProblem = null; scheduling = true }) { Text("Choose again") } },
+        )
     }
     if (close) AlertDialog(
         onDismissRequest = { close = false },
@@ -668,7 +687,7 @@ private fun Outbox(model: MailModel, back: () -> Unit) {
     Header("Outbox", back)
     TextButton(onClick = model::loadOutbox, enabled = !model.busy) { Text("Refresh outbox") }
     LazyColumn(Modifier.fillMaxSize()) {
-        if (model.outbox.isEmpty() && !model.busy) item {
+        if (model.outbox.isEmpty() && model.pendingChanges.isEmpty() && !model.busy) item {
             Text("Outbox is empty", Modifier.padding(20.dp))
         }
         items(model.outbox) { item ->
@@ -685,6 +704,24 @@ private fun Outbox(model: MailModel, back: () -> Unit) {
             }
             HorizontalDivider()
         }
+        if (model.pendingChanges.isNotEmpty()) item {
+            Text("Pending mail changes", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+        }
+        items(model.pendingChanges) { change ->
+            val id = change.getLong("id")
+            val state = change.string("state")
+            Column(Modifier.padding(16.dp)) {
+                Text(change.string("subject").ifBlank { change.string("folder") }, style = MaterialTheme.typography.titleMedium)
+                Text("${change.string("op")} · $state")
+                if (change.string("error").isNotBlank()) Text(change.string("error"))
+                Row {
+                    TextButton(onClick = { model.retryChange(id) }, enabled = !model.busy) { Text("Retry change") }
+                    TextButton(onClick = { model.discardChange(id) }, enabled = !model.busy) { Text("Discard change") }
+                }
+            }
+            HorizontalDivider()
+        }
+
     }
 }
 
