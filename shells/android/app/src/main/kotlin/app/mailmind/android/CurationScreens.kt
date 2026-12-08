@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -17,12 +18,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 @Composable
@@ -32,9 +36,16 @@ internal fun RulesScreen(model: MailModel) {
     var query by rememberSaveable { mutableStateOf("") }
     var markRead by rememberSaveable { mutableStateOf(false) }
     var star by rememberSaveable { mutableStateOf(false) }
+    var shelfPreview by remember { mutableStateOf<JSONObject?>(null) }
     val books = model.rules
     val token = address.trim()
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        state = list,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         item {
             Text("Sender rules", style = MaterialTheme.typography.titleMedium)
             MailField(address, { address = it }, "Sender address or domain")
@@ -49,9 +60,15 @@ internal fun RulesScreen(model: MailModel) {
             MailField(hours, { hours = it }, "Shelf life in hours (0 clears)", KeyboardType.Number)
             val lifetime = hours.toIntOrNull()?.takeIf { it >= 0 }
             TextButton(
-                onClick = { model.changeRule(token, "expire", lifetime) },
+                onClick = {
+                    when (lifetime) {
+                        null -> Unit
+                        0 -> model.changeRule(token, "expire", 0)
+                        else -> model.previewShelfLife(token, lifetime) { shelfPreview = it }
+                    }
+                },
                 enabled = token.isNotBlank() && lifetime != null && !model.busy,
-            ) { Text("Save shelf life") }
+            ) { Text(if (lifetime == 0) "Clear shelf life" else "Preview shelf life") }
         }
         for ((key, title) in listOf(
             "keep_senders" to "Kept senders",
@@ -74,6 +91,11 @@ internal fun RulesScreen(model: MailModel) {
             items(shelfLives.keys().asSequence().toList().sorted()) { sender ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("$sender · ${shelfLives.optInt(sender)} hours", Modifier.weight(1f))
+                    TextButton(onClick = {
+                        address = sender
+                        hours = shelfLives.optInt(sender).toString()
+                        scope.launch { list.animateScrollToItem(0) }
+                    }, enabled = !model.busy) { Text("Change") }
                     TextButton(onClick = { model.changeRule(sender, "expire", 0) }, enabled = !model.busy) { Text("Clear") }
                 }
             }
@@ -108,6 +130,26 @@ internal fun RulesScreen(model: MailModel) {
                     enabled = !model.busy,
                 ) { Text("Remove") }
             }
+        }
+    }
+    shelfPreview?.let { preview ->
+        Picker("Preview shelf life", { if (!model.busy) shelfPreview = null }) {
+            val count = preview.getInt("count")
+            val duration = preview.getInt("hours")
+            val sender = preview.getString("token")
+            Text("Mail from $sender will move from Inbox to Trash after $duration hours.")
+            Text(if (count == 1) "1 message matches now." else "$count messages match now.")
+            for (mail in preview.objects("examples")) {
+                Text(mail.string("subject").ifBlank { "(No subject)" }, style = MaterialTheme.typography.bodyMedium)
+            }
+            for (account in preview.objects("results").filter { it.string("error").isNotBlank() }) {
+                Text("Couldn’t check ${account.string("account")}.", color = MaterialTheme.colorScheme.error)
+            }
+            model.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            TextButton(
+                onClick = { model.changeRule(sender, "expire", duration) { shelfPreview = null } },
+                enabled = !model.busy,
+            ) { Text("Save shelf life") }
         }
     }
 }
