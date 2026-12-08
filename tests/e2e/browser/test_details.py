@@ -712,7 +712,7 @@ def test_mail_back_from_snooze_says_so_where_no_list_shows_it(page, app, world):
     page.pw.add_init_script(STREAM)
     opened(page)
     stream_open(page)
-    with page.pw.expect_request("**/api/view/open"):    # the list is opened again: the event was heard here
+    with page.pw.expect_request("**/api/view/changed"):   # the list hears it from its view: the event was heard here
         wake(app, minutes=11)
     expect(page.locator("#newPill")).to_have_count(0)     # it's on the list you're looking at
     page.locator("#search").fill("from:lin")
