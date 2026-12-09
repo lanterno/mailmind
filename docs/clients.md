@@ -32,6 +32,9 @@ contract's windowing (`ListView`) and its rows (`MessageRow`, typed in the page 
 `web/src/lib/core.ts`), so a field added to `MessageRow` reaches the page as it reaches the other shells. They are not
 yet a carrier of their own: the page asks the routes, not `wire`'s requests, and the schema document says the same
 row (`ViewRow`), which `web/src/lib/core.test.ts` holds to `MessageRow`.
+The page's commands go the same way (`/api/command/*`): the contract's `Command`, typed in the page by the same ts-rs
+types, which the server runs, over HTTP; `web/src/lib/core.test.ts` holds each command's body to the one its route's
+schema says. A session over a store alone reaches no mail server, so neither `wire` nor `mm-ffi` carries a command yet.
 
 The Mac, iPhone, iPad and Android apps run the mail engine in their own process. `mm-host` runs `mm-server`'s `App`, and
 `mm-ffi`'s `CoreHost` hands Swift the response and event stream. The native mailbox and reader call the mail routes
@@ -172,7 +175,8 @@ it replaced was removed, and with it the Python command line. How a slice is bui
 
 ## Step 5: the page on the core's views
 
-The page moves from asking routes to holding the core's views, screen by screen, starting with the message list (#90).
+The page moves from asking routes to holding the core's views and sending its commands, screen by screen, starting
+with the message list (#90).
 What is built:
 
 - **A view reads its rows from a source.** `mm_app::ListView` is generic over its rows and reads them through a
@@ -249,10 +253,26 @@ What is built:
   a message sent (`compose.ts`'s `draftsChanged` and `sent`) and the Outbox's retry or discard still open the lists
   again: the open's catch-up sync (`FolderSyncs::on_open`) is what brings in the draft's new copy, the sent one or a
   move put back, which the view, hearing the change before that sync, would not yet see.
+- **The page files, marks and snoozes mail through the contract's commands** (`mm_app::Command`, `features/mailbox/actions.ts`).
+  A command names mail as a shell holds it: a copy by its key, folder and uid (`Copy`), a row as a copy and whether it
+  stands for its conversation (`Marked`), a conversation by its account and thread. `file` files rows by a verb as one
+  (`Filing`: archive, trash or junk, which takes a row's own message alone), `move` takes them to a folder a person
+  picked, `flag` sets a mark on a copy or takes it off (`Flag`: seen or flagged), and `snooze` and `unsnooze` hide mail
+  until a preset or a time and wake it, about a conversation or copies (`Snoozed`, `When`). The page sends each to
+  `/api/command/<command>` (`actions.ts`'s `command`, which takes a `Command`), its body the command's other fields as
+  the contract writes them, and the server runs it
+  (`routes::commands::run`): filing and marks through the Mailbox's filing, so through `MailCommands` and its gates,
+  and a snooze through Attention's, answering what the use case answers, once the change is accepted. One row, or the
+  conversation it stands for, is a `file` or `move` of one row (`Filing::file_many`, `Filing::move_many`), so one
+  message and marked rows go the same way. The contract's closed sets are the use cases' (`FILING_VERBS`,
+  `FLAG_NAMES`, `PRESETS`), which a test holds them to. The routes the page asked before (`/api/archive`,
+  `/api/thread/*`, `/api/bulk/*`, `/api/seen`, `/api/flag`, `/api/snooze`, `/api/unsnooze`) stay, for the Mac and
+  Android apps.
 
 What is left is ROADMAP's: the page's rows are `MessageRow`, but they reach it over its routes rather than through a
-carrier of the contract's (`wire`); a conversation in the reader is still read whole through `/api/thread`; and the
-commands and the other screens still go through their routes.
+carrier of the contract's (`wire`), its commands go over HTTP rather than through one either, a conversation in the
+reader is still read whole through `/api/thread`, and the other commands (mute, Reply Later, follow-ups, Undo and the
+tray) and the other screens still go through their routes.
 
 ## The six questions
 

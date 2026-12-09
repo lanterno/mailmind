@@ -11,7 +11,8 @@ places only. `/api/events` opens with `hello{build}` (`HELLO` in `mm-server/src/
 restart changes. A tab that loaded another offers a reload (`newBuild` in `app/realtime.ts`). `web/src` is strict TypeScript, and its API client
 is `lib/api/client.ts`, typed by `lib/api/types.ts` from the routes' schemas. A held list's rows are the core's contract's
 (`MessageRow`), typed by `lib/core.ts` from the TypeScript `just web gen` writes from `mm-app` (ts-rs), which
-`lib/core.test.ts` holds to the schema document's `ViewRow`. Where you are lives in the URL
+`lib/core.test.ts` holds to the schema document's `ViewRow`; and so is what it asks of mail (`Command`: filing, marks and
+snooze, `features/mailbox/actions.ts`'s `command`), each command's body held there to its route's. Where you are lives in the URL
 (`app/route.ts`: a `ListSource` and what is open), and code outside React reads it through `currentRoute()`, never from
 `location` itself. A URL names nothing of a person's ([At rest](security.md#at-rest)): `pathOf` writes a route that holds an
 address, a folder, a search, a topic or an opened message as a place, `/p/<id>`, with a random id made in the page and kept
@@ -44,8 +45,8 @@ and `limits.gen.ts`, saying to run `just gen-api`. The API's schema document is 
 (nothing writes it: a route or a schema that changes is changed there, by hand, with the server's own reading of the request in
 `mm-server/src/body.rs`), and openapi-typescript writes
 `schema.gen.ts` from it. `limits.gen.ts`, `LIMITS`, is what `mailmind-server page-limits` prints (`mm-server/src/page_limits.rs`): each
-limit the page holds a person to before it asks (what one message's files may come to, the rows one `/api/bulk/file` names, the copies one
-`/api/snooze` names, the length of an instruction for a drafted reply, the shortest and longest Undo Send's window may be set to, the most the AI's daily limit may be set to), as the constant its use case enforces. A send's own window comes on its answer (`undo_seconds`), and what each preference is with nothing said is `PAGE_PREFERENCE_DEFAULTS`. They are a build's, as the types are, so nothing serves them
+limit the page holds a person to before it asks (what one message's files may come to, the rows one `/api/command/file` names, the copies one
+`/api/command/snooze` names, the length of an instruction for a drafted reply, the shortest and longest Undo Send's window may be set to, the most the AI's daily limit may be set to), as the constant its use case enforces. A send's own window comes on its answer (`undo_seconds`), and what each preference is with nothing said is `PAGE_PREFERENCE_DEFAULTS`. They are a build's, as the types are, so nothing serves them
 and nothing waits for them to load. Run `just gen-api` when the schema document or a limit changes, and review the diff, in a
 commit of its own. `lib/api/types.ts` reads the types by path: `GetAnswers` and `PostAnswers`, each a route's JSON answer at 200 (a
 file, a document or a stream has none), `PostBodies`, and `AnyOf`, a union read field by field for code that takes each of its shapes as

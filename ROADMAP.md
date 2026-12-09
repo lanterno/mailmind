@@ -53,13 +53,18 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   `onScreen`), each Inbox tab is a view of its own (`HeldList.only`, keeping the copy open in the reader, with every
   tab's count), and a list on screen hears a change from its view (`data.ts`'s `listsChanged`) rather than opening
   again, but for a draft saved, a message sent and the Outbox's retry or discard (`compose.ts`'s `draftsChanged` and
-  `sent`, `Outbox.tsx`), which still open it again, as the open's catch-up sync brings in the new copy. Left, in order:
-  have the server read again the folder a draft, a sent message or a move put back lands in, so those too are heard;
-  carry the views to the page through `wire`'s requests (opening a held list with its tab and kept copy, hearing a
-  change) rather than `/api/view/*`; then a conversation in the reader (`ConversationView`'s `useThread`, still read
-  whole through `/api/thread`: its rows would be `MessageRow`, which says nothing yet of whether a message was
-  answered, nor which is the one a reply answers, `reply_key`), the commands (filing, flags, snooze: `mm-app` has none
-  yet), the other screens, and the Mac app's lists (`Lists.swift`), which still ask the routes.
+  `sent`, `Outbox.tsx`), which still open it again, as the open's catch-up sync brings in the new copy. The page files,
+  moves, marks and snoozes mail through the contract's commands (`mm_app::Command`, which the server runs at
+  `/api/command/*` through the Mailbox's filing and Attention's snoozing), over HTTP too: neither `mm_app::wire` nor
+  `mm-ffi` carries a command, since a `Session` over a store alone reaches no mail server. Left, in order: have the
+  server read again the folder a draft, a sent message or a move put back lands in, so those too are heard; carry the
+  views to the page through `wire`'s requests (opening a held list with its tab and kept copy, hearing a change) rather
+  than `/api/view/*`; then a conversation in the reader (`ConversationView`'s `useThread`, still read whole through
+  `/api/thread`: its rows would be `MessageRow`, which says nothing yet of whether a message was answered, nor which is
+  the one a reply answers, `reply_key`), the other commands (mute and unmute, Reply Later, a follow-up dismissed, Undo
+  and the tray's Retry and Discard, which `actions.ts` still sends to their routes), the other screens, and the Mac and
+  Android apps' lists and filing (`Lists.swift`, `MailClient.kt`), which still ask the routes (`/api/archive`,
+  `/api/bulk/*`, `/api/flag` and the rest, which stay until they don't).
 
 ## The clients
 
