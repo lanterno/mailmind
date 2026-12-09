@@ -120,7 +120,8 @@ function forgetScrolled(qc: QueryClient, list: readonly unknown[]) {
 const QUIET: Sync = { syncing: false, syncFailed: false, catchingUp: false };
 
 // The held lists whose view is to hear that its list may have changed, by their query's key, and the list and the copy open
-// in the reader each was last shown with, which it opens again with where its view is gone.
+// in the reader each is shown with now, which a tab's view holds where it stands as it hears a change, and which it opens
+// again with where its view is gone.
 const heard = new Set<string>();
 const openers = new Map<string, { list: HeldList; kept: Copy | null }>();
 
@@ -172,10 +173,11 @@ function ask(qc: QueryClient, key: readonly unknown[], k: string): Promise<void>
 }
 
 // What moved of the held list at `key` once its view `held` heard the change, taken on the rows the page holds as it lands,
-// with how many each tab holds now. Where the view is gone, or what moved no longer lines up with what the page holds, the
-// list is read again: opened afresh at the window it shows.
-async function hear(qc: QueryClient, key: readonly unknown[], held: Held) {
-  const said = await changesOf(held.view);
+// with how many each tab holds now, a tab holding the copy open in the reader now where it stands. Where the view is gone,
+// or what moved no longer lines up with what the page holds, the list is read again: opened afresh at the window it shows.
+async function hear(qc: QueryClient, key: readonly unknown[], k: string, held: Held) {
+  const opener = openers.get(k);
+  const said = await changesOf(held.view, opener?.list.only ? opener.kept : null);
   const now = qc.getQueryData<ListData>(key);
   if (!isHeld(now) || now.view !== held.view) return;
   const next = said === GONE ? null : taken(now, said.batch, now.asked);
@@ -192,7 +194,7 @@ async function serve(qc: QueryClient, key: readonly unknown[], k: string) {
       const held = qc.getQueryData<ListData>(key);
       if (!isHeld(held)) return void heard.delete(k);
       if (heard.delete(k)) {
-        await hear(qc, key, held);
+        await hear(qc, key, k, held);
         continue;
       }
       const asked = wanted.get(k);
@@ -256,6 +258,11 @@ export function useMessages(source: ListSource | null, grouped: boolean, only: V
   // Left for another list (not refreshed in place, nor another of its tabs), a held list forgets where it was scrolled.
   const listNow = JSON.stringify(["messages", ...sourceKey(source)]);
   useEffect(() => () => forgetScrolled(qc, JSON.parse(listNow) as unknown[]), [qc, listNow]);
+  // The copy open in the reader now, which the list's view holds where it stands as it hears a change: the reader moves
+  // on without the list opening again.
+  useEffect(() => {
+    if (held) openers.set(JSON.stringify(heldKey), { list: held, kept });
+  });
   const view = useQuery({
     queryKey: heldKey,
     enabled: enabled && held !== null,

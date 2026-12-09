@@ -149,8 +149,8 @@ export async function windowOf(view: number, first: number, count: number): Prom
 }
 
 // What moved of the rows the page holds once `view` heard its list change (null where nothing did), and how many rows each
-// tab holds now where it is one.
-export async function changesOf(view: number): Promise<{ batch: Batch | null; counts: ViewTabCounts | null } | typeof GONE> {
-  const a = await orGone(view, () => post("/api/view/changed", { view }));
+// tab holds now where it is one. `kept` is the copy open in the reader now, which a tab holds where it stands.
+export async function changesOf(view: number, kept: Copy | null = null): Promise<{ batch: Batch | null; counts: ViewTabCounts | null } | typeof GONE> {
+  const a = await orGone(view, () => post("/api/view/changed", { view, ...(kept ? { keep: copyOf(kept) } : {}) }));
   return a === GONE ? GONE : { batch: a.batch ?? null, counts: a.counts ?? null };
 }
