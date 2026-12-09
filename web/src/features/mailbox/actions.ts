@@ -1,5 +1,6 @@
 // What you can do to a message from anywhere: the list, the reader, the keyboard. Filing hides the row at once and
-// asks the server; an answer of no, or no answer, puts it back and says so.
+// asks the server; an answer of no, or no answer, puts it back and says so. Filing, marks and snooze are the core's
+// commands (`/api/command/*`, mm_app's `Command`), each naming mail as the page holds it: a copy, or a conversation.
 import type { QueryClient } from "@tanstack/react-query";
 import { get, post, refusalOf } from "../../lib/api/client";
 import { LIMITS } from "../../lib/api/limits.gen";
@@ -136,15 +137,16 @@ export async function act<R extends object>(qc: QueryClient, { rows, after, call
   }
 }
 
+// One message, or the conversation its row stands for, filed by a verb: the `file` command, of one row. Junk takes only the
+// message, never its conversation.
 export function fileRow(qc: QueryClient, kind: Filing, row: Copy, whole: boolean, after: Route | null, from?: "card") {
   const { verb, act: doing } = WORDS[kind];
   const card = from === "card" ? FROM_A_CARD[kind] : undefined;
-  const path = whole && kind !== "junk" ? (`/api/thread/${kind}` as const) : (`/api/${kind}` as const);
   const n = (r: Answer) => r.count || 1;
   return act(qc, {
     rows: [copyId(row)],
     after,
-    call: () => post(path, copyOf(row)),
+    call: () => post("/api/command/file", { verb: kind, rows: [{ ...copyOf(row), whole: whole && kind !== "junk" }] }),
     say: (r) => {
       const said = filedWords(verb, r);
       return card && said === verb ? card.said : said;
@@ -160,7 +162,7 @@ export function moveRow(qc: QueryClient, to: string, label: string, row: Copy, w
   return act(qc, {
     rows: [copyId(row)],
     after,
-    call: () => post(whole ? "/api/thread/move" : "/api/move", { ...copyOf(row), to }),
+    call: () => post("/api/command/move", { to, rows: [{ ...copyOf(row), whole }] }),
     say: (r) => filedWords("Moved", r, label),
     undoLabel: (r) => (r.undoable ? (n(r) > 1 ? `Moved ${n(r)}` : "Moved") : null),
     fail: (why) => `Couldn’t move${why ? `: ${why}` : ""}`,
@@ -174,12 +176,16 @@ export type Target = OneTarget | { copies: Copy[] };
 
 export type Snoozing = { preset: SnoozePreset } | { until: string };
 
+// What a snooze or an unsnooze is about, as its command names it: a whole conversation, or copies (one, or those marked).
+const about = (target: Target) =>
+  "copies" in target ? { copies: target.copies.map(copyOf) } : "key" in target ? { copies: [copyOf(target)] } : { account: target.account, thread_id: target.thread_id };
+
 // Marked copies go as many requests as the server's limit on one asks, under one undo group, as filing's do: one z brings
 // them all back. A request that fails says how many stayed; when none went, it says why, as one request would.
 export function snooze(qc: QueryClient, target: Target, when: Snoozing, rows: string[], after: Route | null) {
   const fail = (why: string) => `Couldn’t snooze${why ? `: ${why}` : ""}`;
   if (!("copies" in target)) {
-    return act(qc, { rows, after, call: () => post("/api/snooze", { ...target, ...when }), say: () => "Snoozed", undoLabel: () => "Snoozed", fail });
+    return act(qc, { rows, after, call: () => post("/api/command/snooze", { ...about(target), ...when }), say: () => "Snoozed", undoLabel: () => "Snoozed", fail });
   }
   const { copies } = target, group = undoGroup();
   let failed = 0;
@@ -191,7 +197,7 @@ export function snooze(qc: QueryClient, target: Target, when: Snoozing, rows: st
       for (let at = 0; at < copies.length; at += LIMITS.snooze_copies) {
         const chunk = copies.slice(at, at + LIMITS.snooze_copies);
         try {
-          await post("/api/snooze", { copies: chunk, ...when, undo_group: group });
+          await post("/api/command/snooze", { ...about({ copies: chunk }), ...when, undo_group: group });
         } catch (e) {
           first ??= e;
           failed += chunk.length;
@@ -207,7 +213,7 @@ export function snooze(qc: QueryClient, target: Target, when: Snoozing, rows: st
 }
 
 export function unsnooze(qc: QueryClient, target: Target, rows: string[], after: Route | null) {
-  return act(qc, { rows, after, call: () => post("/api/unsnooze", target), say: () => "Unsnoozed", fail: () => "Couldn’t unsnooze" });
+  return act(qc, { rows, after, call: () => post("/api/command/unsnooze", about(target)), say: () => "Unsnoozed", fail: () => "Couldn’t unsnooze" });
 }
 
 export function mute(qc: QueryClient, target: OneTarget, rows: string[], after: Route | null) {
@@ -250,8 +256,7 @@ export async function bulk(qc: QueryClient, verb: BulkVerb, rows: Row[], isWhole
     let failed = 0;
     for (const r of rows) {
       try {
-        if (verb === "star") await post("/api/flag", { ...copyOf(r), flag: "flagged", on: true });
-        else await post("/api/seen", { ...copyOf(r), seen: verb === "read" });
+        await post("/api/command/flag", verb === "star" ? { ...copyOf(r), flag: "flagged", on: true } : { ...copyOf(r), flag: "seen", on: verb === "read" });
       } catch (e) {
         if (refusedReadOnly(e)) {   // read only refuses every one of them alike: none changed
           toast(READ_ONLY_REFUSED);
@@ -291,7 +296,7 @@ export async function bulk(qc: QueryClient, verb: BulkVerb, rows: Row[], isWhole
   }
   const said = (n: number) => `${WORDS[verb].verb} ${n}`;
   await inChunks(qc, rows, after, { said, undo: said, couldnt: `Couldn’t ${WORDS[verb].act}` }, (chunk) =>
-    post("/api/bulk/file", { verb, rows: chunk.map((r) => ({ ...copyOf(r), whole: isWhole(r) })), undo_group: group }));
+    post("/api/command/file", { verb, rows: chunk.map((r) => ({ ...copyOf(r), whole: isWhole(r) })), undo_group: group }));
 }
 
 // Marked rows of one account to a folder of its own that a person picked.
@@ -299,12 +304,12 @@ export async function moveMarked(qc: QueryClient, to: string, label: string, row
   clearMarks();
   const group = undoGroup();
   await inChunks(qc, rows, after, { said: (n) => `Moved ${n} to ${label}`, undo: (n) => `Moved ${n}`, couldnt: "Couldn’t move" }, (chunk) =>
-    post("/api/bulk/move", { to, rows: chunk.map((r) => ({ ...copyOf(r), whole: isWhole(r) })), undo_group: group }));
+    post("/api/command/move", { to, rows: chunk.map((r) => ({ ...copyOf(r), whole: isWhole(r) })), undo_group: group }));
 }
 
 // As many requests as what one may file allows, each saying how its rows went. A request that fails counts all of its rows,
 // unless read only refused it, which it does to all of them.
-async function inChunks(qc: QueryClient, rows: Row[], after: Route | null, words: { said: (n: number) => string; undo: (n: number) => string; couldnt: string }, send: (chunk: Row[]) => Promise<PostAnswers["/api/bulk/file"]>) {
+async function inChunks(qc: QueryClient, rows: Row[], after: Route | null, words: { said: (n: number) => string; undo: (n: number) => string; couldnt: string }, send: (chunk: Row[]) => Promise<PostAnswers["/api/command/file"]>) {
   const ids = rows.map((r) => r.id);
   let failed = 0, partial = false, undoable = false;
   await act(qc, {
@@ -367,7 +372,7 @@ async function markRow(qc: QueryClient, row: Copy, shows: Partial<Row>, was: Par
 
 export function setStar(qc: QueryClient, row: Copy & Pick<Row, "flagged">, copies: () => Promise<Copy[]> | Copy[] = () => [row]) {
   const on = !row.flagged;
-  return markRow(qc, row, { flagged: on }, { flagged: !on }, copies, (c) => post("/api/flag", { ...copyOf(c), flag: "flagged", on }), on ? "Starred" : "Unstarred", "Couldn’t star");
+  return markRow(qc, row, { flagged: on }, { flagged: !on }, copies, (c) => post("/api/command/flag", { ...copyOf(c), flag: "flagged", on }), on ? "Starred" : "Unstarred", "Couldn’t star");
 }
 
 // A conversation's row sums its members: it reads as read when none is unread, and as starred when any is. So marking it
@@ -388,7 +393,7 @@ export const cancelDwell = () => clearTimeout(dwell);
 async function markSeen(qc: QueryClient, copy: Copy, seen: boolean): Promise<string | null> {
   patchRow(qc, copy, { seen });
   try {
-    await post("/api/seen", { ...copyOf(copy), seen });
+    await post("/api/command/flag", { ...copyOf(copy), flag: "seen", on: seen });
     void qc.invalidateQueries({ queryKey: ["folders"] });
     return null;
   } catch (e) {
@@ -417,5 +422,5 @@ export async function markUnread(qc: QueryClient, copy: Copy) {
 export function seenRow(qc: QueryClient, row: Row, whole: boolean, open: boolean) {
   if (open) cancelDwell();
   const seen = !row.seen;
-  return markRow(qc, row, { seen }, { seen: !seen }, whole && seen ? async () => (await membersOf(row)).filter((m) => !m.seen) : () => [row], (c) => post("/api/seen", { ...copyOf(c), seen }), seen ? "Marked read" : "Marked unread", "Couldn’t update");
+  return markRow(qc, row, { seen }, { seen: !seen }, whole && seen ? async () => (await membersOf(row)).filter((m) => !m.seen) : () => [row], (c) => post("/api/command/flag", { ...copyOf(c), flag: "seen", on: seen }), seen ? "Marked read" : "Marked unread", "Couldn’t update");
 }
