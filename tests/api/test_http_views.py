@@ -1,5 +1,6 @@
 """The page's lists held as the core's views, over HTTP (`/api/view/open`, `/api/view/visible`, `/api/view/close`): a
-folder of one account or every account's Inbox, its rows those its route lists, in the order they had as it opened (mail
+folder of one account or every account's Inbox, its rows those its route lists, each as the contract's row
+(`mm_app::MessageRow`, which `as_row` says a route's row as), in the order they had as it opened (mail
 that lands while it is held moves none, and a window holding a row the list no longer has is not found); the rows shown
 and a page of 50 on each side held, and only those the page lacks sent; how its folder's sync went as it opened; a view let go,
 past the 16 an App holds or from before the server started again, not found; and a window that asks too much, a view
@@ -12,9 +13,36 @@ from fixtures import world as w
 import stored as store
 
 
+def as_row(item):
+    """A route's row as the contract's row (`mm_app::MessageRow`) says the same copy: what a held list sends."""
+    return {
+        "key": item["key"], "account": item["account"], "folder": item["folder"], "uid": item["uid"],
+        "sender": (item["from_name"] or "").strip() or (item["from_addr"] or "").strip(),
+        "sender_address": (item["from_addr"] or "").strip(),
+        "sent_to": [{"name": p["name"], "address": p["addr"]} for p in item["sent_to"]], "sent_to_more": item["sent_to_more"],
+        "subject": item["subject"], "snippet": " ".join(item["snippet"].split())[:140], "date": item["ts"] or 0,
+        "when": item["when"], "unread": not item["seen"], "flagged": item["flagged"], "attachment": item["has_attach"],
+        "junk": item["is_junk"], "thread": item["thread_id"] or "", "count": item.get("count", 1),
+        "thread_count": item.get("thread_count") or item.get("count", 1), "needs_you": item["needs_you"],
+        "reply_worthy": item["reply_worthy"], "action": item["action"].strip(), "summary": item["summary"],
+        "bucket": item["bucket"] or None,
+    }
+
+
+def as_rows(answer):
+    """A list route's answer, its rows as the contract's."""
+    return {**answer, "items": [as_row(item) for item in answer["items"]]}
+
+
 def listed(app, account, folder, grouped=False):
+    """A folder's rows as its route lists them, each as the contract's row."""
     group = "&group=thread" if grouped else ""
-    return app.get(f"/api/messages?account={account}&folder={quote(folder)}&limit=500{group}").json
+    return as_rows(app.get(f"/api/messages?account={account}&folder={quote(folder)}&limit=500{group}").json)
+
+
+def inboxes(app):
+    """Every account's Inbox as its route lists it, each row as the contract's."""
+    return as_rows(app.get("/api/inboxes?limit=500").json)
 
 
 def opened(app, **body):
@@ -47,7 +75,7 @@ def test_a_folders_view_holds_the_rows_its_route_lists_in_its_order(app, world, 
 
 
 def test_every_accounts_inbox_is_a_view_too(app):
-    route = app.get("/api/inboxes?limit=500").json
+    route = inboxes(app)
     view = opened(app, list="inboxes", first=0, count=20)
     assert {r["account"] for r in route["items"]} >= {w.ADA, w.BEA}
     assert [rows_of(view["batch"])[i] for i in range(route["total"])] == route["items"]
@@ -102,7 +130,7 @@ def test_mail_that_lands_while_a_view_is_held_moves_none_of_its_rows(app, world,
 
 def test_every_accounts_inbox_held_moves_none_of_its_rows_as_mail_lands(app, world):
     apart(world, "held", 160)
-    before = app.get("/api/inboxes?limit=500").json
+    before = inboxes(app)
     view = opened(app, list="inboxes", first=0, count=20)
     apart(world, "late", 3)
     batch = window(app, view, 50, 20)
@@ -120,7 +148,7 @@ def test_a_conversation_mail_lands_in_keeps_its_place_and_shows_what_it_holds_no
         "ada-inbox-02-lunch-confirm.eml", Message_ID="<held-reply@example.test>", Subject=f"Re: {at['subject']}",
         Date="Mon, 02 Nov 2026 04:00:00 +0000", In_Reply_To=f"<held-{i}@example.test>", References=f"<held-none-{i}@example.test> <held-{i}@example.test>"))
     now = listed(app, w.ADA, "INBOX", grouped=True)
-    assert now["items"][0]["thread_id"] == at["thread_id"] and now["total"] == before["total"]  # its route lists it first
+    assert now["items"][0]["thread"] == at["thread"] and now["total"] == before["total"]  # its route lists it first
     row = rows_of(window(app, view, 100, 30))[120]
     assert row == now["items"][0]                       # as it stands now, at the place it had
     assert (row["count"], row["subject"]) == (2, f"Re: {at['subject']}")
@@ -225,7 +253,7 @@ def test_every_accounts_inbox_hears_mail_land_too(app, world):
     page = Page(opened(app, list="inboxes", first=0, count=20))
     apart(world, "late", 3)
     batch = page.hears(app)["batch"]
-    now = app.get("/api/inboxes?limit=500").json["items"]
+    now = inboxes(app)["items"]
     assert len(sent(batch)) == 3 and page.holds(now)
 
 
@@ -234,12 +262,12 @@ def test_a_row_read_elsewhere_is_the_only_row_sent(app, world):
     before = listed(app, w.ADA, "INBOX")
     page = Page(opened(app, list="folder", account=w.ADA, folder="INBOX", first=100, count=30))
     read = before["items"][120]
-    assert not read["seen"]
+    assert read["unread"]
     assert app.post("/api/seen", {**{k: read[k] for k in ("key", "folder", "uid")}, "seen": True}).status == 200
     batch = page.hears(app)["batch"]
     assert list(sent(batch)) == [120] and batch["moved"] == [{"from": 50, "to": 50, "count": 70},
                                                              {"from": 121, "to": 121, "count": 79}]
-    assert page.rows[120]["seen"] and page.rows[120]["key"] == read["key"]
+    assert not page.rows[120]["unread"] and page.rows[120]["key"] == read["key"]
     assert page.holds(listed(app, w.ADA, "INBOX")["items"])
 
 
@@ -293,7 +321,7 @@ def test_a_tab_hears_its_rows_and_every_tabs_count_change(app, world):
     inbox = {"list": "folder", "account": w.ADA, "folder": "INBOX"}
     view = opened(app, **inbox, only="unread", first=0, count=50)
     page = Page(view)
-    read = next(r for r in whole if not r["seen"])
+    read = next(r for r in whole if r["unread"])
     assert app.post("/api/seen", {**{k: read[k] for k in ("key", "folder", "uid")}, "seen": True}).status == 200
     said = page.hears(app)
     assert said["counts"] == {**view["counts"], "unread": view["counts"]["unread"] - 1}
@@ -304,14 +332,14 @@ def test_a_tab_hears_its_rows_and_every_tabs_count_change(app, world):
 
 def test_a_tab_hears_the_copy_open_in_the_reader_stay_where_it_stands(app, world):
     whole = listed(app, w.ADA, "INBOX")["items"]
-    read = next(r for r in whole if not r["seen"])
+    read = next(r for r in whole if r["unread"])
     keep = {k: read[k] for k in ("key", "folder", "uid")}
     page = Page(opened(app, list="folder", account=w.ADA, folder="INBOX", only="unread", keep=keep, first=0, count=50))
     at = next(i for i, r in page.rows.items() if r["key"] == read["key"])
     assert app.post("/api/seen", {**keep, "seen": True}).status == 200
     batch = page.hears(app, keep)["batch"]
     assert [(r["first"], len(r["rows"])) for r in batch["ranges"]] == [(at, 1)]
-    assert page.rows[at]["key"] == read["key"] and page.rows[at]["seen"]
+    assert page.rows[at]["key"] == read["key"] and not page.rows[at]["unread"]
 
 
 def copy(row):
@@ -321,7 +349,7 @@ def copy(row):
 
 def test_a_tab_hears_a_change_holding_the_copy_open_in_the_reader_now_not_the_one_open_as_it_opened(app, world):
     whole = listed(app, w.ADA, "INBOX")["items"]
-    first, then = [r for r in whole if not r["seen"]][:2]
+    first, then = [r for r in whole if r["unread"]][:2]
     page = Page(opened(app, list="folder", account=w.ADA, folder="INBOX", only="unread", keep=copy(first), first=0, count=50))
     # The reader moves on from `first` to `then`, without the list opening again, and `then` is read.
     assert app.post("/api/seen", {**copy(first), "seen": True}).status == 200
@@ -462,9 +490,9 @@ def test_a_tab_holds_only_the_rows_it_shows_in_the_lists_order_and_counts_every_
     whole = listed(app, w.ADA, "INBOX", grouped)["items"]
     inbox = {"list": "folder", "account": w.ADA, "folder": "INBOX", "grouped": grouped}
     counts = {"everything": len(whole), "needs_you": sum(r["needs_you"] for r in whole),
-              "unread": sum(not r["seen"] for r in whole)}
+              "unread": sum(r["unread"] for r in whole)}
     assert counts["needs_you"] >= 2 and 0 < counts["unread"] < len(whole)
-    for only, shows in (("needs_you", lambda r: r["needs_you"]), ("unread", lambda r: not r["seen"]),
+    for only, shows in (("needs_you", lambda r: r["needs_you"]), ("unread", lambda r: r["unread"]),
                         ("everything", lambda r: True)):
         view = opened(app, **inbox, only=only)
         assert view["counts"] == counts, only
@@ -474,28 +502,28 @@ def test_a_tab_holds_only_the_rows_it_shows_in_the_lists_order_and_counts_every_
 
 
 def test_every_accounts_inbox_holds_a_tab_too(app, world):
-    whole = app.get("/api/inboxes?limit=500").json["items"]
-    assert everything(app, list="inboxes", only="unread") == [r for r in whole if not r["seen"]]
-    assert {r["account"] for r in whole if not r["seen"]} >= {w.ADA, w.BEA}
+    whole = inboxes(app)["items"]
+    assert everything(app, list="inboxes", only="unread") == [r for r in whole if r["unread"]]
+    assert {r["account"] for r in whole if r["unread"]} >= {w.ADA, w.BEA}
 
 
 @pytest.mark.parametrize("grouped", [False, True])
 def test_the_copy_open_in_the_reader_keeps_its_place_in_a_tab_it_no_longer_fits(app, world, grouped):
     whole = listed(app, w.ADA, "INBOX", grouped)["items"]
-    read = next(r for r in whole if r["seen"])
+    read = next(r for r in whole if not r["unread"])
     keep = {k: read[k] for k in ("key", "folder", "uid")}
     inbox = {"list": "folder", "account": w.ADA, "folder": "INBOX", "grouped": grouped}
-    assert everything(app, **inbox, only="unread", keep=keep) == [r for r in whole if not r["seen"] or r == read]
+    assert everything(app, **inbox, only="unread", keep=keep) == [r for r in whole if r["unread"] or r == read]
     view = opened(app, **inbox, only="unread", keep=keep)
     assert view["counts"]["unread"] == view["total"] - 1         # counted as the tab counts it, the kept copy left out
 
 
 def test_a_copy_kept_in_the_reader_and_already_in_its_tab_is_held_once(app):
     whole = listed(app, w.ADA, "INBOX")["items"]
-    unread = next(r for r in whole if not r["seen"])
+    unread = next(r for r in whole if r["unread"])
     shown = everything(app, list="folder", account=w.ADA, folder="INBOX", only="unread",
                        keep={k: unread[k] for k in ("key", "folder", "uid")})
-    assert shown == [r for r in whole if not r["seen"]]
+    assert shown == [r for r in whole if r["unread"]]
 
 
 @pytest.mark.parametrize("body", [
