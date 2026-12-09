@@ -27,9 +27,11 @@ The contract is `mm_app`'s, and it reaches a shell one of three ways:
   (`mm-daemon`). Their TypeScript comes from the core through ts-rs (`just web gen`).
 - A contract change starts in `mm-app`, then reaches every carrier in the same change.
 
-The page's lists held as views over HTTP (`/api/view/*`, [step 5](#step-5-the-page-on-the-cores-views)) are a stopgap,
-not a carrier: they share the contract's windowing (`ListView`), but their rows are the routes' JSON rather than
-`MessageRow`, so a change to `MessageRow` does not reach the page yet.
+The page's lists held as views over HTTP (`/api/view/*`, [step 5](#step-5-the-page-on-the-cores-views)) carry the
+contract's windowing (`ListView`) and its rows (`MessageRow`, typed in the page by the same ts-rs types,
+`web/src/lib/core.ts`), so a field added to `MessageRow` reaches the page as it reaches the other shells. They are not
+yet a carrier of their own: the page asks the routes, not `wire`'s requests, and the schema document says the same
+row (`ViewRow`), which `web/src/lib/core.test.ts` holds to `MessageRow`.
 
 The Mac, iPhone, iPad and Android apps run the mail engine in their own process. `mm-host` runs `mm-server`'s `App`, and
 `mm-ffi`'s `CoreHost` hands Swift the response and event stream. The native mailbox and reader call the mail routes
@@ -188,8 +190,12 @@ What is built:
   Inbox as one, as one row a conversation when grouped. `POST /api/view/open` opens one (the rows it has, how its
   folder's sync went as it opened, and the first window's batch when the body names one), `/api/view/visible` answers a
   window with the rows the page lacks (null when it lacks none), and `/api/view/close` lets one go. The rows are the
-  Mailbox's own (`Lists::open_held`, `Lists::held_rows`), the rows `/api/messages` and `/api/inboxes` list, as their
-  JSON: `ListView<serde_json::Value>`, not `MessageRow`. A view takes its list's order as it opens, as a session's own
+  Mailbox's own (`Lists::open_held`, `Lists::held_rows`), the rows `/api/messages` and `/api/inboxes` list, each as
+  the contract's row: `ListView<MessageRow>`, made by `MessageRow::listed` from the columns the Mailbox reads of a copy
+  and its verdict, with how long ago it came in the person's zone (`when`). A session's own lists make their rows the
+  same way, from the same columns (`mm_store::Store::rows`), with `when` left to the shell, which knows the clock. So
+  a row says the same in every shell: the copy it is, its sender and whom it went to, its conversation's sums and
+  what the AI's verdict asks. A view takes its list's order as it opens, as a session's own
   list does (`mm_mailbox::ports::Order`: each copy, or each conversation by its account and thread), and reads each
   window by those places, each row as it stands now: mail that lands while it is held moves none of its rows until the
   view hears of it, and a conversation new mail lands in keeps its place and shows what it holds now.
@@ -228,8 +234,9 @@ What is built:
   again: the open's catch-up sync (`FolderSyncs::on_open`) is what brings in the draft's new copy, the sent one or a
   move put back, which the view, hearing the change before that sync, would not yet see.
 
-What is left is ROADMAP's: the page's rows are the routes' JSON over HTTP rather than `MessageRow` through a carrier of
-the contract's, and the other lists, the commands and the other screens still go through their routes.
+What is left is ROADMAP's: the page's rows are `MessageRow`, but they reach it over its routes rather than through a
+carrier of the contract's (`wire`), and the other lists, the commands and the other screens still go through their
+routes.
 
 ## The six questions
 
