@@ -1188,6 +1188,7 @@ version = "0.1.0"
 dependencies = [
  "mm-fixtures",
  "mm-kernel",
+ "mm-mailbox",
  "mm-store",
  "serde",
  "serde_json",
