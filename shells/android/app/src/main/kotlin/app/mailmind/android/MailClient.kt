@@ -285,10 +285,10 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
                 trash = it.string("trash").ifBlank { null },
             )
         }
-        val note = if (fields?.string("type") == "proton") {
-            "Proton Mail requires Proton Mail Bridge on a desktop computer."
-        } else result.string("note")
-        return ProviderPreset(result.string("name"), note, result.optBoolean("sure"), settings)
+        val proton = result.string("preset") == "proton"
+        val note = if (proton) "" else result.string("note")
+        val androidSettings = if (proton) AccountInput(email = email, kind = "proton") else settings
+        return ProviderPreset(result.string("name"), note, result.optBoolean("sure"), androidSettings)
     }
 
     fun searchSuggestions(query: String) = get("/api/suggest", mapOf("q" to query)).objects("items")

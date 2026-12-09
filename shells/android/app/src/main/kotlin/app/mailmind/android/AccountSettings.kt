@@ -45,7 +45,11 @@ internal fun ManageAccount(model: MailModel, account: MailAccount, back: () -> U
         )
         OutlinedTextField(
             replacement, { replacement = it }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            label = { Text(if (account.kind == "gentlemail") "Replacement API key" else "Replacement password") },
+            label = { Text(when (account.kind) {
+                    "gentlemail" -> "Replacement API key"
+                    "proton" -> "Replacement Bridge password"
+                    else -> "Replacement password"
+                }) },
             singleLine = true, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )

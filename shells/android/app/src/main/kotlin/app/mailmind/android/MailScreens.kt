@@ -381,24 +381,31 @@ private fun Accounts(
         }
         Text("Add an account", style = MaterialTheme.typography.titleMedium)
         Row {
-            TextButton(onClick = { input = input.copy(kind = "gmail", trash = null) }, enabled = input.kind != "gmail") { Text("Gmail") }
-            TextButton(onClick = { input = input.copy(kind = "imap", trash = null) }, enabled = input.kind != "imap") { Text("Other IMAP") }
+            TextButton(onClick = { input = input.copy(kind = "gmail", trash = null, password = if (input.kind == "proton") "" else input.password) }, enabled = input.kind != "gmail") { Text("Gmail") }
+            TextButton(onClick = { input = input.copy(kind = "imap", trash = null, password = if (input.kind == "proton") "" else input.password) }, enabled = input.kind != "imap") { Text("Other IMAP") }
             TextButton(
                 onClick = { input = input.copy(kind = "gentlemail", host = "", password = "", trash = null) },
                 enabled = input.kind != "gentlemail",
             ) { Text("GentleMail") }
         }
+        TextButton(
+            onClick = {
+                input = AccountInput(email = input.email, kind = "proton")
+                provider = null
+            },
+            enabled = input.kind != "proton",
+        ) { Text("Proton Mail via USB") }
         MailField(input.email, {
             input = input.copy(email = it)
             provider = null
         }, "Email address", KeyboardType.Email)
-        if (input.kind != "gentlemail") {
+        if (input.kind != "gentlemail" && input.kind != "proton") {
             val email = input.email.trim()
             val domain = email.substringAfterLast('@', "")
             TextButton(
                 onClick = {
                     model.detectProvider(email) { found ->
-                        if (input.email.trim() == email && input.kind != "gentlemail") provider = found
+                        if (input.email.trim() == email && input.kind !in listOf("gentlemail", "proton")) provider = found
                     }
                 },
                 enabled = !model.busy && email.substringBefore('@').isNotBlank() && '.' in domain && domain.none(Char::isWhitespace),
@@ -416,10 +423,38 @@ private fun Accounts(
                         TextButton(onClick = {
                             input = settings.copy(email = input.email)
                             provider = null
-                        }) { Text("Use ${found.name} settings") }
+                        }) {
+                            Text(if (settings.kind == "proton") "Set up Proton Mail via USB" else "Use ${found.name} settings")
+                        }
                     }
                 }
             }
+        }
+        if (input.kind == "proton") {
+            Text("Connect to Proton Mail Bridge", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "On your computer, sign in to Proton Mail Bridge and keep it open. Use the address and password shown in Bridge’s mailbox details.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            var usbSetup by rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { usbSetup = true }) { Text("USB setup instructions") }
+            if (usbSetup) AlertDialog(
+                onDismissRequest = { usbSetup = false },
+                title = { Text("Connect Proton Mail over USB") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Use a paid Proton Mail plan and Bridge’s default STARTTLS ports. Connect your phone by USB and authorize USB debugging on your computer.")
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(
+                                "adb -d reverse tcp:1143 tcp:1143\nadb -d reverse tcp:1025 tcp:1025",
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                        Text("Run these commands on your computer, then test the connection here. Keep the USB connection active when syncing or sending.")
+                    }
+                },
+                confirmButton = { TextButton(onClick = { usbSetup = false }) { Text("Done") } },
+            )
         }
         OutlinedTextField(
             input.password, { input = input.copy(password = it) }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -427,6 +462,7 @@ private fun Accounts(
                 Text(when (input.kind) {
                     "gmail" -> "Google app password"
                     "gentlemail" -> "Mailbox API key"
+                    "proton" -> "Bridge password"
                     else -> "Password"
                 })
             },
@@ -451,7 +487,7 @@ private fun Accounts(
             }
         }
         val canSubmit = !model.busy && input.email.isNotBlank() && input.password.isNotBlank() &&
-            (input.kind == "gmail" || input.host.isNotBlank())
+            (input.kind in listOf("gmail", "proton") || input.host.isNotBlank())
         Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(onClick = { model.testAccount(input) }, enabled = canSubmit) { Text("Test connection") }
             Button(onClick = { model.addAccount(input, back) }, enabled = canSubmit) { Text("Add account") }
