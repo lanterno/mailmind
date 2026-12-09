@@ -2417,6 +2417,26 @@ extension API {
         }
     }
 
+    /// The contract's `file` command: the rows a filing verb files as one, one row at least and 500 at most, under one
+    /// undo group. Junk takes each row's own message, never its conversation.
+    public struct FileCommand: Codable, Hashable, Sendable {
+        public var rows: [MarkedRow]
+        public var undoGroup: String?
+        public var verb: FilingVerb
+
+        public init(rows: [MarkedRow], undoGroup: String? = nil, verb: FilingVerb) {
+            self.rows = rows
+            self.undoGroup = undoGroup
+            self.verb = verb
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case rows
+            case undoGroup = "undo_group"
+            case verb
+        }
+    }
+
     /// A file a composer sends, as `attachments::decode` reads one: its name, its type, its bytes in base64 and, for a picture
     /// in the text, the token its mark names it by. What it can't take is refused in its own words; a field it doesn't
     /// read is left out.
@@ -2520,6 +2540,23 @@ extension API {
             case mutationId = "mutation_id"
             case on
             case uid
+        }
+    }
+
+    /// The contract's `flag` command: a mark on a copy of a message, set (`on`) or taken off.
+    public struct FlagCommand: Codable, Hashable, Sendable {
+        public var flag: FlagName
+        public var folder: String
+        public var key: Int
+        public var on: Bool
+        public var uid: Int
+
+        public init(flag: FlagName, folder: String, key: Int, on: Bool, uid: Int) {
+            self.flag = flag
+            self.folder = folder
+            self.key = key
+            self.on = on
+            self.uid = uid
         }
     }
 
@@ -3326,6 +3363,22 @@ extension API {
         }
     }
 
+    /// A row a command files: a copy of a message by its key, the folder it is in and its uid there, and whether the
+    /// row stands for its whole conversation in its folder (`whole`).
+    public struct MarkedRow: Codable, Hashable, Sendable {
+        public var folder: String
+        public var key: Int
+        public var uid: Int
+        public var whole: Bool?
+
+        public init(folder: String, key: Int, uid: Int, whole: Bool? = nil) {
+            self.folder = folder
+            self.key = key
+            self.uid = uid
+            self.whole = whole
+        }
+    }
+
     public struct MessageOpened: Codable, Hashable, Sendable {
         public var account: String
         public var attachments: [AttachmentPart]
@@ -3467,6 +3520,26 @@ extension API {
             case key
             case mutationId = "mutation_id"
             case uid
+            case undoGroup = "undo_group"
+        }
+    }
+
+    /// The contract's `move` command: the rows, all of one account, to a folder of that account's a person picked, as
+    /// `file` files them.
+    public struct MoveCommand: Codable, Hashable, Sendable {
+        public var rows: [MarkedRow]
+        public var to: String
+        public var undoGroup: String?
+
+        public init(rows: [MarkedRow], to: String, undoGroup: String? = nil) {
+            self.rows = rows
+            self.to = to
+            self.undoGroup = undoGroup
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case rows
+            case to
             case undoGroup = "undo_group"
         }
     }
@@ -6030,6 +6103,35 @@ extension API {
         }
     }
 
+    /// The contract's `snooze` command: a whole conversation (`account` and `thread_id`), which goes first, or the copies
+    /// listed, at most 500, hidden until a preset wakes them, or else `until`: seconds since 1970, or a time as text.
+    public struct SnoozeCommand: Codable, Hashable, Sendable {
+        public var account: String?
+        public var copies: [Copy]?
+        public var preset: SnoozePreset?
+        public var threadId: String?
+        public var undoGroup: String?
+        public var until: SnoozeCommandUntil?
+
+        public init(account: String? = nil, copies: [Copy]? = nil, preset: SnoozePreset? = nil, threadId: String? = nil, undoGroup: String? = nil, until: SnoozeCommandUntil? = nil) {
+            self.account = account
+            self.copies = copies
+            self.preset = preset
+            self.threadId = threadId
+            self.undoGroup = undoGroup
+            self.until = until
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case account
+            case copies
+            case preset
+            case threadId = "thread_id"
+            case undoGroup = "undo_group"
+            case until
+        }
+    }
+
     public enum SnoozePreset: String, Codable, Hashable, Sendable, CaseIterable {
         case laterToday = "later_today"
         case tomorrow
@@ -6821,6 +6923,26 @@ extension API {
             case remaining
             case reversed
             case waitingForFullRun = "waiting_for_full_run"
+        }
+    }
+
+    /// The contract's `unsnooze` command: a whole conversation (`account` and `thread_id`), which goes first, or the
+    /// copies listed, at most 500, woken now.
+    public struct UnsnoozeCommand: Codable, Hashable, Sendable {
+        public var account: String?
+        public var copies: [Copy]?
+        public var threadId: String?
+
+        public init(account: String? = nil, copies: [Copy]? = nil, threadId: String? = nil) {
+            self.account = account
+            self.copies = copies
+            self.threadId = threadId
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case account
+            case copies
+            case threadId = "thread_id"
         }
     }
 
@@ -7664,6 +7786,30 @@ extension API {
         }
     }
 
+    public enum SnoozeCommandUntil: Codable, Hashable, Sendable {
+        case int(Int)
+        case string(String)
+
+        public init(from decoder: any Decoder) throws {
+            if let value = try? Int(from: decoder) {
+                self = .int(value)
+                return
+            }
+            if let value = try? String(from: decoder) {
+                self = .string(value)
+                return
+            }
+            throw Union.noMember(SnoozeCommandUntil.self, decoder)
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            switch self {
+            case .int(let value): try value.encode(to: encoder)
+            case .string(let value): try value.encode(to: encoder)
+            }
+        }
+    }
+
     public enum AiDraftAheadAnswer: Codable, Hashable, Sendable {
         case draftAheadStatus(DraftAheadStatus)
         case draftAheadReady(DraftAheadReady)
@@ -8258,6 +8404,16 @@ extension API {
         public enum CleanupExecute {}
         /// POST /api/cleanup/rationale
         public enum CleanupRationale {}
+        /// POST /api/command/file
+        public enum CommandFile {}
+        /// POST /api/command/flag
+        public enum CommandFlag {}
+        /// POST /api/command/move
+        public enum CommandMove {}
+        /// POST /api/command/snooze
+        public enum CommandSnooze {}
+        /// POST /api/command/unsnooze
+        public enum CommandUnsnooze {}
         /// POST /api/compose/preview
         public enum ComposePreview {}
         /// POST /api/contact/summary
@@ -8856,6 +9012,36 @@ extension API.Post.CleanupRationale: PostRoute {
     public static let path = "/api/cleanup/rationale"
     public typealias Answer = API.CleanupRationales
     public typealias Body = API.RationaleBody
+}
+
+extension API.Post.CommandFile: PostRoute {
+    public static let path = "/api/command/file"
+    public typealias Answer = API.RowsFiled
+    public typealias Body = API.FileCommand
+}
+
+extension API.Post.CommandFlag: PostRoute {
+    public static let path = "/api/command/flag"
+    public typealias Answer = API.Filed
+    public typealias Body = API.FlagCommand
+}
+
+extension API.Post.CommandMove: PostRoute {
+    public static let path = "/api/command/move"
+    public typealias Answer = API.RowsFiled
+    public typealias Body = API.MoveCommand
+}
+
+extension API.Post.CommandSnooze: PostRoute {
+    public static let path = "/api/command/snooze"
+    public typealias Answer = API.Snoozed
+    public typealias Body = API.SnoozeCommand
+}
+
+extension API.Post.CommandUnsnooze: PostRoute {
+    public static let path = "/api/command/unsnooze"
+    public typealias Answer = API.Unsnoozed
+    public typealias Body = API.UnsnoozeCommand
 }
 
 extension API.Post.ComposePreview: PostRoute {
