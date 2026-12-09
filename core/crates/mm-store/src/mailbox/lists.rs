@@ -68,11 +68,15 @@ fn in_inboxes(accounts: usize) -> String {
     format!("m.folder='INBOX' AND m.account IN ({})", placeholders(accounts))
 }
 
+/// What a list reads of each copy `m` and its verdict `s`, one copy a row: the columns a list's row is made from
+/// (`listing::listed_item`, and `mm_app::MessageRow`), a session's own lists' too (`Store::rows`).
+pub(crate) const MESSAGE_COLUMNS: &str = "m.pk, m.message_key, m.uid, m.account, m.folder, m.from_addr, m.from_name, \
+     m.recipients, m.subject, m.date_iso, m.ts, m.snippet, m.seen, m.flagged, m.has_attach, m.is_junk, m.bucket, \
+     m.thread_id, s.importance, s.summary, s.action, s.category";
+
 fn message_rows_sql(picked: &str) -> String {
     format!(
-        "SELECT m.pk, m.message_key, m.uid, m.account, m.folder, m.from_addr, m.from_name, m.recipients, m.subject, \
-         m.date_iso, m.ts, m.snippet, m.seen, m.flagged, m.has_attach, m.is_junk, m.bucket, m.thread_id, \
-         s.importance, s.summary, s.action, s.category \
+        "SELECT {MESSAGE_COLUMNS} \
          FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
          WHERE {} ORDER BY m.ts DESC, m.pk DESC LIMIT ? OFFSET ?",
         listed(picked)

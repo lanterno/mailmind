@@ -11,8 +11,10 @@
 
 use std::sync::{Arc, Mutex, Weak, mpsc};
 
+use mm_kernel::addressees::FIRST as SENT_TO;
 use mm_kernel::{MessageKey, Refusal};
-use mm_store::ListRow;
+use mm_mailbox::listing;
+use mm_mailbox::ports::Row;
 use serde::{Deserialize, Serialize};
 
 use crate::{Inner, Job, Runner, lock};
@@ -26,21 +28,113 @@ pub struct ListQuery {
     pub folder: String,
 }
 
-/// One row as a list shows it. What every platform would have to agree on is decided here: which name stands
-/// for the sender, and how much of the text shows.
+/// One row as a list shows it, in every shell: the page's lists (`mm-server`'s views) and a session's own alike. What
+/// every platform would have to agree on is decided here: which copy the row is, which name stands for the sender,
+/// how much of the text shows, and what the AI's verdict asks of the person. A row of a list grouped by conversation
+/// is its latest message, with what the rest of the conversation adds up to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct MessageRow {
     pub key: MessageKey,
+    /// The copy the row is: the account it is in, its folder there and its uid in that folder. With the key, they
+    /// name it to the server.
+    pub account: String,
+    pub folder: String,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub uid: i64,
+    /// The name its sender wrote, or their address where they wrote none.
     pub sender: String,
+    /// The sender's address; empty where it has none.
+    pub sender_address: String,
+    /// The first few people its To and Cc name, each once, and how many more: a row of a person's own mail names them.
+    pub sent_to: Vec<Addressee>,
+    pub sent_to_more: u32,
+    /// Empty where it has none.
     pub subject: String,
     pub snippet: String,
     /// Seconds since 1970 UTC; 0 when the message has no date. The shell formats it.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub date: i64,
+    /// How long ago it came, as the list says it in the person's zone (`12m ago`, `yesterday`, `Oct 05`). Empty in a
+    /// session's own list, which knows no clock or zone: its shell formats `date`.
+    pub when: String,
+    /// In a conversation's row, whether any of it is unread, flagged or has a file.
     pub unread: bool,
     pub flagged: bool,
     pub attachment: bool,
+    /// Whether it reads as junk.
+    pub junk: bool,
+    /// The conversation it is in; empty where it is in none.
+    pub thread: String,
+    /// How many of its conversation the row stands for in this list (1 unless the list is grouped by conversation),
+    /// which is what filing the row takes, and how many the conversation holds in every folder, which is what opening
+    /// it shows.
+    pub count: u32,
+    pub thread_count: u32,
+    /// What the AI's verdict asks of the person: whether it needs them, and whether it is worth a reply.
+    pub needs_you: bool,
+    pub reply_worthy: bool,
+    /// The next step the AI wrote, and its summary: each empty where it wrote none.
+    pub action: String,
+    pub summary: String,
+    /// The Inbox's bucket the classifier put it in, if it put it in one.
+    pub bucket: Option<String>,
+}
+
+/// One person a message went to: the name it was written with, if any, and their address.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Addressee {
+    pub name: Option<String>,
+    pub address: String,
+}
+
+impl MessageRow {
+    /// The row a list shows of `row`, a copy as the Mailbox's lists read it (`mm_store::Store::rows`, or a folder's
+    /// list's SQL), with a conversation's sums where the list is `grouped`, and `when` as the list says it. Refused
+    /// where the copy has no key.
+    pub fn listed(row: &Row, grouped: bool, when: String) -> Result<MessageRow, Refusal> {
+        let key = listing::int(row, "message_key").ok_or_else(|| Refusal::storage("a listed message has no key"))?;
+        let text = |name: &str| listing::text(row, name).unwrap_or_default();
+        let col = |name: &str| listing::col(row, name);
+        let yes = |name: &str| listing::truthy(col(name));
+        let whole = |name: &str| listing::int(row, name).and_then(|n| u32::try_from(n).ok());
+        let sender_address = text("from_addr").trim().to_owned();
+        let sender =
+            Some(text("from_name").trim()).filter(|name| !name.is_empty()).unwrap_or(&sender_address).to_owned();
+        let people = mm_kernel::addressees::people(listing::text(row, "recipients"));
+        let sent_to_more = u32::try_from(people.len().saturating_sub(SENT_TO)).unwrap_or(u32::MAX);
+        let sent_to = people.into_iter().take(SENT_TO).map(|(name, address)| Addressee { name, address }).collect();
+        let [(_, needs_you), (_, reply_worthy), ..] =
+            listing::attention(col("importance"), col("category"), col("action"), col("is_junk"));
+        let count = if grouped { whole("cnt").unwrap_or(1) } else { 1 };
+        Ok(MessageRow {
+            key: MessageKey(key),
+            account: text("account").to_owned(),
+            folder: text("folder").to_owned(),
+            uid: listing::int(row, "uid").unwrap_or(0),
+            sender,
+            sender_address,
+            sent_to,
+            sent_to_more,
+            subject: text("subject").to_owned(),
+            snippet: snippet(text("snippet")),
+            date: listing::int(row, "ts").unwrap_or(0),
+            when,
+            unread: if grouped { yes("unread") } else { !yes("seen") },
+            flagged: yes(if grouped { "any_flagged" } else { "flagged" }),
+            attachment: yes(if grouped { "any_attach" } else { "has_attach" }),
+            junk: yes("is_junk"),
+            thread: text("thread_id").to_owned(),
+            count,
+            thread_count: whole("thread_count").filter(|n| *n > 0).unwrap_or(count),
+            needs_you,
+            reply_worthy,
+            action: text("action").trim().to_owned(),
+            summary: text("summary").chars().take(listing::SUMMARY_CHARS).collect(),
+            bucket: Some(text("bucket")).filter(|bucket| !bucket.is_empty()).map(str::to_owned),
+        })
+    }
 }
 
 /// Rows that start at one position in the list.
@@ -147,7 +241,11 @@ impl RowSource<MessageRow> for Stored {
         let found = lock(&inner.store).rows(pks)?;
         found
             .into_iter()
-            .map(|row| row.map(shown).ok_or_else(|| Refusal::not_found("a message in this list")))
+            .map(|row| match row {
+                // A session knows no clock or zone, so its shell says how long ago each came.
+                Some(row) => MessageRow::listed(&row, false, String::new()),
+                None => Err(Refusal::not_found("a message in this list")),
+            })
             .collect()
     }
 }
@@ -418,24 +516,6 @@ pub(crate) fn missing(wanted: (u32, u32), held: (u32, u32)) -> Vec<(u32, u32)> {
         parts.push((old_hi, hi));
     }
     parts
-}
-
-fn shown(row: ListRow) -> MessageRow {
-    let sender = match (row.from_name, row.from_addr) {
-        (Some(name), _) if !name.trim().is_empty() => name.trim().to_owned(),
-        (_, Some(addr)) => addr.trim().to_owned(),
-        _ => String::new(),
-    };
-    MessageRow {
-        key: row.key,
-        sender,
-        subject: row.subject.unwrap_or_default(),
-        snippet: row.snippet.as_deref().map(snippet).unwrap_or_default(),
-        date: row.ts.unwrap_or(0),
-        unread: !row.seen,
-        flagged: row.flagged,
-        attachment: row.has_attach,
-    }
 }
 
 /// The text a list shows: whitespace folded to single spaces, cut at a character boundary.

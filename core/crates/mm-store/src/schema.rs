@@ -49,6 +49,10 @@ CREATE TABLE IF NOT EXISTS message_identity(
   identity TEXT NOT NULL,
   gone_at INTEGER,
   UNIQUE(account, identity));
+CREATE TABLE IF NOT EXISTS assessments(
+  message_key INTEGER PRIMARY KEY REFERENCES message_identity(key) ON DELETE CASCADE,
+  summary TEXT, importance INTEGER, category TEXT, action TEXT, model TEXT, created_at TEXT, served_by TEXT,
+  prompt_version INTEGER, outcome TEXT);
 CREATE INDEX IF NOT EXISTS idx_msg_ts ON messages(ts);
 CREATE INDEX IF NOT EXISTS idx_msg_junk ON messages(is_junk);
 CREATE INDEX IF NOT EXISTS idx_msg_acct_folder ON messages(account, folder, ts);
