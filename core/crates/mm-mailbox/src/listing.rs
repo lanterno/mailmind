@@ -127,7 +127,12 @@ fn marks(it: &mut Map<String, Value>, r: &Row) {
 }
 
 fn when(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
-    Value::String(rel_time(text(r, "date_iso"), now, zone))
+    Value::String(came(r, now, zone))
+}
+
+/// How long before `now` the message of row `r` came, as a list's row says it (`rel_time`), in the person's `zone`.
+pub fn came(r: &Row, now: Moment, zone: &dyn Zone) -> String {
+    rel_time(text(r, "date_iso"), now, zone)
 }
 
 /// Where a page of `shown` items stands in the `total`.

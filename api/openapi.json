@@ -14428,6 +14428,33 @@
     ],
     "type": "string"
    },
+   "ViewAddressee": {
+    "additionalProperties": false,
+    "description": "One person a message went to, as a held list's row names them (`mm_app::Addressee`): the name it was\nwritten with, or null, and their address.",
+    "properties": {
+     "address": {
+      "title": "Address",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "name",
+     "address"
+    ],
+    "title": "ViewAddressee",
+    "type": "object"
+   },
    "ViewBatch": {
     "additionalProperties": false,
     "description": "What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for\n`held_count` rows, dropping any others it has. Where the list changed under the view (`/api/view/changed`),\n`moved` says which rows the page holds the list still holds as they were, each run from its old place to its new\none: the page keeps those at their new places and lets go of every other row it holds before it takes `ranges`.",
@@ -14441,18 +14468,11 @@
       "type": "integer"
      },
      "moved": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/components/schemas/ViewMoved"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Moved"
+      "items": {
+       "$ref": "#/components/schemas/ViewMoved"
+      },
+      "title": "Moved",
+      "type": "array"
      },
      "ranges": {
       "items": {
@@ -14759,6 +14779,146 @@
     "title": "ViewOpened",
     "type": "object"
    },
+   "ViewRow": {
+    "additionalProperties": false,
+    "description": "One row of a held list, as the contract's `mm_app::MessageRow` says it in every shell alike: the copy it is\n(`key`, `account`, `folder`, `uid`), who sent it (`sender`, their name or else their address, and\n`sender_address`) and the first people it went to (`sent_to`, and `sent_to_more`), its `subject` and\n`snippet`, when it came (`date`, seconds since 1970, 0 for none; `when`, as the list says it in the person's\nzone), whether it is `unread`, `flagged`, has an `attachment` or is `junk`, its conversation (`thread`, empty\nfor none; `count`, how many of it the row stands for in this list; `thread_count`, how many it holds in every\nfolder), what the AI's verdict asks (`needs_you`, `reply_worthy`, its next step `action` and its `summary`,\neach empty for none) and the Inbox's `bucket`. A conversation's row is its latest message, unread, flagged\nor with a file where any of it is.",
+    "properties": {
+     "account": {
+      "title": "Account",
+      "type": "string"
+     },
+     "action": {
+      "title": "Action",
+      "type": "string"
+     },
+     "attachment": {
+      "title": "Attachment",
+      "type": "boolean"
+     },
+     "bucket": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bucket"
+     },
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "date": {
+      "title": "Date",
+      "type": "integer"
+     },
+     "flagged": {
+      "title": "Flagged",
+      "type": "boolean"
+     },
+     "folder": {
+      "title": "Folder",
+      "type": "string"
+     },
+     "junk": {
+      "title": "Junk",
+      "type": "boolean"
+     },
+     "key": {
+      "title": "Key",
+      "type": "integer"
+     },
+     "needs_you": {
+      "title": "Needs You",
+      "type": "boolean"
+     },
+     "reply_worthy": {
+      "title": "Reply Worthy",
+      "type": "boolean"
+     },
+     "sender": {
+      "title": "Sender",
+      "type": "string"
+     },
+     "sender_address": {
+      "title": "Sender Address",
+      "type": "string"
+     },
+     "sent_to": {
+      "items": {
+       "$ref": "#/components/schemas/ViewAddressee"
+      },
+      "title": "Sent To",
+      "type": "array"
+     },
+     "sent_to_more": {
+      "title": "Sent To More",
+      "type": "integer"
+     },
+     "snippet": {
+      "title": "Snippet",
+      "type": "string"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     },
+     "summary": {
+      "title": "Summary",
+      "type": "string"
+     },
+     "thread": {
+      "title": "Thread",
+      "type": "string"
+     },
+     "thread_count": {
+      "title": "Thread Count",
+      "type": "integer"
+     },
+     "uid": {
+      "title": "Uid",
+      "type": "integer"
+     },
+     "unread": {
+      "title": "Unread",
+      "type": "boolean"
+     },
+     "when": {
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "account",
+     "folder",
+     "uid",
+     "sender",
+     "sender_address",
+     "sent_to",
+     "sent_to_more",
+     "subject",
+     "snippet",
+     "date",
+     "when",
+     "unread",
+     "flagged",
+     "attachment",
+     "junk",
+     "thread",
+     "count",
+     "thread_count",
+     "needs_you",
+     "reply_worthy",
+     "action",
+     "summary",
+     "bucket"
+    ],
+    "title": "ViewRow",
+    "type": "object"
+   },
    "ViewRowRange": {
     "additionalProperties": false,
     "description": "Rows that start at one place in the list.",
@@ -14769,7 +14929,7 @@
      },
      "rows": {
       "items": {
-       "$ref": "#/components/schemas/FolderRow"
+       "$ref": "#/components/schemas/ViewRow"
       },
       "title": "Rows",
       "type": "array"

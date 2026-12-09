@@ -94,6 +94,15 @@ pub struct Opening {
     pub scan: Opened,
 }
 
+/// A row of a held list as the store read it, its columns those `listing::listed_item` makes a folder's row from (a
+/// conversation's sums with them where the list is grouped), and how long ago its message came, as the list says it
+/// in the person's zone. The program that holds the list says what the row shows from them (`mm_app::MessageRow`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeldRow {
+    pub row: Row,
+    pub when: String,
+}
+
 impl Tab {
     /// `standing`'s order, held to the rows this tab shows, and how many each tab holds. A row needs you and is unread
     /// as its list's row says (`listing::listed_item`).
@@ -337,12 +346,12 @@ impl Lists {
         Ok(tab.applied(standing))
     }
 
-    /// A held list's rows from `start` up to `end` of the order it took as it opened, as its route lists them now: a
-    /// conversation's row is its latest message and what all of it adds up to, as they stand. Not found where the
-    /// list no longer holds one of them (its copy filed off, all of its conversation, or a conversation that arriving
-    /// mail joined to another, whose thread it goes on under): the list has changed since it opened, and is opened
-    /// again.
-    pub fn held_rows(&self, list: &Held, order: &Order, start: usize, end: usize) -> Result<Vec<Value>, Failure> {
+    /// A held list's rows from `start` up to `end` of the order it took as it opened, read as its route reads them
+    /// now: a conversation's row is its latest message and what all of it adds up to, as they stand. Not found where
+    /// the list no longer holds one of them (its copy filed off, all of its conversation, or a conversation that
+    /// arriving mail joined to another, whose thread it goes on under): the list has changed since it opened, and is
+    /// opened again.
+    pub fn held_rows(&self, list: &Held, order: &Order, start: usize, end: usize) -> Result<Vec<HeldRow>, Failure> {
         let placed = order.places(start, end);
         let found = match list {
             Held::Folder { account, folder } => self.stored.folder_placed(account, folder, placed)?,
@@ -350,9 +359,9 @@ impl Lists {
         };
         let now = self.clock.now();
         found
-            .iter()
+            .into_iter()
             .map(|row| match row {
-                Some(r) => Ok(listing::listed_item(r, order.grouped(), now, &*self.zone)),
+                Some(row) => Ok(HeldRow { when: listing::came(&row, now, &*self.zone), row }),
                 None => Err(Problem::not_found("This list has changed since it opened.").into()),
             })
             .collect()

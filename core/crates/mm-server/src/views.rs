@@ -5,7 +5,8 @@
 //! only those the page lacks, so a scroll inside what it holds asks nothing of the database. Each window is served on
 //! the request's thread, and its batch is the request's answer.
 //!
-//! A view's rows are those its route lists, in the order the list had as the view opened (`Lists::open_held`), each
+//! A view's rows are those its route lists, each as the contract's row (`mm_app::MessageRow`, as a session's lists and
+//! the shells' send them, not the route's JSON), in the order the list had as the view opened (`Lists::open_held`), each
 //! conversation's included: mail that arrives while a view is open moves none of its rows until the view hears of it,
 //! and a window is read by those places (`Lists::held_rows`), each row as it stands now. When the event stream says
 //! the list may have changed, the page asks its view to hear it (`/api/view/changed`): the view takes its list's order
@@ -22,9 +23,9 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
-use mm_app::{ListView, Refusal, RowSource, ViewBatch, ViewObserver};
+use mm_app::{ListView, MessageRow, Refusal, RowSource, ViewBatch, ViewObserver};
 use mm_kernel::errors::{Failure, Fault, Kind, Problem};
-use mm_mailbox::lists::{self, Held, HeldOrder, Only, Tab, TabCounts};
+use mm_mailbox::lists::{self, Held, HeldOrder, HeldRow, Only, Tab, TabCounts};
 use mm_mailbox::ports::{Opened, Order};
 use serde_json::{Map, Value, json};
 
@@ -52,7 +53,7 @@ struct Open {
 /// the tab it was opened as (`only`). `turn` keeps two requests on one view from taking each other's batch.
 #[derive(Debug)]
 struct Kept {
-    view: Arc<ListView<Value>>,
+    view: Arc<ListView<MessageRow>>,
     heard: Arc<Heard>,
     turn: Mutex<()>,
     list: Held,
@@ -63,14 +64,14 @@ struct Kept {
 /// What a view said while one window was served: its batch, or why it had none.
 #[derive(Debug, Default)]
 struct Heard {
-    batch: Mutex<Option<ViewBatch<Value>>>,
+    batch: Mutex<Option<ViewBatch<MessageRow>>>,
     refused: Mutex<Option<Refusal>>,
     /// The use case's own failure behind a refusal, which the request answers as its route would.
     failure: Mutex<Option<Failure>>,
 }
 
-impl ViewObserver<Value> for Heard {
-    fn on_batch(&self, batch: ViewBatch<Value>) {
+impl ViewObserver<MessageRow> for Heard {
+    fn on_batch(&self, batch: ViewBatch<MessageRow>) {
         *lock(&self.batch) = Some(batch);
     }
 
@@ -79,7 +80,8 @@ impl ViewObserver<Value> for Heard {
     }
 }
 
-/// A held list's rows, read through the App's lists in the order it took as it opened.
+/// A held list's rows, read through the App's lists in the order it took as it opened, each the contract's row
+/// (`MessageRow`), as every shell's list shows one.
 struct Rows {
     app: Weak<App>,
     list: Held,
@@ -87,14 +89,16 @@ struct Rows {
     heard: Arc<Heard>,
 }
 
-impl RowSource<Value> for Rows {
-    fn rows(&self, start: u32, end: u32) -> Result<Vec<Value>, Refusal> {
+impl RowSource<MessageRow> for Rows {
+    fn rows(&self, start: u32, end: u32) -> Result<Vec<MessageRow>, Refusal> {
         let app = self.app.upgrade().ok_or_else(|| Refusal::storage("the app has closed"))?;
         let (start, end) = (usize::try_from(start).unwrap_or(usize::MAX), usize::try_from(end).unwrap_or(usize::MAX));
-        app.reading.lists.held_rows(&self.list, &self.order, start, end).map_err(|failure| {
+        let held = app.reading.lists.held_rows(&self.list, &self.order, start, end).map_err(|failure| {
             *lock(&self.heard.failure) = Some(failure);
             Refusal::storage("the list could not be read")
-        })
+        })?;
+        let grouped = self.order.grouped();
+        held.into_iter().map(|HeldRow { row, when }| MessageRow::listed(&row, grouped, when)).collect()
     }
 }
 
@@ -247,7 +251,7 @@ fn hear(kept: &Kept, app: &Arc<App>, order: Order) -> Result<Value, Failure> {
 }
 
 /// What the view said as `ask` was put to it, on this thread: its batch, or null when it sent none.
-fn said(kept: &Kept, ask: impl FnOnce(&ListView<Value>)) -> Result<Value, Failure> {
+fn said(kept: &Kept, ask: impl FnOnce(&ListView<MessageRow>)) -> Result<Value, Failure> {
     let _turn = lock(&kept.turn);
     *lock(&kept.heard.batch) = None;
     *lock(&kept.heard.refused) = None;
