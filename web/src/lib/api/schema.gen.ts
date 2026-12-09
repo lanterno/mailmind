@@ -7367,6 +7367,17 @@ export interface components {
         /** @enum {string} */
         Verdict: "keep" | "block";
         /**
+         * ViewAddressee
+         * @description One person a message went to, as a held list's row names them (`mm_app::Addressee`): the name it was
+         *     written with, or null, and their address.
+         */
+        ViewAddressee: {
+            /** Address */
+            address: string;
+            /** Name */
+            name: string | null;
+        };
+        /**
          * ViewBatch
          * @description What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for
          *     `held_count` rows, dropping any others it has. Where the list changed under the view (`/api/view/changed`),
@@ -7379,7 +7390,7 @@ export interface components {
             /** Held First */
             held_first: number;
             /** Moved */
-            moved?: components["schemas"]["ViewMoved"][] | null;
+            moved?: components["schemas"]["ViewMoved"][];
             /** Ranges */
             ranges: components["schemas"]["ViewRowRange"][];
             /** Total */
@@ -7495,6 +7506,68 @@ export interface components {
             view: number;
         };
         /**
+         * ViewRow
+         * @description One row of a held list, as the contract's `mm_app::MessageRow` says it in every shell alike: the copy it is
+         *     (`key`, `account`, `folder`, `uid`), who sent it (`sender`, their name or else their address, and
+         *     `sender_address`) and the first people it went to (`sent_to`, and `sent_to_more`), its `subject` and
+         *     `snippet`, when it came (`date`, seconds since 1970, 0 for none; `when`, as the list says it in the person's
+         *     zone), whether it is `unread`, `flagged`, has an `attachment` or is `junk`, its conversation (`thread`, empty
+         *     for none; `count`, how many of it the row stands for in this list; `thread_count`, how many it holds in every
+         *     folder), what the AI's verdict asks (`needs_you`, `reply_worthy`, its next step `action` and its `summary`,
+         *     each empty for none) and the Inbox's `bucket`. A conversation's row is its latest message, unread, flagged
+         *     or with a file where any of it is.
+         */
+        ViewRow: {
+            /** Account */
+            account: string;
+            /** Action */
+            action: string;
+            /** Attachment */
+            attachment: boolean;
+            /** Bucket */
+            bucket: string | null;
+            /** Count */
+            count: number;
+            /** Date */
+            date: number;
+            /** Flagged */
+            flagged: boolean;
+            /** Folder */
+            folder: string;
+            /** Junk */
+            junk: boolean;
+            /** Key */
+            key: number;
+            /** Needs You */
+            needs_you: boolean;
+            /** Reply Worthy */
+            reply_worthy: boolean;
+            /** Sender */
+            sender: string;
+            /** Sender Address */
+            sender_address: string;
+            /** Sent To */
+            sent_to: components["schemas"]["ViewAddressee"][];
+            /** Sent To More */
+            sent_to_more: number;
+            /** Snippet */
+            snippet: string;
+            /** Subject */
+            subject: string;
+            /** Summary */
+            summary: string;
+            /** Thread */
+            thread: string;
+            /** Thread Count */
+            thread_count: number;
+            /** Uid */
+            uid: number;
+            /** Unread */
+            unread: boolean;
+            /** When */
+            when: string;
+        };
+        /**
          * ViewRowRange
          * @description Rows that start at one place in the list.
          */
@@ -7502,7 +7575,7 @@ export interface components {
             /** First */
             first: number;
             /** Rows */
-            rows: components["schemas"]["FolderRow"][];
+            rows: components["schemas"]["ViewRow"][];
         };
         /**
          * ViewShown
