@@ -2,6 +2,12 @@
 
 package app.mailmind.android
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.net.Uri
@@ -10,7 +16,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -102,6 +108,8 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                 model.attachmentPreview != null -> model.closeAttachmentPreview()
                 model.formatted != null -> model.closeFormatted()
                 model.reader != null -> model.closeReader()
+                tools != null || section == "outbox" -> section = "mailboxes"
+                section == "connect" -> section = "accounts"
                 section == "account-folders" -> section = "manage-account"
                 section == "manage-account" || section == "ai" || section == "preferences" -> section = "accounts"
                 else -> section = "mail"
@@ -128,10 +136,13 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                         AttachmentPreview(attachment.filename, page, model.busy, model::previewPage, model::closeAttachmentPreview)
                     }
                     section == "mailboxes" -> Mailboxes(model, { section = "mail" }, { section = "outbox" }, { section = it.name })
+                    section == "connect" || (section == "accounts" && model.accounts.isEmpty()) -> ConnectAccount(
+                        model, back = { section = if (model.accounts.isEmpty()) "mail" else "accounts" },
+                        connected = { section = "mail" }, tryDemo = tryDemo,
+                    )
                     section == "accounts" -> Accounts(
                         model,
-                        back = { section = "mail" },
-                        tryDemo = tryDemo,
+                        add = { section = "connect" },
                         openAccount = { selectedAccount = it.email; section = "manage-account" },
                         aiSettings = { model.loadAiSettings(); section = "ai" },
                         preferences = { section = "preferences" },
@@ -148,7 +159,7 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                     }
                     section == "ai" -> AiSettingsScreen(model) { section = "accounts" }
                     section == "preferences" -> PreferencesScreen(model) { section = "accounts" }
-                    section == "outbox" -> Outbox(model) { section = "mail" }
+                    section == "outbox" -> Outbox(model) { section = "mailboxes" }
                     model.formatted != null -> {
                         val document = checkNotNull(model.formatted)
                         val mail = model.reader?.second
@@ -167,7 +178,7 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                             }
                         }
                     }
-                    tools != null && model.reader == null -> MailTools(model, tools) { section = "mail" }
+                    tools != null && model.reader == null -> MailTools(model, tools, back = { section = "mailboxes" }, openMail = { section = "mail" })
                     model.accounts.isEmpty() -> Column(Modifier.verticalScroll(rememberScrollState())) {
                         MeadowHeading("MailMind", model.preferences.theme, welcome = true)
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -246,17 +257,61 @@ private fun Inbox(model: MailModel) {
         selected = if (copy in selected) selected - copy else selected + copy
     }
     BackHandler(enabled = selecting) { clearSelection() }
-    Column(Modifier.fillMaxSize()) {
+    val scroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    var searching by rememberSaveable(model.query) { mutableStateOf(model.query.isNotBlank()) }
+    BackHandler(enabled = searching && !selecting) {
+        searching = false
+        search = ""
+        if (model.query.isNotBlank()) model.navigate(model.folder, model.folderAccount, role = model.folderRole)
+    }
+    Column(Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection)) {
         val title = AttentionPlace.entries.firstOrNull { it.folder == model.folder }?.title ?: model.folder
-        MeadowHeading(if (model.query.isNotBlank()) "Search results" else title ?: "Inbox", model.preferences.theme)
         val focus = LocalFocusManager.current
         val submitSearch = {
             focus.clearFocus()
             model.navigate(search = search.trim())
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        TopAppBar(
+            title = { Text(if (selecting) "${selected.size} selected" else if (model.query.isNotBlank()) "Search results" else title ?: "Inbox",
+                style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Serif) },
+            navigationIcon = { if (selecting) IconButton(onClick = ::clearSelection, modifier = Modifier.semantics { contentDescription = "Exit selection" }) {
+                MeadowIcon(MeadowGlyph.CLOSE)
+            } else Surface(modifier = Modifier.padding(start = 12.dp, end = 6.dp),
+                shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
+                MeadowIcon(MeadowGlyph.INBOX, Modifier.padding(12.dp).size(22.dp))
+            } },
+            windowInsets = WindowInsets(0), scrollBehavior = if (selecting) null else scroll,
+            actions = {
+                if (selecting) FilledTonalButton(onClick = { bulkTools = true }, enabled = selected.isNotEmpty() && !model.busy) {
+                    MeadowAction(MeadowGlyph.SETTINGS, "Actions")
+                } else IconButton(onClick = { searching = !searching }, modifier = Modifier.semantics { contentDescription = "Search mail" }) {
+                    MeadowIcon(MeadowGlyph.SEARCH)
+                }
+                var menuOpen by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.semantics { contentDescription = "Inbox actions" }) {
+                        MeadowIcon(MeadowGlyph.MORE)
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(text = { Text("Refresh") }, leadingIcon = { MeadowIcon(MeadowGlyph.REFRESH) },
+                            enabled = !model.busy, onClick = { menuOpen = false; model.reload(refresh = true) })
+                        DropdownMenuItem(text = { Text(if (selecting) "Exit selection" else "Select") },
+                            leadingIcon = { MeadowIcon(MeadowGlyph.CHECK) }, enabled = !model.busy && model.page.rows.isNotEmpty(),
+                            onClick = { menuOpen = false; if (selecting) clearSelection() else selecting = true })
+                        DropdownMenuItem(text = { Text("Suggestions") }, leadingIcon = { MeadowIcon(MeadowGlyph.SEARCH) },
+                            enabled = search.isNotBlank() && !model.busy,
+                            onClick = { menuOpen = false; model.suggestSearch(search.trim()) { suggest = true } })
+                        if (model.undoAvailable) DropdownMenuItem(text = { Text("Undo filing") },
+                            leadingIcon = { MeadowIcon(MeadowGlyph.REPLY) }, enabled = !model.busy,
+                            onClick = { menuOpen = false; model.undo() })
+                    }
+                }
+            }
+        )
+        AnimatedVisibility(searching) {
+            val requester = remember { FocusRequester() }
             OutlinedTextField(
-                search, { search = it }, Modifier.weight(1f), label = { Text("Search mail") }, singleLine = true,
+                search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(requester), label = { Text("Search mail") }, singleLine = true,
                 leadingIcon = { IconButton(onClick = submitSearch, enabled = !model.busy, modifier = Modifier.semantics { contentDescription = "Search" }) {
                     MeadowIcon(MeadowGlyph.SEARCH)
                 } },
@@ -264,25 +319,7 @@ private fun Inbox(model: MailModel) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { if (!model.busy) submitSearch() }),
             )
-            var menuOpen by remember { mutableStateOf(false) }
-            Box {
-                IconButton(onClick = { menuOpen = true }, modifier = Modifier.semantics { contentDescription = "Inbox actions" }) {
-                    MeadowIcon(MeadowGlyph.MORE)
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(text = { Text("Refresh") }, leadingIcon = { MeadowIcon(MeadowGlyph.REFRESH) },
-                        enabled = !model.busy, onClick = { menuOpen = false; model.reload(refresh = true) })
-                    DropdownMenuItem(text = { Text(if (selecting) "Exit selection" else "Select") },
-                        leadingIcon = { MeadowIcon(MeadowGlyph.CHECK) }, enabled = !model.busy && model.page.rows.isNotEmpty(),
-                        onClick = { menuOpen = false; if (selecting) clearSelection() else selecting = true })
-                    DropdownMenuItem(text = { Text("Suggestions") }, leadingIcon = { MeadowIcon(MeadowGlyph.SEARCH) },
-                        enabled = search.isNotBlank() && !model.busy,
-                        onClick = { menuOpen = false; model.suggestSearch(search.trim()) { suggest = true } })
-                    if (model.undoAvailable) DropdownMenuItem(text = { Text("Undo filing") },
-                        leadingIcon = { MeadowIcon(MeadowGlyph.REPLY) }, enabled = !model.busy,
-                        onClick = { menuOpen = false; model.undo() })
-                }
-            }
+            LaunchedEffect(Unit) { requester.requestFocus() }
         }
         if (model.query.isNotBlank()) {
             TextButton(
@@ -290,12 +327,6 @@ private fun Inbox(model: MailModel) {
                 modifier = Modifier.padding(horizontal = 12.dp),
                 enabled = !model.busy,
             ) { MeadowAction(MeadowGlyph.DOCUMENT, "Save search as view") }
-        }
-        if (selecting) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${selected.size} selected", Modifier.weight(1f))
-            TextButton(onClick = { bulkTools = true }, enabled = selected.isNotEmpty() && !model.busy) {
-                Text("Actions")
-            }
         }
         val tabFolders = listOf(null, AttentionPlace.REPLY_LATER.folder, AttentionPlace.SNOOZED.folder)
         val activeTab = tabFolders.indexOf(model.folder)
@@ -308,7 +339,10 @@ private fun Inbox(model: MailModel) {
                 }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = model.busy, onRefresh = { if (!model.busy) model.reload(refresh = true) },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 88.dp),
@@ -328,7 +362,9 @@ private fun Inbox(model: MailModel) {
                     val rowAction = if (selecting) {
                         Modifier.toggleable(checked, enabled = !model.busy, role = Role.Checkbox) { toggle(row.copy) }
                     } else {
-                        Modifier.clickable(enabled = !model.busy) { model.read(row, draft = model.folderRole == "drafts") }
+                        Modifier.combinedClickable(enabled = !model.busy, onLongClickLabel = "Select message",
+                            onLongClick = { selecting = true; toggle(row.copy) },
+                            onClick = { model.read(row, draft = model.folderRole == "drafts") })
                     }
                     MailboxMessageCard(
                         row, selecting = selecting, checked = checked,
@@ -400,43 +436,45 @@ private fun Mailboxes(model: MailModel, openMail: () -> Unit, outbox: () -> Unit
             openMail()
         },
     )
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-        Header("Mailboxes")
-        TextButton(onClick = { model.navigate(); openMail() }, enabled = !model.busy) { MeadowAction(MeadowGlyph.INBOX, "Inbox") }
-        TextButton(onClick = { model.loadOutbox(); outbox() }) { MeadowAction(MeadowGlyph.SEND, "Outbox") }
-        TextButton(onClick = {
-            model.loadSavedViews { showingViews = true }
-        }, enabled = !model.busy) { MeadowAction(MeadowGlyph.DOCUMENT, "Saved views") }
-        Text("Follow up", style = MaterialTheme.typography.titleMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (place in AttentionPlace.entries) {
-                FilledTonalButton(onClick = { model.navigate(place.folder); openMail() }) { MeadowAction(MeadowGlyph.CLOCK, place.title) }
+    Dashboard("Mailboxes", first = {
+        GroupLabel("Mail")
+        CommandGrid(listOf(
+            MailCommand("Inbox", MeadowGlyph.INBOX) { model.navigate(); openMail() },
+            MailCommand("Outbox", MeadowGlyph.SEND) { model.loadOutbox(); outbox() },
+        ))
+        DestinationRow("Saved views", MeadowGlyph.STAR) { model.loadSavedViews { showingViews = true } }
+        GroupLabel("Follow up")
+        CommandGrid(AttentionPlace.entries.map { place ->
+            val glyph = when (place) {
+                AttentionPlace.SNOOZED -> MeadowGlyph.CLOCK
+                AttentionPlace.MUTED -> MeadowGlyph.BLOCK
+                AttentionPlace.WAITING -> MeadowGlyph.MAIL
+                AttentionPlace.REPLY_LATER -> MeadowGlyph.REPLY
+            }
+            MailCommand(place.title, glyph) { model.navigate(place.folder); openMail() }
+        })
+    }, second = {
+        GroupLabel("Tools")
+        for (tool in ToolSection.entries) {
+            DestinationRow(tool.title, tool.glyph) {
+                when (tool) {
+                    ToolSection.BRIEF -> model.loadBrief()
+                    ToolSection.REVIEW -> model.loadReview()
+                    ToolSection.DOCUMENTS -> model.loadDocuments()
+                    ToolSection.TASKS -> model.loadTasks()
+                    ToolSection.RULES -> model.loadRules()
+                    ToolSection.SCREENER -> model.loadScreener()
+                }
+                tools(tool)
             }
         }
-        Text("Tools", style = MaterialTheme.typography.titleMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (tool in ToolSection.entries) {
-                FilledTonalButton(onClick = {
-                    when (tool) {
-                        ToolSection.BRIEF -> model.loadBrief()
-                        ToolSection.REVIEW -> model.loadReview()
-                        ToolSection.DOCUMENTS -> model.loadDocuments()
-                        ToolSection.TASKS -> model.loadTasks()
-                        ToolSection.RULES -> model.loadRules()
-                        ToolSection.SCREENER -> model.loadScreener()
-                    }
-                    tools(tool)
-                }) { MeadowAction(tool.glyph, tool.title) }
-            }
-        }
-        Text("Folders by account", style = MaterialTheme.typography.titleMedium)
+        GroupLabel("Folders by account")
         for (account in model.accounts.filterNot { it.disabled }) {
-            TextButton(
-                onClick = { model.loadFolders(account.email) { folderChoice = account.email } },
-                enabled = !model.busy,
-            ) { MeadowAction(MeadowGlyph.ACCOUNTS, account.label()) }
+            DestinationRow(account.label(), MeadowGlyph.FOLDER) {
+                model.loadFolders(account.email) { folderChoice = account.email }
+            }
         }
-    }
+    })
     folderChoice?.let { account ->
         Picker("Folders", dismiss = { folderChoice = null }) {
             for (folder in model.folders) {
@@ -451,134 +489,144 @@ private fun Mailboxes(model: MailModel, openMail: () -> Unit, outbox: () -> Unit
 @Composable
 private fun Accounts(
     model: MailModel,
-    back: () -> Unit,
-    tryDemo: () -> Unit,
+    add: () -> Unit,
     openAccount: (MailAccount) -> Unit,
     aiSettings: () -> Unit,
     preferences: () -> Unit,
 ) {
+    Dashboard("Accounts", first = {
+        GroupLabel("Mail accounts")
+        for (account in model.accounts) {
+            AccountIdentity(account, model.preferences.theme) { openAccount(account) }
+        }
+        FilledTonalButton(onClick = add, modifier = Modifier.padding(vertical = 8.dp)) {
+            MeadowAction(MeadowGlyph.ACCOUNTS, "Add account")
+        }
+    }, second = {
+        GroupLabel("Settings")
+        DestinationRow("Preferences", MeadowGlyph.SETTINGS, click = preferences)
+        DestinationRow("AI settings", MeadowGlyph.DOCUMENT, click = aiSettings)
+    })
+}
+@Composable
+private fun ConnectAccount(model: MailModel, back: () -> Unit, connected: () -> Unit, tryDemo: () -> Unit) {
     var input by remember { mutableStateOf(AccountInput()) }
     var provider by remember { mutableStateOf<ProviderPreset?>(null) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-        Header("Accounts", back)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = preferences, enabled = !model.busy) { MeadowAction(MeadowGlyph.SETTINGS, "Preferences") }
-            FilledTonalButton(onClick = aiSettings, enabled = !model.busy) { MeadowAction(MeadowGlyph.DOCUMENT, "AI settings") }
-        }
-        for (account in model.accounts) {
-            TextButton(onClick = { openAccount(account) }) { MeadowAction(MeadowGlyph.ACCOUNTS, account.label()) }
-        }
-        Text("Add an account", style = MaterialTheme.typography.titleMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((kind, name) in listOf("gmail" to "Gmail", "imap" to "Other IMAP", "gentlemail" to "GentleMail", "proton" to "Proton Mail via USB")) {
-                FilterChip(selected = input.kind == kind, label = { Text(name) },
-                    leadingIcon = if (input.kind == kind) ({ MeadowIcon(MeadowGlyph.CHECK) }) else null,
-                    onClick = {
-                        if (input.kind != kind) {
-                            input = AccountInput(email = input.email, kind = kind)
-                            provider = null
-                        }
-                    })
+    Header("Connect account", back)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            GroupLabel("Mail provider")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((kind, name) in listOf("gmail" to "Gmail", "imap" to "Other IMAP", "gentlemail" to "GentleMail", "proton" to "Proton Mail via USB")) {
+                    FilterChip(selected = input.kind == kind, label = { Text(name) },
+                        leadingIcon = if (input.kind == kind) ({ MeadowIcon(MeadowGlyph.CHECK) }) else null,
+                        onClick = {
+                            if (input.kind != kind) {
+                                input = AccountInput(email = input.email, kind = kind)
+                                provider = null
+                            }
+                        })
+                }
             }
-        }
-        MailField(input.email, {
-            input = input.copy(email = it)
-            provider = null
-        }, "Email address", KeyboardType.Email)
-        if (input.kind != "gentlemail" && input.kind != "proton") {
-            val email = input.email.trim()
-            val domain = email.substringAfterLast('@', "")
-            TextButton(
-                onClick = {
-                    model.detectProvider(email) { found ->
-                        if (input.email.trim() == email && input.kind !in listOf("gentlemail", "proton")) provider = found
-                    }
-                },
-                enabled = !model.busy && email.substringBefore('@').isNotBlank() && '.' in domain && domain.none(Char::isWhitespace),
-            ) { MeadowAction(MeadowGlyph.SEARCH, "Find provider settings") }
-            provider?.let { found ->
-                if (found.name.isBlank()) {
-                    Text("No provider settings found. Enter your IMAP and SMTP servers.")
-                    if (input.kind != "imap") {
-                        TextButton(onClick = { input = input.copy(kind = "imap", trash = null) }) { MeadowAction(MeadowGlyph.SETTINGS, "Enter server settings") }
-                    }
-                } else {
-                    Text(if (found.sure) found.name else "Suggested provider: ${found.name}", style = MaterialTheme.typography.titleSmall)
-                    if (found.note.isNotBlank()) Text(found.note, style = MaterialTheme.typography.bodySmall)
-                    found.settings?.let { settings ->
-                        TextButton(onClick = {
-                            input = settings.copy(email = input.email)
-                            provider = null
-                        }) {
-                            Text(if (settings.kind == "proton") "Set up Proton Mail via USB" else "Use ${found.name} settings")
+            MailField(input.email, {
+                input = input.copy(email = it)
+                provider = null
+            }, "Email address", KeyboardType.Email)
+            if (input.kind != "gentlemail" && input.kind != "proton") {
+                val email = input.email.trim()
+                val domain = email.substringAfterLast('@', "")
+                TextButton(
+                    onClick = {
+                        model.detectProvider(email) { found ->
+                            if (input.email.trim() == email && input.kind !in listOf("gentlemail", "proton")) provider = found
+                        }
+                    },
+                    enabled = !model.busy && email.substringBefore('@').isNotBlank() && '.' in domain && domain.none(Char::isWhitespace),
+                ) { MeadowAction(MeadowGlyph.SEARCH, "Find provider settings") }
+                provider?.let { found ->
+                    if (found.name.isBlank()) {
+                        Text("No provider settings found. Enter your IMAP and SMTP servers.")
+                        if (input.kind != "imap") {
+                            TextButton(onClick = { input = input.copy(kind = "imap", trash = null) }) { MeadowAction(MeadowGlyph.SETTINGS, "Enter server settings") }
+                        }
+                    } else {
+                        Text(if (found.sure) found.name else "Suggested provider: ${found.name}", style = MaterialTheme.typography.titleSmall)
+                        if (found.note.isNotBlank()) Text(found.note, style = MaterialTheme.typography.bodySmall)
+                        found.settings?.let { settings ->
+                            TextButton(onClick = {
+                                input = settings.copy(email = input.email)
+                                provider = null
+                            }) {
+                                Text(if (settings.kind == "proton") "Set up Proton Mail via USB" else "Use ${found.name} settings")
+                            }
                         }
                     }
                 }
             }
-        }
-        if (input.kind == "proton") {
-            Text("Connect to Proton Mail Bridge", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "On your computer, sign in to Proton Mail Bridge and keep it open. Use the address and password shown in Bridge’s mailbox details.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            var usbSetup by rememberSaveable { mutableStateOf(false) }
-            TextButton(onClick = { usbSetup = true }) { MeadowAction(MeadowGlyph.DOCUMENT, "USB setup instructions") }
-            if (usbSetup) AlertDialog(
-                onDismissRequest = { usbSetup = false },
-                title = { Text("Connect Proton Mail over USB") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Use a paid Proton Mail plan and Bridge’s default STARTTLS ports. Connect your phone by USB and authorize USB debugging on your computer.")
-                        androidx.compose.foundation.text.selection.SelectionContainer {
-                            Text(
-                                "adb -d reverse tcp:1143 tcp:1143\nadb -d reverse tcp:1025 tcp:1025",
-                                fontFamily = FontFamily.Monospace,
-                            )
+            if (input.kind == "proton") {
+                Text("Connect to Proton Mail Bridge", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "On your computer, sign in to Proton Mail Bridge and keep it open. Use the address and password shown in Bridge’s mailbox details.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                var usbSetup by rememberSaveable { mutableStateOf(false) }
+                TextButton(onClick = { usbSetup = true }) { MeadowAction(MeadowGlyph.DOCUMENT, "USB setup instructions") }
+                if (usbSetup) AlertDialog(
+                    onDismissRequest = { usbSetup = false },
+                    title = { Text("Connect Proton Mail over USB") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Use a paid Proton Mail plan and Bridge’s default STARTTLS ports. Connect your phone by USB and authorize USB debugging on your computer.")
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(
+                                    "adb -d reverse tcp:1143 tcp:1143\nadb -d reverse tcp:1025 tcp:1025",
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                            Text("Run these commands on your computer, then test the connection here. Keep the USB connection active when syncing or sending.")
                         }
-                        Text("Run these commands on your computer, then test the connection here. Keep the USB connection active when syncing or sending.")
-                    }
+                    },
+                    confirmButton = { TextButton(onClick = { usbSetup = false }) { MeadowAction(MeadowGlyph.CHECK, "Done") } },
+                )
+            }
+            OutlinedTextField(
+                input.password, { input = input.copy(password = it) }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                label = {
+                    Text(when (input.kind) {
+                        "gmail" -> "Google app password"
+                        "gentlemail" -> "Mailbox API key"
+                        "proton" -> "Bridge password"
+                        else -> "Password"
+                    })
                 },
-                confirmButton = { TextButton(onClick = { usbSetup = false }) { MeadowAction(MeadowGlyph.CHECK, "Done") } },
+                singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
-        }
-        OutlinedTextField(
-            input.password, { input = input.copy(password = it) }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            label = {
-                Text(when (input.kind) {
-                    "gmail" -> "Google app password"
-                    "gentlemail" -> "Mailbox API key"
-                    "proton" -> "Bridge password"
-                    else -> "Password"
-                })
-            },
-            singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        )
-        if (input.kind == "gentlemail") {
-            MailField(input.host, { input = input.copy(host = it) }, "GentleMail hostname")
-        }
-        if (input.kind == "imap") {
-            MailField(input.host, { input = input.copy(host = it, trash = null) }, "IMAP server")
-            MailField(input.imapPort, { input = input.copy(imapPort = it) }, "IMAP port", KeyboardType.Number)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(input.startTls, { input = input.copy(startTls = it) })
-                Text("Use IMAP STARTTLS")
+            if (input.kind == "gentlemail") {
+                MailField(input.host, { input = input.copy(host = it) }, "GentleMail hostname")
             }
-            MailField(input.smtpHost, { input = input.copy(smtpHost = it) }, "SMTP server")
-            MailField(input.smtpPort, { input = input.copy(smtpPort = it) }, "SMTP port", KeyboardType.Number)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(input.smtpStartTls, { input = input.copy(smtpStartTls = it) })
-                Text("Use SMTP STARTTLS")
+            if (input.kind == "imap") {
+                MailField(input.host, { input = input.copy(host = it, trash = null) }, "IMAP server")
+                MailField(input.imapPort, { input = input.copy(imapPort = it) }, "IMAP port", KeyboardType.Number)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(input.startTls, { input = input.copy(startTls = it) })
+                    Text("Use IMAP STARTTLS")
+                }
+                MailField(input.smtpHost, { input = input.copy(smtpHost = it) }, "SMTP server")
+                MailField(input.smtpPort, { input = input.copy(smtpPort = it) }, "SMTP port", KeyboardType.Number)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(input.smtpStartTls, { input = input.copy(smtpStartTls = it) })
+                    Text("Use SMTP STARTTLS")
+                }
             }
+            val canSubmit = !model.busy && input.email.isNotBlank() && input.password.isNotBlank() &&
+                (input.kind in listOf("gmail", "proton") || input.host.isNotBlank())
+            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(onClick = { model.testAccount(input) }, enabled = canSubmit) { MeadowAction(MeadowGlyph.REFRESH, "Test connection") }
+                Button(onClick = { model.addAccount(input, connected) }, enabled = canSubmit) { MeadowAction(MeadowGlyph.CHECK, "Add account") }
+            }
+            if (model.accounts.isEmpty()) TextButton(onClick = tryDemo) { MeadowAction(MeadowGlyph.EYE, "Try demo") }
         }
-        val canSubmit = !model.busy && input.email.isNotBlank() && input.password.isNotBlank() &&
-            (input.kind in listOf("gmail", "proton") || input.host.isNotBlank())
-        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = { model.testAccount(input) }, enabled = canSubmit) { MeadowAction(MeadowGlyph.REFRESH, "Test connection") }
-            Button(onClick = { model.addAccount(input, back) }, enabled = canSubmit) { MeadowAction(MeadowGlyph.CHECK, "Add account") }
-        }
-        if (model.accounts.isEmpty()) TextButton(onClick = tryDemo) { MeadowAction(MeadowGlyph.EYE, "Try demo") }
     }
 }
 
@@ -711,33 +759,36 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
             }
         }
     }
-    if (actions) Picker("Message actions", { actions = false }) {
-        TextButton(onClick = { actions = false; model.compose("replyall") }) { MeadowAction(MeadowGlyph.REPLY, "Reply all") }
-        TextButton(onClick = { actions = false; model.compose("forward") }) { MeadowAction(MeadowGlyph.SEND, "Forward") }
-        TextButton(onClick = { actions = false; model.markOrStar(row, false) }) {
-            MeadowAction(MeadowGlyph.MAIL, if (row.seen) "Mark unread" else "Mark read")
-        }
-        TextButton(onClick = { actions = false; model.markOrStar(row, true) }) { MeadowAction(MeadowGlyph.STAR, if (row.flagged) "Unstar" else "Star") }
-        TextButton(onClick = { actions = false; model.loadFolders(row.account) { move = true } }) { MeadowAction(MeadowGlyph.FOLDER, "Move to folder") }
+    if (actions) {
         val snoozed = model.folder == AttentionPlace.SNOOZED.folder
-        val muted = model.folder == AttentionPlace.MUTED.folder
-        val replyLater = model.folder == AttentionPlace.REPLY_LATER.folder
-        TextButton(onClick = {
-            actions = false
-            if (snoozed) model.attention(row, AttentionAction.UNSNOOZE)
-            else model.loadSnoozePresets { snoozing = true }
-        }) { MeadowAction(MeadowGlyph.CLOCK, if (snoozed) "Unsnooze" else "Snooze") }
-        val muteAction = if (muted) AttentionAction.UNMUTE else AttentionAction.MUTE
-        TextButton(onClick = { actions = false; model.attention(row, muteAction) }) { MeadowAction(MeadowGlyph.BLOCK, muteAction.title) }
-        val replyAction = if (replyLater) AttentionAction.REPLY_LATER_CLEAR else AttentionAction.REPLY_LATER
-        TextButton(onClick = { actions = false; model.attention(row, replyAction) }) { MeadowAction(MeadowGlyph.REPLY, replyAction.title) }
-        TextButton(onClick = { actions = false; addingTask = true }) { MeadowAction(MeadowGlyph.CHECK, "Save task") }
-        TextButton(onClick = { actions = false; model.summarize(row.copy) }) { MeadowAction(MeadowGlyph.DOCUMENT, "Summarize") }
-        TextButton(onClick = { actions = false; model.extract(row.copy) { showSuggestions = true } }) {
-            Text("Find dates and tasks")
-        }
-        for (action in Filing.entries) {
-            TextButton(onClick = { actions = false; model.file(row, action) }) { MeadowAction(action.glyph, action.title) }
+        val mute = if (model.folder == AttentionPlace.MUTED.folder) AttentionAction.UNMUTE else AttentionAction.MUTE
+        val later = if (model.folder == AttentionPlace.REPLY_LATER.folder) AttentionAction.REPLY_LATER_CLEAR else AttentionAction.REPLY_LATER
+        fun command(label: String, icon: MeadowGlyph, run: () -> Unit) =
+            MailCommand(label, icon) { actions = false; run() }
+        MessageActionPanel(row.subject, { actions = false }) {
+            GroupLabel("Respond")
+            CommandGrid(listOf(
+                command("Reply", MeadowGlyph.REPLY) { model.compose("reply") },
+                command("Reply all", MeadowGlyph.REPLY) { model.compose("replyall") },
+                command("Forward", MeadowGlyph.SEND) { model.compose("forward") },
+            ), compact = true)
+            val organize = listOf(
+                command(if (row.seen) "Mark unread" else "Mark read", MeadowGlyph.MAIL) { model.markOrStar(row, false) },
+                command(if (row.flagged) "Unstar" else "Star", MeadowGlyph.STAR) { model.markOrStar(row, true) },
+                command("Move to folder", MeadowGlyph.FOLDER) { model.loadFolders(row.account) { move = true } },
+            ) + Filing.entries.map { command(it.title, it.glyph) { model.file(row, it) } }
+            val followUp = listOf(
+                command(if (snoozed) "Unsnooze" else "Snooze", MeadowGlyph.CLOCK) {
+                    if (snoozed) model.attention(row, AttentionAction.UNSNOOZE)
+                    else model.loadSnoozePresets { snoozing = true }
+                },
+                command(mute.title, MeadowGlyph.BLOCK) { model.attention(row, mute) },
+                command(later.title, MeadowGlyph.REPLY) { model.attention(row, later) },
+                command("Save task", MeadowGlyph.CHECK) { addingTask = true },
+                command("Summarize", MeadowGlyph.DOCUMENT) { model.summarize(row.copy) },
+                command("Find dates and tasks", MeadowGlyph.SEARCH) { model.extract(row.copy) { showSuggestions = true } },
+            )
+            ActionPages(organize, followUp)
         }
     }
     if (snoozing) Picker("Snooze until", { snoozing = false }) {

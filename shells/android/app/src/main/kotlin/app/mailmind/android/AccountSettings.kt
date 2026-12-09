@@ -36,13 +36,22 @@ internal fun ManageAccount(model: MailModel, account: MailAccount, back: () -> U
     var replacement by remember { mutableStateOf("") }
     var remove by rememberSaveable { mutableStateOf(false) }
     var deleteMail by rememberSaveable { mutableStateOf(false) }
-    Header(account.email, back)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    Dashboard("Account", back = back, first = {
+        GroupLabel(account.email)
         MailField(draft.alias, { draft = draft.copy(alias = it) }, "Account name")
         OutlinedTextField(
             draft.signature, { draft = draft.copy(signature = it) }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
             label = { Text("Signature") }, minLines = 3,
         )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(!draft.disabled, { draft = draft.copy(disabled = !it) })
+            Text("Enable account")
+        }
+        Button(onClick = { model.editAccount(draft, replacement) { replacement = "" } }, enabled = !model.busy) {
+            MeadowAction(MeadowGlyph.CHECK, "Save account settings")
+        }
+    }, second = {
+        GroupLabel("Connection")
         OutlinedTextField(
             replacement, { replacement = it }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
             label = { Text(when (account.kind) {
@@ -53,17 +62,10 @@ internal fun ManageAccount(model: MailModel, account: MailAccount, back: () -> U
             singleLine = true, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(!draft.disabled, { draft = draft.copy(disabled = !it) })
-            Text("Enable account")
-        }
-        Button(onClick = { model.editAccount(draft, replacement) { replacement = "" } }, enabled = !model.busy) {
-            MeadowAction(MeadowGlyph.CHECK, "Save account settings")
-        }
-        TextButton(onClick = { model.testSavedAccount(account) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.REFRESH, "Test saved connection") }
-        TextButton(onClick = folders, enabled = !model.busy && !account.disabled) { MeadowAction(MeadowGlyph.FOLDER, "Manage folders") }
-        TextButton(onClick = { remove = true }, enabled = !model.busy) { MeadowAction(MeadowGlyph.TRASH, "Remove account") }
-    }
+        DestinationRow("Test saved connection", MeadowGlyph.REFRESH, enabled = !model.busy) { model.testSavedAccount(account) }
+        DestinationRow("Manage folders", MeadowGlyph.FOLDER, enabled = !model.busy && !account.disabled, click = folders)
+        DestinationRow("Remove account", MeadowGlyph.TRASH, enabled = !model.busy) { remove = true }
+    })
     if (remove) AlertDialog(
         onDismissRequest = { remove = false },
         title = { Text("Remove ${account.email}?") },

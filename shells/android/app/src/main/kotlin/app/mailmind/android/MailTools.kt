@@ -49,10 +49,10 @@ internal enum class ToolSection(val title: String, val glyph: MeadowGlyph) {
 }
 
 @Composable
-internal fun MailTools(model: MailModel, section: ToolSection, back: () -> Unit) {
+internal fun MailTools(model: MailModel, section: ToolSection, back: () -> Unit, openMail: () -> Unit) {
     Header(section.title, back)
     when (section) {
-        ToolSection.BRIEF -> Brief(model, back)
+        ToolSection.BRIEF -> Brief(model, openMail)
         ToolSection.REVIEW -> Review(model)
         ToolSection.DOCUMENTS -> Documents(model)
         ToolSection.TASKS -> Tasks(model)
@@ -62,7 +62,7 @@ internal fun MailTools(model: MailModel, section: ToolSection, back: () -> Unit)
 }
 
 @Composable
-private fun Brief(model: MailModel, back: () -> Unit) {
+private fun Brief(model: MailModel, openMail: () -> Unit) {
     var question by rememberSaveable { mutableStateOf("") }
     var command by rememberSaveable { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -134,7 +134,7 @@ private fun Brief(model: MailModel, back: () -> Unit) {
                         TextButton(onClick = {
                             model.navigate(search = filter)
                             model.clearPlan()
-                            back()
+                            openMail()
                         }, enabled = !model.busy && filter.isNotBlank()) { MeadowAction(MeadowGlyph.SEARCH, "Run search") }
                     }
                     TextButton(onClick = model::clearPlan) { Text("Cancel preview") }
