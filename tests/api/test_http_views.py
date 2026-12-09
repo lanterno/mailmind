@@ -158,8 +158,8 @@ def test_a_window_holding_a_row_the_list_no_longer_has_is_not_found_and_the_list
 
 # -- a change heard (`/api/view/changed`) --------------------------------------------------------------------------------
 
-def heard(app, view):
-    r = app.post("/api/view/changed", {"view": view["view"]})
+def heard(app, view, keep=None):
+    r = app.post("/api/view/changed", {"view": view["view"], **({"keep": keep} if keep else {})})
     assert r.status == 200, r.json
     return r.json
 
@@ -186,8 +186,8 @@ class Page:
     def shown(self, app, first, count):
         self.take(window(app, self.view, first, count))
 
-    def hears(self, app):
-        said = heard(app, self.view)
+    def hears(self, app, keep=None):
+        said = heard(app, self.view, keep)
         self.take(said["batch"])
         return said
 
@@ -309,9 +309,29 @@ def test_a_tab_hears_the_copy_open_in_the_reader_stay_where_it_stands(app, world
     page = Page(opened(app, list="folder", account=w.ADA, folder="INBOX", only="unread", keep=keep, first=0, count=50))
     at = next(i for i, r in page.rows.items() if r["key"] == read["key"])
     assert app.post("/api/seen", {**keep, "seen": True}).status == 200
-    batch = page.hears(app)["batch"]
+    batch = page.hears(app, keep)["batch"]
     assert [(r["first"], len(r["rows"])) for r in batch["ranges"]] == [(at, 1)]
     assert page.rows[at]["key"] == read["key"] and page.rows[at]["seen"]
+
+
+def copy(row):
+    """A row's copy, as the page names the one open in the reader."""
+    return {k: row[k] for k in ("key", "folder", "uid")}
+
+
+def test_a_tab_hears_a_change_holding_the_copy_open_in_the_reader_now_not_the_one_open_as_it_opened(app, world):
+    whole = listed(app, w.ADA, "INBOX")["items"]
+    first, then = [r for r in whole if not r["seen"]][:2]
+    page = Page(opened(app, list="folder", account=w.ADA, folder="INBOX", only="unread", keep=copy(first), first=0, count=50))
+    # The reader moves on from `first` to `then`, without the list opening again, and `then` is read.
+    assert app.post("/api/seen", {**copy(first), "seen": True}).status == 200
+    assert app.post("/api/seen", {**copy(then), "seen": True}).status == 200
+    page.hears(app, copy(then))
+    keys = [r["key"] for r in page.rows.values()]
+    assert then["key"] in keys and first["key"] not in keys
+    # Then the reader is closed: the copy it held is let go as the tab hears the next change.
+    page.hears(app)
+    assert then["key"] not in [r["key"] for r in page.rows.values()]
 
 
 def test_a_view_let_go_is_not_found_when_asked_to_hear_a_change(app):
