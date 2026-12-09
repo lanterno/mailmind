@@ -73,7 +73,9 @@ WEBMAIL = {
     # The rest is their mail, as on the desktop.
     **{(method, path): ALLOWED for method, path in [
         ("POST", "/api/archive"), ("GET", "/api/audit"), ("POST", "/api/bulk/file"), ("POST", "/api/bulk/move"),
-        ("POST", "/api/calendar/event"), ("POST", "/api/cleanup/batch"), ("POST", "/api/cleanup/batch/preview"),
+        ("POST", "/api/calendar/event"), ("POST", "/api/command/file"), ("POST", "/api/command/flag"),
+        ("POST", "/api/command/move"), ("POST", "/api/command/snooze"), ("POST", "/api/command/unsnooze"),
+        ("POST", "/api/cleanup/batch"), ("POST", "/api/cleanup/batch/preview"),
         ("POST", "/api/cleanup/execute"), ("GET", "/api/cleanup/sender"), ("GET", "/api/cleanup/senders"),
         ("POST", "/api/compose/preview"), ("GET", "/api/contact"), ("GET", "/api/contacts"),
         ("POST", "/api/contacts/known"), ("GET", "/api/debug/ai"), ("GET", "/api/debug/health"),
