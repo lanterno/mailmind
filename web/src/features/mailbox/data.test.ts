@@ -4,6 +4,7 @@ import type { ListSource } from "../../app/route";
 import { ApiError } from "../../lib/api/client";
 import type { ViewTab } from "../../lib/api/types";
 import type { Copy } from "../../lib/copy";
+import type { MessageRow } from "../../lib/core";
 import { cleanup, renderHook, testClient, waitFor } from "../../lib/testing/renderHook";
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), scope: "all" }));
@@ -22,9 +23,15 @@ const item = (key: number, over: object = {}) => ({
   bucket: null, ...over,
 });
 const page = (keys: number[], over: object = {}) => ({ items: keys.map((k) => item(k)), has_more: false, total: keys.length, ...over });
+// A row of a held list, as the core's contract says one.
+const viewRow = (key: number, over: Partial<MessageRow> = {}): MessageRow => ({
+  key, account: A, folder: "INBOX", uid: key * 10, sender: "Bo", sender_address: "bo@example.test", sent_to: [], sent_to_more: 0,
+  subject: `s${key}`, snippet: "", date: 0, when: "9:00", unread: true, flagged: false, attachment: false, junk: false, thread: "",
+  count: 1, thread_count: 1, needs_you: false, reply_worthy: false, action: "", summary: "", bucket: null, ...over,
+});
 // A view's batch: the rows from `first` it sends, and what it holds.
 const batch = (first: number, keys: number[], held: [number, number], total: number) =>
-  ({ total, held_first: held[0], held_count: held[1], ranges: [{ first, rows: keys.map((k) => item(k)) }] });
+  ({ total, held_first: held[0], held_count: held[1], ranges: [{ first, rows: keys.map((k) => viewRow(k)) }] });
 
 const load = async () => {
   vi.resetModules();
@@ -313,7 +320,7 @@ describe("a list", () => {
   });
   describe("hearing that it may have changed", () => {
     const heard = async () => (await import("./data")).listsChanged;
-    const arrived = { ...item(5000), subject: "new" };
+    const arrived = viewRow(5000, { subject: "new" });
     // What a view sends once it heard mail land on top: the rows the page holds moved down one, and the new one.
     const landed = (held: [number, number], total: number) =>
       ({ total, held_first: held[0], held_count: held[1], ranges: [{ first: held[0], rows: [arrived] }], moved: [{ from: held[0], to: held[0] + 1, count: held[1] - 1 }] });

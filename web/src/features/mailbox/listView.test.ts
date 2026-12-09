@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../lib/api/client";
+import type { MessageRow, Moved, RowRange, ViewBatch } from "../../lib/core";
 import type { Held, HeldList } from "./listView";
 
 const api = vi.hoisted(() => ({ post: vi.fn() }));
@@ -7,13 +8,16 @@ vi.mock("../../lib/api/client", async (real) => ({ ...(await real<typeof import(
 
 const A = "ada@example.test";
 const INBOX: HeldList = { list: "folder", account: A, folder: "INBOX", grouped: false };
-const row = (at: number) => ({ key: at + 1, uid: at + 1, account: A, folder: "INBOX", subject: `s${at}` });
+// The row at place `at`, as the core's contract says one.
+const row = (at: number): MessageRow => ({
+  key: at + 1, account: A, folder: "INBOX", uid: at + 1, sender: "Bo", sender_address: "bo@example.test", sent_to: [], sent_to_more: 0,
+  subject: `s${at}`, snippet: "", date: 0, when: "", unread: false, flagged: false, attachment: false, junk: false, thread: "",
+  count: 1, thread_count: 1, needs_you: false, reply_worthy: false, action: "", summary: "", bucket: null,
+});
 const rows = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => row(from + i));
 // A batch that sends rows `from` to `to` and holds `held`.
-const batch = (from: number, to: number, held: [number, number], total = 1000) =>
+const batch = (from: number, to: number, held: [number, number], total = 1000): ViewBatch =>
   ({ total, held_first: held[0], held_count: held[1] - held[0], ranges: from < to ? [{ first: from, rows: rows(from, to) }] : [] });
-// The same, as the view's own batch: the rows here carry only what the page reads of them.
-const sent = (...args: Parameters<typeof batch>) => batch(...args) as unknown as Parameters<typeof import("./listView").taken>[1];
 const opened = (view: number, b: ReturnType<typeof batch> | null, more: object = {}) => ({ ok: true, view, total: b?.total ?? 1000, batch: b, ...more });
 const posted = () => api.post.mock.calls.map(([path, body]) => [path as string, body as object]);
 const places = (h: Held) => h.rows.map((r) => r.at);
@@ -70,7 +74,7 @@ describe("a window taken", () => {
 
   it("keeps only the rows the view says to hold, and adds the ones it sends", async () => {
     const { taken, held } = await opening([0, 150]);
-    const next = taken(held, sent(150, 250, [50, 250]), { first: 150, count: 20 })!;
+    const next = taken(held, batch(150, 250, [50, 250]), { first: 150, count: 20 })!;
     expect(places(next)).toEqual(range(50, 250));
     expect(next).toMatchObject({ first: 50, count: 200, asked: { first: 150, count: 20 } });
   });
@@ -85,17 +89,17 @@ describe("a window taken", () => {
   it("keeps rows the page took off its list off, as the view still counts them held", async () => {
     const { taken, held } = await opening([0, 150]);
     const filed = { ...held, rows: held.rows.filter((r) => r.at !== 120) };
-    expect(places(taken(filed, sent(150, 250, [50, 250]), { first: 150, count: 20 })!)).toEqual(range(50, 250).filter((at) => at !== 120));
+    expect(places(taken(filed, batch(150, 250, [50, 250]), { first: 150, count: 20 })!)).toEqual(range(50, 250).filter((at) => at !== 120));
   });
 
   it("says the page and the view no longer line up where it would lack a row the view thinks it sent", async () => {
     const { taken, held } = await opening([0, 150]);
-    expect(taken(held, sent(200, 250, [50, 250]), { first: 150, count: 20 })).toBeNull();     // 150 to 200 never came
+    expect(taken(held, batch(200, 250, [50, 250]), { first: 150, count: 20 })).toBeNull();     // 150 to 200 never came
   });
 
   it("takes the list's total as the view says it now", async () => {
     const { taken, held } = await opening([0, 150]);
-    expect(taken(held, sent(150, 160, [50, 160], 160), { first: 140, count: 20 })!.total).toBe(160);
+    expect(taken(held, batch(150, 160, [50, 160], 160), { first: 140, count: 20 })!.total).toBe(160);
   });
 });
 
@@ -106,9 +110,9 @@ describe("a change its view heard, taken", () => {
     return { ...listView, held: await listView.openHeld(INBOX, null, { first: held[0], count: 20 }) };
   }
   // What a view sends once it heard its list change: the runs of rows the page holds that moved, the rows sent, the range held.
-  const change = (moved: { from: number; to: number; count: number }[], ranges: { first: number; rows: object[] }[], held: [number, number], total = 1000) =>
-    ({ total, held_first: held[0], held_count: held[1] - held[0], ranges, moved }) as unknown as Parameters<typeof import("./listView").taken>[1];
-  const arrived = { ...row(0), key: 5000, subject: "new" };
+  const change = (moved: Moved[], ranges: RowRange[], held: [number, number], total = 1000): ViewBatch =>
+    ({ total, held_first: held[0], held_count: held[1] - held[0], ranges, moved });
+  const arrived: MessageRow = { ...row(0), key: 5000, subject: "new" };
 
   it("carries the rows the list still holds as they were to their new places, takes the rows sent and lets go of the rest", async () => {
     const { taken, held } = await opening([0, 100]);
