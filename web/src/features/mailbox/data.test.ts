@@ -344,6 +344,32 @@ describe("a list", () => {
       await waitFor(() => expect(r.result.held!.counts!.unread).toBe(8));
       expect(r.result.rows).toHaveLength(100);
     });
+    it("tells a tab's view the copy open in the reader now, though another was open as the tab opened", async () => {
+      api.post
+        .mockResolvedValueOnce({ ok: true, view: 1, total: 2, batch: batch(0, [1, 2], [0, 2], 2) })
+        .mockResolvedValue({ ok: true, batch: null });
+      const { r, client, settled } = await listing(inbox, false, "unread");
+      await settled();
+      const now = { key: 2, folder: "INBOX", uid: 20 };
+      await r.rerender({ source: inbox, only: "unread", kept: now });          // the reader opens a copy: nothing opens again
+      await act(async () => (await heard())(client));
+      await waitFor(() => expect(posted()).toHaveLength(2));
+      expect(posted()[1]).toEqual(["/api/view/changed", { view: 1, keep: now }]);
+      await r.rerender({ source: inbox, only: "unread", kept: null });         // and closes: the tab holds nothing more
+      await act(async () => (await heard())(client));
+      await waitFor(() => expect(posted()).toHaveLength(3));
+      expect(posted()[2]).toEqual(["/api/view/changed", { view: 1 }]);
+    });
+    it("tells a list that isn't a tab no copy to hold", async () => {
+      api.post
+        .mockResolvedValueOnce({ ok: true, view: 1, total: 2, batch: batch(0, [1, 2], [0, 2], 2) })
+        .mockResolvedValue({ ok: true, batch: null });
+      const { client, settled } = await listing(inbox, false, null, { key: 2, folder: "INBOX", uid: 20 });
+      await settled();
+      await act(async () => (await heard())(client));
+      await waitFor(() => expect(posted()).toHaveLength(2));
+      expect(posted()[1]).toEqual(["/api/view/changed", { view: 1 }]);
+    });
     it("hears it after the window on its way, each taken on the rows the one before left", async () => {
       let answer: (v: object) => void = () => undefined;
       api.post

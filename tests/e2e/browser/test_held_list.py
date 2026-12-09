@@ -209,6 +209,27 @@ def test_the_reader_and_the_marks_keep_their_place_as_mail_lands_above_them(page
     clean(page)
 
 
+def test_a_message_read_in_the_unread_tab_stays_where_it_stands_as_the_list_hears_a_change(page, app, world):
+    page.goto("/")
+    unread = page.get_by_role("tab", name=re.compile("^Unread"))
+    unread.click()                                                     # opened with nothing in the reader
+    expect(unread).to_have_attribute("aria-selected", "true")
+    row = page.locator('#rows .row[data-at="1"]')
+    subject = row.locator(".sj").text_content()
+    with page.pw.expect_response(re.compile(r"/api/seen$")) as seen:   # read once the reader dwells on it
+        row.click()
+    assert seen.value.status == 200, seen.value.text()
+    total = int(re.match(r"\d+ of (\d+)$", page.locator(".rd-pos").text_content()).group(1))
+    lands(app, world, 1)
+    expect(page.locator(".rd-pos")).to_have_text(f"3 of {total + 1}")
+    again = held(page).filter(has=page.locator(".sj", has_text=re.compile(f"^{re.escape(subject)}$")))
+    expect(again).to_have_attribute("data-at", "2")                    # the one landed came above it, and it stayed
+    expect(again).to_have_attribute("aria-selected", "true")
+    page.keyboard.press("j")
+    expect(page.locator(".rd-pos")).to_have_text(f"4 of {total + 1}")
+    clean(page)
+
+
 def asks_for_rows(page):
     """Each window the page asks a held list's view for, from now on."""
     asked = []

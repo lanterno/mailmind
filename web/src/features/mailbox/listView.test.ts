@@ -157,6 +157,13 @@ describe("a change its view heard, taken", () => {
     expect(await changesOf(1)).toBe(GONE);
     expect(posted()).toEqual([["/api/view/changed", { view: 1 }], ["/api/view/changed", { view: 1 }], ["/api/view/changed", { view: 1 }]]);
   });
+
+  it("tells the view the copy open in the reader, as a tab holds it where it stands", async () => {
+    const { changesOf } = await load();
+    api.post.mockResolvedValue({ ok: true, batch: null });
+    await changesOf(1, { key: 7, folder: "INBOX", uid: 70 });
+    expect(posted()).toEqual([["/api/view/changed", { view: 1, keep: { key: 7, folder: "INBOX", uid: 70 } }]]);
+  });
 });
 
 describe("asking a view for a window", () => {
