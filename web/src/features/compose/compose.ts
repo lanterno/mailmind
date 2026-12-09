@@ -9,6 +9,7 @@ import { pref } from "../../lib/prefs";
 import { READ_ONLY_REFUSED, refusedReadOnly } from "../../lib/readOnly";
 import { createStore } from "../../lib/store";
 import { announce, toast } from "../../lib/toast";
+import { listsChanged } from "../mailbox";
 import { createComposing, type Focus } from "./machine";
 import { mineSet } from "./sendGuard";
 
@@ -18,6 +19,8 @@ export const bindComposer = (client: QueryClient) => void (qc = client);
 const digest = () => qc?.getQueryData<GetAnswers["/api/digest"]>(["digest"]);
 const route = currentRoute;
 const again = (...keys: string[]) => keys.forEach((key) => void qc?.invalidateQueries({ queryKey: [key] }));
+// The lists may have changed: a held list on screen hears it from its view, rather than opening again.
+const listsAgain = () => void (qc && listsChanged(qc));
 
 export function myAddresses(d = digest()): Set<string> {
   return mineSet([...(d?.send_accounts ?? []), ...(d?.accounts ?? [])]);
@@ -85,11 +88,15 @@ export const composing = createComposing({
     return box ? [box.selectionStart, box.selectionEnd] : [0, 0];
   },
   select: (start, end) => afterRender(() => bodyBox()?.setSelectionRange(start, end)),
-  draftsChanged: () => again("messages", "folders"),
+  draftsChanged: () => {
+    listsAgain();
+    again("folders");
+  },
   foldersChanged: () => again("folders"),
   outboxChanged: () => again("outbox", "pending"),
   sent: (replyKey) => {
-    again("messages", "thread", "folders");
+    listsAgain();
+    again("thread", "folders");
     if (replyKey !== null) forgetDraftAhead(replyKey);
   },
   draftGone: (copy) => {
