@@ -42,12 +42,22 @@ final class Selection {
     var copy: MailCopy?
 }
 
+/// The core's `Addressee`, which `API.Addressee`, the route's, hides inside `API`'s types.
+private typealias CoreAddressee = Addressee
+
 extension API.FolderRow {
     /// The row as a message table draws it. The server says who sent it and when; the shell only lays it out.
     var drawn: MessageRow {
         let sender = [fromName, fromAddr].compactMap { $0 }.first { !$0.isEmpty } ?? ""
-        return MessageRow(key: Int64(key), sender: sender, subject: subject, snippet: snippet, date: Int64(ts ?? 0),
-                          unread: !seen, flagged: flagged, attachment: hasAttach)
+        let shown = count ?? 1
+        return MessageRow(
+            key: Int64(key), account: account, folder: folder, uid: Int64(uid), sender: sender,
+            senderAddress: fromAddr ?? "",
+            sentTo: sentTo.map { CoreAddressee(name: $0.name, address: $0.addr) },
+            sentToMore: UInt32(clamping: sentToMore), subject: subject, snippet: snippet, date: Int64(ts ?? 0),
+            when: when, unread: !seen, flagged: flagged, attachment: hasAttach, junk: isJunk, thread: threadId ?? "",
+            count: UInt32(clamping: shown), threadCount: UInt32(clamping: threadCount ?? shown), needsYou: needsYou,
+            replyWorthy: replyWorthy, action: action, summary: summary, bucket: bucket)
     }
 }
 
