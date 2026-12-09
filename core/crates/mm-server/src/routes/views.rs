@@ -58,8 +58,9 @@ async fn visible(
     .await
 }
 
-/// `ViewBody`: the view whose list the event stream says may have changed. It reads its list again and answers what
-/// moved of the rows the page holds.
+/// `ViewChangedBody`: the view whose list the event stream says may have changed, and the copy open in the reader now
+/// (`keep`), which a tab holds where it stands. It reads its list again and answers what moved of the rows the page
+/// holds.
 async fn changed(
     State(app): State<Arc<App>>,
     method: Method,
@@ -68,11 +69,15 @@ async fn changed(
     body: Body,
 ) -> Response<Body> {
     let given = match crate::body::object(uri.path(), &headers, body).await {
-        Ok(body) => view(&body),
+        Ok(body) => view(&body).and_then(|id| Ok((id, kept(&body)?))),
         Err(refused) => return *refused,
     };
     let me = app.clone();
-    super::run(&app, &method, &uri, move |_| me.views.changed(&me, given?)).await
+    super::run(&app, &method, &uri, move |_| {
+        let (id, keep) = given?;
+        me.views.changed(&me, id, keep)
+    })
+    .await
 }
 
 /// `ViewBody`: the view the page no longer shows.
@@ -111,7 +116,18 @@ fn opening(body: &Fields) -> Result<Opening, Failure> {
 /// `only`, one of `TABS`, and `keep`, the copy open in the reader (`key`, `folder` and `uid`). Without a tab every row
 /// is held, the kept copy among them.
 fn tab(body: &Fields) -> Result<Option<Tab>, Failure> {
-    let keep = match body.given("keep") {
+    let keep = kept(body)?;
+    let names = TABS.map(|(name, _)| name);
+    let Some(named) = body.one_of("only", &names)? else {
+        return Ok(None);
+    };
+    let only = TABS.iter().find(|(name, _)| *name == named).map_or(Only::Everything, |(_, only)| *only);
+    Ok(Some(Tab { only, keep }))
+}
+
+/// `keep`, the copy open in the reader (`key`, `folder` and `uid`), if one is.
+fn kept(body: &Fields) -> Result<Option<Kept>, Failure> {
+    Ok(match body.given("keep") {
         None | Some(Value::Null) => None,
         Some(Value::Object(fields)) => Some(crate::asked::inside("keep", || {
             let copy = body.nested(fields);
@@ -120,13 +136,7 @@ fn tab(body: &Fields) -> Result<Option<Tab>, Failure> {
             Ok::<_, Problem>(Kept { key: key?, folder: folder?.to_owned(), uid: uid? })
         })?),
         Some(_) => return Err(Problem::bad_request().into()),
-    };
-    let names = TABS.map(|(name, _)| name);
-    let Some(named) = body.one_of("only", &names)? else {
-        return Ok(None);
-    };
-    let only = TABS.iter().find(|(name, _)| *name == named).map_or(Only::Everything, |(_, only)| *only);
-    Ok(Some(Tab { only, keep }))
+    })
 }
 
 fn view(body: &Fields) -> Result<u32, Failure> {

@@ -14576,6 +14576,30 @@
     "title": "ViewChanged",
     "type": "object"
    },
+   "ViewChangedBody": {
+    "description": "A view whose list may have changed, and the copy open in the reader now (`keep`), which a view of one of the\nInbox's tabs holds where it stands whatever it is now. With no `keep`, no copy is open.",
+    "properties": {
+     "keep": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Copy"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "view": {
+      "title": "View",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "view"
+    ],
+    "title": "ViewChangedBody",
+    "type": "object"
+   },
    "ViewClosed": {
     "additionalProperties": false,
     "properties": {
@@ -34314,7 +34338,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ViewBody"
+        "$ref": "#/components/schemas/ViewChangedBody"
        }
       }
      },

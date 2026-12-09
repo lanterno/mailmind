@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use mm_app::{ListView, Refusal, RowSource, ViewBatch, ViewObserver};
 use mm_kernel::errors::{Failure, Fault, Kind, Problem};
-use mm_mailbox::lists::{Held, HeldOrder, Tab, TabCounts};
+use mm_mailbox::lists::{self, Held, HeldOrder, Only, Tab, TabCounts};
 use mm_mailbox::ports::{Opened, Order};
 use serde_json::{Map, Value, json};
 
@@ -48,8 +48,8 @@ struct Open {
     held: VecDeque<(u32, Arc<Kept>)>,
 }
 
-/// A view, what it last said, and the list it is of, which it takes the order of again as it hears a change. `turn`
-/// keeps two requests on one view from taking each other's batch.
+/// A view, what it last said, and the list it is of, which it takes the order of again as it hears a change, held to
+/// the tab it was opened as (`only`). `turn` keeps two requests on one view from taking each other's batch.
 #[derive(Debug)]
 struct Kept {
     view: Arc<ListView<Value>>,
@@ -57,7 +57,7 @@ struct Kept {
     turn: Mutex<()>,
     list: Held,
     grouped: bool,
-    tab: Option<Tab>,
+    only: Option<Only>,
 }
 
 /// What a view said while one window was served: its batch, or why it had none.
@@ -126,8 +126,8 @@ impl Views {
                 let heard = Arc::new(Heard::default());
                 let rows = Rows { app: Arc::downgrade(app), list: list.clone(), order, heard: heard.clone() };
                 let view = ListView::serving(total, Box::new(rows), heard.clone());
-                let (list, tab) = (list.clone(), tab.clone());
-                let kept = Arc::new(Kept { view, heard, turn: Mutex::new(()), list, grouped, tab });
+                let (list, only) = (list.clone(), tab.as_ref().map(|tab| tab.only));
+                let kept = Arc::new(Kept { view, heard, turn: Mutex::new(()), list, grouped, only });
                 let batch = shown.map(|(first, count)| serve(&kept, first, count)).transpose()?;
                 Ok((kept, total, counts, batch))
             },
@@ -170,12 +170,14 @@ impl Views {
     }
 
     /// The list the view is of may have changed: it takes the list's order again and answers what moved of the rows
-    /// the page holds (null when nothing did), and with a tab how many rows each tab holds now. Not found where the
-    /// view is gone, or where the list keeps changing between taking its order and reading it.
-    pub fn changed(&self, app: &Arc<App>, id: u32) -> Result<Value, Failure> {
+    /// the page holds (null when nothing did), and with a tab how many rows each tab holds now, holding `keep`, the
+    /// copy open in the reader now, where it stands (the reader may have moved on since the view opened). Not found
+    /// where the view is gone, or where the list keeps changing between taking its order and reading it.
+    pub fn changed(&self, app: &Arc<App>, id: u32, keep: Option<lists::Kept>) -> Result<Value, Failure> {
         let kept = self.find(id)?;
         let lists = &app.reading.lists;
-        let retake = || lists.held_order(&kept.list, kept.grouped, kept.tab.as_ref());
+        let tab = kept.only.map(|only| Tab { only, keep });
+        let retake = || lists.held_order(&kept.list, kept.grouped, tab.as_ref());
         let (batch, counts) =
             first_served(retake()?, |HeldOrder { order, counts }| Ok((hear(&kept, app, order)?, counts)), retake)?;
         let mut answer = Map::new();
