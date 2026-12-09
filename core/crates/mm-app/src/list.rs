@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, Weak, mpsc};
 
 use mm_kernel::addressees::FIRST as SENT_TO;
 use mm_kernel::{MessageKey, Refusal};
-use mm_mailbox::listing;
+use mm_mailbox::listing::{self, SNIPPET_CHARS};
 use mm_mailbox::ports::Row;
 use serde::{Deserialize, Serialize};
 
@@ -224,9 +224,6 @@ struct State {
     /// The window last served: where the view holds the list again once it changes.
     shown: Option<(u32, u32)>,
 }
-
-/// Snippets are cut to this many characters: a list never shows more.
-const SNIPPET_CHARS: usize = 140;
 
 /// A session's list: the order it took from the store as the list opened, read a window at a time.
 struct Stored {
@@ -518,7 +515,8 @@ pub(crate) fn missing(wanted: (u32, u32), held: (u32, u32)) -> Vec<(u32, u32)> {
     parts
 }
 
-/// The text a list shows: whitespace folded to single spaces, cut at a character boundary.
+/// The text a list shows: whitespace folded to single spaces, cut at a character boundary at the length the Mailbox's
+/// own list rows are cut to (`listing::SNIPPET_CHARS`), so a copy's snippet reads the same in every list.
 fn snippet(text: &str) -> String {
     let mut out = String::with_capacity(SNIPPET_CHARS + 4);
     let mut chars = 0;
