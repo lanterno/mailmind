@@ -49,10 +49,13 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   (`mm_app::wire`). The page holds only the rows near the screen and says what shows as it scrolls (`MessageList`'s
   `onScreen`), each Inbox tab is a view of its own (`HeldList.only`, keeping the copy open in the reader, with every
   tab's count), and a list on screen hears a change from its view (`data.ts`'s `listsChanged`) rather than opening
-  again. Left, in order: make the page's rows `MessageRow`, carried as the contract is, so a field added to it reaches
-  the page and the shells alike; then the other lists (the views that aren't folders, a search, the brief's lists, a
-  conversation), the commands (filing, flags, snooze: `mm-app` has none yet), the other screens, and the Mac app's
-  lists (`Lists.swift`), which still ask the routes.
+  again, but for a draft saved, a message sent and the Outbox's retry or discard (`compose.ts`'s `draftsChanged` and
+  `sent`, `Outbox.tsx`), which still open it again, as the open's catch-up sync brings in the new copy. Left, in order:
+  have the server read again the folder a draft, a sent message or a move put back lands in, so those too are heard;
+  make the page's rows `MessageRow`, carried as the contract is, so a field added to it reaches the page and the
+  shells alike; then the other lists (the views that aren't folders, a search, the brief's lists, a conversation), the
+  commands (filing, flags, snooze: `mm-app` has none yet), the other screens, and the Mac app's lists (`Lists.swift`),
+  which still ask the routes.
 
 ## The clients
 

@@ -216,15 +216,17 @@ What is built:
   view's, a mark outlives its row leaving the page (`actions.markedRow`), and the tabs' counts are the view's. The
   page keeps a view a list, eight at most.
 - **The page hears a change through its view** (`data.ts`'s `listsChanged`). When the event stream says mail changed
-  (`app/realtime.ts`), or the page changed mail itself (`actions.readAgain`, a draft saved or a message sent, the
-  Outbox's retry or discard), a held list on screen asks its view to hear it (`hearChange`), in turn with the windows it
-  asks, and takes what moved (`listView.taken`): the row on screen, the reader's place and the marks stay with their
-  rows as places shift. An Inbox tab tells its view the copy open in the reader now (`keep`), which it holds where it
-  stands. A list whose view is gone, or whose change no longer lines up with what the page holds, opens again at the
-  window shown; so does one still reading its folder (opened again, it says how that went), every list while nobody is
-  looking at the tab, once the tab is back, and every list once an action of the page's went only in part (a request
-  failed, read only refused it, some messages stayed), as the view hears only what the server moved and would leave
-  the rows as the page took them off or marked them.
+  (`app/realtime.ts`), or the page changed mail itself (`actions.readAgain`), a held list on screen asks its view to
+  hear it (`hearChange`), in turn with the windows it asks, and takes what moved (`listView.taken`): the row on screen,
+  the reader's place and the marks stay with their rows as places shift. An Inbox tab tells its view the copy open in
+  the reader now (`keep`), which it holds where it stands. A list whose view is gone, or whose change no longer lines
+  up with what the page holds, opens again at the window shown; so does one still reading its folder (opened again, it
+  says how that went), every list while nobody is looking at the tab, once the tab is back, and every list once an
+  action of the page's went only in part (a request failed, read only refused it, some messages stayed), as the view
+  hears only what the server moved and would leave the rows as the page took them off or marked them. A draft saved or
+  a message sent (`compose.ts`'s `draftsChanged` and `sent`) and the Outbox's retry or discard still open the lists
+  again: the open's catch-up sync (`FolderSyncs::on_open`) is what brings in the draft's new copy, the sent one or a
+  move put back, which the view, hearing the change before that sync, would not yet see.
 
 What is left is ROADMAP's: the page's rows are the routes' JSON over HTTP rather than `MessageRow` through a carrier of
 the contract's, and the other lists, the commands and the other screens still go through their routes.
