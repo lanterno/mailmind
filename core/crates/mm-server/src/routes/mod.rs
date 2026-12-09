@@ -20,7 +20,8 @@ mod documents;
 mod export;
 mod message;
 mod reading;
-// The page's lists held as the core's views.
+// The page's lists held as the core's views, and the contract's commands it sends.
+mod commands;
 mod views;
 // The page's own state: preferences, places, the event stream and what the app says of itself.
 mod debug;
@@ -68,6 +69,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(mailbox::routes())
         .merge(reading::routes())
         .merge(views::routes())
+        .merge(commands::routes())
         .merge(export::routes())
         .merge(compose::routes())
         .merge(documents::routes())
