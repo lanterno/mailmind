@@ -3,6 +3,7 @@
 // types stop matching what the core sends.
 import { describe as group, expect, test } from "vitest";
 import { CoreClient, Refused } from "./client";
+import type { MessageRow } from "./generated/MessageRow";
 import type { Outgoing } from "./generated/Outgoing";
 import type { ViewBatch } from "./generated/ViewBatch";
 import { ListRows } from "./list-rows";
@@ -12,7 +13,7 @@ const OPENED = `{"kind":"reply","id":1,"outcome":{"kind":"opened","view":1,"tota
 const DONE = `{"kind":"reply","id":2,"outcome":{"kind":"done"}}`;
 const NO_VIEW = `{"kind":"refused","id":3,"refusal":{"kind":"not_found","what":"this view"}}`;
 const NOT_JSON = `{"kind":"refused","id":0,"refusal":{"kind":"invalid","detail":"not a request this core knows (line 1, column 2)"}}`;
-const BATCH = `{"kind":"batch","view":1,"batch":{"total":3,"held_first":0,"held_count":3,"ranges":[{"first":0,"rows":[{"key":1,"sender":"Greta Dorsey","subject":"Garden plot confirmed","snippet":"We are still waiting on two of the quotes. We are still waiting on two of the quotes.","date":1793490512,"unread":false,"flagged":false,"attachment":false},{"key":2,"sender":"Ada Hale","subject":"Trip to the coast (updated)","snippet":"We are still waiting on two of the quotes. We are still waiting on two of the quotes. Bring a jacket, it gets cold by the water in the eveni","date":1793489967,"unread":false,"flagged":false,"attachment":true},{"key":3,"sender":"Femi Quist","subject":"Quarterly plan questions","snippet":"Thanks again for sorting this out so quickly. I moved the meeting notes into the shared folder.","date":1793488727,"unread":false,"flagged":false,"attachment":false}]}]}}`;
+const BATCH = `{"kind":"batch","view":1,"batch":{"total":3,"held_first":0,"held_count":3,"ranges":[{"first":0,"rows":[{"key":1,"account":"work@example.test","folder":"INBOX","uid":1,"sender":"Greta Dorsey","sender_address":"greta.dorsey@field.example.test","sent_to":[],"sent_to_more":0,"subject":"Garden plot confirmed","snippet":"We are still waiting on two of the quotes. We are still waiting on two of the quotes.","date":1793490512,"when":"","unread":false,"flagged":false,"attachment":false,"junk":false,"thread":"","count":1,"thread_count":1,"needs_you":false,"reply_worthy":false,"action":"","summary":"","bucket":null},{"key":2,"account":"work@example.test","folder":"INBOX","uid":2,"sender":"Ada Hale","sender_address":"ada.hale@beacon.example.test","sent_to":[],"sent_to_more":0,"subject":"Trip to the coast (updated)","snippet":"We are still waiting on two of the quotes. We are still waiting on two of the quotes. Bring a jacket, it gets cold by the water in the eveni","date":1793489967,"when":"","unread":false,"flagged":false,"attachment":true,"junk":false,"thread":"","count":1,"thread_count":1,"needs_you":false,"reply_worthy":false,"action":"","summary":"","bucket":null},{"key":3,"account":"work@example.test","folder":"INBOX","uid":3,"sender":"Femi Quist","sender_address":"femi.quist@river.example.test","sent_to":[],"sent_to_more":0,"subject":"Quarterly plan questions","snippet":"Thanks again for sorting this out so quickly. I moved the meeting notes into the shared folder.","date":1793488727,"when":"","unread":false,"flagged":false,"attachment":false,"junk":false,"thread":"","count":1,"thread_count":1,"needs_you":false,"reply_worthy":false,"action":"","summary":"","bucket":null}]}]}}`;
 
 const TYPED: Outgoing[] = [
   { kind: "reply", id: 1, outcome: { kind: "opened", view: 1, total: 3 } },
@@ -30,9 +31,9 @@ const TYPED: Outgoing[] = [
         {
           first: 0,
           rows: [
-            { key: 1, sender: "Greta Dorsey", subject: "Garden plot confirmed", snippet: "We are still waiting on two of the quotes. We are still waiting on two of the quotes.", date: 1793490512, unread: false, flagged: false, attachment: false },
-            { key: 2, sender: "Ada Hale", subject: "Trip to the coast (updated)", snippet: "We are still waiting on two of the quotes. We are still waiting on two of the quotes. Bring a jacket, it gets cold by the water in the eveni", date: 1793489967, unread: false, flagged: false, attachment: true },
-            { key: 3, sender: "Femi Quist", subject: "Quarterly plan questions", snippet: "Thanks again for sorting this out so quickly. I moved the meeting notes into the shared folder.", date: 1793488727, unread: false, flagged: false, attachment: false },
+            { key: 1, account: "work@example.test", folder: "INBOX", uid: 1, sender: "Greta Dorsey", sender_address: "greta.dorsey@field.example.test", sent_to: [], sent_to_more: 0, subject: "Garden plot confirmed", snippet: "We are still waiting on two of the quotes. We are still waiting on two of the quotes.", date: 1793490512, when: "", unread: false, flagged: false, attachment: false, junk: false, thread: "", count: 1, thread_count: 1, needs_you: false, reply_worthy: false, action: "", summary: "", bucket: null },
+            { key: 2, account: "work@example.test", folder: "INBOX", uid: 2, sender: "Ada Hale", sender_address: "ada.hale@beacon.example.test", sent_to: [], sent_to_more: 0, subject: "Trip to the coast (updated)", snippet: "We are still waiting on two of the quotes. We are still waiting on two of the quotes. Bring a jacket, it gets cold by the water in the eveni", date: 1793489967, when: "", unread: false, flagged: false, attachment: true, junk: false, thread: "", count: 1, thread_count: 1, needs_you: false, reply_worthy: false, action: "", summary: "", bucket: null },
+            { key: 3, account: "work@example.test", folder: "INBOX", uid: 3, sender: "Femi Quist", sender_address: "femi.quist@river.example.test", sent_to: [], sent_to_more: 0, subject: "Quarterly plan questions", snippet: "Thanks again for sorting this out so quickly. I moved the meeting notes into the shared folder.", date: 1793488727, when: "", unread: false, flagged: false, attachment: false, junk: false, thread: "", count: 1, thread_count: 1, needs_you: false, reply_worthy: false, action: "", summary: "", bucket: null },
           ],
         },
       ],
@@ -110,7 +111,11 @@ group("CoreClient", () => {
 });
 
 group("ListRows", () => {
-  const row = (key: number) => ({ key, sender: `Sender ${key}`, subject: "", snippet: "", date: 0, unread: false, flagged: false, attachment: false });
+  const row = (key: number): MessageRow => ({
+    key, account: "work@example.test", folder: "INBOX", uid: key, sender: `Sender ${key}`, sender_address: "", sent_to: [],
+    sent_to_more: 0, subject: "", snippet: "", date: 0, when: "", unread: false, flagged: false, attachment: false, junk: false,
+    thread: "", count: 1, thread_count: 1, needs_you: false, reply_worthy: false, action: "", summary: "", bucket: null,
+  });
   const rows = (first: number, count: number) => ({ first, rows: Array.from({ length: count }, (_, i) => row(first + i)) });
 
   test("keeps what the new held range still covers, adds what came, and drops the rest", () => {
