@@ -6883,6 +6883,18 @@ extension API {
         case block
     }
 
+    /// One person a message went to, as a held list's row names them (`mm_app::Addressee`): the name it was
+    /// written with, or null, and their address.
+    public struct ViewAddressee: Codable, Hashable, Sendable {
+        public var address: String
+        public var name: String?
+
+        public init(address: String, name: String? = nil) {
+            self.address = address
+            self.name = name
+        }
+    }
+
     /// What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for
     /// `held_count` rows, dropping any others it has. Where the list changed under the view (`/api/view/changed`),
     /// `moved` says which rows the page holds the list still holds as they were, each run from its old place to its new
@@ -7039,12 +7051,102 @@ extension API {
         }
     }
 
+    /// One row of a held list, as the contract's `mm_app::MessageRow` says it in every shell alike: the copy it is
+    /// (`key`, `account`, `folder`, `uid`), who sent it (`sender`, their name or else their address, and
+    /// `sender_address`) and the first people it went to (`sent_to`, and `sent_to_more`), its `subject` and
+    /// `snippet`, when it came (`date`, seconds since 1970, 0 for none; `when`, as the list says it in the person's
+    /// zone), whether it is `unread`, `flagged`, has an `attachment` or is `junk`, its conversation (`thread`, empty
+    /// for none; `count`, how many of it the row stands for in this list; `thread_count`, how many it holds in every
+    /// folder), what the AI's verdict asks (`needs_you`, `reply_worthy`, its next step `action` and its `summary`,
+    /// each empty for none) and the Inbox's `bucket`. A conversation's row is its latest message, unread, flagged
+    /// or with a file where any of it is.
+    public struct ViewRow: Codable, Hashable, Sendable {
+        public var account: String
+        public var action: String
+        public var attachment: Bool
+        public var bucket: String?
+        public var count: Int
+        public var date: Int
+        public var flagged: Bool
+        public var folder: String
+        public var junk: Bool
+        public var key: Int
+        public var needsYou: Bool
+        public var replyWorthy: Bool
+        public var sender: String
+        public var senderAddress: String
+        public var sentTo: [ViewAddressee]
+        public var sentToMore: Int
+        public var snippet: String
+        public var subject: String
+        public var summary: String
+        public var thread: String
+        public var threadCount: Int
+        public var uid: Int
+        public var unread: Bool
+        public var when: String
+
+        public init(account: String, action: String, attachment: Bool, bucket: String? = nil, count: Int, date: Int, flagged: Bool, folder: String, junk: Bool, key: Int, needsYou: Bool, replyWorthy: Bool, sender: String, senderAddress: String, sentTo: [ViewAddressee], sentToMore: Int, snippet: String, subject: String, summary: String, thread: String, threadCount: Int, uid: Int, unread: Bool, when: String) {
+            self.account = account
+            self.action = action
+            self.attachment = attachment
+            self.bucket = bucket
+            self.count = count
+            self.date = date
+            self.flagged = flagged
+            self.folder = folder
+            self.junk = junk
+            self.key = key
+            self.needsYou = needsYou
+            self.replyWorthy = replyWorthy
+            self.sender = sender
+            self.senderAddress = senderAddress
+            self.sentTo = sentTo
+            self.sentToMore = sentToMore
+            self.snippet = snippet
+            self.subject = subject
+            self.summary = summary
+            self.thread = thread
+            self.threadCount = threadCount
+            self.uid = uid
+            self.unread = unread
+            self.when = when
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case account
+            case action
+            case attachment
+            case bucket
+            case count
+            case date
+            case flagged
+            case folder
+            case junk
+            case key
+            case needsYou = "needs_you"
+            case replyWorthy = "reply_worthy"
+            case sender
+            case senderAddress = "sender_address"
+            case sentTo = "sent_to"
+            case sentToMore = "sent_to_more"
+            case snippet
+            case subject
+            case summary
+            case thread
+            case threadCount = "thread_count"
+            case uid
+            case unread
+            case when
+        }
+    }
+
     /// Rows that start at one place in the list.
     public struct ViewRowRange: Codable, Hashable, Sendable {
         public var first: Int
-        public var rows: [FolderRow]
+        public var rows: [ViewRow]
 
-        public init(first: Int, rows: [FolderRow]) {
+        public init(first: Int, rows: [ViewRow]) {
             self.first = first
             self.rows = rows
         }
