@@ -7418,6 +7418,16 @@ export interface components {
              */
             ok: true;
         };
+        /**
+         * ViewChangedBody
+         * @description A view whose list may have changed, and the copy open in the reader now (`keep`), which a view of one of the
+         *     Inbox's tabs holds where it stands whatever it is now. With no `keep`, no copy is open.
+         */
+        ViewChangedBody: {
+            keep?: components["schemas"]["Copy"] | null;
+            /** View */
+            view: number;
+        };
         /** ViewClosed */
         ViewClosed: {
             /**
@@ -24226,7 +24236,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ViewBody"];
+                "application/json": components["schemas"]["ViewChangedBody"];
             };
         };
         responses: {
