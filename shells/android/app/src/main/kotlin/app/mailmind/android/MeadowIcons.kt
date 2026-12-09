@@ -2,11 +2,9 @@ package app.mailmind.android
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -23,6 +21,19 @@ import androidx.compose.ui.unit.dp
 
 // Line drawings shared in shape and weight with the Meadow icon sprite in web/index.html.
 internal enum class MeadowGlyph(val outline: String) {
+    PRINT("M7 8V3h10v5 M7 17H3V9h18v8h-4 M7 14h10v7H7z M17 11h1"),
+    CLOSE("M6 6l12 12 M18 6 6 18"),
+    ARCHIVE("M3 4h18v5H3z M5 9v11h14V9 M10 13h4"),
+    BLOCK("M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M6 6l12 12"),
+    CHEVRON("M9 5l7 7-7 7"),
+    BACK("M20 12H4 M11 5l-7 7 7 7"),
+    FOLDER("M3 7V5h6l3 3h9v11H3z"),
+    CHECK("M4 12l5 5L20 6"),
+    TRASH("M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7"),
+    SETTINGS("M3 6h8m5 0h5 M3 17h3m5 0h10 M11 3h5v6h-5z M6 14h5v6H6z"),
+    REFRESH("M20 10a8 8 0 1 0-1 7 M20 4v6h-6"),
+    DOCUMENT("M5 3h9l5 5v13H5z M14 3v6h5 M8 13h8 M8 17h6"),
+    EYE("M2 12q10-15 20 0-10 15-20 0z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"),
     INBOX("M3.5 13.5h4.6l1.6 2.5h4.6l1.6-2.5h4.6 M6.2 5h11.6l2.7 8.5V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-4.5z"),
     PEN("M4 20h4L19.2 8.8a2.8 2.8 0 0 0-4-4L4 16z M13.5 6.5l4 4"),
     SEARCH("M17.5 11a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0 M20 20l-4.2-4.2"),
@@ -58,13 +69,9 @@ internal fun MeadowAction(glyph: MeadowGlyph, label: String) {
     }
 }
 
-@Composable
-internal fun MeadowDockLabel(glyph: MeadowGlyph, label: String) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        MeadowIcon(glyph)
-        Text(label, style = MaterialTheme.typography.labelMedium)
+internal val Filing.glyph: MeadowGlyph
+    get() = when (this) {
+        Filing.ARCHIVE -> MeadowGlyph.ARCHIVE
+        Filing.TRASH -> MeadowGlyph.TRASH
+        Filing.JUNK -> MeadowGlyph.BLOCK
     }
-}

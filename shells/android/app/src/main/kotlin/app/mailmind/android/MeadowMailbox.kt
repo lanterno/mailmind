@@ -7,7 +7,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
@@ -19,10 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,6 +93,21 @@ internal fun MeadowIllustration(theme: String, modifier: Modifier = Modifier, co
 }
 
 @Composable
+internal fun MeadowEmpty(theme: String, glyph: MeadowGlyph, message: String) {
+    MeadowIllustration(theme, Modifier.padding(vertical = 8.dp)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 132.dp).padding(16.dp), contentAlignment = Alignment.BottomStart) {
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MeadowIcon(glyph)
+                    Text(message, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun SenderSeal(sender: String, unread: Boolean) {
     val colors = MaterialTheme.colorScheme
     val seal = if (unread) colors.tertiaryContainer else colors.secondaryContainer
@@ -164,39 +176,6 @@ internal fun MailboxMessageCard(
                     row.snippet, style = MaterialTheme.typography.bodySmall, maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun MailboxDock(
-    canOpenMailboxes: Boolean,
-    canCompose: Boolean,
-    openMailboxes: () -> Unit,
-    compose: () -> Unit,
-    accounts: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        color = colors.surfaceContainer,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-        shape = RoundedCornerShape(26.dp),
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = openMailboxes, enabled = canOpenMailboxes, modifier = Modifier.weight(1f)) {
-                MeadowDockLabel(MeadowGlyph.INBOX, "Mailboxes")
-            }
-            Button(onClick = compose, enabled = canCompose,
-                modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp)) {
-                MeadowDockLabel(MeadowGlyph.PEN, "Compose")
-            }
-            TextButton(onClick = accounts, modifier = Modifier.weight(1f)) {
-                MeadowDockLabel(MeadowGlyph.ACCOUNTS, "Accounts")
             }
         }
     }

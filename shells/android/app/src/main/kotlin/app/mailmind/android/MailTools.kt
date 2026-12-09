@@ -39,13 +39,13 @@ internal enum class AttentionAction(val title: String) {
     REPLY_LATER_CLEAR("Remove from Reply Later"),
 }
 
-internal enum class ToolSection(val title: String) {
-    BRIEF("Brief"),
-    REVIEW("Weekly review"),
-    DOCUMENTS("Documents"),
-    TASKS("Tasks"),
-    RULES("Rules and filters"),
-    SCREENER("Screener"),
+internal enum class ToolSection(val title: String, val glyph: MeadowGlyph) {
+    BRIEF("Brief", MeadowGlyph.MAIL),
+    REVIEW("Weekly review", MeadowGlyph.CLOCK),
+    DOCUMENTS("Documents", MeadowGlyph.DOCUMENT),
+    TASKS("Tasks", MeadowGlyph.CHECK),
+    RULES("Rules and filters", MeadowGlyph.SETTINGS),
+    SCREENER("Screener", MeadowGlyph.EYE),
 }
 
 @Composable
@@ -67,8 +67,10 @@ private fun Brief(model: MailModel, back: () -> Unit) {
     var command by rememberSaveable { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text(model.brief?.string("narrative").orEmpty().ifBlank { "No brief has been generated." })
-            TextButton(onClick = { model.loadBrief(generate = true) }, enabled = !model.busy) { Text("Generate brief") }
+            val narrative = model.brief?.string("narrative").orEmpty()
+            if (narrative.isBlank()) MeadowEmpty(model.preferences.theme, MeadowGlyph.DOCUMENT, "No brief has been generated.")
+            else Text(narrative)
+            TextButton(onClick = { model.loadBrief(generate = true) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.DOCUMENT, "Generate brief") }
         }
         for (group in model.brief?.objects("groups").orEmpty()) {
             item {
@@ -88,7 +90,7 @@ private fun Brief(model: MailModel, back: () -> Unit) {
             HorizontalDivider()
             MailField(question, { question = it }, "Ask about your mail")
             Button(onClick = { model.ask(question.trim()) }, enabled = !model.busy && question.isNotBlank()) {
-                Text("Ask")
+                MeadowAction(MeadowGlyph.SEND, "Ask")
             }
         }
         val answer = model.answer
@@ -103,7 +105,7 @@ private fun Brief(model: MailModel, back: () -> Unit) {
             Text("Bulk actions", style = MaterialTheme.typography.titleMedium)
             MailField(command, { command = it }, "Describe the mail to organize")
             Button(onClick = { model.planMail(command.trim()) }, enabled = command.isNotBlank() && !model.busy) {
-                Text("Preview action")
+                MeadowAction(MeadowGlyph.EYE, "Preview action")
             }
         }
         val plan = model.bulkPlan
@@ -126,14 +128,14 @@ private fun Brief(model: MailModel, back: () -> Unit) {
             item {
                 Row {
                     if (plan.string("intent") == "act") {
-                        TextButton(onClick = model::confirmPlan, enabled = !model.busy) { Text("Confirm action") }
+                        TextButton(onClick = model::confirmPlan, enabled = !model.busy) { MeadowAction(MeadowGlyph.CHECK, "Confirm action") }
                     } else {
                         val filter = plan.string("filter")
                         TextButton(onClick = {
                             model.navigate(search = filter)
                             model.clearPlan()
                             back()
-                        }, enabled = !model.busy && filter.isNotBlank()) { Text("Run search") }
+                        }, enabled = !model.busy && filter.isNotBlank()) { MeadowAction(MeadowGlyph.SEARCH, "Run search") }
                     }
                     TextButton(onClick = model::clearPlan) { Text("Cancel preview") }
                 }
@@ -146,7 +148,9 @@ private fun Brief(model: MailModel, back: () -> Unit) {
 private fun Review(model: MailModel) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text(model.review?.string("narrative").orEmpty().ifBlank { "No weekly review has been generated." })
+            val narrative = model.review?.string("narrative").orEmpty()
+            if (narrative.isBlank()) MeadowEmpty(model.preferences.theme, MeadowGlyph.DOCUMENT, "No weekly review has been generated.")
+            else Text(narrative)
             TextButton(onClick = { model.loadReview(generate = true) }, enabled = !model.busy) {
                 Text("Generate weekly review")
             }
@@ -165,10 +169,10 @@ private fun Documents(model: MailModel) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { MailField(query, { query = it }, "Search attachments") }
-            TextButton(onClick = { model.loadDocuments(query.trim()) }, enabled = !model.busy) { Text("Search") }
+            TextButton(onClick = { model.loadDocuments(query.trim()) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.SEARCH, "Search") }
         }
         LazyColumn(Modifier.fillMaxSize()) {
-            if (model.documents.isEmpty() && !model.busy) item { Text("No matching attachments") }
+            if (model.documents.isEmpty() && !model.busy) item { MeadowEmpty(model.preferences.theme, MeadowGlyph.CLIP, "No matching attachments") }
             items(model.documents) { document ->
                 ReaderLink(document, model, document.string("filename"))
                 Text(document.string("subject"), style = MaterialTheme.typography.bodySmall)
@@ -181,7 +185,7 @@ private fun Documents(model: MailModel) {
 @Composable
 private fun Tasks(model: MailModel) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        if (model.tasks.isEmpty() && !model.busy) item { Text("No saved tasks") }
+        if (model.tasks.isEmpty() && !model.busy) item { MeadowEmpty(model.preferences.theme, MeadowGlyph.CHECK, "No saved tasks") }
         items(model.tasks, key = { it.getLong("id") }) { task ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(

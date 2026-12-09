@@ -82,11 +82,11 @@ internal fun FormattedMail(
         TextButton(onClick = {
             find = !find
             if (!find) view.clearMatches()
-        }) { Text("Find") }
+        }) { MeadowAction(MeadowGlyph.SEARCH, "Find") }
         TextButton(onClick = {
             context.getSystemService(PrintManager::class.java)
                 ?.print("MailMind message", view.createPrintDocumentAdapter("MailMind message"), null)
-        }) { Text("Print") }
+        }) { MeadowAction(MeadowGlyph.PRINT, "Print") }
     }
     Row(Modifier.padding(horizontal = 12.dp), content = actions)
     if (find) Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -96,7 +96,7 @@ internal fun FormattedMail(
                 if (it.isBlank()) view.clearMatches() else view.findAllAsync(it)
             }, "Find text")
         }
-        TextButton(onClick = { view.findNext(true) }, enabled = term.isNotBlank()) { Text("Next") }
+        TextButton(onClick = { view.findNext(true) }, enabled = term.isNotBlank()) { MeadowAction(MeadowGlyph.CHEVRON, "Next") }
     }
     AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
 
@@ -114,15 +114,15 @@ internal fun FormattedMail(
                         noHandler = true
                     }
                     link = null
-                }) { Text("Open") }
+                }) { MeadowAction(MeadowGlyph.CHEVRON, "Open") }
             },
-            dismissButton = { TextButton(onClick = { link = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { link = null }) { MeadowAction(MeadowGlyph.CLOSE, "Cancel") } },
         )
     }
     if (noHandler) AlertDialog(
         onDismissRequest = { noHandler = false },
         title = { Text("This link couldn’t open") },
-        confirmButton = { TextButton(onClick = { noHandler = false }) { Text("Close") } },
+        confirmButton = { TextButton(onClick = { noHandler = false }) { MeadowAction(MeadowGlyph.CLOSE, "Close") } },
     )
 }
 

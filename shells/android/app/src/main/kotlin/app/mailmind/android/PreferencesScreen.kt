@@ -105,7 +105,7 @@ internal fun PreferencesScreen(model: MailModel, back: () -> Unit) {
         }
 
         TextButton(onClick = { model.loadImageSenders(); showSenders = true }, enabled = !model.busy) {
-            Text("Allowed image senders")
+            MeadowAction(MeadowGlyph.DOCUMENT, "Allowed image senders")
         }
         Text("Notifications", style = MaterialTheme.typography.titleMedium)
         TogglePreference("New mail notifications", draft.notifyNewMail && canNotify) { enabled ->
@@ -128,7 +128,7 @@ internal fun PreferencesScreen(model: MailModel, back: () -> Unit) {
                 model.savePreferences(draft.copy(notifyNewMail = draft.notifyNewMail && canNotify, undoSendSeconds = seconds), back)
             },
             enabled = !model.busy && undoSeconds.toIntOrNull() != null,
-        ) { Text("Save preferences") }
+        ) { MeadowAction(MeadowGlyph.CHECK, "Save preferences") }
     }
     if (showSenders) Picker("Allowed image senders", { showSenders = false }) {
         if (model.allowedImageSenders.isEmpty() && !model.busy) Text("No senders are allowed.")
@@ -153,7 +153,7 @@ private fun PreferenceChoice(label: String, current: String, choices: Map<String
     var choosing by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        TextButton(onClick = { choosing = true }) { Text(choices[current] ?: current) }
+        androidx.compose.material3.FilledTonalButton(onClick = { choosing = true }) { MeadowAction(MeadowGlyph.CHEVRON, choices[current] ?: current) }
     }
     if (choosing) Picker(label, { choosing = false }) {
         for ((key, title) in choices) {
