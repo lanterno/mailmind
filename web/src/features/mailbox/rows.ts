@@ -2,6 +2,7 @@
 // you (`needsYou`); the page reads that and never works it out.
 import type { AnyOf, GetAnswers } from "../../lib/api/types";
 import { copyId } from "../../lib/copy";
+import type { MessageRow } from "../../lib/core";
 import { isMine } from "../../lib/mine";
 import { calling } from "../../lib/text";
 
@@ -71,6 +72,40 @@ export function fromFolder(it: FolderRow): Row {
     action: String(it.action ?? "").trim(),
     summary: it.summary ?? "",
     needsYou: Boolean(it.needs_you),
+  };
+}
+
+// A held list's row (listView.ts), the contract's own (`MessageRow`), at its place `at` in its list. A row says nothing
+// for a message with no subject, no date or no sender's name, and the page says "(no subject)" as it does everywhere.
+export function fromView(it: MessageRow, at: number): Row {
+  return {
+    id: copyId(it),
+    key: it.key,
+    uid: it.uid,
+    account: it.account,
+    folder: it.folder,
+    fromName: it.sender || null,
+    fromAddr: it.sender_address || null,
+    sentTo: it.sent_to.map((p) => ({ name: p.name, addr: p.address })),
+    sentToMore: it.sent_to_more,
+    subject: it.subject || "(no subject)",
+    snippet: it.snippet,
+    when: it.when,
+    ts: it.date || null,
+    date: "",
+    seen: !it.unread,
+    flagged: it.flagged,
+    hasAttach: it.attachment,
+    isJunk: it.junk,
+    replyWorthy: it.reply_worthy,
+    bucket: it.bucket,
+    threadId: it.thread,
+    count: it.count,
+    threadCount: it.thread_count,
+    action: it.action,
+    summary: it.summary,
+    needsYou: it.needs_you,
+    at,
   };
 }
 

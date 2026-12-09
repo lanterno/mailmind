@@ -10,13 +10,15 @@
 // way, a batch that leaves the page lacking a row it is to hold, and a view the server has let go (it holds a few per
 // person) all open the list again at that window, at its places now. An Inbox tab is a view of its own (`only`), which
 // holds the copy open in the reader where it stands (`keep`).
+//
+// A batch and its rows are the contract's (`ViewBatch`, `MessageRow`, from lib/core.ts), as every shell's list takes them.
 import { post, refusalOf } from "../../lib/api/client";
 import type { PostAnswers, PostBodies, ViewTab, ViewTabCounts } from "../../lib/api/types";
 import { copyOf, type Copy } from "../../lib/copy";
-import { fromFolder, type Row } from "./rows";
+import type { RowRange, ViewBatch } from "../../lib/core";
+import { fromView, type Row } from "./rows";
 
-type Batch = NonNullable<PostAnswers["/api/view/visible"]["batch"]>;
-export type ViewRow = Batch["ranges"][number]["rows"][number];
+type Batch = ViewBatch;
 type Opened = PostAnswers["/api/view/open"];
 
 // Which list: one account's folder, or every account's Inbox, as one row a conversation when grouped, and the Inbox tab it
@@ -69,7 +71,7 @@ function keep(key: string, view: number) {
   }
 }
 
-const placed = (range: Batch["ranges"][number]) => range.rows.map((it, i) => ({ ...fromFolder(it), at: range.first + i }));
+const placed = (range: RowRange) => range.rows.map((it, i) => fromView(it, range.first + i));
 
 // `was` with the batch its view sent for the window `asked` taken: what it held outside the batch's held range dropped, and
 // the rows it sent added. A batch from a change its view heard (`moved`) carries the rows the page holds that the list
