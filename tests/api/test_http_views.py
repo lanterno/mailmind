@@ -20,7 +20,7 @@ def as_row(item):
         "sender": (item["from_name"] or "").strip() or (item["from_addr"] or "").strip(),
         "sender_address": (item["from_addr"] or "").strip(),
         "sent_to": [{"name": p["name"], "address": p["addr"]} for p in item["sent_to"]], "sent_to_more": item["sent_to_more"],
-        "subject": item["subject"], "snippet": " ".join(item["snippet"].split())[:140], "date": item["ts"] or 0,
+        "subject": item["subject"], "snippet": " ".join(item["snippet"].split()), "date": item["ts"] or 0,
         "when": item["when"], "unread": not item["seen"], "flagged": item["flagged"], "attachment": item["has_attach"],
         "junk": item["is_junk"], "thread": item["thread_id"] or "", "count": item.get("count", 1),
         "thread_count": item.get("thread_count") or item.get("count", 1), "needs_you": item["needs_you"],
@@ -79,6 +79,22 @@ def test_every_accounts_inbox_is_a_view_too(app):
     view = opened(app, list="inboxes", first=0, count=20)
     assert {r["account"] for r in route["items"]} >= {w.ADA, w.BEA}
     assert [rows_of(view["batch"])[i] for i in range(route["total"])] == route["items"]
+
+
+def test_a_held_lists_snippet_is_as_long_as_its_routes(app, world):
+    """A long message's snippet reads the same in a held list as in its route's rows and a search's, not cut shorter."""
+    body = " ".join(f"word{i}" for i in range(80))
+    world.server.deliver(w.ADA, "INBOX", (
+        "From: Cy Example <cy@example.test>\r\nTo: Ada <ada@example.test>\r\nSubject: A long note\r\n"
+        "Message-ID: <long-snippet@example.test>\r\nDate: Sun, 01 Nov 2026 10:00:00 +0000\r\n"
+        "Content-Type: text/plain; charset=utf-8\r\n\r\n" + body + "\r\n").encode())
+    world.sync(w.ADA, "INBOX")
+    route = app.get(f"/api/messages?account={w.ADA}&folder=INBOX&limit=500").json
+    item = next(i for i in route["items"] if i["subject"] == "A long note")
+    assert len(item["snippet"]) > 140
+    view = opened(app, list="folder", account=w.ADA, folder="INBOX", first=0, count=route["total"])
+    row = next(r for r in rows_of(view["batch"]).values() if r["key"] == item["key"])
+    assert row["snippet"] == item["snippet"]
 
 
 def test_a_view_opened_without_a_window_sends_nothing_until_the_page_says_what_it_shows(app):

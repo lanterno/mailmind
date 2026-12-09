@@ -95,6 +95,16 @@ fn a_copy_with_no_key_is_refused() {
 }
 
 #[test]
+fn a_rows_snippet_is_as_long_as_a_folders_list_row_says_it() {
+    let long = copy(serde_json::json!({"snippet": "word ".repeat(100).trim_end()}));
+    let row = MessageRow::listed(&long, false, String::new()).unwrap();
+    let now = mm_kernel::seams::Moment::from_micros(1_793_620_800_000_000);
+    let item = listing::listed_item(&long, false, now, &mm_kernel::zone::Utc);
+    assert_eq!(row.snippet.chars().count(), 200, "a held list shows what its route showed, not 140 characters");
+    assert_eq!(Some(row.snippet.as_str()), item["snippet"].as_str());
+}
+
+#[test]
 fn a_snippet_folds_whitespace_and_stops_at_its_length() {
     assert_eq!(snippet("  one\n\ttwo   three "), "one two three");
     let long = "é".repeat(400);
