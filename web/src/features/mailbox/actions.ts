@@ -84,16 +84,21 @@ const patchRow = (qc: QueryClient, copy: Copy, change: Partial<Row>) =>
   editRows(qc, (rows) => rows.map((r) => (r.id === copyId(copy) ? { ...r, ...change } : r)));
 
 let inFlight = 0;
+// Some of what an action in flight took off the lists or marked on their rows didn't happen (a request failed, read only
+// refused it, a conversation's members stayed): once it is done the lists are read afresh.
+let unsure = false;
 
 // What a change the page made may have moved: the lists (a held list's view hears it, and sends only what moved), the folders'
-// counts and the digest.
-export const readAgain = (qc: QueryClient) => {
-  listsChanged(qc);
+// counts and the digest. `afresh` where the page's own change to its rows went only in part: a held list's view hears only
+// what the server moved, and would leave a row the page took off, or marked, as the page left it, so the lists open again.
+export const readAgain = (qc: QueryClient, afresh = false) => {
+  if (afresh) void qc.invalidateQueries({ queryKey: ["messages"] });
+  else listsChanged(qc);
   void qc.invalidateQueries({ queryKey: ["folders"] });
   void qc.invalidateQueries({ queryKey: ["digest"] });
 };
 
-interface Answer { ok: true; msg?: string; filed?: Copy[]; count?: number; failed?: number; status?: string | null; queued?: unknown; undoable?: boolean | null }
+interface Answer { ok: true; msg?: string; filed?: Copy[]; count?: number; failed?: number; partial?: boolean; status?: string | null; queued?: unknown; undoable?: boolean | null }
 
 // Take rows off the list, ask the server, and say how it went. A no or no answer puts them back, and read only's no says so in
 // its own words. `rows` are copies, by `copyId`.
@@ -111,6 +116,7 @@ export async function act<R extends object>(qc: QueryClient, { rows, after, call
   inFlight++;
   try {
     const r = (await call()) as R & Answer;
+    if (r.failed || r.partial) unsure = true;     // the rows taken off below include some that stayed
     const gone = new Set([...rows, ...(r.filed ?? []).map(copyId)]);
     editRows(qc, (list) => list.filter((x) => !gone.has(x.id)));
     unmark(gone);
@@ -123,7 +129,10 @@ export async function act<R extends object>(qc: QueryClient, { rows, after, call
     if (there && location.pathname + location.search === there) go(was, { replace: true });   // it stayed, so back to it
   } finally {
     unhide(rows);
-    if (--inFlight === 0) readAgain(qc);
+    if (--inFlight === 0) {
+      readAgain(qc, unsure);
+      unsure = false;
+    }
   }
 }
 
@@ -189,7 +198,7 @@ export function snooze(qc: QueryClient, target: Target, when: Snoozing, rows: st
         }
       }
       if (first !== undefined && failed === copies.length) throw first;
-      return { ok: true };
+      return { ok: true, failed };
     },
     say: () => (failed ? `Snoozed ${copies.length - failed}, ${failed} failed` : "Snoozed"),
     undoLabel: () => "Snoozed",
@@ -246,14 +255,14 @@ export async function bulk(qc: QueryClient, verb: BulkVerb, rows: Row[], isWhole
       } catch (e) {
         if (refusedReadOnly(e)) {   // read only refuses every one of them alike: none changed
           toast(READ_ONLY_REFUSED);
-          readAgain(qc);
+          readAgain(qc, true);            // the rows were marked as if it went
           return;
         }
         failed++;
       }
     }
     toast(failed ? `Updated ${rows.length - failed}, ${failed} failed` : `Updated ${rows.length}`);
-    readAgain(qc);
+    readAgain(qc, failed > 0);
     return;
   }
   const group = undoGroup();
@@ -272,7 +281,7 @@ export async function bulk(qc: QueryClient, verb: BulkVerb, rows: Row[], isWhole
             if (refusedReadOnly(e)) throw e;   // read only refuses every one alike: it says so, and the rows come back
           }
         }
-        return { ok: true };
+        return { ok: true, failed: threads.size - done };
       },
       say: () => `Muted ${done} thread${done === 1 ? "" : "s"}`,
       undoLabel: () => (done ? `Muted ${done}` : null),
@@ -314,7 +323,7 @@ async function inChunks(qc: QueryClient, rows: Row[], after: Route | null, words
           failed += chunk.length;
         }
       }
-      return { ok: true };
+      return { ok: true, failed, partial };
     },
     say: () => (failed ? `${words.said(ids.length - failed)}, ${failed} failed` : partial ? `${words.said(ids.length)} — some messages stayed` : words.said(ids.length)),
     undoLabel: () => (undoable ? words.undo(ids.length - failed) : null),
