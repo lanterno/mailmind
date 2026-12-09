@@ -21,7 +21,7 @@ pub fn limits() -> [(&'static str, u64); 13] {
         ("ai_model_chars", preferences::MODEL_MOST as u64),
         // what one message's files may come to, decoded
         ("attach_bytes", mm_compose::spec::MAX_ATTACH_BYTES as u64),
-        // the rows one /api/bulk/file may name: the page sends more as more requests
+        // the rows one /api/command/file (or /api/bulk/file) may name: the page sends more as more requests
         ("bulk_rows", mm_mailbox::filing::BULK_MAX as u64),
         // what is read of a person's word on what a drafted reply should say
         ("instruction_chars", mm_assistant::prompts::INSTRUCTION_MAX as u64),
@@ -33,7 +33,7 @@ pub fn limits() -> [(&'static str, u64); 13] {
         ("retention_days_fewest", u64::from(crate::install_config::RETENTION_FLOOR)),
         // the most days they may keep it
         ("retention_days_most", crate::routes::admin::RETENTION_MOST.unsigned_abs()),
-        // the copies one /api/snooze may name: the page sends more as more requests
+        // the copies one /api/command/snooze (or /api/snooze) may name: the page sends more as more requests
         ("snooze_copies", mm_attention::snoozing::BULK_CAP as u64),
         // the most seconds a person may set Undo Send's window to
         ("undo_send_longest", preferences::SEND_WINDOW.2 as u64),
