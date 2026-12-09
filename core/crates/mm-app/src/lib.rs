@@ -1,10 +1,12 @@
 //! The contract: everything that crosses between the core and a shell.
 //!
-//! Four kinds of thing cross. Commands go in; views, events and blobs come out. Step 0 has one view, the message
-//! list, and no commands yet. A shell reaches this crate through a carrier: UniFFI for Swift and Kotlin
-//! (`mm-ffi`), and JSON lines (`wire`) for the browser worker, the desktop shell and the daemon. Nothing from
-//! inside the core crosses: a shell sees message keys, never row numbers.
+//! Four kinds of thing cross. Commands go in; views, events and blobs come out. There is one view, the message
+//! list, and the commands that file mail, mark it and snooze it (`Command`), which the program that reaches the mail
+//! runs. A shell reaches this crate through a carrier: UniFFI for Swift and Kotlin (`mm-ffi`), and JSON lines
+//! (`wire`) for the browser worker, the desktop shell and the daemon. Nothing from inside the core crosses: a shell
+//! sees message keys, never row numbers.
 
+mod command;
 mod list;
 pub mod wire;
 
@@ -13,6 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
 use mm_store::Store;
 
+pub use command::{Command, Copy, Filing, Flag, Marked, Preset, Snoozed, Until, When};
 pub use list::{Addressee, ListQuery, ListView, MessageRow, Moved, RowRange, RowSource, ViewBatch, ViewObserver};
 pub use mm_kernel::{MessageKey, Refusal};
 pub use mm_store::DbKey;
