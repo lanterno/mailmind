@@ -6952,6 +6952,18 @@ extension API {
         }
     }
 
+    /// A view whose list may have changed, and the copy open in the reader now (`keep`), which a view of one of the
+    /// Inbox's tabs holds where it stands whatever it is now. With no `keep`, no copy is open.
+    public struct ViewChangedBody: Codable, Hashable, Sendable {
+        public var keep: Copy?
+        public var view: Int
+
+        public init(keep: Copy? = nil, view: Int) {
+            self.keep = keep
+            self.view = view
+        }
+    }
+
     public struct ViewClosed: Codable, Hashable, Sendable {
         public var ok: Bool
 
@@ -9006,7 +9018,7 @@ extension API.Post.Unsnooze: PostRoute {
 extension API.Post.ViewChanged: PostRoute {
     public static let path = "/api/view/changed"
     public typealias Answer = API.ViewChanged
-    public typealias Body = API.ViewBody
+    public typealias Body = API.ViewChangedBody
 }
 
 extension API.Post.ViewClose: PostRoute {
