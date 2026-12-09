@@ -4,11 +4,12 @@ import { testClient } from "../../lib/testing/renderHook";
 import type { Env } from "./machine";
 
 // The page as the composer's machine reaches it: the machine is machine.test.ts's, so here it only takes what it is given.
-const the = vi.hoisted(() => ({ env: undefined as Env | undefined, get: vi.fn(), post: vi.fn(), go: vi.fn(), askOverLimit: vi.fn(), tone: "warm" }));
+const the = vi.hoisted(() => ({ env: undefined as Env | undefined, get: vi.fn(), post: vi.fn(), go: vi.fn(), askOverLimit: vi.fn(), listsChanged: vi.fn(), tone: "warm" }));
 vi.mock("./machine", () => ({ createComposing: (env: Env) => ((the.env = env), { isOpen: () => false }) }));
 vi.mock("../../lib/api/client", () => ({ get: the.get, post: the.post }));
 vi.mock("../../lib/overLimit", () => ({ askOverLimit: the.askOverLimit }));
 vi.mock("../../lib/toast", () => ({ announce: vi.fn(), toast: vi.fn() }));
+vi.mock("../mailbox", () => ({ listsChanged: the.listsChanged }));
 vi.mock("../../app/route", async (real) => ({ ...(await real<typeof import("../../app/route")>()), go: the.go }));
 vi.mock("../../lib/prefs", () => ({ pref: () => ({ get: () => the.tone, set: (t: string) => void (the.tone = t) }) }));
 
@@ -19,7 +20,7 @@ const client = testClient();
 const where = (pathname: string, search = "") => vi.stubGlobal("location", { pathname, search });
 
 beforeEach(async () => {
-  [the.get, the.post, the.go, the.askOverLimit].forEach((fn) => fn.mockReset());
+  [the.get, the.post, the.go, the.askOverLimit, the.listsChanged].forEach((fn) => fn.mockReset());
   the.tone = "warm";
   client.clear();
   where("/all");
@@ -88,17 +89,19 @@ describe("what else has to know", () => {
   const reread = () => vi.mocked(client.invalidateQueries).mock.calls.map(([f]) => (f!.queryKey as string[])[0]);
   beforeEach(() => void vi.spyOn(client, "invalidateQueries"));
 
-  it("a draft saved reads the lists again, and the outbox its own", () => {
+  it("a draft saved tells the lists they may have changed, as the event stream does, and reads the outbox again", () => {
     env().draftsChanged();
+    expect(the.listsChanged.mock.calls).toEqual([[client]]);       // a held list on screen hears it from its view
     env().outboxChanged();
     env().foldersChanged();
-    expect(reread()).toEqual(["messages", "folders", "outbox", "pending", "folders"]);
+    expect(reread()).toEqual(["folders", "outbox", "pending", "folders"]);
   });
   it("a reply sent reads its conversation again and forgets the reply written ahead for it", () => {
     const forget = vi.fn();
     compose.onForgetDraftAhead(forget);
     env().sent(42);
-    expect(reread()).toEqual(["messages", "thread", "folders"]);
+    expect(the.listsChanged.mock.calls).toEqual([[client]]);
+    expect(reread()).toEqual(["thread", "folders"]);
     expect(forget).toHaveBeenCalledWith(42);
     env().sent(null);
     expect(forget).toHaveBeenCalledTimes(1);
