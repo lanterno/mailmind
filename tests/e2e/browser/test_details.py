@@ -212,11 +212,13 @@ RELOADED = pytest.mark.parametrize("name, conversation", [(RECEIPT, False), (CON
 
 def reloaded_with_the_digest_held(page, world, name, conversation):
     """`name` opened from its link, as a reload opens it, with the digest's answer held: until it comes, the page can't know
-    whether read only is on. Returns what the page asks of /api/seen from here, and what lets the digest come."""
+    whether read only is on. Returns the read marks the page asks for from here (the `flag` command, `seen`), and what lets
+    the digest come."""
     opened(page)                                          # on Everything, where the row shows
     held, seen = [], []
     page.pw.route(DIGEST, lambda route: held.append(route))
-    page.on("request", lambda r: seen.append(r.post_data_json) if r.url.endswith("/api/seen") else None)
+    page.on("request", lambda r: seen.append(r.post_data_json)
+            if r.url.endswith("/api/command/flag") and r.post_data_json["flag"] == "seen" else None)
     account, at = w.ADA.replace("@", "%40"), f"key={world.key(name)}&folder=INBOX&uid={world.uid(name)}"
     page.goto(f"/m/{account}/INBOX?c={world.row(name)['thread_id']}&ca={account}&{at}" if conversation else f"/m/{account}/INBOX?{at}")
     if conversation:
@@ -246,7 +248,7 @@ def test_reloaded_open_mail_is_marked_read_once_the_digest_says_read_only_is_off
     page.clock.run_for(1500)
     until(page, lambda: "\\Seen" in world.where(name)["server"][0][3], "the open message was never marked read")
     page.heard_all_asked()
-    assert [(s["key"], s["seen"]) for s in seen] == [(world.key(name), True)]
+    assert [(s["key"], s["on"]) for s in seen] == [(world.key(name), True)]
     clean(page)
 
 

@@ -288,7 +288,8 @@ def test_star_and_unread_reach_the_server(page, world, dwelt):
         expect(r).not_to_have_class(re.compile(r"\bunread\b"))
     page.heard_all_asked()
     marked = []
-    page.on("request", lambda r: marked.append(r.post_data_json["seen"]) if r.url.endswith("/api/seen") else None)
+    page.on("request", lambda r: marked.append(r.post_data_json["on"])
+            if r.url.endswith("/api/command/flag") and r.post_data_json["flag"] == "seen" else None)
     page.keyboard.press("u")
     page.clock.run_for(1500)        # past the dwell, which doesn't take it back; the list draws what it's told on this clock too
     expect(r).to_have_class(re.compile(r"\bunread\b"))
@@ -682,7 +683,7 @@ def test_marked_rows_file_together_and_one_undo_brings_them_all_back(page, world
     page.pw.on("request", lambda r: asked.append(r.url) if "/api/" in r.url and r.method == "POST" else None)
     page.locator(".bulkbar .bb").filter(has_text="Archive").click()
     expect(page.locator("#toast")).to_have_text("Archived 2")
-    assert [u for u in asked if "archive" in u or "bulk" in u] == [page.origin + "/api/bulk/file"]
+    assert [u for u in asked if "archive" in u or "bulk" in u or "command" in u] == [page.origin + "/api/command/file"]
     until(page, lambda: all(mailbox(world, n) == "Archive" for n in names), "they weren't filed")
     expect(rows).to_have_count(before - 2)
     expect(page.locator(".bulkbar")).to_have_count(0)
@@ -781,7 +782,7 @@ def test_marked_rows_move_together_and_one_undo_brings_them_all_back(page, world
     box.fill("arch")
     box.press("Enter")
     expect(page.locator("#toast")).to_have_text("Moved 2 to Archive")
-    assert asked == [page.origin + "/api/bulk/move"]
+    assert asked == [page.origin + "/api/command/move"]
     until(page, lambda: all(mailbox(world, n) == "Archive" for n in names), "they weren't moved")
     expect(page.locator(".bulkbar")).to_have_count(0)
     page.keyboard.press("z")

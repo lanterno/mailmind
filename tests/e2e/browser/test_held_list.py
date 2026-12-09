@@ -216,7 +216,7 @@ def test_a_message_read_in_the_unread_tab_stays_where_it_stands_as_the_list_hear
     expect(unread).to_have_attribute("aria-selected", "true")
     row = page.locator('#rows .row[data-at="1"]')
     subject = row.locator(".sj").text_content()
-    with page.pw.expect_response(re.compile(r"/api/seen$")) as seen:   # read once the reader dwells on it
+    with page.pw.expect_response(re.compile(r"/api/command/flag$")) as seen:   # read once the reader dwells on it
         row.click()
     assert seen.value.status == 200, seen.value.text()
     total = int(re.match(r"\d+ of (\d+)$", page.locator(".rd-pos").text_content()).group(1))
