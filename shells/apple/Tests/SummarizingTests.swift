@@ -53,7 +53,7 @@ final class SummarizingTests: XCTestCase {
         await desk.brief.keepTallied()?.value
         app.place = .allInboxes
         app.openList()
-        await until { app.mailbox.facts.read == 2 && app.list?.firstRowsAt != nil }
+        await until { app.mailbox.facts.counts?.everything == 2 && app.list?.firstRowsAt != nil }
         XCTAssertEqual(app.mailbox.tab, .needs)
         XCTAssertEqual(desk.brief.needs.count, 0)
         return (app, desk)
@@ -79,7 +79,7 @@ final class SummarizingTests: XCTestCase {
         app.heard(Self.landed)
         await desk.heard(Self.landed)
 
-        await until { app.mailbox.facts.needs == 1 && desk.brief.needs.count == 1 }
+        await until { app.mailbox.facts.counts?.needsYou == 1 && desk.brief.needs.count == 1 }
         line = try XCTUnwrap(self.line(desk, app))
         XCTAssertEqual(line.gist, "Grace needs you.")
         XCTAssertTrue(line.tally.hasPrefix("1 need you · "), line.tally)

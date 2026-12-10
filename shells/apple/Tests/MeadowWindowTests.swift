@@ -51,12 +51,12 @@ final class MeadowWindowTests: XCTestCase {
         XCTAssertGreaterThan(size.width, 120, "the reading tools and the next and previous")
     }
 
-    /// Unread and Everything are counted over the rows read, and say so with more to read; Needs you isn't.
-    func testATabsCountSaysWhenMoreRowsAreNotRead() {
-        XCTAssertTrue(MeadowListHead.more(.unread, hasMore: true))
-        XCTAssertTrue(MeadowListHead.more(.all, hasMore: true))
-        XCTAssertFalse(MeadowListHead.more(.needs, hasMore: true))
-        XCTAssertFalse(MeadowListHead.more(.unread, hasMore: false))
+    /// Each tab says what its view counts of the whole list, with no "+": none is counted over the rows read alone.
+    /// Before the view has opened, none says a count.
+    func testEachTabSaysWhatTheViewCountsOfTheWholeList() {
+        let counts = API.ViewTabCounts(everything: 1_204, needsYou: 3, unread: 172)
+        XCTAssertEqual(InboxTab.allCases.map { MeadowListHead.count($0, counts) }, ["3", "1204", "172"])
+        XCTAssertEqual(InboxTab.allCases.map { MeadowListHead.count($0, nil) }, [nil, nil, nil])
     }
 
     // MARK: What meets the window's top

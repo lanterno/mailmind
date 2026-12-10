@@ -526,17 +526,17 @@ final class MeadowRowsTests: XCTestCase {
 
     func testARowAfterAPageThatCameLateDrawsTheHeadItsHeightMadeRoomFor() async throws {
         let now = Int(Date().timeIntervalSince1970)
-        // The first page's mail is from the past week, the rest a month old: row 200 starts "Earlier".
+        // The first 149 rows' mail is from the past week, the rest a month old: row 149 starts "Earlier".
         let rows = (0..<650).map { index in
             var row = Fixture.row(index + 1)
-            row.ts = now - (index < MailListModel.pageSize ? 3 : 30) * 86_400 - index
+            row.ts = now - (index < 149 ? 3 : 30) * 86_400 - index
             return row
         }
         let gate = PageGate()
-        let list = MailListModel(load: { offset, limit in
-            while offset == 0, gate.shut { try await Task.sleep(for: .milliseconds(5)) }
-            return MailListModel.Page(total: rows.count, rows: Array(rows.dropFirst(offset).prefix(limit)))
-        })
+        let list = MailListModel(link: ServedList { offset, limit in
+            while offset < 149, gate.shut { try await Task.sleep(for: .milliseconds(5)) }
+            return (rows.count, Array(rows.dropFirst(offset).prefix(limit)))
+        }.link)
         list.start()
         await until { list.copy(at: 0) != nil }
         let app = MailApp()
@@ -547,21 +547,24 @@ final class MeadowRowsTests: XCTestCase {
         defer { window.close() }
         let table = controller.table
 
-        // Down at the foot the first page is let go; back up, the page under it comes before it does.
-        gate.shut = true
+        // Down at the foot the top is let go; back up, the row that starts the month is held before the one above it.
         table.scrollRowToVisible(649)
         await until { list.copy(at: 640) != nil && list.copy(at: 0) == nil }
+        gate.shut = true
+        // Row 200 at the top holds from row 149, 50 above the row the screen starts at.
         table.scrollRowToVisible(200)
-        await until { list.copy(at: 200) != nil }
+        await until { list.copy(at: 149) != nil }
+        table.scrollRowToVisible(149)
         table.layoutSubtreeIfNeeded()
-        let before = try XCTUnwrap(table.view(atColumn: 0, row: 200, makeIfNecessary: false) as? MailRowCell)
+        XCTAssertNil(list.copy(at: 148))
+        let before = try XCTUnwrap(table.view(atColumn: 0, row: 149, makeIfNecessary: false) as? MailRowCell)
         XCTAssertNil(before.head, "the row before it isn't here yet")
         gate.shut = false
-        await until { list.copy(at: 199) != nil }
+        await until { list.copy(at: 148) != nil }
         table.layoutSubtreeIfNeeded()
 
-        let cell = try XCTUnwrap(table.view(atColumn: 0, row: 200, makeIfNecessary: false) as? MailRowCell)
-        XCTAssertEqual(table.rect(ofRow: 200).height, RowMeasure(.comfortable).height(RowShape(head: true)))
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: 149, makeIfNecessary: false) as? MailRowCell)
+        XCTAssertEqual(table.rect(ofRow: 149).height, RowMeasure(.comfortable).height(RowShape(head: true)))
         XCTAssertEqual(cell.head, "Earlier", "it draws the head its height made room for")
         withExtendedLifetime(app) {}
     }
@@ -571,7 +574,7 @@ final class MeadowRowsTests: XCTestCase {
         let total = 100_000
         let above = Locked(0)
         // Three of today's, then mail from days ago: the fourth row starts a day, until new mail comes above it.
-        let list = MailListModel(load: { offset, limit in
+        let list = MailListModel(link: ServedList { offset, limit in
             let added = above.value
             let rows = (offset..<min(offset + limit, total + added)).map { position in
                 let index = position - added
@@ -579,8 +582,8 @@ final class MeadowRowsTests: XCTestCase {
                 row.ts = index < 3 ? now - 60 - index : now - 3 * 86_400 - index
                 return row
             }
-            return MailListModel.Page(total: total + added, rows: rows)
-        })
+            return (total + added, rows)
+        }.link)
         list.start()
         await until { list.copy(at: 0) != nil }
         let app = MailApp()
@@ -599,8 +602,7 @@ final class MeadowRowsTests: XCTestCase {
         let noted = try await NotedHeights.during {
             above.value = 1
             list.refresh()
-            // Each page held is read again at once, and any may come first: the total is new with the first, but the
-            // rows measured here are the first page's, so wait for the new mail at its top.
+            // The view hears the change and sends the window shown anew, the new mail at its top.
             await until { list.total == total + 1 && list.copy(at: 0)?.key == 500_000 }
             table.layoutSubtreeIfNeeded()
         }
@@ -615,11 +617,11 @@ final class MeadowRowsTests: XCTestCase {
     func testANewWidthMeasuresAgainOnlyTheRowsWhoseSummaryChangesLines() async throws {
         let total = 100_000
         // A short summary, then one that fits on one line 420 wide and needs two 300 wide, all the way down.
-        let list = MailListModel(load: { offset, limit in
-            MailListModel.Page(total: total, rows: (offset..<min(offset + limit, total)).map { position in
+        let list = MailListModel(link: ServedList { offset, limit in
+            (total, (offset..<min(offset + limit, total)).map { position in
                 Fixture.row(position + 1, summary: position % 2 == 0 ? "Stub summary." : Self.middle)
             })
-        })
+        }.link)
         list.start()
         await until { list.copy(at: 0) != nil }
         let app = MailApp()
