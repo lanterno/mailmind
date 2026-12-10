@@ -139,6 +139,9 @@ final class MailListModel: MessageRows {
     @ObservationIgnored private var wantsOpen = false
     @ObservationIgnored private var wantsHear = false
     @ObservationIgnored private var wantsWindow = false
+    /// Reads of rows the window doesn't hold (`read`) waiting for their turn at the view, ahead of what else is
+    /// wanted, each told whether it has it: a list let go tells them no.
+    @ObservationIgnored private var readers: [CheckedContinuation<Bool, Never>] = []
     /// How many readings of the list (an open, a change heard) have begun.
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var closed = false
@@ -186,6 +189,8 @@ final class MailListModel: MessageRows {
         closed = true
         aging?.cancel()
         aging = nil
+        for reader in readers { reader.resume(returning: false) }
+        readers = []
         if let view {
             let link = link
             Task { await link.close(view) }
@@ -372,26 +377,65 @@ final class MailListModel: MessageRows {
     }
 
     /// The rows at `positions` the list doesn't hold, by position (Select All in a long list, read before a verb
-    /// acts): read from a view of the list's own, opened at each run of them and let go at once, as the window's view
-    /// holds only the rows near the screen.
+    /// acts): asked of the window's own view in its turn, a run at a time, so each is the row the window shows at that
+    /// place, in the order its view took, whatever mail came or the reader kept since. Another view would take the
+    /// order anew. The view is shown the rows on screen again after, and the window holds what it held.
     func read(_ positions: IndexSet) async -> [Int: API.FolderRow] {
+        guard !closed, positions.contains(where: { copy(at: $0) == nil }) else { return [:] }
+        let turn = await withCheckedContinuation { (reader: CheckedContinuation<Bool, Never>) in
+            readers.append(reader)
+            pump()
+        }
+        guard turn else { return [:] }
+        defer {
+            asking = false
+            pump()
+        }
         var shownAt: [Int: Int] = [:]
         for position in positions where copy(at: position) == nil { shownAt[listedPlace(position)] = position }
+        guard let view, !shownAt.isEmpty else { return [:] }
+        // The rows the view sends as it is shown each run: it sends only those it takes the window to lack, which
+        // are none it holds, and those an earlier run brought.
+        var walked: [Int: API.FolderRow] = [:]
+        var viewHolds = holds, total = listed
         var read: [Int: API.FolderRow] = [:]
         var places = shownAt.keys.sorted()[...]
-        let (link, dated, keep) = (link, dated, kept())
-        while let first = places.first {
-            let run = places.prefix { $0 < first + Self.mostShown }
+        while let first = places.first, let last = places.prefix(while: { $0 < first + Self.mostShown }).last {
+            let run = places.prefix { $0 <= last }
             places = places.dropFirst(run.count)
-            guard let last = run.last, let opened = try? await link.open(first, last - first + 1, keep) else { continue }
-            for range in opened.batch?.ranges ?? [] {
-                for (offset, row) in range.rows.enumerated() {
-                    if let position = shownAt[range.first + offset] { read[position] = API.FolderRow(row, dated: dated) }
+            do {
+                if let batch = try await link.visible(view, first, last - first + 1) {
+                    walked.merge(sentRows(batch)) { _, sent in sent }
+                    (viewHolds, total) = (batch.heldFirst ..< batch.heldFirst + batch.heldCount, batch.total)
                 }
+            } catch {
+                // What the view takes the window to hold is unknown: it opens again at the rows on screen.
+                wantsOpen = true
+                return read
             }
-            await link.close(opened.view)
+            guard !closed, self.view == view else { return read }
+            for place in run {
+                if let position = shownAt[place], let row = walked[place] { read[position] = row }
+            }
+        }
+        let shown = window()
+        do {
+            let back = try await link.visible(view, shown.first, shown.count)
+                ?? API.ViewBatch(heldCount: viewHolds.count, heldFirst: viewHolds.lowerBound, ranges: [], total: total)
+            if !closed, self.view == view { take(back, also: walked) }
+        } catch {
+            wantsOpen = true
         }
         return read
+    }
+
+    /// The rows a batch sent, by their place in the view's list.
+    private func sentRows(_ batch: API.ViewBatch) -> [Int: API.FolderRow] {
+        var sent: [Int: API.FolderRow] = [:]
+        for range in batch.ranges {
+            for (offset, row) in range.rows.enumerated() { sent[range.first + offset] = API.FolderRow(row, dated: dated) }
+        }
+        return sent
     }
 
     /// The copy the view is to hold where it stands, for a tab's.
@@ -413,10 +457,15 @@ final class MailListModel: MessageRows {
         return from >= holds.lowerBound && to <= holds.upperBound ? nil : shown
     }
 
-    /// Ask the view for what is wanted, one request at a time: opening it again before hearing a change, and a change
+    /// Ask the view for what is wanted, one request at a time: a read of rows the window doesn't hold first, as it
+    /// reads them at the places the window shows now, then opening it again before hearing a change, and a change
     /// before a window.
     private func pump() {
         guard !asking, !closed else { return }
+        if !readers.isEmpty {
+            asking = true
+            return readers.removeFirst().resume(returning: true)
+        }
         if wantsOpen {
             (wantsOpen, wantsHear, wantsWindow) = (false, false, true)
             return open()
@@ -562,9 +611,11 @@ final class MailListModel: MessageRows {
     /// Take a batch the view sent: the rows it says to hold, from those held (each run `moved` names carried to its
     /// new place, where the list changed under it; none, for a `fresh` view, whose places are a new reading's) and
     /// those it sent. False, and the list opened again, where the window would lack a row of what it is to hold: the
-    /// view and the window no longer line up. `read` is the reading it answers, which settles the rows leaving.
+    /// view and the window no longer line up. `read` is the reading it answers, which settles the rows leaving. `also`
+    /// is rows the view sent since that the window didn't take (`read`'s), which the view takes it to hold.
     @discardableResult
-    private func take(_ batch: API.ViewBatch, fresh: Bool = false, read: Int? = nil) -> Bool {
+    private func take(_ batch: API.ViewBatch, fresh: Bool = false, read: Int? = nil,
+                      also: [Int: API.FolderRow] = [:]) -> Bool {
         let range = batch.heldFirst ..< batch.heldFirst + batch.heldCount
         var next: [Int: API.FolderRow] = [:]
         if fresh {
@@ -577,12 +628,9 @@ final class MailListModel: MessageRows {
             }
         } else {
             next = rows.filter { range.contains($0.key) }
+            next.merge(also.filter { range.contains($0.key) }) { _, sent in sent }
         }
-        for sent in batch.ranges {
-            for (offset, row) in sent.rows.enumerated() {
-                next[sent.first + offset] = API.FolderRow(row, dated: dated)
-            }
-        }
+        next.merge(sentRows(batch)) { _, sent in sent }
         next = next.filter { range.contains($0.key) }
         guard next.count == range.count else {
             if !fresh { wantsOpen = true }
