@@ -123,6 +123,48 @@ measured = 83.9
 on = "Apple M5 Mac, macOS 26.4, screen locked, 2026-11-12"
 # 100.8 MB with the GPU process WebKit also starts.
 
+# Windows and Linux are measured on every clients run, on CI's runners (`just desktop measure`). The owner set these
+# limits on 2026-12-10 at about a quarter over CI's first numbers, which met them, so both keep the web shell (#12). A
+# frame figure is the gap between `requestAnimationFrame` callbacks while scrolling a screen a frame: the display's
+# refresh is its floor (16.7 ms at 60 Hz), so it is not comparable to apple.mac_frame_p95_ms's main-thread time.
+
+[desktop.windows_first_rows_ms]
+what = "launch the release app to the first rows in the DOM (median of 5)"
+limit = 850.0
+measured = 667.0
+on = "GitHub's windows-latest runner, WebView2, clients run 47850899621, 2026-12-07"
+
+[desktop.windows_idle_memory_mb]
+what = "the private working set of the app and every WebView2 process under it, idle with the inbox open"
+limit = 90.0
+measured = 72.8
+on = "GitHub's windows-latest runner, WebView2, clients run 47850899621, 2026-12-07"
+
+[desktop.windows_frame_p95_ms]
+what = "the gap between frames while scrolling a screen a frame, 95th percentile"
+limit = 20.0
+measured = 15.7
+on = "GitHub's windows-latest runner, WebView2, clients run 47850899621, 2026-12-07"
+
+[desktop.linux_first_rows_ms]
+what = "launch the release app to the first rows in the DOM (median of 5)"
+limit = 1050.0
+measured = 839.0
+on = "GitHub's ubuntu-latest runner, WebKitGTK under Xvfb, clients run 47850899621, 2026-12-07"
+
+[desktop.linux_idle_memory_mb]
+what = "the anonymous pages and swap of the app and its WebKitGTK processes, idle with the inbox open"
+limit = 250.0
+measured = 201.4
+on = "GitHub's ubuntu-latest runner, WebKitGTK under Xvfb, clients run 47850899621, 2026-12-07"
+# In Docker on an Apple silicon Mac it idled at 202 MB too: the app 53, WebKitWebProcess 129, WebKitNetworkProcess 21.
+
+[desktop.linux_frame_p95_ms]
+what = "the gap between frames while scrolling a screen a frame, 95th percentile"
+limit = 24.0
+measured = 19.0
+on = "GitHub's ubuntu-latest runner, WebKitGTK under Xvfb, clients run 47850899621, 2026-12-07"
+
 # The IMAP a common action costs, counted on mailmind-server by the served tests in
 # tests/api/test_budget_counts.py, against the fake IMAP server. A count leaves out a connection's opening and closing
 # (CAPABILITY, STARTTLS, LOGIN, ENABLE, NOOP, LOGOUT): whether an action opens a connection or takes a kept one is the
