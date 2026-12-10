@@ -1086,7 +1086,8 @@ def test_a_list_or_a_search_that_fails_says_so(page, app, world):
     page.unroute("**/api/view/*")
     page.locator("#rows .btn-retry").click()
     expect(page.locator("#rows .row[data-key]")).to_have_count(1)
-    page.route("**/api/search*", lambda route: route.abort())
+    # A search is a view the page opens: its open fails, and no other list's.
+    page.route("**/api/view/open", lambda route: route.abort() if '"list":"search"' in (route.request.post_data or "") else route.continue_())
     page.locator("#search").fill("lunch")
     page.keyboard.press("Enter")
     expect(page.locator("#rows")).to_contain_text("Search failed.")

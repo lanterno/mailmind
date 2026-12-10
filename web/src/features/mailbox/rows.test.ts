@@ -23,23 +23,24 @@ describe("a row", () => {
     expect(fromFolder(folderRow({ action: "  " })).action).toBe("");
   });
   it("comes from a held list's view as the core's own row, at its place", () => {
+    // Its date is noon on 2026-11-01, UTC: that day in the zones the tests run in, which Paper Trail sorts it by.
     const sent: MessageRow = {
       key: 4, account: "a@example.test", folder: "INBOX", uid: 40, sender: "Bo", sender_address: "bo@example.test",
       sent_to: [{ name: "Ada Park", address: "a@example.test" }, { name: null, address: "lin@example.test" }], sent_to_more: 3,
-      subject: "Hi", snippet: "s", date: 1_793_491_200, when: "9h ago", unread: true, flagged: true, attachment: true, junk: true,
+      subject: "Hi", snippet: "s", date: 1_793_534_400, when: "9h ago", unread: true, flagged: true, attachment: true, junk: true,
       thread: "t1", count: 2, thread_count: 5, needs_you: true, reply_worthy: true, action: "Reply", summary: "Asks for a reply",
       bucket: "PERSONAL",
     };
     expect(fromView(sent, 120)).toEqual({
       id: "4:40:INBOX", key: 4, uid: 40, account: "a@example.test", folder: "INBOX", fromName: "Bo", fromAddr: "bo@example.test",
       sentTo: [{ name: "Ada Park", addr: "a@example.test" }, { name: null, addr: "lin@example.test" }], sentToMore: 3,
-      subject: "Hi", snippet: "s", when: "9h ago", ts: 1_793_491_200, date: "", seen: false, flagged: true, hasAttach: true,
+      subject: "Hi", snippet: "s", when: "9h ago", ts: 1_793_534_400, date: "2026-11-01", seen: false, flagged: true, hasAttach: true,
       isJunk: true, replyWorthy: true, bucket: "PERSONAL", threadId: "t1", count: 2, threadCount: 5, action: "Reply",
       summary: "Asks for a reply", needsYou: true, at: 120,
     });
     // What the core leaves empty: no subject, no date, no sender at all.
     const bare = fromView({ ...sent, subject: "", date: 0, sender: "", sender_address: "", bucket: null }, 0);
-    expect(bare).toMatchObject({ subject: "(no subject)", ts: null, fromName: null, fromAddr: null, bucket: null, at: 0 });
+    expect(bare).toMatchObject({ subject: "(no subject)", ts: null, date: "", fromName: null, fromAddr: null, bucket: null, at: 0 });
     expect(inDaySections([bare], "INBOX")).toBe(false);
   });
   it("comes from a search as a single message", () => {

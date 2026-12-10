@@ -18,11 +18,6 @@ vi.mock("../../lib/prefs", async () => {
 const A = "ada@example.test";
 const asked = () => api.get.mock.calls.map(([path]) => path as string);
 const posted = () => api.post.mock.calls.map(([path, body]) => [path as string, body as object]);
-const item = (key: number, over: object = {}) => ({
-  key, uid: key * 10, account: A, folder: "INBOX", from_name: "Bo", from_addr: "bo@example.test", subject: `s${key}`, snippet: "", when: "9:00",
-  bucket: null, ...over,
-});
-const page = (keys: number[], over: object = {}) => ({ items: keys.map((k) => item(k)), has_more: false, total: keys.length, ...over });
 // A row of a held list, as the core's contract says one.
 const viewRow = (key: number, over: Partial<MessageRow> = {}): MessageRow => ({
   key, account: A, folder: "INBOX", uid: key * 10, sender: "Bo", sender_address: "bo@example.test", sent_to: [], sent_to_more: 0,
@@ -419,13 +414,16 @@ describe("a list", () => {
       expect(r.result.syncing).toBe(false);
       expect(posted().map(([path]) => path)).toEqual(["/api/view/open", "/api/view/open", "/api/view/close"]);
     });
-    it("reads a list read through its route again, as before", async () => {
-      api.get.mockResolvedValueOnce(page([1, 2])).mockResolvedValueOnce(page([3, 1, 2]));
+    it("hears it from its view for a view that isn't a folder too", async () => {
+      api.post
+        .mockResolvedValueOnce({ ok: true, view: 1, total: 2, batch: batch(0, [1, 2], [0, 2], 2) })
+        .mockResolvedValueOnce({ ok: true, batch: { ...landed([0, 3], 3), ranges: [{ first: 0, rows: [arrived] }], moved: [{ from: 0, to: 1, count: 2 }] } });
       const { r, client, settled } = await listing({ kind: "folder", account: A, folder: "__snoozed__" });
       await settled();
       await act(async () => (await heard())(client));
-      await waitFor(() => expect(keys(r.result.rows)).toEqual([3, 1, 2]));
-      expect(api.post).not.toHaveBeenCalled();
+      await waitFor(() => expect(keys(r.result.rows)).toEqual([5000, 1, 2]));
+      expect(posted().map(([path]) => path)).toEqual(["/api/view/open", "/api/view/changed"]);
+      expect(api.get).not.toHaveBeenCalled();
     });
   });
   it("opens at its top again, come back to from another list, rather than where it was scrolled", async () => {
@@ -466,23 +464,26 @@ describe("a list", () => {
     await waitFor(() => expect(r.result.held!.view).toBe(3));
     expect(posted()[3]).toEqual(["/api/view/open", { list: "folder", account: A, folder: "INBOX", grouped: false, only: "everything", first: 350, count: 20 }]);
   });
-  it("reads a virtual folder of one account through its route, which reads it whole", async () => {
-    api.get.mockResolvedValue(page([1], { muted: true }));
+  it("opens a view that isn't a folder as the core's view, of one account", async () => {
+    api.post.mockResolvedValue({ ok: true, view: 1, total: 1, batch: batch(0, [1], [0, 1], 1) });
     const { r, settled } = await listing({ kind: "folder", account: A, folder: "__muted__" });
     await settled();
-    expect(asked()).toEqual([`/api/messages?account=${encodeURIComponent(A)}&folder=__muted__&limit=200&offset=0`]);
-    expect(posted()).toEqual([]);
-    expect(r.result).toMatchObject({ held: null, hasMore: false });
+    expect(posted()).toEqual([["/api/view/open", { list: "muted", account: A, grouped: false, first: 0, count: 50 }]]);
+    expect(asked()).toEqual([]);
+    expect(r.result).toMatchObject({ held: { view: 1, total: 1 }, hasMore: false });
+    expect(r.result.rows[0]).toMatchObject({ key: 1, at: 0 });
   });
-  it("reads the next page of a list read through its route when asked, each copy once", async () => {
-    api.get.mockResolvedValueOnce(page([1, 2], { has_more: true, total: 3 })).mockResolvedValueOnce(page([2, 3], { total: 3 }));
+  it("opens one over every account with no account named, and shows more as it scrolls rather than a page at a time", async () => {
+    api.post
+      .mockResolvedValueOnce({ ok: true, view: 1, total: 300, batch: from(0, 100, [0, 100], 300) })
+      .mockResolvedValueOnce({ ok: true, batch: from(100, 100, [0, 200], 300) });
     const { r, settled } = await listing({ kind: "across", folder: "__snoozed__" });
     await settled();
-    expect(r.result.hasMore).toBe(true);
-    await act(async () => r.result.loadMore());
-    await waitFor(() => expect(keys(r.result.rows)).toEqual([1, 2, 3]));
-    expect(asked()[1]).toBe("/api/messages?folder=__snoozed__&limit=200&offset=2");
+    expect(posted()[0]).toEqual(["/api/view/open", { list: "snoozed", grouped: false, first: 0, count: 50 }]);
     expect(r.result.hasMore).toBe(false);
+    await act(async () => r.result.show(80, 20));
+    await waitFor(() => expect(r.result.rows).toHaveLength(200));
+    expect(posted()[1]).toEqual(["/api/view/visible", { view: 1, first: 80, count: 20 }]);
   });
   it("opens every Inbox as one view for All inboxes", async () => {
     api.post.mockResolvedValue({ ok: true, view: 1, total: 1, syncing: true, batch: batch(0, [1], [0, 1], 1) });
@@ -508,77 +509,80 @@ describe("a search", () => {
     await waitFor(() => expect(r.result.isSuccess || r.result.isError).toBe(true));
     return r;
   }
+  const found = (over: Partial<MessageRow> = {}) => ({ ok: true, view: 1, total: 1, batch: { total: 1, held_first: 0, held_count: 1, ranges: [{ first: 0, rows: [viewRow(1, over)] }] } });
+  const opening = () => posted()[0]![1];
 
-  it("looks in every account by default", async () => {
-    api.get.mockResolvedValue({ items: [item(1, { date: "2026-11-01" })], has_more: false, total: 1 });
+  it("is the core's view, in every account by default, its rows marked by no day, as its order is its own", async () => {
+    api.post.mockResolvedValue(found({ date: 1_793_491_200 }));
     const r = await searching({ kind: "search", q: "from:bo", account: A });
-    expect(asked()[0]).toBe(`/api/search?q=from%3Abo&scope=all&account=${encodeURIComponent(A)}&limit=200&offset=0`);
-    expect(r.result.rows[0]).toMatchObject({ id: "1:10:INBOX", date: "2026-11-01" });
+    expect(posted()[0]).toEqual(["/api/view/open", { list: "search", q: "from:bo", account: A, scope: "all", grouped: false, first: 0, count: 50 }]);
+    expect(r.result.rows[0]).toMatchObject({ id: "1:10:INBOX", ts: null, at: 0 });
+    expect(r.result.held).toMatchObject({ view: 1, total: 1 });
+    expect(asked()).toEqual([]);
   });
   it("asks for a lane's list as one, which leaves out the Trash and Junk, and a search of the same words as none", async () => {
-    api.get.mockResolvedValue({ items: [], has_more: false, total: 0 });
+    api.post.mockResolvedValue(found());
     await searching({ kind: "search", q: "is:receipt", account: A, lane: "papertrail" });
-    expect(asked()[0]).toBe(`/api/search?q=is%3Areceipt&scope=all&account=${encodeURIComponent(A)}&lane=papertrail&limit=200&offset=0`);
+    expect(opening()).toMatchObject({ q: "is:receipt", lane: "papertrail" });
+    api.post.mockClear();
     await searching({ kind: "search", q: "is:receipt", account: A });
-    expect(asked()[1]).not.toContain("lane=");
+    expect(opening()).not.toHaveProperty("lane");
   });
   it("looks only in the account you're on when that is what you chose", async () => {
     api.scope = "account";
-    api.get.mockResolvedValue({ items: [], has_more: false, total: 0 });
+    api.post.mockResolvedValue(found());
     await searching({ kind: "search", q: "bills", account: A });
-    expect(asked()[0]).toContain("scope=account&");
+    expect(opening()).toMatchObject({ scope: "account", account: A });
   });
   it("looks everywhere with no account in mind, whatever was chosen", async () => {
     api.scope = "account";
-    api.get.mockResolvedValue({ items: [], has_more: false, total: 0 });
+    api.post.mockResolvedValue(found());
     await searching({ kind: "search", q: "bills", account: "" });
-    expect(asked()[0]).toContain("scope=all&");
+    expect(opening()).toMatchObject({ scope: "all" });
   });
   it("is held to one conversation in its own account", async () => {
-    api.get.mockResolvedValue({ items: [], has_more: false, total: 0 });
+    api.post.mockResolvedValue(found());
     await searching({ kind: "search", q: "x", account: A, thread: "t 1" });
-    expect(asked()[0]).toContain(`scope=account&account=${encodeURIComponent(A)}&thread=t%201&`);
+    expect(opening()).toMatchObject({ scope: "account", account: A, thread: "t 1" });
   });
   it("that the index can't read shows the server's words where its results would be", async () => {
-    api.get.mockRejectedValue(new ApiError(400, { detail: "Unbalanced quote in the search" }));
+    api.post.mockRejectedValue(new ApiError(400, { detail: "Unbalanced quote in the search" }));
     const r = await searching({ kind: "search", q: '"bills', account: A });
     expect(r.result).toMatchObject({ rows: [], hasMore: false, error: "Unbalanced quote in the search" });
   });
   it("that the server failed on is a failure, not an empty list", async () => {
-    api.get.mockRejectedValue(new ApiError(502, {}));
+    api.post.mockRejectedValue(new ApiError(502, {}));
     const r = await searching({ kind: "search", q: "bills", account: A });
     expect(r.result.isError).toBe(true);
   });
 });
 
 describe("the brief's lists", () => {
-  const digest = {
-    items: [
-      { ...item(1), needs_you: true, importance: 1 }, { ...item(2), needs_you: true, importance: 5 }, { ...item(3), safe_to_file: true }, item(4),
-    ],
-  };
-  const answers = (path: string) => (path === "/api/digest" ? digest : { groups: [{ label: "Travel", messages: [{ key: 4, folder: "INBOX", uid: 40 }, { key: 9, folder: "INBOX", uid: 90 }] }] });
-
   async function brief(source: ListSource) {
-    api.get.mockImplementation(async (path: string) => answers(path));
+    api.post.mockResolvedValue({ ok: true, view: 1, total: 2, batch: { total: 2, held_first: 0, held_count: 2, ranges: [{ first: 0, rows: [
+      viewRow(2, { needs_you: true, summary: "Wants an answer.", action: "Reply today", date: 1_793_491_200 }), viewRow(1, { needs_you: true }),
+    ] }] } });
     const { useMessages } = await load();
     const r = await renderHook(() => useMessages(source, false), { client: testClient() });
     await waitFor(() => expect(r.result.isSuccess).toBe(true));
     return r.result;
   }
 
-  it("Needs you lists what needs you, the weightiest first", async () => {
+  it("Needs you is the core's view of it, its rows marked by no day, as its order is its own", async () => {
     const list = await brief({ kind: "digest", list: "needs" });
+    expect(posted()[0]).toEqual(["/api/view/open", { list: "brief", brief: "needs_you", grouped: false, first: 0, count: 50 }]);
     expect(list.rows.map((row) => row.key)).toEqual([2, 1]);
-    expect(list).toMatchObject({ hasMore: false, held: null });
+    expect(list.rows[0]).toMatchObject({ summary: "Wants an answer.", action: "Reply today", needsYou: true, ts: null, at: 0 });
+    expect(asked()).toEqual([]);
   });
-  it("Safe to file lists what is", async () => {
-    expect((await brief({ kind: "digest", list: "tidy" })).rows.map((row) => row.key)).toEqual([3]);
+  it("Safe to file is too", async () => {
+    await brief({ kind: "digest", list: "tidy" });
+    expect(posted()[0]![1]).toMatchObject({ list: "brief", brief: "safe_to_file" });
   });
-  it("a topic lists the brief's mail on it that the digest still holds, and asks the AI nothing", async () => {
-    const list = await brief({ kind: "digest", list: "topic", label: "Travel" });
-    expect(list.rows.map((row) => row.key)).toEqual([4]);
-    expect(asked()).toEqual(["/api/digest", "/api/briefing"]);
+  it("a topic names its label, which the server reads from the brief as it is kept, asking the AI nothing", async () => {
+    await brief({ kind: "digest", list: "topic", label: "Travel" });
+    expect(posted()[0]![1]).toMatchObject({ list: "brief", brief: "topic", label: "Travel" });
+    expect(asked()).toEqual([]);
   });
 });
 

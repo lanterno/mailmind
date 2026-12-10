@@ -1,5 +1,4 @@
 """Feed and Paper Trail: two built-in views that read as a river and as a ledger."""
-import re
 
 import pytest
 from axe_playwright_python.sync_playwright import Axe
@@ -87,7 +86,9 @@ def test_archiving_a_card_files_it_and_undo_brings_it_back(page, world):
 
 
 def test_an_empty_feed_says_so(page, world):
-    page.pw.route(re.compile(r"/api/search\?"), lambda route: route.fulfill(json={"ok": True, "items": [], "has_more": False, "total": 0}))
+    # A lane is a search held as a view: this one finds nothing.
+    page.pw.route("**/api/view/open", lambda route: route.fulfill(json={"ok": True, "view": 1, "total": 0, "batch": None})
+                  if '"list":"search"' in (route.request.post_data or "") else route.continue_())
     lane(page, "feed")
     expect(page.locator(".nores")).to_have_text("Your Feed is clear — no newsletters waiting.")
     expect(page.locator("#count")).to_have_text("0 newsletters")
