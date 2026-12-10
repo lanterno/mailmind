@@ -77,9 +77,9 @@ internal fun AttachmentPreview(
 ) {
     Header(name, back)
     if (page.count > 1) Row(Modifier.padding(horizontal = 12.dp)) {
-        TextButton(onClick = { goTo(page.index - 1) }, enabled = page.index > 0 && !busy) { Text("Previous page") }
+        TextButton(onClick = { goTo(page.index - 1) }, enabled = page.index > 0 && !busy) { MeadowAction(MeadowGlyph.BACK, "Previous page") }
         Text("${page.index + 1} of ${page.count}", Modifier.padding(12.dp))
-        TextButton(onClick = { goTo(page.index + 1) }, enabled = page.index + 1 < page.count && !busy) { Text("Next page") }
+        TextButton(onClick = { goTo(page.index + 1) }, enabled = page.index + 1 < page.count && !busy) { MeadowAction(MeadowGlyph.CHEVRON, "Next page") }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
         Image(page.bitmap.asImageBitmap(), contentDescription = name, modifier = Modifier.fillMaxWidth())

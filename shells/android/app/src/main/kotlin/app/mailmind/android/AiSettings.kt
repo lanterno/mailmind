@@ -75,7 +75,7 @@ internal fun AiSettingsScreen(model: MailModel, back: () -> Unit) {
         }
         Button(onClick = {
             model.saveAiSettings(draft, key) { key = ""; back() }
-        }, enabled = !model.busy) { Text("Save settings") }
+        }, enabled = !model.busy) { MeadowAction(MeadowGlyph.CHECK, "Save settings") }
     }
     if (choosing) Picker("AI provider", { choosing = false }) {
         for ((id, title) in aiProviders) {

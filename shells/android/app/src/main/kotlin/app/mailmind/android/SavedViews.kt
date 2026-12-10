@@ -35,9 +35,9 @@ internal fun SaveViewDialog(query: String, busy: Boolean, close: () -> Unit, sav
         title = { Text("Save search as view") },
         text = { MailField(name, { name = it }, "View name") },
         confirmButton = {
-            TextButton(onClick = { save(name.trim()) }, enabled = !busy && name.isNotBlank()) { Text("Save view") }
+            TextButton(onClick = { save(name.trim()) }, enabled = !busy && name.isNotBlank()) { MeadowAction(MeadowGlyph.CHECK, "Save view") }
         },
-        dismissButton = { TextButton(onClick = close, enabled = !busy) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = close, enabled = !busy) { MeadowAction(MeadowGlyph.CLOSE, "Cancel") } },
     )
 }
 
@@ -52,10 +52,10 @@ internal fun SavedViewsDialog(model: MailModel, close: () -> Unit, open: (SavedV
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = { open(view) }, modifier = Modifier.weight(1f), enabled = !model.busy) {
-                    Text(view.name)
+                    MeadowAction(MeadowGlyph.FOLDER, view.name)
                 }
                 if (!view.builtIn) {
-                    TextButton(onClick = { removing = view }, enabled = !model.busy) { Text("Remove") }
+                    TextButton(onClick = { removing = view }, enabled = !model.busy) { MeadowAction(MeadowGlyph.TRASH, "Remove") }
                 }
             }
         }
@@ -66,10 +66,10 @@ internal fun SavedViewsDialog(model: MailModel, close: () -> Unit, open: (SavedV
             title = { Text("Remove ${view.name}?") },
             confirmButton = {
                 TextButton(onClick = { model.deleteView(view) { removing = null } }, enabled = !model.busy) {
-                    Text("Remove view")
+                    MeadowAction(MeadowGlyph.TRASH, "Remove view")
                 }
             },
-            dismissButton = { TextButton(onClick = { removing = null }, enabled = !model.busy) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { removing = null }, enabled = !model.busy) { MeadowAction(MeadowGlyph.CLOSE, "Cancel") } },
         )
     }
 }
