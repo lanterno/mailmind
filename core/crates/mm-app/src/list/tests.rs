@@ -110,3 +110,39 @@ fn a_snippet_folds_whitespace_and_stops_at_its_length() {
     let long = "é".repeat(400);
     assert_eq!(snippet(&long).chars().count(), SNIPPET_CHARS);
 }
+
+#[test]
+fn a_search_result_is_the_row_a_folders_list_shows_of_the_same_copy_standing_for_itself() {
+    let found = Found {
+        pk: 9,
+        key: Some(41),
+        uid: 7,
+        account: "ada@example.test".into(),
+        folder: "INBOX".into(),
+        from_addr: Some(" bo@example.test ".into()),
+        from_name: Some("  Bo Example ".into()),
+        recipients: Some("Lin Example <lin@example.test>".into()),
+        subject: Some("Plan".into()),
+        date_iso: Some("2026-11-01T00:00:00+00:00".into()),
+        ts: Some(1_793_491_200),
+        snippet: Some("one\n two".into()),
+        seen: false,
+        flagged: true,
+        has_attach: true,
+        is_junk: false,
+        bucket: Some("PERSONAL".into()),
+        thread_id: Some("t1".into()),
+        importance: Some(4),
+        category: Some("action-needed".into()),
+        action: Some(" Reply by Friday ".into()),
+    };
+    let row = MessageRow::found(&found, "9h ago".into()).unwrap();
+    let columns = serde_json::json!({
+        "recipients": "Lin Example <lin@example.test>", "seen": 0, "flagged": 1, "has_attach": 1,
+        "bucket": "PERSONAL", "importance": 4, "category": "action-needed", "action": " Reply by Friday ",
+    });
+    let listed = MessageRow::listed(&copy(columns), false, "9h ago".into()).unwrap();
+    assert_eq!(row, listed);
+    assert_eq!((row.count, row.thread_count, row.summary.as_str()), (1, 1, ""), "a result says nothing of either");
+    assert!(MessageRow::found(&Found { key: None, ..found }, String::new()).is_err(), "a copy with no key is refused");
+}
