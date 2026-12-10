@@ -288,9 +288,9 @@ export function App() {
   const toScreen = screener.data?.total ?? 0;
   const laneNoun = lane === "feed" ? "newsletter" : "receipt";
   const count = screening ? `${toScreen} to screen` : lane
-    ? `${all.length}${more} ${laneNoun}${all.length === 1 && !more ? "" : "s"}`
+    ? `${listed}${more} ${laneNoun}${listed === 1 && !more ? "" : "s"}`
     : searching
-    ? `${all.length}${more} result${all.length === 1 && !more ? "" : "s"}`
+    ? `${listed}${more} result${listed === 1 && !more ? "" : "s"}`
     : `${listed}${more} ${noun}${listed === 1 && !more ? "" : "s"}${list.syncing || list.catchingUp ? " · reading the rest…" : ""}`;
 
   let empty: React.ReactNode = <div className="nores">{searching ? EMPTY.matches : m.source?.kind === "digest" ? EMPTY.digest : EMPTY.list}</div>;
