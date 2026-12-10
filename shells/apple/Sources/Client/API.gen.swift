@@ -3906,28 +3906,43 @@ extension API {
     }
 
     /// A list to hold as a view, a window at a time: one account's folder (`list` "folder", with `account` and `folder`) or
-    /// every account's Inbox (`list` "inboxes"), as one row a conversation when `grouped`; held to the rows one of the
+    /// every account's Inbox (`list` "inboxes"), as one row a conversation when `grouped`, held to the rows one of the
     /// Inbox's tabs shows when `only` names one, with the copy open in the reader (`keep`) held where it stands whatever
-    /// it is now; and, if it says, the rows it shows first, `count` of them from `first`, no more than 500.
+    /// it is now; a view that isn't a folder (`list` "snoozed", "muted", "waiting" or "replylater"), over `account` or,
+    /// with none, every account; what a search finds (`list` "search", with `q`, and `scope`, `account`, `thread` and
+    /// `lane` as `/api/search` reads them); or one of the brief's lists (`list` "brief", with `brief`, and a topic's
+    /// `label`); and, if it says, the rows it shows first, `count` of them from `first`, no more than 500.
     public struct OpenViewBody: Codable, Hashable, Sendable {
         public var account: String?
+        public var brief: ViewBrief?
         public var count: Int?
         public var first: Int?
         public var folder: String?
         public var grouped: Bool?
         public var keep: Copy?
+        public var label: String?
+        public var lane: String?
         public var list: String
         public var only: ViewTab?
+        public var q: String?
+        public var scope: SearchScope?
+        public var thread: String?
 
-        public init(account: String? = nil, count: Int? = nil, first: Int? = nil, folder: String? = nil, grouped: Bool? = nil, keep: Copy? = nil, list: String, only: ViewTab? = nil) {
+        public init(account: String? = nil, brief: ViewBrief? = nil, count: Int? = nil, first: Int? = nil, folder: String? = nil, grouped: Bool? = nil, keep: Copy? = nil, label: String? = nil, lane: String? = nil, list: String, only: ViewTab? = nil, q: String? = nil, scope: SearchScope? = nil, thread: String? = nil) {
             self.account = account
+            self.brief = brief
             self.count = count
             self.first = first
             self.folder = folder
             self.grouped = grouped
             self.keep = keep
+            self.label = label
+            self.lane = lane
             self.list = list
             self.only = only
+            self.q = q
+            self.scope = scope
+            self.thread = thread
         }
     }
 
@@ -6942,6 +6957,13 @@ extension API {
         }
     }
 
+    /// Which of the brief's lists a view holds: what needs you, what is safe to file, or a topic the brief named.
+    public enum ViewBrief: String, Codable, Hashable, Sendable, CaseIterable {
+        case needsYou = "needs_you"
+        case safeToFile = "safe_to_file"
+        case topic
+    }
+
     public struct ViewChange: Codable, Hashable, Sendable {
         public var id: String?
         public var name: String?
@@ -7061,7 +7083,8 @@ extension API {
     /// (`key`, `account`, `folder`, `uid`), who sent it (`sender`, their name or else their address, and
     /// `sender_address`) and the first people it went to (`sent_to`, and `sent_to_more`), its `subject` and
     /// `snippet`, when it came (`date`, seconds since 1970, 0 for none; `when`, as the list says it in the person's
-    /// zone), whether it is `unread`, `flagged`, has an `attachment` or is `junk`, its conversation (`thread`, empty
+    /// zone, or what a view that isn't a folder says in its place: when a snoozed message wakes, what a thread waits
+    /// on), whether it is `unread`, `flagged`, has an `attachment` or is `junk`, its conversation (`thread`, empty
     /// for none; `count`, how many of it the row stands for in this list; `thread_count`, how many it holds in every
     /// folder), what the AI's verdict asks (`needs_you`, `reply_worthy`, its next step `action` and its `summary`,
     /// each empty for none) and the Inbox's `bucket`. A conversation's row is its latest message, unread, flagged
