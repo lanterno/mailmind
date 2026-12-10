@@ -250,6 +250,70 @@ fn search_where(
     Ok((matched, where_sql, params))
 }
 
+/// The SQL of a search that matches words, reading `columns` of the copy each result shows, best first: one copy a
+/// message, the Inbox's first and All Mail's last.
+fn worded_sql(columns: &str, in_all: &str, where_sql: &str) -> String {
+    format!(
+        "SELECT * FROM (SELECT {columns}, h.score, \
+         ROW_NUMBER() OVER (PARTITION BY COALESCE(m.message_key, -m.pk) \
+         ORDER BY m.folder='INBOX' DESC, {in_all}, m.pk DESC) AS nth \
+         FROM (SELECT rowid AS pk, {BM25} AS score FROM msg_fts WHERE msg_fts MATCH ?) h \
+         JOIN messages m ON m.pk=h.pk \
+         LEFT JOIN assessments s ON s.message_key=m.message_key \
+         WHERE 1=1{where_sql}) \
+         WHERE nth=1 ORDER BY score ASC, ts DESC"
+    )
+}
+
+/// The SQL of a search that matches no words, reading `columns` of every copy it finds, newest first, the copy to show
+/// of a message before its others.
+fn wordless_sql(columns: &str, in_all: &str, where_sql: &str) -> String {
+    format!(
+        "SELECT {columns} FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
+         WHERE 1=1{where_sql} ORDER BY m.ts DESC, m.folder='INBOX' DESC, {in_all}, m.pk DESC"
+    )
+}
+
+/// What a search's order reads of a copy: what it sorts by and the message it is a copy of.
+const ORDER_COLUMNS: &str = "m.pk,m.message_key,m.ts";
+
+/// Every result of what the search asked, in the order its pages list them, as the copy each shows: read as `search_in`
+/// reads them, but only what the order needs of each copy. An error SQLite gives is the query's.
+fn order_in(
+    c: &Connection,
+    spec: &QuerySpec,
+    account: Option<&str>,
+    thread: Option<&str>,
+    apart: &[&str],
+    roles: &dyn FolderRoles,
+) -> rusqlite::Result<Vec<i64>> {
+    let (matched, where_sql, params) = search_where(c, spec, account, thread, apart, roles)?;
+    let (in_all, in_all_params) = in_folders_playing(c, roles, &["all"])?;
+    match matched {
+        Some(matched) => {
+            let all: Vec<Sql> = in_all_params.into_iter().chain([Sql::Text(matched)]).chain(params).collect();
+            c.prepare(&worded_sql(ORDER_COLUMNS, &in_all, &where_sql))?
+                .query_map(params_from_iter(all), |r| r.get::<_, i64>("pk"))?
+                .collect()
+        }
+        None => {
+            let all: Vec<Sql> = params.into_iter().chain(in_all_params).collect();
+            let mut statement = c.prepare(&wordless_sql(ORDER_COLUMNS, &in_all, &where_sql))?;
+            let mut rows = statement.query(params_from_iter(all))?;
+            let mut order = Vec::new();
+            let mut keys = HashSet::new();
+            // One result a message, its first copy, as `first_copies` keeps.
+            while let Some(row) = rows.next()? {
+                let (pk, key): (i64, Option<i64>) = (row.get("pk")?, row.get("message_key")?);
+                if keys.insert(key.filter(|k| *k != 0).unwrap_or(-pk)) {
+                    order.push(pk);
+                }
+            }
+            Ok(order)
+        }
+    }
+}
+
 /// What the search asked runs as, run: an error SQLite gives is the query's, which the index rejects. The copies in
 /// the folders playing the parts in `apart` are left out.
 #[allow(clippy::too_many_arguments)]
@@ -267,16 +331,7 @@ fn search_in(
     let (in_all, in_all_params) = in_folders_playing(c, roles, &["all"])?;
     match matched {
         Some(matched) => {
-            let sql = format!(
-                "SELECT * FROM (SELECT {COLUMNS}, h.score, \
-                 ROW_NUMBER() OVER (PARTITION BY COALESCE(m.message_key, -m.pk) \
-                 ORDER BY m.folder='INBOX' DESC, {in_all}, m.pk DESC) AS nth \
-                 FROM (SELECT rowid AS pk, {BM25} AS score FROM msg_fts WHERE msg_fts MATCH ?) h \
-                 JOIN messages m ON m.pk=h.pk \
-                 LEFT JOIN assessments s ON s.message_key=m.message_key \
-                 WHERE 1=1{where_sql}) \
-                 WHERE nth=1 ORDER BY score ASC, ts DESC LIMIT ? OFFSET ?"
-            );
+            let sql = format!("{} LIMIT ? OFFSET ?", worded_sql(COLUMNS, &in_all, &where_sql));
             let all: Vec<Sql> = in_all_params
                 .into_iter()
                 .chain([Sql::Text(matched)])
@@ -287,12 +342,8 @@ fn search_in(
         }
         None => {
             // Newest first stops early, which sorting every copy wouldn't.
-            let sql = format!(
-                "SELECT {COLUMNS} FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
-                 WHERE 1=1{where_sql} ORDER BY m.ts DESC, m.folder='INBOX' DESC, {in_all}, m.pk DESC"
-            );
             let all: Vec<Sql> = params.into_iter().chain(in_all_params).collect();
-            let mut statement = c.prepare(&sql)?;
+            let mut statement = c.prepare(&wordless_sql(COLUMNS, &in_all, &where_sql))?;
             let mut rows = statement.query(params_from_iter(all))?;
             let mut read = Vec::new();
             let mut keys = HashSet::new();
@@ -379,13 +430,8 @@ impl SearchIndex for DiscoveryStore {
         apart: &[&str],
         roles: &dyn FolderRoles,
     ) -> Result<Option<Vec<i64>>, Fault> {
-        // Every page at once: the same read, so the same order.
-        let every = i64::from(u32::MAX);
-        self.db.read(|c| {
-            Ok(search_in(c, spec, account, every, 0, thread, apart, roles)
-                .ok()
-                .map(|found| found.into_iter().map(|f| f.pk).collect()))
-        })
+        // Every page at once, in the same order: only the copies' row numbers, not what a page shows of each.
+        self.db.read(|c| Ok(order_in(c, spec, account, thread, apart, roles).ok()))
     }
 
     fn found(&self, spec: &QuerySpec, at: &Searched<'_>, pks: &[i64]) -> Result<Option<Vec<Option<Found>>>, Fault> {
