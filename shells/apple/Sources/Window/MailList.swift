@@ -376,6 +376,12 @@ final class MailListModel: MessageRows {
         pump()
     }
 
+    /// Retry, under a list that couldn't be read or a folder whose sync failed: its view opens again, which reads the
+    /// folder again as an open does. Hearing a change (`refresh`) starts no sync, and would leave the words as they are.
+    func retry() {
+        reopen()
+    }
+
     /// The rows at `positions` the list doesn't hold, by position (Select All in a long list, read before a verb
     /// acts): asked of the window's own view in its turn, a run at a time, so each is the row the window shows at that
     /// place, in the order its view took, whatever mail came or the reader kept since. Another view would take the

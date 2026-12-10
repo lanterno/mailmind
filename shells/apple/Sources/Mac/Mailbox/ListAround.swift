@@ -250,7 +250,7 @@ struct EmptyList: View {
                 said("Reading this folder for the first time…") { ProgressView().controlSize(.small) }
             } else if facts.syncFailed {
                 said("Couldn’t sync this folder.") {
-                    Button("Retry") { list.refresh() }.buttonStyle(MeadowLinkStyle())
+                    Button("Retry") { list.retry() }.buttonStyle(MeadowLinkStyle())
                 }
             } else {
                 said(searching ? Words.matches : Words.list) { EmptyView() }
@@ -277,7 +277,7 @@ struct EmptyList: View {
         said(title) {
             VStack(spacing: 6) {
                 Text(why)
-                Button("Retry") { list.refresh() }.buttonStyle(MeadowLinkStyle())
+                Button("Retry") { list.retry() }.buttonStyle(MeadowLinkStyle())
             }
         }
     }
