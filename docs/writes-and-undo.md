@@ -10,8 +10,11 @@
   (status `waiting`). **Settle**, under the same gate and in one transaction: `applied`, where the message went and what
   the server did on the way (`outcome`), and the local rows (`MailCommands`' `local_mirror`).
 - A person's move (the page's `/api/command/file` and `/api/command/move`, and `/api/archive`, `/api/trash`, `/api/junk`,
-  `/api/move`, the conversation routes and the marked rows' `/api/bulk/*`) is answered once it is accepted, never once the server has answered: the answer has the verb's word,
-  `status: accepted` and whether Undo can take it back, and `Filing::try_accepted` tries it after, as work the request
+  `/api/move`, the conversation routes and the marked rows' `/api/bulk/*`) is answered once it is accepted, never once the server has answered. A one-message route's answer (`/api/archive`,
+  `/api/move` and the rest) has the verb's word, `status: accepted` and whether Undo can take it back; the
+  conversation routes, `/api/bulk/*` and `/api/command/file` and `move` answer as `filing::of_many` does, `msg`
+  `filed` (or `queued`, where the worker has one) with the copies `filed`, `count`, `failed`, `queued` and
+  `undoable`, and for rows (all but the conversation routes) `rows_failed` and `partial` too. `Filing::try_accepted` tries it after, as work the request
   set going (`Work::spawn`, which a stop and a test's `settle` wait for). That try (`MailCommands::submit_after_answer`)
   waits behind what a person waits for on the gate (`Priority::AfterUser`), so a body read already waiting for the gate
   goes first, and the request's first try leaves the gate to a job a person waits on for `MailCommands::YIELD` (300 ms) before it
