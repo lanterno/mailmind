@@ -1,9 +1,11 @@
-// The core's contract and the routes' schema document say the same rows. These are checked by tsc, which `just check-web`
+// The core's contract and the routes' schema document say the same rows, and every command the contract writes is a body its
+// route takes. These are checked by tsc, which `just check-web`
 // runs over the tests too: a field the core adds to `MessageRow` fails here until api/openapi.json says it as well.
 import { describe, expectTypeOf, it } from "vitest";
 import type { components } from "./api/schema.gen";
-import type { PostAnswers } from "./api/types";
-import type { Addressee, MessageRow, ViewBatch } from "./core";
+import type { PostAnswers, PostBodies } from "./api/types";
+import type { Copy as PageCopy } from "./copy";
+import type { Addressee, CommandBody, CommandName, Copy, MessageRow, ViewBatch } from "./core";
 
 type Schemas = components["schemas"];
 
@@ -17,5 +19,21 @@ describe("a held list's rows", () => {
     expectTypeOf<NonNullable<PostAnswers["/api/view/visible"]["batch"]>>().toExtend<ViewBatch>();
     expectTypeOf<NonNullable<PostAnswers["/api/view/changed"]["batch"]>>().toExtend<ViewBatch>();
     expectTypeOf<NonNullable<PostAnswers["/api/view/open"]["batch"]>>().toExtend<ViewBatch>();
+  });
+});
+
+describe("the commands the page sends", () => {
+  it("each have a route, which takes the command's body as the contract writes it", () => {
+    type Taken = { [N in CommandName]: CommandBody<N> extends PostBodies[`/api/command/${N}`] ? true : false };
+    expectTypeOf<Taken>().toEqualTypeOf<Record<CommandName, true>>();
+    expectTypeOf<CommandBody<"file">>().toExtend<PostBodies["/api/command/file"]>();
+    expectTypeOf<CommandBody<"move">>().toExtend<PostBodies["/api/command/move"]>();
+    expectTypeOf<CommandBody<"flag">>().toExtend<PostBodies["/api/command/flag"]>();
+    expectTypeOf<CommandBody<"snooze">>().toExtend<PostBodies["/api/command/snooze"]>();
+    expectTypeOf<CommandBody<"unsnooze">>().toExtend<PostBodies["/api/command/unsnooze"]>();
+  });
+
+  it("name a copy as the page holds one", () => {
+    expectTypeOf<Copy>().toEqualTypeOf<PageCopy>();
   });
 });
