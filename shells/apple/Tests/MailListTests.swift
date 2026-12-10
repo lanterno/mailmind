@@ -198,6 +198,34 @@ final class MailListTests: XCTestCase {
         XCTAssertTrue(row.drawn.unread)
     }
 
+    func testARowIsDrawnWithTheCopyItIsWhomItWentToAndWhatTheVerdictAsks() {
+        var row = Folder.row(3)
+        row.sentTo = [API.Addressee(addr: "lin@example.test", name: "Lin Example")]
+        row.sentToMore = 2
+        row.needsYou = true
+        row.replyWorthy = true
+        row.action = "Reply by Friday"
+        row.summary = "Asks about Monday"
+        row.bucket = "PERSONAL"
+        row.threadId = "t3"
+        row.count = 2
+        row.threadCount = 4
+        row.when = "9h ago"
+        let drawn = row.drawn
+        XCTAssertEqual([drawn.account, drawn.folder, drawn.senderAddress], ["ada@example.test", "INBOX", "sender3@example.test"])
+        XCTAssertEqual(drawn.uid, 4)
+        XCTAssertEqual(drawn.sentTo.map(\.name), ["Lin Example"])
+        XCTAssertEqual(drawn.sentTo.map(\.address), ["lin@example.test"])
+        XCTAssertEqual(drawn.sentToMore, 2)
+        XCTAssertTrue(drawn.needsYou && drawn.replyWorthy)
+        XCTAssertEqual([drawn.action, drawn.summary, drawn.bucket, drawn.thread, drawn.when],
+                       ["Reply by Friday", "Asks about Monday", "PERSONAL", "t3", "9h ago"])
+        XCTAssertEqual([drawn.count, drawn.threadCount], [2, 4])
+        row.count = nil
+        row.threadCount = nil
+        XCTAssertEqual([row.drawn.count, row.drawn.threadCount], [1, 1], "a row that is one copy")
+    }
+
     /// Waits on the main actor, without blocking it, for what a page's arrival does.
     private func until(_ done: @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
         let started = ContinuousClock.now

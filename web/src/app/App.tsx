@@ -277,9 +277,9 @@ export function App() {
   const commands = buildCommands(m, ui);
   useKeys(m, commands);
 
-  const pages = list.data?.pages ?? [];
-  const last = pages[pages.length - 1];
-  const more = list.hasNextPage ? "+" : "";
+  const more = list.hasMore ? "+" : "";
+  // A held list counts every row it holds, whatever of them the page has: its view says how many.
+  const listed = list.held?.total ?? all.length;
   const noun = m.grouped && !searching && m.source?.kind !== "digest" ? "conversation" : "message";
   const lane = source?.kind === "search" ? source.lane : undefined;
   const screening = folder === "__screener__";
@@ -291,24 +291,24 @@ export function App() {
     ? `${all.length}${more} ${laneNoun}${all.length === 1 && !more ? "" : "s"}`
     : searching
     ? `${all.length}${more} result${all.length === 1 && !more ? "" : "s"}`
-    : `${all.length}${more} ${noun}${all.length === 1 && !more ? "" : "s"}${last?.syncing || last?.catchingUp ? " · reading the rest…" : ""}`;
+    : `${listed}${more} ${noun}${listed === 1 && !more ? "" : "s"}${list.syncing || list.catchingUp ? " · reading the rest…" : ""}`;
 
   let empty: React.ReactNode = <div className="nores">{searching ? EMPTY.matches : m.source?.kind === "digest" ? EMPTY.digest : EMPTY.list}</div>;
   if (m.digestFailed) empty = <div className="nores">Couldn’t reach the server. <button className="btn-retry" id="dgRetry" onClick={m.retryDigest}>Retry</button></div>;
   else if (m.digest && !accounts.length) empty = <div className="nores firstrun"><div className="fr-h">Welcome to MailMind</div><div className="fr-b">No email accounts connected yet.</div><button className="abtn prim" id="frAdd" onClick={m.openSettings}>+ Connect your first account</button></div>;
   else if (list.isError) empty = <div className="nores" role="status">{searching ? "Search failed." : "Couldn’t load messages."} <button className="btn-retry" onClick={() => void list.refetch()}>Retry</button></div>;
   else if (list.isPending && source) empty = <div className="nores" role="status">Loading…</div>;
-  else if (last?.error) empty = <div className="nores">{last.error}</div>;
-  else if (inInbox && !searching && tab !== "all" && all.length) empty = <div className="nores">{tab === "needs" ? (summarizing(m.digest?.ai) ? READING : EMPTY.needsYou) : EMPTY.unread} Everything else is in <button className="linkbtn" onClick={() => setInboxTab("all")}>Everything</button>.</div>;
-  else if (last?.syncing) empty = <FirstRead />;
-  else if (last?.syncFailed) empty = <div className="nores" role="status">Couldn’t sync this folder. <button className="btn-retry" onClick={() => void list.refetch()}>Retry</button></div>;
+  else if (list.error) empty = <div className="nores">{list.error}</div>;
+  else if (inInbox && !searching && tab !== "all" && (list.held?.counts ? list.held.counts.everything > 0 : all.length)) empty = <div className="nores">{tab === "needs" ? (summarizing(m.digest?.ai) ? READING : EMPTY.needsYou) : EMPTY.unread} Everything else is in <button className="linkbtn" onClick={() => setInboxTab("all")}>Everything</button>.</div>;
+  else if (list.syncing) empty = <FirstRead />;
+  else if (list.syncFailed) empty = <div className="nores" role="status">Couldn’t sync this folder. <button className="btn-retry" onClick={() => void list.refetch()}>Retry</button></div>;
 
-  const footer = list.hasNextPage ? <button className="load-more" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{searching ? "Load more results" : "Load 200 more"}</button> : null;
-  const counts: Record<InboxTab, string> = {
-    needs: String(all.filter((r) => r.needsYou).length),
-    all: `${all.length}${more}`,
-    unread: String(all.filter((r) => !r.seen).length),
-  };
+  const footer = list.hasMore ? <button className="load-more" disabled={list.loadingMore} onClick={list.loadMore}>{searching ? "Load more results" : "Load 200 more"}</button> : null;
+  // Each tab's count is its view's, of the whole list; a list read a page at a time counts what it has read.
+  const tabCounts = list.held?.counts;
+  const counts: Record<InboxTab, string> = tabCounts
+    ? { needs: String(tabCounts.needs_you), all: String(tabCounts.everything), unread: String(tabCounts.unread) }
+    : { needs: String(all.filter((r) => r.needsYou).length), all: `${all.length}${more}`, unread: String(all.filter((r) => !r.seen).length) };
   return (
     <>
       <TopBar m={m} readOnly={isReadOnly} />
@@ -379,6 +379,7 @@ export function App() {
           {asked ? <AskPane at={asked} m={m} /> : documents ? <Hub m={m} /> : screening ? <ScreenerPane account={m.account} /> : lane === "feed" ? <FeedRiver m={m} footer={footer} /> : lane === "papertrail" ? <PaperTrail m={m} footer={footer} /> : <MessageList
             above={inInbox && !searching ? <BriefRow m={m} /> : null}
             rows={rows}
+            held={list.held ? { total: list.held.total, show: list.show } : null}
             mine={myAddresses(m.digest)}
             openId={m.openId}
             marks={m.marks}

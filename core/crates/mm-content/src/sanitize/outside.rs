@@ -8,7 +8,9 @@
 //!
 //! A dropped `<svg>` or `<math>` keeps one of its own (`dropped::Foreign`): its elements, and the HTML a browser reads
 //! in those of them that hold HTML, which the same rules move. An element of theirs matches no HTML tag, and one that
-//! holds HTML stops a browser's scope and is special, as the spec lists it.
+//! holds HTML stops a browser's scope and is special, as the spec lists it. There an error goes the other way: HTML
+//! kept open that a browser has closed holds the root's end tag, so the root ends later than a browser ends it, and
+//! less of the message shows.
 
 use std::collections::HashMap;
 
@@ -73,14 +75,16 @@ const SPECIAL: &[&str] = &[
 ];
 
 /// The end tags a body closes an element at by its scope, past what is open after it, special or not: of a special
-/// element with a rule of its own, and of an applet, a marquee or an object. Any other special element's a body reads
+/// element with a rule of its own, of an applet, a marquee or an object, and of a select, as a browser that reads what
+/// a select holds as a body does (the customizable select's parser), and one that reads it in a mode of its own, where
+/// nothing special opens in it, both close one. Any other special element's a body reads
 /// as any other end tag, from what is open last back to the first special element.
 #[rustfmt::skip]
 const BY_SCOPE: &[&str] = &[
     "address", "applet", "article", "aside", "blockquote", "button", "center", "dd", "details", "dialog", "dir", "div",
     "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header",
     "hgroup", "li", "listing", "main", "marquee", "menu", "nav", "object", "ol", "p", "pre", "search", "section",
-    "summary", "ul",
+    "select", "summary", "ul",
 ];
 
 /// The start tags of a table's parts that close the cell, row or section open, and with it all open in that.
@@ -153,6 +157,12 @@ impl Outside {
     /// A start tag read outside any dropped element.
     pub(super) fn start(&mut self, name: &str) {
         if OPENS_NOTHING.contains(&name) {
+            // A rule, which a browser opens and closes at once, closes a paragraph first.
+            if name == "hr"
+                && let Some(p) = self.in_scope("p", &["button"])
+            {
+                self.truncate(p);
+            }
             return;
         }
         if TABLE_STARTS.contains(&name) || name == "table" {
@@ -185,6 +195,12 @@ impl Outside {
             "a" | "nobr" => {
                 if let Some(at) = self.formatting(name) {
                     self.remove(at);
+                }
+            }
+            // A button in scope closes, with all opened in it, before another opens.
+            "button" => {
+                if let Some(at) = self.in_scope("button", &[]) {
+                    self.truncate(at);
                 }
             }
             "option" | "optgroup" if self.open.last().is_some_and(|open| open.is("option")) => {

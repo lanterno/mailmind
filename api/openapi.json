@@ -8369,7 +8369,7 @@
     "type": "object"
    },
    "OpenViewBody": {
-    "description": "A list to hold as a view, a window at a time: one account's folder (`list` \"folder\", with `account` and `folder`) or\nevery account's Inbox (`list` \"inboxes\"), as one row a conversation when `grouped`; and, if it says, the rows it\nshows first, `count` of them from `first`, no more than 500.",
+    "description": "A list to hold as a view, a window at a time: one account's folder (`list` \"folder\", with `account` and `folder`) or\nevery account's Inbox (`list` \"inboxes\"), as one row a conversation when `grouped`; held to the rows one of the\nInbox's tabs shows when `only` names one, with the copy open in the reader (`keep`) held where it stands whatever\nit is now; and, if it says, the rows it shows first, `count` of them from `first`, no more than 500.",
     "properties": {
      "account": {
       "anyOf": [
@@ -8426,6 +8426,16 @@
       ],
       "title": "Grouped"
      },
+     "keep": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Copy"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "list": {
       "enum": [
        "folder",
@@ -8433,6 +8443,16 @@
       ],
       "title": "List",
       "type": "string"
+     },
+     "only": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ViewTab"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "required": [
@@ -14414,9 +14434,36 @@
     ],
     "type": "string"
    },
+   "ViewAddressee": {
+    "additionalProperties": false,
+    "description": "One person a message went to, as a held list's row names them (`mm_app::Addressee`): the name it was\nwritten with, or null, and their address.",
+    "properties": {
+     "address": {
+      "title": "Address",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "name",
+     "address"
+    ],
+    "title": "ViewAddressee",
+    "type": "object"
+   },
    "ViewBatch": {
     "additionalProperties": false,
-    "description": "What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for\n`held_count` rows, dropping any others it has.",
+    "description": "What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for\n`held_count` rows, dropping any others it has. Where the list changed under the view (`/api/view/changed`),\n`moved` says which rows the page holds the list still holds as they were, each run from its old place to its new\none: the page keeps those at their new places and lets go of every other row it holds before it takes `ranges`.",
     "properties": {
      "held_count": {
       "title": "Held Count",
@@ -14425,6 +14472,13 @@
      "held_first": {
       "title": "Held First",
       "type": "integer"
+     },
+     "moved": {
+      "items": {
+       "$ref": "#/components/schemas/ViewMoved"
+      },
+      "title": "Moved",
+      "type": "array"
      },
      "ranges": {
       "items": {
@@ -14510,6 +14564,68 @@
     "title": "ViewChange",
     "type": "object"
    },
+   "ViewChanged": {
+    "additionalProperties": false,
+    "description": "What moved of the rows the page holds once the view read its list again, or null when nothing did, and how\nmany rows each tab holds now when it was opened as one.",
+    "properties": {
+     "batch": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ViewBatch"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Batch"
+     },
+     "counts": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ViewTabCounts"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "ok": {
+      "const": true,
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok",
+     "batch"
+    ],
+    "title": "ViewChanged",
+    "type": "object"
+   },
+   "ViewChangedBody": {
+    "description": "A view whose list may have changed, and the copy open in the reader now (`keep`), which a view of one of the\nInbox's tabs holds where it stands whatever it is now. With no `keep`, no copy is open.",
+    "properties": {
+     "keep": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Copy"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "view": {
+      "title": "View",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "view"
+    ],
+    "title": "ViewChangedBody",
+    "type": "object"
+   },
    "ViewClosed": {
     "additionalProperties": false,
     "properties": {
@@ -14561,9 +14677,34 @@
     "title": "ViewCounts",
     "type": "object"
    },
+   "ViewMoved": {
+    "additionalProperties": false,
+    "description": "Rows the page holds that a changed list still holds as they were: `count` of them, from place `from` before\nthe change to place `to` after it.",
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "from": {
+      "title": "From",
+      "type": "integer"
+     },
+     "to": {
+      "title": "To",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "from",
+     "to",
+     "count"
+    ],
+    "title": "ViewMoved",
+    "type": "object"
+   },
    "ViewOpened": {
     "additionalProperties": false,
-    "description": "A view opened: its id, the rows in its list, how its sync went as it opened, as the list's route says on its\nfirst page, and the first window's batch when the body named one.",
+    "description": "A view opened: its id, the rows in its list, how its sync went as it opened, as the list's route says on its\nfirst page, how many rows each tab holds when it was opened as one, and the first window's batch when the body\nnamed one.",
     "properties": {
      "batch": {
       "anyOf": [
@@ -14587,6 +14728,16 @@
        }
       ],
       "title": "Catching Up"
+     },
+     "counts": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ViewTabCounts"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "ok": {
       "const": true,
@@ -14634,6 +14785,146 @@
     "title": "ViewOpened",
     "type": "object"
    },
+   "ViewRow": {
+    "additionalProperties": false,
+    "description": "One row of a held list, as the contract's `mm_app::MessageRow` says it in every shell alike: the copy it is\n(`key`, `account`, `folder`, `uid`), who sent it (`sender`, their name or else their address, and\n`sender_address`) and the first people it went to (`sent_to`, and `sent_to_more`), its `subject` and\n`snippet`, when it came (`date`, seconds since 1970, 0 for none; `when`, as the list says it in the person's\nzone), whether it is `unread`, `flagged`, has an `attachment` or is `junk`, its conversation (`thread`, empty\nfor none; `count`, how many of it the row stands for in this list; `thread_count`, how many it holds in every\nfolder), what the AI's verdict asks (`needs_you`, `reply_worthy`, its next step `action` and its `summary`,\neach empty for none) and the Inbox's `bucket`. A conversation's row is its latest message, unread, flagged\nor with a file where any of it is.",
+    "properties": {
+     "account": {
+      "title": "Account",
+      "type": "string"
+     },
+     "action": {
+      "title": "Action",
+      "type": "string"
+     },
+     "attachment": {
+      "title": "Attachment",
+      "type": "boolean"
+     },
+     "bucket": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bucket"
+     },
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "date": {
+      "title": "Date",
+      "type": "integer"
+     },
+     "flagged": {
+      "title": "Flagged",
+      "type": "boolean"
+     },
+     "folder": {
+      "title": "Folder",
+      "type": "string"
+     },
+     "junk": {
+      "title": "Junk",
+      "type": "boolean"
+     },
+     "key": {
+      "title": "Key",
+      "type": "integer"
+     },
+     "needs_you": {
+      "title": "Needs You",
+      "type": "boolean"
+     },
+     "reply_worthy": {
+      "title": "Reply Worthy",
+      "type": "boolean"
+     },
+     "sender": {
+      "title": "Sender",
+      "type": "string"
+     },
+     "sender_address": {
+      "title": "Sender Address",
+      "type": "string"
+     },
+     "sent_to": {
+      "items": {
+       "$ref": "#/components/schemas/ViewAddressee"
+      },
+      "title": "Sent To",
+      "type": "array"
+     },
+     "sent_to_more": {
+      "title": "Sent To More",
+      "type": "integer"
+     },
+     "snippet": {
+      "title": "Snippet",
+      "type": "string"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     },
+     "summary": {
+      "title": "Summary",
+      "type": "string"
+     },
+     "thread": {
+      "title": "Thread",
+      "type": "string"
+     },
+     "thread_count": {
+      "title": "Thread Count",
+      "type": "integer"
+     },
+     "uid": {
+      "title": "Uid",
+      "type": "integer"
+     },
+     "unread": {
+      "title": "Unread",
+      "type": "boolean"
+     },
+     "when": {
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "account",
+     "folder",
+     "uid",
+     "sender",
+     "sender_address",
+     "sent_to",
+     "sent_to_more",
+     "subject",
+     "snippet",
+     "date",
+     "when",
+     "unread",
+     "flagged",
+     "attachment",
+     "junk",
+     "thread",
+     "count",
+     "thread_count",
+     "needs_you",
+     "reply_worthy",
+     "action",
+     "summary",
+     "bucket"
+    ],
+    "title": "ViewRow",
+    "type": "object"
+   },
    "ViewRowRange": {
     "additionalProperties": false,
     "description": "Rows that start at one place in the list.",
@@ -14644,7 +14935,7 @@
      },
      "rows": {
       "items": {
-       "$ref": "#/components/schemas/FolderRow"
+       "$ref": "#/components/schemas/ViewRow"
       },
       "title": "Rows",
       "type": "array"
@@ -14707,6 +14998,41 @@
      "count"
     ],
     "title": "ViewShownBody",
+    "type": "object"
+   },
+   "ViewTab": {
+    "description": "Which of a held list's rows one of the Inbox's tabs shows: every one, those that need you, or those unread.",
+    "enum": [
+     "everything",
+     "needs_you",
+     "unread"
+    ],
+    "title": "ViewTab",
+    "type": "string"
+   },
+   "ViewTabCounts": {
+    "additionalProperties": false,
+    "description": "How many rows each of a held list's tabs holds, the copy kept in the reader left out.",
+    "properties": {
+     "everything": {
+      "title": "Everything",
+      "type": "integer"
+     },
+     "needs_you": {
+      "title": "Needs You",
+      "type": "integer"
+     },
+     "unread": {
+      "title": "Unread",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "everything",
+     "needs_you",
+     "unread"
+    ],
+    "title": "ViewTabCounts",
     "type": "object"
    },
    "ViewVerb": {
@@ -34169,6 +34495,143 @@
      }
     },
     "summary": "Upcoming"
+   }
+  },
+  "/api/view/changed": {
+   "post": {
+    "operationId": "changed_api_view_changed_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ViewChangedBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ViewChanged"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    }
    }
   },
   "/api/view/close": {

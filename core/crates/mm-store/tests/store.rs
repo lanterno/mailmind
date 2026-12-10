@@ -92,9 +92,10 @@ fn a_list_merges_its_accounts_newest_first_and_leaves_out_other_folders() {
     let store = store();
     let accounts = vec!["a@example.test".to_owned(), "b@example.test".to_owned()];
     let order = store.list_order(&accounts, "INBOX").unwrap();
-    let subjects: Vec<_> = store.rows(&order).unwrap().into_iter().map(|r| r.unwrap().subject.unwrap()).collect();
+    let subjects: Vec<_> =
+        store.rows(&order).unwrap().into_iter().map(|r| r.unwrap()["subject"].as_str().unwrap().to_owned()).collect();
     assert_eq!(subjects, ["Subject 2", "Subject 1", "Subject 1"]);
-    let dates: Vec<_> = store.rows(&order).unwrap().into_iter().map(|r| r.unwrap().ts.unwrap()).collect();
+    let dates: Vec<_> = store.rows(&order).unwrap().into_iter().map(|r| r.unwrap()["ts"].as_i64().unwrap()).collect();
     assert_eq!(dates, [300, 200, 100]);
 }
 
@@ -125,7 +126,7 @@ fn rows_come_in_the_order_asked_and_a_gone_row_is_none() {
     asked.push(9_999);
     let rows = store.rows(&asked).unwrap();
     assert_eq!(rows.len(), 3);
-    assert_eq!(rows[0].as_ref().unwrap().ts, Some(100));
+    assert_eq!(rows[0].as_ref().unwrap()["ts"], 100);
     assert!(rows[2].is_none());
 }
 
@@ -133,11 +134,71 @@ fn rows_come_in_the_order_asked_and_a_gone_row_is_none() {
 fn every_row_carries_its_durable_key() {
     let store = store();
     let order = store.list_order(&["a@example.test".to_owned(), "b@example.test".to_owned()], "INBOX").unwrap();
-    let keys: Vec<_> = store.rows(&order).unwrap().into_iter().map(|r| r.unwrap().key).collect();
+    let keys: Vec<_> =
+        store.rows(&order).unwrap().into_iter().map(|r| r.unwrap()["message_key"].as_i64().unwrap()).collect();
     let mut unique = keys.clone();
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), keys.len());
+}
+
+/// A store on disk with two of Ada's messages, and another connection to it, as the app's own writers are.
+fn on_disk(dir: &tempfile::TempDir) -> (Store, rusqlite::Connection) {
+    let path = dir.path().join("mail.db");
+    let mut store = Store::open(&path, &key()).unwrap();
+    store.create_list_tables().unwrap();
+    store
+        .add_messages([message("a@example.test", "INBOX", 1, 100), message("a@example.test", "INBOX", 2, 200)])
+        .unwrap();
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.execute_batch(&format!("PRAGMA key = \"x'{}'\";", "42".repeat(32))).unwrap();
+    (store, other)
+}
+
+#[test]
+fn a_row_carries_the_copy_it_is_and_the_verdict_on_it_as_a_folders_list_reads_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, other) = on_disk(&dir);
+    other
+        .execute_batch(
+            "UPDATE messages SET recipients = 'Lin <lin@example.test>', thread_id = 't2', bucket = 'PERSONAL', \
+               date_iso = '2026-11-01T00:00:00+00:00' WHERE uid = 2;
+             INSERT INTO assessments(message_key, summary, importance, category, action) \
+               SELECT message_key, 'Asks about Monday', 4, 'action-needed', 'Reply' FROM messages WHERE uid = 2;",
+        )
+        .unwrap();
+    let order = store.list_order(&["a@example.test".to_owned()], "INBOX").unwrap();
+    let rows = store.rows(&order).unwrap();
+    let (newest, oldest) = (rows[0].as_ref().unwrap(), rows[1].as_ref().unwrap());
+    for (column, value) in [
+        ("account", "a@example.test"),
+        ("folder", "INBOX"),
+        ("recipients", "Lin <lin@example.test>"),
+        ("thread_id", "t2"),
+        ("bucket", "PERSONAL"),
+        ("date_iso", "2026-11-01T00:00:00+00:00"),
+        ("summary", "Asks about Monday"),
+        ("category", "action-needed"),
+        ("action", "Reply"),
+    ] {
+        assert_eq!(newest[column], value, "{column}");
+    }
+    assert_eq!((newest["uid"].as_i64(), newest["importance"].as_i64()), (Some(2), Some(4)));
+    assert!(oldest["summary"].is_null() && oldest["importance"].is_null(), "no verdict on it");
+}
+
+#[test]
+fn a_fixture_made_before_its_tables_held_verdicts_reads_as_having_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, other) = on_disk(&dir);
+    other.execute_batch("DROP TABLE assessments").unwrap();
+    let order = store.list_order(&["a@example.test".to_owned()], "INBOX").unwrap();
+    let rows = store.rows(&order).unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in rows.iter().map(|r| r.as_ref().unwrap()) {
+        assert!(row["subject"].is_string());
+        assert!(["importance", "summary", "action", "category"].iter().all(|c| row[*c].is_null()));
+    }
 }
 
 #[test]

@@ -33,7 +33,7 @@ fn asks(item: &Value) -> [bool; 4] {
 fn a_row_carries_what_the_verdict_asks_of_you() {
     assert_eq!(asks(&listed_item(&row(0), false, NOW, &Utc)), [true, true, true, false]);
     assert_eq!(asks(&listed_item(&row(0), true, NOW, &Utc)), [true, true, true, false]);
-    assert_eq!(asks(&snoozed_item(&row(0), NOW)), [true, true, true, false]);
+    assert_eq!(asks(&snoozed_item(&row(0), NOW, &Utc)), [true, true, true, false]);
 }
 
 #[test]
@@ -44,5 +44,5 @@ fn a_row_read_as_junk_asks_nothing_though_the_ai_said_it_needed_you_before() {
         // What the AI said stays to be read, and needs you again if the sender's rule goes.
         assert_eq!(item["action"], json!("Check the sign-in"));
     }
-    assert_eq!(asks(&snoozed_item(&row(1), NOW)), [false; 4]);
+    assert_eq!(asks(&snoozed_item(&row(1), NOW, &Utc)), [false; 4]);
 }

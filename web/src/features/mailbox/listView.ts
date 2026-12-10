@@ -1,116 +1,158 @@
 // A folder's list and All inboxes, held as the core's views (#90). The server's view decides what the page holds: the rows it
-// shows and a page on each side, sending only the rows the page lacks. The list asks for its rows a page at a time as it
-// scrolls (data.ts), and each page is a window shown: the first opens the list again, as a list read again starts from its top,
-// and the rest are windows of that view. A view the server has let go (it holds a few per person) is opened again at the window
-// asked for.
+// shows and a page on each side, sending only the rows the page lacks, and the page keeps those and nothing else, so a list
+// of 90,000 holds as few rows at its end as at its top. The list says which of its rows it shows as it scrolls (MessageList),
+// and each window it shows is a window of its view (data.ts asks them one at a time).
 //
-// The server's view keeps the places the list had as it opened, and records what the page holds as it sends it. So a window
-// is a window of the view only when the page's rows still line up with it: it asks from where the last window it was served
-// ended, and the view's answer leaves it every row asked for. Otherwise (it took filed rows off its list, a window failed on its
-// way and was asked again, or the list grew shorter since it opened) the list is opened again at that window, at its places
-// now, as its route read them.
+// The server's view keeps the places the list had as it opened, and records what the page holds as it sends it. When the
+// event stream says the list may have changed, the page asks the view to hear it (`changesOf`), and the view sends only what
+// moved: the rows the page holds that the list still holds as they were, to their new places, and the rows it lacks now.
+// So the page's rows line up with the view only while it has kept every batch the view sent: a window that fails on its
+// way, a batch that leaves the page lacking a row it is to hold, and a view the server has let go (it holds a few per
+// person) all open the list again at that window, at its places now. An Inbox tab is a view of its own (`only`), which
+// holds the copy open in the reader where it stands (`keep`).
+//
+// A batch and its rows are the contract's (`ViewBatch`, `MessageRow`, from lib/core.ts), as every shell's list takes them.
 import { post, refusalOf } from "../../lib/api/client";
-import type { PostAnswers, PostBodies } from "../../lib/api/types";
+import type { PostAnswers, PostBodies, ViewTab, ViewTabCounts } from "../../lib/api/types";
+import { copyOf, type Copy } from "../../lib/copy";
+import type { RowRange, ViewBatch } from "../../lib/core";
+import { fromView, type Row } from "./rows";
 
-type Batch = NonNullable<PostAnswers["/api/view/visible"]["batch"]>;
-export type ViewRow = Batch["ranges"][number]["rows"][number];
+type Batch = ViewBatch;
 type Opened = PostAnswers["/api/view/open"];
 
-// Which list: one account's folder, or every account's Inbox, as one row a conversation when grouped.
-export type HeldList = { list: "folder"; account: string; folder: string; grouped: boolean } | { list: "inboxes"; grouped: boolean };
+// Which list: one account's folder, or every account's Inbox, as one row a conversation when grouped, and the Inbox tab it
+// is held to, if any.
+export type HeldList = ({ list: "folder"; account: string; folder: string } | { list: "inboxes" }) & { grouped: boolean; only?: ViewTab };
 
-// What a window brings: its rows, the list's total, and how its folder's sync went where the list was opened for it.
-export interface Shown { rows: ViewRow[]; total: number; syncing: boolean; syncFailed: boolean; catchingUp: boolean }
+// A window of a list: the rows it shows, `count` of them from `first`.
+export interface Shown { first: number; count: number }
 
-// One view, and the rows of it the page holds, by their place in the list.
-class Held {
-  readonly rows = new Map<number, ViewRow>();
-  readonly id: number;
+// What the page holds of a view: the rows from `first`, `count` of them, each with its place in the list (`Row.at`), but
+// any the page took off it since (filed); the window it was last served for (`asked`); the list's total, how many each tab
+// holds where it is one, and how its folder's sync went as it opened.
+export interface Held {
+  view: number;
+  first: number;
+  count: number;
+  asked: Shown;
   total: number;
-  // Where the last window the page was served of this view ended: the place a next window of it starts.
-  next = 0;
-  constructor(id: number, total: number) {
-    this.id = id;
-    this.total = total;
-  }
-
-  take(batch: Batch | null | undefined) {
-    if (!batch) return;
-    this.total = batch.total;
-    const end = batch.held_first + batch.held_count;
-    for (const at of this.rows.keys()) if (at < batch.held_first || at >= end) this.rows.delete(at);
-    for (const range of batch.ranges) range.rows.forEach((row, i) => this.rows.set(range.first + i, row));
-  }
-
-  // The rows from `first`, as far as the page holds them in a run.
-  run(first: number, count: number): ViewRow[] {
-    const out: ViewRow[] = [];
-    for (let at = first; at < Math.min(first + count, this.total); at++) {
-      const row = this.rows.get(at);
-      if (!row) break;
-      out.push(row);
-    }
-    return out;
-  }
-
-  // The rows from `first` as a window shows them, the next window to start where they end.
-  served(first: number, count: number): ViewRow[] {
-    const rows = this.run(first, count);
-    this.next = first + rows.length;
-    return rows;
-  }
+  rows: Row[];
+  counts: ViewTabCounts | null;
+  syncing: boolean;
+  syncFailed: boolean;
+  catchingUp: boolean;
 }
 
 // The views this page holds, by the list each is of, oldest first. Past `KEPT`, the oldest is let go.
 const KEPT = 8;
-const views = new Map<string, Held>();
+const views = new Map<string, number>();
+// The windows on their way from each view, and the views let go meanwhile: a view is closed once nothing asked of it is
+// still to come, so a window the list asked just before it opened again isn't refused for a view the page let go itself.
+const onTheWay = new Map<number, number>();
+const closing = new Set<number>();
 
-const keyOf = (list: HeldList) => JSON.stringify(list);
+export const keyOf = (list: HeldList) => JSON.stringify(list);
 
-function letGo(held: Held) {
-  void post("/api/view/close", { view: held.id }).catch(() => undefined);
+function letGo(view: number) {
+  if (onTheWay.has(view)) closing.add(view);
+  else void post("/api/view/close", { view }).catch(() => undefined);
 }
 
-function keep(key: string, held: Held) {
+function keep(key: string, view: number) {
   const was = views.get(key);
   views.delete(key);
-  if (was && was.id !== held.id) letGo(was);
-  views.set(key, held);
-  for (const [oldest, view] of views) {
+  if (was !== undefined && was !== view) letGo(was);
+  views.set(key, view);
+  for (const [oldest, id] of views) {
     if (views.size <= KEPT) break;
     views.delete(oldest);
-    letGo(view);
+    letGo(id);
   }
 }
 
-async function opened(key: string, list: HeldList, first: number, count: number): Promise<Shown> {
-  const body: PostBodies["/api/view/open"] = { ...list, first, count };
+const placed = (range: RowRange) => range.rows.map((it, i) => fromView(it, range.first + i));
+
+// `was` with the batch its view sent for the window `asked` taken: what it held outside the batch's held range dropped, and
+// the rows it sent added. A batch from a change its view heard (`moved`) carries the rows the page holds that the list
+// still holds as they were to their new places, and lets go of the rest. Null when the page would lack a row of that range,
+// held neither before nor sent now, or a change moves rows the page never held: the view and the page no longer line up.
+// A row the page took off itself (filed) stays off, wherever the view moves its place.
+export function taken(was: Held, batch: Batch | null | undefined, asked: Shown): Held | null {
+  if (!batch) return { ...was, asked };
+  const first = batch.held_first, end = first + batch.held_count;
+  const sent = batch.ranges.flatMap(placed);
+  const has = new Set(sent.map((r) => r.at));
+  let kept: Row[];
+  if (batch.moved) {
+    const at = new Map(was.rows.map((r) => [r.at!, r]));
+    kept = [];
+    for (const run of batch.moved) {
+      if (run.from < was.first || run.from + run.count > was.first + was.count) return null;
+      for (let i = 0; i < run.count; i++) {
+        has.add(run.to + i);
+        const row = at.get(run.from + i);
+        if (row) kept.push({ ...row, at: run.to + i });
+      }
+    }
+    for (let place = first; place < end; place++) if (!has.has(place)) return null;
+  } else {
+    for (let place = first; place < end; place++) if ((place < was.first || place >= was.first + was.count) && !has.has(place)) return null;
+    kept = was.rows;
+  }
+  const rows = [...kept.filter((r) => r.at! >= first && r.at! < end), ...sent].sort((a, b) => a.at! - b.at!);
+  return { ...was, first, count: end - first, asked, total: batch.total, rows };
+}
+
+// The list opened afresh at the window `asked`: a new view, and the one this list had let go. `kept` is the copy open in
+// the reader, which a tab holds where it stands. `wanted` says, as the answer comes, whether the page still shows what
+// it brings: a list read again twice at once shows only the open asked last, whichever answers first, so an open no
+// longer wanted lets its own view go, and leaves the one the page shows open.
+export async function openHeld(list: HeldList, kept: Copy | null, asked: Shown, wanted: () => boolean = () => true): Promise<Held> {
+  const body: PostBodies["/api/view/open"] = { ...list, ...(list.only && kept ? { keep: copyOf(kept) } : {}), ...asked };
   const a: Opened = await post("/api/view/open", body);
-  const held = new Held(a.view, a.total);
-  held.take(a.batch);
-  keep(key, held);
-  return { rows: held.served(first, count), total: held.total, syncing: Boolean(a.syncing), syncFailed: Boolean(a.sync_failed), catchingUp: Boolean(a.catching_up) };
+  if (wanted()) keep(keyOf(list), a.view);
+  else letGo(a.view);
+  const empty: Held = {
+    view: a.view, first: 0, count: 0, asked, total: a.total, rows: [], counts: a.counts ?? null,
+    syncing: Boolean(a.syncing), syncFailed: Boolean(a.sync_failed), catchingUp: Boolean(a.catching_up),
+  };
+  return taken(empty, a.batch, asked) ?? empty;
 }
 
-const QUIET = { syncing: false, syncFailed: false, catchingUp: false };
+// What a window's answer says when the view no longer answers for what the page holds: let go, the list changed under it,
+// or the answer never came. The list is opened again there.
+export const GONE = "gone";
 
-// A later window opened afresh: it says nothing of the sync, which the first window said.
-const again = async (key: string, list: HeldList, first: number, count: number): Promise<Shown> =>
-  ({ ...(await opened(key, list, first, count)), ...QUIET });
-
-// `count` rows of the list from `first`. The first window opens the list afresh; a later one is a window of the view open on it,
-// while the page's rows line up with it.
-export async function shown(list: HeldList, first: number, count: number): Promise<Shown> {
-  const key = keyOf(list);
-  const held = views.get(key);
-  if (first === 0 || !held) return opened(key, list, first, count);
-  if (first !== held.next) return again(key, list, first, count);
+// A request to `view` answered, or GONE where the view no longer answers for what the page holds. It counts as on its way
+// until it is in, so the view isn't closed under it.
+async function orGone<T>(view: number, asking: () => Promise<T>): Promise<T | typeof GONE> {
+  onTheWay.set(view, (onTheWay.get(view) ?? 0) + 1);
   try {
-    held.take((await post("/api/view/visible", { view: held.id, first, count })).batch);
+    return await asking();
   } catch (e) {
-    if (refusalOf(e)?.status !== 404) throw e;
-    return again(key, list, first, count);
+    const no = refusalOf(e);
+    if (no && no.status !== 404) throw e;
+    return GONE;
+  } finally {
+    const left = onTheWay.get(view)! - 1;
+    if (left > 0) onTheWay.set(view, left);
+    else {
+      onTheWay.delete(view);
+      if (closing.delete(view)) letGo(view);
+    }
   }
-  if (held.run(first, count).length < Math.min(first + count, held.total) - first) return again(key, list, first, count);
-  return { rows: held.served(first, count), total: held.total, ...QUIET };
+}
+
+// The batch `view` sends for the window from `first`, `count` rows: null where the page lacks none of what it is to hold.
+export async function windowOf(view: number, first: number, count: number): Promise<Batch | null | typeof GONE> {
+  const a = await orGone(view, () => post("/api/view/visible", { view, first, count }));
+  return a === GONE ? GONE : a.batch ?? null;
+}
+
+// What moved of the rows the page holds once `view` heard its list change (null where nothing did), and how many rows each
+// tab holds now where it is one. `kept` is the copy open in the reader now, which a tab holds where it stands.
+export async function changesOf(view: number, kept: Copy | null = null): Promise<{ batch: Batch | null; counts: ViewTabCounts | null } | typeof GONE> {
+  const a = await orGone(view, () => post("/api/view/changed", { view, ...(kept ? { keep: copyOf(kept) } : {}) }));
+  return a === GONE ? GONE : { batch: a.batch ?? null, counts: a.counts ?? null };
 }

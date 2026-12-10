@@ -62,9 +62,9 @@ pub fn ago(ts: Option<i64>, now: Moment) -> String {
 }
 
 /// `rel_time_future`: when the Unix time `ts` comes, after `now`: `soon` once it is past, then `in 12m`,
-/// `today 3:05 PM`, `tomorrow 9:00 AM`, `Fri 9:00 AM` within the week and `Nov 3` after. It is said in UTC, as the
-/// suites' clock (`TZ=UTC`) does.
-pub fn rel_time_future(ts: i64, now: Moment) -> String {
+/// `today 3:05 PM`, `tomorrow 9:00 AM`, `Fri 9:00 AM` within the week and `Nov 3` after, each day and clock time in the
+/// person's `zone`, where a snooze to tomorrow morning was set.
+pub fn rel_time_future(ts: i64, now: Moment, zone: &dyn Zone) -> String {
     let secs = (ts * 1_000_000 - now.micros()) as f64 / 1_000_000.0;
     if secs < 0.0 {
         return "soon".to_owned();
@@ -72,9 +72,8 @@ pub fn rel_time_future(ts: i64, now: Moment) -> String {
     if secs < 3600.0 {
         return format!("in {}m", (secs / 60.0).floor() as i64);
     }
-    let day = ts.div_euclid(DAY);
-    let days_on = day - now.whole_seconds().div_euclid(DAY);
-    let of_day = ts.rem_euclid(DAY);
+    let (day, of_day) = zone::day_and_second(zone, ts);
+    let days_on = day - zone::day_and_second(zone, now.whole_seconds()).0;
     let (hour, minute) = (of_day / 3600, of_day % 3600 / 60);
     let clock = format!("{}:{minute:02} {}", (hour + 11) % 12 + 1, if hour < 12 { "AM" } else { "PM" });
     match days_on {

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use mm_kernel::errors::Fault;
-use mm_mailbox::ports::{Conversation, Order, Page, Placed, Row, StoredLists};
+use mm_mailbox::ports::{Conversation, Order, Page, Placed, Row, Standing, StoredLists};
 use mm_mailbox::sync_plan::Scan;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, Params, ToSql, params, params_from_iter};
@@ -68,11 +68,15 @@ fn in_inboxes(accounts: usize) -> String {
     format!("m.folder='INBOX' AND m.account IN ({})", placeholders(accounts))
 }
 
+/// What a list reads of each copy `m` and its verdict `s`, one copy a row: the columns a list's row is made from
+/// (`listing::listed_item`, and `mm_app::MessageRow`), a session's own lists' too (`Store::rows`).
+pub(crate) const MESSAGE_COLUMNS: &str = "m.pk, m.message_key, m.uid, m.account, m.folder, m.from_addr, m.from_name, \
+     m.recipients, m.subject, m.date_iso, m.ts, m.snippet, m.seen, m.flagged, m.has_attach, m.is_junk, m.bucket, \
+     m.thread_id, s.importance, s.summary, s.action, s.category";
+
 fn message_rows_sql(picked: &str) -> String {
     format!(
-        "SELECT m.pk, m.message_key, m.uid, m.account, m.folder, m.from_addr, m.from_name, m.recipients, m.subject, \
-         m.date_iso, m.ts, m.snippet, m.seen, m.flagged, m.has_attach, m.is_junk, m.bucket, m.thread_id, \
-         s.importance, s.summary, s.action, s.category \
+        "SELECT {MESSAGE_COLUMNS} \
          FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
          WHERE {} ORDER BY m.ts DESC, m.pk DESC LIMIT ? OFFSET ?",
         listed(picked)
@@ -110,6 +114,29 @@ fn order_sql(picked: &str, grouped: Option<&str>) -> String {
                SELECT m.account, m.thread_id, m.ts, m.pk,
                  ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY m.ts DESC, m.pk DESC) rn
                FROM messages m WHERE {})
+             WHERE rn=1 ORDER BY ts DESC, pk DESC",
+            listed(picked)
+        ),
+    }
+}
+
+/// `order_sql`'s order with what the Inbox's tabs read of each row (`Standing`): `pk`, or `account` and `thread_id`,
+/// to place it, then its verdict, `is_junk`, `seen` or a conversation's `unread`, and the copy its row shows.
+fn standing_sql(picked: &str, grouped: Option<&str>) -> String {
+    match grouped {
+        None => format!(
+            "SELECT m.pk, m.message_key, m.folder, m.uid, m.seen, m.is_junk, s.importance, s.category, s.action \
+             FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
+             WHERE {} ORDER BY m.ts DESC, m.pk DESC",
+            listed(picked)
+        ),
+        Some(partition) => format!(
+            "SELECT account, thread_id, message_key, folder, uid, unread, is_junk, importance, category, action FROM (
+               SELECT m.account, m.thread_id, m.ts, m.pk, m.message_key, m.folder, m.uid, m.is_junk,
+                 s.importance, s.category, s.action,
+                 ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY m.ts DESC, m.pk DESC) rn,
+                 SUM(CASE WHEN m.seen=0 THEN 1 ELSE 0 END) OVER (PARTITION BY {partition}) unread
+               FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key WHERE {})
              WHERE rn=1 ORDER BY ts DESC, pk DESC",
             listed(picked)
         ),
@@ -175,6 +202,39 @@ fn order_of(c: &Connection, sql: &str, values: &[&dyn ToSql], grouped: bool) -> 
         conversations.push(Conversation { account, thread_id: r.get(1)? });
     }
     Ok(Order::Conversations(conversations))
+}
+
+/// A list's order and each of its rows' standing, from `standing_sql`'s statement: the columns that place a row are
+/// taken off it, the rest left for the tabs to read.
+fn standing_of(c: &Connection, sql: &str, values: &[&dyn ToSql], grouped: bool) -> rusqlite::Result<Standing> {
+    let mut rows = rows_of(c, sql, values)?;
+    if !grouped {
+        let pks = rows.iter_mut().map(|r| r.remove("pk").and_then(|pk| pk.as_i64()).unwrap_or_default()).collect();
+        return Ok(Standing { order: Order::Copies(pks), rows });
+    }
+    // Each account is held once, however many conversations it has.
+    let mut accounts: Vec<Arc<str>> = Vec::new();
+    let mut conversations = Vec::with_capacity(rows.len());
+    for r in &mut rows {
+        let account = match r.remove("account") {
+            Some(Value::String(account)) => account,
+            _ => String::new(),
+        };
+        let account = match accounts.iter().find(|a| ***a == *account) {
+            Some(held) => held.clone(),
+            None => {
+                let held: Arc<str> = account.into();
+                accounts.push(held.clone());
+                held
+            }
+        };
+        let thread_id = match r.remove("thread_id") {
+            Some(Value::String(thread)) => Some(thread),
+            _ => None,
+        };
+        conversations.push(Conversation { account, thread_id });
+    }
+    Ok(Standing { order: Order::Conversations(conversations), rows })
 }
 
 /// The rows for `placed`, in their order, None where `picked` no longer lists one.
@@ -248,6 +308,11 @@ impl StoredLists for Database {
         self.read(|c| order_of(c, &sql, &[&account, &folder], grouped))
     }
 
+    fn folder_standing(&self, account: &str, folder: &str, grouped: bool) -> Result<Standing, Fault> {
+        let sql = standing_sql(IN_FOLDER, grouped.then_some("m.thread_id"));
+        self.read(|c| standing_of(c, &sql, &[&account, &folder], grouped))
+    }
+
     fn folder_placed(&self, account: &str, folder: &str, placed: Placed<'_>) -> Result<Vec<Option<Row>>, Fault> {
         if placed.is_empty() {
             return Ok(Vec::new());
@@ -308,6 +373,14 @@ impl StoredLists for Database {
         self.read(|c| {
             let named: Vec<&dyn ToSql> = accounts.iter().map(|a| a as &dyn ToSql).collect();
             order_of(c, &sql, named.as_slice(), grouped)
+        })
+    }
+
+    fn inboxes_standing(&self, accounts: &[String], grouped: bool) -> Result<Standing, Fault> {
+        let sql = standing_sql(&in_inboxes(accounts.len()), grouped.then_some("m.account, m.thread_id"));
+        self.read(|c| {
+            let named: Vec<&dyn ToSql> = accounts.iter().map(|a| a as &dyn ToSql).collect();
+            standing_of(c, &sql, named.as_slice(), grouped)
         })
     }
 

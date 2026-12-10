@@ -201,6 +201,25 @@ fn the_sender_is_the_name_when_there_is_one() {
 }
 
 #[test]
+fn a_row_names_the_copy_it_is_and_leaves_how_long_ago_to_its_shell() {
+    let session = session(50, 0);
+    let (list, shell) = open(&session);
+    list.set_visible(0, 20);
+    let rows = &shell.wait_for(1)[0].ranges[0].rows;
+    let fixture: Vec<_> = mm_fixtures::messages(50, 7).collect();
+    for row in rows {
+        let made = fixture.iter().find(|m| m.account == row.account && m.uid == row.uid).expect("a fixture message");
+        assert_eq!((row.folder.as_str(), row.sender_address.as_str()), (FOLDER, made.from_addr.as_str()));
+        assert_eq!(
+            (row.count, row.thread_count, row.when.as_str()),
+            (1, 1, ""),
+            "one copy, its date the shell's to say"
+        );
+        assert!(!row.needs_you && row.action.is_empty() && row.bucket.is_none(), "no verdict on a fixture");
+    }
+}
+
+#[test]
 fn a_wrong_key_opens_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mail.db");

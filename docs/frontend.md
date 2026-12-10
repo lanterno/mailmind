@@ -9,7 +9,9 @@ build. `/assets/` serves only `.css`, `.js` and `.woff2`, each kept for good. Wi
 `app/route.ts` writes one) answer 404 and say how to build. `/next` redirects, to the app's own
 places only. `/api/events` opens with `hello{build}` (`HELLO` in `mm-server/src/events.rs`, no id), naming `Page::edition`: the files, and a hash of the token a
 restart changes. A tab that loaded another offers a reload (`newBuild` in `app/realtime.ts`). `web/src` is strict TypeScript, and its API client
-is `lib/api/client.ts`, typed by `lib/api/types.ts` from the routes' schemas. Where you are lives in the URL
+is `lib/api/client.ts`, typed by `lib/api/types.ts` from the routes' schemas. A held list's rows are the core's contract's
+(`MessageRow`), typed by `lib/core.ts` from the TypeScript `just web gen` writes from `mm-app` (ts-rs), which
+`lib/core.test.ts` holds to the schema document's `ViewRow`. Where you are lives in the URL
 (`app/route.ts`: a `ListSource` and what is open), and code outside React reads it through `currentRoute()`, never from
 `location` itself. A URL names nothing of a person's ([At rest](security.md#at-rest)): `pathOf` writes a route that holds an
 address, a folder, a search, a topic or an opened message as a place, `/p/<id>`, with a random id made in the page and kept

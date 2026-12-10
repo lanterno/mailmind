@@ -1,5 +1,6 @@
 // The event stream says what changed, in ids and counts. Each answer here is to read again what that touches; a list
-// refetches in place, so it never yanks the reader or the row you're on.
+// refetches in place, so it never yanks the reader or the row you're on, and a list held as the core's view has its view
+// hear the change, which sends only the rows that moved (`listsChanged`).
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { get } from "../lib/api/client";
@@ -7,7 +8,8 @@ import type { GetAnswers } from "../lib/api/types";
 import { onNewMail, onSnoozeWake } from "../features/assistant/NewMail";
 import { onDraftReady } from "../features/compose/draftAhead";
 import { givenBackWords } from "../features/compose/tray";
-import type { ListData } from "../features/mailbox/data";
+import { listsChanged } from "../features/mailbox/data";
+import { syncedList, type ListData } from "../features/mailbox/listData";
 import { createStore } from "../lib/store";
 import { toast } from "../lib/toast";
 import { shortAddress } from "../lib/text";
@@ -34,7 +36,7 @@ export function useRealtime() {
       digestSoon = setTimeout(() => again("digest"), 400);
     };
     const mail = (gone?: string) => {
-      again("messages", gone);
+      listsChanged(qc, gone);
       again("folders", gone);
       again("screener");
       again("tidy");
@@ -45,7 +47,7 @@ export function useRealtime() {
     // A round of summaries landed: no mail changed, but what needs you and what the AI rates safe to file did, which the
     // lists, the Inbox's tabs, Tidy and the brief's tallies (the digest) count. The folders' counts are of unread mail.
     es.addEventListener("summarized", () => {
-      again("messages");
+      listsChanged(qc);
       again("tidy");
       digestLater();
     });
@@ -62,7 +64,7 @@ export function useRealtime() {
       if (d.ok) return mail();
       // A read that failed: the list says so and stays. Reading it again would read the folder again, and the end of that
       // would come back here, for as long as the server says no. Retry, or opening the folder again, is a person asking.
-      const settled = (failed: boolean) => (list?: ListData) => list && { ...list, pages: list.pages.map((p) => ({ ...p, syncing: false, catchingUp: false, syncFailed: p.syncFailed || (failed && p.syncing) })) };
+      const settled = (failed: boolean) => (list?: ListData) => list && syncedList(list, (p) => ({ syncing: false, catchingUp: false, syncFailed: p.syncFailed || (failed && p.syncing) }));
       qc.setQueriesData<ListData>({ queryKey: ["messages", "folder", d.account, d.folder] }, settled(true));
       qc.setQueriesData<ListData>({ queryKey: ["messages", "all"] }, settled(false));
     });
@@ -100,7 +102,7 @@ export function useRealtime() {
       // as a new account's first sync runs) shows it once the sync that stored it ends.
       const d = JSON.parse((e as MessageEvent<string>).data) as { kept?: number; junk?: number };
       if ((d.kept ?? 0) + (d.junk ?? 0) > 0) {
-        again("messages");
+        listsChanged(qc);
         again("screener");
         again("tidy");
       }

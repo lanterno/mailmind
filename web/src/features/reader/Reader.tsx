@@ -43,13 +43,13 @@ function Cab({ ca, thread, icon, label, title, onClick, danger, on, children }: 
 
 function ReaderNav({ m }: { m: Mailbox }) {
   const focusing = readFocus.useValue();
-  const i = m.rows.findIndex((r) => r.id === m.openId), n = m.rows.length;
+  const at = m.place;
   return (
     <span className="rd-nav">
       <button className="cab rd-focus" aria-pressed={focusing} title="Focus reading — hide folders and list (↵)" aria-label="Focus reading" onClick={() => setReadFocus(!focusing)}><span><Icon name="expand" /></span></button>
-      {i >= 0 && <span className="rd-pos">{i + 1} of {n}{m.hasMore ? "+" : ""}</span>}
-      <button className="cab" title="Previous (k)" aria-label="Previous message" disabled={i <= 0} onClick={() => m.move(-1)}><span><Icon name="up" /></span></button>
-      <button className="cab" title="Next (j)" aria-label="Next message" disabled={i < 0 || i >= n - 1} onClick={() => m.move(1)}><span><Icon name="down" /></span></button>
+      {at && <span className="rd-pos">{at.at + 1} of {at.of}{at.more ? "+" : ""}</span>}
+      <button className="cab" title="Previous (k)" aria-label="Previous message" disabled={!at || at.at <= 0} onClick={() => m.move(-1)}><span><Icon name="up" /></span></button>
+      <button className="cab" title="Next (j)" aria-label="Next message" disabled={!at || at.at >= at.of - 1} onClick={() => m.move(1)}><span><Icon name="down" /></span></button>
     </span>
   );
 }
@@ -145,6 +145,7 @@ function UpNext({ m, canArchive }: { m: Mailbox; canArchive: boolean }) {
   const i = m.rows.findIndex((r) => r.id === m.openId);
   if (i < 0) return null;
   const next = m.rows[i + 1];
+  if (!next && m.place && m.place.at < m.place.of - 1) return null;     // the list goes on past the rows the page holds
   if (!next) return <div className="rd-next end">{m.hasMore ? "That’s the last one loaded — “Load more” at the end of the list keeps going." : "That’s the last one in this list."}</div>;
   return (
     <div className="rd-next">
@@ -466,7 +467,7 @@ export function Reader({ m }: { m: Mailbox }) {
   const { opened } = m;
   if (!opened && m.inInbox && !m.searching) return <section className="reader brief-pane" id="reader" data-mm="reader"><BriefPane m={m} /></section>;
   if (!opened) {
-    const reading = m.list.data?.pages.at(-1)?.syncing;
+    const reading = m.list.syncing;
     return <section className="reader empty-pane" id="reader" data-mm="reader">{m.all.length ? EMPTY.noneOpen : m.list.isPending ? "" : reading ? "Reading this folder for the first time…" : EMPTY.folder}</section>;
   }
   return (

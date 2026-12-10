@@ -22,7 +22,9 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   are) or in Settings.
 - **What nothing holds the schema document to** · low value · effort S · [#88](https://github.com/lanterno/mailmind/issues/88) — `api/openapi.json` is kept by
   hand, and held to the router's paths, to each name a route reads and each kind it reads it as, the front's own
-  routes (`x-front`) among them, and to each JSON answer the served suites get. Two values are still handed on whole,
+  routes (`x-front`) among them, and to each JSON answer the served suites get; a credential's `style`, a closed set
+  the document names, is read as no credential at all where it is any other value, of any kind, as an edit that keeps
+  the saved one. Two values are still handed on whole,
   so a name their use case reads that the document doesn't declare would go unseen. `/api/preferences/import`'s
   `held`, which the document declares as any object, while `preferences::importable` keeps each of its names that is a
   preference (`DEFAULTS`): pick those in the route (`Fields::picked`, as a composer's `attachments` and `resume` are)
@@ -39,19 +41,22 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   `setrlimit` on Linux, a deny-all sandbox profile on macOS.
 - **Step 5: the page on the core's views** · high value · effort L · [#90](https://github.com/lanterno/mailmind/issues/90) — A real
   folder's list and All inboxes are the core's views now (`mm_app::ListView` over a `RowSource`, held by the server's
-  `views` behind `/api/view/open`, `visible` and `close`, read by the page's `features/mailbox/listView.ts`;
-  [docs/clients.md](docs/clients.md#step-5-the-page-on-the-cores-views)). Only the windowing is the contract's so far:
-  the rows are the routes' JSON (`ListView<serde_json::Value>` over `Lists::held_rows`, which `listing::listed_item`
-  writes), not `mm_app`'s `MessageRow`, and they reach the page over HTTP (`/api/view/*`), not through one of the
-  contract's carriers (`mm_app::wire`). A view takes its list's order as it opens (`Lists::open_held`'s
-  `mm_mailbox::ports::Order`), so mail that lands while it is held moves none of its rows. Left, in order: the page still
-  keeps every row it has scrolled through (`useMessages`' pages), since its keys, marks, tabs and day sections read them
-  all: make `MessageList` keep only what its view holds and say what is visible as it scrolls; a change is heard by
-  opening the list again (`app/realtime.ts`), and a window holding a row the list no longer has is not found, which
-  opens it again too: have a view hear the change and send the rows that moved; make the page's rows `MessageRow`,
-  carried as the contract is, so a field added to it reaches the page and the shells alike; then the other lists (the views that
-  aren't folders, a search, the brief's lists, a conversation), the commands (filing, flags, snooze: `mm-app` has none
-  yet), the other screens, and the Mac app's lists (`Lists.swift`), which still ask the routes.
+  `views` behind `/api/view/open`, `visible`, `changed` and `close`, read by the page's `features/mailbox/listView.ts`;
+  [docs/clients.md](docs/clients.md#step-5-the-page-on-the-cores-views)). The windowing and the hearing of a change
+  are the contract's (`ListView::changed` sends only what moved, `ViewBatch::moved`), and so are the rows: `mm_app`'s
+  `MessageRow` (`ListView<MessageRow>`, made by `MessageRow::listed` from `Lists::held_rows`, as a session's own lists
+  make theirs), typed in the page by the contract's own TypeScript (`web/src/lib/core.ts`), so a field added to it
+  reaches the page and the shells alike. They still reach the page over HTTP (`/api/view/*`), not through one of the
+  contract's carriers (`mm_app::wire`). The page holds only the rows near the screen and says what shows as it scrolls (`MessageList`'s
+  `onScreen`), each Inbox tab is a view of its own (`HeldList.only`, keeping the copy open in the reader, with every
+  tab's count), and a list on screen hears a change from its view (`data.ts`'s `listsChanged`) rather than opening
+  again, but for a draft saved, a message sent and the Outbox's retry or discard (`compose.ts`'s `draftsChanged` and
+  `sent`, `Outbox.tsx`), which still open it again, as the open's catch-up sync brings in the new copy. Left, in order:
+  have the server read again the folder a draft, a sent message or a move put back lands in, so those too are heard;
+  carry the views to the page through `wire`'s requests (opening a held list with its tab and kept copy, hearing a
+  change) rather than `/api/view/*`; then the other lists (the views that aren't folders, a search, the brief's lists, a conversation), the
+  commands (filing, flags, snooze: `mm-app` has none yet), the other screens, and the Mac app's lists (`Lists.swift`),
+  which still ask the routes.
 
 ## The clients
 

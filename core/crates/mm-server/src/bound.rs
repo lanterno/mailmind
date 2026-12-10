@@ -351,6 +351,8 @@ mod tests {
         assert_eq!(mm_curation::ports::Mailboxes::known(&accounts).ok(), Some(known), "Curation's Screener");
         assert_eq!(mm_attention::ports::Accounts::emails(&accounts).ok(), Some(enabled.clone()), "Attention's");
         assert_eq!(mm_mailbox::ports::AccountBook::emails(&accounts).ok(), Some(enabled.clone()), "the Mailbox's");
+        let queued = mm_mailbox::command_ports::MoveAccounts::emails(&accounts).ok();
+        assert_eq!(queued, Some(enabled.clone()), "the Mailbox's change queue's");
         assert_eq!(mm_discovery::ports::AccountNames::emails(&accounts).ok(), Some(enabled.clone()), "Discovery's");
         assert_eq!(mm_assistant::ports::AccountList::emails(&accounts).ok(), Some(enabled), "the Assistant's");
     }

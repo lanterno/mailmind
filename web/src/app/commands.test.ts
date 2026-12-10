@@ -236,9 +236,10 @@ describe("with a message open", () => {
     the.focusing = true;
     expect(pressed(reading(), "Enter")!.label).toBe("Leave focus reading");
   });
-  it("x marks the open message", () => {
-    pressed(reading(), "x")!.run();
-    expect(the.toggleMark).toHaveBeenCalledWith("7:70:INBOX");
+  it("x marks the open message, as its row is, which a list that lets the row go still files", () => {
+    const open = { id: "7:70:INBOX", key: 7, folder: "INBOX", uid: 70 };
+    pressed(reading({ openRow: open }), "x")!.run();
+    expect(the.toggleMark).toHaveBeenCalledWith("7:70:INBOX", open);
   });
 });
 

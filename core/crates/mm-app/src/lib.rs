@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
 use mm_store::Store;
 
-pub use list::{ListQuery, ListView, MessageRow, RowRange, RowSource, ViewBatch, ViewObserver};
+pub use list::{Addressee, ListQuery, ListView, MessageRow, Moved, RowRange, RowSource, ViewBatch, ViewObserver};
 pub use mm_kernel::{MessageKey, Refusal};
 pub use mm_store::DbKey;
 

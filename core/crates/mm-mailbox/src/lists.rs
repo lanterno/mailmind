@@ -10,7 +10,7 @@ use mm_kernel::zone::Zone;
 use serde_json::{Map, Value, json};
 
 use crate::listing;
-use crate::ports::{AccountBook, FolderSyncs, Opened, Order, Row, StoredLists, StoredMail};
+use crate::ports::{AccountBook, FolderSyncs, Opened, Order, Row, Standing, StoredLists, StoredMail};
 
 pub const INBOX: &str = "INBOX";
 
@@ -47,12 +47,100 @@ pub enum Held {
     Inboxes,
 }
 
-/// What a held list says as it opens: its rows' order, which its windows are read in while it is held, and how its
-/// sync went as it opened.
+/// Which of a held list's rows it holds, as the Inbox's tabs ask: every one, those that need you, or those unread; and
+/// the copy open in the reader (`keep`), held where it stands whatever it is now, so a message read in Unread stays
+/// in its place until the reader moves on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tab {
+    pub only: Only,
+    pub keep: Option<Kept>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Only {
+    Everything,
+    NeedsYou,
+    Unread,
+}
+
+/// A copy, by its key, folder and UID: for a conversation, the latest of it, the copy its row shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub key: i64,
+    pub folder: String,
+    pub uid: i64,
+}
+
+/// How many rows each of a held list's tabs holds, `keep` left out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TabCounts {
+    pub everything: usize,
+    pub needs_you: usize,
+    pub unread: usize,
+}
+
+/// A held list's order, and with a tab how many rows each tab holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldOrder {
+    pub order: Order,
+    pub counts: Option<TabCounts>,
+}
+
+/// What a held list says as it opens: its rows' order, which its windows are read in while it is held, how many each
+/// tab holds where it was opened as one, and how its sync went as it opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opening {
-    pub order: Order,
+    pub order: HeldOrder,
     pub scan: Opened,
+}
+
+/// A row of a held list as the store read it, its columns those `listing::listed_item` makes a folder's row from (a
+/// conversation's sums with them where the list is grouped), and how long ago its message came, as the list says it
+/// in the person's zone. The program that holds the list says what the row shows from them (`mm_app::MessageRow`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeldRow {
+    pub row: Row,
+    pub when: String,
+}
+
+impl Tab {
+    /// `standing`'s order, held to the rows this tab shows, and how many each tab holds. A row needs you and is unread
+    /// as its list's row says (`listing::listed_item`).
+    fn applied(&self, standing: Standing) -> HeldOrder {
+        let grouped = standing.order.grouped();
+        let mut counts = TabCounts { everything: standing.rows.len(), ..TabCounts::default() };
+        let shown: Vec<bool> = standing
+            .rows
+            .iter()
+            .map(|r| {
+                let [(_, needs_you), ..] = listing::attention(
+                    listing::col(r, "importance"),
+                    listing::col(r, "category"),
+                    listing::col(r, "action"),
+                    listing::col(r, "is_junk"),
+                );
+                let unread = if grouped {
+                    listing::truthy(listing::col(r, "unread"))
+                } else {
+                    !listing::truthy(listing::col(r, "seen"))
+                };
+                counts.needs_you += usize::from(needs_you);
+                counts.unread += usize::from(unread);
+                let kept = self.keep.as_ref().is_some_and(|k| {
+                    listing::int(r, "message_key") == Some(k.key)
+                        && listing::text(r, "folder") == Some(k.folder.as_str())
+                        && listing::int(r, "uid") == Some(k.uid)
+                });
+                kept || match self.only {
+                    Only::Everything => true,
+                    Only::NeedsYou => needs_you,
+                    Only::Unread => unread,
+                }
+            })
+            .collect();
+        let order = standing.order.only(|at| shown.get(at).copied().unwrap_or(false));
+        HeldOrder { order, counts: Some(counts) }
+    }
 }
 
 impl Lists {
@@ -161,7 +249,7 @@ impl Lists {
     fn snoozed_in(&self, account: Option<&str>, page: Paging) -> Result<Value, Failure> {
         let found = self.stored.snoozed_page(&self.over(account)?, page.limit, page.offset)?;
         let now = self.clock.now();
-        let items: Vec<Value> = found.rows.iter().map(|r| listing::snoozed_item(r, now)).collect();
+        let items: Vec<Value> = found.rows.iter().map(|r| listing::snoozed_item(r, now, &*self.zone)).collect();
         let mut answer = Map::new();
         answer.insert("ok".into(), json!(true));
         answer.insert("account".into(), json!(account));
@@ -219,32 +307,51 @@ impl Lists {
     /// scan of any account still to have one, as `all_inboxes` does; then its order is taken as it stands, so mail
     /// that lands while it is held moves none of its rows. A view that isn't a folder (Snoozed and the rest) is
     /// refused: it is read whole, not a window at a time.
-    pub fn open_held(&self, list: &Held, grouped: bool) -> Result<Opening, Failure> {
+    pub fn open_held(&self, list: &Held, grouped: bool, tab: Option<&Tab>) -> Result<Opening, Failure> {
         match list {
             Held::Folder { account, folder } => {
                 if [SNOOZED, MUTED, WAITING, REPLY_LATER].contains(&folder.as_str()) {
                     return Err(Problem::refused("not a folder").into());
                 }
                 let scan = self.syncs.on_open(account, folder)?;
-                Ok(Opening { order: self.stored.folder_order(account, folder, grouped)?, scan })
+                Ok(Opening { order: self.held_order(list, grouped, tab)?, scan })
             }
             Held::Inboxes => {
-                let emails = self.accounts.emails()?;
                 let mut scanning = false;
-                for email in &emails {
+                for email in &self.accounts.emails()? {
                     scanning |= self.syncs.scanning_first(email, INBOX)?;
                 }
-                let order = self.stored.inboxes_order(&emails, grouped)?;
-                Ok(Opening { order, scan: if scanning { Opened::Syncing } else { Opened::Done } })
+                Ok(Opening {
+                    order: self.held_order(list, grouped, tab)?,
+                    scan: if scanning { Opened::Syncing } else { Opened::Done },
+                })
             }
         }
     }
 
-    /// A held list's rows from `start` up to `end` of the order it took as it opened, as its route lists them now: a
-    /// conversation's row is its latest message and what all of it adds up to, as they stand. Not found where the
-    /// list no longer holds one of them (its copy filed off, or all of its conversation): the list has changed since
-    /// it opened, and is opened again.
-    pub fn held_rows(&self, list: &Held, order: &Order, start: usize, end: usize) -> Result<Vec<Value>, Failure> {
+    /// A held list's order as it stands now, with no sync started: what `open_held` takes, and takes again where a
+    /// row of it went before its first window was read. With a tab, only the rows it shows, and how many each holds.
+    pub fn held_order(&self, list: &Held, grouped: bool, tab: Option<&Tab>) -> Result<HeldOrder, Failure> {
+        let Some(tab) = tab else {
+            let order = match list {
+                Held::Folder { account, folder } => self.stored.folder_order(account, folder, grouped)?,
+                Held::Inboxes => self.stored.inboxes_order(&self.accounts.emails()?, grouped)?,
+            };
+            return Ok(HeldOrder { order, counts: None });
+        };
+        let standing = match list {
+            Held::Folder { account, folder } => self.stored.folder_standing(account, folder, grouped)?,
+            Held::Inboxes => self.stored.inboxes_standing(&self.accounts.emails()?, grouped)?,
+        };
+        Ok(tab.applied(standing))
+    }
+
+    /// A held list's rows from `start` up to `end` of the order it took as it opened, read as its route reads them
+    /// now: a conversation's row is its latest message and what all of it adds up to, as they stand. Not found where
+    /// the list no longer holds one of them (its copy filed off, all of its conversation, or a conversation that
+    /// arriving mail joined to another, whose thread it goes on under): the list has changed since it opened, and is
+    /// opened again.
+    pub fn held_rows(&self, list: &Held, order: &Order, start: usize, end: usize) -> Result<Vec<HeldRow>, Failure> {
         let placed = order.places(start, end);
         let found = match list {
             Held::Folder { account, folder } => self.stored.folder_placed(account, folder, placed)?,
@@ -252,9 +359,9 @@ impl Lists {
         };
         let now = self.clock.now();
         found
-            .iter()
+            .into_iter()
             .map(|row| match row {
-                Some(r) => Ok(listing::listed_item(r, order.grouped(), now, &*self.zone)),
+                Some(row) => Ok(HeldRow { when: listing::came(&row, now, &*self.zone), row }),
                 None => Err(Problem::not_found("This list has changed since it opened.").into()),
             })
             .collect()

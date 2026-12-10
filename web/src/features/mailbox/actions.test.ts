@@ -4,7 +4,7 @@ import { get, post } from "../../lib/api/client";
 import { LIMITS } from "../../lib/api/limits.gen";
 import { copyOf, type Copy } from "../../lib/copy";
 import { toast } from "../../lib/toast";
-import { armDwell, bulk, fileRow, filing, markOpenedRead, moveMarked, moveRow, readOnly, seenRow, snooze, starRow, undo } from "./actions";
+import { armDwell, bulk, clearMarks, fileRow, filing, marked, markedRow, markOpenedRead, moveMarked, moveRow, readOnly, seenRow, snooze, starRow, toggleMark, undo } from "./actions";
 import type { Row } from "./rows";
 
 vi.mock("../../lib/api/client", () => ({ get: vi.fn(), post: vi.fn(), refusalOf: vi.fn() }));
@@ -23,7 +23,7 @@ it("gives each undo group an id of its own across page loads, since the undo sta
 });
 
 describe("snoozing marked rows", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn() } as unknown as QueryClient;
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
   const marked = (n: number): Copy[] => Array.from({ length: n }, (_, i) => ({ key: i + 1, folder: "INBOX", uid: 1000 + i }));
   const sent = () => vi.mocked(post).mock.calls.map(([path, body]) => ({ path, ...(body as { copies: Copy[]; preset: string; undo_group: string }) }));
   const snoozing = (copies: Copy[]) => snooze(qc, { copies }, { preset: "tomorrow" }, copies.map((c) => `${c.key}:${c.uid}:${c.folder}`), null);
@@ -69,7 +69,7 @@ describe("snoozing marked rows", () => {
 });
 
 describe("moving to a folder someone picked", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn() } as unknown as QueryClient;
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
   const marked = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${i + 1}:${1000 + i}:INBOX`, key: i + 1, folder: "INBOX", uid: 1000 + i, threadId: null })) as unknown as Row[];
   const sent = () => vi.mocked(post).mock.calls.map(([path, body]) => ({ path, ...(body as { to: string; rows: unknown[]; undo_group: string }) }));
 
@@ -123,7 +123,7 @@ describe("moving to a folder someone picked", () => {
 });
 
 describe("a conversation row's star and read buttons", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn() } as unknown as QueryClient;
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
   const member = (key: number, seen: boolean, flagged: boolean) => ({ key, folder: "INBOX", uid: 100 + key, seen, flagged });
   const row = (over: Partial<Row>): Row => ({ id: "1:101:INBOX", key: 1, folder: "INBOX", uid: 101, account: "ada@example.test", threadId: "t1", seen: false, flagged: false, count: 3, ...over }) as Row;
   const asked = () => vi.mocked(post).mock.calls.map(([path, body]) => [path, (body as Copy).key, (body as { seen?: boolean; on?: boolean }).seen ?? (body as { on?: boolean }).on]);
@@ -173,8 +173,91 @@ describe("a conversation row's star and read buttons", () => {
   });
 });
 
+describe("a marked row filed on its own", () => {
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
+  const filed = { id: "7:70:INBOX", key: 7, folder: "INBOX", uid: 70 } as unknown as Row;
+  const other = { id: "8:80:INBOX", key: 8, folder: "INBOX", uid: 80 } as unknown as Row;
+
+  beforeEach(() => {
+    clearMarks();
+    vi.mocked(post).mockReset();
+    vi.stubGlobal("location", { pathname: "/", search: "" });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is no longer marked once it has gone, and the rest stay marked", async () => {
+    vi.mocked(post).mockResolvedValue({ ok: true, undoable: true });
+    toggleMark(filed.id, filed);
+    toggleMark(other.id, other);
+    await fileRow(qc, "archive", filed, false, null);
+    expect([...marked.get()]).toEqual([other.id]);
+    expect(markedRow(filed.id)).toBeUndefined();
+    expect(markedRow(other.id)).toBe(other);
+  });
+  it("stays marked when it didn't go", async () => {
+    vi.mocked(post).mockRejectedValue(new Error("HTTP 502"));
+    toggleMark(filed.id, filed);
+    await fileRow(qc, "archive", filed, false, null);
+    expect([...marked.get()]).toEqual([filed.id]);
+    expect(markedRow(filed.id)).toBe(filed);
+  });
+});
+
+describe("the lists once an action went only in part", () => {
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${i + 1}:${1000 + i}:INBOX`, key: i + 1, folder: "INBOX", uid: 1000 + i, account: "ada@example.test", threadId: `t${i + 1}`, seen: false, flagged: false })) as unknown as Row[];
+  const refused = () => Object.assign(new Error("MailMind is running read-only"), { status: 409, readOnly: true });
+  // The lists opened again, whole, rather than each held list's view hearing what the server moved.
+  const afresh = () => vi.mocked(qc.invalidateQueries).mock.calls.filter(([filters]) => JSON.stringify(filters) === JSON.stringify({ queryKey: ["messages"] }));
+  const filed = { ok: true as const, count: 1, undoable: true, rows_failed: 0, partial: false };
+
+  beforeEach(() => {
+    vi.mocked(post).mockReset().mockResolvedValue(filed);
+    vi.mocked(qc.invalidateQueries).mockReset();
+    vi.mocked(toast).mockReset();
+    vi.stubGlobal("location", { pathname: "/", search: "" });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("are heard from their views where every row went", async () => {
+    await moveMarked(qc, "Clients", "Clients", rows(3), () => false, null);
+    await bulk(qc, "read", rows(3), () => false, null);
+    expect(afresh()).toEqual([]);
+  });
+
+  it("open again where a request of marked rows failed, so the rows it left come back", async () => {
+    vi.mocked(post).mockRejectedValueOnce(new Error("HTTP 502"));
+    await moveMarked(qc, "Clients", "Clients", rows(LIMITS.bulk_rows + 3), () => false, null);
+    expect(afresh()).toHaveLength(1);
+  });
+
+  it("open again where the server says some of a filing's messages stayed", async () => {
+    vi.mocked(post).mockResolvedValueOnce({ ...filed, partial: true }).mockResolvedValueOnce({ ok: true, count: 1, failed: 2 });
+    await bulk(qc, "archive", rows(2), () => true, null);
+    await fileRow(qc, "archive", rows(1)[0]!, true, null);
+    expect(afresh()).toHaveLength(2);
+  });
+
+  it("open again where read only refused marked rows marked read, or one of them failed, so they show as they are", async () => {
+    vi.mocked(post).mockRejectedValueOnce(refused());
+    await bulk(qc, "read", rows(3), () => false, null);
+    expect(afresh()).toHaveLength(1);
+    vi.mocked(post).mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error("HTTP 502"));
+    await bulk(qc, "star", rows(2), () => false, null);
+    expect(afresh()).toHaveLength(2);
+  });
+
+  it("open again where a conversation of those marked wasn't muted, and are heard again once one goes whole", async () => {
+    vi.mocked(post).mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error("HTTP 502"));
+    await bulk(qc, "mute", rows(2), () => true, null);
+    expect(afresh()).toHaveLength(1);
+    await bulk(qc, "mute", rows(2), () => true, null);
+    expect(afresh()).toHaveLength(1);
+  });
+});
+
 describe("a change read only refuses", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), removeQueries: vi.fn() } as unknown as QueryClient;
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), removeQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
   const WORDS = "Read only is on, so nothing was changed.";
   // The server's 409, as the client throws it: what the page reads is `readOnly`.
   const refused = () => Object.assign(new Error("MailMind is running read-only"), { status: 409, readOnly: true });
@@ -257,7 +340,7 @@ describe("a change read only refuses", () => {
 });
 
 describe("opening a message", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn() } as unknown as QueryClient;
+  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
   const one: Copy = { key: 7, folder: "INBOX", uid: 70 };
 
   beforeEach(() => {

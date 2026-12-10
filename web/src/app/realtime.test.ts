@@ -1,7 +1,8 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListData, ListPage } from "../features/mailbox/data";
+import type { Held } from "../features/mailbox/listView";
 import { cleanup, renderHook, testClient } from "../lib/testing/renderHook";
 
 const heard = vi.hoisted(() => ({ newMail: vi.fn(), snoozeWake: vi.fn(), draftReady: vi.fn(), toast: vi.fn() }));
@@ -42,7 +43,7 @@ const readKeys = () => reads().map(([key]) => key);
 
 async function open(build = "b1") {
   vi.resetModules();
-  vi.stubGlobal("document", { get hidden() { return page.hidden; }, querySelector: () => ({ content: build }) });
+  vi.stubGlobal("document", { get hidden() { return page.hidden; }, querySelector: () => ({ content: build }), body: { classList: { toggle: () => false }, dataset: {} } });
   vi.stubGlobal("location", { pathname: "/all", search: "" });
   vi.stubGlobal("EventSource", Stream);
   const realtime = await import("./realtime");
@@ -201,6 +202,11 @@ describe("a folder's read finishing", () => {
     pageParams: pages.map((_, i) => i),
     pages: pages.map((p) => ({ rows: [], hasMore: false, total: 0, syncing: false, syncFailed: false, catchingUp: false, ...p })),
   });
+  const heldOf = (sync: Partial<Held>): Held => ({
+    view: 1, first: 0, count: 0, asked: { first: 0, count: 50 }, total: 0, rows: [], counts: null,
+    syncing: false, syncFailed: false, catchingUp: false, ...sync,
+  });
+  const pagesOf = (key: unknown[]) => (qc.getQueryData<ListData>(key) as InfiniteData<ListPage, number>).pages;
 
   it("reads the lists again when it went well", async () => {
     await open();
@@ -212,17 +218,80 @@ describe("a folder's read finishing", () => {
     const key = ["messages", "folder", "a@example.test", "Lists", true];
     qc.setQueryData(key, listOf({ syncing: true, catchingUp: true }, { syncing: false }));
     await send("folder-synced", { account: "a@example.test", folder: "Lists", ok: false });
-    expect(qc.getQueryData<ListData>(key)!.pages.map((p) => [p.syncing, p.catchingUp, p.syncFailed])).toEqual([[false, false, true], [false, false, false]]);
+    expect(pagesOf(key).map((p) => [p.syncing, p.catchingUp, p.syncFailed])).toEqual([[false, false, true], [false, false, false]]);
+    expect(qc.invalidateQueries).not.toHaveBeenCalled();
+  });
+  it("says so of a folder held as the core's view too", async () => {
+    await open();
+    const key = ["messages", "folder", "a@example.test", "Lists", true, ""];
+    qc.setQueryData(key, heldOf({ syncing: true, catchingUp: true }));
+    await send("folder-synced", { account: "a@example.test", folder: "Lists", ok: false });
+    expect(qc.getQueryData<ListData>(key)).toMatchObject({ syncing: false, catchingUp: false, syncFailed: true });
     expect(qc.invalidateQueries).not.toHaveBeenCalled();
   });
   it("stops All inboxes waiting on it without calling that a failure, and leaves other folders be", async () => {
     await open();
-    const all = ["messages", "all", false], other = ["messages", "folder", "a@example.test", "INBOX", true];
-    qc.setQueryData(all, listOf({ syncing: true }));
-    qc.setQueryData(other, listOf({ syncing: true }));
+    const all = ["messages", "all", false, "needs_you"], other = ["messages", "folder", "a@example.test", "INBOX", true, "needs_you"];
+    qc.setQueryData(all, heldOf({ syncing: true }));
+    qc.setQueryData(other, heldOf({ syncing: true }));
     await send("folder-synced", { account: "a@example.test", folder: "Lists", ok: false });
-    expect(qc.getQueryData<ListData>(all)!.pages[0]).toMatchObject({ syncing: false, syncFailed: false });
-    expect(qc.getQueryData<ListData>(other)!.pages[0]).toMatchObject({ syncing: true });
+    expect(qc.getQueryData<ListData>(all)).toMatchObject({ syncing: false, syncFailed: false });
+    expect(qc.getQueryData<ListData>(other)).toMatchObject({ syncing: true });
+  });
+});
+
+describe("a list held as the core's view", () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  const key = ["messages", "folder", "a@example.test", "INBOX", true, ""];
+  const held = (over: Partial<Held> = {}): Held => ({
+    view: 7, first: 0, count: 0, asked: { first: 0, count: 50 }, total: 0, rows: [], counts: null,
+    syncing: false, syncFailed: false, catchingUp: false, ...over,
+  });
+  // The list on screen: a query something watches, which reads nothing of its own.
+  async function onScreen(data: Held) {
+    await open();
+    fetchMock.mockReset().mockResolvedValue(new Response(JSON.stringify({ ok: true, batch: null }), { headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    qc.setQueryData(key, data);
+    const { QueryObserver } = await import("@tanstack/react-query");
+    return new QueryObserver(qc, { queryKey: key, queryFn: () => new Promise<never>(() => undefined), staleTime: Infinity }).subscribe(() => undefined);
+  }
+  // Whether the stream's last word read `query` again.
+  const readAgain = (query: unknown[]) => {
+    const it = qc.getQueryCache().find({ queryKey: query, exact: true })!;
+    return vi.mocked(qc.invalidateQueries).mock.calls.some(([f]) => (f!.queryKey as string[])[0] === "messages" && f!.predicate!(it));
+  };
+  const askedOf = () => fetchMock.mock.calls.map(([url]) => String(url));
+
+  it("hears new mail from its view, which sends only what moved, rather than open the list again", async () => {
+    const stop = await onScreen(held());
+    await send("new-mail", { account: "a@example.test", folder: "INBOX", count: 1 });
+    expect(askedOf()).toEqual(["/api/view/changed"]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))).toEqual({ view: 7 });
+    expect(readAgain(key)).toBe(false);
+    stop();
+  });
+  it("hears a change the server gave back, a resync and summaries landing alike", async () => {
+    const stop = await onScreen(held());
+    for (const topic of ["commands-changed", "resync", "summarized"]) await send(topic);
+    expect(askedOf()).toEqual(["/api/view/changed", "/api/view/changed", "/api/view/changed"]);
+    stop();
+  });
+  it("opens again while its folder is still being read, so it says how that went", async () => {
+    const stop = await onScreen(held({ syncing: true }));
+    await send("new-mail");
+    expect(askedOf()).toEqual([]);
+    expect(readAgain(key)).toBe(true);
+    stop();
+  });
+  it("in a tab nobody is looking at, hears nothing and is read once the tab is back", async () => {
+    const stop = await onScreen(held());
+    page.hidden = true;
+    await send("new-mail");
+    expect(askedOf()).toEqual([]);
+    expect(reads()[0]).toEqual(["messages", "none"]);
+    expect(readAgain(key)).toBe(true);
+    stop();
   });
 });
 

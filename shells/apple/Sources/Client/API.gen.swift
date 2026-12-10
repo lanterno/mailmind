@@ -3906,23 +3906,28 @@ extension API {
     }
 
     /// A list to hold as a view, a window at a time: one account's folder (`list` "folder", with `account` and `folder`) or
-    /// every account's Inbox (`list` "inboxes"), as one row a conversation when `grouped`; and, if it says, the rows it
-    /// shows first, `count` of them from `first`, no more than 500.
+    /// every account's Inbox (`list` "inboxes"), as one row a conversation when `grouped`; held to the rows one of the
+    /// Inbox's tabs shows when `only` names one, with the copy open in the reader (`keep`) held where it stands whatever
+    /// it is now; and, if it says, the rows it shows first, `count` of them from `first`, no more than 500.
     public struct OpenViewBody: Codable, Hashable, Sendable {
         public var account: String?
         public var count: Int?
         public var first: Int?
         public var folder: String?
         public var grouped: Bool?
+        public var keep: Copy?
         public var list: String
+        public var only: ViewTab?
 
-        public init(account: String? = nil, count: Int? = nil, first: Int? = nil, folder: String? = nil, grouped: Bool? = nil, list: String) {
+        public init(account: String? = nil, count: Int? = nil, first: Int? = nil, folder: String? = nil, grouped: Bool? = nil, keep: Copy? = nil, list: String, only: ViewTab? = nil) {
             self.account = account
             self.count = count
             self.first = first
             self.folder = folder
             self.grouped = grouped
+            self.keep = keep
             self.list = list
+            self.only = only
         }
     }
 
@@ -6884,17 +6889,33 @@ extension API {
         case block
     }
 
+    /// One person a message went to, as a held list's row names them (`mm_app::Addressee`): the name it was
+    /// written with, or null, and their address.
+    public struct ViewAddressee: Codable, Hashable, Sendable {
+        public var address: String
+        public var name: String?
+
+        public init(address: String, name: String? = nil) {
+            self.address = address
+            self.name = name
+        }
+    }
+
     /// What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for
-    /// `held_count` rows, dropping any others it has.
+    /// `held_count` rows, dropping any others it has. Where the list changed under the view (`/api/view/changed`),
+    /// `moved` says which rows the page holds the list still holds as they were, each run from its old place to its new
+    /// one: the page keeps those at their new places and lets go of every other row it holds before it takes `ranges`.
     public struct ViewBatch: Codable, Hashable, Sendable {
         public var heldCount: Int
         public var heldFirst: Int
+        public var moved: [ViewMoved]?
         public var ranges: [ViewRowRange]
         public var total: Int
 
-        public init(heldCount: Int, heldFirst: Int, ranges: [ViewRowRange], total: Int) {
+        public init(heldCount: Int, heldFirst: Int, moved: [ViewMoved]? = nil, ranges: [ViewRowRange], total: Int) {
             self.heldCount = heldCount
             self.heldFirst = heldFirst
+            self.moved = moved
             self.ranges = ranges
             self.total = total
         }
@@ -6902,12 +6923,13 @@ extension API {
         enum CodingKeys: String, CodingKey {
             case heldCount = "held_count"
             case heldFirst = "held_first"
+            case moved
             case ranges
             case total
         }
 
         /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["held_count", "held_first", "ranges", "total"]
+        static let named: Set<String> = ["held_count", "held_first", "moved", "ranges", "total"]
         static let required: Set<String> = ["held_count", "held_first", "ranges", "total"]
     }
 
@@ -6931,6 +6953,32 @@ extension API {
             self.name = name
             self.q = q
             self.verb = verb
+        }
+    }
+
+    /// What moved of the rows the page holds once the view read its list again, or null when nothing did, and how
+    /// many rows each tab holds now when it was opened as one.
+    public struct ViewChanged: Codable, Hashable, Sendable {
+        public var batch: ViewBatch?
+        public var counts: ViewTabCounts?
+        public var ok: Bool
+
+        public init(batch: ViewBatch? = nil, counts: ViewTabCounts? = nil, ok: Bool) {
+            self.batch = batch
+            self.counts = counts
+            self.ok = ok
+        }
+    }
+
+    /// A view whose list may have changed, and the copy open in the reader now (`keep`), which a view of one of the
+    /// Inbox's tabs holds where it stands whatever it is now. With no `keep`, no copy is open.
+    public struct ViewChangedBody: Codable, Hashable, Sendable {
+        public var keep: Copy?
+        public var view: Int
+
+        public init(keep: Copy? = nil, view: Int) {
+            self.keep = keep
+            self.view = view
         }
     }
 
@@ -6959,20 +7007,37 @@ extension API {
         }
     }
 
+    /// Rows the page holds that a changed list still holds as they were: `count` of them, from place `from` before
+    /// the change to place `to` after it.
+    public struct ViewMoved: Codable, Hashable, Sendable {
+        public var count: Int
+        public var `from`: Int
+        public var to: Int
+
+        public init(count: Int, `from`: Int, to: Int) {
+            self.count = count
+            self.`from` = `from`
+            self.to = to
+        }
+    }
+
     /// A view opened: its id, the rows in its list, how its sync went as it opened, as the list's route says on its
-    /// first page, and the first window's batch when the body named one.
+    /// first page, how many rows each tab holds when it was opened as one, and the first window's batch when the body
+    /// named one.
     public struct ViewOpened: Codable, Hashable, Sendable {
         public var batch: ViewBatch?
         public var catchingUp: Bool?
+        public var counts: ViewTabCounts?
         public var ok: Bool
         public var syncFailed: Bool?
         public var syncing: Bool?
         public var total: Int
         public var view: Int
 
-        public init(batch: ViewBatch? = nil, catchingUp: Bool? = nil, ok: Bool, syncFailed: Bool? = nil, syncing: Bool? = nil, total: Int, view: Int) {
+        public init(batch: ViewBatch? = nil, catchingUp: Bool? = nil, counts: ViewTabCounts? = nil, ok: Bool, syncFailed: Bool? = nil, syncing: Bool? = nil, total: Int, view: Int) {
             self.batch = batch
             self.catchingUp = catchingUp
+            self.counts = counts
             self.ok = ok
             self.syncFailed = syncFailed
             self.syncing = syncing
@@ -6983,6 +7048,7 @@ extension API {
         enum CodingKeys: String, CodingKey {
             case batch
             case catchingUp = "catching_up"
+            case counts
             case ok
             case syncFailed = "sync_failed"
             case syncing
@@ -6991,12 +7057,102 @@ extension API {
         }
     }
 
+    /// One row of a held list, as the contract's `mm_app::MessageRow` says it in every shell alike: the copy it is
+    /// (`key`, `account`, `folder`, `uid`), who sent it (`sender`, their name or else their address, and
+    /// `sender_address`) and the first people it went to (`sent_to`, and `sent_to_more`), its `subject` and
+    /// `snippet`, when it came (`date`, seconds since 1970, 0 for none; `when`, as the list says it in the person's
+    /// zone), whether it is `unread`, `flagged`, has an `attachment` or is `junk`, its conversation (`thread`, empty
+    /// for none; `count`, how many of it the row stands for in this list; `thread_count`, how many it holds in every
+    /// folder), what the AI's verdict asks (`needs_you`, `reply_worthy`, its next step `action` and its `summary`,
+    /// each empty for none) and the Inbox's `bucket`. A conversation's row is its latest message, unread, flagged
+    /// or with a file where any of it is.
+    public struct ViewRow: Codable, Hashable, Sendable {
+        public var account: String
+        public var action: String
+        public var attachment: Bool
+        public var bucket: String?
+        public var count: Int
+        public var date: Int
+        public var flagged: Bool
+        public var folder: String
+        public var junk: Bool
+        public var key: Int
+        public var needsYou: Bool
+        public var replyWorthy: Bool
+        public var sender: String
+        public var senderAddress: String
+        public var sentTo: [ViewAddressee]
+        public var sentToMore: Int
+        public var snippet: String
+        public var subject: String
+        public var summary: String
+        public var thread: String
+        public var threadCount: Int
+        public var uid: Int
+        public var unread: Bool
+        public var when: String
+
+        public init(account: String, action: String, attachment: Bool, bucket: String? = nil, count: Int, date: Int, flagged: Bool, folder: String, junk: Bool, key: Int, needsYou: Bool, replyWorthy: Bool, sender: String, senderAddress: String, sentTo: [ViewAddressee], sentToMore: Int, snippet: String, subject: String, summary: String, thread: String, threadCount: Int, uid: Int, unread: Bool, when: String) {
+            self.account = account
+            self.action = action
+            self.attachment = attachment
+            self.bucket = bucket
+            self.count = count
+            self.date = date
+            self.flagged = flagged
+            self.folder = folder
+            self.junk = junk
+            self.key = key
+            self.needsYou = needsYou
+            self.replyWorthy = replyWorthy
+            self.sender = sender
+            self.senderAddress = senderAddress
+            self.sentTo = sentTo
+            self.sentToMore = sentToMore
+            self.snippet = snippet
+            self.subject = subject
+            self.summary = summary
+            self.thread = thread
+            self.threadCount = threadCount
+            self.uid = uid
+            self.unread = unread
+            self.when = when
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case account
+            case action
+            case attachment
+            case bucket
+            case count
+            case date
+            case flagged
+            case folder
+            case junk
+            case key
+            case needsYou = "needs_you"
+            case replyWorthy = "reply_worthy"
+            case sender
+            case senderAddress = "sender_address"
+            case sentTo = "sent_to"
+            case sentToMore = "sent_to_more"
+            case snippet
+            case subject
+            case summary
+            case thread
+            case threadCount = "thread_count"
+            case uid
+            case unread
+            case when
+        }
+    }
+
     /// Rows that start at one place in the list.
     public struct ViewRowRange: Codable, Hashable, Sendable {
         public var first: Int
-        public var rows: [FolderRow]
+        public var rows: [ViewRow]
 
-        public init(first: Int, rows: [FolderRow]) {
+        public init(first: Int, rows: [ViewRow]) {
             self.first = first
             self.rows = rows
         }
@@ -7024,6 +7180,36 @@ extension API {
             self.first = first
             self.view = view
         }
+    }
+
+    /// Which of a held list's rows one of the Inbox's tabs shows: every one, those that need you, or those unread.
+    public enum ViewTab: String, Codable, Hashable, Sendable, CaseIterable {
+        case everything
+        case needsYou = "needs_you"
+        case unread
+    }
+
+    /// How many rows each of a held list's tabs holds, the copy kept in the reader left out.
+    public struct ViewTabCounts: Codable, Hashable, Sendable {
+        public var everything: Int
+        public var needsYou: Int
+        public var unread: Int
+
+        public init(everything: Int, needsYou: Int, unread: Int) {
+            self.everything = everything
+            self.needsYou = needsYou
+            self.unread = unread
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case everything
+            case needsYou = "needs_you"
+            case unread
+        }
+
+        /// The keys it names, and those it requires, which a union's decoding goes by.
+        static let named: Set<String> = ["everything", "needs_you", "unread"]
+        static let required: Set<String> = ["everything", "needs_you", "unread"]
     }
 
     public enum ViewVerb: String, Codable, Hashable, Sendable, CaseIterable {
@@ -8145,6 +8331,8 @@ extension API {
         public enum Unmute {}
         /// POST /api/unsnooze
         public enum Unsnooze {}
+        /// POST /api/view/changed
+        public enum ViewChanged {}
         /// POST /api/view/close
         public enum ViewClose {}
         /// POST /api/view/open
@@ -8933,6 +9121,12 @@ extension API.Post.Unsnooze: PostRoute {
     public static let path = "/api/unsnooze"
     public typealias Answer = API.Unsnoozed
     public typealias Body = API.NamesThreadOrMessages
+}
+
+extension API.Post.ViewChanged: PostRoute {
+    public static let path = "/api/view/changed"
+    public typealias Answer = API.ViewChanged
+    public typealias Body = API.ViewChangedBody
 }
 
 extension API.Post.ViewClose: PostRoute {

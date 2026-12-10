@@ -4157,6 +4157,47 @@ public object FfiConverterTypeViewObserver: FfiConverter<ViewObserver, Long> {
 
 
 /**
+ * One person a message went to: the name it was written with, if any, and their address.
+ */
+data class Addressee (
+    var `name`: kotlin.String?
+    , 
+    var `address`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAddressee: FfiConverterRustBuffer<Addressee> {
+    override fun read(buf: ByteBuffer): Addressee {
+        return Addressee(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Addressee) = (
+            FfiConverterOptionalString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`address`)
+    )
+
+    override fun write(value: Addressee, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`name`, buf)
+            FfiConverterString.write(value.`address`, buf)
+    }
+}
+
+
+
+/**
  * An answer, as the page would have read it: a route's JSON, a file, or a problem document.
  */
 data class CoreAnswer (
@@ -4396,12 +4437,24 @@ public object FfiConverterTypeListQuery: FfiConverterRustBuffer<ListQuery> {
 
 
 /**
- * One row as a list shows it.
+ * One row as a list shows it (`mm_app::MessageRow`, which says what each field holds).
  */
 data class MessageRow (
     var `key`: kotlin.Long
     , 
+    var `account`: kotlin.String
+    , 
+    var `folder`: kotlin.String
+    , 
+    var `uid`: kotlin.Long
+    , 
     var `sender`: kotlin.String
+    , 
+    var `senderAddress`: kotlin.String
+    , 
+    var `sentTo`: List<Addressee>
+    , 
+    var `sentToMore`: kotlin.UInt
     , 
     var `subject`: kotlin.String
     , 
@@ -4412,11 +4465,34 @@ data class MessageRow (
      */
     var `date`: kotlin.Long
     , 
+    /**
+     * How long ago it came, as the list says it; empty in a session's own list, whose shell formats `date`.
+     */
+    var `when`: kotlin.String
+    , 
     var `unread`: kotlin.Boolean
     , 
     var `flagged`: kotlin.Boolean
     , 
     var `attachment`: kotlin.Boolean
+    , 
+    var `junk`: kotlin.Boolean
+    , 
+    var `thread`: kotlin.String
+    , 
+    var `count`: kotlin.UInt
+    , 
+    var `threadCount`: kotlin.UInt
+    , 
+    var `needsYou`: kotlin.Boolean
+    , 
+    var `replyWorthy`: kotlin.Boolean
+    , 
+    var `action`: kotlin.String
+    , 
+    var `summary`: kotlin.String
+    , 
+    var `bucket`: kotlin.String?
     
 ){
     
@@ -4436,34 +4512,82 @@ public object FfiConverterTypeMessageRow: FfiConverterRustBuffer<MessageRow> {
             FfiConverterLong.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeAddressee.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
     override fun allocationSize(value: MessageRow) = (
             FfiConverterLong.allocationSize(value.`key`) +
+            FfiConverterString.allocationSize(value.`account`) +
+            FfiConverterString.allocationSize(value.`folder`) +
+            FfiConverterLong.allocationSize(value.`uid`) +
             FfiConverterString.allocationSize(value.`sender`) +
+            FfiConverterString.allocationSize(value.`senderAddress`) +
+            FfiConverterSequenceTypeAddressee.allocationSize(value.`sentTo`) +
+            FfiConverterUInt.allocationSize(value.`sentToMore`) +
             FfiConverterString.allocationSize(value.`subject`) +
             FfiConverterString.allocationSize(value.`snippet`) +
             FfiConverterLong.allocationSize(value.`date`) +
+            FfiConverterString.allocationSize(value.`when`) +
             FfiConverterBoolean.allocationSize(value.`unread`) +
             FfiConverterBoolean.allocationSize(value.`flagged`) +
-            FfiConverterBoolean.allocationSize(value.`attachment`)
+            FfiConverterBoolean.allocationSize(value.`attachment`) +
+            FfiConverterBoolean.allocationSize(value.`junk`) +
+            FfiConverterString.allocationSize(value.`thread`) +
+            FfiConverterUInt.allocationSize(value.`count`) +
+            FfiConverterUInt.allocationSize(value.`threadCount`) +
+            FfiConverterBoolean.allocationSize(value.`needsYou`) +
+            FfiConverterBoolean.allocationSize(value.`replyWorthy`) +
+            FfiConverterString.allocationSize(value.`action`) +
+            FfiConverterString.allocationSize(value.`summary`) +
+            FfiConverterOptionalString.allocationSize(value.`bucket`)
     )
 
     override fun write(value: MessageRow, buf: ByteBuffer) {
             FfiConverterLong.write(value.`key`, buf)
+            FfiConverterString.write(value.`account`, buf)
+            FfiConverterString.write(value.`folder`, buf)
+            FfiConverterLong.write(value.`uid`, buf)
             FfiConverterString.write(value.`sender`, buf)
+            FfiConverterString.write(value.`senderAddress`, buf)
+            FfiConverterSequenceTypeAddressee.write(value.`sentTo`, buf)
+            FfiConverterUInt.write(value.`sentToMore`, buf)
             FfiConverterString.write(value.`subject`, buf)
             FfiConverterString.write(value.`snippet`, buf)
             FfiConverterLong.write(value.`date`, buf)
+            FfiConverterString.write(value.`when`, buf)
             FfiConverterBoolean.write(value.`unread`, buf)
             FfiConverterBoolean.write(value.`flagged`, buf)
             FfiConverterBoolean.write(value.`attachment`, buf)
+            FfiConverterBoolean.write(value.`junk`, buf)
+            FfiConverterString.write(value.`thread`, buf)
+            FfiConverterUInt.write(value.`count`, buf)
+            FfiConverterUInt.write(value.`threadCount`, buf)
+            FfiConverterBoolean.write(value.`needsYou`, buf)
+            FfiConverterBoolean.write(value.`replyWorthy`, buf)
+            FfiConverterString.write(value.`action`, buf)
+            FfiConverterString.write(value.`summary`, buf)
+            FfiConverterOptionalString.write(value.`bucket`, buf)
     }
 }
 
@@ -5028,6 +5152,34 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAddressee: FfiConverterRustBuffer<List<Addressee>> {
+    override fun read(buf: ByteBuffer): List<Addressee> {
+        val len = buf.getInt()
+        return List<Addressee>(len) {
+            FfiConverterTypeAddressee.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Addressee>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAddressee.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Addressee>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAddressee.write(it, buf)
         }
     }
 }

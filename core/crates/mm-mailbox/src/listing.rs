@@ -127,7 +127,12 @@ fn marks(it: &mut Map<String, Value>, r: &Row) {
 }
 
 fn when(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
-    Value::String(rel_time(text(r, "date_iso"), now, zone))
+    Value::String(came(r, now, zone))
+}
+
+/// How long before `now` the message of row `r` came, as a list's row says it (`rel_time`), in the person's `zone`.
+pub fn came(r: &Row, now: Moment, zone: &dyn Zone) -> String {
+    rel_time(text(r, "date_iso"), now, zone)
 }
 
 /// Where a page of `shown` items stands in the `total`.
@@ -159,9 +164,9 @@ pub fn listed_item(r: &Row, grouped: bool, now: Moment, zone: &dyn Zone) -> Valu
 }
 
 /// A snoozed message, and when it wakes.
-pub fn snoozed_item(r: &Row, now: Moment) -> Value {
+pub fn snoozed_item(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
     let mut it = who(r);
-    let wakes = int(r, "snoozed_until").map(|ts| rel_time_future(ts, now)).unwrap_or_default();
+    let wakes = int(r, "snoozed_until").map(|ts| rel_time_future(ts, now, zone)).unwrap_or_default();
     it.insert("when".into(), Value::String(format!("wakes {wakes}")));
     it.insert("snoozed_until".into(), col(r, "snoozed_until").clone());
     marks(&mut it, r);

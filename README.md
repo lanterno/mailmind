@@ -164,8 +164,12 @@ and the AI provider you chose (Claude by default).
   so opening the Inbox marks nothing read.
 - **The Inbox in three tabs.** The list is headed by the folder's name, and on the
   Inbox by **Needs you** (the default, the brief's to-do test), **Everything** and
-  **Unread**, each with its count; `j`/`k` walk the tab you're on, and the choice is
-  remembered.
+  **Unread**, each with its count of the whole folder; `j`/`k` walk the tab you're on, and the choice is
+  remembered. A mail you're reading stays where it stood in its tab though it no longer fits it (read in Unread,
+  say) until you move on.
+- **A long list scrolls whole.** A folder's list and All inboxes scroll through every row they hold, with no
+  "Load more": the page holds only the rows near the screen, and the server sends the rest as you scroll to them.
+  Marks outlive their rows scrolling out of sight, and the reader's "12 of 4,000" counts the whole list.
 - **A big folder opens at once.** The first time you open a folder, MailMind reads it in
   the background. The list waits a few seconds for it, then says "Reading this folder for
   the first time…" and fills in as it reads; a folder it couldn't read says so, with a
@@ -317,10 +321,10 @@ and the AI provider you chose (Claude by default).
   each Inbox as the check reads it. The server checks hourly. Expiry is independent of keep/block, so a kept
   sender can still age out. (`POST /api/rules` with `expire` and its `hours`, 0 to clear; `GET /api/rules/expiry`
   is the preview; `GET /api/rules` lists them.)
-- **Lists that heal.** A row leaves the list the moment you file it, a folder pages with
-  **Load 200 more** and a search with **Load more results**, capped counts read honestly as
-  `N+`, and switching accounts renders the folder rail from cache instead of blanking on a
-  live IMAP `LIST`.
+- **Lists that heal.** A row leaves the list the moment you file it, the lists that aren't folders
+  (Snoozed, Muted, Waiting, Reply later) page with **Load 200 more** and a search with **Load more results**,
+  capped counts read honestly as `N+`, and switching accounts renders the folder rail from cache instead of
+  blanking on a live IMAP `LIST`.
 
 ### Search
 

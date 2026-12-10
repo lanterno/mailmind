@@ -65,18 +65,42 @@ pub struct ListQuery {
     pub folder: String,
 }
 
-/// One row as a list shows it.
+/// One row as a list shows it (`mm_app::MessageRow`, which says what each field holds).
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct MessageRow {
     pub key: i64,
+    pub account: String,
+    pub folder: String,
+    pub uid: i64,
     pub sender: String,
+    pub sender_address: String,
+    pub sent_to: Vec<Addressee>,
+    pub sent_to_more: u32,
     pub subject: String,
     pub snippet: String,
     /// Seconds since 1970 UTC; 0 when the message has no date.
     pub date: i64,
+    /// How long ago it came, as the list says it; empty in a session's own list, whose shell formats `date`.
+    pub when: String,
     pub unread: bool,
     pub flagged: bool,
     pub attachment: bool,
+    pub junk: bool,
+    pub thread: String,
+    pub count: u32,
+    pub thread_count: u32,
+    pub needs_you: bool,
+    pub reply_worthy: bool,
+    pub action: String,
+    pub summary: String,
+    pub bucket: Option<String>,
+}
+
+/// One person a message went to: the name it was written with, if any, and their address.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Addressee {
+    pub name: Option<String>,
+    pub address: String,
 }
 
 /// Rows that start at one position in the list.
@@ -187,15 +211,31 @@ pub fn probe_rows(count: u32) -> Vec<MessageRow> {
     (0..count)
         .map(|i| MessageRow {
             key: i64::from(i),
+            account: "ada@example.test".into(),
+            folder: "INBOX".into(),
+            uid: i64::from(i) + 1,
             sender: "Ada Example".into(),
+            sender_address: "ada@example.test".into(),
+            sent_to: vec![Addressee { name: Some("Lin Example".into()), address: "lin@example.test".into() }],
+            sent_to_more: 0,
             subject: "Quarterly plan for Monday".into(),
             snippet: "I have attached the latest version with the changes we talked about. Could you take a look \
                       before the end of the week?"
                 .into(),
             date: 1_793_491_200 - i64::from(i) * 600,
+            when: String::new(),
             unread: i % 7 == 0,
             flagged: false,
             attachment: i % 9 == 0,
+            junk: false,
+            thread: format!("<{i}@example.test>"),
+            count: 1,
+            thread_count: 1,
+            needs_you: i % 5 == 0,
+            reply_worthy: false,
+            action: String::new(),
+            summary: String::new(),
+            bucket: None,
         })
         .collect()
 }
@@ -203,7 +243,10 @@ pub fn probe_rows(count: u32) -> Vec<MessageRow> {
 struct Forward(Arc<dyn ViewObserver>);
 
 impl mm_app::ViewObserver for Forward {
+    /// A session's batch: its `moved` is never set, since nothing tells a session's list it changed (only a program
+    /// that binds lists of its own does, with `ListView::changed`), so the rows a shell holds keep their places.
     fn on_batch(&self, batch: mm_app::ViewBatch) {
+        debug_assert!(batch.moved.is_none(), "a session's list is never told it changed");
         self.0.on_batch(ViewBatch {
             total: batch.total,
             held_first: batch.held_first,
@@ -224,12 +267,28 @@ impl mm_app::ViewObserver for Forward {
 fn row(r: mm_app::MessageRow) -> MessageRow {
     MessageRow {
         key: r.key.0,
+        account: r.account,
+        folder: r.folder,
+        uid: r.uid,
         sender: r.sender,
+        sender_address: r.sender_address,
+        sent_to: r.sent_to.into_iter().map(|p| Addressee { name: p.name, address: p.address }).collect(),
+        sent_to_more: r.sent_to_more,
         subject: r.subject,
         snippet: r.snippet,
         date: r.date,
+        when: r.when,
         unread: r.unread,
         flagged: r.flagged,
         attachment: r.attachment,
+        junk: r.junk,
+        thread: r.thread,
+        count: r.count,
+        thread_count: r.thread_count,
+        needs_you: r.needs_you,
+        reply_worthy: r.reply_worthy,
+        action: r.action,
+        summary: r.summary,
+        bucket: r.bucket,
     }
 }
