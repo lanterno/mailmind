@@ -79,18 +79,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 
 ## The clients
 
-- **Measure the desktop app on Windows and Linux** · high value · effort S · [#12](https://github.com/lanterno/mailmind/issues/12) — `just desktop measure`
-  now measures launch to first rows, idle memory (the app's and its web view's own pages) and the 95th percentile of
-  frame times while scrolling a screen a frame, and the clients workflow's desktop job runs it on the Windows and Linux
-  runners, writing `windows_*` and `linux_*` numbers into its summary. Left: read them off the first run, add them to
-  `budgets.toml`'s `[desktop]` with a limit each (the owner's call: the Mac's are 800 ms and 200 MB; the frame figure
-  is the gap between `requestAnimationFrame` callbacks, so the display's refresh is its floor, about 16.7 ms a frame on
-  time and 33 ms one dropped, and its limit is counted in frames, not comparable to `apple.mac_frame_p95_ms`'s 8 ms of
-  main-thread time), and confirm on that run that Windows reports frames at all (`MAILMIND_MEASURE=frames` leans on
-  `requestAnimationFrame`, which a WebView2 window it takes for hidden may throttle), and decide each
-  platform's shell from them (see The desktop app). In Docker on an Apple silicon Mac, Linux under Xvfb idled at
-  202 MB (the app 53, WebKitWebProcess 129, WebKitNetworkProcess 21); its times there were taken under heavy load
-  and say nothing.
 - **Why the iPhone smoke check once ended before its first rows** · medium value · effort S ·
   [#14](https://github.com/lanterno/mailmind/issues/14) — `just apple smoke` passes on CI's iPhone simulator, but in one
   of the nine runs that reached it since 2026-11-29 (47452095120) the app ended on its own, well inside the five
@@ -146,8 +134,9 @@ page, with no step by us. The first customer pilots it. The phases run in order,
   the core in its own process and reaches it through the routes the page calls, answered in-process, so every use case
   is the one the served suites hold; step 5's views and commands can replace them screen by screen later. Its
   identifier is `io.github.lanterno.mailmind`; it is signed ad hoc until there is a Developer ID (#42), and updates
-  through Sparkle from the repo's GitHub Releases. Windows and Linux keep the web shell unless their measurements (#12)
-  miss a budget, with a GTK4 shell in Rust as Linux's fallback.
+  through Sparkle from the repo's GitHub Releases. Windows and Linux keep the web shell: CI's first
+  measurements met the limits the owner set on 2026-12-10 (`budgets.toml`'s `[desktop]`, #12), so Linux's fallback, a
+  GTK4 shell in Rust, is not needed while they hold.
 - **Developer ID signing and notarization** · medium value · effort S · [#42](https://github.com/lanterno/mailmind/issues/42) — A developer
   with an Apple Developer account is on it. The `mac-release` environment and the update key's secret are set up;
   the Apple certificate, the notary key and the release workflow are left.

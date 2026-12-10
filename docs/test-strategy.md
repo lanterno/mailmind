@@ -236,8 +236,8 @@ log, and the core's event log. CI uploads them.
 `budgets.toml` holds every limit. The core's four are measured on every core change (`mm-budgets`, on 100,000
 messages), the IMAP counts on every PR (`tests/api/test_budget_counts.py`), and the Mac's before each
 release (`just apple budgets`). The desktop app's launch, idle memory and frame times on Windows and Linux are measured
-on every clients run, on CI's runners (`just desktop measure`), and judged against `[desktop]` once it holds those
-systems' entries. The page's and the Mac desktop shell's scripts write their numbers the same way, but nothing runs
+on every clients run, on CI's runners (`just desktop measure`), and judged against `[desktop]`'s `windows_*` and
+`linux_*` entries. The page's and the Mac desktop shell's scripts write their numbers the same way, but nothing runs
 them on a schedule yet.
 
 **What to measure**
