@@ -42,6 +42,25 @@ pub fn number(database: &Database, account: &str, listed: &[Listed<'_>]) -> Resu
     })
 }
 
+/// Read status kept on this installation when an older mailbox API or a read-only key cannot organize mail.
+pub fn local_read(database: &Database, account: &str) -> Result<std::collections::BTreeMap<u32, bool>, Fault> {
+    database.read(|c| {
+        let mut query =
+            c.prepare("SELECT uid, local_read FROM gentlemail_uids WHERE account=?1 AND local_read IS NOT NULL")?;
+        query.query_map([account], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+    })
+}
+
+pub fn remember_read(database: &Database, account: &str, id: &str, read: Option<bool>) -> Result<(), Fault> {
+    database.write(|c| {
+        c.execute(
+            "UPDATE gentlemail_uids SET local_read=?1 WHERE account=?2 AND message=?3",
+            params![read, account, id],
+        )?;
+        Ok(())
+    })
+}
+
 fn number_one(c: &Connection, account: &str, id: &str) -> rusqlite::Result<u32> {
     let given = c
         .query_row("SELECT uid FROM gentlemail_uids WHERE account = ?1 AND message = ?2", params![account, id], |r| {

@@ -191,3 +191,19 @@ fn an_account_forgotten_takes_its_numbers_and_message_ids_with_it() {
         [(BEA.to_owned(), 1, "m-b".to_owned())]
     );
 }
+
+#[test]
+fn local_read_status_survives_reopen_until_the_service_accepts_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let database = made(dir.path(), Open::default());
+    let uid = gentlemail::number(&database, ADA, &listed(&["message-one"])).unwrap()[0];
+    gentlemail::remember_read(&database, ADA, "message-one", Some(true)).unwrap();
+    drop(database);
+    let reopened = made(dir.path(), Open::default());
+    assert_eq!(gentlemail::local_read(&reopened, ADA).unwrap().get(&uid), Some(&true));
+    assert!(gentlemail::local_read(&reopened, BEA).unwrap().is_empty());
+    gentlemail::remember_read(&reopened, ADA, "message-one", Some(false)).unwrap();
+    assert_eq!(gentlemail::local_read(&reopened, ADA).unwrap().get(&uid), Some(&false));
+    gentlemail::remember_read(&reopened, ADA, "message-one", None).unwrap();
+    assert!(gentlemail::local_read(&reopened, ADA).unwrap().is_empty());
+}

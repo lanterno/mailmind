@@ -40,7 +40,7 @@ internal enum class AttentionAction(val title: String) {
 }
 
 internal enum class ToolSection(val title: String, val glyph: MeadowGlyph) {
-    BRIEF("Brief", MeadowGlyph.MAIL),
+    BRIEF("Mail garden", MeadowGlyph.MAIL),
     REVIEW("Weekly review", MeadowGlyph.CLOCK),
     DOCUMENTS("Documents", MeadowGlyph.DOCUMENT),
     TASKS("Tasks", MeadowGlyph.CHECK),
@@ -71,6 +71,19 @@ private fun Brief(model: MailModel, openMail: () -> Unit) {
             if (narrative.isBlank()) MeadowEmpty(model.preferences.theme, MeadowGlyph.DOCUMENT, "No brief has been generated.")
             else Text(narrative)
             TextButton(onClick = { model.loadBrief(generate = true) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.DOCUMENT, "Generate brief") }
+        }
+        for ((label, flag) in listOf("Needs your reply" to "needs_you", "Commitments" to "commitment_worthy", "Suggested cleanup" to "safe_to_file")) {
+            val messages = model.garden.filter { it.optBoolean(flag) }
+            if (messages.isNotEmpty()) item { GroupLabel(label) }
+            items(messages) { source ->
+                DestinationRow(source.string("subject").ifBlank { "Open message" }, MeadowGlyph.MAIL, source.string("summary").ifBlank { source.string("from_name") }) {
+                    model.readSource(source)
+                    openMail()
+                }
+            }
+        }
+        model.tidy?.string("group")?.takeIf { it.isNotBlank() }?.let { group ->
+            item { TextButton(onClick = { model.restoreTidy(group) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.REPLY, "Undo last cleanup") } }
         }
         for (group in model.brief?.objects("groups").orEmpty()) {
             item {

@@ -3295,6 +3295,7 @@ export interface components {
             ai_base_url?: string | null;
             /** Ai Daily Limit Usd */
             ai_daily_limit_usd?: number | null;
+            gentlemail_cloud_ai?: boolean;
             /** Ai Enabled */
             ai_enabled?: boolean | null;
             /** Ai Model */
@@ -5622,6 +5623,7 @@ export interface components {
             ai_base_url: string;
             /** Ai Daily Limit Usd */
             ai_daily_limit_usd: number;
+            gentlemail_cloud_ai?: boolean;
             /** Ai Enabled */
             ai_enabled: boolean;
             /** Ai Model */

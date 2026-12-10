@@ -236,7 +236,7 @@ private fun Inbox(model: MailModel, navigate: (String) -> Unit) {
     var assistant by rememberSaveable { mutableStateOf(false) }
     var recent by rememberSaveable(model.folderAccount) { mutableStateOf(arrayListOf<String>()) }
     var profile by rememberSaveable { mutableStateOf(false) }
-    if (assistant) AssistantPanel(model) { assistant = false }
+    if (assistant) AssistantPanel(model, { assistant = false }, navigate)
     if (profile) ProfilePanel(model, { profile = false }, navigate)
     var search by rememberSaveable(model.query) { mutableStateOf(model.query) }
     var selecting by remember(model.folder, model.query) { mutableStateOf(false) }
@@ -303,6 +303,7 @@ private fun Inbox(model: MailModel, navigate: (String) -> Unit) {
                         MeadowIcon(MeadowGlyph.MORE)
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(text = { Text("MailMind AI") }, leadingIcon = { MeadowIcon(MeadowGlyph.SPARK) }, onClick = { menuOpen = false; assistant = true })
                         DropdownMenuItem(text = { Text("Refresh") }, leadingIcon = { MeadowIcon(MeadowGlyph.REFRESH) },
                             enabled = !model.busy, onClick = { menuOpen = false; model.reload(refresh = true) })
                         DropdownMenuItem(text = { Text(if (selecting) "Exit selection" else "Select") },
@@ -333,6 +334,9 @@ private fun Inbox(model: MailModel, navigate: (String) -> Unit) {
                     }, modifier = Modifier.semantics { contentDescription = "Close search" }) { MeadowIcon(MeadowGlyph.CLOSE) } },
                     shape = RoundedCornerShape(24.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { if (!model.busy) submitSearch() }))
+                ContactPermission {
+                    ContactMatches(search.trim(), it) { address -> search = "from:$address"; submitSearch() }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for ((label, token) in listOf("Unread" to "is:unread", "Starred" to "is:starred", "Files" to "has:attachment")) {
                         val tokens = search.split(' ').filter(String::isNotBlank)
@@ -663,6 +667,10 @@ private fun ConnectAccount(model: MailModel, back: () -> Unit, connected: () -> 
 
 @Composable
 private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
+    LaunchedEffect(row.copy) {
+        delay(1500)
+        model.prepareReply(row.copy)
+    }
     var actions by remember { mutableStateOf(false) }
     var snoozing by remember { mutableStateOf(false) }
     var addingTask by remember { mutableStateOf(false) }
@@ -738,6 +746,12 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
                         TextButton(onClick = { model.rsvp(row.copy, decision) }, enabled = !model.busy) { Text(label) }
                     }
                 }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { model.summarize(row.copy) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.SPARK, "Summarize") }
+            TextButton(onClick = { model.extract(row.copy) { showSuggestions = true } }, enabled = !model.busy) {
+                MeadowAction(MeadowGlyph.CHECK, "Dates and tasks")
             }
         }
         model.summary?.let { summary ->
@@ -967,11 +981,11 @@ private fun Composer(model: MailModel, draft: Composition) {
                     }
                 }
             }
-            TextField(draft.subject, { model.changeComposition(draft.copy(subject = it)) }, Modifier.fillMaxWidth(), placeholder = { Text("Subject") }, singleLine = true)
+            TextField(colors = draftFieldColors(), textStyle = MaterialTheme.typography.headlineSmall, value = draft.subject, onValueChange = { model.changeComposition(draft.copy(subject = it)) }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Subject", style = MaterialTheme.typography.headlineSmall) }, singleLine = true)
             HorizontalDivider()
             TextField(
                 draft.text, { model.changeComposition(draft.copy(text = it)) }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                placeholder = { Text("Write your message") }, minLines = 8, enabled = !model.busy,
+                colors = draftFieldColors(), placeholder = { Text("Write your message") }, minLines = 8, enabled = !model.busy,
             )
             for ((index, file) in draft.files.withIndex()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -982,6 +996,7 @@ private fun Composer(model: MailModel, draft: Composition) {
                 }
             }
             var writingTools by rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { chooseRewrite = true }, enabled = draft.text.isNotBlank() && !model.busy) { MeadowAction(MeadowGlyph.SPARK, "Rewrite draft") }
             TextButton(onClick = { writingTools = !writingTools }) { MeadowAction(MeadowGlyph.MORE, "Writing tools") }
             AnimatedVisibility(writingTools) { Column {
             FlowRow {
