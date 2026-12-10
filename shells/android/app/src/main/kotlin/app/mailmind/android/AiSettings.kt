@@ -26,11 +26,18 @@ import androidx.compose.ui.unit.dp
 
 internal data class AiSettings(
     val enabled: Boolean,
+    val gentleMailCloud: Boolean,
     val provider: String,
     val model: String,
     val url: String,
+    val routines: Set<String>,
+    val weekCalls: Int,
+    val monthCalls: Int,
     val storedKeys: Set<String>,
 )
+
+internal val aiRoutines = linkedMapOf("morning_brief" to "Morning brief", "weekly_review" to "Weekly review",
+    "draft_ahead" to "Prepare replies ahead", "auto_tidy" to "Automatically file suggested cleanup")
 
 private val aiProviders = linkedMapOf(
     "anthropic" to "Claude",
@@ -59,6 +66,12 @@ internal fun AiSettingsScreen(model: MailModel, back: () -> Unit) {
         }
         Text("When enabled, MailMind shares the mail needed for AI features with the provider you choose.")
         if (draft.enabled) {
+            if (model.accounts.any { it.kind == "gentlemail" } && draft.provider != "local") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Include GentleMail in cloud AI", Modifier.weight(1f))
+                    Switch(checked = draft.gentleMailCloud, onCheckedChange = { settings = draft.copy(gentleMailCloud = it) })
+                }
+            }
             TextButton(onClick = { choosing = true }) { Text(aiProviders[draft.provider] ?: "Choose a provider") }
             MailField(draft.model, { settings = draft.copy(model = it) }, "Model (optional)")
             if (draft.provider in listOf("local", "compatible")) {
@@ -72,6 +85,18 @@ internal fun AiSettingsScreen(model: MailModel, back: () -> Unit) {
                     visualTransformation = PasswordVisualTransformation(),
                 )
             }
+        }
+        if (draft.enabled) {
+            GroupLabel("Assistant routines")
+            for ((id, label) in aiRoutines) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, Modifier.weight(1f))
+                    Switch(checked = id in draft.routines, onCheckedChange = { on ->
+                        settings = draft.copy(routines = if (on) draft.routines + id else draft.routines - id)
+                    })
+                }
+            }
+            Text("AI requests · ${draft.weekCalls} this week · ${draft.monthCalls} this month")
         }
         Button(onClick = {
             model.saveAiSettings(draft, key) { key = ""; back() }

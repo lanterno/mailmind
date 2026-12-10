@@ -189,8 +189,18 @@ impl MailServer for Session {
         Ok(uids.iter().filter_map(|uid| self.opened(*uid).map(|m| (*uid, m.received))).collect())
     }
 
-    fn store_flags(&mut self, _: &[u32], _: bool, _: &[&str]) -> Result<(), ServerError> {
-        Err(UNSUPPORTED)
+    fn store_flags(&mut self, uids: &[u32], add: bool, flags: &[&str]) -> Result<(), ServerError> {
+        if flags != ["\\Seen"] {
+            return Err(UNSUPPORTED);
+        }
+        for uid in uids {
+            let Some(row) = self.opened(*uid) else { continue };
+            self.client.set_read(&*self.outside, &row.id, add, self.timeout)?;
+            if let Some(row) = self.rows.get_mut(uid) {
+                row.read = add;
+            }
+        }
+        Ok(())
     }
     fn store_labels(&mut self, _: &[u32], _: bool, _: &[&str]) -> Result<(), ServerError> {
         Err(UNSUPPORTED)

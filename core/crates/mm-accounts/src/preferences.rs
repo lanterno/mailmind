@@ -74,7 +74,7 @@ pub const TIME_ZONE: &str = "time_zone";
 pub const ZONE_MOST: usize = 64;
 
 /// Every preference the block may hold, in the order the page is told them, and what it is with nothing said.
-const DEFAULTS: [(&str, Kind); 27] = [
+const DEFAULTS: [(&str, Kind); 28] = [
     ("undo_send_seconds", Kind::Seconds(SEND_WINDOW.0)),
     ("density", Kind::Choice("comfortable", &["comfortable", "cozy", "compact"])),
     ("high_contrast", Kind::Flag(false)),
@@ -104,6 +104,7 @@ const DEFAULTS: [(&str, Kind); 27] = [
     // AI mode, who answers, the model asked and where the provider is (#49); AI mode the file doesn't set is on
     // where there is a key (`ai_mode_unset`)
     (AI_ENABLED, Kind::Flag(false)),
+    ("gentlemail_cloud_ai", Kind::Flag(false)),
     (AI_PROVIDER, Kind::Choice("anthropic", &AiProvider::IDS)),
     (AI_MODEL, Kind::Model),
     (AI_BASE_URL, Kind::BaseUrl),

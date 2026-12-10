@@ -1066,6 +1066,7 @@ extension API {
         public var density: Density?
         public var draftAhead: Bool?
         public var draftTone: DraftTone?
+        public var gentlemailCloudAi: Bool?
         public var guideOffered: Bool?
         public var highContrast: Bool?
         public var mailColors: MailColors?
@@ -1086,7 +1087,7 @@ extension API {
         public var undoSendSeconds: Int?
         public var weeklyReview: Bool?
 
-        public init(aiBaseUrl: String? = nil, aiDailyLimitUsd: Double? = nil, aiEnabled: Bool? = nil, aiModel: String? = nil, aiProvider: AiProvider? = nil, autoTidy: Bool? = nil, conversations: Bool? = nil, density: Density? = nil, draftAhead: Bool? = nil, draftTone: DraftTone? = nil, guideOffered: Bool? = nil, highContrast: Bool? = nil, mailColors: MailColors? = nil, morningBrief: Bool? = nil, notifyMeetings: Bool? = nil, notifyNewMail: Bool? = nil, quietFrom: String? = nil, quietHours: Bool? = nil, quietUntil: String? = nil, readFont: ReadFont? = nil, readSize: ReadSize? = nil, readWidth: ReadWidth? = nil, searchScope: SearchScope? = nil, singleKeys: Bool? = nil, theme: Theme? = nil, timeZone: String? = nil, undoSendSeconds: Int? = nil, weeklyReview: Bool? = nil) {
+        public init(aiBaseUrl: String? = nil, aiDailyLimitUsd: Double? = nil, aiEnabled: Bool? = nil, aiModel: String? = nil, aiProvider: AiProvider? = nil, autoTidy: Bool? = nil, conversations: Bool? = nil, density: Density? = nil, draftAhead: Bool? = nil, draftTone: DraftTone? = nil, gentlemailCloudAi: Bool? = nil, guideOffered: Bool? = nil, highContrast: Bool? = nil, mailColors: MailColors? = nil, morningBrief: Bool? = nil, notifyMeetings: Bool? = nil, notifyNewMail: Bool? = nil, quietFrom: String? = nil, quietHours: Bool? = nil, quietUntil: String? = nil, readFont: ReadFont? = nil, readSize: ReadSize? = nil, readWidth: ReadWidth? = nil, searchScope: SearchScope? = nil, singleKeys: Bool? = nil, theme: Theme? = nil, timeZone: String? = nil, undoSendSeconds: Int? = nil, weeklyReview: Bool? = nil) {
             self.aiBaseUrl = aiBaseUrl
             self.aiDailyLimitUsd = aiDailyLimitUsd
             self.aiEnabled = aiEnabled
@@ -1097,6 +1098,7 @@ extension API {
             self.density = density
             self.draftAhead = draftAhead
             self.draftTone = draftTone
+            self.gentlemailCloudAi = gentlemailCloudAi
             self.guideOffered = guideOffered
             self.highContrast = highContrast
             self.mailColors = mailColors
@@ -1128,6 +1130,7 @@ extension API {
             case density
             case draftAhead = "draft_ahead"
             case draftTone = "draft_tone"
+            case gentlemailCloudAi = "gentlemail_cloud_ai"
             case guideOffered = "guide_offered"
             case highContrast = "high_contrast"
             case mailColors = "mail_colors"
@@ -4316,6 +4319,7 @@ extension API {
         public var density: Density
         public var draftAhead: Bool
         public var draftTone: DraftTone
+        public var gentlemailCloudAi: Bool?
         public var guideOffered: Bool
         public var highContrast: Bool
         public var mailColors: MailColors
@@ -4336,7 +4340,7 @@ extension API {
         public var undoSendSeconds: Int
         public var weeklyReview: Bool
 
-        public init(aiBaseUrl: String, aiDailyLimitUsd: Double, aiEnabled: Bool, aiModel: String, aiProvider: AiProvider, autoTidy: Bool, conversations: Bool, density: Density, draftAhead: Bool, draftTone: DraftTone, guideOffered: Bool, highContrast: Bool, mailColors: MailColors, morningBrief: Bool, notifyMeetings: Bool, notifyNewMail: Bool, quietFrom: String, quietHours: Bool, quietUntil: String, readFont: ReadFont, readSize: ReadSize, readWidth: ReadWidth, searchScope: SearchScope, singleKeys: Bool, theme: Theme, timeZone: String, undoSendSeconds: Int, weeklyReview: Bool) {
+        public init(aiBaseUrl: String, aiDailyLimitUsd: Double, aiEnabled: Bool, aiModel: String, aiProvider: AiProvider, autoTidy: Bool, conversations: Bool, density: Density, draftAhead: Bool, draftTone: DraftTone, gentlemailCloudAi: Bool? = nil, guideOffered: Bool, highContrast: Bool, mailColors: MailColors, morningBrief: Bool, notifyMeetings: Bool, notifyNewMail: Bool, quietFrom: String, quietHours: Bool, quietUntil: String, readFont: ReadFont, readSize: ReadSize, readWidth: ReadWidth, searchScope: SearchScope, singleKeys: Bool, theme: Theme, timeZone: String, undoSendSeconds: Int, weeklyReview: Bool) {
             self.aiBaseUrl = aiBaseUrl
             self.aiDailyLimitUsd = aiDailyLimitUsd
             self.aiEnabled = aiEnabled
@@ -4347,6 +4351,7 @@ extension API {
             self.density = density
             self.draftAhead = draftAhead
             self.draftTone = draftTone
+            self.gentlemailCloudAi = gentlemailCloudAi
             self.guideOffered = guideOffered
             self.highContrast = highContrast
             self.mailColors = mailColors
@@ -4378,6 +4383,7 @@ extension API {
             case density
             case draftAhead = "draft_ahead"
             case draftTone = "draft_tone"
+            case gentlemailCloudAi = "gentlemail_cloud_ai"
             case guideOffered = "guide_offered"
             case highContrast = "high_contrast"
             case mailColors = "mail_colors"

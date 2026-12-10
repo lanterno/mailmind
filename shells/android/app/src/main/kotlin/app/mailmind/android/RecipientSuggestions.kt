@@ -25,6 +25,13 @@ internal fun ContactPermission(content: @Composable (Boolean) -> Unit) {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    val prefs = remember { context.getSharedPreferences("contact_suggestions", Context.MODE_PRIVATE) }
+    LaunchedEffect(Unit) {
+        if (!granted && !prefs.getBoolean("asked", false)) {
+            prefs.edit().putBoolean("asked", true).apply()
+            request.launch(Manifest.permission.READ_CONTACTS)
+        }
+    }
     content(granted)
     if (!granted) TextButton(onClick = { request.launch(Manifest.permission.READ_CONTACTS) }) {
         MeadowAction(MeadowGlyph.ACCOUNTS, "Suggest from contacts")
@@ -37,18 +44,33 @@ internal fun RecipientField(label: String, value: String, contacts: Boolean, cha
     var focused by remember { mutableStateOf(false) }
     val start = value.lastIndexOfAny(charArrayOf(',', ';')) + 1
     val term = value.substring(start).trim()
-    var matches by remember(term, contacts, focused) { mutableStateOf(emptyList<Pair<String,String>>()) }
-    LaunchedEffect(term, contacts, focused) {
-        if (contacts && focused && term.length >= 2) {
+    TextField(value, change, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        colors = draftFieldColors(), label = { Text(label) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+    ContactMatches(term, contacts && focused) { email ->
+        change(value.take(start) + (if (start > 0) " " else "") + email + ", ")
+    }
+}
+
+@Composable
+internal fun draftFieldColors() = TextFieldDefaults.colors(
+    focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+    unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+    unfocusedIndicatorColor = MaterialTheme.colorScheme.outlineVariant,
+)
+
+@Composable
+internal fun ContactMatches(term: String, contacts: Boolean, select: (String) -> Unit) {
+    val context = LocalContext.current
+    var matches by remember(term, contacts) { mutableStateOf(emptyList<Pair<String,String>>()) }
+    LaunchedEffect(term, contacts) {
+        if (contacts && term.length >= 2) {
             delay(180)
             matches = withContext(Dispatchers.IO) { findEmails(context, term) }
         }
     }
-    TextField(value, change, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
-        label = { Text(label) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
     matches.forEach { (name, email) ->
         DestinationRow(name.ifBlank { email }, MeadowGlyph.ACCOUNTS, email.takeIf { name.isNotBlank() }) {
-            change(value.take(start) + (if (start > 0) " " else "") + email + ", ")
+            select(email)
         }
     }
 }
