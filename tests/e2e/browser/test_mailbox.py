@@ -423,6 +423,22 @@ def test_a_search_shows_what_it_finds_and_escape_leaves_it(page, world):
     clean(page)
 
 
+def test_a_search_counts_every_result_its_view_holds_not_only_those_the_page_has(page, app, world):
+    """A search is held as the core's view, which sends the page only the rows near the screen: its count is the view's."""
+    for i in range(160):
+        world.server.deliver(w.ADA, "INBOX", w.variant(RECEIPT, Message_ID=f"<quokka-{i}@example.test>", Subject=f"Quokka {i}"))
+    assert app.post("/api/refresh", {}).json["ok"]
+    app.settle()
+    opened(page)
+    box = page.get_by_role("combobox", name="Search")
+    box.fill("quokka")
+    box.press("Enter")
+    expect(page.locator("#listTitle")).to_have_text("Search")
+    expect(page.locator("#count")).to_have_text("160 results")
+    assert page.locator("#rows .row[data-key]").count() < 160
+    clean(page)
+
+
 def test_new_mail_comes_into_the_list_by_itself(page, app, world):
     opened(page)
     before = page.locator("#rows .row[data-key]").count()
