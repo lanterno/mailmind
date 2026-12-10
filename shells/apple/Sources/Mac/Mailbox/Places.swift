@@ -21,6 +21,16 @@ enum VirtualFolder: String, CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// The list a view of it names (`OpenViewBody`'s `list`).
+    var list: String {
+        switch self {
+        case .replyLater: "replylater"
+        case .waiting: "waiting"
+        case .snoozed: "snoozed"
+        case .muted: "muted"
+        }
+    }
+
     /// The SF Symbol for the page's icon.
     var symbol: String {
         switch self {
@@ -94,12 +104,13 @@ enum InboxTab: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    /// Whether a row is in the tab. A message you just opened stays put until you move on (`inTab`).
-    func keeps(_ row: API.FolderRow, opened: MailCopy?) -> Bool {
+    /// The tab a view of an Inbox is held to (`only`), which holds the copy open in the reader where it stands, so a
+    /// message just opened stays put until you move on.
+    var only: API.ViewTab {
         switch self {
-        case .all: true
-        case .needs: row.needsYou || MailCopy(row) == opened
-        case .unread: !row.seen || MailCopy(row) == opened
+        case .all: .everything
+        case .needs: .needsYou
+        case .unread: .unread
         }
     }
 }

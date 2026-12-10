@@ -67,22 +67,21 @@ struct MeadowListHead: View {
         }
     }
 
-    /// A tab with what it counts (`counts` in App.tsx): Needs you's in sunlight, Everything's only once it is read.
-    /// Unread is counted over the rows read, so with more rows to read it says "172+", as Everything does: the brief
-    /// beside it says every Inbox's unread, and a bare number here read as a different answer to the same question.
+    /// A tab with what it counts (`counts` in App.tsx), Needs you's in sunlight: each the whole list's, as the view of
+    /// the tab shown counts every tab, none until it has opened.
     private func tab(_ tab: InboxTab) -> MeadowTabs<InboxTab>.Tab {
-        let facts = mailbox.facts
-        let n: Int? = switch tab {
-        case .needs: facts.needs
-        case .all: mailbox.tab == .all ? (facts.total ?? app.list?.total) : nil
-        case .unread: facts.unread
-        }
-        let count = n.map { "\($0)\(Self.more(tab, hasMore: facts.hasMore) ? "+" : "")" }
-        return .init(value: tab, title: tab.title, count: count, sun: tab == .needs)
+        .init(value: tab, title: tab.title, count: Self.count(tab, mailbox.facts.counts), sun: tab == .needs)
     }
 
-    /// Whether a tab's count is of the rows read alone, with more to read.
-    static func more(_ tab: InboxTab, hasMore: Bool) -> Bool { hasMore && tab != .needs }
+    /// What a tab says it holds, as the view counts it.
+    static func count(_ tab: InboxTab, _ counts: API.ViewTabCounts?) -> String? {
+        let n: Int? = switch tab {
+        case .needs: counts?.needsYou
+        case .all: counts?.everything
+        case .unread: counts?.unread
+        }
+        return n.map(String.init)
+    }
 
     /// What the place is, in a sentence (`.lsub`), and how much it holds: either, both, or nil for neither.
     private func sentence(_ place: Place?) -> (about: String?, count: String?)? {
@@ -129,10 +128,10 @@ struct MeadowListHead: View {
         }
         guard let list = app.list, list.firstRowsAt != nil else { return nil }
         let facts = mailbox.facts
-        let n = facts.total ?? list.total
-        if app.place?.search != nil { return Words.count(n, more: facts.hasMore, noun: "result") }
+        let n = list.watchedTotal
+        if app.place?.search != nil { return Words.count(n, more: false, noun: "result") }
         let noun = mailbox.grouped ? "conversation" : "message"
-        return Words.count(n, more: facts.hasMore, noun: noun)
+        return Words.count(n, more: false, noun: noun)
             + (facts.syncing || facts.catchingUp ? " · reading the rest…" : "")
     }
 }
@@ -576,8 +575,7 @@ struct MeadowPaneBar: View {
     /// "3 of 120": the open message's place in the list, over a message.
     private var position: String? {
         guard message, let list = app.list, let at = list.chosenPosition else { return nil }
-        let total = mailbox.facts.total ?? list.total
-        return String(localized: "\(at + 1) of \(total)")
+        return String(localized: "\(at + 1) of \(list.total)")
     }
 
     /// One of the bar's buttons: its icon, its words while there is room, and its key while there is more.

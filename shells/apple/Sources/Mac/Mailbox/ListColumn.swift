@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// The list column: the place's head (its name, the Inbox's tabs, a search's scope, a lane's, the rows marked), its
-/// mail, a lane or the Document Hub, and "Load more" when there is more. The brief, in the pane beside the Inbox,
+/// mail, a lane or the Document Hub. The brief, in the pane beside the Inbox,
 /// leaves the Inbox’s list here; an answer and the Screener stand here. The search field is the top bar's
 /// (Mac/Meadow); what a person was last told, the palette, Move To, Save View and a sender's card float over the
 /// window (`WindowOverlays`).
@@ -37,17 +37,9 @@ struct MailboxColumn: View {
         } else if let lane = mailbox.lane {
             LaneColumn(mailbox: mailbox, model: lane)
         } else if let list = app.list {
-            VStack(spacing: 0) {
-                MailboxTable(list: list, mailbox: mailbox, chosen: mailbox.marked,
-                             showsAccount: app.listed?.showsAccount ?? true)
-                    .id(ObjectIdentifier(list))
-                if mailbox.facts.hasMore {
-                    Rectangle().fill(meadow.line).frame(height: 1)
-                    Button(app.place?.search != nil ? "Load more results" : "Load 200 more") { mailbox.readMore() }
-                        .meadowButton(.quiet, small: true)
-                        .padding(8)
-                }
-            }
+            MailboxTable(list: list, mailbox: mailbox, chosen: mailbox.marked,
+                         showsAccount: app.listed?.showsAccount ?? true)
+                .id(ObjectIdentifier(list))
         } else {
             ContentUnavailableView("Choose a mailbox", systemImage: "tray")
         }

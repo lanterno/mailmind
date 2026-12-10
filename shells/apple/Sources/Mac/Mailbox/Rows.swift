@@ -14,6 +14,22 @@ extension API.FolderRow {
                   threadId: hit.threadId, ts: nil, uid: hit.uid, when: hit.when)
     }
 
+    /// A row of a list held as the core's view: the contract's `MessageRow`, as the page reads it (`fromView`). Its
+    /// `sender` is the name, else the address, so a sender that is only an address has no name. A list in an order of
+    /// its own (a search's), whose rows say no day, is read `dated: false`, with no time.
+    init(_ row: API.ViewRow, dated: Bool = true) {
+        let sentTo = row.sentTo.map { API.Addressee(addr: $0.address, name: $0.name) }
+        self.init(account: row.account, action: row.action, bucket: row.bucket, commitmentWorthy: false,
+                  count: row.count, flagged: row.flagged, folder: row.folder,
+                  fromAddr: row.senderAddress.isEmpty ? nil : row.senderAddress,
+                  fromName: row.sender.isEmpty || row.sender == row.senderAddress ? nil : row.sender,
+                  hasAttach: row.attachment, isJunk: row.junk, key: row.key, needsYou: row.needsYou,
+                  replyWorthy: row.replyWorthy, safeToFile: false, seen: !row.unread, sentTo: sentTo,
+                  sentToMore: row.sentToMore, snippet: row.snippet, subject: row.subject, summary: row.summary,
+                  threadCount: row.threadCount, threadId: row.thread.isEmpty ? nil : row.thread,
+                  ts: dated && row.date != 0 ? row.date : nil, uid: row.uid, when: row.when)
+    }
+
     /// A snoozed message: `when` says when it wakes.
     init(_ row: API.SnoozedRow) {
         self.init(account: row.account, action: "", bucket: row.bucket, commitmentWorthy: row.commitmentWorthy,
