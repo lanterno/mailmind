@@ -247,14 +247,16 @@ def needing(items):
 def test_the_briefs_lists_hold_what_needs_you_once_a_conversation_and_what_is_safe_to_file(app, world):
     with_server_stopped(app, assessed(world, CONFIRM, 4, action="Confirm the table for four"),
                         assessed(world, LUNCH, 5, action="Say which day"), assessed(world, INVITE, 4),
-                        assessed(world, NEWSLETTER, 1, category="newsletter"), assessed(world, CI, 1, category="notification"))
+                        assessed(world, NEWSLETTER, 1, category="newsletter"), assessed(world, CI, 1, category="notification"),
+                        assessed(world, CLIENT, 1))
     items = app.get("/api/digest").json["items"]
     needs = opened(app, list="brief", brief="needs_you", first=0, count=20)
     assert held_as(rows_of(needs["batch"]), needing(items))
     assert len({(r["account"], r["thread"]) for r in rows_of(needs["batch"])}) == needs["total"] >= 2
     tidy = [it for it in items if it["safe_to_file"]]
     view = opened(app, list="brief", brief="safe_to_file", first=0, count=20)
-    assert view["total"] == len(tidy) and (view["total"] == 0 or held_as(rows_of(view["batch"]), tidy))
+    assert view["total"] == len(tidy) == 1
+    assert held_as(rows_of(view["batch"]), tidy)
 
 
 def test_a_briefs_list_hears_mail_filed_and_lets_it_go(app, world):
