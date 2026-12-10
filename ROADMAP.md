@@ -39,13 +39,15 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   `MAILMIND_INSTALL_KEY_FILE`'s file, and hayro's libraries decode a stranger's bytes with unsafe code (zune-jpeg's SIMD,
   zlib-rs, hayro-syntax). Once it has read its PDF, deny it the filesystem and the network: Landlock and seccomp with
   `setrlimit` on Linux, a deny-all sandbox profile on macOS.
-- **Step 5: the page on the core's views** · high value · effort L · [#90](https://github.com/lanterno/mailmind/issues/90) — A real
-  folder's list and All inboxes are the core's views now (`mm_app::ListView` over a `RowSource`, held by the server's
+- **Step 5: the page on the core's views** · high value · effort L · [#90](https://github.com/lanterno/mailmind/issues/90) — Every
+  list the page shows is the core's view now: a real folder and All inboxes, the views that aren't folders, a search
+  and the brief's lists (`mm_server::views::Of`; `mm_app::ListView` over a `RowSource`, held by the server's
   `views` behind `/api/view/open`, `visible`, `changed` and `close`, read by the page's `features/mailbox/listView.ts`;
   [docs/clients.md](docs/clients.md#step-5-the-page-on-the-cores-views)). The windowing and the hearing of a change
   are the contract's (`ListView::changed` sends only what moved, `ViewBatch::moved`), and so are the rows: `mm_app`'s
-  `MessageRow` (`ListView<MessageRow>`, made by `MessageRow::listed` from `Lists::held_rows`, as a session's own lists
-  make theirs), typed in the page by the contract's own TypeScript (`web/src/lib/core.ts`), so a field added to it
+  `MessageRow` (`ListView<MessageRow>`, made by `MessageRow::listed` from `Lists::held_rows`, `Lists::marked` and
+  `Digest::list`, and by `MessageRow::found` from `Search::placed`, as a session's own lists make theirs), typed in the
+  page by the contract's own TypeScript (`web/src/lib/core.ts`), so a field added to it
   reaches the page and the shells alike. They still reach the page over HTTP (`/api/view/*`), not through one of the
   contract's carriers (`mm_app::wire`). The page holds only the rows near the screen and says what shows as it scrolls (`MessageList`'s
   `onScreen`), each Inbox tab is a view of its own (`HeldList.only`, keeping the copy open in the reader, with every
@@ -54,9 +56,10 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   `sent`, `Outbox.tsx`), which still open it again, as the open's catch-up sync brings in the new copy. Left, in order:
   have the server read again the folder a draft, a sent message or a move put back lands in, so those too are heard;
   carry the views to the page through `wire`'s requests (opening a held list with its tab and kept copy, hearing a
-  change) rather than `/api/view/*`; then the other lists (the views that aren't folders, a search, the brief's lists, a conversation), the
-  commands (filing, flags, snooze: `mm-app` has none yet), the other screens, and the Mac app's lists (`Lists.swift`),
-  which still ask the routes.
+  change) rather than `/api/view/*`; then a conversation in the reader (`ConversationView`'s `useThread`, still read
+  whole through `/api/thread`: its rows would be `MessageRow`, which says nothing yet of whether a message was
+  answered, nor which is the one a reply answers, `reply_key`), the commands (filing, flags, snooze: `mm-app` has none
+  yet), the other screens, and the Mac app's lists (`Lists.swift`), which still ask the routes.
 
 ## The clients
 

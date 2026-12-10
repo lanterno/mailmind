@@ -208,11 +208,27 @@ What is built:
   Each App (each webmail person's) holds the last 16 views opened,
   and a window shows at most 500 rows. A view's id is counted from a place each run draws at random, so an id a page
   kept from before the server started again is not found rather than naming another list's view.
+- **Every other list the page shows is a view too** (`mm_server::views::Of`), its rows `MessageRow` as a folder's are.
+  The views that aren't folders (`list` `snoozed`, `muted`, `waiting` or `replylater`, over `account` or every
+  account) and the brief's lists (`list` `brief`: `needs_you`, `safe_to_file`, or a `topic` by its `label`, whose
+  copies the server reads from the brief as it is kept, asking the AI nothing) are a person's few marked
+  conversations, read whole as their routes read them (`Lists::marked`, `Digest::list`): their rows are held as the
+  list stood when the view opened or last heard a change. A row of Snoozed says when it wakes in place of when it came
+  (`when`), one of Waiting what it waits on and one of Reply later that it is to be replied to later, as their routes'
+  rows say; one of Muted, Waiting or Reply later stands for its whole conversation, by its latest message, as a muted
+  one reads as read. A search (`list` `search`, with `q`, `scope`, `account`, `thread` and `lane` as `/api/search`
+  reads them) takes its order whole as a folder does (`Search::order`, each result's copy by its row number, which
+  stays in the core) and reads each window by those places as the search still finds them (`Search::placed`), each
+  result the row a folder would list of its copy (`MessageRow::found`): a window holding a result filed off, or no
+  longer what it asks for, is not found until the view hears the change. A search the index won't read is refused in
+  its own words, which the page shows where its results would be. A search's rows and the brief's are in an order of
+  their own, so the page marks them by no day (`listView.byDate`), and a search counts every result its view holds.
 - **An Inbox tab is a view of its own.** `/api/view/open` takes `only` (`everything`, `needs_you` or `unread`), and the
   view holds just the rows that tab shows, in the list's order, with `counts` of what each tab holds as it opens. `keep`
   names the copy open in the reader: a tab holds it where it stands in the list though it no longer fits (read, or
   answered), so reading a mail in Unread doesn't pull it out from under you.
-- **The page holds only what its view holds** (`features/mailbox/listView.ts`, `data.ts`). `MessageList` draws the
+- **The page holds only what its view holds** (`features/mailbox/listView.ts`, `data.ts`), every list alike: no list
+  is read a page at a time through its route any more. `MessageList` draws the
   rows the view holds, with spacers for the rest at the rows' measured height, and as it scrolls says which rows are
   on screen (`onScreen`, by each row's place in `data-at`), once a frame. The view answers with the rows the page lacks
   and how much it now holds; the page lets go of the rest, and keeps the row on screen where it stood as rows come
@@ -235,8 +251,8 @@ What is built:
   move put back, which the view, hearing the change before that sync, would not yet see.
 
 What is left is ROADMAP's: the page's rows are `MessageRow`, but they reach it over its routes rather than through a
-carrier of the contract's (`wire`), and the other lists, the commands and the other screens still go through their
-routes.
+carrier of the contract's (`wire`); a conversation in the reader is still read whole through `/api/thread`; and the
+commands and the other screens still go through their routes.
 
 ## The six questions
 

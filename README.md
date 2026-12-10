@@ -167,9 +167,10 @@ and the AI provider you chose (Claude by default).
   **Unread**, each with its count of the whole folder; `j`/`k` walk the tab you're on, and the choice is
   remembered. A mail you're reading stays where it stood in its tab though it no longer fits it (read in Unread,
   say) until you move on.
-- **A long list scrolls whole.** A folder's list and All inboxes scroll through every row they hold, with no
-  "Load more": the page holds only the rows near the screen, and the server sends the rest as you scroll to them.
-  Marks outlive their rows scrolling out of sight, and the reader's "12 of 4,000" counts the whole list.
+- **A long list scrolls whole.** Every list scrolls through every row it holds, with no "Load more": a folder's,
+  All inboxes, Snoozed, Muted, Waiting and Reply later, a search's results and the brief's lists. The page holds only
+  the rows near the screen, and the server sends the rest as you scroll to them. Marks outlive their rows scrolling
+  out of sight, and the reader's "12 of 4,000" and a search's count of results count the whole list.
 - **A big folder opens at once.** The first time you open a folder, MailMind reads it in
   the background. The list waits a few seconds for it, then says "Reading this folder for
   the first time…" and fills in as it reads; a folder it couldn't read says so, with a
@@ -321,10 +322,8 @@ and the AI provider you chose (Claude by default).
   each Inbox as the check reads it. The server checks hourly. Expiry is independent of keep/block, so a kept
   sender can still age out. (`POST /api/rules` with `expire` and its `hours`, 0 to clear; `GET /api/rules/expiry`
   is the preview; `GET /api/rules` lists them.)
-- **Lists that heal.** A row leaves the list the moment you file it, the lists that aren't folders
-  (Snoozed, Muted, Waiting, Reply later) page with **Load 200 more** and a search with **Load more results**,
-  capped counts read honestly as `N+`, and switching accounts renders the folder rail from cache instead of
-  blanking on a live IMAP `LIST`.
+- **Lists that heal.** A row leaves the list the moment you file it, a list on screen takes what changed elsewhere
+  in place, and switching accounts renders the folder rail from cache instead of blanking on a live IMAP `LIST`.
 
 ### Search
 
