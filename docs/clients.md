@@ -269,6 +269,17 @@ What is built:
   `FLAG_NAMES`, `PRESETS`), which a test holds them to. The routes the page asked before (`/api/archive`,
   `/api/thread/*`, `/api/bulk/*`, `/api/seen`, `/api/flag`, `/api/snooze`, `/api/unsnooze`) stay, for the Mac and
   Android apps.
+- **The Mac app's window holds its lists as views too** (`shells/apple`'s `MailListModel`, over a `ListViewLink`
+  that `Lists.held` and `Lists.view` make for a place). A folder, All inboxes, the views that aren't folders and a
+  search each open a view (`Mailbox.held`), an Inbox tab one of its own (`InboxTab.only`), naming the copy open in
+  the reader (`keep`), and the tabs' counts, the list's count and the reader's "N of M" are the view's (`ListFacts`).
+  The table says which rows show (`setVisible`) and the model asks the view for them, one request at a time and of
+  those wanted meanwhile only the last, holding the rows near the screen by their places. A change heard
+  (`refresh`) takes what moved (`ViewBatch.moved`) with the rows the File verb took off at the click still left out
+  until the answer read after the server's says how they stand (`leave`, `stay`); a view gone, or a batch that would
+  leave rows missing, opens the list again at the window shown, as an account added or removed does (`reopen`).
+  Select All reads the rows it doesn't hold through views of its own, at most 500 rows each (`MailListModel.read`).
+  The lanes and the brief's lists are still read whole (`Lists.hits`), and the window's verbs still ask the routes.
 
 What is left is ROADMAP's: the page's rows are `MessageRow`, but they reach it over its routes rather than through a
 carrier of the contract's (`wire`), its commands go over HTTP rather than through one either, a conversation in the
