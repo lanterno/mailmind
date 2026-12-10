@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListSource, Route } from "../../app/route";
 import { copyId } from "../../lib/copy";
 import { cleanup, renderHook, testClient } from "../../lib/testing/renderHook";
-import type { ListPage } from "./data";
 import type { Held } from "./listView";
 import type { Row } from "./rows";
 
@@ -12,7 +11,7 @@ const A = "ada@example.test", B = "bo@example.test";
 // Where you are, what the server has answered, and what each verb was asked to do.
 const the = vi.hoisted(() => ({
   route: { source: null, opened: null } as Route,
-  pages: [] as ListPage[],
+  pages: [] as { rows: Row[] }[],
   held: null as Held | null,           // the list held as the core's view, where it is one: its rows are `pages`'
   asked: [] as unknown[],              // what the list was last asked for: its tab and the copy it keeps
   markedAs: new Map<string, Row>(),
@@ -44,7 +43,7 @@ vi.mock("./data", () => ({
     the.asked = asked.slice(2);
     return {
       rows: the.pages.flatMap((p) => p.rows), held: the.held, syncing: false, syncFailed: false, catchingUp: false, error: undefined,
-      isSuccess: true, isPending: false, isError: false, isFetching: false, hasMore: false, loadingMore: false, loadMore: vi.fn(), refetch: vi.fn(), show: vi.fn(), rowAt: the.rowAt,
+      isSuccess: true, isPending: false, isError: false, isFetching: false, refetch: vi.fn(), show: vi.fn(), rowAt: the.rowAt,
     };
   },
   useFolders: () => ({ data: the.folders }),
@@ -65,7 +64,7 @@ const row = (key: number, over: Partial<Row> = {}): Row => {
   };
   return { ...r, id: copyId(r) };
 };
-const listing = (...rows: Row[]) => [{ rows, hasMore: false, total: rows.length, syncing: false, syncFailed: false, catchingUp: false }];
+const listing = (...rows: Row[]) => [{ rows }];
 const inbox: ListSource = { kind: "folder", account: A, folder: "INBOX" };
 const lists: ListSource = { kind: "folder", account: A, folder: "Lists" };
 const message = (r: Row) => ({ kind: "message" as const, key: r.key, folder: r.folder, uid: r.uid });
@@ -362,7 +361,7 @@ describe("a list held as the core's view", () => {
   it("says where the row open is among every row of its list, not of those the page holds", async () => {
     const rows = holding(100, 150, 120, 4000);
     the.route = { source: lists, opened: message(rows[30]!) };
-    expect((await open()).result.place).toEqual({ at: 130, of: 4000, more: false });
+    expect((await open()).result.place).toEqual({ at: 130, of: 4000 });
   });
   it("opens the first row shown going down with nothing of the list open", async () => {
     const rows = holding(100, 150, 130, 4000, { folder: "Lists" });
@@ -390,11 +389,11 @@ describe("a list held as the core's view", () => {
     const opened = rows[10]!;
     the.route = { source: lists, opened: message(opened) };
     const r = await open();
-    expect(r.result.place).toEqual({ at: 10, of: 4000, more: false });
+    expect(r.result.place).toEqual({ at: 10, of: 4000 });
     holding(300, 100, 320, 4000, { folder: "Lists" });             // scrolled on: the page let go of it
     await r.rerender(undefined);
     expect(r.result.openRow).toBe(opened);
-    expect(r.result.place).toEqual({ at: 10, of: 4000, more: false });
+    expect(r.result.place).toEqual({ at: 10, of: 4000 });
     const next = row(9011, { at: 11, folder: "Lists" });
     the.rowAt.mockResolvedValue(next);
     await act(async () => r.result.move(1));

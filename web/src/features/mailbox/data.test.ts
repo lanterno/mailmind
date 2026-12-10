@@ -107,7 +107,7 @@ describe("a list", () => {
     expect(posted()).toEqual([["/api/view/open", { list: "folder", account: A, folder: "Lists", grouped: true, first: 0, count: 50 }]]);
     expect(asked()).toEqual([]);
     expect(r.result.rows.map((row) => [row.id, row.at])).toEqual([["1:10:INBOX", 0], ["2:20:INBOX", 1]]);
-    expect(r.result).toMatchObject({ syncing: true, syncFailed: false, catchingUp: false, hasMore: false });
+    expect(r.result).toMatchObject({ syncing: true, syncFailed: false, catchingUp: false });
     expect(r.result.held).toMatchObject({ view: 1, total: 2 });
   });
   it("opens an Inbox tab as a view of its own, which holds the copy open in the reader where it stands", async () => {
@@ -470,7 +470,7 @@ describe("a list", () => {
     await settled();
     expect(posted()).toEqual([["/api/view/open", { list: "muted", account: A, grouped: false, first: 0, count: 50 }]]);
     expect(asked()).toEqual([]);
-    expect(r.result).toMatchObject({ held: { view: 1, total: 1 }, hasMore: false });
+    expect(r.result).toMatchObject({ held: { view: 1, total: 1 } });
     expect(r.result.rows[0]).toMatchObject({ key: 1, at: 0 });
   });
   it("opens one over every account with no account named, and shows more as it scrolls rather than a page at a time", async () => {
@@ -480,7 +480,6 @@ describe("a list", () => {
     const { r, settled } = await listing({ kind: "across", folder: "__snoozed__" });
     await settled();
     expect(posted()[0]).toEqual(["/api/view/open", { list: "snoozed", grouped: false, first: 0, count: 50 }]);
-    expect(r.result.hasMore).toBe(false);
     await act(async () => r.result.show(80, 20));
     await waitFor(() => expect(r.result.rows).toHaveLength(200));
     expect(posted()[1]).toEqual(["/api/view/visible", { view: 1, first: 80, count: 20 }]);
@@ -548,7 +547,7 @@ describe("a search", () => {
   it("that the index can't read shows the server's words where its results would be", async () => {
     api.post.mockRejectedValue(new ApiError(400, { detail: "Unbalanced quote in the search" }));
     const r = await searching({ kind: "search", q: '"bills', account: A });
-    expect(r.result).toMatchObject({ rows: [], hasMore: false, error: "Unbalanced quote in the search" });
+    expect(r.result).toMatchObject({ rows: [], error: "Unbalanced quote in the search" });
   });
   it("that the server failed on is a failure, not an empty list", async () => {
     api.post.mockRejectedValue(new ApiError(502, {}));

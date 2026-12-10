@@ -1,7 +1,7 @@
-import type { InfiniteData, QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ListData, ListPage } from "../features/mailbox/data";
+import type { ListData } from "../features/mailbox/data";
 import type { Held } from "../features/mailbox/listView";
 import { cleanup, renderHook, testClient } from "../lib/testing/renderHook";
 
@@ -198,15 +198,10 @@ describe("what the stream says changed", () => {
 });
 
 describe("a folder's read finishing", () => {
-  const listOf = (...pages: Partial<ListPage>[]): ListData => ({
-    pageParams: pages.map((_, i) => i),
-    pages: pages.map((p) => ({ rows: [], hasMore: false, total: 0, syncing: false, syncFailed: false, catchingUp: false, ...p })),
-  });
   const heldOf = (sync: Partial<Held>): Held => ({
     view: 1, first: 0, count: 0, asked: { first: 0, count: 50 }, total: 0, rows: [], counts: null,
     syncing: false, syncFailed: false, catchingUp: false, ...sync,
   });
-  const pagesOf = (key: unknown[]) => (qc.getQueryData<ListData>(key) as InfiniteData<ListPage, number>).pages;
 
   it("reads the lists again when it went well", async () => {
     await open();
@@ -214,14 +209,6 @@ describe("a folder's read finishing", () => {
     expect(readKeys()).toContain("messages");
   });
   it("says it failed on that folder's list and stays, rather than read it again for as long as the server says no", async () => {
-    await open();
-    const key = ["messages", "folder", "a@example.test", "Lists", true];
-    qc.setQueryData(key, listOf({ syncing: true, catchingUp: true }, { syncing: false }));
-    await send("folder-synced", { account: "a@example.test", folder: "Lists", ok: false });
-    expect(pagesOf(key).map((p) => [p.syncing, p.catchingUp, p.syncFailed])).toEqual([[false, false, true], [false, false, false]]);
-    expect(qc.invalidateQueries).not.toHaveBeenCalled();
-  });
-  it("says so of a folder held as the core's view too", async () => {
     await open();
     const key = ["messages", "folder", "a@example.test", "Lists", true, ""];
     qc.setQueryData(key, heldOf({ syncing: true, catchingUp: true }));
