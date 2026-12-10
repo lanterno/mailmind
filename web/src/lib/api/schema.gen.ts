@@ -5304,13 +5304,17 @@ export interface components {
         /**
          * OpenViewBody
          * @description A list to hold as a view, a window at a time: one account's folder (`list` "folder", with `account` and `folder`) or
-         *     every account's Inbox (`list` "inboxes"), as one row a conversation when `grouped`; held to the rows one of the
+         *     every account's Inbox (`list` "inboxes"), as one row a conversation when `grouped`, held to the rows one of the
          *     Inbox's tabs shows when `only` names one, with the copy open in the reader (`keep`) held where it stands whatever
-         *     it is now; and, if it says, the rows it shows first, `count` of them from `first`, no more than 500.
+         *     it is now; a view that isn't a folder (`list` "snoozed", "muted", "waiting" or "replylater"), over `account` or,
+         *     with none, every account; what a search finds (`list` "search", with `q`, and `scope`, `account`, `thread` and
+         *     `lane` as `/api/search` reads them); or one of the brief's lists (`list` "brief", with `brief`, and a topic's
+         *     `label`); and, if it says, the rows it shows first, `count` of them from `first`, no more than 500.
          */
         OpenViewBody: {
             /** Account */
             account?: string | null;
+            brief?: components["schemas"]["ViewBrief"] | null;
             /** Count */
             count?: number | null;
             /** First */
@@ -5320,12 +5324,21 @@ export interface components {
             /** Grouped */
             grouped?: boolean | null;
             keep?: components["schemas"]["Copy"] | null;
+            /** Label */
+            label?: string | null;
+            /** Lane */
+            lane?: string | null;
             /**
              * List
              * @enum {string}
              */
-            list: "folder" | "inboxes";
+            list: "folder" | "inboxes" | "snoozed" | "muted" | "waiting" | "replylater" | "search" | "brief";
             only?: components["schemas"]["ViewTab"] | null;
+            /** Q */
+            q?: string | null;
+            scope?: components["schemas"]["SearchScope"] | null;
+            /** Thread */
+            thread?: string | null;
         };
         /**
          * Outbox
@@ -7406,6 +7419,12 @@ export interface components {
             /** View */
             view: number;
         };
+        /**
+         * ViewBrief
+         * @description Which of the brief's lists a view holds: what needs you, what is safe to file, or a topic the brief named.
+         * @enum {string}
+         */
+        ViewBrief: "needs_you" | "safe_to_file" | "topic";
         /** ViewChange */
         ViewChange: {
             /** Id */
@@ -7513,7 +7532,8 @@ export interface components {
          *     (`key`, `account`, `folder`, `uid`), who sent it (`sender`, their name or else their address, and
          *     `sender_address`) and the first people it went to (`sent_to`, and `sent_to_more`), its `subject` and
          *     `snippet`, when it came (`date`, seconds since 1970, 0 for none; `when`, as the list says it in the person's
-         *     zone), whether it is `unread`, `flagged`, has an `attachment` or is `junk`, its conversation (`thread`, empty
+         *     zone, or what a view that isn't a folder says in its place: when a snoozed message wakes, what a thread waits
+         *     on), whether it is `unread`, `flagged`, has an `attachment` or is `junk`, its conversation (`thread`, empty
          *     for none; `count`, how many of it the row stands for in this list; `thread_count`, how many it holds in every
          *     folder), what the AI's verdict asks (`needs_you`, `reply_worthy`, its next step `action` and its `summary`,
          *     each empty for none) and the Inbox's `bucket`. A conversation's row is its latest message, unread, flagged
