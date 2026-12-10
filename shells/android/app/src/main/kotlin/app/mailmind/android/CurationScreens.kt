@@ -51,10 +51,10 @@ internal fun RulesScreen(model: MailModel) {
             MailField(address, { address = it }, "Sender address or domain")
             Row {
                 TextButton(onClick = { model.changeRule(token, "keep") }, enabled = token.isNotBlank() && !model.busy) {
-                    Text("Keep")
+                    MeadowAction(MeadowGlyph.CHECK, "Keep")
                 }
                 TextButton(onClick = { model.changeRule(token, "block") }, enabled = token.isNotBlank() && !model.busy) {
-                    Text("Block")
+                    MeadowAction(MeadowGlyph.BLOCK, "Block")
                 }
             }
             MailField(hours, { hours = it }, "Shelf life in hours (0 clears)", KeyboardType.Number)
@@ -81,7 +81,7 @@ internal fun RulesScreen(model: MailModel) {
             items(tokens) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(it, Modifier.weight(1f))
-                    TextButton(onClick = { model.changeRule(it, "remove") }, enabled = !model.busy) { Text("Remove") }
+                    TextButton(onClick = { model.changeRule(it, "remove") }, enabled = !model.busy) { MeadowAction(MeadowGlyph.TRASH, "Remove") }
                 }
             }
         }
@@ -95,8 +95,8 @@ internal fun RulesScreen(model: MailModel) {
                         address = sender
                         hours = shelfLives.optInt(sender).toString()
                         scope.launch { list.animateScrollToItem(0) }
-                    }, enabled = !model.busy) { Text("Change") }
-                    TextButton(onClick = { model.changeRule(sender, "expire", 0) }, enabled = !model.busy) { Text("Clear") }
+                    }, enabled = !model.busy) { MeadowAction(MeadowGlyph.PEN, "Change") }
+                    TextButton(onClick = { model.changeRule(sender, "expire", 0) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.TRASH, "Clear") }
                 }
             }
         }
@@ -113,7 +113,7 @@ internal fun RulesScreen(model: MailModel) {
             Button(
                 onClick = { model.saveFilter(query.trim(), markRead, star) },
                 enabled = query.isNotBlank() && (markRead || star) && !model.busy,
-            ) { Text("Add filter") }
+            ) { MeadowAction(MeadowGlyph.SETTINGS, "Add filter") }
         }
         items(books?.objects("filters").orEmpty()) { filter ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -128,7 +128,7 @@ internal fun RulesScreen(model: MailModel) {
                 TextButton(
                     onClick = { model.removeFilter(filter.getString("id")) },
                     enabled = !model.busy,
-                ) { Text("Remove") }
+                ) { MeadowAction(MeadowGlyph.TRASH, "Remove") }
             }
         }
     }
@@ -149,7 +149,7 @@ internal fun RulesScreen(model: MailModel) {
             TextButton(
                 onClick = { model.changeRule(sender, "expire", duration) { shelfPreview = null } },
                 enabled = !model.busy,
-            ) { Text("Save shelf life") }
+            ) { MeadowAction(MeadowGlyph.CLOCK, "Save shelf life") }
         }
     }
 }
@@ -157,15 +157,15 @@ internal fun RulesScreen(model: MailModel) {
 @Composable
 internal fun Screener(model: MailModel) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        if (model.screener.isEmpty() && !model.busy) item { Text("No senders to review") }
+        if (model.screener.isEmpty() && !model.busy) item { MeadowEmpty(model.preferences.theme, MeadowGlyph.EYE, "No senders to review") }
         items(model.screener) { item ->
             val sender = item.string("from_addr")
             Text(item.string("from_name").ifBlank { sender }, style = MaterialTheme.typography.titleMedium)
             Text("$sender · ${item.optInt("count")} messages", style = MaterialTheme.typography.bodySmall)
             Row {
-                TextButton(onClick = { model.changeRule(sender, "keep") }, enabled = !model.busy) { Text("Keep") }
-                TextButton(onClick = { model.changeRule(sender, "block") }, enabled = !model.busy) { Text("Block") }
-                TextButton(onClick = { model.previewCleanup(sender) }, enabled = !model.busy) { Text("Preview cleanup") }
+                TextButton(onClick = { model.changeRule(sender, "keep") }, enabled = !model.busy) { MeadowAction(MeadowGlyph.CHECK, "Keep") }
+                TextButton(onClick = { model.changeRule(sender, "block") }, enabled = !model.busy) { MeadowAction(MeadowGlyph.BLOCK, "Block") }
+                TextButton(onClick = { model.previewCleanup(sender) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.EYE, "Preview cleanup") }
             }
             HorizontalDivider()
         }
@@ -181,9 +181,9 @@ internal fun Screener(model: MailModel) {
                 TextButton(
                     onClick = { model.cleanUp(preview) },
                     enabled = !model.busy && preview.optInt("sweep_count") > 0,
-                ) { Text("Move to Trash") }
+                ) { MeadowAction(MeadowGlyph.TRASH, "Move to Trash") }
             },
-            dismissButton = { TextButton(onClick = model::dismissCleanup) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = model::dismissCleanup) { MeadowAction(MeadowGlyph.CLOSE, "Cancel") } },
         )
     }
 }

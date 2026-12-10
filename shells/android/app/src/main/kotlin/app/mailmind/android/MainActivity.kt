@@ -109,23 +109,40 @@ private fun MailMindTheme(preferences: MailPreferences, content: @Composable () 
         else -> systemDark
     }
     val colors = if (dark) darkColorScheme(
-        primary = Color(0xFFA9C5EC), onPrimary = Color(0xFF142F4D),
-        primaryContainer = Color(0xFF344A57), onPrimaryContainer = Color(0xFFE0EDD9),
-        surface = Color(0xFF141E30), background = Color(0xFF141E30),
+        primary = Color(0xFFF0CB8B), onPrimary = Color(0xFF35270F),
+        primaryContainer = Color(0xFF4E3D24), onPrimaryContainer = Color(0xFFFFE6B9),
+        secondaryContainer = Color(0xFF303F48), onSecondaryContainer = Color(0xFFDFEDF0),
+        tertiary = Color(0xFFE7BA78), tertiaryContainer = Color(0xFF4F3C26), onTertiaryContainer = Color(0xFFFFE6BA),
+        background = Color(0xFF121A26), surface = Color(0xFF121A26),
+        surfaceContainerLow = Color(0xFF1A2533), surfaceContainer = Color(0xFF202C3A),
+        surfaceContainerHigh = Color(0xFF293646), surfaceVariant = Color(0xFF303D4A),
+        onSurface = Color(0xFFF4EDDC), onSurfaceVariant = Color(0xFFC9C0AF),
+        outline = Color(0xFF918777), outlineVariant = Color(0xFF414B54),
     ) else lightColorScheme(
-        primary = Color(0xFF2D4B70), onPrimary = Color.White,
-        primaryContainer = Color(0xFFE0EADB), onPrimaryContainer = Color(0xFF304A36),
-        surface = Color(0xFFFCF9F2), background = Color(0xFFFCF9F2),
-        surfaceVariant = Color(0xFFF0EADB), onSurface = Color(0xFF24221E),
+        primary = Color(0xFF344C3B), onPrimary = Color.White,
+        primaryContainer = Color(0xFFDFEBDA), onPrimaryContainer = Color(0xFF253E2D),
+        secondaryContainer = Color(0xFFE5EBE0), onSecondaryContainer = Color(0xFF303E35),
+        tertiary = Color(0xFF80561F), tertiaryContainer = Color(0xFFF4E4C4), onTertiaryContainer = Color(0xFF5C3C16),
+        surface = Color(0xFFF9F5EC), background = Color(0xFFF9F5EC),
+        surfaceContainerLow = Color(0xFFFFFDF7), surfaceContainer = Color(0xFFF1EADF),
+        surfaceContainerHigh = Color(0xFFF9EDD4), surfaceVariant = Color(0xFFF0EADB),
+        onSurface = Color(0xFF272620), onSurfaceVariant = Color(0xFF59574D),
+        outline = Color(0xFF817765), outlineVariant = Color(0xFFDDD2C0),
     )
+    val meadow = if (preferences.theme == "dusk") colors.copy(
+        surface = Color(0xFF241E26), background = Color(0xFF241E26),
+        surfaceContainerLow = Color(0xFF302732), surfaceContainer = Color(0xFF382D38),
+        surfaceContainerHigh = Color(0xFF44343D), outlineVariant = Color(0xFF564551),
+    ) else colors
     val palette = if (preferences.highContrast) {
-        if (dark) colors.copy(surface = Color.Black, background = Color.Black, onSurface = Color.White, onBackground = Color.White)
-        else colors.copy(surface = Color.White, background = Color.White, onSurface = Color.Black, onBackground = Color.Black)
-    } else if (preferences.theme == "dusk") {
-        colors.copy(surface = Color(0xFF2C2334), background = Color(0xFF2C2334))
-    } else {
-        colors
-    }
+        val surface = if (dark) Color.Black else Color.White
+        val ink = if (dark) Color.White else Color.Black
+        meadow.copy(
+            surface = surface, background = surface, onSurface = ink, onBackground = ink,
+            surfaceContainerLow = surface, surfaceContainer = surface, surfaceContainerHigh = surface,
+            onSurfaceVariant = ink, outline = ink, outlineVariant = ink,
+        )
+    } else meadow
     val view = LocalView.current
     val activity = LocalContext.current as? Activity
     SideEffect {
