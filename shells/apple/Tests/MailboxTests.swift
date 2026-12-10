@@ -329,6 +329,17 @@ final class MailboxVerbsTests: XCTestCase {
         XCTAssertEqual(app.selection.copy?.key, 2, "the reader moves on to the next row")
     }
 
+    /// A draft saved or a message sent opens the list on screen again, as the page's does: hearing a change starts no
+    /// sync, and the open's catch-up sync is what brings the new copy in.
+    func testMailWrittenOpensTheListAgainRatherThanHearingAChange() async {
+        let server = Fixture.server(grouped: false)
+        let app = await opened(server)
+        let (opens, heard) = (server.asked(API.Post.ViewOpen.path).count, server.asked(API.Post.ViewChanged.path).count)
+        app.mailbox.mailWritten()
+        await until { server.asked(API.Post.ViewOpen.path).count == opens + 1 }
+        XCTAssertEqual(server.asked(API.Post.ViewChanged.path).count, heard, "no change heard in its place")
+    }
+
     /// The gate and the paper trail are pages across the window only while no message is open: arriving at one closes
     /// the message left open in the place before, which would otherwise keep it in the list's room beside that message.
     /// A place with a list of its own beside the pane, a lane among them, leaves the message open as before.
