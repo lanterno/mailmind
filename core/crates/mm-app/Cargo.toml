@@ -12,6 +12,8 @@ publish.workspace = true
 ts = ["dep:ts-rs", "mm-kernel/ts"]
 
 [dependencies]
+# A search's results, which a list shows as rows of its own.
+mm-discovery.workspace = true
 mm-kernel.workspace = true
 # A list's rows as the Mailbox reads them, and what its verdict asks of a person: one row, whichever list it is in.
 mm-mailbox.workspace = true
