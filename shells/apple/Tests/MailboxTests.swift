@@ -340,6 +340,45 @@ final class MailboxVerbsTests: XCTestCase {
         XCTAssertEqual(server.asked(API.Post.ViewChanged.path).count, heard, "no change heard in its place")
     }
 
+    /// A message opened from the Unread tab keeps its row once it is read: the tab's view holds the copy open in the
+    /// reader where it stands as it hears the change. Once the reader moves on, the next change heard lets it go.
+    func testAMessageOpenedFromTheUnreadTabStaysUntilTheReaderMovesOn() async throws {
+        let inbox = FolderRows((1...5).map { Fixture.row($0, seen: false) })
+        let server = Fixture.server(grouped: false)
+        server.on("GET", API.Get.Messages.path) { asked in
+            let items = inbox.rows
+            return FakeServer.ok(API.MessagesAnswer.folderListing(API.FolderListing(
+                account: asked.query["account"], folder: asked.query["folder"] ?? "INBOX", grouped: false, hasMore: false,
+                items: items, offset: 0, ok: true, total: items.count)))
+        }
+        let app = MailApp()
+        app.mailbox.wire = server.wire
+        await app.mailbox.refresh()
+        app.mailbox.tab = .unread
+        app.place = .folder(account: Fixture.ada, folder: "INBOX")
+        await until { app.list?.total == 5 }
+        let list = try XCTUnwrap(app.list)
+        func hear(_ id: String) async {
+            var read = false
+            list.onceRead = { read = true }
+            app.heard(CoreEvent(id: id, name: "flags-changed", data: "{}"))
+            await until { read }
+        }
+
+        let first = try XCTUnwrap(list.copy(at: 0))
+        app.mailbox.chose([first])
+        inbox.read(first.key)
+        await hear("1")
+        XCTAssertEqual(list.total, 5, "read, it stays while it is open")
+        XCTAssertEqual(list.position(of: MailCopy(first)), 0)
+        XCTAssertEqual(app.mailbox.facts.counts?.unread, 4, "the tab counts it read")
+
+        app.mailbox.chose([try XCTUnwrap(list.copy(at: 1))])
+        await hear("2")
+        XCTAssertEqual(list.total, 4, "the reader moved on: it leaves the tab")
+        XCTAssertNil(list.position(of: MailCopy(first)))
+    }
+
     /// The gate and the paper trail are pages across the window only while no message is open: arriving at one closes
     /// the message left open in the place before, which would otherwise keep it in the list's room beside that message.
     /// A place with a list of its own beside the pane, a lane among them, leaves the message open as before.
@@ -1213,5 +1252,24 @@ private actor HeldRoute {
         free = true
         waiting.forEach { $0.resume() }
         waiting = []
+    }
+}
+
+/// The rows a test's folder lists, which it changes as the server would.
+private final class FolderRows: @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: [API.FolderRow]
+
+    init(_ rows: [API.FolderRow]) {
+        held = rows
+    }
+
+    var rows: [API.FolderRow] { lock.withLock { held } }
+
+    /// The message `key` read, as the server marks it once it is opened.
+    func read(_ key: Int) {
+        lock.withLock {
+            for index in held.indices where held[index].key == key { held[index].seen = true }
+        }
     }
 }
