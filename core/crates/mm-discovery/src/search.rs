@@ -11,7 +11,7 @@ use mm_kernel::zone::{self, Zone};
 use mm_kernel::{relative, verdict, when};
 use serde_json::{Map, Value, json};
 
-use crate::ports::{AccountNames, FolderRoles, Found, SearchIndex};
+use crate::ports::{AccountNames, FolderRoles, Found, SearchIndex, Searched};
 use crate::query::QuerySpec;
 
 pub const NO_SUBJECT: &str = "(no subject)";
@@ -121,6 +121,48 @@ impl Search {
             "generated": when::iso(now),
         }))
     }
+
+    /// Every result of `want`, whole, in the order its pages list them, as a shell holds a search as a view (#90): the
+    /// copy each result shows, by its row number, which stays in the core. Its limit and offset are not read. A query
+    /// the index won't take is refused, as its page is.
+    pub fn order(&self, want: &Asked) -> Result<Vec<i64>, Failure> {
+        let spec = QuerySpec::parse(&want.q, |wall| placed(&*self.zone, wall));
+        let apart: &[&str] = if want.lane { &LANE_LEAVES_OUT } else { &[] };
+        Ok(self
+            .index
+            .search_order(&spec, want.account.as_deref(), want.thread.as_deref(), apart, &*self.roles)?
+            .ok_or_else(|| Problem::refused("bad query"))?)
+    }
+
+    /// The results of `want` at `pks`, a part of its `order`, each the copy as it stands now and how long ago it came,
+    /// as its page says it. Not found where `want` no longer finds one of them (filed off where it looks, no longer what
+    /// it asks for, or on its way out): the search has changed since its order was taken, and is taken again.
+    pub fn placed(&self, want: &Asked, pks: &[i64]) -> Result<Vec<Listed>, Failure> {
+        let spec = QuerySpec::parse(&want.q, |wall| placed(&*self.zone, wall));
+        let apart: &[&str] = if want.lane { &LANE_LEAVES_OUT } else { &[] };
+        let at =
+            Searched { account: want.account.as_deref(), thread: want.thread.as_deref(), apart, roles: &*self.roles };
+        let now = self.clock.now();
+        self.index
+            .found(&spec, &at, pks)?
+            .ok_or_else(|| Problem::refused("bad query"))?
+            .into_iter()
+            .map(|row| match row {
+                Some(found) => {
+                    Ok(Listed { when: relative::rel_time(found.date_iso.as_deref(), now, &*self.zone), found })
+                }
+                None => Err(Problem::not_found("This list has changed since it opened.").into()),
+            })
+            .collect()
+    }
+}
+
+/// A search's result as a list shows it: the copy found, and how long ago it came as its page says it, in the person's
+/// zone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub found: Found,
+    pub when: String,
 }
 
 /// The first `n` characters.

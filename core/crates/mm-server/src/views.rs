@@ -1,21 +1,28 @@
-//! The page's lists held as the core's views (#90): `mm_app::ListView` over the Mailbox's lists, a window at a time.
+//! The page's lists held as the core's views (#90): `mm_app::ListView` over the app's lists, a window at a time.
 //!
 //! The page opens a list (`/api/view/open`), says which of its rows it shows (`/api/view/visible`) and lets it go
 //! (`/api/view/close`). The view decides what the page holds: the rows shown and a page of 50 on each side, and sends
 //! only those the page lacks, so a scroll inside what it holds asks nothing of the database. Each window is served on
 //! the request's thread, and its batch is the request's answer.
 //!
-//! A view's rows are those its route lists, each as the contract's row (`mm_app::MessageRow`, as a session's lists and
-//! the shells' send them, not the route's JSON), in the order the list had as the view opened (`Lists::open_held`), each
-//! conversation's included: mail that arrives while a view is open moves none of its rows until the view hears of it,
-//! and a window is read by those places (`Lists::held_rows`), each row as it stands now. When the event stream says
-//! the list may have changed, the page asks its view to hear it (`/api/view/changed`): the view takes its list's order
-//! again and sends only what moved (`ListView::changed`), the rows the page holds that the list still holds as they
-//! were, from their old places to their new ones, and the rows it lacks now. That goes in the answer, not on the
-//! stream, whose events carry ids and counts only. A window holding a row the list no longer has (filed off, or its
-//! whole conversation, or a conversation arriving mail joined to another, which goes on under the other's thread),
-//! asked before the view heard the change, is not found, and the page opens its list again. An App holds the last
-//! `HELD` views opened, and a view past them is gone: asked for, it is not found, and the page opens its list again.
+//! A list is one of three kinds (`Of`). A real folder or every account's Inbox, and a search, take their order as the
+//! view opens (`Lists::open_held`, `Search::order`) and read each window by those places, each row as it stands now
+//! (`Lists::held_rows`, `Search::placed`): mail that arrives while a view is open moves none of its rows until the view
+//! hears of it. The views that aren't folders (Snoozed, Muted, Waiting, Reply later) and the brief's lists are a
+//! person's few marked conversations, read whole as their routes read them (`Lists::marked`, `Digest::list`): their
+//! rows are held as the list stood when the view opened, or last heard a change. Every row is the contract's
+//! (`mm_app::MessageRow`, as a session's lists and the shells' send them, not a route's JSON), whichever list it is
+//! in: a search's result is one (`MessageRow::found`), and a row of Snoozed, Waiting or Reply later says in place of
+//! when it came what that list says of it (`Lists::marked`).
+//!
+//! When the event stream says the list may have changed, the page asks its view to hear it (`/api/view/changed`): the
+//! view takes its list again and sends only what moved (`ListView::changed`), the rows the page holds that the list
+//! still holds as they were, from their old places to their new ones, and the rows it lacks now. That goes in the
+//! answer, not on the stream, whose events carry ids and counts only. A window holding a row a list read by place no
+//! longer has (filed off, or its whole conversation, or a conversation arriving mail joined to another, which goes on
+//! under the other's thread), asked before the view heard the change, is not found, and the page opens its list again.
+//! An App holds the last `HELD` views opened, and a view past them is gone: asked for, it is not found, and the page
+//! opens its list again.
 //!
 //! A view's id is counted from a place each run draws at random, so an id a page kept from before the server started
 //! again names no view of this run (and is not found) rather than another list's.
@@ -24,8 +31,11 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use mm_app::{ListView, MessageRow, Refusal, RowSource, ViewBatch, ViewObserver};
+use mm_assistant::refusals::AiFailure;
+use mm_discovery::search::{Asked, Listed};
 use mm_kernel::errors::{Failure, Fault, Kind, Problem};
-use mm_mailbox::lists::{self, Held, HeldOrder, HeldRow, Only, Tab, TabCounts};
+use mm_mailbox::digest::{Brief, Copy};
+use mm_mailbox::lists::{self, Held, HeldOrder, HeldRow, Marked, Only, Tab, TabCounts};
 use mm_mailbox::ports::{Opened, Order};
 use serde_json::{Map, Value, json};
 
@@ -36,6 +46,28 @@ pub const HELD: usize = 16;
 
 /// The most rows a window may show: a tall screen's, many times over.
 pub const MOST_SHOWN: u32 = 500;
+
+/// What a view is of, which it takes again as it hears a change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Of {
+    /// One account's real folder, or every account's Inbox, as one row a conversation when `grouped`, held to the rows
+    /// one of the Inbox's tabs shows where `only` names one.
+    Held { list: Held, grouped: bool, only: Option<Only> },
+    /// A view that isn't a folder, over the account named or every account.
+    Marked { list: Marked, account: Option<String> },
+    /// What a search finds.
+    Search(Asked),
+    /// What needs you or is safe to file, or the brief's topic by its label.
+    Brief(BriefList),
+}
+
+/// One of the brief's lists, as the page names it: a topic by the label the brief gave it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BriefList {
+    NeedsYou,
+    SafeToFile,
+    Topic(String),
+}
 
 /// The views open on one App, oldest first.
 #[derive(Debug)]
@@ -49,16 +81,14 @@ struct Open {
     held: VecDeque<(u32, Arc<Kept>)>,
 }
 
-/// A view, what it last said, and the list it is of, which it takes the order of again as it hears a change, held to
-/// the tab it was opened as (`only`). `turn` keeps two requests on one view from taking each other's batch.
+/// A view, what it last said, and the list it is of, which it takes again as it hears a change. `turn` keeps two
+/// requests on one view from taking each other's batch.
 #[derive(Debug)]
 struct Kept {
     view: Arc<ListView<MessageRow>>,
     heard: Arc<Heard>,
     turn: Mutex<()>,
-    list: Held,
-    grouped: bool,
-    only: Option<Only>,
+    of: Of,
 }
 
 /// What a view said while one window was served: its batch, or why it had none.
@@ -80,12 +110,38 @@ impl ViewObserver<MessageRow> for Heard {
     }
 }
 
-/// A held list's rows, read through the App's lists in the order it took as it opened, each the contract's row
+/// A list as it was taken, which its windows are read from until it is taken again: a held list's order, a search's
+/// results by their row numbers, or a list read whole, its rows as they stood. Every row is the contract's
 /// (`MessageRow`), as every shell's list shows one.
+#[derive(Debug)]
+enum Taken {
+    Held { list: Held, order: Order },
+    Found { asked: Asked, pks: Vec<i64> },
+    Whole(Vec<MessageRow>),
+}
+
+impl Taken {
+    fn len(&self) -> u32 {
+        let n = match self {
+            Taken::Held { order, .. } => order.len(),
+            Taken::Found { pks, .. } => pks.len(),
+            Taken::Whole(rows) => rows.len(),
+        };
+        u32::try_from(n).unwrap_or(u32::MAX)
+    }
+}
+
+/// A list taken, how its sync went as it was, and with a tab how many rows each tab holds.
+struct Taking {
+    taken: Taken,
+    counts: Option<TabCounts>,
+    scan: Opened,
+}
+
+/// A list's rows, read through the App in the order it was taken in.
 struct Rows {
     app: Weak<App>,
-    list: Held,
-    order: Order,
+    taken: Taken,
     heard: Arc<Heard>,
 }
 
@@ -93,13 +149,93 @@ impl RowSource<MessageRow> for Rows {
     fn rows(&self, start: u32, end: u32) -> Result<Vec<MessageRow>, Refusal> {
         let app = self.app.upgrade().ok_or_else(|| Refusal::storage("the app has closed"))?;
         let (start, end) = (usize::try_from(start).unwrap_or(usize::MAX), usize::try_from(end).unwrap_or(usize::MAX));
-        let held = app.reading.lists.held_rows(&self.list, &self.order, start, end).map_err(|failure| {
+        let unread = |failure| {
             *lock(&self.heard.failure) = Some(failure);
             Refusal::storage("the list could not be read")
-        })?;
-        let grouped = self.order.grouped();
-        held.into_iter().map(|HeldRow { row, when }| MessageRow::listed(&row, grouped, when)).collect()
+        };
+        match &self.taken {
+            Taken::Held { list, order } => {
+                let held = app.reading.lists.held_rows(list, order, start, end).map_err(unread)?;
+                listed(held, order.grouped())
+            }
+            Taken::Found { asked, pks } => {
+                let found = app.discovery.search.placed(asked, cut(pks, start, end)).map_err(unread)?;
+                found.into_iter().map(|Listed { found, when }| MessageRow::found(&found, when)).collect()
+            }
+            Taken::Whole(rows) => Ok(cut(rows, start, end).to_vec()),
+        }
     }
+}
+
+/// The contract's rows of `held`, a list's rows as the Mailbox reads them, each standing for a whole conversation where
+/// the list is `grouped`.
+fn listed(held: Vec<HeldRow>, grouped: bool) -> Result<Vec<MessageRow>, Refusal> {
+    held.into_iter().map(|HeldRow { row, when }| MessageRow::listed(&row, grouped, when)).collect()
+}
+
+/// A list read whole, its rows the contract's: refused as a fault where one can't be (a copy with no key).
+fn whole(held: Vec<HeldRow>, grouped: bool) -> Result<Taking, Failure> {
+    let rows = listed(held, grouped).map_err(|_| Failure::from(Fault::new("RowUnlisted")))?;
+    Ok(Taking { taken: Taken::Whole(rows), counts: None, scan: Opened::Done })
+}
+
+/// The places from `start` up to `end`, held to the list's ends.
+fn cut<T>(all: &[T], start: usize, end: usize) -> &[T] {
+    let end = end.min(all.len());
+    &all[start.min(end)..end]
+}
+
+/// `of` taken as it stands now, held to `tab` where it is one of the Inbox's: as the view opens (`opening`), a
+/// folder's sync started as its route's first page starts it, and else with none started.
+fn take(app: &App, of: &Of, tab: Option<&Tab>, opening: bool) -> Result<Taking, Failure> {
+    Ok(match of {
+        Of::Held { list, grouped, .. } => {
+            let lists = &app.reading.lists;
+            let (HeldOrder { order, counts }, scan) = if opening {
+                let opening = lists.open_held(list, *grouped, tab)?;
+                (opening.order, opening.scan)
+            } else {
+                (lists.held_order(list, *grouped, tab)?, Opened::Done)
+            };
+            Taking { taken: Taken::Held { list: list.clone(), order }, counts, scan }
+        }
+        Of::Marked { list, account } => whole(app.reading.lists.marked(account.as_deref(), *list)?, list.grouped())?,
+        Of::Search(asked) if asked.q.is_empty() => whole(Vec::new(), false)?,
+        Of::Search(asked) => {
+            let pks = app.discovery.search.order(asked)?;
+            Taking { taken: Taken::Found { asked: asked.clone(), pks }, counts: None, scan: Opened::Done }
+        }
+        Of::Brief(list) => whole(app.reading.digest.list(&briefed(app, list)?)?, false)?,
+    })
+}
+
+/// The brief's list `list` names, a topic by the copies the brief kept for it: none where the brief has no topic of
+/// that label (or none is kept), which reads nothing of the AI.
+fn briefed(app: &App, list: &BriefList) -> Result<Brief, Failure> {
+    let label = match list {
+        BriefList::NeedsYou => return Ok(Brief::NeedsYou),
+        BriefList::SafeToFile => return Ok(Brief::SafeToFile),
+        BriefList::Topic(label) => label,
+    };
+    let kept = app.assistant.asking.briefing(false, false).map_err(|failure| match failure {
+        AiFailure::Failure(failure) => failure,
+        AiFailure::NotSent(_) => Fault::new("BriefNotRead").into(),
+    })?;
+    let groups = kept.get("groups").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let group = groups.iter().find(|g| g.get("label").and_then(Value::as_str) == Some(label.as_str()));
+    let messages = group.and_then(|g| g.get("messages")).and_then(Value::as_array).map(Vec::as_slice);
+    let copies = messages
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|m| {
+            Some(Copy {
+                key: m.get("key")?.as_i64()?,
+                folder: m.get("folder")?.as_str()?.to_owned(),
+                uid: m.get("uid")?.as_i64()?,
+            })
+        })
+        .collect();
+    Ok(Brief::Topic(copies))
 }
 
 impl Views {
@@ -110,32 +246,31 @@ impl Views {
         Ok(Views { open: Mutex::new(Open { next: u32::from_le_bytes(drawn), held: VecDeque::new() }) })
     }
 
-    /// Open `list` as a view, held to the rows `tab` shows if it names one, and serve its first window if one is given.
-    /// The answer names the view, how many rows the list has and how its sync went as it opened, as its route's first
-    /// page says, and with a tab how many rows each tab holds.
+    /// Open `of` as a view, held to the rows `keep` with its tab shows where it is one of the Inbox's, and serve its
+    /// first window if one is given. The answer names the view, how many rows the list has and how its sync went as it
+    /// opened, as its route's first page says, and with a tab how many rows each tab holds.
     pub fn open(
         &self,
         app: &Arc<App>,
-        list: Held,
-        grouped: bool,
-        tab: Option<Tab>,
+        of: Of,
+        keep: Option<lists::Kept>,
         shown: Option<(u32, u32)>,
     ) -> Result<Value, Failure> {
-        let opening = app.reading.lists.open_held(&list, grouped, tab.as_ref())?;
-        let lists = &app.reading.lists;
+        let tab = tab_of(&of, keep);
+        let opening = take(app, &of, tab.as_ref(), true)?;
+        let scan = opening.scan;
         let (kept, total, counts, batch) = first_served(
-            opening.order,
-            |HeldOrder { order, counts }| {
-                let total = u32::try_from(order.len()).unwrap_or(u32::MAX);
+            opening,
+            |Taking { taken, counts, .. }| {
+                let total = taken.len();
                 let heard = Arc::new(Heard::default());
-                let rows = Rows { app: Arc::downgrade(app), list: list.clone(), order, heard: heard.clone() };
+                let rows = Rows { app: Arc::downgrade(app), taken, heard: heard.clone() };
                 let view = ListView::serving(total, Box::new(rows), heard.clone());
-                let (list, only) = (list.clone(), tab.as_ref().map(|tab| tab.only));
-                let kept = Arc::new(Kept { view, heard, turn: Mutex::new(()), list, grouped, only });
+                let kept = Arc::new(Kept { view, heard, turn: Mutex::new(()), of: of.clone() });
                 let batch = shown.map(|(first, count)| serve(&kept, first, count)).transpose()?;
                 Ok((kept, total, counts, batch))
             },
-            || lists.held_order(&list, grouped, tab.as_ref()),
+            || take(app, &of, tab.as_ref(), false),
         )?;
         let id = {
             let mut open = lock(&self.open);
@@ -151,7 +286,7 @@ impl Views {
         answer.insert("ok".into(), json!(true));
         answer.insert("view".into(), json!(id));
         answer.insert("total".into(), json!(total));
-        match opening.scan {
+        match scan {
             Opened::Done => {}
             Opened::Syncing => _ = answer.insert("syncing".into(), json!(true)),
             Opened::SyncFailed => _ = answer.insert("sync_failed".into(), json!(true)),
@@ -173,17 +308,16 @@ impl Views {
         Ok(json!({"ok": true, "batch": serve(&kept, first, count)?}))
     }
 
-    /// The list the view is of may have changed: it takes the list's order again and answers what moved of the rows
-    /// the page holds (null when nothing did), and with a tab how many rows each tab holds now, holding `keep`, the
-    /// copy open in the reader now, where it stands (the reader may have moved on since the view opened). Not found
-    /// where the view is gone, or where the list keeps changing between taking its order and reading it.
+    /// The list the view is of may have changed: it takes the list again and answers what moved of the rows the page
+    /// holds (null when nothing did), and with a tab how many rows each tab holds now, holding `keep`, the copy open in
+    /// the reader now, where it stands (the reader may have moved on since the view opened). Not found where the view
+    /// is gone, or where the list keeps changing between taking its order and reading it.
     pub fn changed(&self, app: &Arc<App>, id: u32, keep: Option<lists::Kept>) -> Result<Value, Failure> {
         let kept = self.find(id)?;
-        let lists = &app.reading.lists;
-        let tab = kept.only.map(|only| Tab { only, keep });
-        let retake = || lists.held_order(&kept.list, kept.grouped, tab.as_ref());
+        let tab = tab_of(&kept.of, keep);
+        let retake = || take(app, &kept.of, tab.as_ref(), false);
         let (batch, counts) =
-            first_served(retake()?, |HeldOrder { order, counts }| Ok((hear(&kept, app, order)?, counts)), retake)?;
+            first_served(retake()?, |Taking { taken, counts, .. }| Ok((hear(&kept, app, taken)?, counts)), retake)?;
         let mut answer = Map::new();
         answer.insert("ok".into(), json!(true));
         answer.insert("batch".into(), batch);
@@ -207,6 +341,14 @@ impl Views {
     }
 }
 
+/// The Inbox's tab a held list is held to, with the copy open in the reader: none for any other list.
+fn tab_of(of: &Of, keep: Option<lists::Kept>) -> Option<Tab> {
+    match of {
+        Of::Held { only: Some(only), .. } => Some(Tab { only: *only, keep }),
+        _ => None,
+    }
+}
+
 fn gone() -> Failure {
     Problem::not_found("This list is no longer open.").into()
 }
@@ -216,8 +358,8 @@ fn counted(counts: TabCounts) -> Value {
     json!({"everything": counts.everything, "needs_you": counts.needs_you, "unread": counts.unread})
 }
 
-/// How many times opening a view takes its list's order again, where a row of it went (filed off, or expunged by the
-/// sync the open started) between taking the order and reading the first window.
+/// How many times opening a view takes its list again, where a row of it went (filed off, or expunged by the sync the
+/// open started) between taking it and reading the first window.
 const RETAKES: usize = 2;
 
 /// A view opened over `order` and its first window served (`open`). Where that window finds the list changed since
@@ -242,11 +384,11 @@ fn serve(kept: &Kept, first: u32, count: u32) -> Result<Value, Failure> {
     said(kept, |view| view.set_visible(first, count))
 }
 
-/// The list `kept` is of read again over `order`, taken now: what moved of what the page holds, or null when
-/// nothing did. Where its rows can't be read the view stays as it was.
-fn hear(kept: &Kept, app: &Arc<App>, order: Order) -> Result<Value, Failure> {
-    let total = u32::try_from(order.len()).unwrap_or(u32::MAX);
-    let rows = Rows { app: Arc::downgrade(app), list: kept.list.clone(), order, heard: kept.heard.clone() };
+/// The list `kept` is of read again as `taken` now: what moved of what the page holds, or null when nothing did.
+/// Where its rows can't be read the view stays as it was.
+fn hear(kept: &Kept, app: &Arc<App>, taken: Taken) -> Result<Value, Failure> {
+    let total = taken.len();
+    let rows = Rows { app: Arc::downgrade(app), taken, heard: kept.heard.clone() };
     said(kept, |view| view.changed(total, Box::new(rows)))
 }
 

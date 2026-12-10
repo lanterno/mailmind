@@ -24,6 +24,8 @@ pub struct Found {
     pub recipients: Option<String>,
     pub subject: Option<String>,
     pub date_iso: Option<String>,
+    /// Seconds since 1970 UTC, where it has a date.
+    pub ts: Option<i64>,
     pub snippet: Option<String>,
     pub seen: bool,
     pub flagged: bool,
@@ -58,6 +60,30 @@ pub trait SearchIndex: Send + Sync + fmt::Debug {
         apart: &[&str],
         roles: &dyn FolderRoles,
     ) -> Result<Option<Vec<Found>>, Fault>;
+    /// Every result `search` would page through, in its order: the copy each shows, by its row number. None for a
+    /// query the index rejects. The row numbers stay in the core, in the view that took them.
+    fn search_order(
+        &self,
+        spec: &QuerySpec,
+        account: Option<&str>,
+        thread: Option<&str>,
+        apart: &[&str],
+        roles: &dyn FolderRoles,
+    ) -> Result<Option<Vec<i64>>, Fault>;
+    /// Each of `pks` as it stands now, in their order, where `spec` still finds it as it looks `at`: None for one it no
+    /// longer finds (filed off where it looks, no longer what it asks for, or on its way out). None for a query the
+    /// index rejects.
+    fn found(&self, spec: &QuerySpec, at: &Searched<'_>, pks: &[i64]) -> Result<Option<Vec<Option<Found>>>, Fault>;
+}
+
+/// Where a search looks: the one account, the one conversation, the parts whose folders it leaves out, and which
+/// folder plays which part.
+#[derive(Clone, Copy, Debug)]
+pub struct Searched<'a> {
+    pub account: Option<&'a str>,
+    pub thread: Option<&'a str>,
+    pub apart: &'a [&'a str],
+    pub roles: &'a dyn FolderRoles,
 }
 
 /// A sender, as autocomplete offers one.

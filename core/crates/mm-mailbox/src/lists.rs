@@ -14,6 +14,9 @@ use crate::ports::{AccountBook, FolderSyncs, Opened, Order, Row, Standing, Store
 
 pub const INBOX: &str = "INBOX";
 
+/// How one of the views that aren't folders lists a row.
+type Item = fn(&Row, mm_kernel::seams::Moment, &dyn Zone) -> Value;
+
 /// The views that aren't folders, by the name the page gives each as its folder.
 const SNOOZED: &str = "__snoozed__";
 const MUTED: &str = "__muted__";
@@ -45,6 +48,24 @@ pub struct Paging {
 pub enum Held {
     Folder { account: String, folder: String },
     Inboxes,
+}
+
+/// A view that isn't a folder, which a shell holds whole as a view (`marked`): what is snoozed, the muted
+/// conversations, those waiting on someone's reply and those pinned to reply to later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marked {
+    Snoozed,
+    Muted,
+    Waiting,
+    ReplyLater,
+}
+
+impl Marked {
+    /// Whether each of its rows stands for a whole conversation, by its latest message: all but Snoozed, which lists
+    /// each message snoozed.
+    pub fn grouped(self) -> bool {
+        self != Marked::Snoozed
+    }
 }
 
 /// Which of a held list's rows it holds, as the Inbox's tabs ask: every one, those that need you, or those unread; and
@@ -169,9 +190,9 @@ impl Lists {
     pub fn messages_in(&self, account: Option<&str>, folder: &str, page: Paging) -> Result<Value, Failure> {
         match folder {
             SNOOZED => return self.snoozed_in(account, page),
-            MUTED => return self.view_in(account, page, MUTED, "muted", listing::muted_item),
-            WAITING => return self.view_in(account, page, WAITING, "waiting", listing::waiting_item),
-            REPLY_LATER => return self.view_in(account, page, REPLY_LATER, "replylater", listing::replylater_item),
+            MUTED => return self.view_in(account, page, Marked::Muted),
+            WAITING => return self.view_in(account, page, Marked::Waiting),
+            REPLY_LATER => return self.view_in(account, page, Marked::ReplyLater),
             _ => {}
         }
         let Some(account) = account else {
@@ -259,23 +280,17 @@ impl Lists {
         Ok(Value::Object(answer))
     }
 
-    /// Muted, Waiting or Reply Later: one row a thread, read whole and then cut to the page.
-    fn view_in(
-        &self,
-        account: Option<&str>,
-        page: Paging,
-        folder: &str,
-        marked: &str,
-        item: fn(&Row, mm_kernel::seams::Moment, &dyn Zone) -> Value,
-    ) -> Result<Value, Failure> {
-        let accounts = self.over(account)?;
-        let all = match folder {
-            MUTED => self.stored.muted(&accounts)?,
-            WAITING => self.stored.waiting(&accounts)?,
-            _ => self.stored.reply_later(&accounts)?,
-        };
+    /// Muted, Waiting or Reply Later: one row a thread, read whole (`marked_rows`) and then cut to the page.
+    fn view_in(&self, account: Option<&str>, page: Paging, marked: Marked) -> Result<Value, Failure> {
+        let all = self.marked_rows(account, marked)?;
         let total = all.len() as i64;
         let now = self.clock.now();
+        let (folder, flag, item): (_, _, Item) = match marked {
+            Marked::Snoozed => (SNOOZED, "snoozed", listing::snoozed_item),
+            Marked::Muted => (MUTED, "muted", listing::muted_item),
+            Marked::Waiting => (WAITING, "waiting", listing::waiting_item),
+            Marked::ReplyLater => (REPLY_LATER, "replylater", listing::replylater_item),
+        };
         let items: Vec<Value> = window(&all, page.offset, page.offset.saturating_add(page.limit))
             .iter()
             .map(|r| item(r, now, &*self.zone))
@@ -285,8 +300,53 @@ impl Lists {
         answer.insert("account".into(), json!(account));
         answer.insert("folder".into(), json!(folder));
         windowed(&mut answer, items, total, page.offset);
-        answer.insert(marked.into(), json!(true));
+        answer.insert(flag.into(), json!(true));
         Ok(Value::Object(answer))
+    }
+
+    /// A view that isn't a folder, whole, in its page's order, over the account named or every account where none is:
+    /// what a shell holds as a view of it (#90), as these lists are a person's few marked conversations, read whole as
+    /// their pages are. Each row says what the list says in place of when it came (when a snoozed message wakes, what a
+    /// thread waits on, that it is to be replied to later; a muted thread's, when it came), and a thread's is its
+    /// latest message standing for the whole conversation (`Marked::grouped`), read as its page reads it: as it is,
+    /// unread where it is, but a muted thread's, which counts as read whatever its flag says.
+    pub fn marked(&self, account: Option<&str>, marked: Marked) -> Result<Vec<HeldRow>, Failure> {
+        let rows = self.marked_rows(account, marked)?;
+        let now = self.clock.now();
+        let zone = &*self.zone;
+        Ok(rows
+            .into_iter()
+            .map(|mut row| {
+                let when = match marked {
+                    Marked::Snoozed => listing::wakes(&row, now, zone),
+                    Marked::Muted => listing::came(&row, now, zone),
+                    Marked::Waiting => listing::waiting_label(&row, now, zone),
+                    Marked::ReplyLater => listing::REPLY_LATER_LABEL.to_owned(),
+                };
+                if marked.grouped() {
+                    let unread = marked != Marked::Muted && !listing::truthy(listing::col(&row, "seen"));
+                    let sums = [
+                        ("cnt", listing::col(&row, "thread_count").clone()),
+                        ("unread", json!(unread)),
+                        ("any_flagged", listing::col(&row, "flagged").clone()),
+                        ("any_attach", listing::col(&row, "has_attach").clone()),
+                    ];
+                    row.extend(sums.map(|(name, value)| (name.to_owned(), value)));
+                }
+                HeldRow { row, when }
+            })
+            .collect())
+    }
+
+    /// A view that isn't a folder's rows, whole, as the store reads them.
+    fn marked_rows(&self, account: Option<&str>, marked: Marked) -> Result<Vec<Row>, Failure> {
+        let accounts = self.over(account)?;
+        Ok(match marked {
+            Marked::Snoozed => self.stored.snoozed_page(&accounts, i64::MAX, 0)?.rows,
+            Marked::Muted => self.stored.muted(&accounts)?,
+            Marked::Waiting => self.stored.waiting(&accounts)?,
+            Marked::ReplyLater => self.stored.reply_later(&accounts)?,
+        })
     }
 
     /// All messages in a conversation within an account, oldest to newest, each Message-ID once (so a Gmail copy
@@ -306,7 +366,7 @@ impl Lists {
     /// A held list opened: a folder's starts its sync as `messages_in`'s first page does, and the Inboxes' a first
     /// scan of any account still to have one, as `all_inboxes` does; then its order is taken as it stands, so mail
     /// that lands while it is held moves none of its rows. A view that isn't a folder (Snoozed and the rest) is
-    /// refused: it is read whole, not a window at a time.
+    /// refused here: it is held whole (`marked`).
     pub fn open_held(&self, list: &Held, grouped: bool, tab: Option<&Tab>) -> Result<Opening, Failure> {
         match list {
             Held::Folder { account, folder } => {

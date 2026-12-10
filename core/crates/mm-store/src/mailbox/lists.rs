@@ -405,7 +405,7 @@ impl StoredLists for Database {
                     c,
                     &format!(
                         "SELECT m.pk, m.message_key, m.uid, m.account, m.folder, m.from_addr, m.from_name, m.recipients, \
-                         m.subject, m.date_iso, m.snippet, m.seen, m.flagged, m.has_attach, m.is_junk, m.bucket, m.thread_id, \
+                         m.subject, m.date_iso, m.ts, m.snippet, m.seen, m.flagged, m.has_attach, m.is_junk, m.bucket, m.thread_id, \
                          z.until AS snoozed_until, s.importance, s.category, s.action \
                          FROM snoozes z CROSS JOIN messages m ON m.message_key=z.message_key AND m.folder=z.folder \
                          LEFT JOIN assessments s ON s.message_key=m.message_key \

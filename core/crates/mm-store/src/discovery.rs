@@ -4,13 +4,13 @@
 //! Injection-safe: the full-text column specs are fixed literals, every value is quoted for FTS5 (an embedded `"`
 //! doubled) and the whole MATCH string is one bound parameter; every other value is a bound parameter too.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
 use mm_assistant::ports::{AskIndex, AskRow};
 use mm_discovery::ports::{
-    ContactMail, Facts, FolderRoles, Found, Recent, Recipient, SearchIndex, Sender, Tally, ViewsStore,
+    ContactMail, Facts, FolderRoles, Found, Recent, Recipient, SearchIndex, Searched, Sender, Tally, ViewsStore,
 };
 use mm_discovery::query::{Clause, Kind, QuerySpec, Value as Said};
 use mm_discovery::search::first_copies;
@@ -200,6 +200,7 @@ fn found(r: &Row) -> rusqlite::Result<Found> {
         recipients: r.get("recipients")?,
         subject: r.get("subject")?,
         date_iso: r.get("date_iso")?,
+        ts: r.get("ts")?,
         snippet: r.get("snippet")?,
         seen: truth(r, "seen")?,
         flagged: truth(r, "flagged")?,
@@ -218,19 +219,16 @@ const COLUMNS: &str = "m.pk,m.message_key,m.uid,m.account,m.folder,m.from_addr,m
                        m.snippet,m.seen,m.flagged,m.has_attach,m.is_junk,m.bucket,m.thread_id,s.importance,s.category,\
                        s.action";
 
-/// What the search asked runs as, run: an error SQLite gives is the query's, which the index rejects. The copies in
-/// the folders playing the parts in `apart` are left out.
-#[allow(clippy::too_many_arguments)]
-fn search_in(
+/// What a search asks of each copy, as SQL: what it matches in the index, if it matches words, and the rest as ` AND`
+/// clauses with their parameters. The copies in the folders playing the parts in `apart` are left out.
+fn search_where(
     c: &Connection,
     spec: &QuerySpec,
     account: Option<&str>,
-    limit: i64,
-    offset: i64,
     thread: Option<&str>,
     apart: &[&str],
     roles: &dyn FolderRoles,
-) -> rusqlite::Result<Vec<Found>> {
+) -> rusqlite::Result<(Option<String>, String, Vec<Sql>)> {
     let (matched, wheres, mut params) = to_sql(spec);
     let mut wheres = visible(wheres);
     // On its way out by a queued move.
@@ -249,6 +247,23 @@ fn search_in(
         params.extend(apart_params);
     }
     let where_sql: String = wheres.iter().map(|w| format!(" AND {w}")).collect();
+    Ok((matched, where_sql, params))
+}
+
+/// What the search asked runs as, run: an error SQLite gives is the query's, which the index rejects. The copies in
+/// the folders playing the parts in `apart` are left out.
+#[allow(clippy::too_many_arguments)]
+fn search_in(
+    c: &Connection,
+    spec: &QuerySpec,
+    account: Option<&str>,
+    limit: i64,
+    offset: i64,
+    thread: Option<&str>,
+    apart: &[&str],
+    roles: &dyn FolderRoles,
+) -> rusqlite::Result<Vec<Found>> {
+    let (matched, where_sql, params) = search_where(c, spec, account, thread, apart, roles)?;
     let (in_all, in_all_params) = in_folders_playing(c, roles, &["all"])?;
     match matched {
         Some(matched) => {
@@ -295,6 +310,35 @@ fn search_in(
     }
 }
 
+/// Each of `pks` the search asked still finds, as it stands now, in their order: None for one it no longer finds
+/// (filed off where it looks, read where it asks for unread mail, or on its way out).
+fn found_in(c: &Connection, spec: &QuerySpec, at: &Searched<'_>, pks: &[i64]) -> rusqlite::Result<Vec<Option<Found>>> {
+    let (matched, where_sql, params) = search_where(c, spec, at.account, at.thread, at.apart, at.roles)?;
+    let among = placeholders(pks.len());
+    let values = pks.iter().map(|pk| Sql::Integer(*pk));
+    let read: Vec<Found> = match matched {
+        Some(matched) => {
+            let sql = format!(
+                "SELECT {COLUMNS} FROM msg_fts JOIN messages m ON m.pk=msg_fts.rowid \
+                 LEFT JOIN assessments s ON s.message_key=m.message_key \
+                 WHERE msg_fts MATCH ? AND m.pk IN ({among}){where_sql}"
+            );
+            let all: Vec<Sql> = std::iter::once(Sql::Text(matched)).chain(values.clone()).chain(params).collect();
+            c.prepare(&sql)?.query_map(params_from_iter(all), found)?.collect::<Result<_, _>>()?
+        }
+        None => {
+            let sql = format!(
+                "SELECT {COLUMNS} FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
+                 WHERE m.pk IN ({among}){where_sql}"
+            );
+            let all: Vec<Sql> = values.chain(params).collect();
+            c.prepare(&sql)?.query_map(params_from_iter(all), found)?.collect::<Result<_, _>>()?
+        }
+    };
+    let mut by: HashMap<i64, Found> = read.into_iter().map(|f| (f.pk, f)).collect();
+    Ok(pks.iter().map(|pk| by.remove(pk)).collect())
+}
+
 /// Discovery's view of the database.
 pub struct DiscoveryStore {
     db: Arc<Database>,
@@ -325,6 +369,30 @@ impl SearchIndex for DiscoveryStore {
         roles: &dyn FolderRoles,
     ) -> Result<Option<Vec<Found>>, Fault> {
         self.db.read(|c| Ok(search_in(c, spec, account, limit, offset, thread, apart, roles).ok()))
+    }
+
+    fn search_order(
+        &self,
+        spec: &QuerySpec,
+        account: Option<&str>,
+        thread: Option<&str>,
+        apart: &[&str],
+        roles: &dyn FolderRoles,
+    ) -> Result<Option<Vec<i64>>, Fault> {
+        // Every page at once: the same read, so the same order.
+        let every = i64::from(u32::MAX);
+        self.db.read(|c| {
+            Ok(search_in(c, spec, account, every, 0, thread, apart, roles)
+                .ok()
+                .map(|found| found.into_iter().map(|f| f.pk).collect()))
+        })
+    }
+
+    fn found(&self, spec: &QuerySpec, at: &Searched<'_>, pks: &[i64]) -> Result<Option<Vec<Option<Found>>>, Fault> {
+        if pks.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        self.db.read(|c| Ok(found_in(c, spec, at, pks).ok()))
     }
 }
 

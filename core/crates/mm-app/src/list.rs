@@ -11,11 +11,13 @@
 
 use std::sync::{Arc, Mutex, Weak, mpsc};
 
+use mm_discovery::ports::Found;
 use mm_kernel::addressees::FIRST as SENT_TO;
 use mm_kernel::{MessageKey, Refusal};
 use mm_mailbox::listing::{self, SNIPPET_CHARS};
 use mm_mailbox::ports::Row;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::{Inner, Job, Runner, lock};
 
@@ -55,8 +57,9 @@ pub struct MessageRow {
     /// Seconds since 1970 UTC; 0 when the message has no date. The shell formats it.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub date: i64,
-    /// How long ago it came, as the list says it in the person's zone (`12m ago`, `yesterday`, `Oct 05`). Empty in a
-    /// session's own list, which knows no clock or zone: its shell formats `date`.
+    /// How long ago it came, as the list says it in the person's zone (`12m ago`, `yesterday`, `Oct 05`), or what a
+    /// view that isn't a folder says in its place (`wakes tomorrow`, `Sent 3d ago · no reply`, `Reply later`). Empty in
+    /// a session's own list, which knows no clock or zone: its shell formats `date`.
     pub when: String,
     /// In a conversation's row, whether any of it is unread, flagged or has a file.
     pub unread: bool,
@@ -134,6 +137,35 @@ impl MessageRow {
             summary: text("summary").chars().take(listing::SUMMARY_CHARS).collect(),
             bucket: Some(text("bucket")).filter(|bucket| !bucket.is_empty()).map(str::to_owned),
         })
+    }
+
+    /// The row a list shows of a search's result (`mm_discovery::search::Search::placed`): a copy of its own, read as
+    /// `listed` reads one a folder lists, with `when` as the search's page says it. A result says nothing of its
+    /// conversation's size or of the AI's summary, so its row says it stands for itself and shows none. Refused where
+    /// the copy has no key.
+    pub fn found(found: &Found, when: String) -> Result<MessageRow, Refusal> {
+        let mut row = Row::new();
+        let mut put = |name: &str, value: Value| _ = row.insert(name.to_owned(), value);
+        put("message_key", json!(found.key));
+        put("uid", json!(found.uid));
+        put("account", json!(found.account));
+        put("folder", json!(found.folder));
+        put("from_addr", json!(found.from_addr));
+        put("from_name", json!(found.from_name));
+        put("recipients", json!(found.recipients));
+        put("subject", json!(found.subject));
+        put("snippet", json!(found.snippet));
+        put("ts", json!(found.ts));
+        put("seen", json!(found.seen));
+        put("flagged", json!(found.flagged));
+        put("has_attach", json!(found.has_attach));
+        put("is_junk", json!(found.is_junk));
+        put("bucket", json!(found.bucket));
+        put("thread_id", json!(found.thread_id));
+        put("importance", json!(found.importance));
+        put("category", json!(found.category));
+        put("action", json!(found.action));
+        MessageRow::listed(&row, false, when)
     }
 }
 
