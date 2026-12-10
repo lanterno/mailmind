@@ -429,6 +429,13 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
 
     fun summarize(copy: Copy) = withMail({ summarize(copy).string("tldr") }) { summary = it }
 
+    fun prepareReply(copy: Copy) {
+        if (preferences.prepareReplies && reader?.first?.copy == copy && !busy) withMail({ prepareReply(copy) }) {}
+    }
+
+    fun providerModels(provider: String, ready: (List<String>) -> Unit) =
+        withMail({ providerModels(provider) }, finished = ready)
+
     fun loadAiSettings() = withMail({ aiSettings() }) { aiSettings = it }
 
     fun saveAiSettings(settings: AiSettings, key: String, finished: () -> Unit) = withMail({
@@ -436,6 +443,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         aiSettings()
     }) {
         aiSettings = it
+        preferences = preferences.copy(prepareReplies = it.enabled && "draft_ahead" in it.routines)
         notice = "AI settings saved."
         finished()
     }

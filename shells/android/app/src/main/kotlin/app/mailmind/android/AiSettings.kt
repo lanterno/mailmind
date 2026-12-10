@@ -52,6 +52,7 @@ internal fun AiSettingsScreen(model: MailModel, back: () -> Unit) {
     val loaded = model.aiSettings
     var settings by remember(loaded) { mutableStateOf(loaded) }
     var key by remember { mutableStateOf("") }
+    var available by remember { mutableStateOf<List<String>?>(null) }
     var choosing by remember { mutableStateOf(false) }
 
     Header("AI settings", back)
@@ -74,6 +75,9 @@ internal fun AiSettingsScreen(model: MailModel, back: () -> Unit) {
             }
             TextButton(onClick = { choosing = true }) { Text(aiProviders[draft.provider] ?: "Choose a provider") }
             MailField(draft.model, { settings = draft.copy(model = it) }, "Model (optional)")
+            TextButton(onClick = { model.providerModels(draft.provider) { available = it } }, enabled = !model.busy) {
+                Text("Choose available model")
+            }
             if (draft.provider in listOf("local", "compatible")) {
                 MailField(draft.url, { settings = draft.copy(url = it) }, "Server URL")
             }
@@ -102,6 +106,10 @@ internal fun AiSettingsScreen(model: MailModel, back: () -> Unit) {
             model.saveAiSettings(draft, key) { key = ""; back() }
         }, enabled = !model.busy) { MeadowAction(MeadowGlyph.CHECK, "Save settings") }
     }
+    available?.let { models -> Picker("Available models", { available = null }) {
+        if (models.isEmpty()) Text("No models returned by the provider.")
+        for (name in models) TextButton(onClick = { settings = draft.copy(model = name); available = null }) { Text(name) }
+    } }
     if (choosing) Picker("AI provider", { choosing = false }) {
         for ((id, title) in aiProviders) {
             TextButton(onClick = {

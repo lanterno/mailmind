@@ -203,6 +203,12 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
     fun composePreview(text: String): String =
         post("/api/compose/preview", JSONObject().put("text", text)).getString("html")
 
+    fun prepareReply(copy: Copy) = get("/api/ai/draft-ahead", copy.query())
+    fun providerModels(provider: String): List<String> {
+        val models = get("/api/ai/models", mapOf("provider" to provider)).getJSONArray("models")
+        return List(models.length()) { models.getString(it) }
+    }
+
     fun draftReply(copy: Copy, account: String): String =
         get("/api/ai/draft-ahead", copy.query() + ("peek" to 1)).string("body").ifBlank {
             post("/api/ai/draft-reply", copy.body().put("account", account)).getString("body")

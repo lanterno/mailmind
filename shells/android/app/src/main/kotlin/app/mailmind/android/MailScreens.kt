@@ -667,6 +667,10 @@ private fun ConnectAccount(model: MailModel, back: () -> Unit, connected: () -> 
 
 @Composable
 private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
+    LaunchedEffect(row.copy) {
+        delay(1500)
+        model.prepareReply(row.copy)
+    }
     var actions by remember { mutableStateOf(false) }
     var snoozing by remember { mutableStateOf(false) }
     var addingTask by remember { mutableStateOf(false) }

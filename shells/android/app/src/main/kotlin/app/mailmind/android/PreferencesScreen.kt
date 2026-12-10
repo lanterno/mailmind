@@ -45,12 +45,13 @@ internal data class MailPreferences(
     val quietFrom: String = "22:00",
     val quietUntil: String = "07:00",
     val undoSendSeconds: Int = 0,
+    val prepareReplies: Boolean = false,
 ) {
     constructor(prefs: JSONObject) : this(
         prefs.getString("theme"), prefs.getBoolean("high_contrast"), prefs.getString("density"),
         prefs.getString("read_font"), prefs.getString("read_size"), prefs.getString("read_width"),
         prefs.getBoolean("conversations"), prefs.getBoolean("notify_new_mail"), prefs.getBoolean("quiet_hours"),
-        prefs.getString("quiet_from"), prefs.getString("quiet_until"), prefs.getInt("undo_send_seconds"),
+        prefs.getString("quiet_from"), prefs.getString("quiet_until"), prefs.getInt("undo_send_seconds"), prefs.optBoolean("draft_ahead") && prefs.optBoolean("ai_enabled"),
     )
 
     fun body(): JSONObject = JSONObject()
