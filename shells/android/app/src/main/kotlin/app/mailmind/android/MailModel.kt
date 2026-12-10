@@ -215,13 +215,28 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         foreground = active
     }
 
-    fun readNotification(target: NotificationTarget) = withMail({
-        val row = notificationRow(target.account, target.folder, target.uid)
-        row to open(row.copy)
-    }) {
+    fun readNotification(target: NotificationTarget) = openReader {
+        notificationRow(target.account, target.folder, target.uid)
+    }
+
+    var inlineDocument by mutableStateOf<FormattedDocument?>(null)
+        private set
+
+    private fun openReader(resolve: MailClient.() -> MailRow) = withMail({
+        val row = resolve()
+        val body = open(row.copy)
+        val seen = row.seen || runCatching { mark(row.copy, true) }.isSuccess
+        val document = if (body.hasHtml) runCatching {
+            FormattedDocument(formatted(row.copy, body.imagesAllowed), row.subject, body.imagesAllowed)
+        }.getOrNull() else null
+        Triple(row.copy(seen = seen), body, document)
+    }) { (row, body, document) ->
         formatted = null
+        inlineDocument = document
         summary = null
-        reader = it
+        reader = row to body
+        page = page.copy(rows = page.rows.map { if (it.copy == row.copy) row else it })
+        if (!row.seen) problem = "The message opened, but could not be marked as read."
     }
 
     fun more() {
@@ -303,11 +318,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         if (draft) {
             withMail({ resume(row.copy, UUID.randomUUID().toString()) }) { composition = it }
         } else {
-            withMail({ open(row.copy) }) {
-                formatted = null
-                summary = null
-                reader = row to it
-            }
+            openReader { row }
         }
     }
 
@@ -440,14 +451,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         notice = "RSVP queued in Outbox."
     }
 
-    fun readSource(source: JSONObject) = withMail({
-        val copy = Copy(source)
-        source(copy, source.string("account")) to open(copy)
-    }) {
-        formatted = null
-        summary = null
-        reader = it
-    }
+    fun readSource(source: JSONObject) = openReader { source(Copy(source), source.string("account")) }
 
     fun loadThread(row: MailRow, after: () -> Unit) = withMail({ thread(row) }) {
         thread = it
@@ -455,6 +459,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun closeReader() {
+        inlineDocument = null
         formatted = null
         reader = null
     }
@@ -536,7 +541,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         if (star) star(row.copy, !row.flagged) else mark(row.copy, !row.seen)
     }) {
         val updated = if (star) row.copy(flagged = !row.flagged) else row.copy(seen = !row.seen)
-        reader = reader?.let { updated to it.second }
+        reader = reader?.let { if (it.first.copy == row.copy) updated to it.second else it }
         page = page.copy(rows = page.rows.map { if (it.copy == row.copy) updated else it })
     }
 
@@ -602,7 +607,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun filed(row: MailRow) {
-        closeReader()
+        if (reader?.first?.copy == row.copy) closeReader()
         page = page.copy(rows = page.rows.filterNot { it.copy == row.copy })
         undoAvailable = true
     }
@@ -614,7 +619,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
 
     fun compose(mode: String = "new") {
         val opened = reader.takeUnless { mode == "new" }
-        val account = opened?.first?.account ?: accounts.firstOrNull { !it.disabled }?.email ?: return
+        val account = opened?.first?.account ?: folderAccount?.takeIf { id -> accounts.any { it.email == id && !it.disabled } } ?: accounts.firstOrNull { !it.disabled }?.email ?: return
         val reply = mode == "reply" || mode == "replyall"
         val subject = opened?.first?.subject.orEmpty()
         val mail = opened?.second

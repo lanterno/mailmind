@@ -50,6 +50,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextField
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
@@ -192,7 +194,7 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                         if (maxWidth >= 720.dp && opened != null) {
                             Row(Modifier.fillMaxSize()) {
                                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                                    Inbox(model)
+                                    Inbox(model) { section = it }
                                 }
                                 Column(Modifier.weight(1.25f).fillMaxHeight()) {
                                     Reader(model, opened.first, opened.second)
@@ -201,7 +203,7 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                         } else if (opened != null) {
                             Reader(model, opened.first, opened.second)
                         } else {
-                            Inbox(model)
+                            Inbox(model) { section = it }
                         }
                     }
                 }
@@ -218,30 +220,24 @@ private enum class MailDestination(val route: String, val label: String, val gly
 
 @Composable
 private fun MailNavigation(section: String, visible: Boolean, navigate: (String) -> Unit, content: @Composable () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val rail = visible && maxWidth >= 600.dp
-        Row(Modifier.fillMaxSize()) {
-            if (rail) NavigationRail {
-                for (destination in MailDestination.entries) NavigationRailItem(
-                    selected = section == destination.route, onClick = { navigate(destination.route) },
-                    icon = { MeadowIcon(destination.glyph) }, label = { Text(destination.label) },
-                )
-            }
-            Column(Modifier.weight(1f)) {
-                Column(Modifier.weight(1f)) { content() }
-                if (visible && !rail) NavigationBar(windowInsets = androidx.compose.foundation.layout.WindowInsets(0)) {
-                    for (destination in MailDestination.entries) NavigationBarItem(
-                        selected = section == destination.route, onClick = { navigate(destination.route) },
-                        icon = { MeadowIcon(destination.glyph) }, label = { Text(destination.label) },
-                    )
-                }
-            }
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f)) { content() }
+        if (visible) NavigationBar(windowInsets = WindowInsets(0)) {
+            for (destination in MailDestination.entries) NavigationBarItem(
+                selected = section == destination.route, onClick = { navigate(destination.route) },
+                icon = { MeadowIcon(destination.glyph) }, label = { Text(destination.label) },
+            )
         }
     }
 }
 
 @Composable
-private fun Inbox(model: MailModel) {
+private fun Inbox(model: MailModel, navigate: (String) -> Unit) {
+    var assistant by rememberSaveable { mutableStateOf(false) }
+    var recent by rememberSaveable(model.folderAccount) { mutableStateOf(arrayListOf<String>()) }
+    var profile by rememberSaveable { mutableStateOf(false) }
+    if (assistant) AssistantPanel(model) { assistant = false }
+    if (profile) ProfilePanel(model, { profile = false }, navigate)
     var search by rememberSaveable(model.query) { mutableStateOf(model.query) }
     var selecting by remember(model.folder, model.query) { mutableStateOf(false) }
     var selected by remember(model.folder, model.query) { mutableStateOf(setOf<Copy>()) }
@@ -269,23 +265,37 @@ private fun Inbox(model: MailModel) {
         val focus = LocalFocusManager.current
         val submitSearch = {
             focus.clearFocus()
-            model.navigate(search = search.trim())
+            val term = search.trim()
+            if (term.isNotEmpty()) recent = ArrayList((listOf(term) + recent).distinct().take(6))
+            model.navigate(account = model.folderAccount, search = search.trim())
         }
-        TopAppBar(
-            title = { Text(if (selecting) "${selected.size} selected" else if (model.query.isNotBlank()) "Search results" else title ?: "Inbox",
-                style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Serif) },
-            navigationIcon = { if (selecting) IconButton(onClick = ::clearSelection, modifier = Modifier.semantics { contentDescription = "Exit selection" }) {
-                MeadowIcon(MeadowGlyph.CLOSE)
-            } else Surface(modifier = Modifier.padding(start = 12.dp, end = 6.dp),
-                shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
-                MeadowIcon(MeadowGlyph.INBOX, Modifier.padding(12.dp).size(22.dp))
-            } },
+        if (!searching || selecting) TopAppBar(
+            title = {
+                if (selecting) Text("${selected.size} selected") else Surface(
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { searching = true }, modifier = Modifier.weight(1f)) {
+                            MeadowAction(MeadowGlyph.SEARCH, "Search mail")
+                        }
+                        IconButton(onClick = { assistant = true }, modifier = Modifier.semantics { contentDescription = "Ask MailMind" }) {
+                            MeadowIcon(MeadowGlyph.SPARK)
+                        }
+                    }
+                }
+            },
+            navigationIcon = {
+                if (selecting) IconButton(onClick = ::clearSelection, modifier = Modifier.semantics { contentDescription = "Exit selection" }) {
+                    MeadowIcon(MeadowGlyph.CLOSE)
+                }
+            },
             windowInsets = WindowInsets(0), scrollBehavior = if (selecting) null else scroll,
             actions = {
                 if (selecting) FilledTonalButton(onClick = { bulkTools = true }, enabled = selected.isNotEmpty() && !model.busy) {
                     MeadowAction(MeadowGlyph.SETTINGS, "Actions")
-                } else IconButton(onClick = { searching = !searching }, modifier = Modifier.semantics { contentDescription = "Search mail" }) {
-                    MeadowIcon(MeadowGlyph.SEARCH)
+                } else IconButton(onClick = { profile = true }, modifier = Modifier.semantics { contentDescription = "Switch account" }) {
+                    SenderSeal(model.folderAccount ?: "MailMind", unread = false)
                 }
                 var menuOpen by remember { mutableStateOf(false) }
                 Box {
@@ -309,17 +319,34 @@ private fun Inbox(model: MailModel) {
             }
         )
         AnimatedVisibility(searching) {
-            val requester = remember { FocusRequester() }
-            OutlinedTextField(
-                search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(requester), label = { Text("Search mail") }, singleLine = true,
-                leadingIcon = { IconButton(onClick = submitSearch, enabled = !model.busy, modifier = Modifier.semantics { contentDescription = "Search" }) {
-                    MeadowIcon(MeadowGlyph.SEARCH)
-                } },
-                shape = RoundedCornerShape(24.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { if (!model.busy) submitSearch() }),
-            )
-            LaunchedEffect(Unit) { requester.requestFocus() }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                val requester = remember { FocusRequester() }
+                OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().focusRequester(requester),
+                    placeholder = { Text("Search mail") }, singleLine = true,
+                    leadingIcon = { IconButton(onClick = submitSearch, enabled = !model.busy,
+                        modifier = Modifier.semantics { contentDescription = "Submit search" }) { MeadowIcon(MeadowGlyph.SEARCH) } },
+                    trailingIcon = { IconButton(onClick = {
+                        searching = false
+                        search = ""
+                        focus.clearFocus()
+                        if (model.query.isNotBlank()) model.navigate(account = model.folderAccount)
+                    }, modifier = Modifier.semantics { contentDescription = "Close search" }) { MeadowIcon(MeadowGlyph.CLOSE) } },
+                    shape = RoundedCornerShape(24.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { if (!model.busy) submitSearch() }))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for ((label, token) in listOf("Unread" to "is:unread", "Starred" to "is:starred", "Files" to "has:attachment")) {
+                        val tokens = search.split(' ').filter(String::isNotBlank)
+                        FilterChip(selected = token in tokens, label = { Text(label) }, onClick = {
+                            search = (if (token in tokens) tokens - token else tokens + token).joinToString(" ")
+                            submitSearch()
+                        })
+                    }
+                }
+                if (search.isBlank()) for (term in recent) TextButton(onClick = { search = term; submitSearch() }) {
+                    MeadowAction(MeadowGlyph.CLOCK, term)
+                }
+                LaunchedEffect(Unit) { requester.requestFocus() }
+            }
         }
         if (model.query.isNotBlank()) {
             TextButton(
@@ -334,7 +361,7 @@ private fun Inbox(model: MailModel) {
             PrimaryTabRow(selectedTabIndex = activeTab) {
                 listOf("Inbox", "Reply Later", "Snoozed").forEachIndexed { index, label ->
                     Tab(selected = index == activeTab, enabled = !model.busy,
-                        onClick = { model.navigate(tabFolders[index]) },
+                        onClick = { model.navigate(tabFolders[index], account = model.folderAccount) },
                         text = { Text(label, maxLines = 1) })
                 }
             }
@@ -366,10 +393,13 @@ private fun Inbox(model: MailModel) {
                             onLongClick = { selecting = true; toggle(row.copy) },
                             onClick = { model.read(row, draft = model.folderRole == "drafts") })
                     }
-                    MailboxMessageCard(
-                        row, selecting = selecting, checked = checked,
-                        verticalPadding = verticalPadding, modifier = rowAction,
-                    )
+                    ArchiveGesture(enabled = !selecting && !model.busy && model.folderRole != "archive",
+                        archive = { model.file(row, Filing.ARCHIVE) }) {
+                        MailboxMessageCard(
+                            row, selecting = selecting, checked = checked,
+                            verticalPadding = verticalPadding, modifier = rowAction,
+                        )
+                    }
                 }
                 if (model.page.hasMore) item {
                     TextButton(onClick = model::more, enabled = !model.busy) { Text("Load more") }
@@ -377,6 +407,7 @@ private fun Inbox(model: MailModel) {
             }
             if (!selecting && model.accounts.any { !it.disabled }) {
                 ExtendedFloatingActionButton(
+                    expanded = scroll.state.collapsedFraction < .5f,
                     onClick = { model.compose() },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).semantics { contentDescription = "Compose" },
                     icon = { MeadowIcon(MeadowGlyph.PEN) }, text = { Text("Compose") },
@@ -655,7 +686,17 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
         attachment = null
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-        Header("Message", model::closeReader)
+        TopAppBar(title = {}, windowInsets = WindowInsets(0), navigationIcon = {
+            IconButton(onClick = model::closeReader, modifier = Modifier.semantics { contentDescription = "Back" }) { MeadowIcon(MeadowGlyph.BACK) }
+        }, actions = {
+            IconToggleButton(checked = row.flagged, onCheckedChange = { model.markOrStar(row, true) }, enabled = !model.busy,
+                modifier = Modifier.semantics { contentDescription = "Favorite" }) {
+                MeadowIcon(MeadowGlyph.STAR, filled = row.flagged)
+            }
+            IconButton(onClick = { model.file(row, Filing.ARCHIVE) }, enabled = !model.busy,
+                modifier = Modifier.semantics { contentDescription = "Archive" }) { MeadowIcon(MeadowGlyph.ARCHIVE) }
+            IconButton(onClick = { actions = true }, modifier = Modifier.semantics { contentDescription = "Message actions" }) { MeadowIcon(MeadowGlyph.MORE) }
+        })
         Text(row.subject, style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Serif)
         Surface(
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -673,10 +714,6 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
                     if (mail.date.isNotBlank()) Text(mail.date, style = MaterialTheme.typography.labelMedium)
                 }
             }
-        }
-        Row {
-            Button(onClick = { model.compose("reply") }, enabled = !model.busy) { MeadowAction(MeadowGlyph.REPLY, "Reply") }
-            TextButton(onClick = { actions = true }, enabled = !model.busy) { MeadowAction(MeadowGlyph.MORE, "Message actions") }
         }
         Row {
             if (row.threadId.isNotBlank()) {
@@ -744,7 +781,8 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
             "xl" -> 23.sp
             else -> 16.sp
         }
-        Text(highlighted, Modifier.widthIn(max = measure).padding(vertical = 16.dp), fontFamily = font, fontSize = size)
+        val document = model.inlineDocument
+        if (document != null && !find) FormattedMail(document, model::closeReader, inline = true) else Text(highlighted, Modifier.widthIn(max = measure).padding(vertical = 16.dp), fontFamily = font, fontSize = size)
         for (part in mail.attachments) {
             Column {
                 Text(part.filename)
@@ -757,6 +795,10 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
                     }
                 }
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { model.compose("reply") }, enabled = !model.busy, modifier = Modifier.weight(1f)) { MeadowAction(MeadowGlyph.REPLY, "Reply") }
+            FilledTonalButton(onClick = { model.compose("forward") }, enabled = !model.busy, modifier = Modifier.weight(1f)) { MeadowAction(MeadowGlyph.SEND, "Forward") }
         }
     }
     if (actions) {
@@ -904,26 +946,32 @@ private fun Composer(model: MailModel, draft: Composition) {
         TopAppBar(
             title = { Text(title) },
             navigationIcon = { IconButton(onClick = { close = true }, modifier = Modifier.semantics { contentDescription = "Back" }) { MeadowIcon(MeadowGlyph.BACK) } },
-            actions = { Button(onClick = { requestSend() }, enabled = !model.busy) { MeadowAction(MeadowGlyph.SEND, "Send") } },
+            actions = {
+                IconButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !model.busy,
+                    modifier = Modifier.semantics { contentDescription = "Attach file" }) { MeadowIcon(MeadowGlyph.CLIP) }
+                Button(onClick = { requestSend() }, enabled = !model.busy) { MeadowAction(MeadowGlyph.SEND, "Send") } },
             windowInsets = androidx.compose.foundation.layout.WindowInsets(0),
         )
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             TextButton(onClick = { choosing = true }, enabled = !model.busy) { MeadowAction(MeadowGlyph.ACCOUNTS, "From ${draft.account}") }
-            MailField(draft.to, { model.changeComposition(draft.copy(to = it)) }, "To", KeyboardType.Email)
-            var showCopies by rememberSaveable(draft.idempotencyKey) {
-                mutableStateOf(draft.cc.isNotBlank() || draft.bcc.isNotBlank())
-            }
-            if (!showCopies) TextButton(onClick = { showCopies = true }) { MeadowAction(MeadowGlyph.ACCOUNTS, "Add Cc or Bcc") }
-            androidx.compose.animation.AnimatedVisibility(visible = showCopies) {
-                Column {
-                    MailField(draft.cc, { model.changeComposition(draft.copy(cc = it)) }, "Cc", KeyboardType.Email)
-                    MailField(draft.bcc, { model.changeComposition(draft.copy(bcc = it)) }, "Bcc", KeyboardType.Email)
+            ContactPermission { contacts ->
+                RecipientField("To", draft.to, contacts) { model.changeComposition(draft.copy(to = it)) }
+                var showCopies by rememberSaveable(draft.idempotencyKey) {
+                    mutableStateOf(draft.cc.isNotBlank() || draft.bcc.isNotBlank())
+                }
+                if (!showCopies) TextButton(onClick = { showCopies = true }) { MeadowAction(MeadowGlyph.ACCOUNTS, "Add Cc or Bcc") }
+                androidx.compose.animation.AnimatedVisibility(visible = showCopies) {
+                    Column {
+                        RecipientField("Cc", draft.cc, contacts) { model.changeComposition(draft.copy(cc = it)) }
+                        RecipientField("Bcc", draft.bcc, contacts) { model.changeComposition(draft.copy(bcc = it)) }
+                    }
                 }
             }
-            MailField(draft.subject, { model.changeComposition(draft.copy(subject = it)) }, "Subject")
-            OutlinedTextField(
+            TextField(draft.subject, { model.changeComposition(draft.copy(subject = it)) }, Modifier.fillMaxWidth(), placeholder = { Text("Subject") }, singleLine = true)
+            HorizontalDivider()
+            TextField(
                 draft.text, { model.changeComposition(draft.copy(text = it)) }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                label = { Text("Message") }, minLines = 6, enabled = !model.busy,
+                placeholder = { Text("Write your message") }, minLines = 8, enabled = !model.busy,
             )
             for ((index, file) in draft.files.withIndex()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -933,8 +981,10 @@ private fun Composer(model: MailModel, draft: Composition) {
                     }, enabled = !model.busy) { MeadowAction(MeadowGlyph.TRASH, "Remove") }
                 }
             }
+            var writingTools by rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { writingTools = !writingTools }) { MeadowAction(MeadowGlyph.MORE, "Writing tools") }
+            AnimatedVisibility(writingTools) { Column {
             FlowRow {
-                TextButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.CLIP, "Attach file") }
                 TextButton(onClick = { scheduling = true }, enabled = !model.busy) { MeadowAction(MeadowGlyph.CLOCK, "Send later") }
                 TextButton(onClick = { chooseRewrite = true }, enabled = !model.busy && draft.text.isNotBlank()) {
                     MeadowAction(MeadowGlyph.PEN, "Rewrite")
@@ -947,6 +997,7 @@ private fun Composer(model: MailModel, draft: Composition) {
                     TextButton(onClick = { model.draftReply { rewritten = it } }, enabled = !model.busy) { MeadowAction(MeadowGlyph.PEN, "Draft with AI") }
                 }
             }
+            } }
             Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton(onClick = { model.deliver(draft = true) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.PEN, "Save draft") }
             }

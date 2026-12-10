@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 
 // Line drawings shared in shape and weight with the Meadow icon sprite in web/index.html.
 internal enum class MeadowGlyph(val outline: String) {
+    SPARK("M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z"),
     PRINT("M7 8V3h10v5 M7 17H3V9h18v8h-4 M7 14h10v7H7z M17 11h1"),
     CLOSE("M6 6l12 12 M18 6 6 18"),
     ARCHIVE("M3 4h18v5H3z M5 9v11h14V9 M10 13h4"),
@@ -48,10 +49,11 @@ internal enum class MeadowGlyph(val outline: String) {
 }
 
 @Composable
-internal fun MeadowIcon(glyph: MeadowGlyph, modifier: Modifier = Modifier.size(20.dp), color: Color = LocalContentColor.current) {
+internal fun MeadowIcon(glyph: MeadowGlyph, modifier: Modifier = Modifier.size(20.dp), color: Color = LocalContentColor.current, filled: Boolean = false) {
     val path = remember(glyph) { PathParser().parsePathString(glyph.outline).toPath() }
     Canvas(modifier) {
         scale(size.width / 24f, size.height / 24f, Offset.Zero) {
+            if (filled) drawPath(path, color)
             drawPath(path, color, style = Stroke(
                 width = if (glyph == MeadowGlyph.MORE) 2.6f else 1.75f,
                 cap = StrokeCap.Round,

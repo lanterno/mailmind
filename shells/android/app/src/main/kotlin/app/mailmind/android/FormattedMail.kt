@@ -13,6 +13,7 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -38,6 +39,7 @@ internal data class FormattedDocument(val html: String, val title: String, val a
 internal fun FormattedMail(
     document: FormattedDocument,
     back: () -> Unit,
+    inline: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -77,6 +79,7 @@ internal fun FormattedMail(
     }
 
     DisposableEffect(view) { onDispose { view.destroy() } }
+    if (!inline) {
     Header(document.title, back)
     Row(Modifier.padding(horizontal = 12.dp)) {
         TextButton(onClick = {
@@ -98,7 +101,8 @@ internal fun FormattedMail(
         }
         TextButton(onClick = { view.findNext(true) }, enabled = term.isNotBlank()) { MeadowAction(MeadowGlyph.CHEVRON, "Next") }
     }
-    AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+    }
+    AndroidView(factory = { view }, modifier = if (inline) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
 
     link?.let { url ->
         AlertDialog(

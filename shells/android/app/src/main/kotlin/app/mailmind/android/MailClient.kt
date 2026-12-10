@@ -161,8 +161,8 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
         if (grouped && folder != "__snoozed__") options["group"] = "thread"
         val path = when {
             query.isNotBlank() -> "/api/search".also { options["q"] = query }
-            folder == null -> "/api/inboxes"
-            else -> "/api/messages".also { options["folder"] = folder }
+            folder == null && account == null -> "/api/inboxes"
+            else -> "/api/messages".also { options["folder"] = folder ?: "INBOX" }
         }
         val payload = get(path, options)
         return MailPage(payload.objects("items").map(::MailRow), payload.optBoolean("has_more"))
