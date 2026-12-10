@@ -1,4 +1,5 @@
-// A folder's list and All inboxes, held as the core's views (#90). The server's view decides what the page holds: the rows it
+// The page's lists held as the core's views (#90): a folder's and All inboxes, the views that aren't folders (Snoozed, Muted,
+// Waiting, Reply later), a search and the brief's lists. The server's view decides what the page holds: the rows it
 // shows and a page on each side, sending only the rows the page lacks, and the page keeps those and nothing else, so a list
 // of 90,000 holds as few rows at its end as at its top. The list says which of its rows it shows as it scrolls (MessageList),
 // and each window it shows is a window of its view (data.ts asks them one at a time).
@@ -13,7 +14,7 @@
 //
 // A batch and its rows are the contract's (`ViewBatch`, `MessageRow`, from lib/core.ts), as every shell's list takes them.
 import { post, refusalOf } from "../../lib/api/client";
-import type { PostAnswers, PostBodies, ViewTab, ViewTabCounts } from "../../lib/api/types";
+import type { PostAnswers, PostBodies, SearchScope, ViewBrief, ViewTab, ViewTabCounts } from "../../lib/api/types";
 import { copyOf, type Copy } from "../../lib/copy";
 import type { RowRange, ViewBatch } from "../../lib/core";
 import { fromView, type Row } from "./rows";
@@ -22,17 +23,29 @@ type Batch = ViewBatch;
 type Opened = PostAnswers["/api/view/open"];
 
 // Which list: one account's folder, or every account's Inbox, as one row a conversation when grouped, and the Inbox tab it
-// is held to, if any.
-export type HeldList = ({ list: "folder"; account: string; folder: string } | { list: "inboxes" }) & { grouped: boolean; only?: ViewTab };
+// is held to, if any; a view that isn't a folder, of one account or (with none) every account; what a search finds, as
+// `/api/search` reads it; or one of the brief's lists, a topic by its label.
+export type HeldList = (
+  | { list: "folder"; account: string; folder: string }
+  | { list: "inboxes" }
+  | { list: "snoozed" | "muted" | "waiting" | "replylater"; account?: string }
+  | { list: "search"; q: string; scope: SearchScope; account: string; thread?: string; lane?: string }
+  | { list: "brief"; brief: ViewBrief; label?: string }
+) & { grouped: boolean; only?: ViewTab };
+
+// Whether a list is in the order its mail came, newest first, which the list may mark by day (`inDaySections`): a search
+// and the brief's lists are in an order of their own, so their rows say no day.
+export const byDate = (list: HeldList) => list.list !== "search" && list.list !== "brief";
 
 // A window of a list: the rows it shows, `count` of them from `first`.
 export interface Shown { first: number; count: number }
 
 // What the page holds of a view: the rows from `first`, `count` of them, each with its place in the list (`Row.at`), but
 // any the page took off it since (filed); the window it was last served for (`asked`); the list's total, how many each tab
-// holds where it is one, and how its folder's sync went as it opened.
+// holds where it is one, how its folder's sync went as it opened, and whether its rows say their day (`byDate`).
 export interface Held {
   view: number;
+  dated?: boolean;      // true where it says none
   first: number;
   count: number;
   asked: Shown;
@@ -42,6 +55,7 @@ export interface Held {
   syncing: boolean;
   syncFailed: boolean;
   catchingUp: boolean;
+  error?: string;       // a search the index can't read: the server's words, shown where its results would be
 }
 
 // The views this page holds, by the list each is of, oldest first. Past `KEPT`, the oldest is let go.
@@ -71,7 +85,8 @@ function keep(key: string, view: number) {
   }
 }
 
-const placed = (range: RowRange) => range.rows.map((it, i) => fromView(it, range.first + i));
+const placed = (dated: boolean) => (range: RowRange) =>
+  range.rows.map((it, i) => ({ ...fromView(it, range.first + i), ...(dated ? {} : { ts: null }) }));
 
 // `was` with the batch its view sent for the window `asked` taken: what it held outside the batch's held range dropped, and
 // the rows it sent added. A batch from a change its view heard (`moved`) carries the rows the page holds that the list
@@ -81,7 +96,7 @@ const placed = (range: RowRange) => range.rows.map((it, i) => fromView(it, range
 export function taken(was: Held, batch: Batch | null | undefined, asked: Shown): Held | null {
   if (!batch) return { ...was, asked };
   const first = batch.held_first, end = first + batch.held_count;
-  const sent = batch.ranges.flatMap(placed);
+  const sent = batch.ranges.flatMap(placed(was.dated ?? true));
   const has = new Set(sent.map((r) => r.at));
   let kept: Row[];
   if (batch.moved) {
@@ -114,7 +129,7 @@ export async function openHeld(list: HeldList, kept: Copy | null, asked: Shown, 
   if (wanted()) keep(keyOf(list), a.view);
   else letGo(a.view);
   const empty: Held = {
-    view: a.view, first: 0, count: 0, asked, total: a.total, rows: [], counts: a.counts ?? null,
+    view: a.view, dated: byDate(list), first: 0, count: 0, asked, total: a.total, rows: [], counts: a.counts ?? null,
     syncing: Boolean(a.syncing), syncFailed: Boolean(a.sync_failed), catchingUp: Boolean(a.catching_up),
   };
   return taken(empty, a.batch, asked) ?? empty;

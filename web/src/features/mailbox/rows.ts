@@ -28,7 +28,7 @@ export interface Row {
   snippet: string;
   when: string;
   ts: number | null;
-  date: string;
+  date: string;         // the day it came, YYYY-MM-DD, which Paper Trail sorts into months; empty for none
   seen: boolean;
   flagged: boolean;
   hasAttach: boolean;
@@ -75,6 +75,12 @@ export function fromFolder(it: FolderRow): Row {
   };
 }
 
+// The day a moment in seconds falls on here, as YYYY-MM-DD.
+function dayOf(seconds: number): string {
+  const d = new Date(seconds * 1000), two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
 // A held list's row (listView.ts), the contract's own (`MessageRow`), at its place `at` in its list. A row says nothing
 // for a message with no subject, no date or no sender's name, and the page says "(no subject)" as it does everywhere.
 export function fromView(it: MessageRow, at: number): Row {
@@ -92,7 +98,7 @@ export function fromView(it: MessageRow, at: number): Row {
     snippet: it.snippet,
     when: it.when,
     ts: it.date || null,
-    date: "",
+    date: it.date ? dayOf(it.date) : "",
     seen: !it.unread,
     flagged: it.flagged,
     hasAttach: it.attachment,
