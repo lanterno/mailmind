@@ -281,19 +281,33 @@ final class MailListTests: XCTestCase {
         XCTAssertFalse(asked.contains(.changed), "a list let go asks nothing more")
     }
 
-    /// Rows chosen that aren't held (Select All in a long list) are read before a verb acts, from a view opened for
-    /// them and let go at once, leaving the window's view as it was.
-    func testRowsNotHeldAreReadFromAViewOfTheirOwn() async {
+    /// Rows chosen that aren't held (Select All in a long list) are read before a verb acts from the window's own
+    /// view, at the places it shows them: mail come since, which the view hasn't heard of, moves no row read, as a
+    /// view opened for them would take the order anew. The view is shown the screen again after, the window holds what
+    /// it held, and a change heard next lines up with it.
+    func testRowsNotHeldAreReadFromTheWindowsOwnViewAtThePlacesItShowsThem() async {
         let folder = Folder(count: 1000)
         let list = MailListModel(link: folder.link)
         list.start()
         await until { list.total == 1000 }
+        await folder.arrive(2)
         let read = await list.read(IndexSet([2, 300, 301, 950]))
         XCTAssertEqual(read.keys.sorted(), [300, 301, 950], "a row held isn't read again")
+        XCTAssertEqual(read[300]?.subject, "Message 300", "the row the window shows there, not the one a new reading puts there")
+        XCTAssertEqual(read[301]?.subject, "Message 301")
         XCTAssertEqual(read[950]?.subject, "Message 950")
-        let open = await folder.open
-        XCTAssertEqual(open, 1, "only the window's view stays open")
+        let asked = await folder.asked
+        XCTAssertEqual(asked.filter { if case .open = $0 { true } else { false } }, [.open(0, 50)], "no view opened for them")
+        XCTAssertEqual(asked.last, .visible(0, 50), "the view is shown the screen again")
         XCTAssertNil(list.row(at: 300), "what the window holds is as it was")
+        XCTAssertEqual(list.row(at: 99)?.subject, "Message 99")
+
+        list.refresh()
+        await until { list.total == 1002 }
+        XCTAssertEqual(list.row(at: 0)?.subject, "Message 10000")
+        XCTAssertEqual(list.row(at: 2)?.subject, "Message 0", "the rows held moved down under the mail that came")
+        let sent = await folder.sent
+        XCTAssertEqual(sent, 2, "only the mail that came was sent")
     }
 
     func testARowIsDrawnAsTheServerNamesItsSender() {
