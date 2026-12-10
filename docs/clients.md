@@ -232,9 +232,10 @@ What is built:
   names the copy open in the reader: a tab holds it where it stands in the list though it no longer fits (read, or
   answered), so reading a mail in Unread doesn't pull it out from under you.
 - **The page holds only what its view holds** (`features/mailbox/listView.ts`, `data.ts`), every list alike: no list
-  is read a page at a time through its route any more. `MessageList` draws the
-  rows the view holds, with spacers for the rest at the rows' measured height, and as it scrolls says which rows are
-  on screen (`onScreen`, by each row's place in `data-at`), once a frame. The view answers with the rows the page lacks
+  is read a page at a time through its route any more. `MessageList`, and the Feed and
+  the Paper Trail (`features/discovery/Lanes.tsx`), draw the rows the view holds, with spacers for the rest at the rows'
+  measured height, and as they scroll say which rows are on screen (`useHeldScroll`, on `onScreen`, by each row's place
+  in `data-at`), once a frame. The view answers with the rows the page lacks
   and how much it now holds; the page lets go of the rest, and keeps the row on screen where it stood as rows come
   and go above it. One window is asked at a time, and of those asked meanwhile only the last. A view the server let go,
   or a batch that would leave the page lacking rows the view thinks it has, opens the list again at the window shown.
