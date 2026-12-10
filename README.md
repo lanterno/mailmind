@@ -862,7 +862,7 @@ line on how your mail stands (what needs you and what's unread). In a wide windo
 columns under it, the brief over what needs you and the tallies over the day's side, with the brief's topics over
 what needs you to narrow it by, and a message's next step shows whole on its card however long it is. The scene
 reaches the pane's top, with the reading tools and the next and previous on a small panel in its corner, and the
-Inbox's Unread tab says "172+" while more rows are still to read, where the brief says every Inbox's unread. The message is what the reading pane is for: it
+Inbox's tabs say how many messages each holds in the whole Inbox, as its list's view counts them, where the brief says every Inbox's unread. The message is what the reading pane is for: it
 starts just under the subject and the sender, the summary folded to one line beside the chips until you open it (it
 stands whole beside the message in a wide window), and a mail a sender laid out, a receipt or a newsletter, takes the
 pane's width on a white sheet in its own colours and type, drawn smaller when it is wider than the pane so it shows

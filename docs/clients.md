@@ -277,8 +277,11 @@ What is built:
   those wanted meanwhile only the last, holding the rows near the screen by their places. A change heard
   (`refresh`) takes what moved (`ViewBatch.moved`) with the rows the File verb took off at the click still left out
   until the answer read after the server's says how they stand (`leave`, `stay`); a view gone, or a batch that would
-  leave rows missing, opens the list again at the window shown, as an account added or removed does (`reopen`).
-  Select All reads the rows it doesn't hold through views of its own, at most 500 rows each (`MailListModel.read`).
+  leave rows missing, opens the list again at the window shown, as an account added or removed does (`reopen`), and
+  so do a draft saved or a message sent (`Mailbox.mailWritten`) and Retry under a list or a sync that failed
+  (`retry`), as the page's do, since only an open starts the folder's sync. Select All reads the rows it doesn't hold
+  from the window's own view in its turn, at most 500 rows a request, so each is the row shown at its place, and then
+  shows the view the screen again (`MailListModel.read`).
   The lanes and the brief's lists are still read whole (`Lists.hits`), and the window's verbs still ask the routes.
 
 What is left is ROADMAP's: the page's rows are `MessageRow`, but they reach it over its routes rather than through a

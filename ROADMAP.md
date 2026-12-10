@@ -68,11 +68,14 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   send the contract's own type), and the other screens. The Mac app's window holds its lists as the core's views too
   (`MailListModel` over a `ListViewLink`, made by `Lists.held` and `Lists.view`: a folder, All inboxes with each tab a
   view of its own and the copy open kept, the views that aren't folders and a search), hearing a change rather than
-  reading again; left there: a search's view keeping the copy open in the reader (the server honours `keep` only for an
-  Inbox tab's view, `OpenViewBody.only`), the lanes and the brief's lists (`LaneModel`, still read whole through
+  reading again, but for a draft saved or a message sent, which open it again as the page's do (`Mailbox.mailWritten`);
+  left there: a search's view keeping the copy open in the reader (the server honours `keep` only for an Inbox tab's
+  view, `OpenViewBody.only`, so a message read from an `is:unread` search leaves the results while the reader shows it,
+  on the Mac as on the page), the lanes and the brief's lists (`LaneModel`, still read whole through
   `Lists.hits`), and its filing, flags and snoozes (`Mailbox`'s `Verbs`, `Attention`), which still ask the routes
-  (`/api/archive`, `/api/bulk/*`, `/api/flag` and the rest) rather than `/api/command/*`. The Android app's lists and
-  filing (`MailClient.kt`) still ask the routes too, which stay until nothing does.
+  (`/api/archive`, `/api/bulk/*`, `/api/flag` and the rest) rather than `/api/command/*`. The iPhone and iPad app's
+  lists (`Sources/Mobile/MobileMail.swift`: `/api/messages`, `/api/inboxes` and `/api/search` by offset and limit) and
+  the Android app's lists and filing (`MailClient.kt`) still ask the routes too, which stay until nothing does.
 
 ## The clients
 
