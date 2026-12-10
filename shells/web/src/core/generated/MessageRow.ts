@@ -35,8 +35,9 @@ subject: string, snippet: string,
  */
 date: number, 
 /**
- * How long ago it came, as the list says it in the person's zone (`12m ago`, `yesterday`, `Oct 05`). Empty in a
- * session's own list, which knows no clock or zone: its shell formats `date`.
+ * How long ago it came, as the list says it in the person's zone (`12m ago`, `yesterday`, `Oct 05`), or what a
+ * view that isn't a folder says in its place (`wakes tomorrow`, `Sent 3d ago · no reply`, `Reply later`). Empty in
+ * a session's own list, which knows no clock or zone: its shell formats `date`.
  */
 when: string, 
 /**
