@@ -2217,6 +2217,9 @@
       ],
       "title": "Ai Daily Limit Usd"
      },
+     "gentlemail_cloud_ai": {
+      "type": "boolean"
+     },
      "ai_enabled": {
       "anyOf": [
        {
@@ -9201,6 +9204,9 @@
      "ai_daily_limit_usd": {
       "title": "Ai Daily Limit Usd",
       "type": "number"
+     },
+     "gentlemail_cloud_ai": {
+      "type": "boolean"
      },
      "ai_enabled": {
       "title": "Ai Enabled",

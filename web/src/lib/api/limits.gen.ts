@@ -40,6 +40,7 @@ export const PREFERENCE_DEFAULTS = {
   auto_tidy: false,
   draft_ahead: false,
   ai_enabled: false,
+  gentlemail_cloud_ai: false,
   ai_provider: "anthropic",
   ai_model: "",
   ai_base_url: "",

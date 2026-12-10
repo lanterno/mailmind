@@ -25,9 +25,13 @@ internal fun ProfilePanel(model: MailModel, close: () -> Unit, navigate: (String
 }
 
 @Composable
-internal fun AssistantPanel(model: MailModel, close: () -> Unit) {
+internal fun AssistantPanel(model: MailModel, close: () -> Unit, navigate: (String) -> Unit) {
     var prompt by rememberSaveable { mutableStateOf("") }
     Picker("Ask MailMind", close) {
+        DestinationRow("Mail garden", MeadowGlyph.SPARK, "Daily brief, commitments and cleanup") { close(); model.loadBrief(); navigate(ToolSection.BRIEF.name) }
+        DestinationRow("Weekly review", MeadowGlyph.CLOCK) { close(); model.loadReview(); navigate(ToolSection.REVIEW.name) }
+        DestinationRow("Tasks and commitments", MeadowGlyph.CHECK) { close(); model.loadTasks(); navigate(ToolSection.TASKS.name) }
+        DestinationRow("AI settings", MeadowGlyph.SETTINGS) { close(); model.loadAiSettings(); navigate("ai") }
         listOf("What needs a reply?", "Which deadlines are coming up?").forEach { question ->
             TextButton(onClick = { prompt = question }) { Text(question) }
         }
@@ -37,7 +41,15 @@ internal fun AssistantPanel(model: MailModel, close: () -> Unit) {
         }
         if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         model.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        model.answer?.let { Text(it.string("answer")) }
+        model.answer?.let { answer ->
+            Text(answer.string("answer"))
+            for (source in answer.objects("sources")) {
+                DestinationRow(source.string("subject").ifBlank { "Open message" }, MeadowGlyph.MAIL) {
+                    close()
+                    model.readSource(source)
+                }
+            }
+        }
     }
 }
 

@@ -262,7 +262,41 @@ impl MailboxSession {
         let listed: Vec<Listed<'_>> =
             all.iter().zip(&digests).map(|(m, d)| Listed { id: &m.id, digest: d.as_ref().map(|d| &d[..]) }).collect();
         let uids = gentlemail_ids::number(&self.database, &self.address, &listed).map_err(ServerError::Failed)?;
-        Ok(uids.into_iter().zip(all).collect())
+        let local = gentlemail_ids::local_read(&self.database, &self.address).map_err(ServerError::Failed)?;
+        Ok(uids
+            .into_iter()
+            .zip(all)
+            .map(|(uid, mut message)| {
+                if let Some(read) = local.get(&uid) {
+                    message.is_read = *read;
+                }
+                (uid, message)
+            })
+            .collect())
+    }
+    pub fn set_read(&self, outside: &dyn Outside, id: &str, read: bool, timeout: Duration) -> Result<(), ServerError> {
+        let client = &self.client;
+        outside.reach(&client.endpoint.host).map_err(|_| ServerError::Unreachable("GentleMailUnreachable"))?;
+        let path = format!("/api/v1/messages/{}", segment(id)?);
+        let auth = Zeroizing::new(format!("Bearer {}", client.key.expose()));
+        let body = if read { br#"{"action":"read"}"#.as_slice() } else { br#"{"action":"unread"}"#.as_slice() };
+        let request = Zeroizing::new(http::request(
+            "POST",
+            &path,
+            &client.endpoint.host_header(),
+            &[("Authorization", &auth), ("Content-Type", "application/json")],
+            Some(body),
+        ));
+        let response =
+            client.endpoint.send(&request, timeout).map_err(|_| ServerError::Unreachable("GentleMailUnreachable"))?;
+        match response.status {
+            200..=299 => {
+                gentlemail_ids::remember_read(&self.database, &self.address, id, None).map_err(ServerError::Failed)
+            }
+            403..=405 => gentlemail_ids::remember_read(&self.database, &self.address, id, Some(read))
+                .map_err(ServerError::Failed),
+            _ => Err(ServerError::Refused("GentleMailReadChangeFailed")),
+        }
     }
     pub fn body(&self, outside: &dyn Outside, id: &str, timeout: Duration) -> Result<Vec<u8>, ServerError> {
         let path = format!("/api/v1/messages/{}", segment(id)?);

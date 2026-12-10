@@ -56,6 +56,10 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         private set
     var tasks by mutableStateOf<List<JSONObject>>(emptyList())
         private set
+    var garden by mutableStateOf<List<JSONObject>>(emptyList())
+        private set
+    var tidy by mutableStateOf<JSONObject?>(null)
+        private set
     var brief by mutableStateOf<JSONObject?>(null)
         private set
     var review by mutableStateOf<JSONObject?>(null)
@@ -225,7 +229,11 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     private fun openReader(resolve: MailClient.() -> MailRow) = withMail({
         val row = resolve()
         val body = open(row.copy)
-        val seen = row.seen || runCatching { mark(row.copy, true) }.isSuccess
+        val seen = try {
+            source(row.copy, row.account).seen || mark(row.copy, true).let {
+                it.optBoolean("ok") && it.string("msg") != "cancelled"
+            }
+        } catch (_: Exception) { false }
         val document = if (body.hasHtml) runCatching {
             FormattedDocument(formatted(row.copy, body.imagesAllowed), row.subject, body.imagesAllowed)
         }.getOrNull() else null
@@ -381,10 +389,17 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         notice = "Cleanup queued."
     }
 
-    fun loadBrief(generate: Boolean = false) = withMail({ brief(generate) to upcoming() }) { (loaded, events) ->
+    fun loadBrief(generate: Boolean = false) = withMail({
+        val desk = digestItems() to latestTidy()
+        Triple(brief(generate), upcoming(), desk)
+    }) { (loaded, events, desk) ->
+        garden = desk.first
+        tidy = desk.second
         brief = loaded
         upcoming = events
     }
+
+    fun restoreTidy(group: String) = withMail({ undoTidy(group); latestTidy() }) { tidy = it }
 
     fun loadReview(generate: Boolean = false) = withMail({ review(generate) }) { review = it }
 
@@ -414,6 +429,13 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
 
     fun summarize(copy: Copy) = withMail({ summarize(copy).string("tldr") }) { summary = it }
 
+    fun prepareReply(copy: Copy) {
+        if (preferences.prepareReplies && reader?.first?.copy == copy && !busy) withMail({ prepareReply(copy) }) {}
+    }
+
+    fun providerModels(provider: String, ready: (List<String>) -> Unit) =
+        withMail({ providerModels(provider) }, finished = ready)
+
     fun loadAiSettings() = withMail({ aiSettings() }) { aiSettings = it }
 
     fun saveAiSettings(settings: AiSettings, key: String, finished: () -> Unit) = withMail({
@@ -421,6 +443,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         aiSettings()
     }) {
         aiSettings = it
+        preferences = preferences.copy(prepareReplies = it.enabled && "draft_ahead" in it.routines)
         notice = "AI settings saved."
         finished()
     }

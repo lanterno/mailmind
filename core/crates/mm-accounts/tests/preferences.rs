@@ -23,7 +23,8 @@ fn object(value: Value) -> Map<String, Value> {
 #[test]
 fn a_file_with_no_block_reads_as_the_defaults() {
     let read = read(&object(json!({"accounts": []})), false);
-    assert_eq!(read.len(), 27);
+    assert_eq!(read.len(), 28);
+    assert_eq!(read["gentlemail_cloud_ai"], json!(false));
     assert_eq!(read["draft_ahead"], json!(false), "drafting ahead starts off");
     assert_eq!(read["undo_send_seconds"], json!(10));
     assert_eq!(read["theme"], json!("auto"));

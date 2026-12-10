@@ -67,7 +67,15 @@ impl Migration {
 
 /// The core's migrations after the base, in order. Only ever grows at the end. The Python app's migration 52 is this
 /// list's first.
-pub const MIGRATIONS: &[Migration] = &[Migration::new(52, m52_draft_answers), Migration::new(53, m53_gentlemail_ids)];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration::new(52, m52_draft_answers),
+    Migration::new(53, m53_gentlemail_ids),
+    Migration::new(54, m54_gentlemail_read),
+];
+
+fn m54_gentlemail_read(c: &Connection) -> rusqlite::Result<()> {
+    add_column(c, "gentlemail_uids", "local_read INTEGER")
+}
 
 /// Migration 52: a draft row remembers the message it answers, the Message-ID its save names in In-Reply-To. Reply
 /// then finds a reply saved to a message after its copy has left this Mac, before Drafts is listed again.
