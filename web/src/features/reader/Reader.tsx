@@ -47,7 +47,7 @@ function ReaderNav({ m }: { m: Mailbox }) {
   return (
     <span className="rd-nav">
       <button className="cab rd-focus" aria-pressed={focusing} title="Focus reading — hide folders and list (↵)" aria-label="Focus reading" onClick={() => setReadFocus(!focusing)}><span><Icon name="expand" /></span></button>
-      {at && <span className="rd-pos">{at.at + 1} of {at.of}{at.more ? "+" : ""}</span>}
+      {at && <span className="rd-pos">{at.at + 1} of {at.of}</span>}
       <button className="cab" title="Previous (k)" aria-label="Previous message" disabled={!at || at.at <= 0} onClick={() => m.move(-1)}><span><Icon name="up" /></span></button>
       <button className="cab" title="Next (j)" aria-label="Next message" disabled={!at || at.at >= at.of - 1} onClick={() => m.move(1)}><span><Icon name="down" /></span></button>
     </span>
@@ -146,7 +146,7 @@ function UpNext({ m, canArchive }: { m: Mailbox; canArchive: boolean }) {
   if (i < 0) return null;
   const next = m.rows[i + 1];
   if (!next && m.place && m.place.at < m.place.of - 1) return null;     // the list goes on past the rows the page holds
-  if (!next) return <div className="rd-next end">{m.hasMore ? "That’s the last one loaded — “Load more” at the end of the list keeps going." : "That’s the last one in this list."}</div>;
+  if (!next) return <div className="rd-next end">That’s the last one in this list.</div>;
   return (
     <div className="rd-next">
       <div className="rdn-t">

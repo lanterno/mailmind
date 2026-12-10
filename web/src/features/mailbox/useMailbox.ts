@@ -169,9 +169,9 @@ export function useMailbox() {
   // Where the row open is in its list, and how many the list holds: a held list counts them all, its view says.
   const placeOf = (r: Row | undefined) => {
     if (!r) return null;
-    if (list.held && r.at !== undefined) return { at: r.at, of: list.held.total, more: false };
+    if (list.held && r.at !== undefined) return { at: r.at, of: list.held.total };
     const at = rows.findIndex((x) => x.id === r.id);
-    return at < 0 ? null : { at, of: rows.length, more: list.hasMore };
+    return at < 0 ? null : { at, of: rows.length };
   };
   const moveUnread = (by: number) => {
     const i = rows.findIndex((r) => r.id === openId);
@@ -275,7 +275,6 @@ export function useMailbox() {
     marks,
     markedRows,
     title: allInboxes ? "Inbox" : source?.kind === "documents" ? "Documents" : source?.kind === "search" ? (source.lane ? LANE_TITLE[source.lane] : "Search") : source?.kind === "digest" ? (source.list === "topic" ? source.label : DIGEST_TITLE[source.list]) : folderTitle(folder, folderData?.folders),
-    hasMore: list.hasMore,
     held: list.held,
     place: placeOf(openRow),
     isWhole,

@@ -277,7 +277,6 @@ export function App() {
   const commands = buildCommands(m, ui);
   useKeys(m, commands);
 
-  const more = list.hasMore ? "+" : "";
   // A held list counts every row it holds, whatever of them the page has: its view says how many.
   const listed = list.held?.total ?? all.length;
   const noun = m.grouped && !searching && m.source?.kind !== "digest" ? "conversation" : "message";
@@ -288,10 +287,10 @@ export function App() {
   const toScreen = screener.data?.total ?? 0;
   const laneNoun = lane === "feed" ? "newsletter" : "receipt";
   const count = screening ? `${toScreen} to screen` : lane
-    ? `${listed}${more} ${laneNoun}${listed === 1 && !more ? "" : "s"}`
+    ? `${listed} ${laneNoun}${listed === 1 ? "" : "s"}`
     : searching
-    ? `${listed}${more} result${listed === 1 && !more ? "" : "s"}`
-    : `${listed}${more} ${noun}${listed === 1 && !more ? "" : "s"}${list.syncing || list.catchingUp ? " · reading the rest…" : ""}`;
+    ? `${listed} result${listed === 1 ? "" : "s"}`
+    : `${listed} ${noun}${listed === 1 ? "" : "s"}${list.syncing || list.catchingUp ? " · reading the rest…" : ""}`;
 
   let empty: React.ReactNode = <div className="nores">{searching ? EMPTY.matches : m.source?.kind === "digest" ? EMPTY.digest : EMPTY.list}</div>;
   if (m.digestFailed) empty = <div className="nores">Couldn’t reach the server. <button className="btn-retry" id="dgRetry" onClick={m.retryDigest}>Retry</button></div>;
@@ -303,12 +302,12 @@ export function App() {
   else if (list.syncing) empty = <FirstRead />;
   else if (list.syncFailed) empty = <div className="nores" role="status">Couldn’t sync this folder. <button className="btn-retry" onClick={() => void list.refetch()}>Retry</button></div>;
 
-  const footer = list.hasMore ? <button className="load-more" disabled={list.loadingMore} onClick={list.loadMore}>{searching ? "Load more results" : "Load 200 more"}</button> : null;
-  // Each tab's count is its view's, of the whole list; a list read a page at a time counts what it has read.
+  // Each tab's count is its view's, of the whole list; a list held with no tab counts its rows as its view does, and those
+  // that need you or are unread among the rows the page has.
   const tabCounts = list.held?.counts;
   const counts: Record<InboxTab, string> = tabCounts
     ? { needs: String(tabCounts.needs_you), all: String(tabCounts.everything), unread: String(tabCounts.unread) }
-    : { needs: String(all.filter((r) => r.needsYou).length), all: `${all.length}${more}`, unread: String(all.filter((r) => !r.seen).length) };
+    : { needs: String(all.filter((r) => r.needsYou).length), all: String(listed), unread: String(all.filter((r) => !r.seen).length) };
   return (
     <>
       <TopBar m={m} readOnly={isReadOnly} />
@@ -376,7 +375,7 @@ export function App() {
           </div>
           <BulkBar m={m} />
           <NewMailPill />
-          {asked ? <AskPane at={asked} m={m} /> : documents ? <Hub m={m} /> : screening ? <ScreenerPane account={m.account} /> : lane === "feed" ? <FeedRiver m={m} footer={footer} /> : lane === "papertrail" ? <PaperTrail m={m} footer={footer} /> : <MessageList
+          {asked ? <AskPane at={asked} m={m} /> : documents ? <Hub m={m} /> : screening ? <ScreenerPane account={m.account} /> : lane === "feed" ? <FeedRiver m={m} /> : lane === "papertrail" ? <PaperTrail m={m} /> : <MessageList
             above={inInbox && !searching ? <BriefRow m={m} /> : null}
             rows={rows}
             held={list.held ? { total: list.held.total, show: list.show } : null}
@@ -394,7 +393,6 @@ export function App() {
             onSnooze={(r, anchor) => snoozeAsk.set({ target: r.count > 1 && r.threadId ? { account: r.account, thread_id: r.threadId } : copyOf(r), rows: [r.id], anchor, canUnsnooze: false })}
             onFocusRead={() => setReadFocus(true)}
             empty={empty}
-            footer={footer}
           />}
         </section>
         <Reader m={m} />

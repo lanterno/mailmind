@@ -102,7 +102,7 @@ interface Anchor { id: string; y: number }
 
 const yIn = (el: Element, scroller: HTMLElement) => el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
 
-export function MessageList({ above, rows, held, mine, openId, marks, label, folder, isWhole, accountChip, onOpen, onFile, onSnooze, onStar, onSeen, onFocusRead, empty, footer }: {
+export function MessageList({ above, rows, held, mine, openId, marks, label, folder, isWhole, accountChip, onOpen, onFile, onSnooze, onStar, onSeen, onFocusRead, empty }: {
   above?: React.ReactNode;
   rows: Row[];
   held: HeldWindow | null;     // a list held as the core's view: `rows` are what it holds, each with its place
@@ -120,7 +120,6 @@ export function MessageList({ above, rows, held, mine, openId, marks, label, fol
   onSeen: (r: Row) => void;
   onFocusRead: () => void;
   empty: React.ReactNode;
-  footer: React.ReactNode;
 }) {
   const now = minute.useValue();   // compiled, this list keeps its headings until an input changes: midnight is one
   const sections = inDaySections(rows, folder);
@@ -215,7 +214,6 @@ export function MessageList({ above, rows, held, mine, openId, marks, label, fol
         {items}
         {held && <div className="rows-gap" role="presentation" style={{ height: after * tall }} />}
       </div>
-      {footer}
     </div>
   );
 }

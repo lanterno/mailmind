@@ -13,7 +13,7 @@ import type { Row } from "./rows";
 
 const q = encodeURIComponent;
 
-export type { ListData, ListPage } from "./listData";
+export type { ListData } from "./listData";
 
 export const useDigest = () => useQuery({
   queryKey: ["digest"],
@@ -200,7 +200,7 @@ async function serve(qc: QueryClient, key: readonly unknown[], k: string) {
   }
 }
 
-// What a list shows, from its view or its pages, and what can be done with it.
+// What a list shows, from its view, and what can be done with it.
 export interface Listing {
   rows: Row[];                 // the rows the page holds, in the list's order, each copy once
   held: Held | null;           // a held list's view: its window, its total and how many each tab holds
@@ -212,9 +212,6 @@ export interface Listing {
   isPending: boolean;
   isError: boolean;
   isFetching: boolean;
-  hasMore: boolean;            // a list read a page at a time has another
-  loadingMore: boolean;
-  loadMore: () => void;
   refetch: () => void;
   show: (first: number, count: number) => void;   // the rows a held list shows now: its view sends what the page lacks
   rowAt: (at: number) => Promise<Row | undefined>;  // the row at place `at` of a held list, its window shown to have it
@@ -265,9 +262,6 @@ export function useMessages(source: ListSource | null, grouped: boolean, only: V
     isPending: view.isPending,
     isError: view.isError,
     isFetching: view.isFetching,
-    hasMore: false,
-    loadingMore: false,
-    loadMore: () => undefined,
     refetch: () => void view.refetch(),
     show: (first, count) => void (held && showWindow(qc, heldKey, held, kept, { first, count })),
     rowAt: async (at) => {

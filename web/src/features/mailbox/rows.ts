@@ -1,4 +1,4 @@
-// What a list shows, the same shape from a folder and from a search. Each list row says what the AI's verdict asks of
+// What a list shows, the same shape from every list. Each list row says what the AI's verdict asks of
 // you (`needsYou`); the page reads that and never works it out.
 import type { AnyOf, GetAnswers } from "../../lib/api/types";
 import { copyId } from "../../lib/copy";
@@ -6,12 +6,9 @@ import type { MessageRow } from "../../lib/core";
 import { isMine } from "../../lib/mine";
 import { calling } from "../../lib/text";
 
-// A row of any of a folder's lists: a folder's own, Snoozed, Muted, Waiting or Reply later.
-export type FolderRow = AnyOf<GetAnswers["/api/messages"]["items"][number]>;
-export type SearchRow = Extract<GetAnswers["/api/search"], { items: unknown }>["items"][number];
 export type FolderInfo = GetAnswers["/api/folders"]["folders"][number];
-// One of the people a message went to, as its To or Cc names them.
-export type Addressee = FolderRow["sent_to"][number];
+// One of the people a message went to, as its To or Cc names them, as the routes' rows name them.
+export type Addressee = AnyOf<GetAnswers["/api/messages"]["items"][number]>["sent_to"][number];
 
 // A row is a copy: its key, folder and uid name it to the server, and `id` (`copyId`) on the page.
 export interface Row {
@@ -42,37 +39,6 @@ export interface Row {
   summary: string;
   needsYou: boolean;
   at?: number;          // its place in its list, where the list is held as the core's view (listView.ts)
-}
-
-export function fromFolder(it: FolderRow): Row {
-  return {
-    id: copyId(it),
-    key: it.key,
-    uid: it.uid,
-    account: it.account,
-    folder: it.folder,
-    fromName: it.from_name,
-    fromAddr: it.from_addr,
-    sentTo: it.sent_to,
-    sentToMore: it.sent_to_more,
-    subject: it.subject,
-    snippet: it.snippet,
-    when: it.waiting_label || it.when,
-    ts: it.ts ?? null,
-    date: "",
-    seen: Boolean(it.seen),
-    flagged: Boolean(it.flagged),
-    hasAttach: Boolean(it.has_attach),
-    isJunk: Boolean(it.is_junk),
-    replyWorthy: Boolean(it.reply_worthy),
-    bucket: it.bucket,
-    threadId: it.thread_id ?? "",
-    count: it.count ?? 1,
-    threadCount: it.thread_count ?? it.count ?? 1,
-    action: String(it.action ?? "").trim(),
-    summary: it.summary ?? "",
-    needsYou: Boolean(it.needs_you),
-  };
 }
 
 // The day a moment in seconds falls on here, as YYYY-MM-DD.
@@ -112,37 +78,6 @@ export function fromView(it: MessageRow, at: number): Row {
     summary: it.summary,
     needsYou: it.needs_you,
     at,
-  };
-}
-
-export function fromSearch(it: SearchRow): Row {
-  return {
-    id: copyId(it),
-    key: it.key,
-    uid: it.uid,
-    account: it.account,
-    folder: it.folder,
-    fromName: it.from_name,
-    fromAddr: it.from_addr,
-    sentTo: it.sent_to,
-    sentToMore: it.sent_to_more,
-    subject: it.subject,
-    snippet: it.snippet,
-    when: it.when,
-    ts: null,
-    date: it.date ?? "",
-    seen: Boolean(it.seen),
-    flagged: Boolean(it.flagged),
-    hasAttach: Boolean(it.has_attach),
-    isJunk: Boolean(it.is_junk),
-    replyWorthy: Boolean(it.reply_worthy),
-    bucket: it.bucket,
-    threadId: it.thread_id ?? "",
-    count: 1,
-    threadCount: 1,
-    action: String(it.action ?? "").trim(),
-    summary: (it as { summary?: string }).summary ?? "",
-    needsYou: Boolean(it.needs_you),
   };
 }
 

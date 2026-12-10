@@ -17,7 +17,7 @@ function useOpenInView(open: Copy | null) {
   }, [key, folder, uid]);
 }
 
-export function FeedRiver({ m, footer }: { m: Mailbox; footer: React.ReactNode }) {
+export function FeedRiver({ m }: { m: Mailbox }) {
   useOpenInView(m.openCopy);
   if (!m.rows.length && m.list.isSuccess) return <div id="rows"><div className="nores">{EMPTY.feed}</div></div>;
   const mine = myAddresses(m.digest);
@@ -36,13 +36,12 @@ export function FeedRiver({ m, footer }: { m: Mailbox; footer: React.ReactNode }
             <button className="fr-arch" title="Read &amp; archive" aria-label={`Archive “${r.subject || "(no subject)"}”`} onClick={(e) => { e.stopPropagation(); m.file(r, "archive"); }}>Archive ↓</button>
           </article>
         ))}
-        {footer}
       </div>
     </div>
   );
 }
 
-export function PaperTrail({ m, footer }: { m: Mailbox; footer: React.ReactNode }) {
+export function PaperTrail({ m }: { m: Mailbox }) {
   useOpenInView(m.openCopy);
   if (!m.rows.length && m.list.isSuccess) return <div id="rows"><div className="nores">{EMPTY.receipts}</div></div>;
   const mine = myAddresses(m.digest);
@@ -73,7 +72,6 @@ export function PaperTrail({ m, footer }: { m: Mailbox; footer: React.ReactNode 
             ))}
           </section>
         ))}
-        {footer}
       </div>
     </div>
   );
