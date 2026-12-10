@@ -236,6 +236,19 @@ final class MailListTests: XCTestCase {
         XCTAssertEqual(open, 1)
     }
 
+    /// Retry under a folder whose sync failed opens its view again, which reads the folder again as an open does;
+    /// hearing a change would start no sync, and leave "Couldn't sync this folder." as it was.
+    func testRetryUnderAFailedSyncOpensTheViewAgain() async {
+        let folder = Folder(count: 0, syncFails: true)
+        let list = MailListModel(link: folder.link)
+        list.start()
+        await until { list.facts.syncFailed }
+        list.retry()
+        await until { !list.facts.syncFailed }
+        let asked = await folder.asked
+        XCTAssertEqual(asked, [.open(0, 50), .open(0, 50)], "opened again, no change heard")
+    }
+
     /// An Inbox's tab holds the copy open in the reader where it stands: its view is told the copy as it opens and
     /// each time it hears a change. A list that isn't a tab names none.
     func testATabsViewIsToldTheCopyOpenInTheReader() async {
@@ -380,6 +393,8 @@ private actor Folder {
 
     private var rows: [API.FolderRow]
     private let failing: Bool
+    /// Whether the next open says its folder's sync failed, as one whose first scan its server refused does.
+    private var syncFails: Bool
     private var views: [Int: View] = [:]
     private var next = 1
     private(set) var asked: [Asked] = []
@@ -388,9 +403,10 @@ private actor Folder {
     /// How many rows the last batch sent.
     private(set) var sent = 0
 
-    init(count: Int, failing: Bool = false) {
+    init(count: Int, failing: Bool = false, syncFails: Bool = false) {
         rows = (0..<count).map(Self.row)
         self.failing = failing
+        self.syncFails = syncFails
     }
 
     nonisolated var link: ListViewLink {
@@ -423,7 +439,8 @@ private actor Folder {
         var view = View(rows: rows, shown: (first, count))
         let batch = send(&view, moving: false)
         views[id] = view
-        return API.ViewOpened(batch: batch, ok: true, total: rows.count, view: id)
+        defer { syncFails = false }
+        return API.ViewOpened(batch: batch, ok: true, syncFailed: syncFails ? true : nil, total: rows.count, view: id)
     }
 
     func visible(_ id: Int, _ first: Int, _ count: Int) throws -> API.ViewBatch? {
