@@ -196,7 +196,8 @@ def test_a_short_swipe_does_nothing(page, world):
     sel = row_sel(world, RECEIPT)
     before = world.mark()
     posted = []
-    page.on("request", lambda r: posted.append(r.url) if r.method == "POST" else None)
+    # What asks to change mail: not a held list saying which rows it shows, which it may as its tab's rows land.
+    page.on("request", lambda r: posted.append(r.url) if r.method == "POST" and "/api/view/" not in r.url else None)
     page.pw.evaluate(SWIPE, [sel, -40])
     expect(page.locator(sel)).to_have_count(1)
     page.heard_all_asked()                              # a swipe that files asks the server as it ends

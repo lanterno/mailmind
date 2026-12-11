@@ -165,14 +165,8 @@ final class MailboxPlacesTests: XCTestCase {
         XCTAssertNil(Lane(view: "v1"))
     }
 
-    func testATabKeepsItsRowsAndTheOneJustOpened() {
-        let read = Fixture.row(1), unread = Fixture.row(2, seen: false), needs = Fixture.row(3, needs: true)
-        XCTAssertTrue(InboxTab.unread.keeps(unread, opened: nil))
-        XCTAssertFalse(InboxTab.unread.keeps(read, opened: nil))
-        XCTAssertTrue(InboxTab.unread.keeps(read, opened: MailCopy(read)), "a message you just read stays until you move on")
-        XCTAssertTrue(InboxTab.needs.keeps(needs, opened: nil))
-        XCTAssertFalse(InboxTab.needs.keeps(read, opened: nil))
-        XCTAssertTrue(InboxTab.all.keeps(read, opened: nil))
+    func testATabIsHeldAsTheViewsOwnTab() {
+        XCTAssertEqual(InboxTab.allCases.map(\.only), [.needsYou, .everything, .unread])
     }
 }
 
@@ -257,69 +251,38 @@ final class MailboxDiscoveryTests: XCTestCase {
     }
 }
 
-/// The lists read 200 rows at a time as the page reads them, and an Inbox's tab or a search keeps what it has read.
+/// Each place's list is held as the core's view the page holds it as (`heldListOf` in data.ts).
 final class MailboxListsTests: XCTestCase {
-    private func sheets(_ rows: [API.FolderRow], counted: Bool = true) -> Gathered.Read {
-        { offset, limit in
-            let page = Array(rows.dropFirst(offset).prefix(limit))
-            return Sheet(rows: page, hasMore: offset + page.count < rows.count,
-                         facts: ListFacts(total: counted ? rows.count : nil))
-        }
+    private func held(_ place: Place, tab: InboxTab = .needs, scope: API.SearchScope = .account) -> API.OpenViewBody? {
+        Lists.held(place, grouped: true, scope: scope, tab: tab)
     }
 
-    func testAPagedListCountsItsTabsOverItsFirstPage() async throws {
-        let rows = (1...300).map { Fixture.row($0, seen: $0 > 10, needs: $0 <= 3) }
-        let said = Said()
-        let load = Lists.paged(sheets(rows)) { await said.keep($0) }
-        let first = try await load(0, 200)
-        XCTAssertEqual(first.total, 300)
-        XCTAssertEqual(first.rows.count, 200)
-        let facts = await said.last
-        XCTAssertEqual(facts?.needs, 3)
-        XCTAssertEqual(facts?.unread, 10)
-        XCTAssertEqual(facts?.total, 300)
-        _ = try await load(200, 200)
-        let times = await said.count
-        XCTAssertEqual(times, 1, "only the first page reports")
+    func testAnInboxIsHeldToItsTabAndAnyOtherFolderWhole() {
+        XCTAssertEqual(held(.allInboxes), API.OpenViewBody(grouped: true, list: "inboxes", only: .needsYou))
+        XCTAssertEqual(held(.folder(account: Fixture.ada, folder: "INBOX"), tab: .unread),
+                       API.OpenViewBody(account: Fixture.ada, folder: "INBOX", grouped: true, list: "folder", only: .unread))
+        XCTAssertEqual(held(.allInboxes, tab: .all)?.only, .everything, "Everything is a tab too, which counts the others")
+        XCTAssertEqual(held(.folder(account: Fixture.ada, folder: "Archive")),
+                       API.OpenViewBody(account: Fixture.ada, folder: "Archive", grouped: true, list: "folder"))
     }
 
-    func testATabKeepsOnlyItsRowsUpToHowFarItWasAskedToRead() async throws {
-        let rows = (1...500).map { Fixture.row($0, seen: $0 % 2 == 0) }
-        let gathered = Gathered(read: sheets(rows), keep: { InboxTab.unread.keeps($0, opened: $1) })
-        let first = try await gathered.page(0, 200)
-        XCTAssertEqual(first.total, 100, "of the first 200 read, half are unread")
-        XCTAssertTrue(first.rows.allSatisfy { !$0.seen })
-        await gathered.readMore()
-        let more = try await gathered.page(0, 200)
-        XCTAssertEqual(more.total, 200)
+    func testAViewThatIsntAFolderIsHeldOverItsAccountOrEveryOne() {
+        XCTAssertEqual(held(.virtual(.snoozed, account: Fixture.ada)),
+                       API.OpenViewBody(account: Fixture.ada, grouped: true, list: "snoozed"))
+        XCTAssertEqual(held(.virtual(.replyLater, account: nil)), API.OpenViewBody(grouped: true, list: "replylater"))
+        XCTAssertEqual(VirtualFolder.allCases.map(\.list), ["replylater", "waiting", "snoozed", "muted"])
     }
 
-    func testARowReadTwiceAsTheListMovedIsHeldOnce() async throws {
-        let row = Fixture.row(1)
-        let gathered = Gathered(read: { offset, _ in
-            Sheet(rows: offset == 0 ? [row, row] : [row], hasMore: offset == 0, facts: ListFacts())
-        })
-        await gathered.readMore()
-        let page = try await gathered.page(0, 200)
-        XCTAssertEqual(page.total, 1)
-    }
-
-    func testTheOneJustOpenedStaysInItsTab() async throws {
-        let rows = [Fixture.row(1), Fixture.row(2, seen: false)]
-        let opened = MailCopy(rows[0])
-        let gathered = Gathered(read: sheets(rows), keep: { InboxTab.unread.keeps($0, opened: $1) }, opened: { opened })
-        let page = try await gathered.page(0, 200)
-        XCTAssertEqual(page.rows.map(\.key), [1, 2])
-    }
-}
-
-private actor Said {
-    private(set) var last: ListFacts?
-    private(set) var count = 0
-
-    func keep(_ facts: ListFacts) {
-        last = facts
-        count += 1
+    func testASearchIsHeldInTheScopeItAsksAndAConversationsInItsAccount() {
+        let mine = Search(q: "invoice", account: Fixture.ada)
+        XCTAssertEqual(held(.search(mine)),
+                       API.OpenViewBody(account: Fixture.ada, grouped: true, list: "search", q: "invoice", scope: .account))
+        XCTAssertEqual(held(.search(mine), scope: .all)?.scope, .all)
+        XCTAssertEqual(held(.search(Search(q: "invoice")))?.scope, .all, "asked from no account: every one")
+        XCTAssertEqual(held(.search(Search(q: "", account: Fixture.ada, thread: "t1")), scope: .all)?.scope, .account)
+        XCTAssertNil(held(.search(Search(q: "", lane: .feed))), "a lane reads its own")
+        XCTAssertNil(held(.documents))
+        XCTAssertNil(held(.desk(.brief)))
     }
 }
 
@@ -364,6 +327,56 @@ final class MailboxVerbsTests: XCTestCase {
         XCTAssertEqual(mailbox.toast?.text, "Archived")
         XCTAssertEqual(mailbox.toast?.undo, "Archived", "the server said it can be undone")
         XCTAssertEqual(app.selection.copy?.key, 2, "the reader moves on to the next row")
+    }
+
+    /// A draft saved or a message sent opens the list on screen again, as the page's does: hearing a change starts no
+    /// sync, and the open's catch-up sync is what brings the new copy in.
+    func testMailWrittenOpensTheListAgainRatherThanHearingAChange() async {
+        let server = Fixture.server(grouped: false)
+        let app = await opened(server)
+        let (opens, heard) = (server.asked(API.Post.ViewOpen.path).count, server.asked(API.Post.ViewChanged.path).count)
+        app.mailbox.mailWritten()
+        await until { server.asked(API.Post.ViewOpen.path).count == opens + 1 }
+        XCTAssertEqual(server.asked(API.Post.ViewChanged.path).count, heard, "no change heard in its place")
+    }
+
+    /// A message opened from the Unread tab keeps its row once it is read: the tab's view holds the copy open in the
+    /// reader where it stands as it hears the change. Once the reader moves on, the next change heard lets it go.
+    func testAMessageOpenedFromTheUnreadTabStaysUntilTheReaderMovesOn() async throws {
+        let inbox = FolderRows((1...5).map { Fixture.row($0, seen: false) })
+        let server = Fixture.server(grouped: false)
+        server.on("GET", API.Get.Messages.path) { asked in
+            let items = inbox.rows
+            return FakeServer.ok(API.MessagesAnswer.folderListing(API.FolderListing(
+                account: asked.query["account"], folder: asked.query["folder"] ?? "INBOX", grouped: false, hasMore: false,
+                items: items, offset: 0, ok: true, total: items.count)))
+        }
+        let app = MailApp()
+        app.mailbox.wire = server.wire
+        await app.mailbox.refresh()
+        app.mailbox.tab = .unread
+        app.place = .folder(account: Fixture.ada, folder: "INBOX")
+        await until { app.list?.total == 5 }
+        let list = try XCTUnwrap(app.list)
+        func hear(_ id: String) async {
+            var read = false
+            list.onceRead = { read = true }
+            app.heard(CoreEvent(id: id, name: "flags-changed", data: "{}"))
+            await until { read }
+        }
+
+        let first = try XCTUnwrap(list.copy(at: 0))
+        app.mailbox.chose([first])
+        inbox.read(first.key)
+        await hear("1")
+        XCTAssertEqual(list.total, 5, "read, it stays while it is open")
+        XCTAssertEqual(list.position(of: MailCopy(first)), 0)
+        XCTAssertEqual(app.mailbox.facts.counts?.unread, 4, "the tab counts it read")
+
+        app.mailbox.chose([try XCTUnwrap(list.copy(at: 1))])
+        await hear("2")
+        XCTAssertEqual(list.total, 4, "the reader moved on: it leaves the tab")
+        XCTAssertNil(list.position(of: MailCopy(first)))
     }
 
     /// The gate and the paper trail are pages across the window only while no message is open: arriving at one closes
@@ -443,9 +456,8 @@ final class MailboxVerbsTests: XCTestCase {
         }
         let app = await opened(server, place: .folder(account: Fixture.ada, folder: "Trash"))
         let mailbox = app.mailbox
-        // Select All in a long list: the rows held, and the positions whose pages the list has let go.
-        mailbox.chose((0..<MailListModel.pageSize).compactMap { app.list?.copy(at: $0) },
-                      unheld: IndexSet(MailListModel.pageSize..<450))
+        // Select All in a long list: the rows held, and the positions its view holds none of.
+        mailbox.chose((0..<100).compactMap { app.list?.copy(at: $0) }, unheld: IndexSet(100..<450))
         XCTAssertEqual(mailbox.chosenRows.count + mailbox.unheld.count, 450, "the bulk bar says 450 selected")
         var snoozed: [API.FolderRow] = []
         mailbox.snoozes = { snoozed = $0 }
@@ -481,13 +493,13 @@ final class MailboxVerbsTests: XCTestCase {
         let app = await opened(server)
         await app.mailbox.fileNow(.archive, rows: [try XCTUnwrap(app.list?.copy(at: 0))])
         XCTAssertEqual(app.mailbox.toast?.text, "Archived")
-        let read = server.asked(API.Get.Messages.path).count
+        let read = server.listReads
         app.heard(CoreEvent(id: "1", name: "commands-changed",
                             data: #"{"given_back": {"op": "archive", "why": "refused"}}"#))
         XCTAssertEqual(app.mailbox.toast?.text, "Couldn’t archive — the server refused it")
         XCTAssertEqual(app.mailbox.toast?.refused, true)
         XCTAssertNil(app.mailbox.toast?.undo)
-        await until { server.asked(API.Get.Messages.path).count > read }
+        await until { server.listReads > read }
         // One that landed says nothing more.
         app.mailbox.dismissToast()
         app.heard(CoreEvent(id: "2", name: "commands-changed", data: "{}"))
@@ -964,8 +976,11 @@ final class MailboxAccountsTests: XCTestCase {
         XCTAssertEqual(app.place, .allInboxes)
         XCTAssertEqual(app.listed, .allInboxes, "every account's Inbox is listed in its place")
         let since = server.asked.dropFirst(before)
-        XCTAssertFalse(since.contains { $0.path == API.Get.Messages.path && $0.query["account"] == Fixture.work },
-                       "the removed account's Inbox isn't read again")
+        XCTAssertFalse(since.contains {
+            $0.path == API.Post.ViewOpen.path
+                && (try? JSONDecoder().decode(API.OpenViewBody.self, from: $0.body))?.account == Fixture.work
+        }, "the removed account's Inbox isn't read again")
+        XCTAssertTrue(since.contains { $0.path == API.Post.ViewOpen.path }, "every account's Inbox is")
     }
 
     /// A removed account's Screener, open across the window, gives way to every account's Inbox: the Screener names
@@ -1091,9 +1106,9 @@ final class MailboxSummariesTests: XCTestCase {
         desk.use(app, routes: server.wire)
         await desk.brief.keepTallied()?.value
         app.openList()
-        await until { app.mailbox.facts.read == 2 }
+        await until { app.mailbox.facts.counts?.everything == 2 }
         XCTAssertEqual(app.mailbox.tab, .needs)
-        XCTAssertEqual(app.mailbox.facts.needs, 0)
+        XCTAssertEqual(app.mailbox.facts.counts?.needsYou, 0)
         XCTAssertEqual(desk.brief.needs.count, 0)
         return (app, desk)
     }
@@ -1107,7 +1122,7 @@ final class MailboxSummariesTests: XCTestCase {
         app.heard(Self.landed)
         await desk.heard(Self.landed)
 
-        await until { app.mailbox.facts.needs == 1 && desk.brief.needs.count == 1 }
+        await until { app.mailbox.facts.counts?.needsYou == 1 && desk.brief.needs.count == 1 }
         XCTAssertEqual(app.list?.total, 1, "the Needs you tab lists it")
         XCTAssertEqual(desk.rail.needs(in: nil, grouped: app.mailbox.grouped), 1, "the rail counts it")
         XCTAssertEqual(BriefLine(needs: desk.brief.needs, waiting: 0, canWait: 0).tally,
@@ -1164,8 +1179,8 @@ final class MailboxSummariesTests: XCTestCase {
         await until { desk.brief.needs.count == 1 }
         XCTAssertGreaterThan(server.asked(API.Get.Digest.path).count, digests)
         app.mailbox.tab = .needs
-        await until { app.mailbox.facts.needs == 1 && app.list?.total == 1 }
-        XCTAssertEqual(desk.brief.needs.count, app.mailbox.facts.needs)
+        await until { app.mailbox.facts.counts?.needsYou == 1 && app.list?.total == 1 }
+        XCTAssertEqual(desk.brief.needs.count, app.mailbox.facts.counts?.needsYou)
         withExtendedLifetime(desk) {}
     }
 
@@ -1237,5 +1252,24 @@ private actor HeldRoute {
         free = true
         waiting.forEach { $0.resume() }
         waiting = []
+    }
+}
+
+/// The rows a test's folder lists, which it changes as the server would.
+private final class FolderRows: @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: [API.FolderRow]
+
+    init(_ rows: [API.FolderRow]) {
+        held = rows
+    }
+
+    var rows: [API.FolderRow] { lock.withLock { held } }
+
+    /// The message `key` read, as the server marks it once it is opened.
+    func read(_ key: Int) {
+        lock.withLock {
+            for index in held.indices where held[index].key == key { held[index].seen = true }
+        }
     }
 }

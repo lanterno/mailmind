@@ -21,7 +21,7 @@ COMPOSING = ("/api/send", "/api/draft")
 # own words (a `refused` problem), not the bad request a field's reading gives. An account's credential is judged whole by `credential::credential_from`, each of its fields beside the style
 # that reads it (`BESIDE`); a file a composer sends by `attachments::decode`.
 WORDED = {(path, f"credential.{name}") for path in ACCOUNTS for name in ("ref", "value", "var")} \
-    | {(path, f"attachments.{name}") for path in COMPOSING for name in ("b64", "cid", "filename")}
+    | {(path, f"attachments.{name}") for path in COMPOSING for name in ("b64", "cid", "content_type", "filename")}
 BESIDE = {"credential.value": {"style": "keychain"}, "credential.ref": {"style": "op"}, "credential.var": {"style": "env"}}
 # What else a body needs for its credential to be judged: an account is added only to a host, which is judged first.
 JUDGED_WITH = {"/api/accounts/add": {"host": "imap.example.test"}}
@@ -29,21 +29,22 @@ JUDGED_WITH = {"/api/accounts/add": {"host": "imap.example.test"}}
 LISTED_WORDED = {(path, "attachments") for path in COMPOSING}
 # What a good body gives a field whose use case judges what is in it, past what `inside_given` makes: a file it takes.
 GOOD_INSIDE = {"attachments": [{"filename": "note.txt", "content_type": "text/plain", "b64": "aGk="}]}
-# Fields inside a field the document leaves loose on purpose, with why. A credential's style: any other value, of any
-# kind, is no credential at all, which an edit reads as keeping the saved one. A draft account's endpoints and its
-# credential: what `/api/accounts/test` can't read is a failed test it answers, not a failed request. A file's type and
-# a reopened draft's quote and threading are taken as the text any value writes (`attachments::decode`,
-# `Composing::spec`), as the Python app took them.
+# What a good body gives a field its route takes only whole, past the empty object `inside_given` makes: the copy a held
+# list keeps in its place.
+WHOLE_INSIDE = {"keep": {"key": 5, "folder": "INBOX", "uid": 5}}
+# Fields inside a field whose kind the server doesn't refuse, with why. A credential's style: the document names its
+# closed set, and any other value, of any kind, is no credential at all, which an edit reads as keeping the saved one.
+# A draft account's endpoints and its credential, which the document leaves without a kind: what `/api/accounts/test`
+# can't read is a failed test it answers, not a failed request.
 LOOSE = {(path, "credential.style") for path in ACCOUNTS} \
-    | {("/api/accounts/test", f"draft.{name}") for name in ("credential", "host", "port", "smtp_host", "smtp_port", "type")} \
-    | {(path, "attachments.content_type") for path in COMPOSING} \
-    | {(path, f"resume.{name}") for path in COMPOSING for name in ("in_reply_to", "references", "tail_text")}
+    | {("/api/accounts/test", f"draft.{name}") for name in ("credential", "host", "port", "smtp_host", "smtp_port", "type")}
 
 
 def good_body(world, path, schema):
     """A body the route takes, with a value in each field that names fields of its own (`inside_given`, `GOOD_INSIDE`)."""
     body = inside_given(schema, taken(world, path, schema))
-    return {**body, **{name: value for name, value in GOOD_INSIDE.items() if name in schema.get("properties", {})}}
+    given = {**GOOD_INSIDE, **WHOLE_INSIDE}
+    return {**body, **{name: value for name, value in given.items() if name in schema.get("properties", {})}}
 
 
 def wrong_for(found):

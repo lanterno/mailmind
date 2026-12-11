@@ -127,7 +127,12 @@ fn marks(it: &mut Map<String, Value>, r: &Row) {
 }
 
 fn when(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
-    Value::String(rel_time(text(r, "date_iso"), now, zone))
+    Value::String(came(r, now, zone))
+}
+
+/// How long before `now` the message of row `r` came, as a list's row says it (`rel_time`), in the person's `zone`.
+pub fn came(r: &Row, now: Moment, zone: &dyn Zone) -> String {
+    rel_time(text(r, "date_iso"), now, zone)
 }
 
 /// Where a page of `shown` items stands in the `total`.
@@ -159,10 +164,9 @@ pub fn listed_item(r: &Row, grouped: bool, now: Moment, zone: &dyn Zone) -> Valu
 }
 
 /// A snoozed message, and when it wakes.
-pub fn snoozed_item(r: &Row, now: Moment) -> Value {
+pub fn snoozed_item(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
     let mut it = who(r);
-    let wakes = int(r, "snoozed_until").map(|ts| rel_time_future(ts, now)).unwrap_or_default();
-    it.insert("when".into(), Value::String(format!("wakes {wakes}")));
+    it.insert("when".into(), Value::String(wakes(r, now, zone)));
     it.insert("snoozed_until".into(), col(r, "snoozed_until").clone());
     marks(&mut it, r);
     it.insert("importance".into(), col(r, "importance").clone());
@@ -171,6 +175,25 @@ pub fn snoozed_item(r: &Row, now: Moment) -> Value {
     it.insert("account".into(), col(r, "account").clone());
     Value::Object(it)
 }
+
+/// When a snoozed message wakes, as Snoozed says it in place of when it came.
+pub fn wakes(r: &Row, now: Moment, zone: &dyn Zone) -> String {
+    let wakes = int(r, "snoozed_until").map(|ts| rel_time_future(ts, now, zone)).unwrap_or_default();
+    format!("wakes {wakes}")
+}
+
+/// What a thread waits on, as Waiting says it in place of when it came: a reply to what you sent (whom it went to is
+/// the first address), or yours.
+pub fn waiting_label(r: &Row, now: Moment, zone: &dyn Zone) -> String {
+    if text(r, "f_kind") == Some("sent") {
+        format!("Sent {} ago · no reply", ago(int(r, "f_first_sent"), now))
+    } else {
+        format!("Awaiting your reply · {}", rel_time(text(r, "date_iso"), now, zone))
+    }
+}
+
+/// What Reply later says of a thread in place of when it came.
+pub const REPLY_LATER_LABEL: &str = "Reply later";
 
 /// The start of a thread's row in a view that isn't a folder: its latest message and how many the thread holds.
 fn thread_row(r: &Row, now: Moment, zone: &dyn Zone) -> Map<String, Value> {
@@ -199,11 +222,7 @@ pub fn muted_item(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
 /// A thread waiting on someone: on the other side if it was sent (who is the first address it went to), else on
 /// you.
 pub fn waiting_item(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
-    let label = if text(r, "f_kind") == Some("sent") {
-        format!("Sent {} ago · no reply", ago(int(r, "f_first_sent"), now))
-    } else {
-        format!("Awaiting your reply · {}", rel_time(text(r, "date_iso"), now, zone))
-    };
+    let label = waiting_label(r, now, zone);
     let mut it = thread_row(r, now, zone);
     thread_tail(&mut it, r);
     it.insert("waiting".into(), Value::Bool(true));
@@ -221,7 +240,7 @@ pub fn replylater_item(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
     thread_tail(&mut it, r);
     it.insert("replylater".into(), Value::Bool(true));
     it.insert("account".into(), col(r, "account").clone());
-    it.insert("waiting_label".into(), json!("Reply later"));
+    it.insert("waiting_label".into(), json!(REPLY_LATER_LABEL));
     Value::Object(it)
 }
 

@@ -119,6 +119,19 @@ fn recipients(fields: &Fields, name: &str) -> Result<Vec<String>, Problem> {
     }
 }
 
+/// What a send or a save reads of a reopened draft's quote and threading (`composing::RESUMED`): each a string, or
+/// left out.
+fn resumed(fields: &Fields, given: &Map<String, Value>) -> Result<Map<String, Value>, Problem> {
+    let given = fields.nested(given);
+    let mut picked = Map::new();
+    for name in composing::RESUMED {
+        if let Some(text) = given.text(name)? {
+            picked.insert(name.to_owned(), Value::String(text.to_owned()));
+        }
+    }
+    Ok(picked)
+}
+
 /// Which of the two routes a composition came to: each reads only its own fields besides what they share.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Asked {
@@ -142,8 +155,7 @@ fn composition(fields: &Fields, asked: Asked) -> Result<(Composition, Option<i64
     };
     let resume = match fields.given("resume") {
         None | Some(Value::Null) => None,
-        // What a send or a save reads of a reopened draft's quote and threading (`composing::RESUMED`).
-        Some(Value::Object(given)) => Some(inside("resume", || fields.picked(given, &composing::RESUMED))),
+        Some(Value::Object(given)) => Some(inside("resume", || resumed(fields, given))?),
         Some(_) => return Err(Problem::bad_request()),
     };
     let mode = fields.one_of("mode", &MODES)?.and_then(|m| MODES.iter().find(|known| **known == m).copied());

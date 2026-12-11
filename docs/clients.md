@@ -27,9 +27,14 @@ The contract is `mm_app`'s, and it reaches a shell one of three ways:
   (`mm-daemon`). Their TypeScript comes from the core through ts-rs (`just web gen`).
 - A contract change starts in `mm-app`, then reaches every carrier in the same change.
 
-The page's lists held as views over HTTP (`/api/view/*`, [step 5](#step-5-the-page-on-the-cores-views)) are a stopgap,
-not a carrier: they share the contract's windowing (`ListView`), but their rows are the routes' JSON rather than
-`MessageRow`, so a change to `MessageRow` does not reach the page yet.
+The page's lists held as views over HTTP (`/api/view/*`, [step 5](#step-5-the-page-on-the-cores-views)) carry the
+contract's windowing (`ListView`) and its rows (`MessageRow`, typed in the page by the same ts-rs types,
+`web/src/lib/core.ts`), so a field added to `MessageRow` reaches the page as it reaches the other shells. They are not
+yet a carrier of their own: the page asks the routes, not `wire`'s requests, and the schema document says the same
+row (`ViewRow`), which `web/src/lib/core.test.ts` holds to `MessageRow`.
+The page's commands go the same way (`/api/command/*`): the contract's `Command`, typed in the page by the same ts-rs
+types, which the server runs, over HTTP; `web/src/lib/core.test.ts` holds each command's body to the one its route's
+schema says. A session over a store alone reaches no mail server, so neither `wire` nor `mm-ffi` carries a command yet.
 
 The Mac, iPhone, iPad and Android apps run the mail engine in their own process. `mm-host` runs `mm-server`'s `App`, and
 `mm-ffi`'s `CoreHost` hands Swift the response and event stream. The native mailbox and reader call the mail routes
@@ -170,38 +175,119 @@ it replaced was removed, and with it the Python command line. How a slice is bui
 
 ## Step 5: the page on the core's views
 
-The page moves from asking routes to holding the core's views, screen by screen, starting with the message list (#90).
+The page moves from asking routes to holding the core's views and sending its commands, screen by screen, starting
+with the message list (#90).
 What is built:
 
 - **A view reads its rows from a source.** `mm_app::ListView` is generic over its rows and reads them through a
   `RowSource`: a session's own list from the store, in the order it took as it opened, or one a program binds itself,
   made with `ListView::serving`, which serves each window on the caller's thread before `set_visible` returns. The
   windows are the same everywhere: the rows shown and a page of 50 on each side held, only what the shell lacks sent.
+- **A view hears its list change and sends only what moved.** `ListView::changed` gives a view its list as it stands
+  now (its total and a new source); the view reads again the rows it holds, at the places of the window last shown,
+  and its batch's `moved` names the runs of rows the shell holds that the list still holds as they were, each from its
+  old place to its new one, with only the rows the shell lacks now in `ranges`. The shell keeps those runs at their
+  new places and lets go of every other row it held. A list as it was sends nothing; one whose rows can't be read is
+  a refusal, and the view stays as it was. A view keeps the rows the shell holds to compare them, and a session's lists
+  are never told they changed, so `mm-ffi` carries no `moved`.
 - **The server holds the page's lists as views** (`mm_server::views`): one account's real folder, or every account's
   Inbox as one, as one row a conversation when grouped. `POST /api/view/open` opens one (the rows it has, how its
   folder's sync went as it opened, and the first window's batch when the body names one), `/api/view/visible` answers a
   window with the rows the page lacks (null when it lacks none), and `/api/view/close` lets one go. The rows are the
-  Mailbox's own (`Lists::open_held`, `Lists::held_rows`), the rows `/api/messages` and `/api/inboxes` list, as their
-  JSON: `ListView<serde_json::Value>`, not `MessageRow`. A view takes its list's order as it opens, as a session's own
+  Mailbox's own (`Lists::open_held`, `Lists::held_rows`), the rows `/api/messages` and `/api/inboxes` list, each as
+  the contract's row: `ListView<MessageRow>`, made by `MessageRow::listed` from the columns the Mailbox reads of a copy
+  and its verdict, with how long ago it came in the person's zone (`when`). A session's own lists make their rows the
+  same way, from the same columns (`mm_store::Store::rows`), with `when` left to the shell, which knows the clock. So
+  a row says the same in every shell: the copy it is, its sender and whom it went to, its conversation's sums and
+  what the AI's verdict asks. A view takes its list's order as it opens, as a session's own
   list does (`mm_mailbox::ports::Order`: each copy, or each conversation by its account and thread), and reads each
-  window by those places, each row as it stands now: mail that lands while it is held moves none of its rows, and a
-  conversation new mail lands in keeps its place and shows what it holds now. A window holding a row the list no
-  longer has (filed off, or its whole conversation) is not found, and the page opens the list again at that window.
+  window by those places, each row as it stands now: mail that lands while it is held moves none of its rows until the
+  view hears of it, and a conversation new mail lands in keeps its place and shows what it holds now.
+  `/api/view/changed` has a view hear that its list may have changed: it takes the list's order again
+  (`Lists::held_order`) and answers what moved (`ListView::changed`), null where nothing did, and a tab's `counts` as
+  they are now. That goes in the request's answer rather than on the event stream, whose events carry ids and counts
+  only. A window holding a row the list no longer has (filed off, or its whole conversation, or a conversation new
+  mail joined to another, which goes on under the other's thread), asked before the view heard the change, is not
+  found, and the page opens the list again at that window.
   Each App (each webmail person's) holds the last 16 views opened,
   and a window shows at most 500 rows. A view's id is counted from a place each run draws at random, so an id a page
   kept from before the server started again is not found rather than naming another list's view.
-- **The page reads a real folder and All inboxes through them** (`features/mailbox/listView.ts`). Each page the list
-  asks for as it scrolls is a window shown: the first opens the list again, the rest are windows of its view, and a view
-  the server let go is opened again at the window asked for. The view keeps the places the list had as it opened and
-  records what the page holds as it sends it, so a later window is the view's only while the page's rows line up with
-  it: it starts where the last window served ended, and the answer leaves the page every row asked for. Otherwise (rows
-  filed off the page, a failed window asked again, a list grown shorter) the list is opened again at that window. A
-  window that brings no rows ends the list. The page keeps a view a list, eight at most.
+- **Every other list the page shows is a view too** (`mm_server::views::Of`), its rows `MessageRow` as a folder's are.
+  The views that aren't folders (`list` `snoozed`, `muted`, `waiting` or `replylater`, over `account` or every
+  account) and the brief's lists (`list` `brief`: `needs_you`, `safe_to_file`, or a `topic` by its `label`, whose
+  copies the server reads from the brief as it is kept, asking the AI nothing) are a person's few marked
+  conversations, read whole as their routes read them (`Lists::marked`, `Digest::list`): their rows are held as the
+  list stood when the view opened or last heard a change. A row of Snoozed says when it wakes in place of when it came
+  (`when`), one of Waiting what it waits on and one of Reply later that it is to be replied to later, as their routes'
+  rows say; one of Muted, Waiting or Reply later stands for its whole conversation, by its latest message, as a muted
+  one reads as read. A search (`list` `search`, with `q`, `scope`, `account`, `thread` and `lane` as `/api/search`
+  reads them) takes its order whole as a folder does (`Search::order`, each result's copy by its row number, which
+  stays in the core) and reads each window by those places as the search still finds them (`Search::placed`), each
+  result the row a folder would list of its copy (`MessageRow::found`): a window holding a result filed off, or no
+  longer what it asks for, is not found until the view hears the change. A search the index won't read is refused in
+  its own words, which the page shows where its results would be. A search's rows and the brief's are in an order of
+  their own, so the page marks them by no day (`listView.byDate`), and a search counts every result its view holds.
+- **An Inbox tab is a view of its own.** `/api/view/open` takes `only` (`everything`, `needs_you` or `unread`), and the
+  view holds just the rows that tab shows, in the list's order, with `counts` of what each tab holds as it opens. `keep`
+  names the copy open in the reader: a tab holds it where it stands in the list though it no longer fits (read, or
+  answered), so reading a mail in Unread doesn't pull it out from under you.
+- **The page holds only what its view holds** (`features/mailbox/listView.ts`, `data.ts`), every list alike: no list
+  is read a page at a time through its route any more. `MessageList`, and the Feed and
+  the Paper Trail (`features/discovery/Lanes.tsx`), draw the rows the view holds, with spacers for the rest at the rows'
+  measured height, and as they scroll say which rows are on screen (`useHeldScroll`, on `onScreen`, by each row's place
+  in `data-at`), once a frame. The view answers with the rows the page lacks
+  and how much it now holds; the page lets go of the rest, and keeps the row on screen where it stood as rows come
+  and go above it. One window is asked at a time, and of those asked meanwhile only the last. A view the server let go,
+  or a batch that would leave the page lacking rows the view thinks it has, opens the list again at the window shown.
+  j and k walk the rows held (starting from the first on screen), the reader's "N of M" and the list's count are the
+  view's, a mark outlives its row leaving the page (`actions.markedRow`), and the tabs' counts are the view's. The
+  page keeps a view a list, eight at most.
+- **The page hears a change through its view** (`data.ts`'s `listsChanged`). When the event stream says mail changed
+  (`app/realtime.ts`), or the page changed mail itself (`actions.readAgain`), a held list on screen asks its view to
+  hear it (`hearChange`), in turn with the windows it asks, and takes what moved (`listView.taken`): the row on screen,
+  the reader's place and the marks stay with their rows as places shift. An Inbox tab tells its view the copy open in
+  the reader now (`keep`), which it holds where it stands. A list whose view is gone, or whose change no longer lines
+  up with what the page holds, opens again at the window shown; so does one still reading its folder (opened again, it
+  says how that went), every list while nobody is looking at the tab, once the tab is back, and every list once an
+  action of the page's went only in part (a request failed, read only refused it, some messages stayed), as the view
+  hears only what the server moved and would leave the rows as the page took them off or marked them. A draft saved or
+  a message sent (`compose.ts`'s `draftsChanged` and `sent`) and the Outbox's retry or discard still open the lists
+  again: the open's catch-up sync (`FolderSyncs::on_open`) is what brings in the draft's new copy, the sent one or a
+  move put back, which the view, hearing the change before that sync, would not yet see.
+- **The page files, marks and snoozes mail through the contract's commands** (`mm_app::Command`, `features/mailbox/actions.ts`).
+  A command names mail as a shell holds it: a copy by its key, folder and uid (`Copy`), a row as a copy and whether it
+  stands for its conversation (`Marked`), a conversation by its account and thread. `file` files rows by a verb as one
+  (`Filing`: archive, trash or junk, which takes a row's own message alone), `move` takes them to a folder a person
+  picked, `flag` sets a mark on a copy or takes it off (`Flag`: seen or flagged), and `snooze` and `unsnooze` hide mail
+  until a preset or a time and wake it, about a conversation or copies (`Snoozed`, `When`). The page sends each to
+  `/api/command/<command>` (`actions.ts`'s `command`, which takes a `Command`), its body the command's other fields as
+  the contract writes them, and the server runs it
+  (`routes::commands::run`): filing and marks through the Mailbox's filing, so through `MailCommands` and its gates,
+  and a snooze through Attention's, answering what the use case answers, once the change is accepted. One row, or the
+  conversation it stands for, is a `file` or `move` of one row (`Filing::file_many`, `Filing::move_many`), so one
+  message and marked rows go the same way. The contract's closed sets are the use cases' (`FILING_VERBS`,
+  `FLAG_NAMES`, `PRESETS`), which a test holds them to. The routes the page asked before (`/api/archive`,
+  `/api/thread/*`, `/api/bulk/*`, `/api/seen`, `/api/flag`, `/api/snooze`, `/api/unsnooze`) stay, for the Mac and
+  Android apps.
+- **The Mac app's window holds its lists as views too** (`shells/apple`'s `MailListModel`, over a `ListViewLink`
+  that `Lists.held` and `Lists.view` make for a place). A folder, All inboxes, the views that aren't folders and a
+  search each open a view (`Mailbox.held`), an Inbox tab one of its own (`InboxTab.only`), naming the copy open in
+  the reader (`keep`), and the tabs' counts, the list's count and the reader's "N of M" are the view's (`ListFacts`).
+  The table says which rows show (`setVisible`) and the model asks the view for them, one request at a time and of
+  those wanted meanwhile only the last, holding the rows near the screen by their places. A change heard
+  (`refresh`) takes what moved (`ViewBatch.moved`) with the rows the File verb took off at the click still left out
+  until the answer read after the server's says how they stand (`leave`, `stay`); a view gone, or a batch that would
+  leave rows missing, opens the list again at the window shown, as an account added or removed does (`reopen`), and
+  so do a draft saved or a message sent (`Mailbox.mailWritten`) and Retry under a list or a sync that failed
+  (`retry`), as the page's do, since only an open starts the folder's sync. Select All reads the rows it doesn't hold
+  from the window's own view in its turn, at most 500 rows a request, so each is the row shown at its place, and then
+  shows the view the screen again (`MailListModel.read`).
+  The lanes and the brief's lists are still read whole (`Lists.hits`), and the window's verbs still ask the routes.
 
-What is left is ROADMAP's: the page still keeps every row it has scrolled through, a change is heard by opening the
-list again rather than by the view sending the rows that moved, the
-page's rows are the routes' JSON over HTTP rather than `MessageRow` through a carrier of the contract's, and the other
-lists, the commands and the other screens still go through their routes.
+What is left is ROADMAP's: the page's rows are `MessageRow`, but they reach it over its routes rather than through a
+carrier of the contract's (`wire`), its commands go over HTTP rather than through one either, a conversation in the
+reader is still read whole through `/api/thread`, and the other commands (mute, Reply Later, follow-ups, Undo and the
+tray) and the other screens still go through their routes.
 
 ## The six questions
 

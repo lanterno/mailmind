@@ -2,40 +2,48 @@ import Foundation
 import Observation
 import XCTest
 
-/// The window's list keeps only the pages near the screen, reads again what it holds on a refresh, keeps the chosen
-/// copy's row by its name, and says when a page couldn't be read.
+/// The window's list is held as the core's view: it keeps only the rows the view says to hold near the screen, asks
+/// for more only as the screen nears their edge, hears a change as the rows that moved, keeps the chosen copy's row by
+/// its name, opens again where the view is gone, and says when the list couldn't be read.
 @MainActor
 final class MailListTests: XCTestCase {
-    func testTheFirstPageCountsTheWholeList() async {
+    func testTheFirstWindowCountsTheWholeListAndHoldsOnlyTheRowsNearIt() async {
         let folder = Folder(count: 1000)
-        let list = MailListModel(load: folder.load)
+        let list = MailListModel(link: folder.link)
         list.start()
         await until { list.total == 1000 }
         XCTAssertEqual(list.row(at: 0)?.subject, "Message 0")
-        XCTAssertEqual(list.row(at: 199)?.subject, "Message 199")
-        XCTAssertNil(list.row(at: 200), "only the first page was asked for")
+        XCTAssertEqual(list.row(at: 99)?.subject, "Message 99", "the rows shown first and a page after them")
+        XCTAssertNil(list.row(at: 100), "nothing past what the view said to hold")
         XCTAssertNotNil(list.firstRowsAt)
         let asked = await folder.asked
-        XCTAssertEqual(asked, [0])
+        XCTAssertEqual(asked, [.open(0, MailListModel.firstShown)])
     }
 
-    func testScrollingKeepsThePagesNearTheScreenAndLetsTheRestGo() async {
+    func testScrollingAsksForTheRowsNearTheScreenAndLetsTheRestGo() async {
         let folder = Folder(count: 1000)
-        let list = MailListModel(load: folder.load)
+        let display = Recorder()
+        let list = MailListModel(link: folder.link)
+        list.displays.add(display)
         list.start()
         await until { list.total == 1000 }
+        list.setVisible(10..<40)
         list.setVisible(600..<620)
-        await until { list.row(at: 400) != nil && list.row(at: 999) != nil }
-        XCTAssertNil(list.row(at: 0), "the first page is far from the screen")
-        XCTAssertEqual(list.row(at: 610)?.subject, "Message 610")
+        await until { list.row(at: 610) != nil }
+        XCTAssertEqual(display.changes.last, IndexSet(integersIn: 550..<670),
+                       "the rows that came are drawn, not those let go, whose shapes the table keeps")
+        XCTAssertNil(list.row(at: 0), "the top is far from the screen")
+        XCTAssertNil(list.row(at: 549))
+        XCTAssertEqual(list.row(at: 550)?.subject, "Message 550")
+        XCTAssertEqual(list.row(at: 669)?.subject, "Message 669")
         let asked = await folder.asked
-        XCTAssertEqual(asked.sorted(), [0, 400, 600, 800], "the pages on screen and one on either side")
+        XCTAssertEqual(asked, [.open(0, 50), .visible(600, 20)], "rows already held near the screen ask nothing")
     }
 
-    func testARefreshReadsAgainWhatIsHeldAndRedrawsWhatChanged() async {
+    func testAChangeHeardKeepsTheRowsThatMovedAndRedrawsOnlyWhatChanged() async {
         let folder = Folder(count: 300)
         let display = Recorder()
-        let list = MailListModel(load: folder.load)
+        let list = MailListModel(link: folder.link)
         list.displays.add(display)
         list.start()
         await until { list.total == 300 }
@@ -43,48 +51,69 @@ final class MailListTests: XCTestCase {
         list.refresh()
         await until { list.row(at: 5)?.subject == "Plan, again" }
         XCTAssertEqual(display.changes.last, IndexSet(integer: 5), "only the row that changed is redrawn")
+        let sent = await folder.sent
+        XCTAssertEqual(sent, 1, "the view sent only the row that changed; the rest it moved")
+        let asked = await folder.asked
+        XCTAssertEqual(asked.last, .changed)
     }
 
-    /// Rows a verb takes away leave at the click, before the server has answered: the rows after them close up
-    /// across the pages held, a page that comes meanwhile and still holds them leaves them out, and once the server
-    /// has answered the list read again says how it stands, here with the rows the server didn't take.
+    /// Rows a verb takes away leave at the click, before the server has answered: the rows after them close up, a
+    /// change heard meanwhile still leaves them out, and once the server has answered, the change its view hears
+    /// then says how the list stands, here with the rows the server didn't take.
     func testRowsLeaveAtOnceAndStayOffUntilTheServerHasAnswered() async throws {
         let folder = Folder(count: 450)
         let display = Recorder()
-        let list = MailListModel(load: folder.load)
+        let list = MailListModel(link: folder.link)
         list.displays.add(display)
         list.start()
         await until { list.total == 450 }
-        list.setVisible(190..<230)
-        await until { list.row(at: 449) != nil }
-        let gone = Set(try [5, 205].map { MailCopy(try XCTUnwrap(list.copy(at: $0))) })
+        let gone = Set(try [5, 60].map { MailCopy(try XCTUnwrap(list.copy(at: $0))) })
 
         list.leave(gone)
         XCTAssertEqual(list.total, 448)
         XCTAssertEqual(list.leaving, gone)
         XCTAssertEqual(list.row(at: 4)?.subject, "Message 4", "the rows before stay")
         XCTAssertEqual(list.row(at: 5)?.subject, "Message 6", "the rows after close up")
-        XCTAssertEqual(list.row(at: 199)?.subject, "Message 200", "across a page's end")
-        XCTAssertEqual(list.row(at: 204)?.subject, "Message 206", "and past the second that left")
-        XCTAssertEqual(list.row(at: 447)?.subject, "Message 449")
-        XCTAssertNil(list.row(at: 448))
-        XCTAssertEqual(display.changes.last, IndexSet(integersIn: 5..<450), "drawn again from the first that left")
+        XCTAssertEqual(list.row(at: 59)?.subject, "Message 61", "and past the second that left")
+        XCTAssertEqual(list.row(at: 97)?.subject, "Message 99")
+        XCTAssertNil(list.row(at: 98))
+        XCTAssertEqual(display.changes.last, IndexSet(integersIn: 5..<98), "drawn again from the first that left")
 
         // The server still lists them: read before it hid them, or not taken yet.
         await folder.rename(0, "Plan, again")
         list.refresh()
         await until { list.row(at: 0)?.subject == "Plan, again" }
-        XCTAssertEqual(list.total, 448, "a page that comes meanwhile leaves them out")
+        XCTAssertEqual(list.total, 448, "a change heard meanwhile leaves them out")
         XCTAssertEqual(list.row(at: 5)?.subject, "Message 6")
 
-        // The server has answered, and here took neither: each comes back with its page read anew, not before.
+        // The server has answered, and here took neither: each comes back with the change heard since.
         list.stay(gone)
-        XCTAssertEqual(list.total, 448, "still left out until a page has come since the answer")
+        XCTAssertEqual(list.total, 448, "still left out until the change heard since the answer has come")
         await until { list.total == 450 }
         XCTAssertTrue(list.leaving.isEmpty)
         XCTAssertEqual(list.row(at: 5)?.subject, "Message 5", "what the server didn't take is back")
         list.leave([])
         XCTAssertEqual(list.total, 450)
+    }
+
+    /// A row the server took is gone from the change its view hears after the answer, and the rows after it move up
+    /// as the view says, with no row read again.
+    func testARowTheServerTookIsGoneOnceItsViewHearsTheChange() async throws {
+        let folder = Folder(count: 120)
+        let list = MailListModel(link: folder.link)
+        list.start()
+        await until { list.total == 120 }
+        let gone = MailCopy(try XCTUnwrap(list.copy(at: 3)))
+        list.leave([gone])
+        XCTAssertEqual(list.total, 119)
+        await folder.remove(3)
+        list.stay([gone])
+        await until { list.leaving.isEmpty }
+        XCTAssertEqual(list.total, 119)
+        XCTAssertEqual(list.row(at: 3)?.subject, "Message 4")
+        XCTAssertNil(list.position(of: gone))
+        let sent = await folder.sent
+        XCTAssertEqual(sent, 1, "only the row that came into what is held was sent")
     }
 
     /// The iPhone's and iPad's list leaves a filed row out from the click (#79): a read begun before the server
@@ -117,36 +146,36 @@ final class MailListTests: XCTestCase {
         XCTAssertFalse(leaving.contains(second), "an answer for a row that isn't leaving changes nothing")
     }
 
-    /// The server says how long ago a row's mail came ("just now", "12m ago") as the list is read. While a row on
-    /// screen says minutes, the list is read again once a minute, in place; while one says hours, every ten minutes;
+    /// The server says how long ago a row's mail came ("just now", "12m ago") as its view reads it. While a row on
+    /// screen says minutes, the view hears a change once a minute, in place; while one says hours, every ten minutes;
     /// never for rows that say days, nor for a row that says minutes off the screen.
     func testTheRowsOnScreenThatSayMinutesAreReadAgainEachMinute() async {
         let folder = Folder(count: 300)
         await folder.stampAll(ago: 3 * 86_400)
         await folder.stamp(250, ago: 3 * 60)
         await folder.stamp(120, ago: 2 * 3600)
-        let list = MailListModel(load: folder.load)
+        let list = MailListModel(link: folder.link)
         list.start()
         await until { list.total == 300 }
         list.setVisible(0..<20)
-        await until { list.row(at: 250) != nil }
         let later = { (seconds: TimeInterval) in Date().addingTimeInterval(seconds) }
 
         XCTAssertFalse(list.refreshIfAging(now: later(61)), "the rows on screen say days")
-        XCTAssertFalse(list.refreshIfAging(now: later(3600)), "a row off the screen says minutes: none on it does")
 
         list.setVisible(240..<260)
-        let shown = await folder.asked.count
+        await until { list.row(at: 250) != nil }
+        let heard = await folder.asked.count { $0 == .changed }
         XCTAssertFalse(list.refreshIfAging(now: later(30)), "read less than a minute ago")
         XCTAssertTrue(list.refreshIfAging(now: later(61)), "a row on screen says minutes")
-        var again = shown
-        for _ in 0..<1000 where again == shown {
+        var again = heard
+        for _ in 0..<1000 where again == heard {
             try? await Task.sleep(for: .milliseconds(5))
-            again = await folder.asked.count
+            again = await folder.asked.count { $0 == .changed }
         }
-        XCTAssertGreaterThan(again, shown, "what is held is read again")
+        XCTAssertGreaterThan(again, heard, "its view hears a change")
 
         list.setVisible(110..<130)
+        await until { list.row(at: 120) != nil }
         XCTAssertFalse(list.refreshIfAging(now: later(61)), "hours: not each minute")
         XCTAssertTrue(list.refreshIfAging(now: later(601)), "hours: every ten minutes")
     }
@@ -154,7 +183,7 @@ final class MailListTests: XCTestCase {
     func testTheChosenCopyIsFoundByItsNameWhereverItMoved() async {
         let folder = Folder(count: 50)
         let selection = Selection()
-        let list = MailListModel(selection: selection, load: folder.load)
+        let list = MailListModel(selection: selection, link: folder.link)
         list.start()
         await until { list.total == 50 }
         selection.copy = list.copy(at: 7).map(MailCopy.init)
@@ -165,29 +194,133 @@ final class MailListTests: XCTestCase {
         XCTAssertEqual(list.chosenPosition, 9, "two new messages above it moved it down")
     }
 
-    /// A list opened under a message already open finds where it stands once its first page comes, and what shows
+    /// A list opened under a message already open finds where it stands once its view has opened, and what shows
     /// that place ("3 of 120") hears of it then, though the copy chosen never changed.
-    func testWhereTheChosenCopyStandsIsToldAgainOnceItsPageComes() async {
+    func testWhereTheChosenCopyStandsIsToldAgainOnceItsViewOpens() async {
         let folder = Folder(count: 50)
         let selection = Selection()
         selection.copy = MailCopy(Folder.row(7))
-        let list = MailListModel(selection: selection, load: folder.load)
+        let list = MailListModel(selection: selection, link: folder.link)
         let told = Told()
         withObservationTracking { _ = list.chosenPosition } onChange: { told.yes() }
-        XCTAssertNil(list.chosenPosition, "no page yet")
+        XCTAssertNil(list.chosenPosition, "nothing held yet")
         list.start()
         await until { list.total == 50 }
-        XCTAssertTrue(told.was, "the page's coming is heard")
+        XCTAssertTrue(told.was, "the view's opening is heard")
         XCTAssertEqual(list.chosenPosition, 7)
     }
 
-    func testAPageThatCouldntBeReadSaysSo() async {
+    func testAListThatCouldntBeReadSaysSo() async {
         let folder = Folder(count: 10, failing: true)
-        let list = MailListModel(load: folder.load)
+        let list = MailListModel(link: folder.link)
         list.start()
         await until { list.problem != nil }
         XCTAssertEqual(list.problem, "Refused here.")
         XCTAssertEqual(list.total, 0)
+    }
+
+    /// A view the server let go (it holds a few a person) is not found: the list opens again at the window shown,
+    /// and lets go of none it still holds.
+    func testAViewTheServerLetGoOpensAgainAtTheWindowShown() async {
+        let folder = Folder(count: 1000)
+        let list = MailListModel(link: folder.link)
+        list.start()
+        await until { list.total == 1000 }
+        await folder.forget()
+        list.setVisible(600..<620)
+        await until { list.row(at: 610) != nil }
+        let asked = await folder.asked
+        XCTAssertEqual(asked, [.open(0, 50), .visible(600, 20), .open(600, 20)])
+        XCTAssertEqual(list.row(at: 600)?.subject, "Message 600")
+        let open = await folder.open
+        XCTAssertEqual(open, 1)
+    }
+
+    /// Retry under a folder whose sync failed opens its view again, which reads the folder again as an open does;
+    /// hearing a change would start no sync, and leave "Couldn't sync this folder." as it was.
+    func testRetryUnderAFailedSyncOpensTheViewAgain() async {
+        let folder = Folder(count: 0, syncFails: true)
+        let list = MailListModel(link: folder.link)
+        list.start()
+        await until { list.facts.syncFailed }
+        list.retry()
+        await until { !list.facts.syncFailed }
+        let asked = await folder.asked
+        XCTAssertEqual(asked, [.open(0, 50), .open(0, 50)], "opened again, no change heard")
+    }
+
+    /// An Inbox's tab holds the copy open in the reader where it stands: its view is told the copy as it opens and
+    /// each time it hears a change. A list that isn't a tab names none.
+    func testATabsViewIsToldTheCopyOpenInTheReader() async {
+        let folder = Folder(count: 20)
+        let selection = Selection()
+        selection.copy = MailCopy(Folder.row(3))
+        let tab = MailListModel(selection: selection, holdsOpen: true, link: folder.link)
+        tab.start()
+        await until { tab.total == 20 }
+        selection.copy = MailCopy(Folder.row(4))
+        tab.refresh()
+        await until { tab.row(at: 0) != nil }
+        var kept = await folder.kept
+        for _ in 0..<1000 where kept.count < 2 {
+            try? await Task.sleep(for: .milliseconds(5))
+            kept = await folder.kept
+        }
+        XCTAssertEqual(kept, [MailCopy(Folder.row(3)), MailCopy(Folder.row(4))])
+
+        let other = Folder(count: 20)
+        let folderList = MailListModel(selection: selection, link: other.link)
+        folderList.start()
+        await until { folderList.total == 20 }
+        let none = await other.kept
+        XCTAssertEqual(none, [nil])
+    }
+
+    /// The window that shows another list lets go of the view before it.
+    func testAListLetGoClosesItsView() async {
+        let folder = Folder(count: 20)
+        let list = MailListModel(link: folder.link)
+        list.start()
+        await until { list.total == 20 }
+        list.close()
+        var open = await folder.open
+        for _ in 0..<1000 where open > 0 {
+            try? await Task.sleep(for: .milliseconds(5))
+            open = await folder.open
+        }
+        XCTAssertEqual(open, 0)
+        list.refresh()
+        let asked = await folder.asked
+        XCTAssertFalse(asked.contains(.changed), "a list let go asks nothing more")
+    }
+
+    /// Rows chosen that aren't held (Select All in a long list) are read before a verb acts from the window's own
+    /// view, at the places it shows them: mail come since, which the view hasn't heard of, moves no row read, as a
+    /// view opened for them would take the order anew. The view is shown the screen again after, the window holds what
+    /// it held, and a change heard next lines up with it.
+    func testRowsNotHeldAreReadFromTheWindowsOwnViewAtThePlacesItShowsThem() async {
+        let folder = Folder(count: 1000)
+        let list = MailListModel(link: folder.link)
+        list.start()
+        await until { list.total == 1000 }
+        await folder.arrive(2)
+        let read = await list.read(IndexSet([2, 300, 301, 950]))
+        XCTAssertEqual(read.keys.sorted(), [300, 301, 950], "a row held isn't read again")
+        XCTAssertEqual(read[300]?.subject, "Message 300", "the row the window shows there, not the one a new reading puts there")
+        XCTAssertEqual(read[301]?.subject, "Message 301")
+        XCTAssertEqual(read[950]?.subject, "Message 950")
+        let asked = await folder.asked
+        XCTAssertEqual(asked.filter { if case .open = $0 { true } else { false } }, [.open(0, 50)], "no view opened for them")
+        XCTAssertEqual(asked.last, .visible(0, 50), "the view is shown the screen again")
+        XCTAssertNil(list.row(at: 300), "what the window holds is as it was")
+        XCTAssertEqual(list.row(at: 99)?.subject, "Message 99")
+
+        list.refresh()
+        await until { list.total == 1002 }
+        XCTAssertEqual(list.row(at: 0)?.subject, "Message 10000")
+        XCTAssertEqual(list.row(at: 2)?.subject, "Message 0", "the rows held moved down under the mail that came")
+        let sent = await folder.sent
+        XCTAssertEqual(sent, 2, "only the mail that came was sent")
     }
 
     func testARowIsDrawnAsTheServerNamesItsSender() {
@@ -196,6 +329,34 @@ final class MailListTests: XCTestCase {
         row.fromName = ""
         XCTAssertEqual(row.drawn.sender, "sender1@example.test", "no name: the address")
         XCTAssertTrue(row.drawn.unread)
+    }
+
+    func testARowIsDrawnWithTheCopyItIsWhomItWentToAndWhatTheVerdictAsks() {
+        var row = Folder.row(3)
+        row.sentTo = [API.Addressee(addr: "lin@example.test", name: "Lin Example")]
+        row.sentToMore = 2
+        row.needsYou = true
+        row.replyWorthy = true
+        row.action = "Reply by Friday"
+        row.summary = "Asks about Monday"
+        row.bucket = "PERSONAL"
+        row.threadId = "t3"
+        row.count = 2
+        row.threadCount = 4
+        row.when = "9h ago"
+        let drawn = row.drawn
+        XCTAssertEqual([drawn.account, drawn.folder, drawn.senderAddress], ["ada@example.test", "INBOX", "sender3@example.test"])
+        XCTAssertEqual(drawn.uid, 4)
+        XCTAssertEqual(drawn.sentTo.map(\.name), ["Lin Example"])
+        XCTAssertEqual(drawn.sentTo.map(\.address), ["lin@example.test"])
+        XCTAssertEqual(drawn.sentToMore, 2)
+        XCTAssertTrue(drawn.needsYou && drawn.replyWorthy)
+        XCTAssertEqual([drawn.action, drawn.summary, drawn.bucket, drawn.thread, drawn.when],
+                       ["Reply by Friday", "Asks about Monday", "PERSONAL", "t3", "9h ago"])
+        XCTAssertEqual([drawn.count, drawn.threadCount], [2, 4])
+        row.count = nil
+        row.threadCount = nil
+        XCTAssertEqual([row.drawn.count, row.drawn.threadCount], [1, 1], "a row that is one copy")
     }
 
     /// Waits on the main actor, without blocking it, for what a page's arrival does.
@@ -211,32 +372,140 @@ final class MailListTests: XCTestCase {
     }
 }
 
-/// A folder of fictional mail as `/api/messages` pages it, newest first.
+
+/// A folder of fictional mail held as the server's views hold one, newest first: each view takes the folder's rows as
+/// they stand when it opens or hears a change, holds the window it is told is shown and 50 rows on each side, and sends
+/// only the rows the list lacks, a change as the runs of rows held that moved.
 private actor Folder {
+    enum Asked: Equatable {
+        case open(Int, Int)
+        case visible(Int, Int)
+        case changed
+    }
+
+    private struct View {
+        var rows: [API.FolderRow]
+        var shown: (first: Int, count: Int)
+        /// What the list holds of it, by place, as the view last sent it.
+        var held: [Int: API.FolderRow] = [:]
+        var range: Range<Int> = 0..<0
+    }
+
     private var rows: [API.FolderRow]
     private let failing: Bool
-    private(set) var asked: [Int] = []
+    /// Whether the next open says its folder's sync failed, as one whose first scan its server refused does.
+    private var syncFails: Bool
+    private var views: [Int: View] = [:]
+    private var next = 1
+    private(set) var asked: [Asked] = []
+    /// The copy each open and each change heard named for the view to hold.
+    private(set) var kept: [MailCopy?] = []
+    /// How many rows the last batch sent.
+    private(set) var sent = 0
 
-    init(count: Int, failing: Bool = false) {
+    init(count: Int, failing: Bool = false, syncFails: Bool = false) {
         rows = (0..<count).map(Self.row)
         self.failing = failing
+        self.syncFails = syncFails
     }
 
-    nonisolated var load: MailListModel.Loader {
-        { offset, limit in try await self.page(offset, limit) }
+    nonisolated var link: ListViewLink {
+        ListViewLink(
+            open: { first, count, keep in try await self.open(first, count, keep) },
+            visible: { view, first, count in try await self.visible(view, first, count) },
+            changed: { view, keep in try await self.changed(view, keep) },
+            close: { view in await self.close(view) })
     }
 
-    func page(_ offset: Int, _ limit: Int) throws -> MailListModel.Page {
-        asked.append(offset)
-        if failing {
-            throw Problem(CoreAnswer(status: 400, contentType: "application/problem+json", headers: [],
-                                     body: Data(#"{"type": "/problems/refused", "detail": "Refused here."}"#.utf8)))
+    /// How many views are open.
+    var open: Int { views.count }
+
+    /// Let go of every view, as the server does past the few it holds.
+    func forget() {
+        views = [:]
+    }
+
+    private static let refused = Problem(CoreAnswer(
+        status: 400, contentType: "application/problem+json", headers: [],
+        body: Data(#"{"type": "/problems/refused", "detail": "Refused here."}"#.utf8)))
+    private static let notFound = Problem(CoreAnswer(status: 404, contentType: "", headers: [], body: Data()))
+
+    func open(_ first: Int, _ count: Int, _ keep: MailCopy?) throws -> API.ViewOpened {
+        asked.append(.open(first, count))
+        kept.append(keep)
+        if failing { throw Self.refused }
+        let id = next
+        next += 1
+        var view = View(rows: rows, shown: (first, count))
+        let batch = send(&view, moving: false)
+        views[id] = view
+        defer { syncFails = false }
+        return API.ViewOpened(batch: batch, ok: true, syncFailed: syncFails ? true : nil, total: rows.count, view: id)
+    }
+
+    func visible(_ id: Int, _ first: Int, _ count: Int) throws -> API.ViewBatch? {
+        asked.append(.visible(first, count))
+        guard var view = views[id] else { throw Self.notFound }
+        view.shown = (first, count)
+        let was = view.range
+        let batch = send(&view, moving: false)
+        views[id] = view
+        return batch.ranges.isEmpty && view.range == was ? nil : batch
+    }
+
+    func changed(_ id: Int, _ keep: MailCopy?) throws -> API.ViewChanged {
+        asked.append(.changed)
+        kept.append(keep)
+        guard var view = views[id] else { throw Self.notFound }
+        view.rows = rows
+        let batch = send(&view, moving: true)
+        views[id] = view
+        return API.ViewChanged(batch: batch, ok: true)
+    }
+
+    func close(_ id: Int) {
+        views.removeValue(forKey: id)
+    }
+
+    /// The batch for the window shown: the rows the list lacks of it and 50 on each side, and where the list changed
+    /// (`moving`), the runs of rows it holds that are still as they were, each to its new place.
+    private func send(_ view: inout View, moving: Bool) -> API.ViewBatch {
+        let end = min(view.rows.count, view.shown.first + view.shown.count + 50)
+        let first = min(max(0, view.shown.first - 50), end)
+        var at: [MailCopy: (Int, API.FolderRow)] = [:]
+        for (place, row) in view.held { at[MailCopy(row)] = (place, row) }
+        var moved: [API.ViewMoved] = []
+        var ranges: [API.ViewRowRange] = []
+        var held: [Int: API.FolderRow] = [:]
+        for place in first..<end {
+            let row = view.rows[place]
+            held[place] = row
+            if let (was, old) = at[MailCopy(row)], old == row, moving || was == place {
+                guard moving else { continue }
+                if let last = moved.last, last.from + last.count == was, last.to + last.count == place {
+                    moved[moved.count - 1].count += 1
+                } else {
+                    moved.append(API.ViewMoved(count: 1, from: was, to: place))
+                }
+            } else if let last = ranges.last, last.first + last.rows.count == place {
+                ranges[ranges.count - 1].rows.append(row.viewed)
+            } else {
+                ranges.append(API.ViewRowRange(first: place, rows: [row.viewed]))
+            }
         }
-        return .init(total: rows.count, rows: Array(rows.dropFirst(offset).prefix(limit)))
+        view.held = held
+        view.range = first..<end
+        sent = ranges.reduce(0) { $0 + $1.rows.count }
+        return API.ViewBatch(heldCount: end - first, heldFirst: first, moved: moving ? moved : nil, ranges: ranges,
+                             total: view.rows.count)
     }
 
     func rename(_ position: Int, _ subject: String) {
         rows[position].subject = subject
+    }
+
+    func remove(_ position: Int) {
+        rows.remove(at: position)
     }
 
     /// Every row's mail come `seconds` before now.
@@ -255,11 +524,11 @@ private actor Folder {
     }
 
     static func row(_ n: Int) -> API.FolderRow {
-        API.FolderRow(account: "ada@example.test", action: "", commitmentWorthy: false, flagged: false, folder: "INBOX",
-                      fromAddr: "sender\(n)@example.test", fromName: "Sender \(n)", hasAttach: false, isJunk: false,
-                      key: n, needsYou: false, replyWorthy: false, safeToFile: false, seen: n % 2 == 0,
-                      sentTo: [], sentToMore: 0, snippet: "",
-                      subject: "Message \(n)", summary: "", ts: 1_793_620_800 - n * 60, uid: n + 1, when: "")
+        API.FolderRow(account: "ada@example.test", action: "", commitmentWorthy: false, count: 1, flagged: false,
+                      folder: "INBOX", fromAddr: "sender\(n)@example.test", fromName: "Sender \(n)", hasAttach: false,
+                      isJunk: false, key: n, needsYou: false, replyWorthy: false, safeToFile: false, seen: n % 2 == 0,
+                      sentTo: [], sentToMore: 0, snippet: "", subject: "Message \(n)", summary: "", threadCount: 1,
+                      ts: 1_793_620_800 - n * 60, uid: n + 1, when: "")
     }
 }
 

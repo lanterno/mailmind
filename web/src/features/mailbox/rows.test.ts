@@ -1,29 +1,46 @@
 import { describe, expect, it } from "vitest";
 import { mineSet } from "../../lib/mine";
-import { filedWords, folderTitle, fromFolder, fromSearch, inDaySections, inTab, isConversation, labelQuery, roleLabel, whoOf, type FolderRow, type Row, type SearchRow } from "./rows";
+import type { MessageRow } from "../../lib/core";
+import { filedWords, folderTitle, fromView, inDaySections, inTab, isConversation, labelQuery, roleLabel, whoOf, type Row } from "./rows";
 
-const folderRow = (o: Partial<FolderRow> = {}): FolderRow => ({
-  key: 1, folder: "INBOX", uid: 1, account: "a@example.test", bucket: "PERSONAL", flagged: false, from_addr: "bo@example.test", from_name: "Bo", has_attach: false,
-  is_junk: false, seen: false, snippet: "s", subject: "Hi", thread_id: "t1", when: "Mon", sent_to: [{ name: "Ada Park", addr: "a@example.test" }],
-  sent_to_more: 0, ...o,
+// A held list's row, as the core's contract says one.
+const viewRow = (o: Partial<MessageRow> = {}): MessageRow => ({
+  key: 1, account: "a@example.test", folder: "INBOX", uid: 1, sender: "Bo", sender_address: "bo@example.test",
+  sent_to: [{ name: "Ada Park", address: "a@example.test" }], sent_to_more: 0, subject: "Hi", snippet: "s", date: 0, when: "Mon",
+  unread: true, flagged: false, attachment: false, junk: false, thread: "t1", count: 1, thread_count: 1, needs_you: false,
+  reply_worthy: false, action: "", summary: "", bucket: "PERSONAL", ...o,
 });
-const row = (o: Partial<Row> = {}): Row => ({ ...fromFolder(folderRow()), ...o });
+const row = (o: Partial<Row> = {}): Row => ({ ...fromView(viewRow(), 0), ...o });
 
 describe("a row", () => {
   it("says its own account, and is named by its copy", () => {
-    expect(fromFolder(folderRow())).toMatchObject({ id: "1:1:INBOX", key: 1, account: "a@example.test", folder: "INBOX", uid: 1, count: 1, action: "", ts: null });
-    expect(fromFolder(folderRow({ account: "b@example.test", folder: "Later" }))).toMatchObject({ id: "1:1:Later", account: "b@example.test", folder: "Later" });
-    expect(fromFolder(folderRow({ uid: 2 })).id).not.toBe(fromFolder(folderRow()).id);
+    expect(fromView(viewRow(), 0)).toMatchObject({ id: "1:1:INBOX", key: 1, account: "a@example.test", folder: "INBOX", uid: 1, count: 1, action: "", ts: null });
+    expect(fromView(viewRow({ account: "b@example.test", folder: "Later" }), 0)).toMatchObject({ id: "1:1:Later", account: "b@example.test", folder: "Later" });
+    expect(fromView(viewRow({ uid: 2 }), 0).id).not.toBe(fromView(viewRow(), 0).id);
   });
-  it("says how long it has waited in place of when it came", () => {
-    expect(fromFolder(folderRow({ waiting_label: "3 days" })).when).toBe("3 days");
+  it("says what its list says in place of when it came, as a view that isn't a folder says it", () => {
+    expect(fromView(viewRow({ when: "Sent 3d ago · no reply" }), 0).when).toBe("Sent 3d ago · no reply");
   });
-  it("trims an action that is only space, so it asks nothing of you", () => {
-    expect(fromFolder(folderRow({ action: "  " })).action).toBe("");
-  });
-  it("comes from a search as a single message", () => {
-    const hit = { ...folderRow(), account: "a", alias: "a", commitment_worthy: false, date: "", folder: "Later", importance: null, needs_you: true, reply_worthy: false, safe_to_file: false } as SearchRow;
-    expect(fromSearch(hit)).toMatchObject({ id: "1:1:Later", key: 1, folder: "Later", uid: 1, threadId: folderRow().thread_id, count: 1, needsYou: true });
+  it("comes from a held list's view as the core's own row, at its place", () => {
+    // Its date is noon on 2026-11-01, UTC: that day in the zones the tests run in, which Paper Trail sorts it by.
+    const sent: MessageRow = {
+      key: 4, account: "a@example.test", folder: "INBOX", uid: 40, sender: "Bo", sender_address: "bo@example.test",
+      sent_to: [{ name: "Ada Park", address: "a@example.test" }, { name: null, address: "lin@example.test" }], sent_to_more: 3,
+      subject: "Hi", snippet: "s", date: 1_793_534_400, when: "9h ago", unread: true, flagged: true, attachment: true, junk: true,
+      thread: "t1", count: 2, thread_count: 5, needs_you: true, reply_worthy: true, action: "Reply", summary: "Asks for a reply",
+      bucket: "PERSONAL",
+    };
+    expect(fromView(sent, 120)).toEqual({
+      id: "4:40:INBOX", key: 4, uid: 40, account: "a@example.test", folder: "INBOX", fromName: "Bo", fromAddr: "bo@example.test",
+      sentTo: [{ name: "Ada Park", addr: "a@example.test" }, { name: null, addr: "lin@example.test" }], sentToMore: 3,
+      subject: "Hi", snippet: "s", when: "9h ago", ts: 1_793_534_400, date: "2026-11-01", seen: false, flagged: true, hasAttach: true,
+      isJunk: true, replyWorthy: true, bucket: "PERSONAL", threadId: "t1", count: 2, threadCount: 5, action: "Reply",
+      summary: "Asks for a reply", needsYou: true, at: 120,
+    });
+    // What the core leaves empty: no subject, no date, no sender at all.
+    const bare = fromView({ ...sent, subject: "", date: 0, sender: "", sender_address: "", bucket: null }, 0);
+    expect(bare).toMatchObject({ subject: "(no subject)", ts: null, date: "", fromName: null, fromAddr: null, bucket: null, at: 0 });
+    expect(inDaySections([bare], "INBOX")).toBe(false);
   });
 });
 
@@ -59,10 +76,8 @@ describe("whom a row names", () => {
   it("is the sender while your addresses aren't known yet", () => {
     expect(whoOf(yours(), new Set()).name).toBe("Ada Park");
   });
-  it("comes with a row from a folder and from a search", () => {
-    expect(fromFolder(folderRow({ sent_to: [lin], sent_to_more: 4 }))).toMatchObject({ sentTo: [lin], sentToMore: 4 });
-    const hit = { ...folderRow({ sent_to: [bea], sent_to_more: 1 }), alias: null, commitment_worthy: false, date: "", importance: null, needs_you: false, reply_worthy: false, safe_to_file: false } as SearchRow;
-    expect(fromSearch(hit)).toMatchObject({ sentTo: [bea], sentToMore: 1 });
+  it("comes with a held list's row", () => {
+    expect(fromView(viewRow({ sent_to: [{ name: lin.name, address: lin.addr }], sent_to_more: 4 }), 0)).toMatchObject({ sentTo: [lin], sentToMore: 4 });
   });
 });
 
@@ -77,11 +92,7 @@ describe("a conversation row", () => {
     expect(isConversation(row({ count: 3, folder: "Drafts" }), true)).toBe(false);
   });
   it("counts what opening it shows, apart from what filing it takes", () => {
-    expect(fromFolder(folderRow({ count: 2, thread_count: 3 }))).toMatchObject({ count: 2, threadCount: 3 });
-  });
-  it("counts what a list that says one number holds", () => {
-    expect(fromFolder(folderRow({ count: 4 }))).toMatchObject({ count: 4, threadCount: 4 });
-    expect(fromFolder(folderRow())).toMatchObject({ count: 1, threadCount: 1 });
+    expect(fromView(viewRow({ count: 2, thread_count: 3 }), 0)).toMatchObject({ count: 2, threadCount: 3 });
   });
 });
 

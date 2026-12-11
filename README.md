@@ -164,8 +164,13 @@ and the AI provider you chose (Claude by default).
   so opening the Inbox marks nothing read.
 - **The Inbox in three tabs.** The list is headed by the folder's name, and on the
   Inbox by **Needs you** (the default, the brief's to-do test), **Everything** and
-  **Unread**, each with its count; `j`/`k` walk the tab you're on, and the choice is
-  remembered.
+  **Unread**, each with its count of the whole folder; `j`/`k` walk the tab you're on, and the choice is
+  remembered. A mail you're reading stays where it stood in its tab though it no longer fits it (read in Unread,
+  say) until you move on.
+- **A long list scrolls whole.** Every list scrolls through every row it holds, with no "Load more": a folder's,
+  All inboxes, Snoozed, Muted, Waiting and Reply later, a search's results and the brief's lists. The page holds only
+  the rows near the screen, and the server sends the rest as you scroll to them. Marks outlive their rows scrolling
+  out of sight, and the reader's "12 of 4,000" and a search's count of results count the whole list.
 - **A big folder opens at once.** The first time you open a folder, MailMind reads it in
   the background. The list waits a few seconds for it, then says "Reading this folder for
   the first time…" and fills in as it reads; a folder it couldn't read says so, with a
@@ -317,10 +322,8 @@ and the AI provider you chose (Claude by default).
   each Inbox as the check reads it. The server checks hourly. Expiry is independent of keep/block, so a kept
   sender can still age out. (`POST /api/rules` with `expire` and its `hours`, 0 to clear; `GET /api/rules/expiry`
   is the preview; `GET /api/rules` lists them.)
-- **Lists that heal.** A row leaves the list the moment you file it, a folder pages with
-  **Load 200 more** and a search with **Load more results**, capped counts read honestly as
-  `N+`, and switching accounts renders the folder rail from cache instead of blanking on a
-  live IMAP `LIST`.
+- **Lists that heal.** A row leaves the list the moment you file it, a list on screen takes what changed elsewhere
+  in place, and switching accounts renders the folder rail from cache instead of blanking on a live IMAP `LIST`.
 
 ### Search
 
@@ -859,7 +862,7 @@ line on how your mail stands (what needs you and what's unread). In a wide windo
 columns under it, the brief over what needs you and the tallies over the day's side, with the brief's topics over
 what needs you to narrow it by, and a message's next step shows whole on its card however long it is. The scene
 reaches the pane's top, with the reading tools and the next and previous on a small panel in its corner, and the
-Inbox's Unread tab says "172+" while more rows are still to read, where the brief says every Inbox's unread. The message is what the reading pane is for: it
+Inbox's tabs say how many messages each holds in the whole Inbox, as its list's view counts them, where the brief says every Inbox's unread. The message is what the reading pane is for: it
 starts just under the subject and the sender, the summary folded to one line beside the chips until you open it (it
 stands whole beside the message in a wide window), and a mail a sender laid out, a receipt or a newsletter, takes the
 pane's width on a white sheet in its own colours and type, drawn smaller when it is wider than the pane so it shows

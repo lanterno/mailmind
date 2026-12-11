@@ -16,6 +16,7 @@ import schema_document
 import served
 from api import test_http_asked_names as asked_names
 from api import test_http_declared_fields as declared_fields
+from api import test_http_declared_kinds as declared_kinds
 from app_client import AppClient
 from fakes.oidc_server import FakeOIDC
 
@@ -143,6 +144,30 @@ def test_every_name_an_admin_route_reads_is_one_the_document_declares(webmail):
     assert unread == []
     # The walk read what it holds: every admin POST that takes a body asked a name of it.
     assert {path for path, _ in read} == {LIMIT, AI_KEY, RETENTION}
+
+
+def test_every_field_an_admin_route_takes_is_read_as_the_kind_the_document_says(webmail):
+    """The front's own routes, which the walk of every route's kinds (test_http_declared_fields.py) leaves out: within a
+    body the route takes, each field in turn holds a value of a kind its schema doesn't allow, and the answer is the bad
+    request a field's reading gives. A field added tomorrow is walked with no edit here."""
+    admin(webmail)
+    good = {LIMIT: {"email": BOB, "daily_limit_usd": 2.5}, AI_KEY: {"key": KEY}, RETENTION: {"days": 30}}
+    walked = [(path, declared_fields.body_schema(operation)) for method, path, operation in route_tables.front_routes()
+              if method == "POST" and path.startswith("/api/admin/")
+              and declared_fields.body_schema(operation).get("properties")]
+    assert {path for path, _ in walked} == set(good)
+    unread = []
+    for path, schema in walked:
+        for name, field in schema["properties"].items():
+            found = declared_fields.kinds(field)
+            wrong = declared_kinds.wrong_for(found or set())
+            r = webmail.post(path, {**good[path], name: wrong})
+            if not found or not declared_fields.bad_request(r):
+                unread.append((path, name, found, r.status, r.body))
+    assert unread == []
+    for path, body in good.items():
+        assert webmail.post(path, body).status == 200, path
+    assert webmail.post(AI_KEY_CLEAR).status == 200
 
 
 def test_a_change_without_the_sessions_token_or_with_another_persons_is_refused(webmail):

@@ -22,7 +22,9 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   are) or in Settings.
 - **What nothing holds the schema document to** · low value · effort S · [#88](https://github.com/lanterno/mailmind/issues/88) — `api/openapi.json` is kept by
   hand, and held to the router's paths, to each name a route reads and each kind it reads it as, the front's own
-  routes (`x-front`) among them, and to each JSON answer the served suites get. Two values are still handed on whole,
+  routes (`x-front`) among them, and to each JSON answer the served suites get; a credential's `style`, a closed set
+  the document names, is read as no credential at all where it is any other value, of any kind, as an edit that keeps
+  the saved one. Two values are still handed on whole,
   so a name their use case reads that the document doesn't declare would go unseen. `/api/preferences/import`'s
   `held`, which the document declares as any object, while `preferences::importable` keeps each of its names that is a
   preference (`DEFAULTS`): pick those in the route (`Fields::picked`, as a composer's `attachments` and `resume` are)
@@ -37,36 +39,46 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   `MAILMIND_INSTALL_KEY_FILE`'s file, and hayro's libraries decode a stranger's bytes with unsafe code (zune-jpeg's SIMD,
   zlib-rs, hayro-syntax). Once it has read its PDF, deny it the filesystem and the network: Landlock and seccomp with
   `setrlimit` on Linux, a deny-all sandbox profile on macOS.
-- **Step 5: the page on the core's views** · high value · effort L · [#90](https://github.com/lanterno/mailmind/issues/90) — A real
-  folder's list and All inboxes are the core's views now (`mm_app::ListView` over a `RowSource`, held by the server's
-  `views` behind `/api/view/open`, `visible` and `close`, read by the page's `features/mailbox/listView.ts`;
-  [docs/clients.md](docs/clients.md#step-5-the-page-on-the-cores-views)). Only the windowing is the contract's so far:
-  the rows are the routes' JSON (`ListView<serde_json::Value>` over `Lists::held_rows`, which `listing::listed_item`
-  writes), not `mm_app`'s `MessageRow`, and they reach the page over HTTP (`/api/view/*`), not through one of the
-  contract's carriers (`mm_app::wire`). A view takes its list's order as it opens (`Lists::open_held`'s
-  `mm_mailbox::ports::Order`), so mail that lands while it is held moves none of its rows. Left, in order: the page still
-  keeps every row it has scrolled through (`useMessages`' pages), since its keys, marks, tabs and day sections read them
-  all: make `MessageList` keep only what its view holds and say what is visible as it scrolls; a change is heard by
-  opening the list again (`app/realtime.ts`), and a window holding a row the list no longer has is not found, which
-  opens it again too: have a view hear the change and send the rows that moved; make the page's rows `MessageRow`,
-  carried as the contract is, so a field added to it reaches the page and the shells alike; then the other lists (the views that
-  aren't folders, a search, the brief's lists, a conversation), the commands (filing, flags, snooze: `mm-app` has none
-  yet), the other screens, and the Mac app's lists (`Lists.swift`), which still ask the routes.
+- **Step 5: the page on the core's views** · high value · effort L · [#90](https://github.com/lanterno/mailmind/issues/90) — Every
+  list the page shows is the core's view now: a real folder and All inboxes, the views that aren't folders, a search
+  and the brief's lists (`mm_server::views::Of`; `mm_app::ListView` over a `RowSource`, held by the server's
+  `views` behind `/api/view/open`, `visible`, `changed` and `close`, read by the page's `features/mailbox/listView.ts`;
+  [docs/clients.md](docs/clients.md#step-5-the-page-on-the-cores-views)). The windowing and the hearing of a change
+  are the contract's (`ListView::changed` sends only what moved, `ViewBatch::moved`), and so are the rows: `mm_app`'s
+  `MessageRow` (`ListView<MessageRow>`, made by `MessageRow::listed` from `Lists::held_rows`, `Lists::marked` and
+  `Digest::list`, and by `MessageRow::found` from `Search::placed`, as a session's own lists make theirs), typed in the
+  page by the contract's own TypeScript (`web/src/lib/core.ts`), so a field added to it
+  reaches the page and the shells alike. They still reach the page over HTTP (`/api/view/*`), not through one of the
+  contract's carriers (`mm_app::wire`). The page holds only the rows near the screen and says what shows as it scrolls (`useHeldScroll`,
+  for `MessageList` and the lanes alike), each Inbox tab is a view of its own (`HeldList.only`, keeping the copy open in the reader, with every
+  tab's count), and a list on screen hears a change from its view (`data.ts`'s `listsChanged`) rather than opening
+  again, but for a draft saved, a message sent and the Outbox's retry or discard (`compose.ts`'s `draftsChanged` and
+  `sent`, `Outbox.tsx`), which still open it again, as the open's catch-up sync brings in the new copy. The page files,
+  moves, marks and snoozes mail through the contract's commands (`mm_app::Command`, which the server runs at
+  `/api/command/*` through the Mailbox's filing and Attention's snoozing), over HTTP too: neither `mm_app::wire` nor
+  `mm-ffi` carries a command, since a `Session` over a store alone reaches no mail server. Left, in order: have the
+  server read again the folder a draft, a sent message or a move put back lands in, so those too are heard; carry the
+  views to the page through `wire`'s requests (opening a held list with its tab and kept copy, hearing a change) rather
+  than `/api/view/*`; then a conversation in the reader (`ConversationView`'s `useThread`, still read whole through
+  `/api/thread`: its rows would be `MessageRow`, which says nothing yet of whether a message was answered, nor which is
+  the one a reply answers, `reply_key`), the other commands (mute and unmute, Reply Later, a follow-up dismissed and Undo,
+  which `actions.ts` still sends to their routes, and the tray's Retry and Discard, which `features/compose/Outbox.tsx`
+  does), carrying the commands through the contract's carriers too (a `wire` request taking a `Command`, and
+  `Command` with its parts through `mm-ffi`, once a session there reaches a mail server, so the Mac and Android apps
+  send the contract's own type), and the other screens. The Mac app's window holds its lists as the core's views too
+  (`MailListModel` over a `ListViewLink`, made by `Lists.held` and `Lists.view`: a folder, All inboxes with each tab a
+  view of its own and the copy open kept, the views that aren't folders and a search), hearing a change rather than
+  reading again, but for a draft saved or a message sent, which open it again as the page's do (`Mailbox.mailWritten`);
+  left there: a search's view keeping the copy open in the reader (the server honours `keep` only for an Inbox tab's
+  view, `OpenViewBody.only`, so a message read from an `is:unread` search leaves the results while the reader shows it,
+  on the Mac as on the page), the lanes and the brief's lists (`LaneModel`, still read whole through
+  `Lists.hits`), and its filing, flags and snoozes (`Mailbox`'s `Verbs`, `Attention`), which still ask the routes
+  (`/api/archive`, `/api/bulk/*`, `/api/flag` and the rest) rather than `/api/command/*`. The iPhone and iPad app's
+  lists (`Sources/Mobile/MobileMail.swift`: `/api/messages`, `/api/inboxes` and `/api/search` by offset and limit) and
+  the Android app's lists and filing (`MailClient.kt`) still ask the routes too, which stay until nothing does.
 
 ## The clients
 
-- **Measure the desktop app on Windows and Linux** · high value · effort S · [#12](https://github.com/lanterno/mailmind/issues/12) — `just desktop measure`
-  now measures launch to first rows, idle memory (the app's and its web view's own pages) and the 95th percentile of
-  frame times while scrolling a screen a frame, and the clients workflow's desktop job runs it on the Windows and Linux
-  runners, writing `windows_*` and `linux_*` numbers into its summary. Left: read them off the first run, add them to
-  `budgets.toml`'s `[desktop]` with a limit each (the owner's call: the Mac's are 800 ms and 200 MB; the frame figure
-  is the gap between `requestAnimationFrame` callbacks, so the display's refresh is its floor, about 16.7 ms a frame on
-  time and 33 ms one dropped, and its limit is counted in frames, not comparable to `apple.mac_frame_p95_ms`'s 8 ms of
-  main-thread time), and confirm on that run that Windows reports frames at all (`MAILMIND_MEASURE=frames` leans on
-  `requestAnimationFrame`, which a WebView2 window it takes for hidden may throttle), and decide each
-  platform's shell from them (see The desktop app). In Docker on an Apple silicon Mac, Linux under Xvfb idled at
-  202 MB (the app 53, WebKitWebProcess 129, WebKitNetworkProcess 21); its times there were taken under heavy load
-  and say nothing.
 - **Why the iPhone smoke check once ended before its first rows** · medium value · effort S ·
   [#14](https://github.com/lanterno/mailmind/issues/14) — `just apple smoke` passes on CI's iPhone simulator, but in one
   of the nine runs that reached it since 2026-11-29 (47452095120) the app ended on its own, well inside the five
@@ -122,8 +134,9 @@ page, with no step by us. The first customer pilots it. The phases run in order,
   the core in its own process and reaches it through the routes the page calls, answered in-process, so every use case
   is the one the served suites hold; step 5's views and commands can replace them screen by screen later. Its
   identifier is `io.github.lanterno.mailmind`; it is signed ad hoc until there is a Developer ID (#42), and updates
-  through Sparkle from the repo's GitHub Releases. Windows and Linux keep the web shell unless their measurements (#12)
-  miss a budget, with a GTK4 shell in Rust as Linux's fallback.
+  through Sparkle from the repo's GitHub Releases. Windows and Linux keep the web shell: CI's first
+  measurements met the limits the owner set on 2026-12-10 (`budgets.toml`'s `[desktop]`, #12), so Linux's fallback, a
+  GTK4 shell in Rust, is not needed while they hold.
 - **Developer ID signing and notarization** · medium value · effort S · [#42](https://github.com/lanterno/mailmind/issues/42) — A developer
   with an Apple Developer account is on it. The `mac-release` environment and the update key's secret are set up;
   the Apple certificate, the notary key and the release workflow are left.

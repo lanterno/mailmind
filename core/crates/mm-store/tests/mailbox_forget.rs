@@ -35,9 +35,6 @@ CREATE TABLE mail_commands(id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NO
   params TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
   next_attempt_at INTEGER NOT NULL DEFAULT 0, applied INTEGER NOT NULL DEFAULT 0, begun INTEGER NOT NULL DEFAULT 0,
   outcome TEXT, last_error TEXT, created_at TEXT NOT NULL, done_at TEXT);
-CREATE TABLE assessments( message_key INTEGER PRIMARY KEY REFERENCES message_identity(key) ON DELETE CASCADE,
-  summary TEXT, importance INTEGER, category TEXT, action TEXT, model TEXT, created_at TEXT, served_by TEXT,
-  prompt_version INTEGER, outcome TEXT);
 CREATE TABLE snoozes( message_key INTEGER NOT NULL REFERENCES message_identity(key) ON DELETE CASCADE,
   folder TEXT NOT NULL, until INTEGER NOT NULL, PRIMARY KEY(message_key, folder));
 ";

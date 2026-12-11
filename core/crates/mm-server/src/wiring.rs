@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The accounts, from the Directory: the one adapter every context's port that names them is answered by (the
-/// Mailbox's, Discovery's, Curation's, Attention's and the Assistant's).
+/// Mailbox's lists and its change queue's, Discovery's, Curation's, Attention's and the Assistant's).
 #[derive(Debug)]
 pub(crate) struct KnownAccounts(pub(crate) Arc<Directory>);
 

@@ -1,16 +1,14 @@
-// What a list shows, the same shape from a folder and from a search. Each list row says what the AI's verdict asks of
+// What a list shows, the same shape from every list. Each list row says what the AI's verdict asks of
 // you (`needsYou`); the page reads that and never works it out.
 import type { AnyOf, GetAnswers } from "../../lib/api/types";
 import { copyId } from "../../lib/copy";
+import type { MessageRow } from "../../lib/core";
 import { isMine } from "../../lib/mine";
 import { calling } from "../../lib/text";
 
-// A row of any of a folder's lists: a folder's own, Snoozed, Muted, Waiting or Reply later.
-export type FolderRow = AnyOf<GetAnswers["/api/messages"]["items"][number]>;
-export type SearchRow = Extract<GetAnswers["/api/search"], { items: unknown }>["items"][number];
 export type FolderInfo = GetAnswers["/api/folders"]["folders"][number];
-// One of the people a message went to, as its To or Cc names them.
-export type Addressee = FolderRow["sent_to"][number];
+// One of the people a message went to, as its To or Cc names them, as the routes' rows name them.
+export type Addressee = AnyOf<GetAnswers["/api/messages"]["items"][number]>["sent_to"][number];
 
 // A row is a copy: its key, folder and uid name it to the server, and `id` (`copyId`) on the page.
 export interface Row {
@@ -27,7 +25,7 @@ export interface Row {
   snippet: string;
   when: string;
   ts: number | null;
-  date: string;
+  date: string;         // the day it came, YYYY-MM-DD, which Paper Trail sorts into months; empty for none
   seen: boolean;
   flagged: boolean;
   hasAttach: boolean;
@@ -40,67 +38,46 @@ export interface Row {
   action: string;
   summary: string;
   needsYou: boolean;
+  at?: number;          // its place in its list, where the list is held as the core's view (listView.ts)
 }
 
-export function fromFolder(it: FolderRow): Row {
+// The day a moment in seconds falls on here, as YYYY-MM-DD.
+function dayOf(seconds: number): string {
+  const d = new Date(seconds * 1000), two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+// A held list's row (listView.ts), the contract's own (`MessageRow`), at its place `at` in its list. A row says nothing
+// for a message with no subject, no date or no sender's name, and the page says "(no subject)" as it does everywhere.
+export function fromView(it: MessageRow, at: number): Row {
   return {
     id: copyId(it),
     key: it.key,
     uid: it.uid,
     account: it.account,
     folder: it.folder,
-    fromName: it.from_name,
-    fromAddr: it.from_addr,
-    sentTo: it.sent_to,
+    fromName: it.sender || null,
+    fromAddr: it.sender_address || null,
+    sentTo: it.sent_to.map((p) => ({ name: p.name, addr: p.address })),
     sentToMore: it.sent_to_more,
-    subject: it.subject,
-    snippet: it.snippet,
-    when: it.waiting_label || it.when,
-    ts: it.ts ?? null,
-    date: "",
-    seen: Boolean(it.seen),
-    flagged: Boolean(it.flagged),
-    hasAttach: Boolean(it.has_attach),
-    isJunk: Boolean(it.is_junk),
-    replyWorthy: Boolean(it.reply_worthy),
-    bucket: it.bucket,
-    threadId: it.thread_id ?? "",
-    count: it.count ?? 1,
-    threadCount: it.thread_count ?? it.count ?? 1,
-    action: String(it.action ?? "").trim(),
-    summary: it.summary ?? "",
-    needsYou: Boolean(it.needs_you),
-  };
-}
-
-export function fromSearch(it: SearchRow): Row {
-  return {
-    id: copyId(it),
-    key: it.key,
-    uid: it.uid,
-    account: it.account,
-    folder: it.folder,
-    fromName: it.from_name,
-    fromAddr: it.from_addr,
-    sentTo: it.sent_to,
-    sentToMore: it.sent_to_more,
-    subject: it.subject,
+    subject: it.subject || "(no subject)",
     snippet: it.snippet,
     when: it.when,
-    ts: null,
-    date: it.date ?? "",
-    seen: Boolean(it.seen),
-    flagged: Boolean(it.flagged),
-    hasAttach: Boolean(it.has_attach),
-    isJunk: Boolean(it.is_junk),
-    replyWorthy: Boolean(it.reply_worthy),
+    ts: it.date || null,
+    date: it.date ? dayOf(it.date) : "",
+    seen: !it.unread,
+    flagged: it.flagged,
+    hasAttach: it.attachment,
+    isJunk: it.junk,
+    replyWorthy: it.reply_worthy,
     bucket: it.bucket,
-    threadId: it.thread_id ?? "",
-    count: 1,
-    threadCount: 1,
-    action: String(it.action ?? "").trim(),
-    summary: (it as { summary?: string }).summary ?? "",
-    needsYou: Boolean(it.needs_you),
+    threadId: it.thread,
+    count: it.count,
+    threadCount: it.thread_count,
+    action: it.action,
+    summary: it.summary,
+    needsYou: it.needs_you,
+    at,
   };
 }
 

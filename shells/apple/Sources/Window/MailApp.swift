@@ -218,19 +218,21 @@ final class MailApp {
         return place.listed
     }
 
-    /// Open the list the place shows, read as the mailbox reads each of its places (Mac/Mailbox/Mailbox.swift), or none
-    /// for a place that isn't a list of mail. The mailbox opens it again when its tab or grouping changes.
+    /// Open the list the place shows, held as the core's view the mailbox names for it (Mac/Mailbox/Mailbox.swift), or
+    /// none for a place that isn't a list of mail, letting go of the view before it. The mailbox opens it again when
+    /// its tab or grouping changes.
     func openList() {
+        list?.close()
         #if os(macOS)
-        let load = listed.flatMap { mailbox.loader(for: $0) }
+        let held = listed.flatMap { mailbox.held($0) }
         #else
-        let load: MailListModel.Loader? = nil
+        let held: (link: ListViewLink, dated: Bool, holdsOpen: Bool)? = nil
         #endif
-        guard let load else {
+        guard let held else {
             list = nil
             return
         }
-        let list = MailListModel(selection: selection, load: load)
+        let list = MailListModel(selection: selection, dated: held.dated, holdsOpen: held.holdsOpen, link: held.link)
         self.list = list
         list.start()
     }
@@ -254,12 +256,12 @@ final class MailApp {
             var named = [place?.account, listed?.account].compactMap { $0 }
             if case .desk(.screener(let account))? = place { named.append(account) }
             if named.contains(where: { !mailbox.accounts.contains($0) }) { place = .allInboxes }
-            if listed == was { list?.refresh() }   // else the place's change opened a list of its own
+            if listed == was { list?.reopen() }   // else the place's change opened a list of its own
             await mailbox.readCounts()
             await mailbox.readLabels()
             await mailbox.readViews()
             #else
-            list?.refresh()
+            list?.reopen()
             #endif
         }
     }

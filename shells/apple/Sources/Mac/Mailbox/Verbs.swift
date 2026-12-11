@@ -631,6 +631,14 @@ extension Mailbox {
         rereadsTallies?()
         Task { await readCounts() }
     }
+
+    /// A draft was saved, a message sent, a gone draft found or a folder changed (`Composing.mailChanged`): the list
+    /// on screen opens its view again, as the page's does (`draftsChanged`, `sent`), as hearing a change starts no
+    /// sync, and the open's catch-up sync is what brings in the new copy; the sidebar's counts are read again.
+    func mailWritten() {
+        app?.list?.reopen()
+        Task { await readCounts() }
+    }
 }
 
 /// What a verb took off the window at a click, before its server answered (`Mailbox.depart`).

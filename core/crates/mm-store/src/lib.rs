@@ -82,8 +82,11 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
 
-use mm_kernel::{MessageKey, Refusal};
+use mm_kernel::Refusal;
+use mm_mailbox::ports::Row;
 use rusqlite::{Connection, ToSql, params};
+
+use crate::mailbox::lists::{MESSAGE_COLUMNS, rows_of};
 
 pub use config::ConfigFile;
 pub use db::Database;
@@ -99,20 +102,6 @@ impl fmt::Debug for Store {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Store(..)")
     }
-}
-
-/// What a message list shows of one message, as the store holds it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ListRow {
-    pub key: MessageKey,
-    pub from_name: Option<String>,
-    pub from_addr: Option<String>,
-    pub subject: Option<String>,
-    pub snippet: Option<String>,
-    pub ts: Option<i64>,
-    pub seen: bool,
-    pub flagged: bool,
-    pub has_attach: bool,
 }
 
 /// A message to add, for fixtures and tests.
@@ -210,39 +199,32 @@ impl Store {
         rows.collect::<Result<Vec<_>, _>>().map_err(storage)
     }
 
-    /// The rows with these row numbers, in the order asked. `None` where a row is gone.
-    pub fn rows(&self, pks: &[i64]) -> Result<Vec<Option<ListRow>>, Refusal> {
+    /// The rows with these row numbers, in the order asked, each with the columns a folder's list reads of a copy and
+    /// its verdict (`MESSAGE_COLUMNS`), as the Mailbox's lists read them. `None` where a row is gone. A fixture made
+    /// before its tables held the verdicts (`LIST_TABLES`) reads as having none.
+    pub fn rows(&self, pks: &[i64]) -> Result<Vec<Option<Row>>, Refusal> {
         if pks.is_empty() {
             return Ok(Vec::new());
         }
+        let assessed: bool = self
+            .conn
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='assessments')")
+            .and_then(|mut s| s.query_row([], |r| r.get(0)))
+            .map_err(storage)?;
+        let verdicts = if assessed {
+            "assessments"
+        } else {
+            "(SELECT NULL AS message_key, NULL AS importance, NULL AS summary, NULL AS action, NULL AS category)"
+        };
         let sql = format!(
-            "SELECT pk, message_key, from_name, from_addr, subject, snippet, ts, seen, flagged, has_attach \
-             FROM messages WHERE pk IN ({})",
+            "SELECT {MESSAGE_COLUMNS} FROM messages m LEFT JOIN {verdicts} s ON s.message_key=m.message_key \
+             WHERE m.pk IN ({})",
             placeholders(pks.len())
         );
-        let mut statement = self.conn.prepare_cached(&sql).map_err(storage)?;
-        let mut found = HashMap::with_capacity(pks.len());
-        let mut rows = statement.query(rusqlite::params_from_iter(pks.iter())).map_err(storage)?;
-        while let Some(r) = rows.next().map_err(storage)? {
-            let pk: i64 = r.get(0).map_err(storage)?;
-            let key: Option<i64> = r.get(1).map_err(storage)?;
-            let key = key.ok_or_else(|| Refusal::storage("a listed message has no key"))?;
-            found.insert(
-                pk,
-                ListRow {
-                    key: MessageKey(key),
-                    from_name: r.get(2).map_err(storage)?,
-                    from_addr: r.get(3).map_err(storage)?,
-                    subject: r.get(4).map_err(storage)?,
-                    snippet: r.get(5).map_err(storage)?,
-                    ts: r.get(6).map_err(storage)?,
-                    seen: flag(r.get(7).map_err(storage)?),
-                    flagged: flag(r.get(8).map_err(storage)?),
-                    has_attach: flag(r.get(9).map_err(storage)?),
-                },
-            );
-        }
-        Ok(pks.iter().map(|pk| found.remove(pk)).collect())
+        let found = rows_of(&self.conn, &sql, rusqlite::params_from_iter(pks.iter())).map_err(storage)?;
+        let mut by_pk: HashMap<i64, Row> =
+            found.into_iter().filter_map(|row| Some((row.get("pk")?.as_i64()?, row))).collect();
+        Ok(pks.iter().map(|pk| by_pk.remove(pk)).collect())
     }
 
     /// Add messages in one transaction, each with its identity. For fixtures and tests.
@@ -329,10 +311,6 @@ fn placeholders(n: usize) -> String {
         s.push('?');
     }
     s
-}
-
-fn flag(value: Option<i64>) -> bool {
-    value.unwrap_or(0) != 0
 }
 
 fn storage(e: rusqlite::Error) -> Refusal {

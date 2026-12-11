@@ -44,13 +44,25 @@ enum MailSheet {
     /// The width the iPhone and iPad reader lays a mail out at, on a screen `frame` points wide: the screen's own
     /// (nil), or the width the mail was `measured` laid out at in it where that is wider, so it shows whole. That is
     /// at most what fits the screen at half its size (`FrameFit.least`), and what goes past it is scrolled to. A
-    /// mail laid out at its own width (`laidOut`) keeps it, as WebKit fits it to a new width of the screen itself,
-    /// until the screen is wide enough to show it at its size, where it takes the screen's again.
+    /// mail found wider before (`laidOut`, the width it was measured at) keeps that width, as WebKit fits it to a new
+    /// width of the screen itself, held to the same half size on a narrower screen, until the screen is wide enough
+    /// to show it at its size, where it takes the screen's again.
     static func phoneWidth(frame: CGFloat, laidOut: CGFloat?, measured: CGFloat?) -> CGFloat? {
         guard frame > 0 else { return laidOut }
-        if let laidOut { return laidOut > frame + 1 ? laidOut : nil }
-        guard let measured, measured > frame + 1 else { return nil }
-        return min(measured, (frame / FrameFit.least).rounded(.down))
+        guard let wide = laidOut ?? measured, wide > frame + 1 else { return nil }
+        return min(wide, (frame / FrameFit.least).rounded(.down))
+    }
+
+    /// How far down a mail the reader is, as a share of its `height`: what a new load of it at another width keeps.
+    /// `offset` is the scroll view's, which starts at minus `inset`, the space over the mail.
+    static func place(offset: CGFloat, inset: CGFloat, height: CGFloat) -> CGFloat {
+        height > 0 ? min(1, max(0, (offset + inset) / height)) : 0
+    }
+
+    /// The scroll view's offset that shows the mail at `place` (`place(offset:inset:height:)`) once it is `height`
+    /// high, `visible` of it shown under an `inset`: never past its end.
+    static func offset(place: CGFloat, height: CGFloat, visible: CGFloat, inset: CGFloat) -> CGFloat {
+        min(max(0, height - visible), max(0, place * height)) - inset
     }
 
     /// The mail's type at the sizes it gives, which WebKit's text autosizing on iPhone would otherwise enlarge where

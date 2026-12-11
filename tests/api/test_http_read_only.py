@@ -71,6 +71,10 @@ def test_each_change_to_mail_is_refused_and_none_waits(app, world):
                        ("/api/seen", {**world.copy(RECEIPT), "seen": True}),
                        ("/api/flag", {**world.copy(RECEIPT), "flag": "flagged", "on": True}),
                        ("/api/snooze", {**world.copy(RECEIPT), "until": AT_SIX}), ("/api/mute", world.copy(LUNCH)),
+                       ("/api/command/file", {"verb": "archive", "rows": [world.copy(RECEIPT)]}),
+                       ("/api/command/move", {"to": "Archive", "rows": [world.copy(CI)]}),
+                       ("/api/command/flag", {**world.copy(RECEIPT), "flag": "seen", "on": True}),
+                       ("/api/command/snooze", {"copies": [world.copy(RECEIPT)], "until": AT_SIX}),
                        ("/api/pending/retry", {"id": stuck})):
         r = app.post(path, body)
         assert (r.status, r.json) == (409, REFUSED), path

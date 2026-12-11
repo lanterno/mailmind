@@ -86,7 +86,7 @@ export function Guide({ m }: { m: Mailbox }) {
     prefsRead: read,
     offered: said,
     accounts: m.accounts.length,
-    inboxHasMail: m.inInbox && !m.searching && !m.opened && m.all.length > 0,
+    inboxHasMail: m.inInbox && !m.searching && !m.opened && (m.held?.counts?.everything ?? m.all.length) > 0,
     busy: open || settings || help,
   });
   useEffect(() => {

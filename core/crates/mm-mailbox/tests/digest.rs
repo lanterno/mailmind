@@ -7,7 +7,7 @@ use std::sync::Arc;
 use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::zone::Utc;
-use mm_mailbox::digest::{Digest, NotSyncing};
+use mm_mailbox::digest::{Brief, Copy, Digest, NotSyncing};
 use mm_mailbox::ports::{AccountBook, AiStatus, DigestReads, Faces, StoredDigest};
 use serde_json::{Value, json};
 
@@ -85,4 +85,81 @@ fn the_accounts_come_in_the_configs_order() {
 #[test]
 fn with_no_account_configured_none_is_named() {
     assert_eq!(digest(vec![])["accounts"], json!([]));
+}
+
+/// The digest's rows as the store reads them: Ada's Inbox, the most important first, then the newest.
+#[derive(Debug)]
+struct Kept(Vec<mm_mailbox::ports::Row>);
+
+impl DigestReads for Kept {
+    fn digest(&self, _limit: i64) -> Result<StoredDigest, Fault> {
+        Ok(StoredDigest { rows: self.0.clone(), ..StoredDigest::default() })
+    }
+}
+
+/// A copy in Ada's Inbox, by its key, in conversation `thread`, as weighty as `importance` says, with a next step or
+/// none, of `category`.
+fn kept(key: i64, thread: Option<&str>, importance: i64, action: &str, category: &str) -> mm_mailbox::ports::Row {
+    let row = json!({
+        "message_key": key, "uid": key + 100, "account": ADA, "folder": "INBOX", "thread_id": thread,
+        "date_iso": "2026-11-01T12:00:00+00:00", "importance": importance, "action": action, "category": category,
+        "is_junk": 0,
+    });
+    serde_json::from_value(row).expect("a row of columns")
+}
+
+fn listed(rows: Vec<mm_mailbox::ports::Row>, brief: &Brief) -> Vec<(i64, String)> {
+    let digest = Digest::new(
+        Arc::new(Configured(vec![ADA])),
+        Arc::new(Kept(rows)),
+        Arc::new(NotSyncing),
+        Arc::new(AiOff),
+        "full",
+        Arc::new(Frozen),
+        Arc::new(Utc),
+    );
+    let held = digest.list(brief).expect("the brief's list");
+    held.into_iter().map(|h| (h.row["message_key"].as_i64().expect("a key"), h.when)).collect()
+}
+
+fn keys(listed: Vec<(i64, String)>) -> Vec<i64> {
+    listed.into_iter().map(|(key, _)| key).collect()
+}
+
+#[test]
+fn what_needs_you_lists_a_conversation_once_by_its_weightiest_message_the_weightiest_first() {
+    let rows = vec![
+        kept(1, Some("t1"), 4, "Confirm the table", "info"),
+        kept(2, Some("t1"), 5, "Say which day", "info"),
+        kept(3, None, 4, "", "action-needed"),
+        kept(4, Some("t2"), 4, "Answer the invite", "info"),
+        kept(5, Some("t3"), 2, "", "info"),
+    ];
+    assert_eq!(keys(listed(rows, &Brief::NeedsYou)), vec![2, 4, 3], "the newest of the equally weighty first");
+}
+
+#[test]
+fn what_is_safe_to_file_lists_only_what_asks_nothing_of_you() {
+    let rows = vec![
+        kept(1, Some("t1"), 2, "", "info"),
+        kept(2, Some("t2"), 2, "Read it", "info"),
+        kept(3, Some("t3"), 4, "", "info"),
+        kept(4, Some("t4"), 1, "", "other"),
+    ];
+    assert_eq!(keys(listed(rows, &Brief::SafeToFile)), vec![1, 4]);
+}
+
+#[test]
+fn a_topic_lists_the_copies_the_brief_named_in_its_order_but_those_the_digest_no_longer_holds() {
+    let rows = vec![kept(1, Some("t1"), 2, "", "info"), kept(2, Some("t2"), 3, "", "info")];
+    let named = |key: i64, folder: &str, uid: i64| Copy { key, folder: folder.into(), uid };
+    let topic = Brief::Topic(vec![
+        named(2, "INBOX", 102),
+        named(9, "INBOX", 109),
+        named(1, "Archive", 101),
+        named(1, "INBOX", 101),
+    ]);
+    let got = listed(rows, &topic);
+    assert_eq!(keys(got.clone()), vec![2, 1], "one it no longer holds, or a copy of another folder, is left out");
+    assert!(got.iter().all(|(_, when)| !when.is_empty()), "each says when it came, as the digest's items do");
 }

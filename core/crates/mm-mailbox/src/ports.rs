@@ -152,6 +152,27 @@ impl Order {
             Order::Conversations(conversations) => Placed::Conversations(cut(conversations, start, end)),
         }
     }
+
+    /// The places `keep` says yes to, by their place in this order, in the same order.
+    #[must_use]
+    pub fn only(self, keep: impl Fn(usize) -> bool) -> Order {
+        fn kept<T>(all: Vec<T>, keep: impl Fn(usize) -> bool) -> Vec<T> {
+            all.into_iter().enumerate().filter(|(at, _)| keep(*at)).map(|(_, it)| it).collect()
+        }
+        match self {
+            Order::Copies(pks) => Order::Copies(kept(pks, keep)),
+            Order::Conversations(conversations) => Order::Conversations(kept(conversations, keep)),
+        }
+    }
+}
+
+/// A held list's order with what the Inbox's tabs read of each of its rows, one a place: its verdict's `importance`,
+/// `category` and `action`, its `is_junk`, whether it is read (a copy's `seen`, or how many of a conversation are
+/// `unread`), and the copy that shows for it (`message_key`, `folder` and `uid`: a conversation's latest).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Standing {
+    pub order: Order,
+    pub rows: Vec<Row>,
 }
 
 impl Placed<'_> {
@@ -174,6 +195,8 @@ pub trait StoredLists: Send + Sync + fmt::Debug {
     fn folder_page(&self, account: &str, folder: &str, grouped: bool, limit: i64, offset: i64) -> Result<Page, Fault>;
     /// The order of every row `folder_page` lists, as it stands.
     fn folder_order(&self, account: &str, folder: &str, grouped: bool) -> Result<Order, Fault>;
+    /// `folder_order`'s order with what the Inbox's tabs read of each row, read together.
+    fn folder_standing(&self, account: &str, folder: &str, grouped: bool) -> Result<Standing, Fault>;
     /// The row `folder_page` gives for each place, in their order: None for one the folder no longer lists (its copy
     /// filed off, or every message of its conversation).
     fn folder_placed(&self, account: &str, folder: &str, placed: Placed<'_>) -> Result<Vec<Option<Row>>, Fault>;
@@ -184,6 +207,8 @@ pub trait StoredLists: Send + Sync + fmt::Debug {
     fn inboxes_page(&self, accounts: &[String], grouped: bool, limit: i64, offset: i64) -> Result<Page, Fault>;
     /// The order of every row `inboxes_page` lists, as it stands.
     fn inboxes_order(&self, accounts: &[String], grouped: bool) -> Result<Order, Fault>;
+    /// `inboxes_order`'s order with what the Inbox's tabs read of each row, read together.
+    fn inboxes_standing(&self, accounts: &[String], grouped: bool) -> Result<Standing, Fault>;
     /// The row `inboxes_page` gives for each place, as `folder_placed` gives a folder's.
     fn inboxes_placed(&self, accounts: &[String], placed: Placed<'_>) -> Result<Vec<Option<Row>>, Fault>;
     /// What is snoozed in `accounts`, soonest wake first.

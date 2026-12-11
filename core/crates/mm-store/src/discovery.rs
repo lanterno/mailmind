@@ -4,13 +4,13 @@
 //! Injection-safe: the full-text column specs are fixed literals, every value is quoted for FTS5 (an embedded `"`
 //! doubled) and the whole MATCH string is one bound parameter; every other value is a bound parameter too.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
 use mm_assistant::ports::{AskIndex, AskRow};
 use mm_discovery::ports::{
-    ContactMail, Facts, FolderRoles, Found, Recent, Recipient, SearchIndex, Sender, Tally, ViewsStore,
+    ContactMail, Facts, FolderRoles, Found, Recent, Recipient, SearchIndex, Searched, Sender, Tally, ViewsStore,
 };
 use mm_discovery::query::{Clause, Kind, QuerySpec, Value as Said};
 use mm_discovery::search::first_copies;
@@ -200,6 +200,7 @@ fn found(r: &Row) -> rusqlite::Result<Found> {
         recipients: r.get("recipients")?,
         subject: r.get("subject")?,
         date_iso: r.get("date_iso")?,
+        ts: r.get("ts")?,
         snippet: r.get("snippet")?,
         seen: truth(r, "seen")?,
         flagged: truth(r, "flagged")?,
@@ -218,19 +219,16 @@ const COLUMNS: &str = "m.pk,m.message_key,m.uid,m.account,m.folder,m.from_addr,m
                        m.snippet,m.seen,m.flagged,m.has_attach,m.is_junk,m.bucket,m.thread_id,s.importance,s.category,\
                        s.action";
 
-/// What the search asked runs as, run: an error SQLite gives is the query's, which the index rejects. The copies in
-/// the folders playing the parts in `apart` are left out.
-#[allow(clippy::too_many_arguments)]
-fn search_in(
+/// What a search asks of each copy, as SQL: what it matches in the index, if it matches words, and the rest as ` AND`
+/// clauses with their parameters. The copies in the folders playing the parts in `apart` are left out.
+fn search_where(
     c: &Connection,
     spec: &QuerySpec,
     account: Option<&str>,
-    limit: i64,
-    offset: i64,
     thread: Option<&str>,
     apart: &[&str],
     roles: &dyn FolderRoles,
-) -> rusqlite::Result<Vec<Found>> {
+) -> rusqlite::Result<(Option<String>, String, Vec<Sql>)> {
     let (matched, wheres, mut params) = to_sql(spec);
     let mut wheres = visible(wheres);
     // On its way out by a queued move.
@@ -249,19 +247,91 @@ fn search_in(
         params.extend(apart_params);
     }
     let where_sql: String = wheres.iter().map(|w| format!(" AND {w}")).collect();
+    Ok((matched, where_sql, params))
+}
+
+/// The SQL of a search that matches words, reading `columns` of the copy each result shows, best first: one copy a
+/// message, the Inbox's first and All Mail's last.
+fn worded_sql(columns: &str, in_all: &str, where_sql: &str) -> String {
+    format!(
+        "SELECT * FROM (SELECT {columns}, h.score, \
+         ROW_NUMBER() OVER (PARTITION BY COALESCE(m.message_key, -m.pk) \
+         ORDER BY m.folder='INBOX' DESC, {in_all}, m.pk DESC) AS nth \
+         FROM (SELECT rowid AS pk, {BM25} AS score FROM msg_fts WHERE msg_fts MATCH ?) h \
+         JOIN messages m ON m.pk=h.pk \
+         LEFT JOIN assessments s ON s.message_key=m.message_key \
+         WHERE 1=1{where_sql}) \
+         WHERE nth=1 ORDER BY score ASC, ts DESC"
+    )
+}
+
+/// The SQL of a search that matches no words, reading `columns` of every copy it finds, newest first, the copy to show
+/// of a message before its others.
+fn wordless_sql(columns: &str, in_all: &str, where_sql: &str) -> String {
+    format!(
+        "SELECT {columns} FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
+         WHERE 1=1{where_sql} ORDER BY m.ts DESC, m.folder='INBOX' DESC, {in_all}, m.pk DESC"
+    )
+}
+
+/// What a search's order reads of a copy: what it sorts by and the message it is a copy of.
+const ORDER_COLUMNS: &str = "m.pk,m.message_key,m.ts";
+
+/// Every result of what the search asked, in the order its pages list them, as the copy each shows: read as `search_in`
+/// reads them, but only what the order needs of each copy. An error SQLite gives is the query's.
+fn order_in(
+    c: &Connection,
+    spec: &QuerySpec,
+    account: Option<&str>,
+    thread: Option<&str>,
+    apart: &[&str],
+    roles: &dyn FolderRoles,
+) -> rusqlite::Result<Vec<i64>> {
+    let (matched, where_sql, params) = search_where(c, spec, account, thread, apart, roles)?;
     let (in_all, in_all_params) = in_folders_playing(c, roles, &["all"])?;
     match matched {
         Some(matched) => {
-            let sql = format!(
-                "SELECT * FROM (SELECT {COLUMNS}, h.score, \
-                 ROW_NUMBER() OVER (PARTITION BY COALESCE(m.message_key, -m.pk) \
-                 ORDER BY m.folder='INBOX' DESC, {in_all}, m.pk DESC) AS nth \
-                 FROM (SELECT rowid AS pk, {BM25} AS score FROM msg_fts WHERE msg_fts MATCH ?) h \
-                 JOIN messages m ON m.pk=h.pk \
-                 LEFT JOIN assessments s ON s.message_key=m.message_key \
-                 WHERE 1=1{where_sql}) \
-                 WHERE nth=1 ORDER BY score ASC, ts DESC LIMIT ? OFFSET ?"
-            );
+            let all: Vec<Sql> = in_all_params.into_iter().chain([Sql::Text(matched)]).chain(params).collect();
+            c.prepare(&worded_sql(ORDER_COLUMNS, &in_all, &where_sql))?
+                .query_map(params_from_iter(all), |r| r.get::<_, i64>("pk"))?
+                .collect()
+        }
+        None => {
+            let all: Vec<Sql> = params.into_iter().chain(in_all_params).collect();
+            let mut statement = c.prepare(&wordless_sql(ORDER_COLUMNS, &in_all, &where_sql))?;
+            let mut rows = statement.query(params_from_iter(all))?;
+            let mut order = Vec::new();
+            let mut keys = HashSet::new();
+            // One result a message, its first copy, as `first_copies` keeps.
+            while let Some(row) = rows.next()? {
+                let (pk, key): (i64, Option<i64>) = (row.get("pk")?, row.get("message_key")?);
+                if keys.insert(key.filter(|k| *k != 0).unwrap_or(-pk)) {
+                    order.push(pk);
+                }
+            }
+            Ok(order)
+        }
+    }
+}
+
+/// What the search asked runs as, run: an error SQLite gives is the query's, which the index rejects. The copies in
+/// the folders playing the parts in `apart` are left out.
+#[allow(clippy::too_many_arguments)]
+fn search_in(
+    c: &Connection,
+    spec: &QuerySpec,
+    account: Option<&str>,
+    limit: i64,
+    offset: i64,
+    thread: Option<&str>,
+    apart: &[&str],
+    roles: &dyn FolderRoles,
+) -> rusqlite::Result<Vec<Found>> {
+    let (matched, where_sql, params) = search_where(c, spec, account, thread, apart, roles)?;
+    let (in_all, in_all_params) = in_folders_playing(c, roles, &["all"])?;
+    match matched {
+        Some(matched) => {
+            let sql = format!("{} LIMIT ? OFFSET ?", worded_sql(COLUMNS, &in_all, &where_sql));
             let all: Vec<Sql> = in_all_params
                 .into_iter()
                 .chain([Sql::Text(matched)])
@@ -272,12 +342,8 @@ fn search_in(
         }
         None => {
             // Newest first stops early, which sorting every copy wouldn't.
-            let sql = format!(
-                "SELECT {COLUMNS} FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
-                 WHERE 1=1{where_sql} ORDER BY m.ts DESC, m.folder='INBOX' DESC, {in_all}, m.pk DESC"
-            );
             let all: Vec<Sql> = params.into_iter().chain(in_all_params).collect();
-            let mut statement = c.prepare(&sql)?;
+            let mut statement = c.prepare(&wordless_sql(COLUMNS, &in_all, &where_sql))?;
             let mut rows = statement.query(params_from_iter(all))?;
             let mut read = Vec::new();
             let mut keys = HashSet::new();
@@ -293,6 +359,35 @@ fn search_in(
             Ok(first_copies(read, limit, offset))
         }
     }
+}
+
+/// Each of `pks` the search asked still finds, as it stands now, in their order: None for one it no longer finds
+/// (filed off where it looks, read where it asks for unread mail, or on its way out).
+fn found_in(c: &Connection, spec: &QuerySpec, at: &Searched<'_>, pks: &[i64]) -> rusqlite::Result<Vec<Option<Found>>> {
+    let (matched, where_sql, params) = search_where(c, spec, at.account, at.thread, at.apart, at.roles)?;
+    let among = placeholders(pks.len());
+    let values = pks.iter().map(|pk| Sql::Integer(*pk));
+    let read: Vec<Found> = match matched {
+        Some(matched) => {
+            let sql = format!(
+                "SELECT {COLUMNS} FROM msg_fts JOIN messages m ON m.pk=msg_fts.rowid \
+                 LEFT JOIN assessments s ON s.message_key=m.message_key \
+                 WHERE msg_fts MATCH ? AND m.pk IN ({among}){where_sql}"
+            );
+            let all: Vec<Sql> = std::iter::once(Sql::Text(matched)).chain(values.clone()).chain(params).collect();
+            c.prepare(&sql)?.query_map(params_from_iter(all), found)?.collect::<Result<_, _>>()?
+        }
+        None => {
+            let sql = format!(
+                "SELECT {COLUMNS} FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
+                 WHERE m.pk IN ({among}){where_sql}"
+            );
+            let all: Vec<Sql> = values.chain(params).collect();
+            c.prepare(&sql)?.query_map(params_from_iter(all), found)?.collect::<Result<_, _>>()?
+        }
+    };
+    let mut by: HashMap<i64, Found> = read.into_iter().map(|f| (f.pk, f)).collect();
+    Ok(pks.iter().map(|pk| by.remove(pk)).collect())
 }
 
 /// Discovery's view of the database.
@@ -325,6 +420,25 @@ impl SearchIndex for DiscoveryStore {
         roles: &dyn FolderRoles,
     ) -> Result<Option<Vec<Found>>, Fault> {
         self.db.read(|c| Ok(search_in(c, spec, account, limit, offset, thread, apart, roles).ok()))
+    }
+
+    fn search_order(
+        &self,
+        spec: &QuerySpec,
+        account: Option<&str>,
+        thread: Option<&str>,
+        apart: &[&str],
+        roles: &dyn FolderRoles,
+    ) -> Result<Option<Vec<i64>>, Fault> {
+        // Every page at once, in the same order: only the copies' row numbers, not what a page shows of each.
+        self.db.read(|c| Ok(order_in(c, spec, account, thread, apart, roles).ok()))
+    }
+
+    fn found(&self, spec: &QuerySpec, at: &Searched<'_>, pks: &[i64]) -> Result<Option<Vec<Option<Found>>>, Fault> {
+        if pks.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        self.db.read(|c| Ok(found_in(c, spec, at, pks).ok()))
     }
 }
 

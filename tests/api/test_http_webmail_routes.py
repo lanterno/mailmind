@@ -73,7 +73,9 @@ WEBMAIL = {
     # The rest is their mail, as on the desktop.
     **{(method, path): ALLOWED for method, path in [
         ("POST", "/api/archive"), ("GET", "/api/audit"), ("POST", "/api/bulk/file"), ("POST", "/api/bulk/move"),
-        ("POST", "/api/calendar/event"), ("POST", "/api/cleanup/batch"), ("POST", "/api/cleanup/batch/preview"),
+        ("POST", "/api/calendar/event"), ("POST", "/api/command/file"), ("POST", "/api/command/flag"),
+        ("POST", "/api/command/move"), ("POST", "/api/command/snooze"), ("POST", "/api/command/unsnooze"),
+        ("POST", "/api/cleanup/batch"), ("POST", "/api/cleanup/batch/preview"),
         ("POST", "/api/cleanup/execute"), ("GET", "/api/cleanup/sender"), ("GET", "/api/cleanup/senders"),
         ("POST", "/api/compose/preview"), ("GET", "/api/contact"), ("GET", "/api/contacts"),
         ("POST", "/api/contacts/known"), ("GET", "/api/debug/ai"), ("GET", "/api/debug/health"),
@@ -98,7 +100,8 @@ WEBMAIL = {
         ("POST", "/api/thread/archive"), ("POST", "/api/thread/move"), ("POST", "/api/thread/trash"),
         ("GET", "/api/tidy"), ("POST", "/api/tidy/undo"), ("POST", "/api/trash"), ("POST", "/api/undo"),
         ("POST", "/api/unmute"), ("POST", "/api/unsnooze"), ("GET", "/api/upcoming"), ("POST", "/api/view/close"),
-        ("POST", "/api/view/open"), ("POST", "/api/view/visible"), ("GET", "/api/views"), ("POST", "/api/views"),
+        ("POST", "/api/view/changed"), ("POST", "/api/view/open"), ("POST", "/api/view/visible"), ("GET", "/api/views"),
+        ("POST", "/api/views"),
         ("GET", "/api/waiting-on-others")]},
 }
 # What each refusal's words are, to tell an allowed route's answer from one of them.

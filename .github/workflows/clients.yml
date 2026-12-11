@@ -57,7 +57,7 @@ jobs:
         working-directory: core
         run: rustup toolchain install
 
-      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,cargo-deny@0.20.2
 
@@ -123,7 +123,7 @@ jobs:
         working-directory: core
         run: rustup toolchain install
 
-      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           # uv runs dmgbuild, from pyproject.toml's release group, for the release's .dmg.
           tool: just@1.59.0,uv@0.13.5
@@ -221,7 +221,7 @@ jobs:
           persist-credentials: false
 
       # The demo's world is the test suite's fake servers, in Python.
-      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: uv@0.13.5
 
@@ -310,7 +310,7 @@ jobs:
         working-directory: core
         run: rustup toolchain install
 
-      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0
 
@@ -412,7 +412,7 @@ jobs:
           echo "wasm_bindgen=$version" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
-      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,wasm-bindgen@${{ steps.pins.outputs.wasm_bindgen }}
 
@@ -512,7 +512,7 @@ jobs:
         run: rustup toolchain install
 
       # uv runs tests/support/budgets.py, which judges the measurements below.
-      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,uv@0.13.5
 

@@ -256,7 +256,8 @@ impl ApiEngine {
                 accounts.iter().any(|account| matches!(account.get("type").and_then(Value::as_str), Some("gentlemail")))
             })
         });
-        let enabled = enabled && (local || !has_private_mail);
+        let enabled =
+            enabled && (local || !has_private_mail || chosen.get("gentlemail_cloud_ai") == Some(&Value::Bool(true)));
         // Turned off, nothing is looked up: not even the Keychain.
         let (key, key_from) = if enabled { self.key(provider) } else { (Secret::new(String::new()), "") };
         let keyed = !key.expose().is_empty();

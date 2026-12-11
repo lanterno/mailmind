@@ -207,8 +207,8 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
 - `mm-kernel` depends on no other crate of the workspace, and nothing in it reads the disk, the network or the clock. So
   far it holds `seams` (`Clock`, `Outside`, `Keychain` and `Secret`: how a program meets the world), `log`, `events`,
   `errors` (below), `identity` (what makes two rows copies of one message), `proposed` (what someone proposes for a
-  calendar or a to-do list, read with care), `when`, `relative` and `ago` (`rel_time`, `ago`, each told the time now),
-  `isoformat` and `zone` (a time as text, and the person's own zone), `addresses` (a typed recipient, split, validated
+  calendar or a to-do list, read with care), `when`, `relative` (`rel_time`, `since`, `ago` and `rel_time_future`, each
+  told the time now, and the person's zone where the day matters), `isoformat` and `zone` (a time as text, and the person's own zone), `addresses` (a typed recipient, split, validated
   and IDNA-normalized), `addressees` (whom a message went to, read back from its To and Cc as stored: a row of a
   person's own mail names the first two and counts the rest, held to the cases in `tests/fixtures/addressees.json`),
   `ai_provider` (the closed set of providers) and `verdict`, what the AI's verdict on a message asks of you: `needs_you`,

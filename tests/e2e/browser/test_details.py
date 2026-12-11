@@ -212,11 +212,13 @@ RELOADED = pytest.mark.parametrize("name, conversation", [(RECEIPT, False), (CON
 
 def reloaded_with_the_digest_held(page, world, name, conversation):
     """`name` opened from its link, as a reload opens it, with the digest's answer held: until it comes, the page can't know
-    whether read only is on. Returns what the page asks of /api/seen from here, and what lets the digest come."""
+    whether read only is on. Returns the read marks the page asks for from here (the `flag` command, `seen`), and what lets
+    the digest come."""
     opened(page)                                          # on Everything, where the row shows
     held, seen = [], []
     page.pw.route(DIGEST, lambda route: held.append(route))
-    page.on("request", lambda r: seen.append(r.post_data_json) if r.url.endswith("/api/seen") else None)
+    page.on("request", lambda r: seen.append(r.post_data_json)
+            if r.url.endswith("/api/command/flag") and r.post_data_json["flag"] == "seen" else None)
     account, at = w.ADA.replace("@", "%40"), f"key={world.key(name)}&folder=INBOX&uid={world.uid(name)}"
     page.goto(f"/m/{account}/INBOX?c={world.row(name)['thread_id']}&ca={account}&{at}" if conversation else f"/m/{account}/INBOX?{at}")
     if conversation:
@@ -246,7 +248,7 @@ def test_reloaded_open_mail_is_marked_read_once_the_digest_says_read_only_is_off
     page.clock.run_for(1500)
     until(page, lambda: "\\Seen" in world.where(name)["server"][0][3], "the open message was never marked read")
     page.heard_all_asked()
-    assert [(s["key"], s["seen"]) for s in seen] == [(world.key(name), True)]
+    assert [(s["key"], s["on"]) for s in seen] == [(world.key(name), True)]
     clean(page)
 
 
@@ -712,7 +714,7 @@ def test_mail_back_from_snooze_says_so_where_no_list_shows_it(page, app, world):
     page.pw.add_init_script(STREAM)
     opened(page)
     stream_open(page)
-    with page.pw.expect_request("**/api/view/open"):    # the list is opened again: the event was heard here
+    with page.pw.expect_request("**/api/view/changed"):   # the list hears it from its view: the event was heard here
         wake(app, minutes=11)
     expect(page.locator("#newPill")).to_have_count(0)     # it's on the list you're looking at
     page.locator("#search").fill("from:lin")
@@ -1086,7 +1088,8 @@ def test_a_list_or_a_search_that_fails_says_so(page, app, world):
     page.unroute("**/api/view/*")
     page.locator("#rows .btn-retry").click()
     expect(page.locator("#rows .row[data-key]")).to_have_count(1)
-    page.route("**/api/search*", lambda route: route.abort())
+    # A search is a view the page opens: its open fails, and no other list's.
+    page.route("**/api/view/open", lambda route: route.abort() if '"list":"search"' in (route.request.post_data or "") else route.continue_())
     page.locator("#search").fill("lunch")
     page.keyboard.press("Enter")
     expect(page.locator("#rows")).to_contain_text("Search failed.")

@@ -20,7 +20,8 @@
 //! - **Where a dropped element ends** follows a browser's tree builder only as far as the `dropped` and `outside`
 //!   modules do: past that it keeps to the end tag that ends the element by the count. HTML in an `<svg>`'s or
 //!   `<math>`'s element that holds it (`foreignObject`, `desc`, `title`, `mi` and the like) is followed by the same
-//!   rules as the HTML outside it, so an `<svg>` ends where a browser ends it, past the HTML it holds.
+//!   rules as the HTML outside it, so an `<svg>` ends where a browser ends it, past the HTML it holds; where those
+//!   rules keep open HTML a browser has closed, it ends later, and what follows it until then is lost.
 
 pub mod css;
 mod dropped;

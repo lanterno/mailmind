@@ -1,5 +1,4 @@
 """Feed and Paper Trail: two built-in views that read as a river and as a ledger."""
-import re
 
 import pytest
 from axe_playwright_python.sync_playwright import Axe
@@ -87,7 +86,9 @@ def test_archiving_a_card_files_it_and_undo_brings_it_back(page, world):
 
 
 def test_an_empty_feed_says_so(page, world):
-    page.pw.route(re.compile(r"/api/search\?"), lambda route: route.fulfill(json={"ok": True, "items": [], "has_more": False, "total": 0}))
+    # A lane is a search held as a view: this one finds nothing.
+    page.pw.route("**/api/view/open", lambda route: route.fulfill(json={"ok": True, "view": 1, "total": 0, "batch": None})
+                  if '"list":"search"' in (route.request.post_data or "") else route.continue_())
     lane(page, "feed")
     expect(page.locator(".nores")).to_have_text("Your Feed is clear — no newsletters waiting.")
     expect(page.locator("#count")).to_have_text("0 newsletters")
@@ -106,6 +107,53 @@ def test_the_paper_trail_is_a_ledger_by_month_with_a_subtotal(page, world):
     refund = page.locator(".pt-row", has_text="Refund of $2.50")
     expect(refund.locator(".pt-amount")).to_have_text("−$2.50")
     expect(refund.locator(".pt-desc")).to_contain_text("↩")
+    clean(page)
+
+
+# More of a lane than the page holds at once: its view sends the rows near the screen, a page of 50 on each side.
+LONG = 160
+
+
+def scroll_to_end(page):
+    page.locator("#list").evaluate("el => el.scrollTop = el.scrollHeight - el.clientHeight")
+
+
+def test_the_feed_scrolls_to_its_last_newsletter_past_what_the_page_holds_at_once(page, world):
+    for i in range(LONG):        # Issue 0 the newest, Issue 159 the oldest, all older than the Loom's
+        world.server.deliver(w.ADA, "INBOX", w.variant(NEWS, Message_ID=f"<issue-{i}@loom.example.test>", Subject=f"Issue {i}",
+                                                       Date=f"Tue, 01 Sep 2026 {(LONG - 1 - i) // 60:02d}:{(LONG - 1 - i) % 60:02d}:00 +0000"))
+    world.sync(w.ADA, "INBOX")
+    lane(page, "feed")
+    expect(page.locator("#count")).to_have_text(f"{LONG + 1} newsletters")
+    cards = page.locator(".feed-river .fr-card")
+    expect(cards.first).to_be_visible()
+    assert cards.count() < LONG
+    scroll_to_end(page)
+    expect(page.locator(".fr-card", has_text="Issue 159")).to_be_in_viewport()
+    expect(page.locator(".fr-card", has_text="five new patterns")).to_have_count(0)    # the top, let go
+    assert cards.count() < LONG
+    clean(page)
+
+
+def test_the_paper_trail_scrolls_to_its_oldest_month_and_totals_it_whole(page, world):
+    for i in range(LONG):        # 40 a month, from June to September, a dollar each: order 158 the oldest
+        month = ("Sep", "Aug", "Jul", "Jun")[i // 40]
+        world.server.deliver(w.ADA, "INBOX", w.variant(RECEIPT, Message_ID=f"<order-{i}@thimble.example.test>",
+                                                       Subject=f"Your receipt: $1.00 paid, order {i}",
+                                                       Date=f"Tue, {28 - i % 40 // 2:02d} {month} 2026 {i % 2 + 10}:00:00 +0000"))
+    world.sync(w.ADA, "INBOX")
+    lane(page, "papertrail")
+    rows = page.locator(".paper-trail .pt-row")
+    expect(rows.first).to_be_visible()
+    assert rows.count() < LONG
+    scroll_to_end(page)
+    june = page.locator(".pt-month", has_text="June 2026")
+    expect(june).to_be_attached()
+    expect(june.locator(".pt-mtot")).to_contain_text("40 items")
+    expect(june.locator(".pt-mtot")).to_contain_text("$40.00")
+    expect(page.locator(".pt-row", has_text="order 158")).to_be_in_viewport()
+    expect(page.locator(".pt-row", has_text="Your receipt for order 1042")).to_have_count(0)    # the top, let go
+    assert rows.count() < LONG
     clean(page)
 
 

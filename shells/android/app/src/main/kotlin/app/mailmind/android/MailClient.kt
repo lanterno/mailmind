@@ -162,8 +162,8 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
         if (grouped && folder != "__snoozed__") options["group"] = "thread"
         val path = when {
             query.isNotBlank() -> "/api/search".also { options["q"] = query }
-            folder == null -> "/api/inboxes"
-            else -> "/api/messages".also { options["folder"] = folder }
+            folder == null && account == null -> "/api/inboxes"
+            else -> "/api/messages".also { options["folder"] = folder ?: "INBOX" }
         }
         val payload = get(path, options)
         return MailPage(payload.objects("items").map(::MailRow), payload.optBoolean("has_more"))
@@ -204,8 +204,16 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
     fun composePreview(text: String): String =
         post("/api/compose/preview", JSONObject().put("text", text)).getString("html")
 
+    fun prepareReply(copy: Copy) = get("/api/ai/draft-ahead", copy.query())
+    fun providerModels(provider: String): List<String> {
+        val models = get("/api/ai/models", mapOf("provider" to provider)).getJSONArray("models")
+        return List(models.length()) { models.getString(it) }
+    }
+
     fun draftReply(copy: Copy, account: String): String =
-        post("/api/ai/draft-reply", copy.body().put("account", account)).getString("body")
+        get("/api/ai/draft-ahead", copy.query() + ("peek" to 1)).string("body").ifBlank {
+            post("/api/ai/draft-reply", copy.body().put("account", account)).getString("body")
+        }
 
     fun attachment(copy: Copy, attachment: Attachment): ByteArray =
         request("GET", "/api/message/attachment", copy.query() + ("part_id" to attachment.part)).body
@@ -388,6 +396,10 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
     fun rewrite(text: String, operation: String): String =
         post("/api/ai/rewrite", JSONObject().put("text", text).put("op", operation)).getString("text")
 
+    fun digestItems() = get("/api/digest").objects("items")
+    fun latestTidy() = get("/api/tidy")
+    fun undoTidy(group: String) = post("/api/tidy/undo", JSONObject().put("group", group))
+
     fun brief(generate: Boolean) = if (generate) post("/api/briefing", JSONObject()) else get("/api/briefing")
 
     fun review(generate: Boolean) = if (generate) post("/api/review", JSONObject()) else get("/api/review")
@@ -412,11 +424,16 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
     fun aiSettings(): AiSettings {
         val prefs = get("/api/preferences").getJSONObject("preferences")
         val kept = get("/api/ai/key").optJSONArray("kept") ?: JSONArray()
+        val spending = get("/api/ai/spending")
         return AiSettings(
             enabled = prefs.optBoolean("ai_enabled"),
+            gentleMailCloud = prefs.optBoolean("gentlemail_cloud_ai"),
             provider = prefs.string("ai_provider"),
             model = prefs.string("ai_model"),
             url = prefs.string("ai_base_url"),
+            routines = aiRoutines.keys.filter { prefs.optBoolean(it) }.toSet(),
+            weekCalls = spending.optJSONObject("week")?.optInt("calls") ?: 0,
+            monthCalls = spending.optJSONObject("month")?.optInt("calls") ?: 0,
             storedKeys = List(kept.length()) { kept.getString(it) }.toSet(),
         )
     }
@@ -425,7 +442,8 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
         if (settings.enabled && key.isNotBlank()) {
             post("/api/ai/key", JSONObject().put("provider", settings.provider).put("key", key.trim()))
         }
-        val fields = JSONObject().put("ai_enabled", settings.enabled)
+        val fields = JSONObject().put("ai_enabled", settings.enabled).put("gentlemail_cloud_ai", settings.gentleMailCloud)
+        for (id in aiRoutines.keys) fields.put(id, id in settings.routines)
         if (settings.enabled) {
             fields.put("ai_provider", settings.provider)
                 .put("ai_model", settings.model.trim()).put("ai_base_url", settings.url.trim())

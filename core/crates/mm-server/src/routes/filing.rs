@@ -41,7 +41,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
 }
 
 /// A POST's answer: its body read, then `work` on the blocking pool.
-async fn posted(
+pub(super) async fn posted(
     app: Arc<App>,
     request: Request<Body>,
     work: impl FnOnce(&App, Fields) -> Result<Value, Failure> + Send + 'static,
@@ -59,7 +59,7 @@ fn a_copy(fields: &Fields) -> Result<NamedCopy, Problem> {
 }
 
 /// The row the copy is now, or `not found`.
-fn with_copy(app: &App, (key, folder, uid): &NamedCopy) -> Result<i64, Failure> {
+pub(super) fn with_copy(app: &App, (key, folder, uid): &NamedCopy) -> Result<i64, Failure> {
     let pk = command_ports::read(app.commands.store(), |tx| tx.copy_pk(*key, folder, *uid))?;
     pk.ok_or_else(|| Problem::not_found(GONE).into())
 }
@@ -117,7 +117,7 @@ async fn flag(State(app): State<Arc<App>>, request: Request<Body>) -> Response<B
 
 /// A person's moves, answered once accepted: their tries run after the answer, as work the request set going, and
 /// the clients hear what became of them as events (`Filing::try_accepted`).
-fn answered(app: &App, filed: Result<(Value, Accepting), Failure>) -> Result<Value, Failure> {
+pub(super) fn answered(app: &App, filed: Result<(Value, Accepting), Failure>) -> Result<Value, Failure> {
     let (said, accepting) = filed?;
     if !accepting.is_empty() {
         let filing = app.filing.clone();

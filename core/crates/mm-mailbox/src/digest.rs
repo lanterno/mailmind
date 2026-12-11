@@ -4,6 +4,8 @@
 //! The accounts are the ones configured, in the config's order, whether or not any of their mail is stored: an
 //! account whose Inbox is filed empty, or whose first sync hasn't ended, still has its place on the rail.
 
+use std::cmp::Reverse;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use mm_kernel::errors::Failure;
@@ -13,7 +15,8 @@ use mm_kernel::when::iso;
 use mm_kernel::zone::Zone;
 use serde_json::{Map, Value, json};
 
-use crate::listing::{add_attention, col, or, text};
+use crate::listing::{add_attention, attention, col, int, or, text};
+use crate::lists::HeldRow;
 use crate::ports::{AccountBook, AiStatus, DigestReads, Row, SyncStatus};
 
 /// How many items the digest holds at most.
@@ -102,6 +105,64 @@ impl Digest {
             "profile": self.profile, "generated": iso(now),
         }))
     }
+
+    /// One of the brief's lists, whole, each row the copy the digest holds and how long ago it came, as its items say
+    /// it: what a shell holds as a view of it (#90). What needs you lists a conversation once, by its weightiest
+    /// message, the weightiest first and then the newest, as the Inbox counts it; what is safe to file lists the copies
+    /// so marked; and a topic, the copies the brief named for it, in its order, leaving out any the digest no longer
+    /// holds. Each is marked as the digest's items mark it (`listing::attention`), which the page's brief lists by.
+    pub fn list(&self, brief: &Brief) -> Result<Vec<HeldRow>, Failure> {
+        let rows = self.stored.digest(LIMIT)?.rows;
+        let now = self.clock.now();
+        let asks = |r: &Row| attention(col(r, "importance"), col(r, "category"), col(r, "action"), col(r, "is_junk"));
+        let number = |r: &Row, name: &str| int(r, name).unwrap_or(0);
+        let chosen: Vec<Row> = match brief {
+            Brief::NeedsYou => {
+                let mut needs: Vec<Row> = rows.into_iter().filter(|r| asks(r)[0].1).collect();
+                needs.sort_by_key(|r| Reverse((number(r, "importance"), number(r, "message_key"))));
+                let mut listed = HashSet::new();
+                needs.retain(|r| {
+                    let account = text(r, "account").unwrap_or_default().to_owned();
+                    let conversation = match text(r, "thread_id") {
+                        Some(thread) => format!("thread {thread}"),
+                        None => format!("message {}", number(r, "message_key")),
+                    };
+                    listed.insert((account, conversation))
+                });
+                needs
+            }
+            Brief::SafeToFile => rows.into_iter().filter(|r| asks(r)[3].1).collect(),
+            Brief::Topic(copies) => copies
+                .iter()
+                .filter_map(|copy| {
+                    rows.iter().find(|r| {
+                        number(r, "message_key") == copy.key
+                            && number(r, "uid") == copy.uid
+                            && text(r, "folder") == Some(copy.folder.as_str())
+                    })
+                })
+                .cloned()
+                .collect(),
+        };
+        let zone = &*self.zone;
+        Ok(chosen.into_iter().map(|row| HeldRow { when: rel_time(text(&row, "date_iso"), now, zone), row }).collect())
+    }
+}
+
+/// One of the brief's lists: what needs you, what is safe to file, or a topic the brief named, by the copies it names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Brief {
+    NeedsYou,
+    SafeToFile,
+    Topic(Vec<Copy>),
+}
+
+/// A copy, by its key, folder and UID.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Copy {
+    pub key: i64,
+    pub folder: String,
+    pub uid: i64,
 }
 
 /// A link that opens the message in its provider's own web client, else the account's webmail, else ""

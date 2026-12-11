@@ -1938,6 +1938,63 @@ public func FfiConverterTypeViewObserver_lower(_ value: ViewObserver) -> UInt64 
 
 
 /**
+ * One person a message went to: the name it was written with, if any, and their address.
+ */
+public struct Addressee: Equatable, Hashable {
+    public var name: String?
+    public var address: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String?, address: String) {
+        self.name = name
+        self.address = address
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Addressee: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAddressee: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Addressee {
+        return
+            try Addressee(
+                name: FfiConverterOptionString.read(from: &buf), 
+                address: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Addressee, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.name, into: &buf)
+        FfiConverterString.write(value.address, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAddressee_lift(_ buf: RustBuffer) throws -> Addressee {
+    return try FfiConverterTypeAddressee.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAddressee_lower(_ value: Addressee) -> RustBuffer {
+    return FfiConverterTypeAddressee.lower(value)
+}
+
+
+/**
  * An answer, as the page would have read it: a route's JSON, a file, or a problem document.
  */
 public struct CoreAnswer: Equatable, Hashable {
@@ -2267,35 +2324,73 @@ public func FfiConverterTypeListQuery_lower(_ value: ListQuery) -> RustBuffer {
 
 
 /**
- * One row as a list shows it.
+ * One row as a list shows it (`mm_app::MessageRow`, which says what each field holds).
  */
 public struct MessageRow: Equatable, Hashable {
     public var key: Int64
+    public var account: String
+    public var folder: String
+    public var uid: Int64
     public var sender: String
+    public var senderAddress: String
+    public var sentTo: [Addressee]
+    public var sentToMore: UInt32
     public var subject: String
     public var snippet: String
     /**
      * Seconds since 1970 UTC; 0 when the message has no date.
      */
     public var date: Int64
+    /**
+     * How long ago it came, as the list says it; empty in a session's own list, whose shell formats `date`.
+     */
+    public var when: String
     public var unread: Bool
     public var flagged: Bool
     public var attachment: Bool
+    public var junk: Bool
+    public var thread: String
+    public var count: UInt32
+    public var threadCount: UInt32
+    public var needsYou: Bool
+    public var replyWorthy: Bool
+    public var action: String
+    public var summary: String
+    public var bucket: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(key: Int64, sender: String, subject: String, snippet: String, 
+    public init(key: Int64, account: String, folder: String, uid: Int64, sender: String, senderAddress: String, sentTo: [Addressee], sentToMore: UInt32, subject: String, snippet: String, 
         /**
          * Seconds since 1970 UTC; 0 when the message has no date.
-         */date: Int64, unread: Bool, flagged: Bool, attachment: Bool) {
+         */date: Int64, 
+        /**
+         * How long ago it came, as the list says it; empty in a session's own list, whose shell formats `date`.
+         */when: String, unread: Bool, flagged: Bool, attachment: Bool, junk: Bool, thread: String, count: UInt32, threadCount: UInt32, needsYou: Bool, replyWorthy: Bool, action: String, summary: String, bucket: String?) {
         self.key = key
+        self.account = account
+        self.folder = folder
+        self.uid = uid
         self.sender = sender
+        self.senderAddress = senderAddress
+        self.sentTo = sentTo
+        self.sentToMore = sentToMore
         self.subject = subject
         self.snippet = snippet
         self.date = date
+        self.when = when
         self.unread = unread
         self.flagged = flagged
         self.attachment = attachment
+        self.junk = junk
+        self.thread = thread
+        self.count = count
+        self.threadCount = threadCount
+        self.needsYou = needsYou
+        self.replyWorthy = replyWorthy
+        self.action = action
+        self.summary = summary
+        self.bucket = bucket
     }
 
     
@@ -2315,25 +2410,57 @@ public struct FfiConverterTypeMessageRow: FfiConverterRustBuffer {
         return
             try MessageRow(
                 key: FfiConverterInt64.read(from: &buf), 
+                account: FfiConverterString.read(from: &buf), 
+                folder: FfiConverterString.read(from: &buf), 
+                uid: FfiConverterInt64.read(from: &buf), 
                 sender: FfiConverterString.read(from: &buf), 
+                senderAddress: FfiConverterString.read(from: &buf), 
+                sentTo: FfiConverterSequenceTypeAddressee.read(from: &buf), 
+                sentToMore: FfiConverterUInt32.read(from: &buf), 
                 subject: FfiConverterString.read(from: &buf), 
                 snippet: FfiConverterString.read(from: &buf), 
                 date: FfiConverterInt64.read(from: &buf), 
+                when: FfiConverterString.read(from: &buf), 
                 unread: FfiConverterBool.read(from: &buf), 
                 flagged: FfiConverterBool.read(from: &buf), 
-                attachment: FfiConverterBool.read(from: &buf)
+                attachment: FfiConverterBool.read(from: &buf), 
+                junk: FfiConverterBool.read(from: &buf), 
+                thread: FfiConverterString.read(from: &buf), 
+                count: FfiConverterUInt32.read(from: &buf), 
+                threadCount: FfiConverterUInt32.read(from: &buf), 
+                needsYou: FfiConverterBool.read(from: &buf), 
+                replyWorthy: FfiConverterBool.read(from: &buf), 
+                action: FfiConverterString.read(from: &buf), 
+                summary: FfiConverterString.read(from: &buf), 
+                bucket: FfiConverterOptionString.read(from: &buf)
         )
     }
 
     public static func write(_ value: MessageRow, into buf: inout [UInt8]) {
         FfiConverterInt64.write(value.key, into: &buf)
+        FfiConverterString.write(value.account, into: &buf)
+        FfiConverterString.write(value.folder, into: &buf)
+        FfiConverterInt64.write(value.uid, into: &buf)
         FfiConverterString.write(value.sender, into: &buf)
+        FfiConverterString.write(value.senderAddress, into: &buf)
+        FfiConverterSequenceTypeAddressee.write(value.sentTo, into: &buf)
+        FfiConverterUInt32.write(value.sentToMore, into: &buf)
         FfiConverterString.write(value.subject, into: &buf)
         FfiConverterString.write(value.snippet, into: &buf)
         FfiConverterInt64.write(value.date, into: &buf)
+        FfiConverterString.write(value.when, into: &buf)
         FfiConverterBool.write(value.unread, into: &buf)
         FfiConverterBool.write(value.flagged, into: &buf)
         FfiConverterBool.write(value.attachment, into: &buf)
+        FfiConverterBool.write(value.junk, into: &buf)
+        FfiConverterString.write(value.thread, into: &buf)
+        FfiConverterUInt32.write(value.count, into: &buf)
+        FfiConverterUInt32.write(value.threadCount, into: &buf)
+        FfiConverterBool.write(value.needsYou, into: &buf)
+        FfiConverterBool.write(value.replyWorthy, into: &buf)
+        FfiConverterString.write(value.action, into: &buf)
+        FfiConverterString.write(value.summary, into: &buf)
+        FfiConverterOptionString.write(value.bucket, into: &buf)
     }
 }
 
@@ -2895,6 +3022,31 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAddressee: FfiConverterRustBuffer {
+    typealias SwiftType = [Addressee]
+
+    public static func write(_ value: [Addressee], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAddressee.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Addressee] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Addressee]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAddressee.read(from: &buf))
         }
         return seq
     }

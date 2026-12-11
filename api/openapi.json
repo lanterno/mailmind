@@ -2217,6 +2217,9 @@
       ],
       "title": "Ai Daily Limit Usd"
      },
+     "gentlemail_cloud_ai": {
+      "type": "boolean"
+     },
      "ai_enabled": {
       "anyOf": [
        {
@@ -5166,6 +5169,39 @@
     "title": "FeatureSpent",
     "type": "object"
    },
+   "FileCommand": {
+    "description": "The contract's `file` command: the rows a filing verb files as one, one row at least and 500 at most, under one\nundo group. Junk takes each row's own message, never its conversation.",
+    "properties": {
+     "rows": {
+      "items": {
+       "$ref": "#/components/schemas/MarkedRow"
+      },
+      "maxItems": 500,
+      "title": "Rows",
+      "type": "array"
+     },
+     "undo_group": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Undo Group"
+     },
+     "verb": {
+      "$ref": "#/components/schemas/FilingVerb"
+     }
+    },
+    "required": [
+     "verb",
+     "rows"
+    ],
+    "title": "FileCommand",
+    "type": "object"
+   },
    "FileGiven": {
     "description": "A file a composer sends, as `attachments::decode` reads one: its name, its type, its bytes in base64 and, for a picture\nin the text, the token its mark names it by. What it can't take is refused in its own words; a field it doesn't\nread is left out.",
     "properties": {
@@ -5414,6 +5450,39 @@
      "folder"
     ],
     "title": "FlagBody",
+    "type": "object"
+   },
+   "FlagCommand": {
+    "description": "The contract's `flag` command: a mark on a copy of a message, set (`on`) or taken off.",
+    "properties": {
+     "flag": {
+      "$ref": "#/components/schemas/FlagName"
+     },
+     "folder": {
+      "title": "Folder",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "integer"
+     },
+     "on": {
+      "title": "On",
+      "type": "boolean"
+     },
+     "uid": {
+      "title": "Uid",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "key",
+     "folder",
+     "uid",
+     "flag",
+     "on"
+    ],
+    "title": "FlagCommand",
     "type": "object"
    },
    "FlagName": {
@@ -7094,6 +7163,41 @@
     "title": "ManyFiled",
     "type": "object"
    },
+   "MarkedRow": {
+    "description": "A row a command files: a copy of a message by its key, the folder it is in and its uid there, and whether the\nrow stands for its whole conversation in its folder (`whole`).",
+    "properties": {
+     "folder": {
+      "title": "Folder",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "integer"
+     },
+     "uid": {
+      "title": "Uid",
+      "type": "integer"
+     },
+     "whole": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Whole"
+     }
+    },
+    "required": [
+     "key",
+     "folder",
+     "uid"
+    ],
+    "title": "MarkedRow",
+    "type": "object"
+   },
    "MessageOpened": {
     "additionalProperties": false,
     "properties": {
@@ -7454,6 +7558,40 @@
      "folder"
     ],
     "title": "MoveBody",
+    "type": "object"
+   },
+   "MoveCommand": {
+    "description": "The contract's `move` command: the rows, all of one account, to a folder of that account's a person picked, as\n`file` files them.",
+    "properties": {
+     "rows": {
+      "items": {
+       "$ref": "#/components/schemas/MarkedRow"
+      },
+      "maxItems": 500,
+      "title": "Rows",
+      "type": "array"
+     },
+     "to": {
+      "title": "To",
+      "type": "string"
+     },
+     "undo_group": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Undo Group"
+     }
+    },
+    "required": [
+     "to",
+     "rows"
+    ],
+    "title": "MoveCommand",
     "type": "object"
    },
    "MoveToBody": {
@@ -8366,7 +8504,7 @@
     "type": "object"
    },
    "OpenViewBody": {
-    "description": "A list to hold as a view, a window at a time: one account's folder (`list` \"folder\", with `account` and `folder`) or\nevery account's Inbox (`list` \"inboxes\"), as one row a conversation when `grouped`; and, if it says, the rows it\nshows first, `count` of them from `first`, no more than 500.",
+    "description": "A list to hold as a view, a window at a time: one account's folder (`list` \"folder\", with `account` and `folder`) or\nevery account's Inbox (`list` \"inboxes\"), as one row a conversation when `grouped`, held to the rows one of the\nInbox's tabs shows when `only` names one, with the copy open in the reader (`keep`) held where it stands whatever\nit is now; a view that isn't a folder (`list` \"snoozed\", \"muted\", \"waiting\" or \"replylater\"), over `account` or,\nwith none, every account; what a search finds (`list` \"search\", with `q`, and `scope`, `account`, `thread` and\n`lane` as `/api/search` reads them); or one of the brief's lists (`list` \"brief\", with `brief`, and a topic's\n`label`); and, if it says, the rows it shows first, `count` of them from `first`, no more than 500.",
     "properties": {
      "account": {
       "anyOf": [
@@ -8378,6 +8516,16 @@
        }
       ],
       "title": "Account"
+     },
+     "brief": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ViewBrief"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "count": {
       "anyOf": [
@@ -8423,13 +8571,93 @@
       ],
       "title": "Grouped"
      },
+     "keep": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Copy"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Label"
+     },
+     "lane": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Lane"
+     },
      "list": {
       "enum": [
        "folder",
-       "inboxes"
+       "inboxes",
+       "snoozed",
+       "muted",
+       "waiting",
+       "replylater",
+       "search",
+       "brief"
       ],
       "title": "List",
       "type": "string"
+     },
+     "only": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ViewTab"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "q": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Q"
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SearchScope"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "thread": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Thread"
      }
     },
     "required": [
@@ -9181,6 +9409,9 @@
      "ai_daily_limit_usd": {
       "title": "Ai Daily Limit Usd",
       "type": "number"
+     },
+     "gentlemail_cloud_ai": {
+      "type": "boolean"
      },
      "ai_enabled": {
       "title": "Ai Enabled",
@@ -12561,6 +12792,85 @@
     "title": "SnoozeBody",
     "type": "object"
    },
+   "SnoozeCommand": {
+    "description": "The contract's `snooze` command: a whole conversation (`account` and `thread_id`), which goes first, or the copies\nlisted, at most 500, hidden until a preset wakes them, or else `until`: seconds since 1970, or a time as text.",
+    "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account"
+     },
+     "copies": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/Copy"
+        },
+        "maxItems": 500,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Copies"
+     },
+     "preset": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SnoozePreset"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "thread_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Thread Id"
+     },
+     "undo_group": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Undo Group"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Until"
+     }
+    },
+    "title": "SnoozeCommand",
+    "type": "object"
+   },
    "SnoozePreset": {
     "enum": [
      "later_today",
@@ -14268,6 +14578,50 @@
     "title": "Undone",
     "type": "object"
    },
+   "UnsnoozeCommand": {
+    "description": "The contract's `unsnooze` command: a whole conversation (`account` and `thread_id`), which goes first, or the\ncopies listed, at most 500, woken now.",
+    "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account"
+     },
+     "copies": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/Copy"
+        },
+        "maxItems": 500,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Copies"
+     },
+     "thread_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Thread Id"
+     }
+    },
+    "title": "UnsnoozeCommand",
+    "type": "object"
+   },
    "Unsnoozed": {
     "additionalProperties": false,
     "properties": {
@@ -14408,9 +14762,36 @@
     ],
     "type": "string"
    },
+   "ViewAddressee": {
+    "additionalProperties": false,
+    "description": "One person a message went to, as a held list's row names them (`mm_app::Addressee`): the name it was\nwritten with, or null, and their address.",
+    "properties": {
+     "address": {
+      "title": "Address",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "name",
+     "address"
+    ],
+    "title": "ViewAddressee",
+    "type": "object"
+   },
    "ViewBatch": {
     "additionalProperties": false,
-    "description": "What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for\n`held_count` rows, dropping any others it has.",
+    "description": "What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for\n`held_count` rows, dropping any others it has. Where the list changed under the view (`/api/view/changed`),\n`moved` says which rows the page holds the list still holds as they were, each run from its old place to its new\none: the page keeps those at their new places and lets go of every other row it holds before it takes `ranges`.",
     "properties": {
      "held_count": {
       "title": "Held Count",
@@ -14419,6 +14800,13 @@
      "held_first": {
       "title": "Held First",
       "type": "integer"
+     },
+     "moved": {
+      "items": {
+       "$ref": "#/components/schemas/ViewMoved"
+      },
+      "title": "Moved",
+      "type": "array"
      },
      "ranges": {
       "items": {
@@ -14454,6 +14842,16 @@
     ],
     "title": "ViewBody",
     "type": "object"
+   },
+   "ViewBrief": {
+    "description": "Which of the brief's lists a view holds: what needs you, what is safe to file, or a topic the brief named.",
+    "enum": [
+     "needs_you",
+     "safe_to_file",
+     "topic"
+    ],
+    "title": "ViewBrief",
+    "type": "string"
    },
    "ViewChange": {
     "properties": {
@@ -14502,6 +14900,68 @@
      }
     },
     "title": "ViewChange",
+    "type": "object"
+   },
+   "ViewChanged": {
+    "additionalProperties": false,
+    "description": "What moved of the rows the page holds once the view read its list again, or null when nothing did, and how\nmany rows each tab holds now when it was opened as one.",
+    "properties": {
+     "batch": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ViewBatch"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Batch"
+     },
+     "counts": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ViewTabCounts"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "ok": {
+      "const": true,
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok",
+     "batch"
+    ],
+    "title": "ViewChanged",
+    "type": "object"
+   },
+   "ViewChangedBody": {
+    "description": "A view whose list may have changed, and the copy open in the reader now (`keep`), which a view of one of the\nInbox's tabs holds where it stands whatever it is now. With no `keep`, no copy is open.",
+    "properties": {
+     "keep": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Copy"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "view": {
+      "title": "View",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "view"
+    ],
+    "title": "ViewChangedBody",
     "type": "object"
    },
    "ViewClosed": {
@@ -14555,9 +15015,34 @@
     "title": "ViewCounts",
     "type": "object"
    },
+   "ViewMoved": {
+    "additionalProperties": false,
+    "description": "Rows the page holds that a changed list still holds as they were: `count` of them, from place `from` before\nthe change to place `to` after it.",
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "from": {
+      "title": "From",
+      "type": "integer"
+     },
+     "to": {
+      "title": "To",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "from",
+     "to",
+     "count"
+    ],
+    "title": "ViewMoved",
+    "type": "object"
+   },
    "ViewOpened": {
     "additionalProperties": false,
-    "description": "A view opened: its id, the rows in its list, how its sync went as it opened, as the list's route says on its\nfirst page, and the first window's batch when the body named one.",
+    "description": "A view opened: its id, the rows in its list, how its sync went as it opened, as the list's route says on its\nfirst page, how many rows each tab holds when it was opened as one, and the first window's batch when the body\nnamed one.",
     "properties": {
      "batch": {
       "anyOf": [
@@ -14581,6 +15066,16 @@
        }
       ],
       "title": "Catching Up"
+     },
+     "counts": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ViewTabCounts"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "ok": {
       "const": true,
@@ -14628,6 +15123,146 @@
     "title": "ViewOpened",
     "type": "object"
    },
+   "ViewRow": {
+    "additionalProperties": false,
+    "description": "One row of a held list, as the contract's `mm_app::MessageRow` says it in every shell alike: the copy it is\n(`key`, `account`, `folder`, `uid`), who sent it (`sender`, their name or else their address, and\n`sender_address`) and the first people it went to (`sent_to`, and `sent_to_more`), its `subject` and\n`snippet`, when it came (`date`, seconds since 1970, 0 for none; `when`, as the list says it in the person's\nzone, or what a view that isn't a folder says in its place: when a snoozed message wakes, what a thread waits\non), whether it is `unread`, `flagged`, has an `attachment` or is `junk`, its conversation (`thread`, empty\nfor none; `count`, how many of it the row stands for in this list; `thread_count`, how many it holds in every\nfolder), what the AI's verdict asks (`needs_you`, `reply_worthy`, its next step `action` and its `summary`,\neach empty for none) and the Inbox's `bucket`. A conversation's row is its latest message, unread, flagged\nor with a file where any of it is.",
+    "properties": {
+     "account": {
+      "title": "Account",
+      "type": "string"
+     },
+     "action": {
+      "title": "Action",
+      "type": "string"
+     },
+     "attachment": {
+      "title": "Attachment",
+      "type": "boolean"
+     },
+     "bucket": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bucket"
+     },
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "date": {
+      "title": "Date",
+      "type": "integer"
+     },
+     "flagged": {
+      "title": "Flagged",
+      "type": "boolean"
+     },
+     "folder": {
+      "title": "Folder",
+      "type": "string"
+     },
+     "junk": {
+      "title": "Junk",
+      "type": "boolean"
+     },
+     "key": {
+      "title": "Key",
+      "type": "integer"
+     },
+     "needs_you": {
+      "title": "Needs You",
+      "type": "boolean"
+     },
+     "reply_worthy": {
+      "title": "Reply Worthy",
+      "type": "boolean"
+     },
+     "sender": {
+      "title": "Sender",
+      "type": "string"
+     },
+     "sender_address": {
+      "title": "Sender Address",
+      "type": "string"
+     },
+     "sent_to": {
+      "items": {
+       "$ref": "#/components/schemas/ViewAddressee"
+      },
+      "title": "Sent To",
+      "type": "array"
+     },
+     "sent_to_more": {
+      "title": "Sent To More",
+      "type": "integer"
+     },
+     "snippet": {
+      "title": "Snippet",
+      "type": "string"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     },
+     "summary": {
+      "title": "Summary",
+      "type": "string"
+     },
+     "thread": {
+      "title": "Thread",
+      "type": "string"
+     },
+     "thread_count": {
+      "title": "Thread Count",
+      "type": "integer"
+     },
+     "uid": {
+      "title": "Uid",
+      "type": "integer"
+     },
+     "unread": {
+      "title": "Unread",
+      "type": "boolean"
+     },
+     "when": {
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "account",
+     "folder",
+     "uid",
+     "sender",
+     "sender_address",
+     "sent_to",
+     "sent_to_more",
+     "subject",
+     "snippet",
+     "date",
+     "when",
+     "unread",
+     "flagged",
+     "attachment",
+     "junk",
+     "thread",
+     "count",
+     "thread_count",
+     "needs_you",
+     "reply_worthy",
+     "action",
+     "summary",
+     "bucket"
+    ],
+    "title": "ViewRow",
+    "type": "object"
+   },
    "ViewRowRange": {
     "additionalProperties": false,
     "description": "Rows that start at one place in the list.",
@@ -14638,7 +15273,7 @@
      },
      "rows": {
       "items": {
-       "$ref": "#/components/schemas/FolderRow"
+       "$ref": "#/components/schemas/ViewRow"
       },
       "title": "Rows",
       "type": "array"
@@ -14701,6 +15336,41 @@
      "count"
     ],
     "title": "ViewShownBody",
+    "type": "object"
+   },
+   "ViewTab": {
+    "description": "Which of a held list's rows one of the Inbox's tabs shows: every one, those that need you, or those unread.",
+    "enum": [
+     "everything",
+     "needs_you",
+     "unread"
+    ],
+    "title": "ViewTab",
+    "type": "string"
+   },
+   "ViewTabCounts": {
+    "additionalProperties": false,
+    "description": "How many rows each of a held list's tabs holds, the copy kept in the reader left out.",
+    "properties": {
+     "everything": {
+      "title": "Everything",
+      "type": "integer"
+     },
+     "needs_you": {
+      "title": "Needs You",
+      "type": "integer"
+     },
+     "unread": {
+      "title": "Unread",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "everything",
+     "needs_you",
+     "unread"
+    ],
+    "title": "ViewTabCounts",
     "type": "object"
    },
    "ViewVerb": {
@@ -21672,6 +22342,691 @@
      }
     },
     "summary": "Cleanup Senders"
+   }
+  },
+  "/api/command/file": {
+   "post": {
+    "operationId": "file_api_command_file_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FileCommand"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RowsFiled"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    }
+   }
+  },
+  "/api/command/flag": {
+   "post": {
+    "operationId": "flag_api_command_flag_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FlagCommand"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Filed"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    }
+   }
+  },
+  "/api/command/move": {
+   "post": {
+    "operationId": "move_rows_api_command_move_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MoveCommand"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RowsFiled"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    }
+   }
+  },
+  "/api/command/snooze": {
+   "post": {
+    "operationId": "snooze_api_command_snooze_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SnoozeCommand"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Snoozed"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    }
+   }
+  },
+  "/api/command/unsnooze": {
+   "post": {
+    "operationId": "unsnooze_api_command_unsnooze_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UnsnoozeCommand"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Unsnoozed"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    }
    }
   },
   "/api/compose/preview": {
@@ -34163,6 +35518,143 @@
      }
     },
     "summary": "Upcoming"
+   }
+  },
+  "/api/view/changed": {
+   "post": {
+    "operationId": "changed_api_view_changed_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ViewChangedBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ViewChanged"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    }
    }
   },
   "/api/view/close": {

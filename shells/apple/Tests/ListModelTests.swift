@@ -186,6 +186,9 @@ private func batch(held: Range<Int>, carrying: [Range<Int>], replacing: [Int: Me
 }
 
 private func row(_ index: Int) -> MessageRow {
-    MessageRow(key: Int64(index), sender: "Ada Example", subject: "Plan", snippet: "", date: 0,
-               unread: false, flagged: false, attachment: false)
+    MessageRow(key: Int64(index), account: "ada@example.test", folder: "INBOX", uid: Int64(index) + 1,
+               sender: "Ada Example", senderAddress: "ada@example.test", sentTo: [], sentToMore: 0, subject: "Plan",
+               snippet: "", date: 0, when: "", unread: false, flagged: false, attachment: false, junk: false,
+               thread: "", count: 1, threadCount: 1, needsYou: false, replyWorthy: false, action: "", summary: "",
+               bucket: nil)
 }

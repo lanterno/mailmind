@@ -52,8 +52,8 @@ final class Mailbox {
             rereadsTallies?()
         }
     }
-    /// What the list's server said besides its rows.
-    private(set) var facts = ListFacts()
+    /// What the list's view said besides its rows.
+    var facts: ListFacts { app?.list?.facts ?? ListFacts() }
     /// A lane's search, or the Document Hub, while the window shows one in place of rows.
     private(set) var lane: LaneModel?
     private(set) var documents: DocumentsModel?
@@ -112,9 +112,6 @@ final class Mailbox {
     /// The rows being dragged from the list, which the rail's folders take (`drop(on:of:)`); none between drags.
     var dragging: [API.FolderRow] = []
 
-    @ObservationIgnored private var gathered: Gathered?
-    @ObservationIgnored private var load: MailListModel.Loader?
-    @ObservationIgnored private var listNumber = 0
     @ObservationIgnored private var toastNumber = 0
     @ObservationIgnored private var digestSoon: Task<Void, Never>?
     /// What the mailbox last put on Edit ▸ Undo: while it is the next thing undone there, Undo goes through it.
@@ -376,87 +373,27 @@ final class Mailbox {
 
     // MARK: The list
 
-    /// How the window reads the list at `place`, or nil for a place that isn't a list of mail (the Document Hub, a
-    /// lane, which show their own). Every list reads 200 rows at a time; an Inbox's Needs you and Unread, and a
-    /// search, read 200 and 200 more when asked, as the page's list does.
-    func loader(for place: Place) -> MailListModel.Loader? {
-        listNumber += 1
-        facts = ListFacts()
-        gathered = nil
-        load = nil
+    /// The view the window holds the list at `place` as, and whether its rows say their day and it holds the copy
+    /// open in the reader, or nil for a place that isn't a list of mail: the Document Hub and a lane show their own,
+    /// read here, and the desk's screens read theirs themselves.
+    func held(_ place: Place) -> (link: ListViewLink, dated: Bool, holdsOpen: Bool)? {
         lane = nil
         documents = nil
         guard let calls else { return nil }
-        let number = listNumber
-        let report: @Sendable (ListFacts) async -> Void = { [weak self] facts in
-            await self?.listSaid(facts, number)
-        }
-        let grouped = grouped, scope = scope, tab = tab
-        let read: Gathered.Read
         switch place {
-        case .allInboxes:
-            read = { offset, limit in try await Lists.inboxes(calls, grouped: grouped, offset: offset, limit: limit) }
-        case .folder(let account, let folder):
-            read = { offset, limit in
-                try await Lists.folder(calls, account: account, folder: folder, grouped: grouped, offset: offset, limit: limit)
-            }
-        case .virtual(let virtual, let account):
-            read = { offset, limit in
-                try await Lists.folder(calls, account: account, folder: virtual.rawValue, grouped: grouped,
-                                       offset: offset, limit: limit)
-            }
-        case .search(let search):
-            if search.lane != nil {
-                let lane = LaneModel(search: search, scope: scope, wire: calls)
-                self.lane = lane
-                lane.refresh()
-                return nil
-            }
-            read = { offset, limit in try await Lists.search(calls, search, scope: scope, offset: offset, limit: limit) }
-            // The row open stays until a person leaves it, as the Inbox's tabs keep it.
-            let gathered = Gathered(read: read, opened: { [weak self] in await self?.openCopy() },
-                                    standing: { copy in
-                                        await Lists.row(calls, account: copy.account, folder: copy.folder, uid: copy.uid,
-                                                        key: copy.key)
-                                    }, report: report)
-            self.gathered = gathered
-            load = gathered.load
-            return gathered.load
+        case .search(let search) where search.lane != nil:
+            let lane = LaneModel(search: search, scope: scope, wire: calls)
+            self.lane = lane
+            lane.refresh()
+            return nil
         case .documents:
             let documents = DocumentsModel(wire: calls)
             self.documents = documents
             documents.reload()
             return nil
-        case .desk:
-            // The desk's screens read what they show themselves.
-            return nil
-        }
-        if place.isInbox && tab != .all {
-            let gathered = Gathered(read: read, keep: { tab.keeps($0, opened: $1) },
-                                    opened: { [weak self] in await self?.openCopy() }, report: report)
-            self.gathered = gathered
-            load = gathered.load
-        } else {
-            load = Lists.paged(read, report: report)
-        }
-        return load
-    }
-
-    private func openCopy() -> MailCopy? {
-        app?.selection.copy
-    }
-
-    private func listSaid(_ facts: ListFacts, _ number: Int) {
-        guard number == listNumber else { return }
-        self.facts = facts
-    }
-
-    /// Read 200 more of a search or an Inbox's tab (the page's "Load 200 more").
-    func readMore() {
-        guard let gathered else { return }
-        Task {
-            await gathered.readMore()
-            app?.list?.refresh()
+        default:
+            guard let body = Lists.held(place, grouped: grouped, scope: scope, tab: tab) else { return nil }
+            return (Lists.view(calls, body), body.list != "search", body.only != nil)
         }
     }
 
@@ -627,13 +564,8 @@ final class Mailbox {
             return chosenRows
         }
         var rows = chosenRows
-        guard let load, let list = app?.list else { return rows }
-        let pages = Set(unheld.map { $0 / MailListModel.pageSize })
-        var read: [Int: API.FolderRow] = [:]
-        for page in pages.sorted() {
-            guard let sheet = try? await load(page * MailListModel.pageSize, MailListModel.pageSize) else { continue }
-            for (index, row) in sheet.rows.enumerated() { read[page * MailListModel.pageSize + index] = row }
-        }
+        guard let list = app?.list else { return rows }
+        let read = await list.read(unheld)
         let known = Set(rows.map(MailCopy.init))
         for position in unheld {
             if let row = read[position] ?? list.copy(at: position), !known.contains(MailCopy(row)) { rows.append(row) }
@@ -860,27 +792,6 @@ struct MoveAsk: Identifiable, Equatable {
     /// moves what is chosen, else what is open.
     var rows: [API.FolderRow]? = nil
     var id: String { account + "\u{0}" + (from ?? "") }
-}
-
-extension MailListModel {
-    /// Where a copy is among the rows held.
-    func position(of copy: MailCopy) -> Int? {
-        position { MailCopy($0) == copy }
-    }
-
-    /// Where the first row held that `matches` is.
-    func position(where matches: (API.FolderRow) -> Bool) -> Int? {
-        var position = 0
-        while position < total {
-            guard let row = self.copy(at: position) else {
-                position = (position / MailListModel.pageSize + 1) * MailListModel.pageSize
-                continue
-            }
-            if matches(row) { return position }
-            position += 1
-        }
-        return nil
-    }
 }
 
 extension MailApp {

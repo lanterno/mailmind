@@ -14,6 +14,7 @@ from api.test_http_malformed_input import WALK_LEAVES_OUT, good_body
 
 # What each route needs said, past `good_body`, to take the body at all.
 ALSO = {"/api/move": {"to": "Archive"}, "/api/thread/move": {"to": "Archive"}, "/api/bulk/move": {"to": "Archive"},
+        "/api/command/move": {"to": "Archive"},
         "/api/filters": {"verb": "create", "q": "from:lin@example.test", "id": None},
         "/api/views": {"verb": "create", "name": "Lin", "q": "from:lin@example.test", "id": None},
         "/api/snippets": {"verb": "save", "trigger": "hi", "text": "Hello"},

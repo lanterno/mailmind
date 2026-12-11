@@ -30,7 +30,7 @@ impl Outside for Open {
     }
 }
 
-/// The tables storing a copy and queueing its flags touch, as the newest schema golden has them.
+/// The tables storing a copy and queueing its flags touch beyond the list's, as the newest schema golden has them.
 const TABLES: &str = "
 CREATE TABLE mail_commands(id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL,
   idempotency_key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, message_id TEXT, src_folder TEXT NOT NULL, dest TEXT,
@@ -41,9 +41,6 @@ CREATE TABLE sync_state (account TEXT NOT NULL, folder TEXT NOT NULL DEFAULT 'IN
   PRIMARY KEY(account, folder));
 CREATE TABLE message_recipients( message_pk INTEGER NOT NULL REFERENCES messages(pk) ON DELETE CASCADE,
   addr TEXT NOT NULL, PRIMARY KEY(message_pk, addr));
-CREATE TABLE assessments( message_key INTEGER PRIMARY KEY REFERENCES message_identity(key) ON DELETE CASCADE,
-  summary TEXT, importance INTEGER, category TEXT, action TEXT, model TEXT, created_at TEXT, served_by TEXT,
-  prompt_version INTEGER, outcome TEXT);
 CREATE VIRTUAL TABLE msg_fts USING fts5(subject, from_name, from_addr, recipients, snippet, body_text,
   tokenize='unicode61 remove_diacritics 2', content='', contentless_delete=1);
 INSERT INTO sync_state VALUES ('ada@example.test', 'INBOX', 7);

@@ -23,7 +23,8 @@ fn object(value: Value) -> Map<String, Value> {
 #[test]
 fn a_file_with_no_block_reads_as_the_defaults() {
     let read = read(&object(json!({"accounts": []})), false);
-    assert_eq!(read.len(), 27);
+    assert_eq!(read.len(), 28);
+    assert_eq!(read["gentlemail_cloud_ai"], json!(false));
     assert_eq!(read["draft_ahead"], json!(false), "drafting ahead starts off");
     assert_eq!(read["undo_send_seconds"], json!(10));
     assert_eq!(read["theme"], json!("auto"));
@@ -107,7 +108,10 @@ fn a_fresh_file_has_ai_mode_off_with_claude_its_own_model_and_its_usual_address(
         (&json!(false), &json!("anthropic"), &json!(""), &json!(""))
     );
     let names: Vec<&str> = read.keys().map(String::as_str).collect();
-    assert_eq!(names[21..26], ["draft_ahead", "ai_enabled", "ai_provider", "ai_model", "ai_base_url"]);
+    assert_eq!(
+        names[21..27],
+        ["draft_ahead", "ai_enabled", "gentlemail_cloud_ai", "ai_provider", "ai_model", "ai_base_url"]
+    );
     assert_eq!(provider(&object(json!({}))), AiProvider::Anthropic);
 }
 

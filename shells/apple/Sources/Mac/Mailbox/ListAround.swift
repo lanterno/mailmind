@@ -235,10 +235,10 @@ struct EmptyList: View {
             } else {
                 ProgressView().controlSize(.small).padding(28)
             }
-        } else if (facts.total ?? list.total) == 0 {
+        } else if list.watchedTotal == 0 {
             if let problem = list.problem {
                 failed(searching ? "Search failed." : "Couldn’t load messages.", problem)
-            } else if place?.isInbox == true, mailbox.tab != .all, (facts.read ?? 0) > 0 {
+            } else if place?.isInbox == true, mailbox.tab != .all, (facts.counts?.everything ?? 0) > 0 {
                 said(mailbox.tab == .needs ? (mailbox.summarizing ? AIWords.reading : Words.needsYou) : Words.unread) {
                     HStack(spacing: 0) {
                         Text("Everything else is in ")
@@ -250,7 +250,7 @@ struct EmptyList: View {
                 said("Reading this folder for the first time…") { ProgressView().controlSize(.small) }
             } else if facts.syncFailed {
                 said("Couldn’t sync this folder.") {
-                    Button("Retry") { list.refresh() }.buttonStyle(MeadowLinkStyle())
+                    Button("Retry") { list.retry() }.buttonStyle(MeadowLinkStyle())
                 }
             } else {
                 said(searching ? Words.matches : Words.list) { EmptyView() }
@@ -277,7 +277,7 @@ struct EmptyList: View {
         said(title) {
             VStack(spacing: 6) {
                 Text(why)
-                Button("Retry") { list.refresh() }.buttonStyle(MeadowLinkStyle())
+                Button("Retry") { list.retry() }.buttonStyle(MeadowLinkStyle())
             }
         }
     }

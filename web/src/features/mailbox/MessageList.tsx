@@ -7,6 +7,7 @@ import { avatarHue, dayGroup, initialsOf } from "../../lib/text";
 import { Icon } from "../../lib/ui/Icon";
 import { toggleMark, type Filing } from "./actions";
 import { warmBody } from "./data";
+import { useHeldScroll, type HeldWindow } from "./heldScroll";
 import { inDaySections, whoOf, type Row } from "./rows";
 
 // A row's DOM id, from its copy's (`Row.id`): a folder's name can hold a space, which an id can't.
@@ -48,11 +49,11 @@ function RowItem({ row, mine, whole, selected, isMarked, showAccount, onOpen, on
   useEffect(() => () => clearTimeout(resting.current), []);
   return (
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- focus stays on the listbox, which names this through aria-activedescendant, and the app's keys act on it
-    <div id={rowId(row.id)} role="option" aria-selected={selected} aria-checked={isMarked} className={className} data-key={row.key} data-folder={row.folder} data-uid={row.uid} data-tid={row.threadId || undefined} onClick={() => { stopResting(); onOpen(); }} onDoubleClick={(e) => { if (!(e.target as Element).closest(".cbx,.racts")) onFocusRead(); }}
+    <div id={rowId(row.id)} role="option" aria-selected={selected} aria-checked={isMarked} className={className} data-key={row.key} data-folder={row.folder} data-uid={row.uid} data-tid={row.threadId || undefined} data-at={row.at} onClick={() => { stopResting(); onOpen(); }} onDoubleClick={(e) => { if (!(e.target as Element).closest(".cbx,.racts")) onFocusRead(); }}
       onPointerEnter={(e) => { if (e.pointerType === "mouse" && !selected) resting.current = setTimeout(() => void warmBody(row), HOVER_MS); }}
       onPointerLeave={stopResting}>
       <div className="avwrap"><span className="av" style={{ "--h": avatarHue(who.avatarAddr || who.avatarName) } as React.CSSProperties} aria-hidden="true">{initialsOf(who.avatarName, who.avatarAddr)}</span>
-        <span className={isMarked ? "cbx on" : "cbx"} aria-hidden="true" title="Select (x)" onClick={(e) => { e.stopPropagation(); toggleMark(row.id); }}>{isMarked ? "✓" : ""}</span>
+        <span className={isMarked ? "cbx on" : "cbx"} aria-hidden="true" title="Select (x)" onClick={(e) => { e.stopPropagation(); toggleMark(row.id, row); }}>{isMarked ? "✓" : ""}</span>
       </div>
       <div className="cmsg-body">
         <div className="r1">
@@ -81,9 +82,10 @@ function RowItem({ row, mine, whole, selected, isMarked, showAccount, onOpen, on
   );
 }
 
-export function MessageList({ above, rows, mine, openId, marks, label, folder, isWhole, accountChip, onOpen, onFile, onSnooze, onStar, onSeen, onFocusRead, empty, footer }: {
+export function MessageList({ above, rows, held, mine, openId, marks, label, folder, isWhole, accountChip, onOpen, onFile, onSnooze, onStar, onSeen, onFocusRead, empty }: {
   above?: React.ReactNode;
   rows: Row[];
+  held: HeldWindow | null;     // a list held as the core's view: `rows` are what it holds, each with its place
   mine: ReadonlySet<string>;   // your addresses: a row of your own mail names whom it went to
   openId: string | null;
   marks: ReadonlySet<string>;
@@ -98,16 +100,21 @@ export function MessageList({ above, rows, mine, openId, marks, label, folder, i
   onSeen: (r: Row) => void;
   onFocusRead: () => void;
   empty: React.ReactNode;
-  footer: React.ReactNode;
 }) {
   const now = minute.useValue();   // compiled, this list keeps its headings until an input changes: midnight is one
   const sections = inDaySections(rows, folder);
   const scrolled = useRef<string | null>(null);
   useEffect(() => {
     if (openId === null || scrolled.current === openId) return;
+    const el = document.getElementById(rowId(openId));
+    if (!el) return;      // not among the rows the page holds yet: it scrolls there once they come
     scrolled.current = openId;
-    document.getElementById(rowId(openId))?.scrollIntoView({ block: "nearest" });
-  }, [openId, rows.length]);
+    el.scrollIntoView({ block: "nearest" });
+  }, [openId, rows]);
+
+  // A held list draws the rows its view holds between two spaces standing in for the rest, and says which it shows.
+  const { box, lead, before, after } = useHeldScroll(held, rows);
+
   if (!rows.length) return <div id="rows">{above}{empty}</div>;
   const active = openId !== null && rows.some((r) => r.id === openId) ? rowId(openId) : undefined;
   const items: React.ReactNode[] = [];
@@ -121,10 +128,11 @@ export function MessageList({ above, rows, mine, openId, marks, label, folder, i
   return (
     <div id="rows">
       {above}
-      <div className="rows-box" role="listbox" tabIndex={0} aria-label={label} aria-activedescendant={active}>
+      <div ref={box} className="rows-box" role="listbox" tabIndex={0} aria-label={label} aria-activedescendant={active}>
+        {held && <div ref={lead} className="rows-gap" role="presentation" style={{ height: before }} />}
         {items}
+        {held && <div className="rows-gap" role="presentation" style={{ height: after }} />}
       </div>
-      {footer}
     </div>
   );
 }

@@ -18,8 +18,8 @@ use mm_mailbox::ingest::{Progress, SyncError, Synced};
 use mm_mailbox::opening::{FolderOpening, OpeningParts, Waits};
 use mm_mailbox::opening_ports::{Background, FolderSync, InboxSync, OlderMail};
 use mm_mailbox::ports::{
-    Accounts, FolderSyncs, MailSession, MailSessions, Opened, Order, Page, Placed, Row, SessionError, StoredLists,
-    StoredMail, ViewCounts,
+    Accounts, FolderSyncs, MailSession, MailSessions, Opened, Order, Page, Placed, Row, SessionError, Standing,
+    StoredLists, StoredMail, ViewCounts,
 };
 use mm_mailbox::session::ServerError;
 use mm_mailbox::sync_ports::{Events, MailboxEvent};
@@ -55,6 +55,10 @@ impl StoredLists for Scanned {
         Ok(Order::Copies(Vec::new()))
     }
 
+    fn folder_standing(&self, _: &str, _: &str, _: bool) -> Result<Standing, Fault> {
+        Ok(Standing { order: Order::Copies(Vec::new()), rows: Vec::new() })
+    }
+
     fn folder_placed(&self, _: &str, _: &str, _: Placed<'_>) -> Result<Vec<Option<Row>>, Fault> {
         Ok(Vec::new())
     }
@@ -69,6 +73,10 @@ impl StoredLists for Scanned {
 
     fn inboxes_order(&self, _: &[String], _: bool) -> Result<Order, Fault> {
         Ok(Order::Copies(Vec::new()))
+    }
+
+    fn inboxes_standing(&self, _: &[String], _: bool) -> Result<Standing, Fault> {
+        Ok(Standing { order: Order::Copies(Vec::new()), rows: Vec::new() })
     }
 
     fn inboxes_placed(&self, _: &[String], _: Placed<'_>) -> Result<Vec<Option<Row>>, Fault> {

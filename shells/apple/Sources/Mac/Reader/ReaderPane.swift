@@ -116,10 +116,7 @@ struct ReaderPane: View {
         .focusedSceneValue(\.readerTools, tools)
         .task {
             composing.openWindow = { id in openWindow(id: ComposeWindow.scene, value: id) }
-            composing.mailChanged = { [weak app] in
-                app?.list?.refresh()
-                Task { await app?.mailbox.readCounts() }
-            }
+            composing.mailChanged = { [weak app] in app?.mailbox.mailWritten() }
             composing.scheduledChanged = { [weak app] in
                 for table in app?.list?.displays.all ?? [] { (table as? MailboxTableController)?.redrawShown() }
             }

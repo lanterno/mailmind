@@ -85,8 +85,8 @@ final class ListDisplays {
 }
 
 /// What a message table draws: how many rows there are, the row at a position when it has it, and which rows are on
-/// screen. Step 0's list (`ListModel`, over the core's `ListView`) and the window's (`MailListModel`, over the route the
-/// page lists mail with) both are one.
+/// screen. Step 0's list (`ListModel`, over the core's `ListView` in-process) and the window's (`MailListModel`, over the
+/// core's view the page holds each list as, `/api/view/*`) both are one.
 @MainActor
 protocol MessageRows: AnyObject {
     var total: Int { get }
