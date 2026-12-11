@@ -552,7 +552,7 @@ private fun ConnectAccount(model: MailModel, back: () -> Unit, connected: () -> 
         Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             GroupLabel("Mail provider")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((kind, name) in listOf("gmail" to "Gmail", "imap" to "Other IMAP", "gentlemail" to "GentleMail", "proton" to "Proton Mail via USB")) {
+                for ((kind, name) in listOf("gmail" to "Gmail", "imap" to "Other IMAP", "gentlemail" to "GentleMail")) {
                     FilterChip(selected = input.kind == kind, label = { Text(name) },
                         leadingIcon = if (input.kind == kind) ({ MeadowIcon(MeadowGlyph.CHECK) }) else null,
                         onClick = {
@@ -567,13 +567,16 @@ private fun ConnectAccount(model: MailModel, back: () -> Unit, connected: () -> 
                 input = input.copy(email = it)
                 provider = null
             }, "Email address", KeyboardType.Email)
-            if (input.kind != "gentlemail" && input.kind != "proton") {
+            if (input.kind != "gentlemail") {
                 val email = input.email.trim()
                 val domain = email.substringAfterLast('@', "")
                 TextButton(
                     onClick = {
                         model.detectProvider(email) { found ->
-                            if (input.email.trim() == email && input.kind !in listOf("gentlemail", "proton")) provider = found
+                            if (input.email.trim() == email && input.kind != "gentlemail") {
+                                if (found.isProton) input = input.copy(password = "")
+                                provider = found
+                            }
                         }
                     },
                     enabled = !model.busy && email.substringBefore('@').isNotBlank() && '.' in domain && domain.none(Char::isWhitespace),
@@ -587,78 +590,53 @@ private fun ConnectAccount(model: MailModel, back: () -> Unit, connected: () -> 
                     } else {
                         Text(if (found.sure) found.name else "Suggested provider: ${found.name}", style = MaterialTheme.typography.titleSmall)
                         if (found.note.isNotBlank()) Text(found.note, style = MaterialTheme.typography.bodySmall)
-                        found.settings?.let { settings ->
+                        found.settings?.takeUnless { found.isProton }?.let { settings ->
                             TextButton(onClick = {
                                 input = settings.copy(email = input.email)
                                 provider = null
                             }) {
-                                Text(if (settings.kind == "proton") "Set up Proton Mail via USB" else "Use ${found.name} settings")
+                                Text("Use ${found.name} settings")
                             }
                         }
                     }
                 }
             }
-            if (input.kind == "proton") {
-                Text("Connect to Proton Mail Bridge", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "On your computer, sign in to Proton Mail Bridge and keep it open. Use the address and password shown in Bridge’s mailbox details.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                var usbSetup by rememberSaveable { mutableStateOf(false) }
-                TextButton(onClick = { usbSetup = true }) { MeadowAction(MeadowGlyph.DOCUMENT, "USB setup instructions") }
-                if (usbSetup) AlertDialog(
-                    onDismissRequest = { usbSetup = false },
-                    title = { Text("Connect Proton Mail over USB") },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Use a paid Proton Mail plan and Bridge’s default STARTTLS ports. Connect your phone by USB and authorize USB debugging on your computer.")
-                            androidx.compose.foundation.text.selection.SelectionContainer {
-                                Text(
-                                    "adb -d reverse tcp:1143 tcp:1143\nadb -d reverse tcp:1025 tcp:1025",
-                                    fontFamily = FontFamily.Monospace,
-                                )
-                            }
-                            Text("Run these commands on your computer, then test the connection here. Keep the USB connection active when syncing or sending.")
-                        }
+            if (provider?.isProton != true) {
+                OutlinedTextField(
+                    input.password, { input = input.copy(password = it) }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    label = {
+                        Text(when (input.kind) {
+                            "gmail" -> "Google app password"
+                            "gentlemail" -> "Mailbox API key"
+                            else -> "Password"
+                        })
                     },
-                    confirmButton = { TextButton(onClick = { usbSetup = false }) { MeadowAction(MeadowGlyph.CHECK, "Done") } },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
-            }
-            OutlinedTextField(
-                input.password, { input = input.copy(password = it) }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                label = {
-                    Text(when (input.kind) {
-                        "gmail" -> "Google app password"
-                        "gentlemail" -> "Mailbox API key"
-                        "proton" -> "Bridge password"
-                        else -> "Password"
-                    })
-                },
-                singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            )
-            if (input.kind == "gentlemail") {
-                MailField(input.host, { input = input.copy(host = it) }, "GentleMail hostname")
-            }
-            if (input.kind == "imap") {
-                MailField(input.host, { input = input.copy(host = it, trash = null) }, "IMAP server")
-                MailField(input.imapPort, { input = input.copy(imapPort = it) }, "IMAP port", KeyboardType.Number)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(input.startTls, { input = input.copy(startTls = it) })
-                    Text("Use IMAP STARTTLS")
+                if (input.kind == "gentlemail") {
+                    MailField(input.host, { input = input.copy(host = it) }, "GentleMail hostname")
                 }
-                MailField(input.smtpHost, { input = input.copy(smtpHost = it) }, "SMTP server")
-                MailField(input.smtpPort, { input = input.copy(smtpPort = it) }, "SMTP port", KeyboardType.Number)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(input.smtpStartTls, { input = input.copy(smtpStartTls = it) })
-                    Text("Use SMTP STARTTLS")
+                if (input.kind == "imap") {
+                    MailField(input.host, { input = input.copy(host = it, trash = null) }, "IMAP server")
+                    MailField(input.imapPort, { input = input.copy(imapPort = it) }, "IMAP port", KeyboardType.Number)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(input.startTls, { input = input.copy(startTls = it) })
+                        Text("Use IMAP STARTTLS")
+                    }
+                    MailField(input.smtpHost, { input = input.copy(smtpHost = it) }, "SMTP server")
+                    MailField(input.smtpPort, { input = input.copy(smtpPort = it) }, "SMTP port", KeyboardType.Number)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(input.smtpStartTls, { input = input.copy(smtpStartTls = it) })
+                        Text("Use SMTP STARTTLS")
+                    }
                 }
-            }
-            val canSubmit = !model.busy && input.email.isNotBlank() && input.password.isNotBlank() &&
-                (input.kind in listOf("gmail", "proton") || input.host.isNotBlank())
-            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(onClick = { model.testAccount(input) }, enabled = canSubmit) { MeadowAction(MeadowGlyph.REFRESH, "Test connection") }
-                Button(onClick = { model.addAccount(input, connected) }, enabled = canSubmit) { MeadowAction(MeadowGlyph.CHECK, "Add account") }
+                val canSubmit = !model.busy && input.email.isNotBlank() && input.password.isNotBlank() &&
+                    (input.kind == "gmail" || input.host.isNotBlank())
+                Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(onClick = { model.testAccount(input) }, enabled = canSubmit) { MeadowAction(MeadowGlyph.REFRESH, "Test connection") }
+                    Button(onClick = { model.addAccount(input, connected) }, enabled = canSubmit) { MeadowAction(MeadowGlyph.CHECK, "Add account") }
+                }
             }
             if (model.accounts.isEmpty()) TextButton(onClick = tryDemo) { MeadowAction(MeadowGlyph.EYE, "Try demo") }
         }
