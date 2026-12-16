@@ -4,8 +4,8 @@
 //! An account warmed has its Drafts, Archive (or All Mail) and Sent synced after each sync round's Inbox, inside the
 //! round, so it never delays new mail: Drafts every round, the archive every second and Sent, the heavy one, every
 //! third. It is a folder's own sync (`WarmSync`, `Ingest`'s), so it keeps every rule a sync keeps; a first touch reads
-//! only the newest `WARM_RECENT` messages, and the folders pause half a second apart. Gmail's All Mail holds the Inbox
-//! too, so a Gmail account's archive isn't warmed.
+//! only the newest `WARM_RECENT` messages by when they arrived, and the folders pause half a second apart. Gmail's All
+//! Mail holds the Inbox too, so a Gmail account's archive isn't warmed.
 //!
 //! Which folders play each part is found once for each account, over one connection, and kept: folder names are
 //! stable. An account that can't be reached, or whose connection is lost while they are listed, is asked again on the

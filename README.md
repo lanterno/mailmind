@@ -705,7 +705,7 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
 - **Optional multi-folder warming.** Set `MAILMIND_WARM_FOLDERS=1`, or an account's `"warm_folders": true`, to also pull each
   account's Drafts / Archive / Sent alongside INBOX so search and threading cover more
   than the inbox — throttled, bounded, and never delaying new mail. Warming reads only a
-  folder's newest mail, so opening the folder still reads the rest, and so does opening one
+  folder's newest mail, by the date it arrived, so opening the folder still reads the rest, and so does opening one
   whose first sync failed.
 - **Other programs can read your mail, if you let them.** `mailmind-server mcp serve` runs MailMind in the
   background with no page, and offers your mail over the Model Context Protocol (the server with the page does too, with
