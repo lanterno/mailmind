@@ -154,7 +154,8 @@ def get_uidvalidity(c, account, folder="INBOX"):
 
 
 def set_scan_state(c, account, folder, state):
-    """How much of the folder a scan has read: 'never', 'recent' or 'synced'."""
+    """How much of the folder a scan has read: 'never', 'recent-by-date', 'recent' (the highest UIDs, as
+    before #121) or 'synced'."""
     c.execute("""INSERT INTO sync_state(account,folder,scan_state) VALUES(?,?,?)
                  ON CONFLICT(account,folder) DO UPDATE SET scan_state=excluded.scan_state""", (account, folder, state))
 

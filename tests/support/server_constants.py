@@ -26,3 +26,6 @@ UI_QUIET = frozenset({"/api/events", "/api/folders", "/api/outbox", "/api/pendin
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; "
                "font-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; "
                "frame-ancestors 'none'; object-src 'none'")
+
+# mm-mailbox, warm.rs: WARM_RECENT, the newest messages a folder's first warming reads.
+WARM_RECENT = 1500

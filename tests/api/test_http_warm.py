@@ -5,11 +5,16 @@ set, decides over the file. A sync round warms as it ends, after the Inbox.
 
 Mail lands on the server here without a sync, so only warming brings it in.
 """
+import itertools
 import json
+from datetime import timedelta
+from email.utils import format_datetime
 
 import pytest
 
+import conftest
 from fixtures import world as w
+from server_constants import WARM_RECENT
 import stored as store
 
 LIKE = "ada-inbox-02-lunch-confirm.eml"
@@ -147,3 +152,89 @@ def test_a_drafts_folder_another_client_renamed_is_forgotten_and_the_one_that_pl
     app.work("warm")
     assert stored(w.ADA, "Drafts 2026", uid)
     assert "Drafts" not in examined(world, since, w.ADA), "a folder gone isn't asked for round after round"
+
+
+# ── a folder whose UIDs don't follow its dates (#121) ───────────────────
+
+OLDER = 40                                                 # how many more messages it holds than a first warming reads
+
+
+def numbered_newest_first(world):
+    """Ada's Archive as Proton Bridge numbers the mail it finds when it is set up: UID 1 the newest, an hour old, and
+    each after it an hour older. How many it holds."""
+    with world.server.lock:
+        world.server.mailbox(w.ADA, "Archive").messages.clear()
+    world.server.renumber(w.ADA, "Archive")
+    for n in range(1, WARM_RECENT + OLDER + 1):
+        came = conftest.NOW - timedelta(hours=n)
+        world.server.deliver(w.ADA, "Archive", f"From: Lin <lin@example.test>\nTo: {w.ADA}\nSubject: Note {n}\n"
+                             f"Date: {format_datetime(came)}\nMessage-ID: <archived-{n}@example.test>\n\nNote {n}\n")
+    return WARM_RECENT + OLDER
+
+
+def archive(app):
+    """Two rounds, the second of which reads the archive. The UIDs stored of it, in order."""
+    app.work("warm")
+    app.work("warm")
+    return archived()
+
+
+def archived():
+    c = store.conn()
+    try:
+        return [r["uid"] for r in c.execute("SELECT uid FROM messages WHERE account=? AND folder='Archive' ORDER BY uid",
+                                            (w.ADA,))]
+    finally:
+        c.close()
+
+
+def headers_fetched(world, since):
+    """How many FETCHes of headers Ada's server was sent since `since`."""
+    return len([c for c in world.server.commands[since:] if c["command"] == "UID FETCH" and "HEADER.FIELDS" in c["line"]])
+
+
+def test_a_first_warming_reads_the_newest_mail_by_its_date_though_its_uids_are_the_lowest(app, world):
+    asking(app, world, w.ADA)
+    held = numbered_newest_first(world)
+    newest = list(range(1, WARM_RECENT + 1))
+    assert archive(app) == newest
+    # What it left out is older mail, not new: the next rounds don't take it for mail that has just come.
+    since = world.mark()
+    assert archive(app) == newest
+    assert headers_fetched(world, since) == 0
+    came = land(world, w.ADA, "Archive", "filed-since")
+    assert came == held + 1
+    assert archive(app) == [*newest, came]
+
+
+def test_a_folder_warmed_by_its_highest_uids_before_is_read_once_more_for_its_newest(app, world):
+    asking(app, world, w.ADA)
+    held = numbered_newest_first(world)
+    archive(app)
+    # As a version before #121 left it: its highest UIDs, the weeks before Bridge was set up missing.
+    with app.stopped():
+        c = store.conn()
+        with c:
+            c.execute("DELETE FROM messages WHERE account=? AND folder='Archive' AND uid<=?", (w.ADA, OLDER))
+            store.set_scan_state(c, w.ADA, "Archive", "recent")
+        c.close()
+    assert archived() == list(range(OLDER + 1, WARM_RECENT + 1))
+    came = land(world, w.ADA, "Archive", "filed-since")    # an old message by its date, but new to the folder
+    assert came == held + 1
+    whole = [*range(1, WARM_RECENT + 1), came]
+    assert archive(app) == whole
+    since = world.mark()
+    assert archive(app) == whole
+    assert headers_fetched(world, since) == 0, "once is enough"
+
+
+def test_a_first_warming_cut_off_part_way_is_read_again_whole(app, world):
+    asking(app, world, w.ADA)
+    numbered_newest_first(world)
+    asked = itertools.count(1)
+    app.work("warm")
+    # The first step's headers take two FETCHes, so the third is the second step's.
+    world.server.drop("UID FETCH", user=w.ADA, when=lambda args: "HEADER.FIELDS" in str(args) and next(asked) == 3)
+    app.work("warm")
+    assert archived() == list(range(1, 501)), "the newest first"
+    assert archive(app) == list(range(1, WARM_RECENT + 1))
