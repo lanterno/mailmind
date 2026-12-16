@@ -83,7 +83,7 @@ scan has read its Inbox whole (`sync_state.scan_state` `synced`), the dry run re
 (`ScannedInbox`), so it answers at once on an Inbox of any size, asks no server and waits
 for no gate: each row is read as a sweep reads one off the server (`sweeping::read_from_stored`), its List headers as
 ingest saw them (`sweep_plan::listed`: its bucket or its kept way out) and its flags as the last sync left them. Until
-then (a first scan still reading older mail, `down-to:N`, or only warmed, `recent`) the dry run reads the server. Confirm
+then (a first scan still reading older mail, `down-to:N`, or only warmed, `recent-by-date`) the dry run reads the server. Confirm
 always reads the Inbox off the server, once, and moves what it says is still junk, still read and still unstarred: junk
 starred or marked unread elsewhere since the last sync stays, and junk read elsewhere since may go too. Once the Inbox
 counts as read whole, Confirm takes nothing older than the stored Inbox's oldest message (`sweeping::since_stored`),

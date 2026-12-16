@@ -13,6 +13,8 @@
 //! the rest, newest first, a step at a time (`older_steps`), so the newest mail shows first and a big folder's first
 //! scan holds nothing up for long.
 
+use std::collections::{BTreeMap, HashSet};
+
 use crate::session::Search;
 
 /// The newest stored UIDs whose flags an incremental sync reads, with nothing better to go by.
@@ -23,12 +25,17 @@ pub const FLAG_REFRESH: usize = 500;
 pub const OLDER_FLAG_REFRESH: usize = 2_000;
 /// The scan_state a whole scan leaves.
 pub const WHOLE: &str = "synced";
-/// The scan_state a scan cut to the newest N leaves.
-pub const CUT: &str = "recent";
+/// The scan_state a scan cut to the newest N leaves, those that arrived last.
+pub const CUT: &str = "recent-by-date";
+/// The scan_state such a scan left while it took the highest UIDs for the newest mail (#121).
+pub const CUT_BY_UID: &str = "recent";
 /// The scan_state a first scan leaves while older mail is still to read: this, then the lowest UID it has read.
 pub const DOWN_TO: &str = "down-to:";
 /// How many messages a sync stores in one step, in one transaction.
 pub const CHUNK: usize = 500;
+/// How many days back a scan cut to the newest N looks for them, a range at a time until one holds as many: the server
+/// is asked when each of those arrived, and not of a whole archive.
+pub const REACHES: [i64; 6] = [7, 30, 90, 365, 3 * 365, 10 * 365];
 
 /// The flag columns, in the order every `[i64; 5]` here holds them.
 pub const COLUMNS: [&str; 5] = ["seen", "flagged", "answered", "draft", "deleted"];
@@ -54,8 +61,10 @@ pub enum Scan {
     /// Nothing yet (`never`).
     #[default]
     Never,
-    /// Only its newest, as warming a folder reads it (`recent`).
+    /// Only its newest, as warming a folder reads it (`recent-by-date`).
     Cut,
+    /// Only its highest UIDs, which may not be its newest mail (`recent`): the next scan cut to the newest reads them.
+    CutByUid,
     /// Every message from this UID up; those below it are still to read (`down-to:N`).
     Down(u32),
     /// The whole folder (`synced`).
@@ -68,6 +77,7 @@ impl Scan {
         match state {
             Some(WHOLE) => Scan::Whole,
             Some(CUT) => Scan::Cut,
+            Some(CUT_BY_UID) => Scan::CutByUid,
             Some(state) => state.strip_prefix(DOWN_TO).and_then(|uid| uid.parse().ok()).map_or(Scan::Never, Scan::Down),
             None => Scan::Never,
         }
@@ -78,6 +88,7 @@ impl Scan {
         match self {
             Scan::Never => "never".to_owned(),
             Scan::Cut => CUT.to_owned(),
+            Scan::CutByUid => CUT_BY_UID.to_owned(),
             Scan::Down(uid) => format!("{DOWN_TO}{uid}"),
             Scan::Whole => WHOLE.to_owned(),
         }
@@ -157,24 +168,23 @@ impl FolderPlan {
         if self.whole { Search::Undeleted } else { Search::UndeletedAbove(self.above) }
     }
 
-    /// Of the UIDs `search` found: which to fetch, and the scan_state fetching them leaves, or None to leave it be.
-    pub fn to_fetch(&self, found: Vec<u32>) -> (Vec<u32>, Option<&'static str>) {
-        if !self.whole {
-            // N:* always matches the last UID, even one below N.
-            return (found.into_iter().filter(|u| *u > self.above).collect(), None);
-        }
-        match self.recent {
-            Some(recent) if recent > 0 && found.len() > recent => (found[found.len() - recent..].to_vec(), Some(CUT)),
-            _ => (found, Some(WHOLE)),
-        }
+    /// How many of the `found` messages a scan keeps, where it is cut to the newest and there are more: the caller
+    /// then says which those are (`newest_of`), since only the server knows when each arrived.
+    pub fn cut_to(&self, found: usize) -> Option<usize> {
+        self.recent.filter(|recent| self.whole && *recent > 0 && found > *recent)
     }
 
     /// Of the UIDs `search` found: what to store now, in steps, each one transaction. New mail goes oldest first, the
     /// watermark rising with each step, in one step at least, so the sync's time is kept. A first scan stores the
-    /// newest `CHUNK` now and leaves the rest to the background (`Scan::Down`). A scan cut to the newest N, and a
-    /// whole one of a folder read whole before, store all of theirs now, the newest first.
-    pub fn steps(&self, found: Vec<u32>) -> Vec<Step> {
-        let (mut found, cut) = self.to_fetch(found);
+    /// newest `CHUNK` now and leaves the rest to the background (`Scan::Down`). A scan cut to the newest N (`newest`,
+    /// the newest first), and a whole one of a folder read whole before, store all of theirs now, the newest first:
+    /// the last step alone says where the folder is left, so one a quit stops part way is read again. The watermark
+    /// rises to the folder's highest UID, whichever were stored: what a cut scan leaves out is older mail, not new.
+    pub fn steps(&self, mut found: Vec<u32>, newest: Option<Vec<u32>>) -> Vec<Step> {
+        if !self.whole {
+            // N:* always matches the last UID, even one below N.
+            found.retain(|uid| *uid > self.above);
+        }
         found.sort_unstable();
         found.dedup();
         if !self.whole {
@@ -197,22 +207,47 @@ impl FolderPlan {
             let leaves = if newest[0] == bottom { Scan::Whole } else { Scan::Down(newest[0]) };
             return vec![Step { uids: newest, watermark: top, leaves: Some(leaves), holds: None }];
         }
-        let chunks = newest_first(&found);
+        let reads = if newest.is_some() { Scan::Cut } else { Scan::Whole };
+        let chunks = match newest {
+            Some(mut newest) => {
+                if self.scan == Scan::CutByUid {
+                    // What came since that scan is new, whatever its date, and the watermark is about to pass it.
+                    let chosen: HashSet<u32> = newest.iter().copied().collect();
+                    newest.extend(found.iter().filter(|uid| **uid > self.above && !chosen.contains(*uid)));
+                }
+                newest.chunks(CHUNK).map(sorted).collect()
+            }
+            None => newest_first(&found),
+        };
         let last = chunks.len() - 1;
         chunks
             .into_iter()
             .enumerate()
             .map(|(i, uids)| {
-                let leaves = match cut {
-                    _ if self.scan == Scan::Whole => None,
-                    Some(CUT) => Some(Scan::Cut),
-                    _ if i == last => Some(Scan::Whole),
-                    _ => Some(Scan::Cut),
-                };
+                if i < last {
+                    return Step { uids, ..Step::default() };
+                }
+                let leaves = (self.scan != Scan::Whole).then_some(reads);
                 Step { uids, watermark: top, leaves, holds: None }
             })
             .collect()
     }
+}
+
+fn sorted(uids: &[u32]) -> Vec<u32> {
+    let mut uids = uids.to_vec();
+    uids.sort_unstable();
+    uids
+}
+
+/// The `keep` newest of `uids`, the newest first, by when each arrived as the server says; one it doesn't say counts
+/// as the oldest, and of those of one moment the highest UID is the newest. A UID alone doesn't say it: the numbers
+/// rise as mail joins the folder, which may be in any order (Proton Bridge numbers the mail it finds when it is set up
+/// from the newest back).
+pub fn newest_of(uids: &[u32], arrived: &BTreeMap<u32, i64>, keep: usize) -> Vec<u32> {
+    let mut dated: Vec<(Option<i64>, u32)> = uids.iter().map(|uid| (arrived.get(uid).copied(), *uid)).collect();
+    dated.sort_unstable_by(|a, b| b.cmp(a));
+    dated.into_iter().take(keep).map(|(_, uid)| uid).collect()
 }
 
 /// Whether a sync of this folder fetches bodies as it goes: the Inbox's, for the AI's snippet.
@@ -243,7 +278,8 @@ pub fn catch_up_due(folder: &str, running: bool, since: Option<f64>, every: f64)
 /// its scans have read. A full sync of a folder whose first scan is still reading its older mail reads only what is
 /// new: the background reads the rest. A folder no scan has begun is read as a first scan, whatever its watermark: one
 /// left with a watermark by a quit part way, as before a step stored both at once, would else be read above it for
-/// good, and its first open wait on a sync each time.
+/// good, and its first open wait on a sync each time. A scan cut to the newest reads a folder again whose last one took
+/// its highest UIDs for them (`Scan::CutByUid`), once.
 pub fn plan_folder(
     uidvalidity: Option<u32>,
     known_uidvalidity: Option<i64>,
@@ -255,7 +291,8 @@ pub fn plan_folder(
     let reset = matches!((uidvalidity, known_uidvalidity), (Some(now), Some(known)) if now != 0 && known != 0
         && i64::from(now) != known);
     let scan = if reset { Scan::Never } else { scan };
-    let whole = reset || watermark == 0 || scan == Scan::Never || (full && !matches!(scan, Scan::Down(_)));
+    let again = scan == Scan::CutByUid && recent.is_some_and(|recent| recent > 0);
+    let whole = reset || again || watermark == 0 || scan == Scan::Never || (full && !matches!(scan, Scan::Down(_)));
     let above = u32::try_from(watermark).unwrap_or(0);
     FolderPlan { reset, whole, above, recent, read_flags: !whole, scan }
 }

@@ -162,7 +162,7 @@
 - A folder's first scan has begun (`StoredLists::scan_begun`) once its `scan_state` is
   `synced` or `down-to:<uid>` (`Scan::begun`): the first open stores its newest step and leaves the rest to the `older-mail`
   lane (below), which it sets going at once, and every later open is a catch-up. A scan cut to warming's newest
-  messages sets `recent`, and a failed scan or a one-message re-ingest leaves `scan_state` be. A folder no scan has begun is read as a
+  messages sets `recent-by-date` (below), and a failed scan or a one-message re-ingest leaves `scan_state` be. A folder no scan has begun is read as a
   first scan whatever its watermark (`sync_plan::plan_folder`), so one a quit left with a watermark and `never` begins
   its scan at its next sync, the Inbox's background sync too. A sync as a folder opens that panics ends as one that
   failed, so the folder's next open syncs again rather than join it. The list request waits for a first scan up to
@@ -176,6 +176,13 @@
   none ("0 new") and publishes no `new-mail`, so no badge or notification follows, only `sync-done`. So a list open as
   it runs doesn't wait for `new-mail`: the page reads its lists again on a `sync-done` that stored any mail (`kept`
   or `junk`), and the Mac app on every `sync-done`; both on each `folder-synced` that read its folder.
+- A UID says when a message joined the folder, not how new it is: Proton Bridge, when it is first set up, numbers the mail
+  it finds from the newest back, so a folder's highest UIDs are its oldest mail. So a scan cut to the newest N
+  (`Ingest::newest`) goes by when the server says each arrived: `SEARCH SINCE` over a range that widens
+  (`sync_plan::REACHES`) until it holds N, then INTERNALDATE for those. The watermark still rises to the folder's highest
+  UID, or the next sync would take the mail left out for new, and only with the scan's last step, so one cut off is
+  read again. `recent` is what such a scan left while it took the highest UIDs (#121): the next warming reads that folder
+  once more. An Inbox's first scan still goes by UID, as it reads every message in the end.
 - A first scan reads newest first, in steps of `sync_plan::CHUNK` (500). The sync stores the newest
   step and leaves `scan_state` at `down-to:<uid>`, the lowest UID it stored; the `older-mail` lane reads on below it
   (`Ingest::read_older`), a step at a time, each step's messages, its watermark and its new `scan_state` committed in

@@ -24,7 +24,7 @@
 //!
 //! Each sync of an account is a flight (`flights`): one whose account is removed stops before it stores its next step.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use mm_content::mime;
@@ -309,7 +309,7 @@ impl Ingest {
     }
 
     /// Sync one folder, UIDVALIDITY checked: `full` scans it whole, else only UIDs above its watermark. `recent`
-    /// bounds a first or whole scan to the newest N UIDs. A first scan stores the folder's newest messages and
+    /// bounds a first or whole scan to the newest N messages, by when each arrived. A first scan stores the folder's newest messages and
     /// leaves the rest to `read_older`. The folder's scan_state says what the scans so far read.
     pub fn sync_folder(
         &self,
@@ -336,7 +336,11 @@ impl Ingest {
         }
         let found = s.0.search(plan.search())?;
         let total = found.len();
-        let steps = plan.steps(found);
+        let newest = match plan.cut_to(total) {
+            Some(keep) => Some(self.newest(&mut *s.0, &found, keep)?),
+            None => None,
+        };
+        let steps = plan.steps(found, newest);
         let pass = Pass {
             folder,
             with_body: sync_plan::reads_bodies(folder),
@@ -369,6 +373,20 @@ impl Ingest {
         let mark = if plan.whole && leaves != Some(Scan::Cut) { modseq.filter(|m| *m != 0) } else { None };
         self.store.settle(&acct.email, folder, mark, &stored, &self.now(), !self.read_only)?;
         Ok(synced)
+    }
+
+    /// The `keep` newest of the `found` messages of the selected folder, the newest first, as the server dates them.
+    fn newest(&self, s: &mut dyn MailServer, found: &[u32], keep: usize) -> Result<Vec<u32>, SyncError> {
+        let today = self.clock.now().whole_seconds().div_euclid(86_400);
+        let all: HashSet<u32> = found.iter().copied().collect();
+        for reach in sync_plan::REACHES {
+            let mut since = s.search(Search::Since(today - reach))?;
+            since.retain(|uid| all.contains(uid));
+            if since.len() >= keep {
+                return Ok(sync_plan::newest_of(&since, &s.arrivals(&since)?, keep));
+            }
+        }
+        Ok(sync_plan::newest_of(found, &s.arrivals(found)?, keep))
     }
 
     /// Read older mail of a folder whose first scan left some (`Scan::Down`), newest first, at most `chunks` steps,
