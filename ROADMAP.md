@@ -17,13 +17,14 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 2026-12-04, with its command line and the test suites that had it as their subject. What that left undone is here.
 
 - **Mail for other programs, in every client** · high value · effort L · [#119](https://github.com/lanterno/mailmind/issues/119) — The
-  core answers MCP's reading tools (`mm-mcp`, [docs/mcp.md](docs/mcp.md)), and the Mac app and `mailmind-server` offer
-  them. The apps are how a person gets them; the web page never is, since it is the webmail's, for a browser. Still
+  core answers MCP's tools that read and write drafts (`mm-mcp`, [docs/mcp.md](docs/mcp.md)), and the Mac app and
+  `mailmind-server` offer them. The apps are how a person gets them; the web page never is, since it is the webmail's, for a browser. Still
   missing, in this order:
   - **The desktop app on Linux and Windows**, once it reads real mail: it opens only the demo mailbox today
     (`shells/desktop`). Whether it then shares `mcp serve`'s engine, rather than keep a second copy of the mail,
     is to be decided.
-  - **Tools that file or draft**, each asked for apart when a token is made.
+  - **Tools that mark and file**, each a permission of its own, as drafts are: marking read or starred, which has no Undo
+    yet, then archiving and moving to a folder that is there.
   - **Android**, if a foreground service proves able to hold it.
 - **Maintenance the command line did** · low value · effort S · [#87](https://github.com/lanterno/mailmind/issues/87) — Nothing moves every account's
   password into the Keychain at once, says whether each credential resolves without a sync, or shows AI spending by

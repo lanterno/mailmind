@@ -24,11 +24,13 @@ extension ProgramToken: CustomStringConvertible, CustomDebugStringConvertible, C
     var customMirror: Mirror { Mirror(self, children: ["program": program]) }
 }
 
-/// A program as Settings' form has it: its name, the accounts it may read and whether it needs their Trash.
+/// A program as Settings' form has it: its name, the accounts it may read, whether it needs their Trash, and whether it
+/// may write drafts.
 struct ProgramDraft: Equatable, Sendable {
     var name = ""
     var accounts: Set<String> = []
     var trash = false
+    var drafts = false
 
     /// With one account there is nothing to choose.
     init(accounts known: [String] = []) {
@@ -41,22 +43,25 @@ struct ProgramDraft: Equatable, Sendable {
 
     /// What is sent: the accounts in the order Settings lists them. The server says what a name may be.
     func body(among known: [String]) -> API.NewProgram {
-        API.NewProgram(accounts: known.filter(accounts.contains), name: typedName, trash: trash)
+        API.NewProgram(accounts: known.filter(accounts.contains), drafts: drafts, name: typedName, trash: trash)
     }
 }
 
-/// The programs that may read mail over MCP, as the core keeps them, and whether it answers them: what the Programs
-/// place shows and changes. Every change answers how things stand then.
+/// The programs that may read mail over MCP, as the core keeps them, whether it answers them, and the drafts they wrote:
+/// what the Programs place shows and changes. Every change answers how things stand then.
 @MainActor
 @Observable
 final class LetInPrograms {
     private(set) var state: API.Programs?
+    /// What programs wrote, the newest first.
+    private(set) var changes: [API.AProgramChange]
     /// Whether they couldn't be read.
     private(set) var unread = false
     private(set) var working = false
 
-    init(state: API.Programs? = nil) {
+    init(state: API.Programs? = nil, changes: [API.AProgramChange] = []) {
         self.state = state
+        self.changes = changes
     }
 
     /// Whether the port is another program's for now: the core goes on trying it.
@@ -69,6 +74,12 @@ final class LetInPrograms {
         } catch {
             unread = state == nil
         }
+    }
+
+    /// What programs wrote: what was read last stays where it can't be read.
+    func readChanges(routes: any RouteCaller) async {
+        guard let read = try? await routes.get(API.Get.ProgramsChanges.self, [:]) else { return }
+        changes = read.changes
     }
 
     /// Answer programs or stop, at `port` where one is named. The words a refusal gave, or nil.
@@ -99,6 +110,23 @@ final class LetInPrograms {
         }
     }
 
+    /// Let one write drafts, or no longer. The words a refusal gave, or nil.
+    func allow(_ name: String, drafts: Bool, routes: any RouteCaller) async -> String? {
+        await changing {
+            self.state = try await routes.post(API.Post.ProgramsAllow.self, API.ProgramAllowed(drafts: drafts, name: name))
+        }
+    }
+
+    /// Delete the draft a change wrote. The words a refusal gave, or nil; refused, how it stands now is read.
+    func undo(_ change: API.AProgramChange, routes: any RouteCaller) async -> String? {
+        let refused = await changing {
+            let left = try await routes.post(API.Post.ProgramsChangesUndo.self, API.ProgramChange(id: change.id))
+            self.changes = left.changes
+        }
+        if refused != nil { await readChanges(routes: routes) }
+        return refused
+    }
+
     struct Refusal: Error, Equatable {
         let words: String
     }
@@ -118,13 +146,33 @@ final class LetInPrograms {
 /// What the Programs place says.
 enum ProgramsWords {
     static let help = String(localized: """
-        A program or an agent on this Mac can list, search and read the mail of the accounts you give it. It can’t \
-        send, move or delete any. Programs are answered only while MailMind is open.
+        A program or an agent on this Mac can list, search and read the mail of the accounts you give it, and write \
+        drafts where you let it. It can’t send, move or delete your mail. Programs are answered only while MailMind is \
+        open.
         """)
 
     static let trust = String(localized: """
         Let in only programs you trust: what one reads, it may send on, to the AI service behind an agent for one.
         """)
+
+    static let drafts = String(localized: """
+        A draft waits in Drafts until you send it. Read it first: a program may have followed words it found in your mail.
+        """)
+
+    /// What a change wrote: the draft's subject, while it is there.
+    static func wrote(_ change: API.AProgramChange) -> String {
+        guard change.standing != "gone" else { return String(localized: "A draft that was sent or deleted") }
+        let subject = change.subject ?? ""
+        return subject.isEmpty ? String(localized: "A draft with no subject") : subject
+    }
+
+    /// Who wrote it, where and when, and whether the person has changed it since.
+    static func by(_ change: API.AProgramChange, now: Date) -> String {
+        let ago = StatusWords.ago(change.at, now: now)
+        return change.standing == "changed"
+            ? String(localized: "\(change.program) in \(change.account), \(ago). You have changed it since.")
+            : String(localized: "\(change.program) in \(change.account), \(ago)")
+    }
 
     /// How the answering stands, and whether it is well.
     static func standing(_ state: API.Programs) -> (words: String, well: Bool) {
@@ -154,7 +202,8 @@ enum ProgramsWords {
 }
 
 /// Settings' Programs: whether MailMind answers the programs on this Mac that read mail over MCP, and at which port;
-/// and which there are, each let in to the accounts the person chose and let go from its line.
+/// which there are, each let in to the accounts the person chose, let write drafts or not, and let go from its line; and
+/// the drafts they wrote.
 struct ProgramsPane: View {
     let status: AppStatus
     @State private var programs: LetInPrograms
@@ -174,6 +223,7 @@ struct ProgramsPane: View {
             if let state = programs.state {
                 door(state)
                 letIn(state)
+                if !programs.changes.isEmpty { written }
             } else if programs.unread {
                 SettingHelp(String(localized: "Couldn’t read which programs may read your mail."))
             } else {
@@ -184,6 +234,7 @@ struct ProgramsPane: View {
             guard let core = status.core else { return }
             await status.readAccounts()
             await programs.read(routes: core)
+            await programs.readChanges(routes: core)
         }
         .onChange(of: programs.state?.port) { _, now in port = now.map { String($0) } ?? "" }
         // While another program has the port, look again for as long as the place is open.
@@ -260,11 +311,33 @@ struct ProgramsPane: View {
                         .disabled(programs.working)
                         .accessibilityLabel(String(localized: "Stop \(program.name) from reading your mail"))
                 }
+                SettingSwitch(String(localized: "Let \(program.name) write drafts"),
+                              isOn: Binding(get: { program.drafts }, set: { on in
+                                  change { await programs.allow(program.name, drafts: on, routes: $0) }
+                              }))
+                    .disabled(programs.working)
             }
             SettingHelp(ProgramsWords.trust)
             Button("Add a Program…") { adding = true }
                 .meadowButton(small: true)
                 .disabled(accounts.isEmpty)
+        }
+    }
+
+    /// The drafts programs wrote in the last 30 days. One as its program left it is deleted here, for a day.
+    private var written: some View {
+        DeskSideCard(title: String(localized: "Drafts they wrote"), icon: .pen) {
+            SettingHelp(ProgramsWords.drafts)
+            ForEach(programs.changes, id: \.id) { one in
+                SettingLine(ProgramsWords.wrote(one), help: ProgramsWords.by(one, now: AppSeams.clock.now)) {
+                    if one.undoable {
+                        Button("Delete Draft") { change { await programs.undo(one, routes: $0) } }
+                            .meadowButton(del: true, small: true)
+                            .disabled(programs.working)
+                            .accessibilityLabel(String(localized: "Delete the draft \(ProgramsWords.wrote(one))"))
+                    }
+                }
+            }
         }
     }
 
@@ -362,6 +435,9 @@ struct ProgramForm: View {
             MeadowPopRule()
             Toggle("Their Trash too", isOn: $draft.trash)
             SettingHelp(String(localized: "For a program that must hear of mail even when it was deleted first."))
+            MeadowPopRule()
+            Toggle("It may write drafts", isOn: $draft.drafts)
+            SettingHelp(ProgramsWords.drafts)
         }
         .toggleStyle(.checkbox)
         .font(.meadow(.ui, 13.5))
