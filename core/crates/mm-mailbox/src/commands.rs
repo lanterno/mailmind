@@ -211,6 +211,24 @@ impl MailCommands {
         push_undo: Option<PushUndo<'_>>,
         to: Option<&str>,
     ) -> Result<Option<Accepted>, Fault> {
+        let Some(mut accepted) = self.move_command(tx, kind, pk, mutation_id, push_undo, to)? else { return Ok(None) };
+        if let Some(id) = accepted.id.filter(|_| accepted.created) {
+            accepted.claimed = self.claim_new(tx, id)?;
+        }
+        Ok(Some(accepted))
+    }
+
+    /// The command of a move, queued and claimed by nobody, and its message off the lists: what
+    /// `accept_move_within` claims for a try, and `queue_moves` leaves to the worker.
+    fn move_command(
+        &self,
+        tx: &dyn Tx,
+        kind: &str,
+        pk: i64,
+        mutation_id: Option<&str>,
+        push_undo: Option<PushUndo<'_>>,
+        to: Option<&str>,
+    ) -> Result<Option<Accepted>, Fault> {
         self.refuse_writes()?;
         let row = tx.message(pk)?;
         let Some(row) = row.filter(|r| command::takes_a_move(Some(r), to)) else { return Ok(None) };
@@ -240,8 +258,43 @@ impl MailCommands {
         if let (false, Some(push)) = (mid.is_empty(), push_undo) {
             push(tx, &command::undo_entry(kind, id, &row, &mid, &place))?;
         }
-        let claimed = self.claim_new(tx, id)?;
-        Ok(Some(Accepted { id: Some(id), account: email, created: true, undoable, claimed }))
+        Ok(Some(Accepted { id: Some(id), account: email, created: true, undoable, claimed: None }))
+    }
+
+    /// Accept these moves for the worker, with no try a caller waits for and nothing on the undo stack: each message
+    /// leaves the lists at once, all of them or, where the store fails, none. Each names the copy, by its key and its
+    /// folder, and its request, by which its command is found again (`command::idempotency_key`). Whether each was
+    /// accepted: one that is gone, on its way out already or in `to` isn't, nor one with no Message-ID, which nothing
+    /// could find again to put back. A read-only process refuses them (`READ_ONLY`) before anything is written.
+    pub fn queue_moves(&self, kind: &str, moves: &[(i64, &str, &str)], to: Option<&str>) -> Result<Vec<bool>, Fault> {
+        self.refuse_writes()?;
+        command_ports::write(&*self.store, |tx| {
+            let mut accepted = Vec::with_capacity(moves.len());
+            for (key, folder, request) in moves {
+                let found = match tx.copy_pk(*key, folder, None)? {
+                    Some(pk) => tx.message(pk)?.filter(|row| !row.mid().is_empty()),
+                    None => None,
+                };
+                accepted.push(match found {
+                    Some(row) => self.move_command(tx, kind, row.pk, Some(request), None, to)?.is_some(),
+                    None => false,
+                });
+            }
+            Ok(accepted)
+        })
+    }
+
+    /// What reverses the move `id`, as Undo's reversers take it (`command::undo_entry`), for one that isn't on the undo
+    /// stack. None when the command is gone, or moved nothing.
+    pub fn reversal(&self, id: i64) -> Result<Option<Value>, Fault> {
+        let Some(row) = command_ports::read(&*self.store, |tx| tx.command(id))? else { return Ok(None) };
+        if row.kind == "flag" {
+            return Ok(None);
+        }
+        let drops_label = self.known_destination(&row.kind, &row.account)?.drop_inbox_label;
+        Ok(Some(json!({"kind": if drops_label { "gmail_archive" } else { "move" }, "command": row.id,
+                       "account": row.account, "src_folder": row.src_folder,
+                       "dest_folder": row.dest.unwrap_or_default(), "message_id": row.message_id})))
     }
 
     /// Accept a move of message `pk` in a block of its own.

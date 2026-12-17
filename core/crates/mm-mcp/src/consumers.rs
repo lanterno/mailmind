@@ -27,16 +27,18 @@ const UNREADABLE: Fault = Fault::new("ConsumersUnreadable");
 pub enum Permission {
     Drafts,
     Marks,
+    Moves,
 }
 
 impl Permission {
-    pub const ALL: [Permission; 2] = [Permission::Drafts, Permission::Marks];
+    pub const ALL: [Permission; 3] = [Permission::Drafts, Permission::Marks, Permission::Moves];
 
     /// How the document, the routes and the command name it.
     pub fn word(self) -> &'static str {
         match self {
             Permission::Drafts => "drafts",
             Permission::Marks => "marks",
+            Permission::Moves => "moves",
         }
     }
 
@@ -52,6 +54,8 @@ pub struct May {
     pub drafts: bool,
     /// It may mark their messages read or unread, and star them.
     pub marks: bool,
+    /// It may archive them, and move them to the folders that are there, but for Trash and Junk.
+    pub moves: bool,
 }
 
 impl May {
@@ -59,6 +63,7 @@ impl May {
         match one {
             Permission::Drafts => self.drafts,
             Permission::Marks => self.marks,
+            Permission::Moves => self.moves,
         }
     }
 
@@ -66,6 +71,7 @@ impl May {
         match one {
             Permission::Drafts => self.drafts = on,
             Permission::Marks => self.marks = on,
+            Permission::Moves => self.moves = on,
         }
     }
 }
@@ -158,7 +164,7 @@ fn one(kept: &Value) -> Result<Consumer, Fault> {
 fn written(consumers: &[Consumer]) -> String {
     let each = consumers.iter().map(|c| {
         json!({"id": c.id, "name": c.name, "token_sha256": c.digest, "accounts": c.accounts, "trash": c.trash,
-               "drafts": c.may.drafts, "marks": c.may.marks, "created": c.created})
+               "drafts": c.may.drafts, "marks": c.may.marks, "moves": c.may.moves, "created": c.created})
     });
     json!({"consumers": each.collect::<Vec<_>>()}).to_string()
 }

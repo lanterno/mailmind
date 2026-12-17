@@ -176,13 +176,16 @@ Turned off, the port is closed and so is every connection it had.
 one who has its CSRF token, and its whole process only reads: what files, sends or marks is refused in it, and every
 folder it opens is opened with `EXAMINE` (`Mode::Programs`).
 
-A program may write drafts or mark messages only where its person lets it, program by program and each on its own
+A program may write drafts, mark messages or move them only where its person lets it, program by program and each on its own
 (`Consumer::may`), in a process that changes mail: elsewhere the tools that do aren't listed, and are refused if called.
 It sends nothing, and reaches no draft but its own, none once the person has saved it. A draft's addresses are bare and it has no Bcc and no attachment,
 so a person who reads it before sending sees all of where it goes ([Writing drafts](mcp.md#writing-drafts)).
 It marks messages read or starred in its accounts alone, 50 a request, and the person can undo it for a day
-([Marking messages](mcp.md#marking-messages)). Each program makes at most 200 changes an hour, each message marked one of
-them, and each recorded first (`mm_mcp::changes`), with nothing of what the mail says.
+([Marking messages](mcp.md#marking-messages)). It archives them, or moves them to a folder that is there, as many a request
+and with the same undo ([Archiving and moving messages](mcp.md#archiving-and-moving-messages)): none into the Trash or Junk
+or out of them, so it can't delete mail or hide it where it is deleted later. Each program makes at most 200 changes an
+hour, each message marked or moved one of them, and each recorded first (`mm_mcp::changes`), with nothing of what the mail
+says: a moved message's record holds its Message-ID and the folder's name.
 
 Every other tool reads and never writes: folders are opened read-only (`EXAMINE`, `BODY.PEEK[]`), and a draft is never taken in hand. What a
 sender wrote is under `untrusted` in an answer, but nothing can keep the program's own model from following it. What a program does

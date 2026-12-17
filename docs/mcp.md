@@ -5,9 +5,9 @@ every account in it, whatever mail server each is on. It is part of the client, 
 all of them, and its tools are one crate, `mm-mcp`, so they are the same in every client that offers them: the Mac app and
 `mailmind-server` today; [#119](https://github.com/lanterno/mailmind/issues/119) lists the rest.
 
-It only reads, unless you let a program do more, one program at a time: write drafts, or mark messages read and starred.
-No tool sends or files anything, or deletes any mail but a draft the program wrote itself, and reading a message doesn't
-mark it read.
+It only reads, unless you let a program do more, one program at a time: write drafts, mark messages read and starred, or
+archive and move them. No tool sends anything, or deletes any mail but a draft the program wrote itself, and reading a
+message doesn't mark it read.
 
 ## Connecting a program
 
@@ -15,8 +15,8 @@ mark it read.
 
 In Settings › Programs, turn on **Let programs read your mail**, then **Add a Program…**: give it a name, choose the
 accounts it may read and whether their Trash is synced for it too ([below](#following-new-mail)), and copy its token,
-which is shown to no one again. **Let … write drafts** and **Let … mark messages read or starred** beside its name let it
-do those too ([below](#writing-drafts)). Point the program at the address shown there, `http://127.0.0.1:8722/mcp` unless you
+which is shown to no one again. **Let … write drafts**, **Let … mark messages read or starred** and **Let … archive and
+move messages** beside its name let it do those too ([below](#writing-drafts)). Point the program at the address shown there, `http://127.0.0.1:8722/mcp` unless you
 choose another port (Streamable HTTP), with the header `Authorization: Bearer <token>`. Remove one there, and its token
 opens nothing from then on.
 
@@ -35,6 +35,7 @@ starts. Where another program has the port, the app tries it again every few sec
    mailmind-server mcp revoke watcher   # its token opens nothing from then on
    mailmind-server mcp allow watcher drafts      # it may write drafts (as `add --drafts`); `disallow` stops it
    mailmind-server mcp allow watcher marks       # it may mark messages (as `add --marks`); `disallow` stops it
+   mailmind-server mcp allow watcher moves       # it may archive and move them (as `add --moves`); `disallow` stops it
    mailmind-server mcp changes          # what programs changed in the last 30 days
    ```
 
@@ -79,8 +80,12 @@ mailmind-server mcp serve            # the first start makes the database; then 
 | `write_draft` | Saves a new draft, a reply to a message, or a draft it wrote before, replaced whole |
 | `delete_draft` | Deletes a draft it wrote |
 | `mark_messages` | Marks up to 50 messages read or unread, starred or not |
+| `list_folders` | An account's folders that mail can be moved to |
+| `archive_messages` | Archives up to 50 messages |
+| `move_messages` | Moves up to 50 messages of one account to one of those folders |
 
-The last three change something. A program is shown those it was let use and no others, by a MailMind that changes mail.
+The last six are only for programs you let use them, and all but `list_folders` change something. A program is shown
+those it was let use and no others, and none of them by a MailMind that only reads.
 
 A message's number is its key (`message_identity.key`): the same in every answer, and after the message is moved. What a
 sender wrote, the subject and their own name included, is under `untrusted` and nowhere else in an answer. A program that hands it to
@@ -148,6 +153,27 @@ and a program's model may have followed words it found in your mail, so let one 
 
 Every program starts without this too, and one let write drafts isn't let mark anything by that.
 
+### Archiving and moving messages
+
+A program let move messages can archive those in the accounts it reads, and move them to a folder of their account that is
+there already (with Proton a label is one, as in the app's own Move). They leave the folder they were in at once, and your other devices show it once the mail server has it. This is
+the most a program can do to your mail: a message it files is one you may not see. Let one do it only if you would look at
+its list.
+
+- **Never to the Trash or Junk,** and never out of them, or out of Sent or Drafts. It can't delete mail, empty a
+  folder, or make, rename or delete one.
+- **Archiving is your own Archive.** A message goes to the account's Archive folder, and in Gmail out of the Inbox. Where
+  an account has no such folder, it is refused, and the program can name another.
+- **A message in several folders** is moved out of the Inbox if it is there, else out of the one MailMind read it in last. One you
+  are moving yourself is left to you.
+- **You can undo it for a day,** in Settings › Programs, where the messages of one account that a request filed are one
+  line. Undo puts each back where it was, but not one that was moved again since. Where the mail server can't be reached,
+  nothing is put back and you can try again. ⌘Z never does it, as with drafts.
+- **A move its mail server refuses** waits in the tray as yours does, with the message back where it was.
+- **The same 200 changes an hour,** each message one.
+
+Every program starts without this too, and neither of the others gives it.
+
 ## The protocol
 
 `mm_mcp::protocol` answers the version `2026-07-28`, which has no session or handshake, and `2025-11-25` and `2025-06-18`, which
@@ -163,7 +189,8 @@ answers its ports from the database: consumers are the `mcp_consumers` document,
 `mcp` trail, kept 30 days, naming the program and the tool and never what was asked. A draft is saved as the composer's are,
 by `mm_compose`'s `Drafting` (`mm_server::mcp_drafts`), and what programs changed is `mm_mcp::changes`, over the
 `program_changes` table ([how](writes-and-undo.md#drafts-programs-write)). Marks go through the mailbox's own commands
-(`mm_server::mcp_marks`, [how](writes-and-undo.md#marks-programs-make)). The part each folder plays is
+(`mm_server::mcp_marks`, [how](writes-and-undo.md#marks-programs-make)), and so do moves
+(`mm_server::mcp_moves`, [how](writes-and-undo.md#moves-programs-make)). The part each folder plays is
 learned from its server by the first round that warms it (`Folders::learn`), since no page need ever be open.
 `mm_server::mcp_wiring` binds it, `mcp_door` is the HTTP, and `mcp_command` the `mcp` command. `programs` is the port
 the Mac app's process opens for programs alone, and who its person lets in (`Mode::Hosted`, `/api/programs` and the

@@ -47,6 +47,17 @@ pub struct Header {
     pub thread: Option<String>,
 }
 
+/// A folder of an account, as its server lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Folder {
+    /// As a message's header names it.
+    pub name: String,
+    /// As a person reads it.
+    pub called: String,
+    /// The part it plays, as `Mail::role` says it.
+    pub role: String,
+}
+
 /// A message in a conversation: its text where MailMind has it already.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Said {
@@ -137,6 +148,8 @@ pub trait StoredMail: Send + Sync + fmt::Debug {
     /// The copy of message `key` to read, in one of `accounts`: its Inbox's first, one on its way out last. The row's
     /// number stays in the core.
     fn newest_copy(&self, accounts: &[String], key: i64) -> Result<Option<(i64, Header)>, Fault>;
+    /// Every copy of message `key` in `accounts`, in that order.
+    fn copies(&self, accounts: &[String], key: i64) -> Result<Vec<Header>, Fault>;
     /// These rows as they are now, in their order: one gone, or outside `accounts`, is left out.
     fn at(&self, accounts: &[String], rows: &[i64]) -> Result<Vec<Header>, Fault>;
     /// The newest `limit` messages of the conversation `thread` of `account`, oldest first, each once, and how many
@@ -153,6 +166,9 @@ pub trait Mail: Send + Sync + fmt::Debug {
     fn accounts(&self) -> Result<Vec<Account>, Fault>;
     /// The part a folder plays: `inbox`, `trash`, `sent`, `custom` and the rest.
     fn role(&self, account: &str, folder: &str) -> String;
+    /// The folders of `account`, asked of its server where they aren't known of late: Unreachable where it can't be
+    /// asked and never said.
+    fn folders(&self, account: &str) -> Result<Vec<Folder>, Failure>;
     fn stored(&self) -> &dyn StoredMail;
     /// What `query` finds in `accounts`. A query the index won't take is refused.
     fn search(&self, accounts: &[String], query: &str, limit: usize, offset: usize) -> Result<Found, Failure>;
@@ -236,6 +252,30 @@ pub trait MarkBox: Send + Sync + fmt::Debug {
     fn mark(&self, marks: &[Mark]) -> Result<(), Failure>;
 }
 
+/// A message a program files: one copy of it, and where it goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Move {
+    pub account: String,
+    pub message: i64,
+    /// Its Message-ID, by which its move is found again, and it on its server.
+    pub message_id: String,
+    /// The folder the copy is in.
+    pub from: String,
+}
+
+/// Where a program's moves go: None to archive them.
+pub type Target<'a> = Option<&'a Folder>;
+
+/// The person's messages, as a program files them.
+pub trait MoveBox: Send + Sync + fmt::Debug {
+    /// Archive these messages, or move them to the folder `to` of their account: off the lists at once, and left for
+    /// their server. Each carries the key beside it. All of them, or none where one can't be kept; and whether each
+    /// was: one that is there no more, or on its way out, is passed over.
+    fn file(&self, moves: &[(&Move, String)], to: Target<'_>) -> Result<Vec<bool>, Failure>;
+    /// Put back what these commands moved, the oldest first: how many went back. One still waiting is taken back.
+    fn back(&self, commands: &[i64]) -> Result<usize, Failure>;
+}
+
 /// A change about to be made.
 #[derive(Clone, Copy, Debug)]
 pub struct NewChange<'a> {
@@ -247,6 +287,8 @@ pub struct NewChange<'a> {
     /// The change that first made what this one changes.
     pub origin: Option<i64>,
     pub mark: Option<&'a Mark>,
+    /// The message it files, and the name a person reads of the folder it goes to: None to archive it.
+    pub moved: Option<(&'a Move, Option<&'a str>)>,
     pub at: &'a str,
 }
 
@@ -267,6 +309,16 @@ pub struct Held {
     pub subject: Option<String>,
 }
 
+/// A message a program filed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moved {
+    pub message: i64,
+    /// What its move's command is numbered, while that can be taken back: it waits, or it went and nothing moved the
+    /// message since. None once it was undone, the message was moved again, or its server wouldn't move it.
+    pub command: Option<i64>,
+    pub subject: Option<String>,
+}
+
 /// What a change was, as it stands now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Made {
@@ -274,6 +326,9 @@ pub enum Made {
     Draft(Option<DraftNow>),
     /// The messages of one account it marked in one request.
     Marks(Vec<Marked>),
+    /// The messages of one account it filed in one request, and the folder they went to, as a person reads its name:
+    /// None where it archived them.
+    Moves { to: Option<String>, each: Vec<Moved> },
 }
 
 /// What a program changed, at its newest change: a draft saved three times is one, and so are the messages of an
@@ -291,8 +346,8 @@ pub struct Changed {
 /// The record of what programs changed, apart from what anybody called.
 pub trait ChangeRecord: Send + Sync + fmt::Debug {
     /// Record `changes`, all of one program, and give their numbers; None, and nothing recorded, where they would be
-    /// more than `most` since `hour`. Those that mark messages of one account are one to the person, under the number of
-    /// its first. What is older than `oldest` is let go, but for the record of a draft still there.
+    /// more than `most` since `hour`. Those that mark or file messages of one account are one to the person, under the
+    /// number of the first. What is older than `oldest` is let go, but for the record of a draft still there.
     fn begin(
         &self,
         changes: &[NewChange<'_>],

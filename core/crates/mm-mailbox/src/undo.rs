@@ -270,6 +270,18 @@ impl Undo {
         self.reverse(entry)
     }
 
+    /// Reverse `entries`, the oldest first, which are no part of the stack: another program's moves, which the person
+    /// takes back apart from their own. Whether each went back, in their order; one that didn't is left as it is.
+    pub fn reverse_apart(&self, entries: &[Value]) -> Vec<bool> {
+        let newest_first: Vec<Value> = entries.iter().rev().cloned().collect();
+        let (answers, _) = self.reverse_members(&newest_first);
+        let went: Vec<bool> = answers.iter().rev().map(|one| matches!(one, Some((true, _, _)))).collect();
+        if went.contains(&true) {
+            self.events.publish(MailboxEvent::Page { topic: Topic::UndoDone, data: json!({}) });
+        }
+        went
+    }
+
     fn put_back(&self, entry: &Value) -> Result<(), Fault> {
         let now = self.clock.now();
         self.on_stack(|tx| put_back(tx, entry, now))

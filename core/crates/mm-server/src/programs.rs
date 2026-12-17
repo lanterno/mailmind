@@ -148,7 +148,8 @@ impl Programs {
         let last = self.trail.last_calls()?;
         let programs = self.mcp.consumers.all()?.into_iter().map(|one| {
             json!({"name": one.name, "accounts": one.accounts, "trash": one.trash, "drafts": one.may.drafts,
-                   "marks": one.may.marks, "created": one.created, "last_asked": last.get(&one.id)})
+                   "marks": one.may.marks, "moves": one.may.moves, "created": one.created,
+                   "last_asked": last.get(&one.id)})
         });
         Ok(json!({
             "on": choice.on,
@@ -208,6 +209,7 @@ impl Programs {
                     "messages": null,
                     "read": null,
                     "starred": null,
+                    "folder": null,
                 }),
                 Made::Marks(marks) => json!({
                     "kind": "marks",
@@ -219,6 +221,18 @@ impl Programs {
                     "messages": marks.len(),
                     "read": marks.iter().find_map(|one| one.mark.read),
                     "starred": marks.iter().find_map(|one| one.mark.starred),
+                    "folder": null,
+                }),
+                Made::Moves { to, each } => json!({
+                    "kind": "moves",
+                    "subject": match &each[..] {
+                        [one] => one.subject.as_deref(),
+                        _ => None,
+                    },
+                    "messages": each.len(),
+                    "read": null,
+                    "starred": null,
+                    "folder": to,
                 }),
             };
             one["id"] = json!(change.id);
@@ -232,7 +246,7 @@ impl Programs {
         Ok(json!({"changes": shown.collect::<Vec<_>>()}))
     }
 
-    /// Undo one of them: the draft it wrote is deleted, the messages it marked are as they were.
+    /// Undo one of them: the draft it wrote is deleted, the messages it marked or filed are as they were.
     pub fn undo(&self, id: i64) -> Result<(), Failure> {
         self.mcp.changes.undo(id)
     }

@@ -1,17 +1,18 @@
-//! The tools: a closed set, each only reading but for those that write a draft or mark a message, which a program is
-//! offered only where its person lets it (`Consumer::may`). Nothing here sends. Every answer is an object, and what a
-//! sender wrote is under its `untrusted` member alone, so a program can tell the mail's words from MailMind's.
+//! The tools: a closed set, each only reading but for those that write a draft, or mark or file a message, which a
+//! program is offered only where its person lets it (`Consumer::may`). Nothing here sends. Every answer is an object,
+//! and what a sender wrote is under its `untrusted` member alone, so a program can tell the mail's words from
+//! MailMind's.
 
 use std::sync::Arc;
 
-use mm_kernel::errors::{Failure, Problem};
+use mm_kernel::errors::{Failure, Kind, Problem};
 use mm_kernel::when;
 use serde_json::{Map, Value, json};
 
 use crate::arrivals::{self, Cursor};
 use crate::changes::Changes;
 use crate::consumers::{Consumer, May, Permission};
-use crate::ports::{FolderSync, Header, Letter, Mail, Opened, Said};
+use crate::ports::{Folder, FolderSync, Header, Letter, Mail, Move, Opened, Said};
 
 /// What a client is told of the server as it connects, for the model it runs: no more than this program may do.
 pub fn instructions(may: May) -> String {
@@ -26,6 +27,13 @@ pub fn instructions(may: May) -> String {
         said.push(
             "You may mark messages read or unread, and star them. It shows in their own mail on every device, where \
              they go by it, so mark only what they asked you to.",
+        );
+    }
+    if may.moves {
+        said.push(
+            "You may archive messages, and move them to another folder of their account. They move in the person's own \
+             mail, on every device, so file only what they asked you to. You can put none in the Trash or Junk, nor \
+             take any out.",
         );
     }
     said.push(if may == May::default() {
@@ -52,8 +60,8 @@ const FILES: usize = 100;
 /// Characters of a draft's text, and the addresses its To and Cc hold, each.
 const WRITTEN: usize = 100_000;
 const ADDRESSED: usize = 50;
-/// The most messages marked at once.
-const MARKED: usize = 50;
+/// The most messages marked or filed at once.
+const AT_ONCE: usize = 50;
 
 /// One tool: its name, what it is for, what it takes and what it answers, as JSON Schema.
 #[derive(Clone, Debug)]
@@ -73,17 +81,26 @@ pub const NEW_MAIL: &str = "new_mail";
 pub const WRITE_DRAFT: &str = "write_draft";
 pub const DELETE_DRAFT: &str = "delete_draft";
 pub const MARK_MESSAGES: &str = "mark_messages";
+pub const LIST_FOLDERS: &str = "list_folders";
+pub const ARCHIVE_MESSAGES: &str = "archive_messages";
+pub const MOVE_MESSAGES: &str = "move_messages";
 
-/// What a program must be let do to call the tool of this name: None for one that only reads.
+/// What a program must be let do to call the tool of this name: None for one of any program's.
 fn needs(tool: &str) -> Option<Permission> {
     match tool {
         WRITE_DRAFT | DELETE_DRAFT => Some(Permission::Drafts),
         MARK_MESSAGES => Some(Permission::Marks),
+        LIST_FOLDERS | ARCHIVE_MESSAGES | MOVE_MESSAGES => Some(Permission::Moves),
         _ => None,
     }
 }
 
-pub const TOOLS: [Tool; 8] = [
+/// Whether the tool of this name only reads.
+fn reads(tool: &str) -> bool {
+    needs(tool).is_none() || tool == LIST_FOLDERS
+}
+
+pub const TOOLS: [Tool; 11] = [
     Tool {
         name: LIST_ACCOUNTS,
         title: "List accounts",
@@ -252,8 +269,7 @@ pub const TOOLS: [Tool; 8] = [
         takes: || {
             object(
                 json!({
-                    "messages": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 1,
-                                 "maxItems": MARKED},
+                    "messages": messages_schema(),
                     "read": {"type": "boolean", "description": "true for read, false for unread."},
                     "starred": {"type": "boolean", "description": "true to star them, false to take the star away."},
                 }),
@@ -261,7 +277,6 @@ pub const TOOLS: [Tool; 8] = [
             )
         },
         answers: || {
-            let numbers = |what: &str| json!({"type": "array", "items": {"type": "integer"}, "description": what});
             object(
                 json!({
                     "marked": numbers("Those it changed."),
@@ -272,7 +287,73 @@ pub const TOOLS: [Tool; 8] = [
             )
         },
     },
+    Tool {
+        name: LIST_FOLDERS,
+        title: "List folders",
+        description: "The folders of an account that move_messages can move its messages to.",
+        takes: || object(json!({"account": {"type": "string", "description": "Its address."}}), &["account"]),
+        answers: || {
+            let folder = object(
+                json!({
+                    "folder": {"type": "string", "description": "Its name, as move_messages takes it."},
+                    "name": {"type": "string", "description": "Its name as the person sees it."},
+                    "role": {"type": "string", "description": "inbox, archive or custom."},
+                }),
+                &["folder", "name", "role"],
+            );
+            object(json!({"folders": list(folder)}), &["folders"])
+        },
+    },
+    Tool {
+        name: ARCHIVE_MESSAGES,
+        title: "Archive messages",
+        description: "Archives messages, by the numbers other tools gave them, as the person's own Archive does. They \
+                      leave its Inbox at once, and their mail server has it a moment later. The person can undo it for \
+                      a day. One in the Trash, Junk, Sent or Drafts is left where it is.",
+        takes: || object(json!({"messages": messages_schema()}), &["messages"]),
+        answers: filed_schema,
+    },
+    Tool {
+        name: MOVE_MESSAGES,
+        title: "Move messages",
+        description: "Moves messages of one account, by the numbers other tools gave them, to a folder list_folders \
+                      gave for it. They leave the folder they were in at once, and their mail server has it a moment \
+                      later. The person can undo it for a day. One in the Trash, Junk, Sent or Drafts is left where it \
+                      is.",
+        takes: || {
+            object(
+                json!({
+                    "messages": messages_schema(),
+                    "folder": {"type": "string", "minLength": 1, "maxLength": LINE,
+                               "description": "Where they go, as list_folders names it."},
+                }),
+                &["messages", "folder"],
+            )
+        },
+        answers: filed_schema,
+    },
 ];
+
+/// The messages a tool changes, as it takes them.
+fn messages_schema() -> Value {
+    json!({"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 1, "maxItems": AT_ONCE})
+}
+
+fn numbers(what: &str) -> Value {
+    json!({"type": "array", "items": {"type": "integer"}, "description": what})
+}
+
+fn filed_schema() -> Value {
+    object(
+        json!({
+            "moved": numbers("Those it moved."),
+            "already": numbers("Those that were there already."),
+            "not_moved": numbers("Those not in the accounts you may read, in the Trash, Junk, Sent or Drafts, being \
+                                  moved just now, or with nothing to find them by again."),
+        }),
+        &["moved", "already", "not_moved"],
+    )
+}
 
 /// The tool of this name.
 pub fn named(name: &str) -> Option<&'static Tool> {
@@ -285,7 +366,7 @@ pub fn listed(may: May) -> Value {
         .iter()
         .filter(|tool| needs(tool.name).is_none_or(|one| may.has(one)))
         .map(|tool| {
-            let reads = needs(tool.name).is_none();
+            let reads = reads(tool.name);
             json!({
                 "name": tool.name,
                 "title": tool.title,
@@ -426,9 +507,9 @@ impl<'a> Given<'a> {
 
     /// The messages named, each once.
     fn messages(&self) -> Result<Vec<i64>, Failure> {
-        let said = || Problem::refused(format!("messages must be a list of 1 to {MARKED} numbers other tools gave"));
+        let said = || Problem::refused(format!("messages must be a list of 1 to {AT_ONCE} numbers other tools gave"));
         let given = self.0.get("messages").and_then(Value::as_array).ok_or_else(said)?;
-        if given.is_empty() || given.len() > MARKED {
+        if given.is_empty() || given.len() > AT_ONCE {
             return Err(said().into());
         }
         let mut keys = Vec::new();
@@ -551,6 +632,27 @@ fn among(accounts: &[String], asked: &str) -> Result<String, Failure> {
     Ok(found.cloned().ok_or_else(|| Problem::refused(said))?)
 }
 
+/// Whether a program may move mail into a folder that plays `role`, and out of one. Trash and Junk are the person's to
+/// fill and to empty, and what is in Sent and Drafts belongs there.
+fn files(role: &str) -> bool {
+    matches!(role, "inbox" | "archive" | "custom")
+}
+
+/// A copy of a message, with the part its folder plays.
+type Placed = (Header, String);
+
+/// Which of a message's copies to move, each with the part its folder plays, the one to show first: one in a folder
+/// mail may be taken from, or the one in All Mail where it is nowhere else. None while any is on its way out, as the
+/// person is moving it, and for one with no Message-ID, which an undo couldn't find.
+fn to_move(copies: Vec<Placed>) -> Option<Placed> {
+    let found = |one: &Header| one.message_id.as_deref().is_some_and(|id| !id.trim().is_empty());
+    if copies.iter().any(|(one, _)| one.leaving || one.draft || !found(one)) {
+        return None;
+    }
+    let alone = copies.iter().all(|(_, role)| role == "all");
+    copies.into_iter().find(|(_, role)| files(role) || alone)
+}
+
 fn not_there() -> Failure {
     Problem::not_found("there is no such message in the accounts you may read").into()
 }
@@ -587,8 +689,13 @@ impl Tools {
             let what = match needed {
                 Permission::Drafts => "write drafts",
                 Permission::Marks => "mark messages",
+                Permission::Moves => "move messages",
             };
             return Err(Problem::refused(format!("you may not {what}: the person can let you, in MailMind")).into());
+        }
+        // Before a mail server is asked anything for it.
+        if needs(tool.name).is_some() {
+            self.changes.writing()?;
         }
         let given = Given::of(arguments, tool)?;
         let accounts = consumer.reads(self.mail.accounts()?.into_iter().map(|account| account.address));
@@ -603,6 +710,9 @@ impl Tools {
                 Ok(json!({"deleted": true}))
             }
             MARK_MESSAGES => self.mark(consumer, &accounts, &given),
+            LIST_FOLDERS => self.folders(&accounts, &given),
+            ARCHIVE_MESSAGES => self.archive(consumer, &accounts, &given),
+            MOVE_MESSAGES => self.move_to(consumer, &accounts, &given),
             _ => self.new_mail(&accounts, &given),
         }
     }
@@ -778,6 +888,104 @@ impl Tools {
         let marked = self.changes.mark(consumer, &there, read, starred)?;
         let already: Vec<i64> = there.iter().map(|one| one.key).filter(|key| !marked.contains(key)).collect();
         Ok(json!({"marked": marked, "already": already, "not_marked": not_marked}))
+    }
+
+    fn folders(&self, accounts: &[String], given: &Given<'_>) -> Result<Value, Failure> {
+        let asked = given.text("account")?.ok_or_else(|| Problem::refused("account is needed: whose folders"))?;
+        let folders = self.mail.folders(&among(accounts, asked)?)?;
+        let each: Vec<Value> = folders
+            .iter()
+            .filter(|folder| files(&folder.role))
+            .map(|folder| json!({"folder": folder.name, "name": folder.called, "role": folder.role}))
+            .collect();
+        Ok(json!({"folders": each}))
+    }
+
+    /// The messages named that may be filed, each as the copy to move with the part its folder plays, and the rest.
+    fn filed_from(&self, accounts: &[String], given: &Given<'_>) -> Result<(Vec<Placed>, Vec<i64>), Failure> {
+        let (mut there, mut not_moved) = (Vec::new(), Vec::new());
+        for key in given.messages()? {
+            let role = |copy: Header| {
+                let role = self.mail.role(&copy.account, &copy.folder);
+                (copy, role)
+            };
+            match to_move(self.mail.stored().copies(accounts, key)?.into_iter().map(role).collect()) {
+                Some(one) => there.push(one),
+                None => not_moved.push(key),
+            }
+        }
+        Ok((there, not_moved))
+    }
+
+    /// File those of `there` that aren't where they go already, as `already` says, and answer what became of each.
+    fn file(
+        &self,
+        consumer: &Consumer,
+        there: Vec<Placed>,
+        mut not_moved: Vec<i64>,
+        to: Option<&Folder>,
+        already: impl Fn(&Header, &str) -> bool,
+    ) -> Result<Value, Failure> {
+        let (so, going): (Vec<_>, Vec<_>) = there.into_iter().partition(|(one, role)| already(one, role));
+        let moves: Vec<Move> = going
+            .into_iter()
+            .map(|(one, _)| Move {
+                account: one.account,
+                message: one.key,
+                message_id: one.message_id.unwrap_or_default().trim().to_owned(),
+                from: one.folder,
+            })
+            .collect();
+        let moved = self.changes.file(consumer, &moves, to)?;
+        // Moved by somebody else between the two.
+        not_moved.extend(moves.iter().map(|one| one.message).filter(|key| !moved.contains(key)));
+        let already: Vec<i64> = so.iter().map(|(one, _)| one.key).collect();
+        Ok(json!({"moved": moved, "already": already, "not_moved": not_moved}))
+    }
+
+    fn archive(&self, consumer: &Consumer, accounts: &[String], given: &Given<'_>) -> Result<Value, Failure> {
+        let (there, not_moved) = self.filed_from(accounts, given)?;
+        let known = self.mail.accounts()?;
+        // Gmail's archive is being out of the Inbox, and nowhere in particular.
+        let gmail = |address: &str| known.iter().any(|one| one.address == address && one.kind == "gmail");
+        let already =
+            |one: &Header, role: &str| matches!(role, "archive" | "all") || (gmail(&one.account) && role != "inbox");
+        let mut seen: Vec<&str> = Vec::new();
+        for (one, role) in &there {
+            if already(one, role) || gmail(&one.account) || seen.contains(&one.account.as_str()) {
+                continue;
+            }
+            seen.push(&one.account);
+            let folders = match self.mail.folders(&one.account) {
+                Ok(folders) => folders,
+                // Their server says where they go, once it is back.
+                Err(Failure::Problem(problem)) if problem.kind == Kind::Unreachable => continue,
+                Err(failure) => return Err(failure),
+            };
+            if !folders.iter().any(|folder| matches!(&*folder.role, "archive" | "all")) {
+                let said = format!("{} has no folder to archive to: move_messages can use another", one.account);
+                return Err(Problem::refused(said).into());
+            }
+        }
+        self.file(consumer, there, not_moved, None, already)
+    }
+
+    fn move_to(&self, consumer: &Consumer, accounts: &[String], given: &Given<'_>) -> Result<Value, Failure> {
+        let asked = given.text("folder")?.filter(|name| !name.is_empty());
+        let asked =
+            asked.ok_or_else(|| Problem::refused("folder is needed: where they go, as list_folders names it"))?;
+        let (there, not_moved) = self.filed_from(accounts, given)?;
+        let Some(account) = there.first().map(|(one, _)| one.account.clone()) else {
+            return Ok(json!({"moved": [], "already": [], "not_moved": not_moved}));
+        };
+        if there.iter().any(|(one, _)| one.account != account) {
+            let said = "those are in different accounts: a folder is one account's, so move each account's apart";
+            return Err(Problem::refused(said).into());
+        }
+        let folders = self.mail.folders(&account)?;
+        let to = folders.iter().find(|folder| folder.name == asked && files(&folder.role));
+        let to = to.ok_or_else(|| Problem::refused("folder isn't one list_folders gives for their account"))?;
+        self.file(consumer, there, not_moved, Some(to), |one, _| one.folder == to.name)
     }
 
     fn new_mail(&self, accounts: &[String], given: &Given<'_>) -> Result<Value, Failure> {

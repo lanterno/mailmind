@@ -117,6 +117,7 @@ pub mod mcp_command;
 pub mod mcp_door;
 mod mcp_drafts;
 mod mcp_marks;
+mod mcp_moves;
 pub mod mcp_wiring;
 pub mod programs;
 

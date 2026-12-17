@@ -468,3 +468,23 @@ sends them as it sends a person's. What is its own:
   back, by the same command. One turned since, by anyone, is left, so undoing twice does nothing, and so is a message a
   move is taking away. With none left to turn back, Undo is refused and the line says they were marked again.
 - As with drafts it is no entry of the person's Undo, and it is offered for a day.
+
+## Moves programs make
+
+A program let move messages ([MCP](mcp.md#archiving-and-moving-messages)) goes through `MailCommands::queue_moves`
+(`mm_server::mcp_moves`): the messages leave the lists and their moves are queued in one block, and the mailbox's worker
+makes them as it makes a person's. What is its own:
+
+- The tools choose what may go: `mm_mcp::tools` takes nothing out of the Trash, Junk, Sent or Drafts and puts nothing in
+  them, and names a folder only from the account's own list. `Folders::certain` gives that list, and says when nobody
+  knows it rather than leave out a folder that holds no mail read here.
+- Each message is a row of `program_changes`, recorded before anything moves, with its key, its Message-ID and the name of
+  the folder it goes to, none where it is archived. Its move's request is `mcp:` and that row's number, so its command is
+  found again by `command::idempotency_key`. One that somebody else moved meanwhile takes its record back, and those of
+  its request are then listed under the next of them.
+- Whether it can be undone is read from that command: not once its server refused it, an Undo took it back, or a later
+  command moved the message. A move another client made isn't known here, and then Undo says the message couldn't be put
+  back.
+- Undo makes the entry a person's Undo would have kept (`MailCommands::reversal`) and reverses it with the same reversers
+  (`Undo::reverse_apart`), with nothing taken from the stack or put on it. A move that hasn't gone is taken back with no
+  server asked. Each message goes back alone, so some can be back while the rest are still to be asked for.

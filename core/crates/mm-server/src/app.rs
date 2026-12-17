@@ -159,7 +159,7 @@ pub struct App {
     pub kept: Arc<mm_mailbox::kept::KeptServers>,
     /// The change queue: a change to the mail on a server, and `work commands`.
     pub commands: Arc<MailCommands>,
-    pub undo: Undo,
+    pub undo: Arc<Undo>,
     pub filing: Arc<Filing>,
     /// A folder a person makes, renames or deletes, on the server and then here.
     pub folder_changes: mm_mailbox::folder_changes::FolderChanges,
@@ -586,7 +586,7 @@ impl App {
         let attention =
             crate::bound::Attention::assemble(&database, &directory, &seams.clock, &zone, flags, heard, read_only);
         let plans = crate::plan_wiring::plans(&filing, &database, &attention.snoozing);
-        let undo = Undo::new(
+        let undo = Arc::new(Undo::new(
             database.clone(),
             gates.clone(),
             seams.clock.clone(),
@@ -597,7 +597,7 @@ impl App {
                 Arc::new(MuteReverser(attention.muting.clone())),
                 Arc::new(UnblockReverser(curation.screener.clone())),
             ],
-        );
+        ));
         // The servers a cleanup, a sweep and expiry read and move live mail on.
         let cleanup_servers = servers.clone();
         let move_accounts = Arc::new(KnownAccounts(directory.clone()));
@@ -719,6 +719,12 @@ impl App {
                     marks: Arc::new(crate::mcp_marks::ProgramMarks {
                         filing: filing.clone(),
                         database: database.clone(),
+                    }),
+                    moves: Arc::new(crate::mcp_moves::ProgramMoves {
+                        filing: filing.clone(),
+                        commands: commands.clone(),
+                        undo: undo.clone(),
+                        folders: folders.clone(),
                     }),
                 }),
             };

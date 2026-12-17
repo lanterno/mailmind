@@ -3,9 +3,9 @@
 //!
 //! - `protocol` reads one message of a client's and answers it, for the stateless protocol of 2026-07-28 and for the
 //!   two before it that open with a handshake. It knows nothing of HTTP but the status an answer goes with.
-//! - `tools` is the closed set of tools: what each takes, what it answers, and the asking. All but three only read.
-//! - `changes` is what a program changes, the drafts it writes and the messages it marks: recorded, so many an hour,
-//!   and undone by the person.
+//! - `tools` is the closed set of tools: what each takes, what it answers, and the asking. All but five only read.
+//! - `changes` is what a program changes, the drafts it writes and the messages it marks or files: recorded, so many an
+//!   hour, and undone by the person.
 //! - `consumers` is who may ask: each has a token of its own, kept as its digest alone, the accounts it may read, and
 //!   what else it may do in them.
 //! - `door` is whether programs are answered, and at which port, where a person chooses that in the app itself.

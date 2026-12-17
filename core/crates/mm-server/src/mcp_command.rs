@@ -1,12 +1,13 @@
 //! `mailmind-server mcp …`: which programs may read mail over MCP (`mcp_door`), kept by hand.
 //!
-//! - `add NAME --account ADDRESS… [--trash] [--drafts] [--marks] --to FILE`: a new one, which may read the accounts named and no
-//!   other. Its token is written to FILE, which must not be there yet and which its owner alone can read, and is shown
-//!   nowhere: MailMind keeps only its digest, so a token lost is replaced by revoking its program and adding it again.
-//!   With `--trash` those accounts' Trash is synced too, so it hears of mail that was deleted. With `--drafts` it may write
-//!   drafts in them, and with `--marks` mark their messages, where the server that answers it changes mail: `mcp serve`
-//!   doesn't.
-//! - `allow NAME drafts|marks` and `disallow NAME drafts|marks`: one let do that, or no longer, from its next request.
+//! - `add NAME --account ADDRESS… [--trash] [--drafts] [--marks] [--moves] --to FILE`: a new one, which may read the
+//!   accounts named and no other. Its token is written to FILE, which must not be there yet and which its owner alone
+//!   can read, and is shown nowhere: MailMind keeps only its digest, so a token lost is replaced by revoking its
+//!   program and adding it again. With `--trash` those accounts' Trash is synced too, so it hears of mail that was
+//!   deleted. With `--drafts` it may write drafts in them, with `--marks` mark their messages, and with `--moves`
+//!   archive and move them, where the server that answers it changes mail: `mcp serve` doesn't.
+//! - `allow NAME drafts|marks|moves` and `disallow NAME drafts|marks|moves`: one let do that, or no longer, from its
+//!   next request.
 //! - `changes`: what programs changed in the last 30 days, and how each stands.
 //! - `list`: each one, the accounts it may read, what else it may do, and when it last asked anything.
 //! - `revoke NAME`: one that may ask no more, from its next request.
@@ -28,7 +29,7 @@ use mm_kernel::errors::Failure;
 use mm_kernel::seams::Clock;
 use mm_mcp::changes::{Changes, Shown, Standing};
 use mm_mcp::consumers::{Consumers, May, Permission};
-use mm_mcp::ports::{CallTrail, Made, Marked};
+use mm_mcp::ports::{CallTrail, Made, Marked, Moved};
 use mm_store::mcp::McpRecords;
 use mm_store::{ConfigFile, Database, schema};
 
@@ -46,9 +47,10 @@ pub fn serves(args: &[String], usual: u16) -> Option<u16> {
 }
 
 const USAGE: &str = "usage: mailmind-server mcp add NAME --account ADDRESS [--account ADDRESS…] [--trash] [--drafts] \
-                     [--marks] --to FILE, mailmind-server mcp allow NAME drafts|marks, mailmind-server mcp disallow \
-                     NAME drafts|marks, mailmind-server mcp list, mailmind-server mcp changes, mailmind-server mcp revoke NAME, or \
-                     mailmind-server mcp serve [PORT]";
+                     [--marks] [--moves] --to FILE, mailmind-server mcp allow NAME drafts|marks|moves, mailmind-server \
+                     mcp disallow NAME drafts|marks|moves, mailmind-server mcp list, \
+                     mailmind-server mcp changes, mailmind-server mcp revoke NAME, or mailmind-server mcp serve \
+                     [PORT]";
 
 /// Why nothing was done.
 #[derive(Debug, PartialEq, Eq)]
@@ -119,6 +121,7 @@ fn asked(args: &[String]) -> Option<Asked> {
                     "--trash" if !trash => trash = true,
                     "--drafts" if !may.drafts => may.drafts = true,
                     "--marks" if !may.marks => may.marks = true,
+                    "--moves" if !may.moves => may.moves = true,
                     "--account" => accounts.push((*rest.next()?).to_owned()),
                     "--to" if to.is_none() => to = Some(PathBuf::from(rest.next()?)),
                     _ => return None,
@@ -171,6 +174,8 @@ pub fn run(
                 (Permission::Drafts, false) => "may write no drafts now",
                 (Permission::Marks, true) => "may mark messages read and starred",
                 (Permission::Marks, false) => "may mark no messages now",
+                (Permission::Moves, true) => "may archive and move messages",
+                (Permission::Moves, false) => "may move no messages now",
             };
             say(&format!("{name} {now}."));
             Ok(())
@@ -243,11 +248,19 @@ fn list(consumers: &Consumers, trail: &dyn CallTrail, say: &mut dyn FnMut(&str))
     for one in all {
         let reads = if one.accounts.is_empty() { "no account".to_owned() } else { one.accounts.join(", ") };
         let trash = if one.trash { ", with their Trash" } else { "" };
-        let may = match (one.may.drafts, one.may.marks) {
-            (false, false) => "",
-            (true, false) => " and may write drafts",
-            (false, true) => " and may mark messages",
-            (true, true) => " and may write drafts and mark messages",
+        let may: Vec<&str> = Permission::ALL
+            .into_iter()
+            .filter(|permission| one.may.has(*permission))
+            .map(|permission| match permission {
+                Permission::Drafts => "write drafts",
+                Permission::Marks => "mark messages",
+                Permission::Moves => "move messages",
+            })
+            .collect();
+        let may = match &may[..] {
+            [] => String::new(),
+            [one] => format!(" and may {one}"),
+            [first @ .., last] => format!(" and may {} and {last}", first.join(", ")),
         };
         let asked = last.get(&one.id).map_or("never in the last 30 days".to_owned(), |at| format!("last at {at}"));
         say(&format!("{}: reads {reads}{trash}{may}; added {}; asked {asked}", one.name, one.created));
@@ -279,15 +292,32 @@ fn changes(changes: &Changes, say: &mut dyn FnMut(&str)) -> Result<(), Refused> 
                     Standing::Kept => "as it left them",
                 },
             ),
+            Made::Moves { to, each } => (
+                moved(to.as_deref(), each),
+                match standing {
+                    Standing::Kept => "where it put them",
+                    Standing::Changed | Standing::Gone => "moved again, undone or not moved since",
+                },
+            ),
         };
         say(&format!("{}: {} {did} in {}; {stands}", change.at, change.name, change.account));
     }
     Ok(())
 }
 
+fn messages(how_many: usize) -> String {
+    if how_many == 1 { "a message".to_owned() } else { format!("{how_many} messages") }
+}
+
+/// What filing these messages did, in words.
+fn moved(to: Option<&str>, each: &[Moved]) -> String {
+    let many = messages(each.len());
+    to.map_or_else(|| format!("archived {many}"), |folder| format!("moved {many} to {folder}"))
+}
+
 /// What marking these messages did, in words.
 fn marked(marks: &[Marked]) -> String {
-    let many = if marks.len() == 1 { "a message".to_owned() } else { format!("{} messages", marks.len()) };
+    let many = messages(marks.len());
     let read = marks.iter().find_map(|one| one.mark.read).map(|read| if read { "read" } else { "unread" });
     let starred =
         marks.iter().find_map(|one| one.mark.starred).map(|starred| if starred { "starred" } else { "not starred" });

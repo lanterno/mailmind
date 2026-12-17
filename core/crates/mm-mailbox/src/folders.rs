@@ -16,7 +16,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use mm_kernel::errors::{Failure, Fault, Problem};
+use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 use mm_kernel::log;
 use mm_kernel::seams::Clock;
 
@@ -192,6 +192,50 @@ impl Folders {
             folders: folders.collect(),
             counts: self.stored.view_counts(&[account.into()])?,
         })
+    }
+
+    /// The folders of `account` for one that must know which there are: the list kept a few seconds, or its server's.
+    /// Where that can't be asked, the last it gave, however long ago, its counts aside; and Unreachable before it gave
+    /// one, since what is stored names only the folders that hold mail read here.
+    pub fn certain(&self, account: &str) -> Result<Vec<RailFolder>, Failure> {
+        if !self.accounts.known(account)? {
+            return Err(Problem::refused("unknown account").into());
+        }
+        let kept = match self.kept(account)? {
+            Some((hit, true)) => return Ok(hit.folders),
+            stale => stale.map(|(hit, _)| hit.folders),
+        };
+        match self.refresh(account) {
+            Ok(folders) => return Ok(folders),
+            Err(SessionError::Failed(fault)) => return Err(fault.into()),
+            Err(SessionError::Unreachable(class)) => {
+                log::warning(TAG, "unreachable, so the last list it gave serves", &[], Some(class));
+            }
+        }
+        let last = || -> Result<Option<Vec<RailFolder>>, Fault> {
+            let listed = self.listed_roles.lock().map_err(|_| POISONED)?;
+            let folder = |(name, role): (&String, &&'static str)| RailFolder {
+                name: name.clone(),
+                role,
+                unseen: 0,
+                total: 0,
+                own_name: roles::own_name(name, None),
+                changeable: false,
+            };
+            let mut folders: Vec<RailFolder> = match listed.get(account) {
+                Some(listed) => listed.iter().map(folder).collect(),
+                None => return Ok(None),
+            };
+            folders.sort_by(|a, b| (a.role != "inbox", &a.name).cmp(&(b.role != "inbox", &b.name)));
+            Ok(Some(folders))
+        };
+        let known = match kept {
+            Some(kept) => Some(kept),
+            None => last()?,
+        };
+        Ok(known.ok_or_else(|| {
+            Problem::new(Kind::Unreachable, "its mail server can\u{2019}t be reached to say which folders it has")
+        })?)
     }
 
     /// Drop what is kept of one account's list, or of every account's, so the next load asks the server: after a

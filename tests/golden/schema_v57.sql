@@ -164,7 +164,7 @@ CREATE TABLE outbox ( id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NUL
 CREATE TABLE places( id TEXT PRIMARY KEY, route TEXT NOT NULL, used_at TEXT NOT NULL);
 
 -- table program_changes
-CREATE TABLE program_changes ( id INTEGER PRIMARY KEY AUTOINCREMENT, program TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, account TEXT NOT NULL, origin INTEGER, at TEXT NOT NULL , message_key INTEGER, seen INTEGER, flagged INTEGER);
+CREATE TABLE program_changes ( id INTEGER PRIMARY KEY AUTOINCREMENT, program TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, account TEXT NOT NULL, origin INTEGER, at TEXT NOT NULL , message_key INTEGER, seen INTEGER, flagged INTEGER, message_id TEXT, folder TEXT);
 
 -- table reviews
 CREATE TABLE reviews( accounts TEXT NOT NULL, day TEXT NOT NULL, fingerprint TEXT NOT NULL, narrative TEXT NOT NULL, next_json TEXT NOT NULL, stats_json TEXT NOT NULL, needs_json TEXT NOT NULL, waiting_json TEXT NOT NULL, model TEXT, created_at TEXT NOT NULL, PRIMARY KEY(accounts, day));
@@ -193,4 +193,4 @@ CREATE TABLE undo_entries ( id INTEGER PRIMARY KEY AUTOINCREMENT, grp TEXT, -- t
 -- table unsub_log
 CREATE TABLE unsub_log( id INTEGER PRIMARY KEY, from_addr TEXT, method TEXT, status TEXT, http_status INTEGER, ts TEXT, idempotency_key TEXT UNIQUE, accounts TEXT);
 
-PRAGMA user_version=56;
+PRAGMA user_version=57;

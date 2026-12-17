@@ -2,7 +2,7 @@
 //! message that has gone is NotFound, and one the server wouldn't take a Conflict in the words for it: either way it is
 //! where it was. The tray's Retry and Discard of what is waiting are here too.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -333,6 +333,24 @@ impl Filing {
         self.flags_queued();
         self.landed();
         Ok(())
+    }
+
+    /// Moves another program asked for (`mm_server::mcp_moves`), left to the worker, each a copy by its key and its
+    /// folder, with its request's name: archived, or moved to the folder `to`. Whether each was accepted.
+    pub fn queue_moves(
+        &self,
+        moves: &[(i64, &str, &str)],
+        accounts: &BTreeSet<&str>,
+        to: Option<&str>,
+    ) -> Result<Vec<bool>, Fault> {
+        let accepted = self.commands.queue_moves(if to.is_some() { "move" } else { "archive" }, moves, to)?;
+        if let Some(to) = to {
+            accounts.iter().try_for_each(|account| self.folders.touched(account, to))?;
+        }
+        self.invalidate();
+        self.flags_queued();
+        self.landed();
+        Ok(accepted)
     }
 
     /// A flag change, through the command path: what the person hears of it.

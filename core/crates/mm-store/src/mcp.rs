@@ -16,10 +16,10 @@ use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::when;
 use mm_mcp::arrivals::witness;
-use mm_mcp::changes::{KEY, MARK, key};
+use mm_mcp::changes::{KEY, MARK, MOVE, key};
 use mm_mcp::ports::{
     CallTrail, ChangeRecord, Changed, ConsumerDocument, DoorDocument, DraftNow, FolderSync, Found, Header, Held, Made,
-    Mark, Marked, NewChange, Said, Scan, Scanned, Slot, StoredMail,
+    Mark, Marked, Moved, NewChange, Said, Scan, Scanned, Slot, StoredMail,
 };
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
@@ -184,6 +184,18 @@ impl StoredMail for Database {
         self.read(|c| {
             c.prepare(&sql)?.query_row(params_from_iter(given), |r| Ok((r.get("pk")?, header(r)?))).optional()
         })
+    }
+
+    fn copies(&self, accounts: &[String], key: i64) -> Result<Vec<Header>, Fault> {
+        if accounts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT {COLUMNS} FROM messages m WHERE m.message_key=? AND m.account IN ({}) ORDER BY {COPY_ORDER}",
+            placeholders(accounts.len())
+        );
+        let given = std::iter::once(Sql::Integer(key)).chain(texts(accounts));
+        self.read(|c| c.prepare(&sql)?.query_map(params_from_iter(given), header)?.collect())
     }
 
     fn at(&self, accounts: &[String], rows: &[i64]) -> Result<Vec<Header>, Fault> {
@@ -405,10 +417,39 @@ fn marked(c: &Connection, first: i64) -> rusqlite::Result<Vec<Marked>> {
         .collect()
 }
 
+/// What the command that filed a program's message was kept under: `mm_mailbox::command::idempotency_key`, with the
+/// change's own key as the request. Read as `k`, beside the change `c` it carries out.
+const ITS_MOVE: &str = "k.idempotency_key = CASE WHEN c.folder IS NULL THEN 'archive:' ELSE 'move:' END || c.account \
+                        || ':' || c.message_id || ':{KEY}' || c.id";
+
+fn its_move() -> String {
+    ITS_MOVE.replace("{KEY}", KEY)
+}
+
+/// The messages filed under the change numbered `first`, each with its command while that can be taken back: not one
+/// its server refused, one undone, or one of a message moved again since.
+fn moved(c: &Connection, first: i64) -> rusqlite::Result<Vec<Moved>> {
+    let sql = format!(
+        "SELECT c.message_key, CASE WHEN k.state != 'error' AND json_extract(k.params, '$.undone') IS NULL \
+         AND NOT EXISTS (SELECT 1 FROM mail_commands l WHERE l.account=k.account AND l.message_id=k.message_id \
+         AND l.id>k.id AND l.kind != 'flag' AND l.state != 'error' AND json_extract(l.params, '$.undone') IS NULL) \
+         THEN k.id END AS command, COALESCE((SELECT subject FROM messages WHERE message_key=c.message_key \
+         AND account=c.account ORDER BY {COPY_ORDER} LIMIT 1), json_extract(k.params, '$.subject')) AS subject \
+         FROM program_changes c LEFT JOIN mail_commands k ON {} \
+         WHERE (c.id=?1 OR c.origin=?1) AND c.message_key IS NOT NULL ORDER BY c.id",
+        its_move()
+    );
+    c.prepare_cached(&sql)?
+        .query_map([first], |r| {
+            Ok(Moved { message: r.get("message_key")?, command: r.get("command")?, subject: r.get("subject")? })
+        })?
+        .collect()
+}
+
 /// Each first change that `chosen` picks, with its newest change's time and what it made, the newest first.
 fn changed(c: &Connection, chosen: &str, given: &[&dyn rusqlite::ToSql]) -> rusqlite::Result<Vec<Changed>> {
     let sql = format!(
-        "SELECT c.name, c.kind, c.account, n.newest, n.last, {DRAFT_COLUMNS} FROM \
+        "SELECT c.name, c.kind, c.account, c.folder, n.newest, n.last, {DRAFT_COLUMNS} FROM \
          (SELECT COALESCE(origin, id) AS first, MAX(at) AS newest, MAX(id) AS last FROM program_changes GROUP BY 1) n \
          JOIN program_changes c ON c.id = n.first LEFT JOIN drafts d ON {} WHERE {chosen}",
         its_draft()
@@ -416,10 +457,10 @@ fn changed(c: &Connection, chosen: &str, given: &[&dyn rusqlite::ToSql]) -> rusq
     c.prepare(&sql)?
         .query_map(given, |r| {
             let id = r.get("origin")?;
-            let made = if r.get::<_, String>("kind")? == MARK {
-                Made::Marks(marked(c, id)?)
-            } else {
-                Made::Draft(draft_now(r)?)
+            let made = match r.get::<_, String>("kind")?.as_str() {
+                MARK => Made::Marks(marked(c, id)?),
+                MOVE => Made::Moves { to: r.get("folder")?, each: moved(c, id)? },
+                _ => Made::Draft(draft_now(r)?),
             };
             Ok(Changed { id, name: r.get("name")?, account: r.get("account")?, at: r.get("newest")?, made })
         })?
@@ -459,10 +500,10 @@ impl ChangeRecord for McpRecords {
             let mut firsts: HashMap<&str, i64> = HashMap::new();
             for change in changes {
                 let origin = change.origin.or_else(|| firsts.get(change.account).copied());
-                let mark = change.mark;
+                let (mark, moved) = (change.mark, change.moved);
                 c.prepare_cached(
-                    "INSERT INTO program_changes(program, name, kind, account, origin, at, message_key, seen, flagged) \
-                     VALUES(?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO program_changes(program, name, kind, account, origin, at, message_key, seen, flagged, \
+                     message_id, folder) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 )?
                 .execute(params![
                     change.program,
@@ -471,9 +512,11 @@ impl ChangeRecord for McpRecords {
                     change.account,
                     origin,
                     change.at,
-                    mark.map(|mark| mark.message),
+                    mark.map(|mark| mark.message).or(moved.map(|(one, _)| one.message)),
                     mark.and_then(|mark| mark.read),
                     mark.and_then(|mark| mark.starred),
+                    moved.map(|(one, _)| &one.message_id),
+                    moved.and_then(|(_, to)| to),
                 ])?;
                 let id = c.last_insert_rowid();
                 firsts.entry(change.account).or_insert(id);
@@ -485,12 +528,24 @@ impl ChangeRecord for McpRecords {
 
     fn not_made(&self, id: i64) -> Result<(), Fault> {
         self.database.write(|c| {
-            c.execute(
-                "DELETE FROM program_changes WHERE id=?1 AND NOT EXISTS \
-                 (SELECT 1 FROM drafts WHERE idempotency_key=?2 OR saved_by=?2)",
+            let gone = c.execute(
+                &format!(
+                    "DELETE FROM program_changes AS c WHERE c.id=?1 AND NOT EXISTS \
+                     (SELECT 1 FROM drafts WHERE idempotency_key=?2 OR saved_by=?2) \
+                     AND NOT EXISTS (SELECT 1 FROM mail_commands k WHERE {})",
+                    its_move()
+                ),
                 params![id, key(id)],
-            )
-            .map(drop)
+            )?;
+            // Those that went with it are listed under the next of them.
+            if gone > 0 {
+                c.execute(
+                    "UPDATE program_changes SET origin=NULLIF((SELECT MIN(id) FROM program_changes \
+                     WHERE origin=?1), id) WHERE origin=?1",
+                    [id],
+                )?;
+            }
+            Ok(())
         })
     }
 

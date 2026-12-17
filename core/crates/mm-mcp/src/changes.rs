@@ -1,5 +1,5 @@
-//! What programs change: the drafts they write and the messages they mark, each recorded, held to so many an hour, and
-//! undone by the person.
+//! What programs change: the drafts they write, the messages they mark and those they file, each recorded, held to so
+//! many an hour, and undone by the person.
 //!
 //! A program writes drafts and nothing sends them: one waits in Drafts until the person sends it themselves. It may
 //! change or delete a draft it wrote, and only for as long as the person hasn't changed it: from then on it is theirs.
@@ -10,6 +10,9 @@
 //!
 //! A message marked is recorded with the flags it was given, and only those it didn't have. What undoing would put back
 //! is read from the message as it is: a flag that is another by then was changed by somebody else, and stays.
+//!
+//! A message filed is moved by a command of the mailbox's own, which carries the change's key as a draft does. What can
+//! be put back is read from that command: not a message that went somewhere else since.
 
 use std::fmt;
 use std::sync::Arc;
@@ -20,10 +23,11 @@ use mm_kernel::when;
 
 use crate::consumers::Consumer;
 use crate::ports::{
-    ChangeRecord, Changed, DraftBox, DraftNow, Header, Letter, Made, Mark, MarkBox, Marked, NewChange, Saved,
+    ChangeRecord, Changed, DraftBox, DraftNow, Header, Letter, Made, Mark, MarkBox, Marked, Move, MoveBox, NewChange,
+    Saved, Target,
 };
 
-/// The most changes one program may make in an hour, each message it marks one.
+/// The most changes one program may make in an hour, each message it marks or files one.
 pub const MOST_AN_HOUR: usize = 200;
 /// How long a change may be undone, as the app's own Undo: a day.
 const UNDONE_FOR: i64 = 24 * 3600;
@@ -36,6 +40,7 @@ const LISTED: usize = 100;
 pub const DRAFT: &str = "draft";
 pub const DRAFT_DELETED: &str = "draft_deleted";
 pub const MARK: &str = "mark";
+pub const MOVE: &str = "move";
 
 /// What each key begins with.
 pub const KEY: &str = "mcp:";
@@ -47,14 +52,14 @@ pub fn key(id: i64) -> String {
 
 const CHANGED: &str = "the person has changed this draft since, so it is theirs now: write another if one is needed";
 const NOT_ITS_OWN: &str = "there is no such draft of yours: it was sent or deleted, or you didn't write it";
-const READ_ONLY: &str = "this MailMind only reads mail: it writes no draft and marks nothing";
+const READ_ONLY: &str = "this MailMind only reads mail: it writes no draft, and marks and moves nothing";
 /// The same, to the person.
 const UNDOES_NOTHING: &str = "This MailMind only reads mail, so it can\u{2019}t undo this.";
 
 /// What a change made, against what is there now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Standing {
-    /// As the program left it; for messages marked, one of them at least.
+    /// As the program left it; for messages marked or filed, one of them at least.
     Kept,
     /// Somebody has changed it since: the person, or an undo.
     Changed,
@@ -86,6 +91,7 @@ pub struct Shown {
 pub struct Hands {
     pub drafts: Arc<dyn DraftBox>,
     pub marks: Arc<dyn MarkBox>,
+    pub moves: Arc<dyn MoveBox>,
 }
 
 /// The programs' changes: made, listed and undone.
@@ -110,6 +116,11 @@ impl Changes {
     /// Whether this process changes mail at all.
     pub fn writes(&self) -> bool {
         self.hands.is_some()
+    }
+
+    /// Refuse, where it changes none.
+    pub fn writing(&self) -> Result<(), Failure> {
+        self.hands().map(drop)
     }
 
     fn hands(&self) -> Result<&Hands, Failure> {
@@ -157,7 +168,7 @@ impl Changes {
         change: impl FnOnce(&str) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
         let (program, name, at) = (consumer.id.as_str(), consumer.name.as_str(), &self.ago(0));
-        let one = NewChange { program, name, kind, account, origin, mark: None, at };
+        let one = NewChange { program, name, kind, account, origin, mark: None, moved: None, at };
         self.made(&[one], |ids| change(&key(*ids.first().ok_or(Fault::new("NoChange"))?)))
     }
 
@@ -221,6 +232,7 @@ impl Changes {
                 account: &one.account,
                 origin: None,
                 mark: Some(one),
+                moved: None,
                 at,
             })
             .collect();
@@ -228,8 +240,41 @@ impl Changes {
         Ok(marks.iter().map(|mark| mark.message).collect())
     }
 
-    /// What programs changed, the newest first: a draft once however often it was saved, and messages marked together
-    /// once, however many.
+    /// Archive these messages for `consumer`, or move them to the folder `to`: the keys of those that went. Each left
+    /// out was moved by somebody else meanwhile, and isn't counted among what the program changed.
+    pub fn file(&self, consumer: &Consumer, moves: &[Move], to: Target<'_>) -> Result<Vec<i64>, Failure> {
+        let hands = self.hands()?;
+        if moves.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (program, name, at) = (consumer.id.as_str(), consumer.name.as_str(), &self.ago(0));
+        let called = to.map(|folder| folder.called.as_str());
+        let each: Vec<NewChange<'_>> = moves
+            .iter()
+            .map(|one| NewChange {
+                program,
+                name,
+                kind: MOVE,
+                account: &one.account,
+                origin: None,
+                mark: None,
+                moved: Some((one, called)),
+                at,
+            })
+            .collect();
+        let (ids, went) = self.made(&each, |ids| {
+            let carrying: Vec<(&Move, String)> = moves.iter().zip(ids.iter().map(|id| key(*id))).collect();
+            Ok((ids.to_vec(), hands.moves.file(&carrying, to)?))
+        })?;
+        let mut filed = Vec::new();
+        for ((one, id), went) in moves.iter().zip(ids).zip(went) {
+            if went { filed.push(one.message) } else { self.record.not_made(id)? }
+        }
+        Ok(filed)
+    }
+
+    /// What programs changed, the newest first: a draft once however often it was saved, and messages marked or filed
+    /// together once, however many.
     pub fn listed(&self) -> Result<Vec<Shown>, Fault> {
         let recent = self.ago(UNDONE_FOR);
         let changes = self.record.changes(&self.ago(KEPT_FOR), LISTED)?;
@@ -241,32 +286,38 @@ impl Changes {
         Ok(changes.into_iter().map(shown).collect())
     }
 
-    /// Undo the change numbered `id`, for the person: the draft it wrote is deleted, and each message it marked is as it
-    /// was, but for what they have changed since.
+    /// Undo the change numbered `id`, for the person: the draft it wrote is deleted, and each message it marked or
+    /// filed is as it was, but for what they have changed since.
     pub fn undo(&self, id: i64) -> Result<(), Failure> {
         let hands = self.hands.as_ref().ok_or_else(|| Problem::refused(UNDOES_NOTHING))?;
         let change = self.record.numbered(id)?;
         let change = change.ok_or_else(|| Problem::not_found("That change is no longer listed."))?;
         let standing = standing(&change.made);
-        let marks = matches!(change.made, Made::Marks(_));
-        let refused = match (standing, marks) {
-            (Standing::Gone, false) => Some((Kind::NotFound, "That draft is no longer there.")),
-            (Standing::Gone, true) => Some((Kind::NotFound, "Those messages are no longer there.")),
-            (Standing::Changed, false) => Some((
+        let refused = match (standing, &change.made) {
+            (Standing::Gone, Made::Draft(_)) => Some((Kind::NotFound, "That draft is no longer there.")),
+            (Standing::Gone, _) => Some((Kind::NotFound, "Those messages are no longer there.")),
+            (Standing::Changed, Made::Draft(_)) => Some((
                 Kind::Conflict,
                 "You have changed this draft since. Delete it from Drafts if you don\u{2019}t want it.",
             )),
-            (Standing::Changed, true) => {
+            (Standing::Changed, Made::Marks(_)) => {
                 Some((Kind::Conflict, "There is nothing left to undo: the messages have been marked again since."))
             }
+            (Standing::Changed, Made::Moves { .. }) => {
+                Some((Kind::Conflict, "There is nothing left to undo: the messages aren\u{2019}t where it put them."))
+            }
             (Standing::Kept, _) if change.at >= self.ago(UNDONE_FOR) => None,
-            (Standing::Kept, false) => Some((
+            (Standing::Kept, Made::Draft(_)) => Some((
                 Kind::Conflict,
                 "This was more than a day ago. Delete the draft from Drafts if you don\u{2019}t want it.",
             )),
-            (Standing::Kept, true) => Some((
+            (Standing::Kept, Made::Marks(_)) => Some((
                 Kind::Conflict,
                 "This was more than a day ago. Mark the messages yourself if you want them back.",
+            )),
+            (Standing::Kept, Made::Moves { .. }) => Some((
+                Kind::Conflict,
+                "This was more than a day ago. Move the messages yourself if you want them back.",
             )),
         };
         if let Some((kind, said)) = refused {
@@ -276,6 +327,25 @@ impl Changes {
             Made::Draft(Some(draft)) => hands.drafts.discard(draft.id, draft.version),
             Made::Draft(None) => Ok(()),
             Made::Marks(marks) => hands.marks.mark(&marks.iter().filter_map(back).collect::<Vec<_>>()),
+            Made::Moves { each, .. } => {
+                let commands: Vec<i64> = each.iter().filter_map(|one| one.command).collect();
+                let back = hands.moves.back(&commands)?;
+                if back == commands.len() {
+                    return Ok(());
+                }
+                // Those are listed as they stand, and can be asked again.
+                let said = if back == 0 {
+                    "Nothing was put back: the mail server can\u{2019}t be reached, or the messages have moved since."
+                        .to_owned()
+                } else {
+                    format!(
+                        "{back} of {} were put back. The rest may have moved since, or the mail server can\u{2019}t be \
+                         reached: try again, or move them yourself.",
+                        commands.len()
+                    )
+                };
+                Err(Problem::new(Kind::Conflict, said).into())
+            }
         }
     }
 }
@@ -297,5 +367,8 @@ fn standing(made: &Made) -> Standing {
         Made::Marks(marks) if marks.iter().any(|one| back(one).is_some()) => Standing::Kept,
         Made::Marks(marks) if marks.iter().any(|one| one.now.is_some()) => Standing::Changed,
         Made::Marks(_) => Standing::Gone,
+        // Where a message is that is in no folder MailMind reads can't be told from one that is gone.
+        Made::Moves { each, .. } if each.iter().any(|one| one.command.is_some()) => Standing::Kept,
+        Made::Moves { .. } => Standing::Changed,
     }
 }

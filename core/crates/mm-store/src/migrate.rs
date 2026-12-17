@@ -73,7 +73,15 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration::new(54, m54_gentlemail_read),
     Migration::new(55, m55_program_changes),
     Migration::new(56, m56_program_marks),
+    Migration::new(57, m57_program_moves),
 ];
+
+/// Migration 57: a message a program filed, by its key and its Message-ID, which finds the command that moved it, and
+/// the folder it went to as a person reads its name, null for one it archived.
+fn m57_program_moves(c: &Connection) -> rusqlite::Result<()> {
+    add_column(c, "program_changes", "message_id TEXT")?;
+    add_column(c, "program_changes", "folder TEXT")
+}
 
 /// Migration 56: a message a program marked, by its key, and what each flag was made, null for one the program left as
 /// it was. Messages marked together name the first of them as their origin, which is how they are listed as one.

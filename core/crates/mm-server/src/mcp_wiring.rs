@@ -2,9 +2,10 @@
 //! search's own grammar and the Mailbox's body fetch; who may call them; and the accounts' Trash synced where a
 //! consumer needs it.
 //!
-//! The drafts a program writes are `mcp_drafts`'s, and the messages it marks `mcp_marks`'s. A read here changes nothing. A message is never opened as the
-//! reader opens one (`Bodies::message_body`), which takes a draft in hand; its body is fetched as a prefetch does, from a
-//! folder opened read-only, which marks nothing read.
+//! The drafts a program writes are `mcp_drafts`'s, the messages it marks `mcp_marks`'s and those it files
+//! `mcp_moves`'s. A read here changes nothing. A message is never opened as the reader opens one
+//! (`Bodies::message_body`), which takes a draft in hand; its body is fetched as a prefetch does, from a folder opened
+//! read-only, which marks nothing read.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex};
@@ -26,7 +27,7 @@ use mm_mailbox::ports::BodyFetch;
 use mm_mcp::changes::{Changes, Hands};
 use mm_mcp::consumers::Consumers;
 use mm_mcp::door::Door;
-use mm_mcp::ports::{Account, File, Found, Mail, Opened, StoredMail};
+use mm_mcp::ports::{Account, File, Folder, Found, Mail, Opened, StoredMail};
 use mm_mcp::protocol::Protocol;
 use mm_mcp::tools::Tools;
 use mm_store::Database;
@@ -39,8 +40,8 @@ const TAG: &str = "mcp";
 const POISONED: Fault = Fault::new("PoisonedLock");
 /// Requests answered at once; another waits.
 const AT_ONCE: usize = 8;
-/// Of those, how many may fetch a body from a mail server: each may wait a minute and more on one that doesn't answer,
-/// and the rest, which read only what is stored, mustn't wait for it too.
+/// Of those, how many may ask a mail server, for a body or its folders: each may wait a minute and more on one that
+/// doesn't answer, and the rest, which read only what is stored, mustn't wait for it too.
 const FETCHES: usize = 4;
 /// How long one more fetch waits for another to end, less than a request waits for its turn (`mcp_door`).
 const FETCH_WAIT: Duration = Duration::from_secs(5);
@@ -82,8 +83,9 @@ impl Mcp {
         let McpParts { database, directory, folders, fetch, clock, zone, hands } = parts;
         let trail = Arc::new(McpRecords::new(database.clone(), clock.clone()));
         let changes = Arc::new(Changes::new(trail.clone(), hands, clock));
-        let roles = ServedRoles { listed: ListedRoles(folders), directory: directory.clone() };
-        let mail = Arc::new(ServedMail { database, directory, fetch, fetches: Fetches::default(), roles, zone });
+        let roles = ServedRoles { listed: ListedRoles(folders.clone()), directory: directory.clone() };
+        let mail =
+            Arc::new(ServedMail { database, directory, folders, fetch, fetches: Fetches::default(), roles, zone });
         Mcp {
             consumers,
             protocol: Arc::new(Protocol::new(Tools::new(mail, changes.clone()), trail, env!("CARGO_PKG_VERSION"))),
@@ -101,11 +103,17 @@ struct ServedRoles {
     directory: Arc<Directory>,
 }
 
-impl FolderRoles for ServedRoles {
-    fn role(&self, account: &str, folder: &str) -> String {
-        let listed = self.listed.role(account, folder);
+impl ServedRoles {
+    /// The part `folder` plays, which its server's LIST says is `listed`.
+    fn playing(&self, account: &str, folder: &str, listed: String) -> String {
         let named = || matches!(self.directory.get(account), Ok(Some(its)) if its.trash == folder);
         if listed == "custom" && named() { "trash".to_owned() } else { listed }
+    }
+}
+
+impl FolderRoles for ServedRoles {
+    fn role(&self, account: &str, folder: &str) -> String {
+        self.playing(account, folder, self.listed.role(account, folder))
     }
 
     fn role_by_name(&self, folder: &str) -> String {
@@ -113,7 +121,7 @@ impl FolderRoles for ServedRoles {
     }
 }
 
-/// The bodies being fetched now.
+/// What is being asked of mail servers now.
 #[derive(Debug, Default)]
 struct Fetches {
     going: Mutex<usize>,
@@ -152,6 +160,7 @@ impl Drop for Fetch<'_> {
 struct ServedMail {
     database: Arc<Database>,
     directory: Arc<Directory>,
+    folders: Arc<Folders>,
     fetch: Arc<dyn BodyFetch>,
     fetches: Fetches,
     roles: ServedRoles,
@@ -167,6 +176,18 @@ impl Mail for ServedMail {
 
     fn role(&self, account: &str, folder: &str) -> String {
         self.roles.role(account, folder)
+    }
+
+    fn folders(&self, account: &str) -> Result<Vec<Folder>, Failure> {
+        let asking = self.fetches.begin()?;
+        let listed = self.folders.certain(account);
+        drop(asking);
+        let each = listed?.into_iter().map(|folder| Folder {
+            role: self.roles.playing(account, &folder.name, folder.role.to_owned()),
+            called: folder.own_name,
+            name: folder.name,
+        });
+        Ok(each.collect())
     }
 
     fn stored(&self) -> &dyn StoredMail {

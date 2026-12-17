@@ -65,6 +65,10 @@
       "title": "Marks",
       "type": "boolean"
      },
+     "moves": {
+      "title": "Moves",
+      "type": "boolean"
+     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -80,6 +84,7 @@
      "trash",
      "drafts",
      "marks",
+     "moves",
      "created",
      "last_asked"
     ],
@@ -88,7 +93,7 @@
    },
    "AProgramChange": {
     "additionalProperties": false,
-    "description": "What a program changed, once: a draft however often it saved it, or the messages of an account it marked in one request,\nwith the program's name then, the account and when it last did. `subject` is the draft's, or the message's where it marked\none alone, and null once that is gone. `messages` is how many it marked, and `read` and `starred` what it marked them, null\nwhere it left that alone; all three are null for a draft. `standing` is `kept` while the change is as the program left it\n(for messages, while one at least is), `changed` once it isn't, and `gone` once the draft was sent or deleted, or no message\nis there. Undoing it deletes the draft, or marks each message still so as it was before, where `undoable`: within a day,\nwhile kept.",
+    "description": "What a program changed, once: a draft however often it saved it, or the messages of an account it marked or filed in one\nrequest, with the program's name then, the account and when it last did. `subject` is the draft's, or the message's where it\nchanged one alone, and null once that is gone. `messages` is how many it marked or filed, and null for a draft. `read` and\n`starred` are what it marked them, null where it left that alone. `folder` is the folder it moved them to, as a person reads\nits name, and null where it archived them. `standing` is `kept` while the change is as the program left it (for messages,\nwhile one at least is), `changed` once it isn't, and `gone` once the draft was sent or deleted, or no message marked is\nthere. Undoing it deletes the draft, marks each message still so as it was before, or puts back each that hasn't moved\nsince, where `undoable`: within a day, while kept.",
     "properties": {
      "account": {
       "title": "Account",
@@ -98,6 +103,17 @@
       "title": "At",
       "type": "string"
      },
+     "folder": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Folder"
+     },
      "id": {
       "title": "Id",
       "type": "integer"
@@ -105,7 +121,8 @@
      "kind": {
       "enum": [
        "draft",
-       "marks"
+       "marks",
+       "moves"
       ],
       "title": "Kind",
       "type": "string"
@@ -182,6 +199,7 @@
      "messages",
      "read",
      "starred",
+     "folder",
      "standing",
      "undoable"
     ],
@@ -8339,7 +8357,7 @@
     "type": "object"
    },
    "NewProgram": {
-    "description": "A program to let in: its name (lowercase letters, digits and hyphens), the accounts it may read, at least one, whether\nit needs mail that was deleted, so their Trash is synced too, and whether it may write drafts in them and mark their\nmessages.",
+    "description": "A program to let in: its name (lowercase letters, digits and hyphens), the accounts it may read, at least one, whether\nit needs mail that was deleted, so their Trash is synced too, and whether it may write drafts in them, mark their\nmessages, and archive and move them.",
     "properties": {
      "accounts": {
       "items": {
@@ -8369,6 +8387,17 @@
        }
       ],
       "title": "Marks"
+     },
+     "moves": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Moves"
      },
      "name": {
       "title": "Name",
@@ -10099,7 +10128,7 @@
     "type": "object"
    },
    "ProgramAllowed": {
-    "description": "Whether a program, by its name, may write drafts, and whether it may mark messages: at least one of them, and what isn't\nnamed stays as it is.",
+    "description": "Whether a program, by its name, may write drafts, whether it may mark messages, and whether it may archive and move them:\nat least one of them, and what isn't named stays as it is.",
     "properties": {
      "drafts": {
       "anyOf": [
@@ -10122,6 +10151,17 @@
        }
       ],
       "title": "Marks"
+     },
+     "moves": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Moves"
      },
      "name": {
       "title": "Name",
