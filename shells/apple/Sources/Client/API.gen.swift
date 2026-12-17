@@ -21,18 +21,21 @@ extension API {
         }
     }
 
-    /// A program that may read mail over MCP: the accounts it may read, whether their Trash is synced for it, when it was
-    /// added, and when it last asked anything (null when it hasn't in the last 30 days). Never its token.
+    /// A program that may read mail over MCP: the accounts it may read, whether their Trash is synced for it, whether it may
+    /// write drafts in them, when it was added, and when it last asked anything (null when it hasn't in the last 30 days). Never
+    /// its token.
     public struct AProgram: Codable, Hashable, Sendable {
         public var accounts: [String]
         public var created: String
+        public var drafts: Bool
         public var lastAsked: String?
         public var name: String
         public var trash: Bool
 
-        public init(accounts: [String], created: String, lastAsked: String? = nil, name: String, trash: Bool) {
+        public init(accounts: [String], created: String, drafts: Bool, lastAsked: String? = nil, name: String, trash: Bool) {
             self.accounts = accounts
             self.created = created
+            self.drafts = drafts
             self.lastAsked = lastAsked
             self.name = name
             self.trash = trash
@@ -41,9 +44,33 @@ extension API {
         enum CodingKeys: String, CodingKey {
             case accounts
             case created
+            case drafts
             case lastAsked = "last_asked"
             case name
             case trash
+        }
+    }
+
+    /// A draft a program wrote, once however often it saved it: the program's name then, the account, when it last saved it, and the
+    /// draft's subject, null once it is gone. `standing` is `kept` while it is as the program left it, `changed` once the person
+    /// has saved it, and `gone` once it was sent or deleted. Undoing it deletes the draft, where `undoable`: within a day, while kept.
+    public struct AProgramChange: Codable, Hashable, Sendable {
+        public var account: String
+        public var at: String
+        public var id: Int
+        public var program: String
+        public var standing: String
+        public var subject: String?
+        public var undoable: Bool
+
+        public init(account: String, at: String, id: Int, program: String, standing: String, subject: String? = nil, undoable: Bool) {
+            self.account = account
+            self.at = at
+            self.id = id
+            self.program = program
+            self.standing = standing
+            self.subject = subject
+            self.undoable = undoable
         }
     }
 
@@ -3834,15 +3861,17 @@ extension API {
         }
     }
 
-    /// A program to let in: its name (lowercase letters, digits and hyphens), the accounts it may read, at least one, and
-    /// whether it needs mail that was deleted, so their Trash is synced too.
+    /// A program to let in: its name (lowercase letters, digits and hyphens), the accounts it may read, at least one, whether
+    /// it needs mail that was deleted, so their Trash is synced too, and whether it may write drafts in them.
     public struct NewProgram: Codable, Hashable, Sendable {
         public var accounts: [String]
+        public var drafts: Bool?
         public var name: String
         public var trash: Bool?
 
-        public init(accounts: [String], name: String, trash: Bool? = nil) {
+        public init(accounts: [String], drafts: Bool? = nil, name: String, trash: Bool? = nil) {
             self.accounts = accounts
+            self.drafts = drafts
             self.name = name
             self.trash = trash
         }
@@ -4690,6 +4719,35 @@ extension API {
             self.name = name
             self.programs = programs
             self.token = token
+        }
+    }
+
+    /// Whether a program, by its name, may write drafts.
+    public struct ProgramAllowed: Codable, Hashable, Sendable {
+        public var drafts: Bool
+        public var name: String
+
+        public init(drafts: Bool, name: String) {
+            self.drafts = drafts
+            self.name = name
+        }
+    }
+
+    /// One of the programs' changes, by its number.
+    public struct ProgramChange: Codable, Hashable, Sendable {
+        public var id: Int
+
+        public init(id: Int) {
+            self.id = id
+        }
+    }
+
+    /// What programs wrote in the last 30 days, the newest first, at most 100.
+    public struct ProgramChanges: Codable, Hashable, Sendable {
+        public var changes: [AProgramChange]
+
+        public init(changes: [AProgramChange]) {
+            self.changes = changes
         }
     }
 
@@ -8399,6 +8457,8 @@ extension API {
         public enum Preferences {}
         /// GET /api/programs
         public enum Programs {}
+        /// GET /api/programs/changes
+        public enum ProgramsChanges {}
         /// GET /api/review
         public enum Review {}
         /// GET /api/rules
@@ -8556,6 +8616,10 @@ extension API {
         public enum PreferencesImport {}
         /// POST /api/programs/add
         public enum ProgramsAdd {}
+        /// POST /api/programs/allow
+        public enum ProgramsAllow {}
+        /// POST /api/programs/changes/undo
+        public enum ProgramsChangesUndo {}
         /// POST /api/programs/door
         public enum ProgramsDoor {}
         /// POST /api/programs/revoke
@@ -8846,6 +8910,11 @@ extension API.Get.Preferences: GetRoute {
 extension API.Get.Programs: GetRoute {
     public static let path = "/api/programs"
     public typealias Answer = API.Programs
+}
+
+extension API.Get.ProgramsChanges: GetRoute {
+    public static let path = "/api/programs/changes"
+    public typealias Answer = API.ProgramChanges
 }
 
 extension API.Get.Review: GetRoute {
@@ -9291,6 +9360,18 @@ extension API.Post.ProgramsAdd: PostRoute {
     public static let path = "/api/programs/add"
     public typealias Answer = API.ProgramAdded
     public typealias Body = API.NewProgram
+}
+
+extension API.Post.ProgramsAllow: PostRoute {
+    public static let path = "/api/programs/allow"
+    public typealias Answer = API.Programs
+    public typealias Body = API.ProgramAllowed
+}
+
+extension API.Post.ProgramsChangesUndo: PostRoute {
+    public static let path = "/api/programs/changes/undo"
+    public typealias Answer = API.ProgramChanges
+    public typealias Body = API.ProgramChange
 }
 
 extension API.Post.ProgramsDoor: PostRoute {
