@@ -21,6 +21,32 @@ extension API {
         }
     }
 
+    /// A program that may read mail over MCP: the accounts it may read, whether their Trash is synced for it, when it was
+    /// added, and when it last asked anything (null when it hasn't in the last 30 days). Never its token.
+    public struct AProgram: Codable, Hashable, Sendable {
+        public var accounts: [String]
+        public var created: String
+        public var lastAsked: String?
+        public var name: String
+        public var trash: Bool
+
+        public init(accounts: [String], created: String, lastAsked: String? = nil, name: String, trash: Bool) {
+            self.accounts = accounts
+            self.created = created
+            self.lastAsked = lastAsked
+            self.name = name
+            self.trash = trash
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case accounts
+            case created
+            case lastAsked = "last_asked"
+            case name
+            case trash
+        }
+    }
+
     /// An account to add, or what an edit changes (`account.apply_fields`). The page sends none of `strip_spaces` and
     /// `disabled`, which the use case still reads, and `trash` only as a preset names it.
     public struct AccountBody: Codable, Hashable, Sendable {
@@ -3808,6 +3834,20 @@ extension API {
         }
     }
 
+    /// A program to let in: its name (lowercase letters, digits and hyphens), the accounts it may read, at least one, and
+    /// whether it needs mail that was deleted, so their Trash is synced too.
+    public struct NewProgram: Codable, Hashable, Sendable {
+        public var accounts: [String]
+        public var name: String
+        public var trash: Bool?
+
+        public init(accounts: [String], name: String, trash: Bool? = nil) {
+            self.accounts = accounts
+            self.name = name
+            self.trash = trash
+        }
+    }
+
     /// A POST that reads nothing of its body, which must still be a JSON object.
     public struct NoBody: Codable, Hashable, Sendable {
         public init() {}
@@ -4636,6 +4676,58 @@ extension API {
         enum CodingKeys: String, CodingKey {
             case cid
             case contentType = "content_type"
+        }
+    }
+
+    /// The program let in, and its token, which this answer alone holds: MailMind keeps only its digest. `programs` is how things
+    /// stand now.
+    public struct ProgramAdded: Codable, Hashable, Sendable {
+        public var name: String
+        public var programs: Programs
+        public var token: String
+
+        public init(name: String, programs: Programs, token: String) {
+            self.name = name
+            self.programs = programs
+            self.token = token
+        }
+    }
+
+    /// A program by its name.
+    public struct ProgramNamed: Codable, Hashable, Sendable {
+        public var name: String
+
+        public init(name: String) {
+            self.name = name
+        }
+    }
+
+    /// Whether the Mac app answers the programs that read mail over MCP, and which they are: `on` is the person's choice, and
+    /// `open` whether the port is open now (false while another program has it, which the app tries again by itself).
+    public struct Programs: Codable, Hashable, Sendable {
+        public var on: Bool
+        public var `open`: Bool
+        public var port: Int
+        public var programs: [AProgram]
+        public var url: String
+
+        public init(on: Bool, `open`: Bool, port: Int, programs: [AProgram], url: String) {
+            self.on = on
+            self.`open` = `open`
+            self.port = port
+            self.programs = programs
+            self.url = url
+        }
+    }
+
+    /// Whether programs are answered, and at which port of this machine, 1024 to 65535: what isn't named stays as it is.
+    public struct ProgramsDoor: Codable, Hashable, Sendable {
+        public var on: Bool?
+        public var port: Int?
+
+        public init(on: Bool? = nil, port: Int? = nil) {
+            self.on = on
+            self.port = port
         }
     }
 
@@ -8305,6 +8397,8 @@ extension API {
         public enum Pending {}
         /// GET /api/preferences
         public enum Preferences {}
+        /// GET /api/programs
+        public enum Programs {}
         /// GET /api/review
         public enum Review {}
         /// GET /api/rules
@@ -8460,6 +8554,12 @@ extension API {
         public enum Preferences {}
         /// POST /api/preferences/import
         public enum PreferencesImport {}
+        /// POST /api/programs/add
+        public enum ProgramsAdd {}
+        /// POST /api/programs/door
+        public enum ProgramsDoor {}
+        /// POST /api/programs/revoke
+        public enum ProgramsRevoke {}
         /// POST /api/reconcile
         public enum Reconcile {}
         /// POST /api/refresh
@@ -8741,6 +8841,11 @@ extension API.Get.Pending: GetRoute {
 extension API.Get.Preferences: GetRoute {
     public static let path = "/api/preferences"
     public typealias Answer = API.PreferencesAnswer
+}
+
+extension API.Get.Programs: GetRoute {
+    public static let path = "/api/programs"
+    public typealias Answer = API.Programs
 }
 
 extension API.Get.Review: GetRoute {
@@ -9180,6 +9285,24 @@ extension API.Post.PreferencesImport: PostRoute {
     public static let path = "/api/preferences/import"
     public typealias Answer = API.PreferencesAnswer
     public typealias Body = API.HeldPreferences
+}
+
+extension API.Post.ProgramsAdd: PostRoute {
+    public static let path = "/api/programs/add"
+    public typealias Answer = API.ProgramAdded
+    public typealias Body = API.NewProgram
+}
+
+extension API.Post.ProgramsDoor: PostRoute {
+    public static let path = "/api/programs/door"
+    public typealias Answer = API.Programs
+    public typealias Body = API.ProgramsDoor
+}
+
+extension API.Post.ProgramsRevoke: PostRoute {
+    public static let path = "/api/programs/revoke"
+    public typealias Answer = API.Programs
+    public typealias Body = API.ProgramNamed
 }
 
 extension API.Post.Reconcile: PostRoute {
