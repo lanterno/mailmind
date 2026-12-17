@@ -2785,6 +2785,8 @@ export interface components {
             last_asked: string | null;
             /** Marks */
             marks: boolean;
+            /** Moves */
+            moves: boolean;
             /** Name */
             name: string;
             /** Trash */
@@ -2792,26 +2794,29 @@ export interface components {
         };
         /**
          * AProgramChange
-         * @description What a program changed, once: a draft however often it saved it, or the messages of an account it marked in one request,
-         *     with the program's name then, the account and when it last did. `subject` is the draft's, or the message's where it marked
-         *     one alone, and null once that is gone. `messages` is how many it marked, and `read` and `starred` what it marked them, null
-         *     where it left that alone; all three are null for a draft. `standing` is `kept` while the change is as the program left it
-         *     (for messages, while one at least is), `changed` once it isn't, and `gone` once the draft was sent or deleted, or no message
-         *     is there. Undoing it deletes the draft, or marks each message still so as it was before, where `undoable`: within a day,
-         *     while kept.
+         * @description What a program changed, once: a draft however often it saved it, or the messages of an account it marked or filed in one
+         *     request, with the program's name then, the account and when it last did. `subject` is the draft's, or the message's where it
+         *     changed one alone, and null once that is gone. `messages` is how many it marked or filed, and null for a draft. `read` and
+         *     `starred` are what it marked them, null where it left that alone. `folder` is the folder it moved them to, as a person reads
+         *     its name, and null where it archived them. `standing` is `kept` while the change is as the program left it (for messages,
+         *     while one at least is), `changed` once it isn't, and `gone` once the draft was sent or deleted, or no message marked is
+         *     there. Undoing it deletes the draft, marks each message still so as it was before, or puts back each that hasn't moved
+         *     since, where `undoable`: within a day, while kept.
          */
         AProgramChange: {
             /** Account */
             account: string;
             /** At */
             at: string;
+            /** Folder */
+            folder: string | null;
             /** Id */
             id: number;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "draft" | "marks";
+            kind: "draft" | "marks" | "moves";
             /** Messages */
             messages: number | null;
             /** Program */
@@ -5505,8 +5510,8 @@ export interface components {
         /**
          * NewProgram
          * @description A program to let in: its name (lowercase letters, digits and hyphens), the accounts it may read, at least one, whether
-         *     it needs mail that was deleted, so their Trash is synced too, and whether it may write drafts in them and mark their
-         *     messages.
+         *     it needs mail that was deleted, so their Trash is synced too, and whether it may write drafts in them, mark their
+         *     messages, and archive and move them.
          */
         NewProgram: {
             /** Accounts */
@@ -5515,6 +5520,8 @@ export interface components {
             drafts?: boolean | null;
             /** Marks */
             marks?: boolean | null;
+            /** Moves */
+            moves?: boolean | null;
             /** Name */
             name: string;
             /** Trash */
@@ -6133,14 +6140,16 @@ export interface components {
         };
         /**
          * ProgramAllowed
-         * @description Whether a program, by its name, may write drafts, and whether it may mark messages: at least one of them, and what isn't
-         *     named stays as it is.
+         * @description Whether a program, by its name, may write drafts, whether it may mark messages, and whether it may archive and move them:
+         *     at least one of them, and what isn't named stays as it is.
          */
         ProgramAllowed: {
             /** Drafts */
             drafts?: boolean | null;
             /** Marks */
             marks?: boolean | null;
+            /** Moves */
+            moves?: boolean | null;
             /** Name */
             name: string;
         };
