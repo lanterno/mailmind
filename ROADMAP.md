@@ -117,15 +117,11 @@ it (docs/installing.md): on the customer's server for most, on one we run for a 
 customers. People sign in through Stalwart, and the customer's admin adds and removes people in Stalwart's own admin
 page, with no step by us. The first customer pilots it. The phases run in order, each with a gate it must pass.
 
-- **Run on Linux** · high value · effort S · [#96](https://github.com/lanterno/mailmind/issues/96) — the install key
-  sealing its secrets, the image (`deploy/Dockerfile`), the compose file with Stalwart and `deploy/install.sh` are done,
-  and CI builds and runs the image. Left: the gate, one person's MailMind on a Linux server against a test Stalwart,
-  reached over an SSH tunnel.
 - **A week's pilot at the first customer** · high value · effort S ·
   [#100](https://github.com/lanterno/mailmind/issues/100) — two people use the webmail beside the Mac app for a week,
   the customer's admin adds the next person alone, and `deploy/measure.sh` records memory and threads on the
   customer's server, to set how many people one install holds. Its gate: a week of daily use with no lost or misfiled
-  mail; then everyone at the first customer is invited. Waits on #96 and the customer's mail server.
+  mail; then everyone at the first customer is invited. Waits on the customer's mail server.
 - **The webmail's backups can be deleted from the install** · medium value · effort S ·
   [#102](https://github.com/lanterno/mailmind/issues/102) — the token on the server can delete every backup in the
   install's R2 bucket, as restic's prune needs, and so can whoever holds root there. An R2 retention lock with pruning
@@ -169,7 +165,7 @@ implementation.
 
 ## Next up
 
-1. **The webmail, phase 1** (high) — keys and secrets without a Keychain, and a container image
-   ([#96](https://github.com/lanterno/mailmind/issues/96)); then the phases after it in order.
+1. **The webmail's pilot** (high) — a week at the first customer
+   ([#100](https://github.com/lanterno/mailmind/issues/100)), once their mail server is there.
 2. **Developer ID signing** (medium) — the Mac app signed and notarized
    ([#42](https://github.com/lanterno/mailmind/issues/42)), which a developer with an Apple account is doing.
