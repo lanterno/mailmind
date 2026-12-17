@@ -712,8 +712,9 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   background with no page, and so does the server with the page, with `MAILMIND_MCP=1`. An assistant or a script of
   yours lists the accounts you gave it, searches them, reads a message or a conversation and follows what is new, on any
   mail server MailMind reads. Let one write drafts, and it can leave a reply in Drafts for you to read and send; let
-  one mark messages, and it can mark them read or starred. Settings lists what each changed, with Undo for a day. It can
-  change nothing else, each program has a token you can revoke, and it works on this machine alone.
+  one mark messages, and it can mark them read or starred; let one move them, and it can archive them or file them in
+  your folders, never in the Trash or Junk. Settings lists what each changed, with Undo for a day. It can change nothing
+  else, each program has a token you can revoke, and it works on this machine alone.
   [docs/mcp.md](docs/mcp.md) says how to connect one.
 - **A UI that stays responsive during IMAP work** — folder badges are cached and
   invalidated on real mutations, the Curate drawer reads the local DB instead of

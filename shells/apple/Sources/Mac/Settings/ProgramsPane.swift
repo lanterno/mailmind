@@ -32,6 +32,7 @@ struct ProgramDraft: Equatable, Sendable {
     var trash = false
     var drafts = false
     var marks = false
+    var moves = false
 
     /// With one account there is nothing to choose.
     init(accounts known: [String] = []) {
@@ -44,8 +45,8 @@ struct ProgramDraft: Equatable, Sendable {
 
     /// What is sent: the accounts in the order Settings lists them. The server says what a name may be.
     func body(among known: [String]) -> API.NewProgram {
-        API.NewProgram(accounts: known.filter(accounts.contains), drafts: drafts, marks: marks, name: typedName,
-                       trash: trash)
+        API.NewProgram(accounts: known.filter(accounts.contains), drafts: drafts, marks: marks, moves: moves,
+                       name: typedName, trash: trash)
     }
 }
 
@@ -112,16 +113,19 @@ final class LetInPrograms {
         }
     }
 
-    /// Let one write drafts or mark messages, or no longer: what isn't named stays. The words a refusal gave, or nil.
-    func allow(_ name: String, drafts: Bool? = nil, marks: Bool? = nil, routes: any RouteCaller) async -> String? {
+    /// Let one write drafts, mark messages or move them, or no longer: what isn't named stays. The words a refusal
+    /// gave, or nil.
+    func allow(_ name: String, drafts: Bool? = nil, marks: Bool? = nil, moves: Bool? = nil,
+               routes: any RouteCaller) async -> String?
+    {
         await changing {
-            self.state = try await routes.post(API.Post.ProgramsAllow.self,
-                                               API.ProgramAllowed(drafts: drafts, marks: marks, name: name))
+            let asked = API.ProgramAllowed(drafts: drafts, marks: marks, moves: moves, name: name)
+            self.state = try await routes.post(API.Post.ProgramsAllow.self, asked)
         }
     }
 
-    /// Undo a change: the draft it wrote goes, or the messages it marked are as they were. The words a refusal gave, or
-    /// nil; refused, how it stands now is read.
+    /// Undo a change: the draft it wrote goes, or the messages it marked or moved are as they were. The words a
+    /// refusal gave, or nil; refused, how it stands now is read.
     func undo(_ change: API.AProgramChange, routes: any RouteCaller) async -> String? {
         let refused = await changing {
             let left = try await routes.post(API.Post.ProgramsChangesUndo.self, API.ProgramChange(id: change.id))
@@ -151,8 +155,8 @@ final class LetInPrograms {
 enum ProgramsWords {
     static let help = String(localized: """
         A program or an agent on this Mac can list, search and read the mail of the accounts you give it. Where you let \
-        it, it can write drafts too, and mark messages read or starred. It can’t send, move or delete your mail. \
-        Programs are answered only while MailMind is open.
+        it, it can write drafts too, mark messages read or starred, and archive or move them. It can’t send or delete \
+        your mail. Programs are answered only while MailMind is open.
         """)
 
     static let trust = String(localized: """
@@ -167,17 +171,39 @@ enum ProgramsWords {
         It shows on your other devices too. A message a program marked read no longer stands out as new.
         """)
 
+    static let moves = String(localized: """
+        They move on your other devices too. It can put none in the Trash or Junk, and make no folder.
+        """)
+
     static let changes = String(localized: """
         What programs changed in the last 30 days. Each can be undone here for a day. ⌘Z takes back only what you did \
         yourself.
         """)
 
-    /// Whether a change marked messages, rather than wrote a draft.
-    static func marked(_ change: API.AProgramChange) -> Bool { change.kind == "marks" }
+    /// Whether a change wrote a draft, rather than marked or moved messages.
+    static func drafted(_ change: API.AProgramChange) -> Bool { change.kind == "draft" }
 
-    /// What a change did: the subject of the draft it wrote, while it is there, or what it marked.
+    /// What a change did: the subject of the draft it wrote, while it is there, or what it marked or moved.
     static func did(_ change: API.AProgramChange) -> String {
-        guard marked(change) else { return wrote(change) }
+        switch change.kind {
+        case "marks": marked(change)
+        case "moves": moved(change)
+        default: wrote(change)
+        }
+    }
+
+    private static func moved(_ change: API.AProgramChange) -> String {
+        let many = change.messages ?? 1, subject = change.subject ?? ""
+        guard let folder = change.folder else {
+            if !subject.isEmpty { return String(localized: "Archived: \(subject)") }
+            return many == 1 ? String(localized: "Archived a message") : String(localized: "Archived \(many) messages")
+        }
+        if !subject.isEmpty { return String(localized: "Moved to \(folder): \(subject)") }
+        return many == 1 ? String(localized: "Moved a message to \(folder)")
+            : String(localized: "Moved \(many) messages to \(folder)")
+    }
+
+    private static func marked(_ change: API.AProgramChange) -> String {
         let how = [change.read.map { $0 ? String(localized: "read") : String(localized: "unread") },
                    change.starred.map { $0 ? String(localized: "starred") : String(localized: "not starred") }]
             .compactMap(\.self).formatted(.list(type: .and))
@@ -193,14 +219,15 @@ enum ProgramsWords {
         return subject.isEmpty ? String(localized: "A draft with no subject") : String(localized: "Draft: \(subject)")
     }
 
-    /// Who did it, where and when, and whether it is still so. A mark that isn't may have been undone here.
+    /// Who did it, where and when, and whether it is still so. A mark or a move that isn't may have been undone here.
     static func by(_ change: API.AProgramChange, now: Date) -> String {
         let ago = StatusWords.ago(change.at, now: now)
         let who = String(localized: "\(change.program) in \(change.account), \(ago)")
-        return switch (change.standing, marked(change)) {
-        case ("changed", false): String(localized: "\(who). You have changed it since.")
-        case ("changed", true): String(localized: "\(who). Undone, or marked again since.")
-        case ("gone", true): String(localized: "\(who). No longer here.")
+        return switch (change.standing, change.kind) {
+        case ("changed", "draft"): String(localized: "\(who). You have changed it since.")
+        case ("changed", "marks"): String(localized: "\(who). Undone, or marked again since.")
+        case ("changed", _): String(localized: "\(who). Undone, moved again since, or refused by the mail server.")
+        case ("gone", "marks"): String(localized: "\(who). No longer here.")
         default: who
         }
     }
@@ -352,6 +379,11 @@ struct ProgramsPane: View {
                                   change { await programs.allow(program.name, marks: on, routes: $0) }
                               }))
                     .disabled(programs.working)
+                SettingSwitch(String(localized: "Let \(program.name) archive and move messages"),
+                              isOn: Binding(get: { program.moves }, set: { on in
+                                  change { await programs.allow(program.name, moves: on, routes: $0) }
+                              }))
+                    .disabled(programs.working)
             }
             SettingHelp(ProgramsWords.trust)
             Button("Add a Program…") { adding = true }
@@ -364,18 +396,18 @@ struct ProgramsPane: View {
     private var changed: some View {
         DeskSideCard(title: String(localized: "What they changed"), icon: .pen) {
             SettingHelp(ProgramsWords.changes)
-            if programs.changes.contains(where: { !ProgramsWords.marked($0) }) { SettingHelp(ProgramsWords.drafts) }
+            if programs.changes.contains(where: ProgramsWords.drafted) { SettingHelp(ProgramsWords.drafts) }
             ForEach(programs.changes, id: \.id) { one in
-                let did = ProgramsWords.did(one), marks = ProgramsWords.marked(one)
+                let did = ProgramsWords.did(one), draft = ProgramsWords.drafted(one)
                 SettingLine(did, help: ProgramsWords.by(one, now: AppSeams.clock.now)) {
                     if one.undoable {
-                        Button(marks ? String(localized: "Undo") : String(localized: "Delete Draft")) {
+                        Button(draft ? String(localized: "Delete Draft") : String(localized: "Undo")) {
                             change { await programs.undo(one, routes: $0) }
                         }
-                        .meadowButton(del: !marks, small: true)
+                        .meadowButton(del: draft, small: true)
                         .disabled(programs.working)
-                        .accessibilityLabel(marks ? String(localized: "Undo: \(did)")
-                            : String(localized: "Delete: \(did)"))
+                        .accessibilityLabel(draft ? String(localized: "Delete: \(did)")
+                            : String(localized: "Undo: \(did)"))
                     }
                 }
             }
@@ -481,6 +513,8 @@ struct ProgramForm: View {
             SettingHelp(ProgramsWords.drafts)
             Toggle("It may mark messages read or starred", isOn: $draft.marks)
             SettingHelp(ProgramsWords.marks)
+            Toggle("It may archive and move messages", isOn: $draft.moves)
+            SettingHelp(ProgramsWords.moves)
         }
         .toggleStyle(.checkbox)
         .font(.meadow(.ui, 13.5))
