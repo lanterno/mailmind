@@ -148,19 +148,22 @@ impl Consumers {
         let fits = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
         if new.name.is_empty() || new.name.len() > NAME_LONGEST || !new.name.chars().all(fits) {
             return Err(Problem::refused(format!(
-                "a consumer's name is lowercase letters, digits and hyphens, at most {NAME_LONGEST}"
+                "A program\u{2019}s name is lowercase letters, digits and hyphens, at most {NAME_LONGEST}."
             ))
             .into());
         }
         if new.accounts.is_empty() {
-            return Err(Problem::refused("name each account it may read").into());
+            return Err(Problem::refused("Name each account it may read.").into());
         }
         self.change(|consumers| {
             if consumers.iter().any(|c| c.name == new.name) {
-                return Err(Problem::refused("there is a consumer of that name already: revoke it first").into());
+                return Err(Problem::refused(
+                    "There is a program of that name already. Choose another name, or remove that one first.",
+                )
+                .into());
             }
             if consumers.len() >= MOST {
-                return Err(Problem::refused("there are too many consumers: revoke one first").into());
+                return Err(Problem::refused("There are too many programs. Remove one first.").into());
             }
             consumers.push(Consumer {
                 id: new.id.to_owned(),

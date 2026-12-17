@@ -48,10 +48,10 @@ opened there is read to its oldest message. Opening an Inbox whose first scan ha
   (`mm-server/tests/gates.rs`). A `Fault` with `stall` set black-holes a command of the fake IMAP server
   (`tests/fakes/imap_server.py`).
 
-`mm_mailbox::warm` (multi-folder sync)
-is **default-off** behind `MAILMIND_WARM_FOLDERS`, or an account's own `"warm_folders"` key while the variable is unset. Code must
-work with it unset. An account's Trash is warmed apart from both: first, every round, where a program that reads its mail
-over MCP asked for it and the process answers such programs (`mcp_wiring::accounts_read`).
+`mm_mailbox::warm` (multi-folder sync) is **default-off** behind `MAILMIND_WARM_FOLDERS`, or an account's own
+`"warm_folders"` key while the variable is unset. Code must work with it unset. An account's Trash is warmed apart from
+both: first, every round, where a program that reads its mail over MCP asked for it and the process answers such
+programs (`mcp_wiring::Needing`; in the Mac app's process, while its person has that on, asked each round).
 
 `/mcp` answers eight requests at once (`mcp_wiring::AT_ONCE`); another waits 10 seconds for its turn, then gets a 503. Each
 is answered on the blocking pool and holds its turn until that work ends, its client gone or not. At most four of them

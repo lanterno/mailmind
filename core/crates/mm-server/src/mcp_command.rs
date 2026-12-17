@@ -21,15 +21,15 @@ use std::sync::Arc;
 
 use mm_accounts::Directory;
 use mm_kernel::errors::Failure;
-use mm_kernel::seams::{Clock, Secret};
-use mm_kernel::when;
-use mm_mcp::consumers::{Consumers, New};
+use mm_kernel::seams::Clock;
+use mm_mcp::consumers::Consumers;
 use mm_mcp::ports::CallTrail;
 use mm_store::mcp::McpRecords;
 use mm_store::{ConfigFile, Database, schema};
 
 use crate::app::Seams;
 use crate::environment::{Environment, MCP};
+use crate::programs::Drawn;
 
 /// What `mcp serve` was given: the port it names, the server's own for none, or None when it isn't that.
 pub fn serves(args: &[String], usual: u16) -> Option<u16> {
@@ -154,7 +154,10 @@ pub fn run(
         Asked::Add { name, accounts, trash, to } => {
             let config = Arc::new(ConfigFile::new(settings.config(), seams.outside.clone()));
             let directory = Directory::new(config, seams.keychain.clone(), seams.clock.clone());
-            let accounts = known(&directory, &accounts)?;
+            let accounts = crate::programs::known(&directory, &accounts).map_err(|failure| match failure {
+                Failure::Problem(problem) => cannot(problem.said),
+                Failure::Fault(_) => cannot("mailmind.config.json can't be read"),
+            })?;
             seams.outside.open(&to).map_err(|_| cannot("the token's file can't be written"))?;
             add(&consumers, &*seams.clock, &name, &accounts, trash, &to)?;
             say(&format!("Added {name}: it may read {}. Its token is in {}.", accounts.join(", "), to.display()));
@@ -176,20 +179,6 @@ fn said(failure: Failure) -> Refused {
     }
 }
 
-/// Each of `asked` as the Directory writes it, once: every one must be an account MailMind reads.
-fn known(directory: &Directory, asked: &[String]) -> Result<Vec<String>, Refused> {
-    let accounts = directory.accounts().map_err(|_| cannot("mailmind.config.json can't be read"))?;
-    let mut named: Vec<String> = Vec::new();
-    for address in asked {
-        let found = accounts.iter().find(|account| account.email.eq_ignore_ascii_case(address));
-        let found = found.ok_or_else(|| cannot(format!("{address} isn't an account MailMind reads")))?;
-        if !named.contains(&found.email) {
-            named.push(found.email.clone());
-        }
-    }
-    Ok(named)
-}
-
 /// The token is on the disk before anyone may use it, and gone again where its program couldn't be added.
 fn add(
     consumers: &Consumers,
@@ -199,18 +188,13 @@ fn add(
     trash: bool,
     to: &Path,
 ) -> Result<(), Refused> {
-    const NO_RANDOM: &str = "the system's random source failed";
-    let token = Secret::new(crate::perimeter::new_token().map_err(|_| cannot(NO_RANDOM))?);
-    let id = crate::bound::drawn(8).map_err(|_| cannot(NO_RANDOM))?;
-    let id = format!("c{}", id.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
-    let line = zeroize::Zeroizing::new(format!("{}\n", token.expose()));
+    let drawn = Drawn::new().map_err(said)?;
+    let line = zeroize::Zeroizing::new(format!("{}\n", drawn.token.expose()));
     crate::sealed_keychain::write_private(to, line.as_bytes()).map_err(|error| match error.kind() {
         std::io::ErrorKind::AlreadyExists => cannot("the token's file is there already: name a new one"),
         _ => cannot("the token's file can't be written"),
     })?;
-    let created = when::iso(clock.now());
-    let new = New { id: &id, name, token: &token, accounts, trash, created: &created };
-    consumers.add(&new).map_err(|failure| {
+    drawn.admit(consumers, clock, name, accounts, trash).map_err(|failure| {
         let _ = std::fs::remove_file(to);
         said(failure)
     })

@@ -5,6 +5,7 @@
 //!   two before it that open with a handshake. It knows nothing of HTTP but the status an answer goes with.
 //! - `tools` is the closed set of tools: what each takes, what it answers, and the asking. Every one only reads.
 //! - `consumers` is who may ask: each has a token of its own, kept as its digest alone, and the accounts it may read.
+//! - `door` is whether programs are answered, and at which port, where a person chooses that in the app itself.
 //! - `arrivals` is new mail since a cursor that lasts: across a restart, and across mail moved to the Trash meanwhile.
 //! - `ports` is what they need of the world, which the store and the server give.
 //!
@@ -12,6 +13,7 @@
 
 pub mod arrivals;
 pub mod consumers;
+pub mod door;
 pub mod ports;
 pub mod protocol;
 pub mod tools;

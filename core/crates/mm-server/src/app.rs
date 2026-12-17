@@ -86,8 +86,12 @@ impl Assembly {
 /// The mode an app runs in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// A person's own app on their own machine: the served page, or the Mac app's process.
+    /// A person's own app on their own machine, served to its page, or a phone's.
     Desktop,
+    /// A person's own app in the process of the app they meet it in, the Mac app's: no port of its own, and one it
+    /// opens for the programs its person lets read the mail (`programs`), once they turn that on. The iOS app runs so
+    /// too, and offers nothing to turn on.
+    Hosted,
     /// The engine alone on a person's own machine, for the programs that read mail over MCP while no app is open
     /// (`mailmind-server mcp serve`): no page and none of its routes, mail synced, and nothing changed on a mail server,
     /// since nobody is there to ask for it.
@@ -240,8 +244,11 @@ pub struct App {
     /// The page's lists held as the core's views, a window at a time (`/api/view/open`).
     pub views: crate::views::Views,
     /// MailMind as an MCP server, which `Server::run` answers `/mcp` with: None unless MAILMIND_MCP is on or the app is
-    /// for programs alone, and always for a webmail person's App.
+    /// for programs alone, and always for a webmail person's App and one that opens no port of its own.
     pub mcp: Option<crate::mcp_wiring::Mcp>,
+    /// The port a person opens for programs alone, and who they let in by it: only in an app that opens none of its
+    /// own (`Mode::Hosted`).
+    pub programs: Option<crate::programs::Programs>,
     pub mode: Mode,
 }
 
@@ -272,7 +279,7 @@ impl App {
         // A person's App sees only what a person may of the install's environment, whatever it was handed.
         let for_person;
         let environment = match mode {
-            Mode::Desktop | Mode::Programs => environment,
+            Mode::Desktop | Mode::Hosted | Mode::Programs => environment,
             Mode::Person => {
                 for_person = environment.for_person();
                 &for_person
@@ -284,7 +291,7 @@ impl App {
         let key: DbKey = crate::database_version::key(environment, &settings.db(), seams)?;
         // A person's secrets are sealed on the server in a webmail install, or wherever the install's key is given.
         let secrets_kept = match (mode, environment.install_key_file()) {
-            (Mode::Desktop | Mode::Programs, Ok(None)) => SecretsKept::Keychain,
+            (Mode::Desktop | Mode::Hosted | Mode::Programs, Ok(None)) => SecretsKept::Keychain,
             _ => SecretsKept::Sealed,
         };
         let csrf = crate::perimeter::new_token().map_err(|_| "the system's random source failed")?;
@@ -292,7 +299,7 @@ impl App {
         // What 1Password gives this process, through the op PATH finds: an account's password, and the API key. A
         // person's App has none, and starts no program.
         let vault: Arc<dyn mm_accounts::ports::OnePassword> = match mode {
-            Mode::Desktop | Mode::Programs => {
+            Mode::Desktop | Mode::Hosted | Mode::Programs => {
                 Arc::new(crate::one_password::OpCli::new(environment, seams.outside.clone()))
             }
             Mode::Person => Arc::new(crate::one_password::NoOnePassword),
@@ -306,7 +313,7 @@ impl App {
         // A webmail person's mailbox logs in with their tokens, kept in their own sealed items; they have that
         // mailbox alone.
         let install_tokens = match mode {
-            Mode::Desktop | Mode::Programs => None,
+            Mode::Desktop | Mode::Hosted | Mode::Programs => None,
             Mode::Person => {
                 Some(Arc::new(crate::install_tokens::InstallTokens::new(seams.keychain.clone(), seams.clock.clone())))
             }
@@ -385,7 +392,7 @@ impl App {
         // webmail person's preference names, which they may change with their App open.
         let own_zone = mm_store::zone_file::person_zone(environment.zone(), &*seams.outside);
         let chosen_zone = match mode {
-            Mode::Desktop | Mode::Programs => None,
+            Mode::Desktop | Mode::Hosted | Mode::Programs => None,
             Mode::Person => {
                 let chosen = Arc::new(mm_store::zone_file::ChosenZone::new(own_zone.clone()));
                 if let Some(name) = chosen_zone_name(&directory) {
@@ -606,7 +613,10 @@ impl App {
         // Who may read mail over MCP, and their Trash among what is warmed.
         let consumers = crate::mcp_wiring::consumers(&database, &seams.clock);
         let serves_mcp = *mode == Mode::Programs || (*mode == Mode::Desktop && environment.mcp());
-        let needing = serves_mcp.then(|| consumers.clone());
+        // In the Mac app's process they are answered only while its person has that on, asked at each round.
+        let door = (*mode == Mode::Hosted).then(|| crate::mcp_wiring::door(&database, &seams.clock));
+        let needing = (serves_mcp || door.is_some())
+            .then(|| crate::mcp_wiring::Needing { consumers: consumers.clone(), door: door.clone() });
         let warming = crate::backfill_wiring::warming(&directory, &servers, &ingest, &folders, environment, needing);
         let backfill =
             crate::backfill_wiring::backfill(&directory, &database, &servers, &gates, &folders, &seams.clock);
@@ -692,7 +702,7 @@ impl App {
             delivery: compose.delivery.clone(),
             outside: seams.outside.clone(),
         });
-        let mcp = serves_mcp.then(|| {
+        let mut mcp = (serves_mcp || door.is_some()).then(|| {
             let parts = crate::mcp_wiring::McpParts {
                 database: database.clone(),
                 directory: directory.clone(),
@@ -702,6 +712,17 @@ impl App {
                 zone: zone.clone(),
             };
             crate::mcp_wiring::Mcp::assemble(parts, consumers)
+        });
+        let programs = door.and_then(|door| {
+            let parts = crate::programs::ProgramsParts {
+                mcp: mcp.take()?,
+                door,
+                trail: Arc::new(mm_store::mcp::McpRecords::new(database.clone(), seams.clock.clone())),
+                directory: directory.clone(),
+                clock: seams.clock.clone(),
+                work: work.clone(),
+            };
+            Some(crate::programs::Programs::new(parts))
         });
         // An answer to an invite goes through Compose's outbox.
         let calendar = crate::calendar_wiring::Calendar::assemble(crate::calendar_wiring::CalendarParts {
@@ -775,7 +796,7 @@ impl App {
             tokens: install_tokens,
             account_events,
             shell: match mode {
-                Mode::Desktop | Mode::Programs => Shell::Desktop,
+                Mode::Desktop | Mode::Hosted | Mode::Programs => Shell::Desktop,
                 Mode::Person => Shell::Webmail,
             },
             secrets_kept,
@@ -783,6 +804,7 @@ impl App {
             chosen_zone,
             views: crate::views::Views::new().map_err(|_| "the system's random source failed")?,
             mcp,
+            programs,
             mode: *mode,
         })
     }

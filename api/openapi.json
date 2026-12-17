@@ -31,6 +31,51 @@
     "title": "ACopy",
     "type": "object"
    },
+   "AProgram": {
+    "additionalProperties": false,
+    "description": "A program that may read mail over MCP: the accounts it may read, whether their Trash is synced for it, when it was\nadded, and when it last asked anything (null when it hasn't in the last 30 days). Never its token.",
+    "properties": {
+     "accounts": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Accounts",
+      "type": "array"
+     },
+     "created": {
+      "title": "Created",
+      "type": "string"
+     },
+     "last_asked": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Asked"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "trash": {
+      "title": "Trash",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "name",
+     "accounts",
+     "trash",
+     "created",
+     "last_asked"
+    ],
+    "title": "AProgram",
+    "type": "object"
+   },
    "AccountBody": {
     "description": "An account to add, or what an edit changes (`account.apply_fields`). The page sends none of `strip_spaces` and\n`disabled`, which the use case still reads, and `trash` only as a preset names it.",
     "properties": {
@@ -8181,6 +8226,39 @@
     "title": "NewFolderBody",
     "type": "object"
    },
+   "NewProgram": {
+    "description": "A program to let in: its name (lowercase letters, digits and hyphens), the accounts it may read, at least one, and\nwhether it needs mail that was deleted, so their Trash is synced too.",
+    "properties": {
+     "accounts": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Accounts",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "trash": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trash"
+     }
+    },
+    "required": [
+     "name",
+     "accounts"
+    ],
+    "title": "NewProgram",
+    "type": "object"
+   },
    "NoBody": {
     "description": "A POST that reads nothing of its body, which must still be a JSON object.",
     "properties": {},
@@ -9860,6 +9938,111 @@
      "content_type"
     ],
     "title": "PreviewPicture",
+    "type": "object"
+   },
+   "ProgramAdded": {
+    "additionalProperties": false,
+    "description": "The program let in, and its token, which this answer alone holds: MailMind keeps only its digest. `programs` is how things\nstand now.",
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "programs": {
+      "$ref": "#/components/schemas/Programs"
+     },
+     "token": {
+      "title": "Token",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "token",
+     "programs"
+    ],
+    "title": "ProgramAdded",
+    "type": "object"
+   },
+   "ProgramNamed": {
+    "description": "A program by its name.",
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "ProgramNamed",
+    "type": "object"
+   },
+   "Programs": {
+    "additionalProperties": false,
+    "description": "Whether the Mac app answers the programs that read mail over MCP, and which they are: `on` is the person's choice, and\n`open` whether the port is open now (false while another program has it, which the app tries again by itself).",
+    "properties": {
+     "on": {
+      "title": "On",
+      "type": "boolean"
+     },
+     "open": {
+      "title": "Open",
+      "type": "boolean"
+     },
+     "port": {
+      "title": "Port",
+      "type": "integer"
+     },
+     "programs": {
+      "items": {
+       "$ref": "#/components/schemas/AProgram"
+      },
+      "title": "Programs",
+      "type": "array"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "on",
+     "open",
+     "port",
+     "url",
+     "programs"
+    ],
+    "title": "Programs",
+    "type": "object"
+   },
+   "ProgramsDoor": {
+    "description": "Whether programs are answered, and at which port of this machine, 1024 to 65535: what isn't named stays as it is.",
+    "properties": {
+     "on": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "On"
+     },
+     "port": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Port"
+     }
+    },
+    "title": "ProgramsDoor",
     "type": "object"
    },
    "ProviderBody": {
@@ -29936,6 +30119,548 @@
      }
     },
     "summary": "Bring In"
+   }
+  },
+  "/api/programs": {
+   "get": {
+    "operationId": "programs_api_programs_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Programs"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    },
+    "summary": "Programs"
+   }
+  },
+  "/api/programs/add": {
+   "post": {
+    "operationId": "add_program_api_programs_add_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewProgram"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProgramAdded"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    },
+    "summary": "Add Program"
+   }
+  },
+  "/api/programs/door": {
+   "post": {
+    "operationId": "programs_door_api_programs_door_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProgramsDoor"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Programs"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    },
+    "summary": "Programs Door"
+   }
+  },
+  "/api/programs/revoke": {
+   "post": {
+    "operationId": "revoke_program_api_programs_revoke_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProgramNamed"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Programs"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    },
+    "summary": "Revoke Program"
    }
   },
   "/api/reconcile": {

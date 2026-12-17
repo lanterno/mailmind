@@ -17,20 +17,20 @@ use mm_mailbox::ingest::Ingest;
 use mm_mailbox::session::MailServers;
 use mm_mailbox::warm::{Warming, WarmingParts};
 use mm_mailbox::warm_ports::{WarmAccount, WarmAccounts};
-use mm_mcp::consumers::Consumers;
 use mm_store::Database;
 
 use crate::environment::Environment;
+use crate::mcp_wiring::Needing;
 use crate::wiring::KnownAccounts;
 
 /// What warming knows of each account, from the Directory, and whether a program reads its mail over MCP and needs its
-/// Trash: None while MAILMIND_MCP is off.
+/// Trash: None in an app that answers no program.
 #[derive(Debug)]
-pub(crate) struct DirectoryWarmAccounts(pub(crate) Arc<Directory>, pub(crate) Option<Arc<Consumers>>);
+pub(crate) struct DirectoryWarmAccounts(pub(crate) Arc<Directory>, pub(crate) Option<Needing>);
 
 impl WarmAccounts for DirectoryWarmAccounts {
     fn warm_accounts(&self) -> Result<Vec<WarmAccount>, Fault> {
-        let read = crate::mcp_wiring::accounts_read(self.1.as_deref());
+        let read = self.1.as_ref().map(Needing::accounts_read).unwrap_or_default();
         let reading = |email: &str| read.get(&email.to_ascii_lowercase()).copied();
         Ok(self
             .0
@@ -47,7 +47,7 @@ impl WarmAccounts for DirectoryWarmAccounts {
     }
 }
 
-/// Warming, as MAILMIND_WARM_FOLDERS and each account's entry ask for it, and each Trash `consumers` need, syncing
+/// Warming, as MAILMIND_WARM_FOLDERS and each account's entry ask for it, and each Trash `needing` says programs need, syncing
 /// through `ingest`; a folder its server no longer has is forgotten through `folders`.
 pub(crate) fn warming(
     directory: &Arc<Directory>,
@@ -55,11 +55,11 @@ pub(crate) fn warming(
     ingest: &Arc<Ingest>,
     folders: &Arc<Folders>,
     environment: &Environment,
-    consumers: Option<Arc<Consumers>>,
+    needing: Option<Needing>,
 ) -> Arc<Warming> {
     Arc::new(
         Warming::new(WarmingParts {
-            accounts: Arc::new(DirectoryWarmAccounts(directory.clone(), consumers)),
+            accounts: Arc::new(DirectoryWarmAccounts(directory.clone(), needing)),
             servers: servers.clone(),
             sync: ingest.clone(),
             variable: environment.warm_folders(),

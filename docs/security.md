@@ -150,8 +150,8 @@ The composer's quote (`QuoteFrame`) is a srcdoc with an empty `sandbox`, which i
 it couldn't pass: a program has no CSRF token and no Origin. `mcp_door` asks this of a request in their place, before
 its body is read:
 
-- **It is off** unless `MAILMIND_MCP` is on or the server is run for programs alone (`mailmind-server mcp serve`), and
-  then only in an App of a person's own machine: never in the webmail, nor in the Mac app's process, which opens no port.
+- **It is off** unless `MAILMIND_MCP` is on, the server is run for programs alone (`mailmind-server mcp serve`), or the
+  person turned it on in the Mac app's Settings, and then only in an App of a person's own machine: never in the webmail.
 - **The Host is this machine's**, and a request a browser marks as another site's, by its Origin or `Sec-Fetch-Site`, is
   refused (`perimeter::refuse_get`), as is one by the public name: a program on another computer can't ask.
 - **A bearer token** of 32 random bytes, one for each program. The database keeps its SHA-256 alone. A page in a browser
@@ -162,9 +162,15 @@ A token opens the accounts it was given and no others. An account it doesn't rea
 and a cursor made up to name a message of it as one that is lost. The numbers are given to every account's mail in turn,
 so a gap in them does tell a program that MailMind has other mail, never whose. An account removed leaves every program,
 and one added again under its address is read by none until it is given again. A new account is read by no program.
-`mailmind-server mcp` is the only way to make a token, so no page and no program can. It writes one in the clear, to a
-new file only its owner can read (0600), since the program needs it; whoever can read that file can read that mail, as
-whoever runs as you could.
+A token is made by `mailmind-server mcp` or in the Mac app's Settings and nowhere else, so no page and no program can make
+one. The command writes it in the clear, to a new file only its owner can read (0600), since the program needs it; whoever
+can read that file can read that mail, as whoever runs as you could. The app's one answer that holds it (`/api/programs/add`)
+is asked in its own process, and Settings puts it on the pasteboard when asked to, marked as a secret, and never draws it. An App
+that serves a page has no such routes' use case (`App::programs` is None), so they answer 404 there.
+
+The Mac app opens no port but this one, and at this one answers `/mcp` and nothing else (`mm_server::programs`): none of
+the page's routes, which its window reaches in the process, so the CSRF token and what it guards are never on a socket.
+Turned off, the port is closed and so is every connection it had.
 
 `mailmind-server mcp serve` has no page, so it answers none of the page's routes (`routes::for_programs`), not even to
 one who has its CSRF token, and its whole process only reads: what files, sends or marks is refused in it, and every

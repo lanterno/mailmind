@@ -16,7 +16,9 @@ use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::when;
 use mm_mcp::arrivals::witness;
-use mm_mcp::ports::{CallTrail, ConsumerDocument, FolderSync, Found, Header, Said, Scan, Scanned, Slot, StoredMail};
+use mm_mcp::ports::{
+    CallTrail, ConsumerDocument, DoorDocument, FolderSync, Found, Header, Said, Scan, Scanned, Slot, StoredMail,
+};
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use serde_json::{Value, json};
@@ -27,6 +29,8 @@ use crate::discovery;
 use crate::placeholders;
 
 const CONSUMERS: &str = "mcp_consumers";
+/// Whether the app answers programs at a port of their own, and which.
+const DOOR: &str = "mcp_door";
 /// The calls' trail among the audit trails.
 pub(crate) const TRAIL: &str = "mcp";
 /// How long a call's record is kept: 30 days, in microseconds.
@@ -268,7 +272,7 @@ impl Database {
     }
 }
 
-/// The consumers' document and the record of their calls, written at the time `clock` tells.
+/// The consumers' document, a person's choice to answer them and the record of their calls, written at the time `clock` tells.
 pub struct McpRecords {
     database: Arc<Database>,
     clock: Arc<dyn Clock>,
@@ -299,6 +303,20 @@ impl ConsumerDocument for McpRecords {
                 blocks::write_document(c, CONSUMERS, &value, &now)
             }
             None => Ok(()),
+        })
+    }
+}
+
+impl DoorDocument for McpRecords {
+    fn chosen(&self) -> Result<Option<String>, Fault> {
+        self.database.read(|c| blocks::document_text(c, DOOR))
+    }
+
+    fn choose(&self, text: &str) -> Result<(), Fault> {
+        let now = when::iso(self.clock.now());
+        self.database.write(|c| {
+            let value: Value = serde_json::from_str(text).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            blocks::write_document(c, DOOR, &value, &now)
         })
     }
 }

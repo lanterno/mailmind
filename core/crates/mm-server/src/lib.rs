@@ -112,10 +112,11 @@ mod plan_wiring;
 mod backfill_wiring;
 
 // MailMind as an MCP server: its tools bound, the door a program on this machine reads them by, and `mailmind-server
-// mcp`, which says who may.
+// mcp`, which says who may. In the Mac app's process, the port its person opens for programs.
 pub mod mcp_command;
 pub mod mcp_door;
 pub mod mcp_wiring;
+pub mod programs;
 
 pub use app::{App, Seams};
 pub use database_version::{FailureKind, NotStarted, on_the_command_line};

@@ -86,7 +86,7 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
   thread: its `TabStream` is polled for its next frame and the hub wakes it, and how many there are is what the hub
   lets listen (`events::MAX_LISTENERS`). `Server::run` stops accepting when it is told to stop, then waits up to its
   grace, 3 s in `mailmind-server`, for the requests being answered (`Work::settle`). The Mac app runs the same `App` in
-  its own process, through `mm-host`, with no port open.
+  its own process, through `mm-host`, with no port open but the one a person turns on for programs ([MCP](mcp.md)).
 - One program serves many people in a webmail install ([installing](installing.md)): with `MAILMIND_SIGN_IN_ISSUER`
   set, `mailmind-server` is in people mode (`serve_people` in `main.rs`). `Server::run` takes a `Serving`: `One(App)`,
   the page on a person's own computer, answered by `serve::answer`; or `People(Front)`, an install's people.
@@ -184,7 +184,7 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
   prunes to the `KEPT` (10,000) used last;
   `Places::opened` gives the route back for the page served at the place, and marks it used. Two tables hold what a
   context keeps whole or leaves behind:
-  - `documents` keeps a document a context holds whole, as one row named for it (`rules`, `views`, `snippets`, `mcp_consumers`): its
+  - `documents` keeps a document a context holds whole, as one row named for it (`rules`, `views`, `snippets`, `mcp_consumers`, `mcp_door`): its
     JSON, and a version that goes up with each write, so a reader that keeps one in memory asks only
     that (`mm-store/src/rule_book.rs`). `mm_store::blocks::document` gives the parsed value and `document_text` the
     text. A context's adapter names its own row, and reads,

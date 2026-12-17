@@ -2,12 +2,25 @@
 
 Other programs read the mail MailMind reads through a [Model Context Protocol](https://modelcontextprotocol.io) server:
 every account in it, whatever mail server each is on. It is part of the client, not of our mail server, so it can reach
-all of them, and its tools are one crate, `mm-mcp`, so they are the same in every client that offers them. `mailmind-server`
-does today; [#119](https://github.com/lanterno/mailmind/issues/119) lists the rest.
+all of them, and its tools are one crate, `mm-mcp`, so they are the same in every client that offers them: the Mac app and
+`mailmind-server` today; [#119](https://github.com/lanterno/mailmind/issues/119) lists the rest.
 
 It only reads. No tool sends, files, marks or deletes anything, and reading a message doesn't mark it read.
 
 ## Connecting a program
+
+### To the Mac app
+
+In Settings › Programs, turn on **Let programs read your mail**, then **Add a Program…**: give it a name, choose the
+accounts it may read and whether their Trash is synced for it too ([below](#following-new-mail)), and copy its token,
+which is shown to no one again. Point the program at the address shown there, `http://127.0.0.1:8722/mcp` unless you
+choose another port (Streamable HTTP), with the header `Authorization: Bearer <token>`. Remove one there, and its token
+opens nothing from then on.
+
+Programs are answered while the app is open. It is off until you turn it on, and then the app opens it again each time it
+starts. Where another program has the port, the app tries it again every few seconds and Settings says so.
+
+### To `mailmind-server`
 
 1. Run the server in the background (`mailmind-server mcp serve`, [below](#in-the-background)), or run the one that
    serves the page with `MAILMIND_MCP=1`. Without it that one's path is one no route answers.
@@ -99,10 +112,12 @@ that isn't well made is a JSON-RPC error.
 `mm-mcp` holds the tools, the cursor (`arrivals`), the consumers and the protocol, over ports, and knows no HTTP and no
 SQL. It isn't a bounded context: it has no rules about mail, and asks the contexts through `mm-server`. `mm_store::mcp`
 answers its ports from the database: consumers are the `mcp_consumers` document, and each call a row of `audit_events`'s
-`mcp` trail, kept 30 days, naming the program and the tool and never what was asked. The part each folder plays is learned
-from its server by the first round that warms it (`Folders::learn`), since no page need ever be open. `mm_server::mcp_wiring` binds it,
-`mcp_door` is the HTTP, and `mcp_command` the `mcp` command. How a request is let in is in
-[the security model](security.md#programs-that-read-mail-mcp).
+`mcp` trail, kept 30 days, naming the program and the tool and never what was asked. The part each folder plays is
+learned from its server by the first round that warms it (`Folders::learn`), since no page need ever be open.
+`mm_server::mcp_wiring` binds it, `mcp_door` is the HTTP, and `mcp_command` the `mcp` command. `programs` is the port
+the Mac app's process opens for programs alone, and who its person lets in (`Mode::Hosted`, `/api/programs` and the
+routes beside it): whether it is on, and at which port, is the `mcp_door` document (`mm_mcp::door`). How a request is
+let in is in [the security model](security.md#programs-that-read-mail-mcp).
 
 `new_mail` reads `message_identity` in the order its keys were given, which is the order MailMind met each message, so without
 `since` a late or wrong `Date` hides nothing. A cursor holds the last key passed, a witness of that key (so another

@@ -8,7 +8,8 @@ someone here in `Assistant::touched`, and how far a body may run in `serve::body
 and `not implemented` as a 501 for any other method, reading no body. An absolute-form request line is no route either,
 since the path goes as sent. `/mcp` isn't a route and isn't in the schema document: `Server::run` answers it itself where
 `MAILMIND_MCP` is on ([MCP](mcp.md)), and where it is off no route matches it. `mailmind-server mcp serve` answers it beside
-`/healthz` alone (`routes::for_programs`): there no other path is a route.
+`/healthz` alone (`routes::for_programs`): there no other path is a route. In the Mac app's process it is answered at a port
+of its own (`mm_server::programs`), which answers no route at all.
 
 A route, as `routes/attention.rs` writes one:
 

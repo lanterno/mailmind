@@ -1,8 +1,9 @@
 //! `/mcp`: the door another program on this machine reads the mail by, with a token of its own.
 //!
 //! It is the server's own, not a route: `Server::run` asks it before the perimeter, and only for an App of a person's
-//! own machine with MAILMIND_MCP on. The Mac app's process and a webmail install never reach it, and with it off the
-//! path is one no route answers. What the perimeter asks of a request it asks here too, but for the page's CSRF token
+//! own machine with MAILMIND_MCP on. The Mac app's process asks it for what comes to the port its person opened for
+//! programs alone (`programs`), never for what its own window asks. A webmail install never reaches it, and with it
+//! off the path is one no route answers. What the perimeter asks of a request it asks here too, but for the page's CSRF token
 //! and Origin, which a program has none of. In their place is the consumer's bearer token, which no other page in the
 //! browser knows, and which a form or a no-cors request couldn't send.
 //!
@@ -19,8 +20,9 @@ use mm_kernel::seams::Secret;
 use mm_mcp::consumers::Consumer;
 use mm_mcp::protocol::{Headers, Reply};
 
-use crate::app::App;
 use crate::mcp_wiring::Mcp;
+use crate::perimeter::Own;
+use crate::serve::Work;
 use crate::{answer, perimeter, problem};
 
 const TAG: &str = "mcp";
@@ -46,10 +48,10 @@ fn failed(fault: Fault) -> Refused {
     Refused(500, "request failed", None)
 }
 
-/// Answer a request to `PATH`.
-pub(crate) async fn answer(app: &App, mcp: &Mcp, request: Request<Body>) -> Response<Body> {
-    let _running = app.work.start();
-    let mut response = match answered(app, mcp, request).await {
+/// Answer a request to `PATH` of the server whose names are `own`, counted in `work` until it is answered.
+pub(crate) async fn answer(own: &Own, work: &Work, mcp: &Mcp, request: Request<Body>) -> Response<Body> {
+    let _running = work.start();
+    let mut response = match answered(own, mcp, request).await {
         Ok(Reply { status, body: Some(body) }) => answer::json(status, &body),
         Ok(Reply { status, body: None }) => {
             let mut response = Response::new(Body::empty());
@@ -69,15 +71,15 @@ pub(crate) async fn answer(app: &App, mcp: &Mcp, request: Request<Body>) -> Resp
     response
 }
 
-async fn answered(app: &App, mcp: &Mcp, request: Request<Body>) -> Result<Reply, Refused> {
+async fn answered(own: &Own, mcp: &Mcp, request: Request<Body>) -> Result<Reply, Refused> {
     let (head, body) = request.into_parts();
     let headers = &head.headers;
     let refusal =
-        perimeter::refuse_body(headers, BODY_MOST as u64).or_else(|| perimeter::refuse_get(PATH, headers, &app.own));
+        perimeter::refuse_body(headers, BODY_MOST as u64).or_else(|| perimeter::refuse_get(PATH, headers, own));
     if let Some(refusal) = refusal {
         return Err(refusal.into());
     }
-    if app.own.by_public_name(headers) {
+    if own.by_public_name(headers) {
         return Err(Refused(403, "programs read mail on this machine alone", None));
     }
     if head.method != Method::POST {
@@ -111,7 +113,8 @@ async fn answered(app: &App, mcp: &Mcp, request: Request<Body>) -> Result<Reply,
 /// The consumer whose token the request carries.
 async fn admitted(mcp: &Mcp, headers: &HeaderMap) -> Result<Consumer, Refused> {
     let unknown = |said| Refused(401, said, Some((header::WWW_AUTHENTICATE, "Bearer realm=\"mailmind\"")));
-    let token = bearer(headers).ok_or_else(|| unknown("a token is needed: mailmind-server mcp add gives one"))?;
+    let token =
+        bearer(headers).ok_or_else(|| unknown("a token is needed: MailMind gives a program one as it is added"))?;
     let consumers = mcp.consumers.clone();
     let found = tokio::task::spawn_blocking(move || consumers.with_token(token.expose())).await;
     found.unwrap_or(Err(Fault::new("Panicked"))).map_err(failed)?.ok_or_else(|| {

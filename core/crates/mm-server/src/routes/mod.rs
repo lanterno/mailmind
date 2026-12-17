@@ -28,6 +28,8 @@ mod debug;
 mod events;
 mod places;
 mod preferences;
+// Which programs read the mail, in the Mac app.
+mod programs;
 // Discovery's, Curation's and Attention's.
 mod attention;
 mod curation;
@@ -76,6 +78,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(message::routes())
         .merge(preferences::routes())
         .merge(places::routes())
+        .merge(programs::routes())
         .merge(events::routes())
         .merge(debug::routes())
         // Discovery's, Curation's and Attention's.

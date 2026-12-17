@@ -167,6 +167,12 @@ pub trait ConsumerDocument: Send + Sync + fmt::Debug {
     fn change(&self, change: &mut dyn FnMut(Option<&str>) -> Option<String>) -> Result<(), Fault>;
 }
 
+/// What is kept of a person's choice to answer programs: one text, which `door` writes and reads.
+pub trait DoorDocument: Send + Sync + fmt::Debug {
+    fn chosen(&self) -> Result<Option<String>, Fault>;
+    fn choose(&self, text: &str) -> Result<(), Fault>;
+}
+
 /// The record of who called what, and when: never what was asked or answered.
 pub trait CallTrail: Send + Sync + fmt::Debug {
     fn called(&self, consumer: &str, tool: &str) -> Result<(), Fault>;

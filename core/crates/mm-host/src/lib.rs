@@ -1,6 +1,10 @@
 //! The app in a shell's own process: the `App` `mailmind-server` assembles, with its background workers, answering the
 //! routes the page calls without a port open.
 //!
+//! One port can be opened all the same, once the person turns it on in Settings: for the programs that read mail over
+//! MCP, which are answered there and nothing else is (`mm_server::programs`). The host opens it again with the home
+//! where it was left on, and closes it first as it closes.
+//!
 //! A shell opens a `Home`: the data folder it chose (the core never guesses a platform's path), the environment it
 //! gives the app (never the process's own), and for a demo or test home a stand-in for the login Keychain. A request
 //! goes through `serve::answer`, the very perimeter and router the HTTP server runs, with the Host, the Origin, the
@@ -44,7 +48,9 @@ use axum::body::Body;
 use axum::http::{HeaderValue, Method, Request, Response, header};
 use futures_core::Stream;
 use mm_kernel::seams::{Clock, Keychain, Moment};
+use mm_server::app::{Assembly, Mode};
 use mm_server::environment::{Environment, Settings, TEST_NOW};
+use mm_server::perimeter::Own;
 use mm_server::real::{Sanitizing, SystemClock};
 use mm_server::workers::Workers;
 use mm_server::{App, Seams};
@@ -54,7 +60,7 @@ use tokio::task::AbortHandle;
 pub use mm_server::{FailureKind, NotStarted};
 pub use stream::Event;
 
-/// No port is open. The perimeter's Host and Origin checks are given this one, which nothing listens on, and every
+/// The app answers its shell with no port open. The perimeter's Host and Origin checks are given this one, which nothing listens on, and every
 /// request the host makes names it.
 pub const PORT: u16 = 0;
 /// The page's build, which the host never serves: a folder inside the home that nothing makes.
@@ -190,15 +196,15 @@ impl Host {
     /// workers. It fails saying why in words a person can act on, naming no secret, with the kind of way on there is
     /// (`FailureKind`), which a shell offers its buttons by.
     pub fn open(home: Home) -> Result<Host, NotStarted> {
-        Self::open_with(home, None)
+        Self::open_with(home, Mode::Hosted, None)
     }
 
-    /// Open a real device home using the platform's credential store.
+    /// Open a real device home using the platform's credential store. No program is ever answered on a device.
     pub fn open_device(folder: PathBuf, keychain: Arc<dyn Keychain>) -> Result<Host, NotStarted> {
-        Self::open_with(Home { folder, variables: Vec::new(), stand_in: None }, Some(keychain))
+        Self::open_with(Home { folder, variables: Vec::new(), stand_in: None }, Mode::Desktop, Some(keychain))
     }
 
-    fn open_with(home: Home, keychain: Option<Arc<dyn Keychain>>) -> Result<Host, NotStarted> {
+    fn open_with(home: Home, mode: Mode, keychain: Option<Arc<dyn Keychain>>) -> Result<Host, NotStarted> {
         let environment = home.environment();
         if !home.folder.is_dir() {
             mm_server::logging::to_terminal(environment.log_debug());
@@ -226,11 +232,16 @@ impl Host {
             .map_err(|_| "MailMind's core couldn't start")?;
         let (app, workers) = {
             let _inside = runtime.enter();
-            let app = Arc::new(App::assemble(&environment, &settings, home.folder.join(NO_PAGE), PORT, &seams)?);
+            let assembly = Assembly { own: Own::loopback(PORT), mode, limit: None };
+            let page = home.folder.join(NO_PAGE);
+            let app = Arc::new(App::assemble_with(&environment, &settings, page, &assembly, &seams)?);
             // In a test world nothing runs in the background: a job runs when the test pumps it.
             let workers = paused.is_none().then(|| {
                 Workers::start(&app, environment.read_only(), environment.reconcile_secs(), environment.expire_secs())
             });
+            if let Some(programs) = &app.programs {
+                programs.start();
+            }
             (app, workers)
         };
         let routes = mm_server::routes::router(app.clone());
@@ -338,7 +349,7 @@ impl Host {
         Ok(Subscription { id, streams: Arc::downgrade(&self.streams) })
     }
 
-    /// End every stream, stop the workers once each round in progress returns, wait for the requests being answered
+    /// End every stream, close the programs' door, stop the workers once each round in progress returns, wait for the requests being answered
     /// and the work they set going (a sync `/api/refresh` started, say) for up to ten seconds, then stop the runtime.
     /// A request from now on is answered 503. Closing twice does nothing more.
     pub fn close(&self) {
@@ -349,6 +360,9 @@ impl Host {
         for listening in ending {
             listening.task.abort();
             listening.subscriber.ended();
+        }
+        if let Some(programs) = &self.app.programs {
+            programs.close();
         }
         if let Some(workers) = held(&self.workers).take() {
             workers.stop();

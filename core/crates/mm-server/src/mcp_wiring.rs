@@ -24,6 +24,7 @@ use mm_mailbox::bodies::failure_of;
 use mm_mailbox::folders::Folders;
 use mm_mailbox::ports::BodyFetch;
 use mm_mcp::consumers::Consumers;
+use mm_mcp::door::Door;
 use mm_mcp::ports::{Account, File, Found, Mail, Opened, StoredMail};
 use mm_mcp::protocol::Protocol;
 use mm_mcp::tools::Tools;
@@ -43,7 +44,7 @@ const FETCHES: usize = 4;
 /// How long one more fetch waits for another to end, less than a request waits for its turn (`mcp_door`).
 const FETCH_WAIT: Duration = Duration::from_secs(5);
 
-/// What the door (`mcp_door`) answers with: None in an App while MAILMIND_MCP is off.
+/// What the door (`mcp_door`) answers with: None in an App while it is answered nowhere.
 #[derive(Debug)]
 pub struct Mcp {
     pub consumers: Arc<Consumers>,
@@ -64,6 +65,11 @@ pub(crate) struct McpParts {
 /// Who may call the tools, as the database keeps them.
 pub(crate) fn consumers(database: &Arc<Database>, clock: &Arc<dyn Clock>) -> Arc<Consumers> {
     Arc::new(Consumers::new(Arc::new(McpRecords::new(database.clone(), clock.clone()))))
+}
+
+/// Whether a person has programs answered, as the database keeps it, in an app that opens a port for them alone.
+pub(crate) fn door(database: &Arc<Database>, clock: &Arc<dyn Clock>) -> Door {
+    Door::new(Arc::new(McpRecords::new(database.clone(), clock.clone())))
 }
 
 impl Mcp {
@@ -195,15 +201,27 @@ impl Mail for ServedMail {
     }
 }
 
-/// The accounts a consumer reads, in lowercase, and whether its Trash is needed. None when who they are can't be read:
-/// the round goes on.
-pub(crate) fn accounts_read(consumers: Option<&Consumers>) -> BTreeMap<String, bool> {
-    let read = consumers.map(Consumers::accounts_read).transpose();
-    read.unwrap_or_else(|fault| {
-        log::warning(TAG, "which accounts programs read couldn't be read", &[], Some(fault.class));
-        None
-    })
-    .unwrap_or_default()
+/// Whose accounts a sync round brings in for programs: every consumer's, where they are answered.
+#[derive(Debug)]
+pub(crate) struct Needing {
+    pub consumers: Arc<Consumers>,
+    /// The person's choice to answer them, where it is theirs to make.
+    pub door: Option<Door>,
+}
+
+impl Needing {
+    /// The accounts a consumer reads, in lowercase, and whether its Trash is needed. None when that can't be read: the
+    /// round goes on.
+    pub fn accounts_read(&self) -> BTreeMap<String, bool> {
+        let read = || match &self.door {
+            Some(door) if !door.choice()?.on => Ok(BTreeMap::new()),
+            _ => self.consumers.accounts_read(),
+        };
+        read().unwrap_or_else(|fault: Fault| {
+            log::warning(TAG, "which accounts programs read couldn't be read", &[], Some(fault.class));
+            BTreeMap::new()
+        })
+    }
 }
 
 /// What happened to an account, heard by whoever heard it before, and an account removed then taken from every

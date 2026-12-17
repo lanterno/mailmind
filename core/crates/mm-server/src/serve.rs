@@ -19,7 +19,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use mm_kernel::log::{self, Field};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tower_service::Service;
 
@@ -233,7 +233,7 @@ impl Server {
             Serving::One(app) => {
                 let routes = match app.mode {
                     Mode::Programs => crate::routes::for_programs(app.clone()),
-                    Mode::Desktop | Mode::Person => crate::routes::router(app.clone()),
+                    Mode::Desktop | Mode::Hosted | Mode::Person => crate::routes::router(app.clone()),
                 };
                 let answering = app.clone();
                 let accepting = tokio::spawn(accept(self.listener, app.port, move |request| {
@@ -242,7 +242,7 @@ impl Server {
                         // A program reading mail over MCP, where that is on, has a door of its own.
                         match &app.mcp {
                             Some(mcp) if path_as_sent(request.uri()) == mcp_door::PATH => {
-                                mcp_door::answer(&app, mcp, request).await
+                                mcp_door::answer(&app.own, &app.work, mcp, request).await
                             }
                             _ => answer(&app, routes, request).await,
                         }
@@ -284,8 +284,16 @@ where
     Answered: Future<Output = Response<Body>> + Send + 'static,
 {
     loop {
-        let stream = match listener.accept().await {
-            Ok((stream, _)) => stream,
+        let stream = accepted(&listener, port).await;
+        tokio::spawn(connection(stream, answering.clone()));
+    }
+}
+
+/// The next connection to `listener`, which is at `port`.
+pub(crate) async fn accepted(listener: &TcpListener, port: u16) -> TcpStream {
+    loop {
+        match listener.accept().await {
+            Ok((stream, _)) => return stream,
             Err(e) => {
                 let port = port.to_string();
                 log::warning(
@@ -296,22 +304,26 @@ where
                 );
                 // Out of descriptors, say: give the connections being answered a moment to end.
                 tokio::time::sleep(Duration::from_millis(50)).await;
-                continue;
             }
-        };
-        let answering = answering.clone();
-        tokio::spawn(async move {
-            let service = service_fn(move |request: Request<Incoming>| {
-                let answered = answering(request.map(Body::new));
-                async move { Ok::<_, Infallible>(answered.await) }
-            });
-            let _ = http1::Builder::new()
-                .timer(TokioTimer::new())
-                .auto_date_header(false)
-                .serve_connection(TokioIo::new(stream), service)
-                .await;
-        });
+        }
     }
+}
+
+/// One connection, each request it carries answered by `answering`, until it ends.
+pub(crate) async fn connection<F, Answered>(stream: TcpStream, answering: F)
+where
+    F: Fn(Request<Body>) -> Answered + Send + 'static,
+    Answered: Future<Output = Response<Body>> + Send + 'static,
+{
+    let service = service_fn(move |request: Request<Incoming>| {
+        let answered = answering(request.map(Body::new));
+        async move { Ok::<_, Infallible>(answered.await) }
+    });
+    let _ = http1::Builder::new()
+        .timer(TokioTimer::new())
+        .auto_date_header(false)
+        .serve_connection(TokioIo::new(stream), service)
+        .await;
 }
 
 fn io_class(e: &std::io::Error) -> &'static str {
