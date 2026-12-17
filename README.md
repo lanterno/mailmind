@@ -707,11 +707,12 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   than the inbox — throttled, bounded, and never delaying new mail. Warming reads only a
   folder's newest mail, by the date it arrived, so opening the folder still reads the rest, and so does opening one
   whose first sync failed.
-- **Other programs can read your mail, if you let them.** `mailmind-server mcp serve` runs MailMind in the
-  background with no page, and offers your mail over the Model Context Protocol (the server with the page does too, with
-  `MAILMIND_MCP=1`): an assistant or a script of yours lists the accounts you gave it, searches them, reads a message or a
-  conversation and follows what is new, on any mail server MailMind reads. It can change nothing, each program has a
-  token you can revoke, and it works on this machine alone. [docs/mcp.md](docs/mcp.md) says how to connect one.
+- **Other programs can read your mail, if you let them.** Turn it on in the Mac app's Settings › Programs, and it offers
+  your mail over the Model Context Protocol while it is open. `mailmind-server mcp serve` does the same in the
+  background with no page, and so does the server with the page, with `MAILMIND_MCP=1`. An assistant or a script of
+  yours lists the accounts you gave it, searches them, reads a message or a conversation and follows what is new, on any
+  mail server MailMind reads. It can change nothing, each program has a token you can revoke, and it works on this
+  machine alone. [docs/mcp.md](docs/mcp.md) says how to connect one.
 - **A UI that stays responsive during IMAP work** — folder badges are cached and
   invalidated on real mutations, the Curate drawer reads the local DB instead of
   scanning every inbox, and adding your first account starts a sync immediately
@@ -858,7 +859,8 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
 ## The Mac app
 
 MailMind has a native Mac app over the Rust core (`shells/apple`). It runs the whole of MailMind in its own process,
-with no port open: the mailbox and search, reading and writing, Settings and the first run, and the assistant,
+with no port open unless you let other programs read your mail: the mailbox and search, reading and
+writing, Settings and the first run, and the assistant,
 curation, attention and the calendar, as the page has them, with the menu bar's commands and a Mac's keys. It wears
 the page's Meadow look: paper panels on a painted sky in Day, Dusk, Night or Automatic (in high contrast, with solid
 panels, when you ask in Settings or macOS's **Increase Contrast** is on), the page's typefaces and icons, a rail
@@ -1105,8 +1107,9 @@ mail server would see, rather than queue it for a full run, and it syncs nothing
 The app, at `/`, exists once built (`just build-web`, which needs Node and which `just run` does
 first). With nothing built, the server says so.
 
-**The Mac app** — [the native app](#the-mac-app) runs the same Rust code in its own process, with no port open, and
-needs nothing built or installed beside it. It sends and syncs only while it is open.
+**The Mac app** — [the native app](#the-mac-app) runs the same Rust code in its own process, with no port open unless
+you let other programs read your mail, and needs nothing built or installed beside it. It sends and syncs only while it
+is open.
 
 Either way, everything is done in the app, across every account:
 
@@ -1142,7 +1145,7 @@ Syncing, summaries, the expiry rules and the reconcile run by themselves while t
 | `MAILMIND_MODEL` | Override the Claude model (default `claude-opus-5-5`), e.g. `claude-haiku-5-5`, over the one chosen in Settings. Ignored while another AI provider is chosen. |
 | `ANTHROPIC_BASE_URL` | Send API calls somewhere other than `https://api.anthropic.com` (a proxy). It is held to the rules a URL chosen in Settings is: https, or plain http only to 127.0.0.1, ::1 or localhost; a port from 1 to 65535 where it names one, never an empty one (`https://proxy.example.test:/`); no user, password, query or fragment; and no IPvFuture or zone in brackets (`https://[fe80::1%25en0]/`). One that breaks them sends nothing: Claude is unreachable. |
 | `MAILMIND_WARM_FOLDERS=1` | Also sync each account's Drafts / Archive / Sent alongside INBOX, so search and threading cover more than the inbox. Off by default; set to `1` (or `all`) for every account, or a comma-separated list of addresses. |
-| `MAILMIND_MCP=1` | Let the programs `mailmind-server mcp add` gave a token read your mail at `/mcp` ([docs/mcp.md](docs/mcp.md)). `mailmind-server mcp serve` does without it. Off by default, and never on in a webmail install or the Mac app. |
+| `MAILMIND_MCP=1` | Let the programs `mailmind-server mcp add` gave a token read your mail at `/mcp` ([docs/mcp.md](docs/mcp.md)). `mailmind-server mcp serve` does without it. Off by default, and never on in a webmail install. The Mac app has a switch of its own in Settings instead. |
 | `MAILMIND_RECONCILE_SECS` | Target seconds for one full ghost-prune cycle across all accounts (default `1800`; `0` disables). |
 | `MAILMIND_EXPIRE_SECS` | Seconds between expiry-rule passes (default `3600`; `0` disables). Never runs read-only. |
 | `MAILMIND_NO_DRAFT_TICK=1` | Disable the background reply pre-drafter (also implied by read-only). |

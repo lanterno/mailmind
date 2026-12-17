@@ -1,0 +1,431 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+
+/// A program's token, which the core answers with once, as the program is added, and keeps only the digest of. It is
+/// held while the sheet that shows it is open, to be copied; nothing prints it.
+struct ProgramToken: Equatable, Sendable {
+    let program: String
+    fileprivate let secret: String
+
+    /// What Copy puts on the pasteboard, marked so that a clipboard history that keeps to the mark leaves it out.
+    @MainActor func copy(to board: NSPasteboard) {
+        board.clearContents()
+        board.setString(secret, forType: .string)
+        board.setString("", forType: Self.concealed)
+    }
+
+    static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+}
+
+extension ProgramToken: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "a token for \(program)" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: ["program": program]) }
+}
+
+/// A program as Settings' form has it: its name, the accounts it may read and whether it needs their Trash.
+struct ProgramDraft: Equatable, Sendable {
+    var name = ""
+    var accounts: Set<String> = []
+    var trash = false
+
+    /// With one account there is nothing to choose.
+    init(accounts known: [String] = []) {
+        if known.count == 1 { accounts = Set(known) }
+    }
+
+    var ready: Bool { !typedName.isEmpty && !accounts.isEmpty }
+
+    private var typedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// What is sent: the accounts in the order Settings lists them. The server says what a name may be.
+    func body(among known: [String]) -> API.NewProgram {
+        API.NewProgram(accounts: known.filter(accounts.contains), name: typedName, trash: trash)
+    }
+}
+
+/// The programs that may read mail over MCP, as the core keeps them, and whether it answers them: what the Programs
+/// place shows and changes. Every change answers how things stand then.
+@MainActor
+@Observable
+final class LetInPrograms {
+    private(set) var state: API.Programs?
+    /// Whether they couldn't be read.
+    private(set) var unread = false
+    private(set) var working = false
+
+    init(state: API.Programs? = nil) {
+        self.state = state
+    }
+
+    /// Whether the port is another program's for now: the core goes on trying it.
+    var waiting: Bool { state.map { $0.on && !$0.open } ?? false }
+
+    func read(routes: any RouteCaller) async {
+        do {
+            state = try await routes.get(API.Get.Programs.self, [:])
+            unread = false
+        } catch {
+            unread = state == nil
+        }
+    }
+
+    /// Answer programs or stop, at `port` where one is named. The words a refusal gave, or nil.
+    func door(on: Bool? = nil, port: Int? = nil, routes: any RouteCaller) async -> String? {
+        await changing {
+            self.state = try await routes.post(API.Post.ProgramsDoor.self, API.ProgramsDoor(on: on, port: port))
+        }
+    }
+
+    /// Let a program in: its token, or the words of a refusal.
+    func add(_ draft: ProgramDraft, among accounts: [String],
+             routes: any RouteCaller) async -> Result<ProgramToken, Refusal>
+    {
+        var token: ProgramToken?
+        let refused = await changing {
+            let added = try await routes.post(API.Post.ProgramsAdd.self, draft.body(among: accounts))
+            token = ProgramToken(program: added.name, secret: added.token)
+            self.state = added.programs
+        }
+        guard let token else { return .failure(Refusal(words: refused ?? "")) }
+        return .success(token)
+    }
+
+    /// Let one in no longer. The words a refusal gave, or nil.
+    func revoke(_ name: String, routes: any RouteCaller) async -> String? {
+        await changing {
+            self.state = try await routes.post(API.Post.ProgramsRevoke.self, API.ProgramNamed(name: name))
+        }
+    }
+
+    struct Refusal: Error, Equatable {
+        let words: String
+    }
+
+    private func changing(_ work: () async throws -> Void) async -> String? {
+        working = true
+        defer { working = false }
+        do {
+            try await work()
+            return nil
+        } catch {
+            return said(error)
+        }
+    }
+}
+
+/// What the Programs place says.
+enum ProgramsWords {
+    static let help = String(localized: """
+        A program or an agent on this Mac can list, search and read the mail of the accounts you give it. It can’t \
+        send, move or delete any. Programs are answered only while MailMind is open.
+        """)
+
+    static let trust = String(localized: """
+        Let in only programs you trust: what one reads, it may send on, to the AI service behind an agent for one.
+        """)
+
+    /// How the answering stands, and whether it is well.
+    static func standing(_ state: API.Programs) -> (words: String, well: Bool) {
+        state.open
+            ? (String(localized: "Answering at \(state.url)"), true)
+            : (String(localized: """
+                Port \(String(state.port)) is another program’s now. MailMind keeps trying it, or choose another port.
+                """), false)
+    }
+
+    /// What a program may read: each account, and their Trash where it has it.
+    static func reads(_ program: API.AProgram) -> String {
+        guard !program.accounts.isEmpty else { return String(localized: "Reads no account: the ones it had were removed") }
+        let accounts = program.accounts.formatted(.list(type: .and))
+        return program.trash ? String(localized: "Reads \(accounts), and the Trash") : String(localized: "Reads \(accounts)")
+    }
+
+    static func asked(_ program: API.AProgram, now: Date) -> String {
+        guard let last = program.lastAsked else { return String(localized: "Hasn’t asked in the last 30 days") }
+        return String(localized: "Last asked \(StatusWords.ago(last, now: now))")
+    }
+
+    /// A port as it is typed, or nil for what isn't a number. The server says which it takes.
+    static func port(_ typed: String) -> Int? {
+        Int(typed.trimmingCharacters(in: .whitespaces))
+    }
+}
+
+/// Settings' Programs: whether MailMind answers the programs on this Mac that read mail over MCP, and at which port;
+/// and which there are, each let in to the accounts the person chose and let go from its line.
+struct ProgramsPane: View {
+    let status: AppStatus
+    @State private var programs: LetInPrograms
+    @State private var port = ""
+    @State private var adding = false
+    @State private var revoking: String?
+    @Environment(\.meadow) private var meadow
+
+    init(status: AppStatus, programs: LetInPrograms? = nil) {
+        self.status = status
+        _programs = State(initialValue: programs ?? LetInPrograms())
+        _port = State(initialValue: programs?.state.map { String($0.port) } ?? "")
+    }
+
+    var body: some View {
+        SettingsPage(tab: .programs) {
+            if let state = programs.state {
+                door(state)
+                letIn(state)
+            } else if programs.unread {
+                SettingHelp(String(localized: "Couldn’t read which programs may read your mail."))
+            } else {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 200)
+            }
+        }
+        .task {
+            guard let core = status.core else { return }
+            await status.readAccounts()
+            await programs.read(routes: core)
+        }
+        .onChange(of: programs.state?.port) { _, now in port = now.map { String($0) } ?? "" }
+        // While another program has the port, look again for as long as the place is open.
+        .task(id: programs.waiting) {
+            while programs.waiting, let core = status.core {
+                do { try await AppSeams.clock.sleep(for: .seconds(5), ticking: true) } catch { return }
+                await programs.read(routes: core)
+            }
+        }
+        .sheet(isPresented: $adding) {
+            ProgramForm(programs: programs, accounts: accounts, routes: status.core) { adding = false }
+        }
+        .confirmationDialog("Stop \(revoking ?? "") from reading your mail?",
+                            isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
+                            presenting: revoking) { name in
+            Button("Remove", role: .destructive) { revoke(name) }
+        } message: { _ in
+            Text("Its token stops working now. To let it in again, add it again: it gets a new one.")
+        }
+    }
+
+    /// The accounts a program can be given: those MailMind reads now.
+    private var accounts: [String] {
+        status.accounts.filter { !$0.disabled }.compactMap(\.email)
+    }
+
+    private func door(_ state: API.Programs) -> some View {
+        DeskSideCard(title: String(localized: "Programs on this Mac"), icon: .link) {
+            SettingSwitch(String(localized: "Let programs read your mail"), help: ProgramsWords.help,
+                          isOn: Binding(get: { state.on }, set: { on in change { await programs.door(on: on, routes: $0) } }))
+                .disabled(programs.working)
+            if state.on {
+                let standing = ProgramsWords.standing(state)
+                HStack(spacing: 8) {
+                    SettingDot(colour: standing.well ? meadow.moss : meadow.sun)
+                    Text(standing.words)
+                        .font(.meadow(.ui, 13, .semibold))
+                        .foregroundStyle(meadow.ink2)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Copy Address") {
+                        AppSeams.pasteboard.clearContents()
+                        AppSeams.pasteboard.setString(state.url, forType: .string)
+                        status.say(String(localized: "Address copied"))
+                    }
+                    .meadowButton(small: true)
+                }
+            }
+            SettingLine(String(localized: "Port")) {
+                TextField("Port", text: $port)
+                    .labelsHidden()
+                    .meadowComposeField()
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 84)
+                    .onSubmit { move(from: state.port) }
+                Button("Change") { move(from: state.port) }
+                    .meadowButton(small: true)
+                    .disabled(programs.working || ProgramsWords.port(port) == state.port)
+            }
+        }
+    }
+
+    private func letIn(_ state: API.Programs) -> some View {
+        DeskSideCard(title: String(localized: "Who may read"), icon: .key) {
+            if state.programs.isEmpty {
+                SettingHelp(String(localized: "No program yet. Add one to give it a token and choose the accounts it may read."))
+            }
+            ForEach(state.programs, id: \.name) { program in
+                SettingLine(program.name, help: ProgramsWords.reads(program) + "\n"
+                    + ProgramsWords.asked(program, now: AppSeams.clock.now)) {
+                    Button("Remove…") { revoking = program.name }
+                        .meadowButton(del: true, small: true)
+                        .disabled(programs.working)
+                        .accessibilityLabel(String(localized: "Stop \(program.name) from reading your mail"))
+                }
+            }
+            SettingHelp(ProgramsWords.trust)
+            Button("Add a Program…") { adding = true }
+                .meadowButton(small: true)
+                .disabled(accounts.isEmpty)
+        }
+    }
+
+    /// Do `work`, and say why not where it is refused.
+    private func change(_ work: @escaping @MainActor (Core) async -> String?) {
+        guard let core = status.core else { return }
+        Task {
+            if let refused = await work(core) { status.say(refused, refused: true) }
+        }
+    }
+
+    private func move(from now: Int) {
+        guard let asked = ProgramsWords.port(port) else {
+            port = String(now)
+            return status.say(String(localized: "A port is a number."), refused: true)
+        }
+        guard asked != now else { return }
+        change {
+            let refused = await programs.door(port: asked, routes: $0)
+            if refused != nil { port = String(now) }
+            return refused
+        }
+    }
+
+    private func revoke(_ name: String) {
+        change {
+            let refused = await programs.revoke(name, routes: $0)
+            if refused == nil { status.say(String(localized: "\(name) can’t read your mail any more")) }
+            return refused
+        }
+    }
+}
+
+/// Letting a program in: its name, the accounts it may read, and then its token, this once.
+struct ProgramForm: View {
+    let programs: LetInPrograms
+    let accounts: [String]
+    let routes: (any RouteCaller)?
+    let done: () -> Void
+    @State private var draft: ProgramDraft
+    @State private var token: ProgramToken?
+    @State private var copied = false
+    @State private var problem: String?
+    @Environment(\.meadow) private var meadow
+
+    /// `token`: the one it shows, as a test opens it.
+    init(programs: LetInPrograms, accounts: [String], routes: (any RouteCaller)?, token: ProgramToken? = nil,
+         done: @escaping () -> Void)
+    {
+        self.programs = programs
+        self.accounts = accounts
+        self.routes = routes
+        self.done = done
+        _draft = State(initialValue: ProgramDraft(accounts: accounts))
+        _token = State(initialValue: token)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let token {
+                given(token)
+            } else {
+                form
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
+        .background { ComposePaper() }
+        .presentationBackground { ComposePaper() }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text)
+            .font(.meadow(.display, 18, .bold))
+            .foregroundStyle(meadow.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var form: some View {
+        title(String(localized: "Add a program"))
+        TextField("Name", text: $draft.name, prompt: Text("my-agent"))
+            .labelsHidden()
+            .meadowComposeField()
+            .accessibilityLabel("Name")
+        SettingHelp(String(localized: "A name to know it by: lowercase letters, digits and hyphens."))
+        VStack(alignment: .leading, spacing: 8) {
+            Text("It may read")
+                .font(.meadow(.ui, 14, .semibold))
+                .foregroundStyle(meadow.ink)
+            ForEach(accounts, id: \.self) { address in
+                Toggle(address, isOn: Binding(get: { draft.accounts.contains(address) }, set: { on in
+                    if on { draft.accounts.insert(address) } else { draft.accounts.remove(address) }
+                }))
+            }
+            MeadowPopRule()
+            Toggle("Their Trash too", isOn: $draft.trash)
+            SettingHelp(String(localized: "For a program that must hear of mail even when it was deleted first."))
+        }
+        .toggleStyle(.checkbox)
+        .font(.meadow(.ui, 13.5))
+        .foregroundStyle(meadow.ink)
+        if let problem {
+            Text(problem)
+                .font(.meadow(.ui, 12.5, .semibold))
+                .foregroundStyle(meadow.rust)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        HStack(spacing: 8) {
+            Spacer()
+            Button("Cancel", action: done)
+                .meadowButton()
+                .keyboardShortcut(.cancelAction)
+            Button("Add") { add() }
+                .meadowButton(.primary)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!draft.ready || programs.working)
+        }
+        .padding(.top, 4)
+    }
+
+    /// The token is copied, never drawn: a screen may be shared.
+    @ViewBuilder private func given(_ token: ProgramToken) -> some View {
+        title(String(localized: "\(token.program) can read your mail"))
+        SettingHelp(String(localized: """
+            Give it this address, and its token as a bearer token. MailMind keeps no copy of the token: copy it now, \
+            and keep it where you keep passwords.
+            """))
+        if let state = programs.state {
+            Text(state.url)
+                .font(.meadow(.mono, 13))
+                .foregroundStyle(meadow.ink)
+                .textSelection(.enabled)
+            if !state.on {
+                SettingHelp(String(localized: "Programs aren’t answered yet: turn on “Let programs read your mail”."))
+            }
+        }
+        HStack(spacing: 8) {
+            Button(copied ? "Token Copied" : "Copy Token") {
+                token.copy(to: AppSeams.pasteboard)
+                copied = true
+            }
+            .meadowButton(.primary)
+            Spacer()
+            Button("Done", action: done)
+                .meadowButton()
+                .keyboardShortcut(.cancelAction)
+        }
+        .padding(.top, 4)
+    }
+
+    private func add() {
+        guard let routes, draft.ready else { return }
+        Task {
+            switch await programs.add(draft, among: accounts, routes: routes) {
+            case .success(let given):
+                token = given
+                problem = nil
+            case .failure(let refused):
+                problem = refused.words
+            }
+        }
+    }
+}
+#endif

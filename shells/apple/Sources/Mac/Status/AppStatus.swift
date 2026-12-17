@@ -502,7 +502,7 @@ final class AppStatus {
 
 /// The tabs of Settings (⌘,), which the status opens at Accounts when one can't connect.
 enum SettingsTab: String, Hashable, Sendable {
-    case accounts, general, notifications, ai
+    case accounts, general, notifications, ai, programs
 }
 
 extension Notification.Name {

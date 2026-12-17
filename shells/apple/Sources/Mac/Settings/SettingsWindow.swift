@@ -90,13 +90,14 @@ struct SettingsLayout: View {
         case .general: GeneralPane(status: status)
         case .notifications: NotificationsPane(status: status)
         case .ai: AIPane(status: status)
+        case .programs: ProgramsPane(status: status)
         }
     }
 }
 
 extension SettingsTab {
     /// The places, in the order the list shows them.
-    static let order: [SettingsTab] = [.accounts, .general, .notifications, .ai]
+    static let order: [SettingsTab] = [.accounts, .general, .notifications, .ai, .programs]
 
     /// The place's name, as the list and the window's title say it.
     var title: String {
@@ -105,6 +106,7 @@ extension SettingsTab {
         case .general: String(localized: "General")
         case .notifications: String(localized: "Notifications")
         case .ai: String(localized: "AI")
+        case .programs: String(localized: "Programs")
         }
     }
 
@@ -115,6 +117,7 @@ extension SettingsTab {
         case .general: String(localized: "Adjust appearance, sending, keyboard shortcuts and startup.")
         case .notifications: String(localized: "Choose which mail can send a notification and set your quiet hours.")
         case .ai: String(localized: "Choose a provider for briefs, summaries and drafts, and set a daily spending limit.")
+        case .programs: String(localized: "Choose which programs and agents on this Mac may read your mail.")
         }
     }
 
@@ -124,6 +127,7 @@ extension SettingsTab {
         case .general: .sliders
         case .notifications: .bell
         case .ai: .wind
+        case .programs: .key
         }
     }
 }
