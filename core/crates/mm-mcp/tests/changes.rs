@@ -140,10 +140,12 @@ fn a_process_that_changes_no_mail_writes_and_undoes_nothing() {
     for refused in [
         reads.write(&world.watcher, &of(&[ADA]), &letter("two"), None).map(drop),
         reads.delete(&world.watcher, &of(&[ADA]), 1),
-        reads.undo(1),
     ] {
         assert!(said(refused.unwrap_err()).contains("only reads mail"));
     }
-    assert_eq!(reads.listed().unwrap().len(), 1);
+    let refused = said(reads.undo(1).unwrap_err());
+    assert_eq!(refused, "This MailMind only reads mail, so it can\u{2019}t delete the draft.");
+    let listed = reads.listed().unwrap();
+    assert!(listed.len() == 1 && !listed[0].undoable, "shown, with no undo that would be refused");
     assert_eq!(world.desk.drafts.lock().unwrap().len(), 1);
 }

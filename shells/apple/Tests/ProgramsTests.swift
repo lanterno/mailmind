@@ -197,7 +197,7 @@ final class ProgramsTests: XCTestCase {
         let allowed = await programs.allow("watcher", drafts: true, routes: core)
         XCTAssertEqual(allowed, "There is no program of that name.")
         let undone = await programs.undo(Self.change(1), routes: core)
-        XCTAssertEqual(undone, "That draft is no longer there.")
+        XCTAssertEqual(undone, "This MailMind only reads mail, so it can’t delete the draft.", "it was opened to sync nothing")
         var draft = ProgramDraft()
         draft.name = "watcher"
         draft.accounts = ["ada@example.test"]
