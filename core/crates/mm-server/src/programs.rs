@@ -21,9 +21,9 @@ use mm_kernel::log::{self, Field};
 use mm_kernel::seams::{Clock, Secret};
 use mm_kernel::when;
 use mm_mcp::changes::Shown;
-use mm_mcp::consumers::{Consumers, New};
+use mm_mcp::consumers::{Consumers, May, New, Permission};
 use mm_mcp::door::{Choice, Door};
-use mm_mcp::ports::CallTrail;
+use mm_mcp::ports::{CallTrail, Made};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::task::{AbortHandle, JoinSet};
@@ -147,9 +147,8 @@ impl Programs {
         let open = self.standing().listening.as_ref().is_some_and(|at| at.open.load(Ordering::SeqCst));
         let last = self.trail.last_calls()?;
         let programs = self.mcp.consumers.all()?.into_iter().map(|one| {
-            json!({"name": one.name, "accounts": one.accounts, "trash": one.trash, "drafts": one.drafts,
-                   "created": one.created,
-                   "last_asked": last.get(&one.id)})
+            json!({"name": one.name, "accounts": one.accounts, "trash": one.trash, "drafts": one.may.drafts,
+                   "marks": one.may.marks, "created": one.created, "last_asked": last.get(&one.id)})
         });
         Ok(json!({
             "on": choice.on,
@@ -184,16 +183,16 @@ impl Programs {
     }
 
     /// Let a program in: its token, which is shown to the person this once and kept as its digest alone.
-    pub fn add(&self, name: &str, accounts: &[String], trash: bool, drafts: bool) -> Result<Secret, Failure> {
+    pub fn add(&self, name: &str, accounts: &[String], trash: bool, may: May) -> Result<Secret, Failure> {
         let accounts = known(&self.directory, accounts)?;
         let drawn = Drawn::new()?;
-        drawn.admit(&self.mcp.consumers, &*self.clock, name, &accounts, trash, drafts)?;
+        drawn.admit(&self.mcp.consumers, &*self.clock, name, &accounts, trash, may)?;
         Ok(drawn.token)
     }
 
-    /// Let one write drafts, or no longer, from its next request.
-    pub fn allow(&self, name: &str, drafts: bool) -> Result<(), Failure> {
-        if self.mcp.consumers.allow_drafts(name, drafts)? {
+    /// Give one each of these permissions, or take it back, from its next request.
+    pub fn allow(&self, name: &str, asked: &[(Permission, bool)]) -> Result<(), Failure> {
+        if self.mcp.consumers.allow(name, asked)? {
             return Ok(());
         }
         Err(Problem::not_found(NO_SUCH).into())
@@ -201,22 +200,39 @@ impl Programs {
 
     /// What programs changed, as `/api/programs/changes` answers it (`ProgramChanges`).
     pub fn changes(&self) -> Result<Value, Failure> {
-        let shown = self.mcp.changes.listed()?.into_iter().map(|Shown { change, undoable }| {
-            let draft = change.draft.as_ref();
-            json!({
-                "id": change.id,
-                "program": change.name,
-                "account": change.account,
-                "at": change.at,
-                "subject": draft.and_then(|draft| draft.subject.as_deref()),
-                "standing": draft.map_or("gone", |draft| if draft.changed { "changed" } else { "kept" }),
-                "undoable": undoable,
-            })
+        let shown = self.mcp.changes.listed()?.into_iter().map(|Shown { change, standing, undoable }| {
+            let mut one = match &change.made {
+                Made::Draft(draft) => json!({
+                    "kind": "draft",
+                    "subject": draft.as_ref().and_then(|draft| draft.subject.as_deref()),
+                    "messages": null,
+                    "read": null,
+                    "starred": null,
+                }),
+                Made::Marks(marks) => json!({
+                    "kind": "marks",
+                    // Of one message alone: many have none between them.
+                    "subject": match &marks[..] {
+                        [one] => one.now.as_ref().and_then(|now| now.subject.as_deref()),
+                        _ => None,
+                    },
+                    "messages": marks.len(),
+                    "read": marks.iter().find_map(|one| one.mark.read),
+                    "starred": marks.iter().find_map(|one| one.mark.starred),
+                }),
+            };
+            one["id"] = json!(change.id);
+            one["program"] = json!(change.name);
+            one["account"] = json!(change.account);
+            one["at"] = json!(change.at);
+            one["standing"] = json!(standing.word());
+            one["undoable"] = json!(undoable);
+            one
         });
         Ok(json!({"changes": shown.collect::<Vec<_>>()}))
     }
 
-    /// Undo one of them: the draft it wrote is deleted.
+    /// Undo one of them: the draft it wrote is deleted, the messages it marked are as they were.
     pub fn undo(&self, id: i64) -> Result<(), Failure> {
         self.mcp.changes.undo(id)
     }
@@ -321,9 +337,9 @@ impl Drawn {
         name: &str,
         accounts: &[String],
         trash: bool,
-        drafts: bool,
+        may: May,
     ) -> Result<(), Failure> {
         let created = when::iso(clock.now());
-        consumers.add(&New { id: &self.id, name, token: &self.token, accounts, trash, drafts, created: &created })
+        consumers.add(&New { id: &self.id, name, token: &self.token, accounts, trash, may, created: &created })
     }
 }

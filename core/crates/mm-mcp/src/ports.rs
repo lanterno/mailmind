@@ -42,6 +42,8 @@ pub struct Header {
     pub draft: bool,
     pub junk: bool,
     pub has_attachments: bool,
+    /// This copy is on its way out, by a move its server hasn't had yet.
+    pub leaving: bool,
     pub thread: Option<String>,
 }
 
@@ -218,6 +220,22 @@ pub trait DraftBox: Send + Sync + fmt::Debug {
     fn discard(&self, id: i64, version: i64) -> Result<(), Failure>;
 }
 
+/// What marking a message changes: its message, by its key, and each flag that will be another than it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mark {
+    pub account: String,
+    pub message: i64,
+    pub read: Option<bool>,
+    pub starred: Option<bool>,
+}
+
+/// The person's messages, as a program marks them.
+pub trait MarkBox: Send + Sync + fmt::Debug {
+    /// Make each of `marks`, shown at once and left for its server, or none where one can't be kept. A message that
+    /// is there no more, or on its way out, is passed over.
+    fn mark(&self, marks: &[Mark]) -> Result<(), Failure>;
+}
+
 /// A change about to be made.
 #[derive(Clone, Copy, Debug)]
 pub struct NewChange<'a> {
@@ -228,10 +246,38 @@ pub struct NewChange<'a> {
     pub account: &'a str,
     /// The change that first made what this one changes.
     pub origin: Option<i64>,
+    pub mark: Option<&'a Mark>,
     pub at: &'a str,
 }
 
-/// What a program changed, at its newest change: a draft saved three times is one.
+/// What a program marked, and the message as it is now, None once it is there no more.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Marked {
+    pub mark: Mark,
+    pub now: Option<Held>,
+}
+
+/// A message as it is now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Held {
+    pub read: bool,
+    pub starred: bool,
+    /// It is on its way out.
+    pub leaving: bool,
+    pub subject: Option<String>,
+}
+
+/// What a change was, as it stands now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Made {
+    /// A draft, None once it was sent or deleted.
+    Draft(Option<DraftNow>),
+    /// The messages of one account it marked in one request.
+    Marks(Vec<Marked>),
+}
+
+/// What a program changed, at its newest change: a draft saved three times is one, and so are the messages of an
+/// account marked together.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Changed {
     /// The number of its first change.
@@ -239,15 +285,21 @@ pub struct Changed {
     pub name: String,
     pub account: String,
     pub at: String,
-    /// The draft, None once it was sent or deleted.
-    pub draft: Option<DraftNow>,
+    pub made: Made,
 }
 
 /// The record of what programs changed, apart from what anybody called.
 pub trait ChangeRecord: Send + Sync + fmt::Debug {
-    /// Record `change` and give its number; None, and nothing recorded, where its program has made `most` since `hour`.
-    /// What is older than `oldest` is let go, but for the record of a draft still there.
-    fn begin(&self, change: &NewChange<'_>, hour: &str, most: usize, oldest: &str) -> Result<Option<i64>, Fault>;
+    /// Record `changes`, all of one program, and give their numbers; None, and nothing recorded, where they would be
+    /// more than `most` since `hour`. Those that mark messages of one account are one to the person, under the number of
+    /// its first. What is older than `oldest` is let go, but for the record of a draft still there.
+    fn begin(
+        &self,
+        changes: &[NewChange<'_>],
+        hour: &str,
+        most: usize,
+        oldest: &str,
+    ) -> Result<Option<Vec<i64>>, Fault>;
     /// The change numbered `id` wasn't made: its record goes, unless a draft carries it after all.
     fn not_made(&self, id: i64) -> Result<(), Fault>;
     /// The draft `id`, where `program` wrote it and it is there.

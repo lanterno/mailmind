@@ -1,13 +1,14 @@
 //! `mailmind-server mcp …`: which programs may read mail over MCP (`mcp_door`), kept by hand.
 //!
-//! - `add NAME --account ADDRESS… [--trash] [--drafts] --to FILE`: a new one, which may read the accounts named and no
+//! - `add NAME --account ADDRESS… [--trash] [--drafts] [--marks] --to FILE`: a new one, which may read the accounts named and no
 //!   other. Its token is written to FILE, which must not be there yet and which its owner alone can read, and is shown
 //!   nowhere: MailMind keeps only its digest, so a token lost is replaced by revoking its program and adding it again.
 //!   With `--trash` those accounts' Trash is synced too, so it hears of mail that was deleted. With `--drafts` it may write
-//!   drafts in them, where the server that answers it changes mail: `mcp serve` doesn't.
-//! - `allow NAME drafts` and `disallow NAME drafts`: one let write drafts, or no longer, from its next request.
-//! - `changes`: the drafts programs wrote in the last 30 days, and how each stands.
-//! - `list`: each one, the accounts it may read, whether it may write drafts, and when it last asked anything.
+//!   drafts in them, and with `--marks` mark their messages, where the server that answers it changes mail: `mcp serve`
+//!   doesn't.
+//! - `allow NAME drafts|marks` and `disallow NAME drafts|marks`: one let do that, or no longer, from its next request.
+//! - `changes`: what programs changed in the last 30 days, and how each stands.
+//! - `list`: each one, the accounts it may read, what else it may do, and when it last asked anything.
 //! - `revoke NAME`: one that may ask no more, from its next request.
 //! - `serve [PORT]`: the server for those programs alone, with no page, for while no app is open. `main` runs it
 //!   (`Mode::Programs`).
@@ -25,9 +26,9 @@ use std::sync::Arc;
 use mm_accounts::Directory;
 use mm_kernel::errors::Failure;
 use mm_kernel::seams::Clock;
-use mm_mcp::changes::{Changes, Shown};
-use mm_mcp::consumers::Consumers;
-use mm_mcp::ports::CallTrail;
+use mm_mcp::changes::{Changes, Shown, Standing};
+use mm_mcp::consumers::{Consumers, May, Permission};
+use mm_mcp::ports::{CallTrail, Made, Marked};
 use mm_store::mcp::McpRecords;
 use mm_store::{ConfigFile, Database, schema};
 
@@ -45,8 +46,8 @@ pub fn serves(args: &[String], usual: u16) -> Option<u16> {
 }
 
 const USAGE: &str = "usage: mailmind-server mcp add NAME --account ADDRESS [--account ADDRESS…] [--trash] [--drafts] \
-                     --to FILE, mailmind-server mcp allow NAME drafts, mailmind-server mcp disallow NAME drafts, \
-                     mailmind-server mcp list, mailmind-server mcp changes, mailmind-server mcp revoke NAME, or \
+                     [--marks] --to FILE, mailmind-server mcp allow NAME drafts|marks, mailmind-server mcp disallow \
+                     NAME drafts|marks, mailmind-server mcp list, mailmind-server mcp changes, mailmind-server mcp revoke NAME, or \
                      mailmind-server mcp serve [PORT]";
 
 /// Why nothing was done.
@@ -93,8 +94,8 @@ pub fn main(args: &[String]) -> ExitCode {
 
 /// A command as asked.
 enum Asked {
-    Add { name: String, accounts: Vec<String>, trash: bool, drafts: bool, to: PathBuf },
-    Allow { name: String, drafts: bool },
+    Add { name: String, accounts: Vec<String>, trash: bool, may: May, to: PathBuf },
+    Allow { name: String, permission: Permission, on: bool },
     Changes,
     List,
     Revoke(String),
@@ -105,23 +106,25 @@ fn asked(args: &[String]) -> Option<Asked> {
     match words[..] {
         ["list"] => Some(Asked::List),
         ["changes"] => Some(Asked::Changes),
-        [word @ ("allow" | "disallow"), name, "drafts"] => {
-            Some(Asked::Allow { name: name.to_owned(), drafts: word == "allow" })
+        [word @ ("allow" | "disallow"), name, permission] => {
+            let permission = Permission::named(permission)?;
+            Some(Asked::Allow { name: name.to_owned(), permission, on: word == "allow" })
         }
         ["revoke", name] => Some(Asked::Revoke(name.to_owned())),
         ["add", name, ref rest @ ..] if !name.starts_with('-') => {
-            let (mut accounts, mut trash, mut drafts, mut to) = (Vec::new(), false, false, None);
+            let (mut accounts, mut trash, mut may, mut to) = (Vec::new(), false, May::default(), None);
             let mut rest = rest.iter();
             while let Some(flag) = rest.next() {
                 match *flag {
                     "--trash" if !trash => trash = true,
-                    "--drafts" if !drafts => drafts = true,
+                    "--drafts" if !may.drafts => may.drafts = true,
+                    "--marks" if !may.marks => may.marks = true,
                     "--account" => accounts.push((*rest.next()?).to_owned()),
                     "--to" if to.is_none() => to = Some(PathBuf::from(rest.next()?)),
                     _ => return None,
                 }
             }
-            Some(Asked::Add { name: name.to_owned(), accounts, trash, drafts, to: to? })
+            Some(Asked::Add { name: name.to_owned(), accounts, trash, may, to: to? })
                 .filter(|asked| matches!(asked, Asked::Add { accounts, .. } if !accounts.is_empty()))
         }
         _ => None,
@@ -159,11 +162,17 @@ pub fn run(
     match asked {
         Asked::List => list(&consumers, &*records, say),
         Asked::Changes => changes(&Changes::new(records, None, seams.clock.clone()), say),
-        Asked::Allow { name, drafts } => {
-            if !consumers.allow_drafts(&name, drafts).map_err(said)? {
+        Asked::Allow { name, permission, on } => {
+            if !consumers.allow(&name, &[(permission, on)]).map_err(said)? {
                 return Err(cannot(NONE));
             }
-            say(&format!("{name} {}.", if drafts { "may write drafts" } else { "may write no drafts now" }));
+            let now = match (permission, on) {
+                (Permission::Drafts, true) => "may write drafts",
+                (Permission::Drafts, false) => "may write no drafts now",
+                (Permission::Marks, true) => "may mark messages read and starred",
+                (Permission::Marks, false) => "may mark no messages now",
+            };
+            say(&format!("{name} {now}."));
             Ok(())
         }
         Asked::Revoke(name) => {
@@ -173,7 +182,7 @@ pub fn run(
             say(&format!("Revoked {name}: its token opens nothing now."));
             Ok(())
         }
-        Asked::Add { name, accounts, trash, drafts, to } => {
+        Asked::Add { name, accounts, trash, may, to } => {
             let config = Arc::new(ConfigFile::new(settings.config(), seams.outside.clone()));
             let directory = Directory::new(config, seams.keychain.clone(), seams.clock.clone());
             let accounts = crate::programs::known(&directory, &accounts).map_err(|failure| match failure {
@@ -181,7 +190,7 @@ pub fn run(
                 Failure::Fault(_) => cannot("mailmind.config.json can't be read"),
             })?;
             seams.outside.open(&to).map_err(|_| cannot("the token's file can't be written"))?;
-            let new = Adding { name: &name, accounts: &accounts, trash, drafts };
+            let new = Adding { name: &name, accounts: &accounts, trash, may };
             add(&consumers, &*seams.clock, &new, &to)?;
             say(&format!("Added {name}: it may read {}. Its token is in {}.", accounts.join(", "), to.display()));
             if !environment.mcp() {
@@ -207,7 +216,7 @@ struct Adding<'a> {
     name: &'a str,
     accounts: &'a [String],
     trash: bool,
-    drafts: bool,
+    may: May,
 }
 
 /// The token is on the disk before anyone may use it, and gone again where its program couldn't be added.
@@ -218,7 +227,7 @@ fn add(consumers: &Consumers, clock: &dyn Clock, new: &Adding<'_>, to: &Path) ->
         std::io::ErrorKind::AlreadyExists => cannot("the token's file is there already: name a new one"),
         _ => cannot("the token's file can't be written"),
     })?;
-    drawn.admit(consumers, clock, new.name, new.accounts, new.trash, new.drafts).map_err(|failure| {
+    drawn.admit(consumers, clock, new.name, new.accounts, new.trash, new.may).map_err(|failure| {
         let _ = std::fs::remove_file(to);
         said(failure)
     })
@@ -234,9 +243,14 @@ fn list(consumers: &Consumers, trail: &dyn CallTrail, say: &mut dyn FnMut(&str))
     for one in all {
         let reads = if one.accounts.is_empty() { "no account".to_owned() } else { one.accounts.join(", ") };
         let trash = if one.trash { ", with their Trash" } else { "" };
-        let drafts = if one.drafts { " and may write drafts" } else { "" };
+        let may = match (one.may.drafts, one.may.marks) {
+            (false, false) => "",
+            (true, false) => " and may write drafts",
+            (false, true) => " and may mark messages",
+            (true, true) => " and may write drafts and mark messages",
+        };
         let asked = last.get(&one.id).map_or("never in the last 30 days".to_owned(), |at| format!("last at {at}"));
-        say(&format!("{}: reads {reads}{trash}{drafts}; added {}; asked {asked}", one.name, one.created));
+        say(&format!("{}: reads {reads}{trash}{may}; added {}; asked {asked}", one.name, one.created));
     }
     Ok(())
 }
@@ -244,16 +258,39 @@ fn list(consumers: &Consumers, trail: &dyn CallTrail, say: &mut dyn FnMut(&str))
 fn changes(changes: &Changes, say: &mut dyn FnMut(&str)) -> Result<(), Refused> {
     let listed = changes.listed().map_err(|fault| said(fault.into()))?;
     if listed.is_empty() {
-        say("No program has written a draft in the last 30 days.");
+        say("No program has changed anything in the last 30 days.");
         return Ok(());
     }
-    for Shown { change, .. } in listed {
-        let stands = match &change.draft {
-            None => "sent or deleted since",
-            Some(draft) if draft.changed => "in Drafts, changed by you since",
-            Some(_) => "in Drafts, as it left it",
+    for Shown { change, standing, .. } in listed {
+        let (did, stands) = match &change.made {
+            Made::Draft(_) => (
+                "wrote a draft".to_owned(),
+                match standing {
+                    Standing::Gone => "sent or deleted since",
+                    Standing::Changed => "in Drafts, changed by you since",
+                    Standing::Kept => "in Drafts, as it left it",
+                },
+            ),
+            Made::Marks(marks) => (
+                marked(marks),
+                match standing {
+                    Standing::Gone => "gone since",
+                    Standing::Changed => "marked again or undone since",
+                    Standing::Kept => "as it left them",
+                },
+            ),
         };
-        say(&format!("{}: {} wrote a draft in {}; {stands}", change.at, change.name, change.account));
+        say(&format!("{}: {} {did} in {}; {stands}", change.at, change.name, change.account));
     }
     Ok(())
+}
+
+/// What marking these messages did, in words.
+fn marked(marks: &[Marked]) -> String {
+    let many = if marks.len() == 1 { "a message".to_owned() } else { format!("{} messages", marks.len()) };
+    let read = marks.iter().find_map(|one| one.mark.read).map(|read| if read { "read" } else { "unread" });
+    let starred =
+        marks.iter().find_map(|one| one.mark.starred).map(|starred| if starred { "starred" } else { "not starred" });
+    let how: Vec<&str> = read.into_iter().chain(starred).collect();
+    format!("marked {many} {}", how.join(" and "))
 }

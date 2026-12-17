@@ -2,7 +2,7 @@
 //! search's own grammar and the Mailbox's body fetch; who may call them; and the accounts' Trash synced where a
 //! consumer needs it.
 //!
-//! What a program writes, its drafts, is `mcp_drafts`'s. A read here changes nothing. A message is never opened as the
+//! The drafts a program writes are `mcp_drafts`'s, and the messages it marks `mcp_marks`'s. A read here changes nothing. A message is never opened as the
 //! reader opens one (`Bodies::message_body`), which takes a draft in hand; its body is fetched as a prefetch does, from a
 //! folder opened read-only, which marks nothing read.
 
@@ -23,10 +23,10 @@ use mm_kernel::zone::Zone;
 use mm_mailbox::bodies::failure_of;
 use mm_mailbox::folders::Folders;
 use mm_mailbox::ports::BodyFetch;
-use mm_mcp::changes::Changes;
+use mm_mcp::changes::{Changes, Hands};
 use mm_mcp::consumers::Consumers;
 use mm_mcp::door::Door;
-use mm_mcp::ports::{Account, DraftBox, File, Found, Mail, Opened, StoredMail};
+use mm_mcp::ports::{Account, File, Found, Mail, Opened, StoredMail};
 use mm_mcp::protocol::Protocol;
 use mm_mcp::tools::Tools;
 use mm_store::Database;
@@ -63,8 +63,8 @@ pub(crate) struct McpParts {
     pub fetch: Arc<dyn BodyFetch>,
     pub clock: Arc<dyn Clock>,
     pub zone: Arc<dyn Zone>,
-    /// Where a program's drafts go: None in a process that changes no mail.
-    pub drafts: Option<Arc<dyn DraftBox>>,
+    /// Where what a program changes is made: None in a process that changes no mail.
+    pub hands: Option<Hands>,
 }
 
 /// Who may call the tools, as the database keeps them.
@@ -79,9 +79,9 @@ pub(crate) fn door(database: &Arc<Database>, clock: &Arc<dyn Clock>) -> Door {
 
 impl Mcp {
     pub(crate) fn assemble(parts: McpParts, consumers: Arc<Consumers>) -> Mcp {
-        let McpParts { database, directory, folders, fetch, clock, zone, drafts } = parts;
+        let McpParts { database, directory, folders, fetch, clock, zone, hands } = parts;
         let trail = Arc::new(McpRecords::new(database.clone(), clock.clone()));
-        let changes = Arc::new(Changes::new(trail.clone(), drafts, clock));
+        let changes = Arc::new(Changes::new(trail.clone(), hands, clock));
         let roles = ServedRoles { listed: ListedRoles(folders), directory: directory.clone() };
         let mail = Arc::new(ServedMail { database, directory, fetch, fetches: Fetches::default(), roles, zone });
         Mcp {

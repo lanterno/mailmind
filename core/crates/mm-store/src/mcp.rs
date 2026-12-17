@@ -16,10 +16,10 @@ use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::when;
 use mm_mcp::arrivals::witness;
-use mm_mcp::changes::{KEY, key};
+use mm_mcp::changes::{KEY, MARK, key};
 use mm_mcp::ports::{
-    CallTrail, ChangeRecord, Changed, ConsumerDocument, DoorDocument, DraftNow, FolderSync, Found, Header, NewChange,
-    Said, Scan, Scanned, Slot, StoredMail,
+    CallTrail, ChangeRecord, Changed, ConsumerDocument, DoorDocument, DraftNow, FolderSync, Found, Header, Held, Made,
+    Mark, Marked, NewChange, Said, Scan, Scanned, Slot, StoredMail,
 };
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
@@ -46,7 +46,7 @@ const COPY_ORDER: &str = "pending_removal IS NULL DESC, folder='INBOX' DESC, pk 
 /// What a header is read from, of `messages m`.
 const COLUMNS: &str = "m.pk, m.message_key, m.account, m.folder, m.from_name, m.from_addr, m.recipients, m.subject, \
                        m.date_iso, m.ts, m.snippet, m.message_id, m.seen, m.flagged, m.answered, m.draft, m.is_junk, \
-                       m.has_attach, m.thread_id";
+                       m.has_attach, m.pending_removal, m.thread_id";
 
 fn header(r: &Row<'_>) -> rusqlite::Result<Header> {
     let on = |column: &str| r.get::<_, Option<i64>>(column).map(|value| value.unwrap_or(0) != 0);
@@ -68,6 +68,7 @@ fn header(r: &Row<'_>) -> rusqlite::Result<Header> {
         draft: on("draft")?,
         junk: on("is_junk")?,
         has_attachments: on("has_attach")?,
+        leaving: r.get::<_, Option<i64>>("pending_removal")?.is_some(),
         thread: r.get("thread_id")?,
     })
 }
@@ -373,29 +374,67 @@ fn draft_now(r: &Row<'_>) -> rusqlite::Result<Option<DraftNow>> {
     }))
 }
 
-/// Each first change that `chosen` picks, with its newest change's time and its draft, the newest first.
+/// The messages marked under the change numbered `first`, each as the copy that stands for it is now.
+fn marked(c: &Connection, first: i64) -> rusqlite::Result<Vec<Marked>> {
+    let sql = format!(
+        "SELECT c.account, c.message_key, c.seen AS made_seen, c.flagged AS made_flagged, m.pk, m.seen, m.flagged, \
+         m.pending_removal, m.subject FROM program_changes c LEFT JOIN messages m ON m.pk = (SELECT pk FROM messages \
+         WHERE message_key=c.message_key AND account=c.account ORDER BY {COPY_ORDER} LIMIT 1) \
+         WHERE (c.id=?1 OR c.origin=?1) AND c.message_key IS NOT NULL ORDER BY c.id"
+    );
+    c.prepare_cached(&sql)?
+        .query_map([first], |r| {
+            let on = |column: &str| r.get::<_, Option<i64>>(column).map(|value| value.map(|value| value != 0));
+            let now = match r.get::<_, Option<i64>>("pk")? {
+                None => None,
+                Some(_) => Some(Held {
+                    read: on("seen")?.unwrap_or(false),
+                    starred: on("flagged")?.unwrap_or(false),
+                    leaving: r.get::<_, Option<i64>>("pending_removal")?.is_some(),
+                    subject: r.get("subject")?,
+                }),
+            };
+            let mark = Mark {
+                account: r.get("account")?,
+                message: r.get("message_key")?,
+                read: on("made_seen")?,
+                starred: on("made_flagged")?,
+            };
+            Ok(Marked { mark, now })
+        })?
+        .collect()
+}
+
+/// Each first change that `chosen` picks, with its newest change's time and what it made, the newest first.
 fn changed(c: &Connection, chosen: &str, given: &[&dyn rusqlite::ToSql]) -> rusqlite::Result<Vec<Changed>> {
     let sql = format!(
-        "SELECT c.name, c.account, n.newest, n.last, {DRAFT_COLUMNS} FROM \
+        "SELECT c.name, c.kind, c.account, n.newest, n.last, {DRAFT_COLUMNS} FROM \
          (SELECT COALESCE(origin, id) AS first, MAX(at) AS newest, MAX(id) AS last FROM program_changes GROUP BY 1) n \
          JOIN program_changes c ON c.id = n.first LEFT JOIN drafts d ON {} WHERE {chosen}",
         its_draft()
     );
     c.prepare(&sql)?
         .query_map(given, |r| {
-            Ok(Changed {
-                id: r.get("origin")?,
-                name: r.get("name")?,
-                account: r.get("account")?,
-                at: r.get("newest")?,
-                draft: draft_now(r)?,
-            })
+            let id = r.get("origin")?;
+            let made = if r.get::<_, String>("kind")? == MARK {
+                Made::Marks(marked(c, id)?)
+            } else {
+                Made::Draft(draft_now(r)?)
+            };
+            Ok(Changed { id, name: r.get("name")?, account: r.get("account")?, at: r.get("newest")?, made })
         })?
         .collect()
 }
 
 impl ChangeRecord for McpRecords {
-    fn begin(&self, change: &NewChange<'_>, hour: &str, most: usize, oldest: &str) -> Result<Option<i64>, Fault> {
+    fn begin(
+        &self,
+        changes: &[NewChange<'_>],
+        hour: &str,
+        most: usize,
+        oldest: &str,
+    ) -> Result<Option<Vec<i64>>, Fault> {
+        let Some(program) = changes.first().map(|change| change.program) else { return Ok(Some(Vec::new())) };
         self.database.write(|c| {
             let drafts = its_draft();
             // A change goes with the first one of its draft, or that would be listed no more.
@@ -409,17 +448,38 @@ impl ChangeRecord for McpRecords {
             )?;
             let made: i64 = c.query_row(
                 "SELECT COUNT(*) FROM program_changes WHERE program=? AND at>?",
-                params![change.program, hour],
+                params![program, hour],
                 |r| r.get(0),
             )?;
-            if usize::try_from(made).unwrap_or(0) >= most {
+            if usize::try_from(made).unwrap_or(0) + changes.len() > most {
                 return Ok(None);
             }
-            c.execute(
-                "INSERT INTO program_changes(program, name, kind, account, origin, at) VALUES(?,?,?,?,?,?)",
-                params![change.program, change.name, change.kind, change.account, change.origin, change.at],
-            )?;
-            Ok(Some(c.last_insert_rowid()))
+            let mut ids = Vec::with_capacity(changes.len());
+            // The first of each account's, which stands for the rest of them.
+            let mut firsts: HashMap<&str, i64> = HashMap::new();
+            for change in changes {
+                let origin = change.origin.or_else(|| firsts.get(change.account).copied());
+                let mark = change.mark;
+                c.prepare_cached(
+                    "INSERT INTO program_changes(program, name, kind, account, origin, at, message_key, seen, flagged) \
+                     VALUES(?,?,?,?,?,?,?,?,?)",
+                )?
+                .execute(params![
+                    change.program,
+                    change.name,
+                    change.kind,
+                    change.account,
+                    origin,
+                    change.at,
+                    mark.map(|mark| mark.message),
+                    mark.and_then(|mark| mark.read),
+                    mark.and_then(|mark| mark.starred),
+                ])?;
+                let id = c.last_insert_rowid();
+                firsts.entry(change.account).or_insert(id);
+                ids.push(id);
+            }
+            Ok(Some(ids))
         })
     }
 

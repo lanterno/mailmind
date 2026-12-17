@@ -116,6 +116,7 @@ mod backfill_wiring;
 pub mod mcp_command;
 pub mod mcp_door;
 mod mcp_drafts;
+mod mcp_marks;
 pub mod mcp_wiring;
 pub mod programs;
 

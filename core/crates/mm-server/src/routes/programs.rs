@@ -1,5 +1,5 @@
 //! The programs that read mail over MCP, as the Mac app's Settings show and change them: whether they are answered and
-//! at which port, which there are, one let in or out or let write drafts, and what they wrote, to be undone.
+//! at which port, which there are, one let in or out or let do more, and what they changed, to be undone.
 //!
 //! They are asked only of an app that opens no port of its own (`App::programs`). A page is served by an app that has
 //! none, so nothing in a browser can let a program in: there they answer that there is nothing here.
@@ -12,6 +12,7 @@ use axum::extract::{Request, State};
 use axum::http::{Method, Response, Uri};
 use axum::routing::{get, post};
 use mm_kernel::errors::{Failure, Problem};
+use mm_mcp::consumers::{May, Permission};
 use serde_json::Value;
 
 use crate::app::App;
@@ -81,23 +82,37 @@ async fn add(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
     let read = |body: &Fields| {
         let text = |value: &Value| value.as_str().map(str::to_owned).ok_or_else(Problem::bad_request);
         let accounts = body.values("accounts")?.unwrap_or_default().iter().map(text).collect::<Result<Vec<_>, _>>()?;
-        let on = |name: &str| body.flag(name).map(|on| on.unwrap_or(false));
-        Ok((body.required_text("name")?.to_owned(), accounts, on("trash")?, on("drafts")?))
+        let trash = body.flag("trash")?.unwrap_or(false);
+        let mut may = May::default();
+        permissions(body)?.iter().for_each(|(permission, on)| may.set(*permission, *on));
+        Ok((body.required_text("name")?.to_owned(), accounts, trash, may))
     };
-    changing(app, request, read, |programs, (name, accounts, trash, drafts)| {
-        let token = programs.add(&name, &accounts, trash, drafts)?;
+    changing(app, request, read, |programs, (name, accounts, trash, may)| {
+        let token = programs.add(&name, &accounts, trash, may)?;
         Ok(Some(serde_json::json!({"name": name, "token": token.expose()})))
     })
     .await
 }
 
-/// Let one write drafts, or no longer (`ProgramAllowed`).
+/// Each permission `body` names, and whether it is given.
+fn permissions(body: &Fields) -> Result<Vec<(Permission, bool)>, Problem> {
+    let mut named = Vec::new();
+    for one in Permission::ALL {
+        named.extend(body.flag(one.word())?.map(|on| (one, on)));
+    }
+    Ok(named)
+}
+
+/// Let one do more than read, or no longer: what isn't named stays (`ProgramAllowed`).
 async fn allow(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
     let read = |body: &Fields| {
-        let drafts = body.flag("drafts")?.ok_or_else(Problem::bad_request)?;
-        Ok((body.required_text("name")?.to_owned(), drafts))
+        let asked = permissions(body)?;
+        if asked.is_empty() {
+            return Err(Problem::bad_request());
+        }
+        Ok((body.required_text("name")?.to_owned(), asked))
     };
-    changing(app, request, read, |programs, (name, drafts)| programs.allow(&name, drafts).map(|()| None)).await
+    changing(app, request, read, |programs, (name, asked)| programs.allow(&name, &asked).map(|()| None)).await
 }
 
 /// What programs changed, the newest first (`ProgramChanges`).

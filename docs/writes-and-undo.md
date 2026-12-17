@@ -450,7 +450,21 @@ local first, pushed, refused while a send holds it and kept apart by version as 
   draft is the person's from then on. A save that fails takes its record back.
 - It, or the person from Settings, deletes a draft with `Drafting::discard_as_seen`, which names the version it saw. One
   saved since then is left, as is one a send holds; the composer's own discard asks neither.
-- That deletion is the undo of what a program did, offered for a day where the process changes mail. It is no entry of the Undo a person has for their
-  own changes, so ⌘Z never takes back a program's, nor hides theirs behind one.
+- That deletion is the undo of what a program did, offered for a day where the process changes mail. It is no entry of the
+  Undo a person has for their own changes, so ⌘Z never takes back a program's, nor hides theirs behind one.
 - A record holds no word of the draft: its subject is read from the draft itself while it is there. It is let go 30 days
   after the draft's last change, or once the draft has gone if that is later.
+
+## Marks programs make
+
+A program let mark messages ([MCP](mcp.md#marking-messages)) goes through `MailCommands::queue_flags`
+(`mm_server::mcp_marks`): the rows change and the marks are queued in one block, shown at once, and the mailbox's worker
+sends them as it sends a person's. What is its own:
+
+- Each message is a row of `program_changes`, with its message key and only the flags this request changed, recorded before
+  anything is marked. The messages of one account in one request share the first one's number (`origin`), which is the one
+  line the person sees. Marking that fails takes its records back.
+- Undo keeps nothing of its own: it is worked out from the mail as it is now. A flag still as the program left it is turned
+  back, by the same command. One turned since, by anyone, is left, so undoing twice does nothing, and so is a message a
+  move is taking away. With none left to turn back, Undo is refused and the line says they were marked again.
+- As with drafts it is no entry of the person's Undo, and it is offered for a day.

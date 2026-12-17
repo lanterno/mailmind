@@ -72,7 +72,17 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration::new(53, m53_gentlemail_ids),
     Migration::new(54, m54_gentlemail_read),
     Migration::new(55, m55_program_changes),
+    Migration::new(56, m56_program_marks),
 ];
+
+/// Migration 56: a message a program marked, by its key, and what each flag was made, null for one the program left as
+/// it was. Messages marked together name the first of them as their origin, which is how they are listed as one.
+fn m56_program_marks(c: &Connection) -> rusqlite::Result<()> {
+    add_column(c, "program_changes", "message_key INTEGER")?;
+    add_column(c, "program_changes", "seen INTEGER")?;
+    add_column(c, "program_changes", "flagged INTEGER")?;
+    c.execute_batch("CREATE INDEX IF NOT EXISTS program_changes_origin ON program_changes(origin);")
+}
 
 /// Migration 55: what the programs a person let in over MCP have changed (`crate::mcp`), each change under a number no
 /// later one is given, since a draft carries the number it was saved under.

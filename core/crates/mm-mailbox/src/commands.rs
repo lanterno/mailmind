@@ -306,6 +306,22 @@ impl MailCommands {
         })
     }
 
+    /// Accept these flag changes for the worker, with no try a caller waits for: each shows on its row at once, all of
+    /// them or, where the store fails, none. A message that is gone, or on its way out, is passed over. A read-only
+    /// process refuses them (`READ_ONLY`) before anything is written.
+    pub fn queue_flags(&self, changes: &[(i64, Vec<(&str, bool)>)]) -> Result<(), Fault> {
+        self.refuse_writes()?;
+        let request = self.request_id(None);
+        command_ports::write(&*self.store, |tx| {
+            for (pk, flags) in changes {
+                if let Some(row) = tx.message(*pk)?.filter(|row| row.pending_removal.is_none()) {
+                    self.flag_command(tx, &row, flags, &request)?;
+                }
+            }
+            Ok(())
+        })
+    }
+
     // ── a try, and what settles it ──
 
     /// The local row a flag change is for: the one in the folder it was asked in, else the newest with its

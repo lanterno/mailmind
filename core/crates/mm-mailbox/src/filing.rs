@@ -325,6 +325,16 @@ impl Filing {
         }
     }
 
+    /// Flag changes another program asked for (`mm_server::mcp_marks`), left to the worker: what the lists show of
+    /// them is read again now, as it is when each reaches its server.
+    pub fn queue_flags(&self, changes: &[(i64, Vec<(&str, bool)>)]) -> Result<(), Fault> {
+        self.commands.queue_flags(changes)?;
+        self.invalidate();
+        self.flags_queued();
+        self.landed();
+        Ok(())
+    }
+
     /// A flag change, through the command path: what the person hears of it.
     pub fn set_flags(&self, pk: i64, flags: &[(&str, bool)], mutation_id: Option<&str>) -> Result<Value, Failure> {
         let Some(accepted) = self.commands.accept_flags(pk, flags, mutation_id)? else {

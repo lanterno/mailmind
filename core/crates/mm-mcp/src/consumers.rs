@@ -22,6 +22,54 @@ const MOST: usize = 50;
 /// The document is there and isn't a list of consumers: nobody is let in, and it isn't written over.
 const UNREADABLE: Fault = Fault::new("ConsumersUnreadable");
 
+/// What a program may do beyond reading, each let by its person apart from the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Permission {
+    Drafts,
+    Marks,
+}
+
+impl Permission {
+    pub const ALL: [Permission; 2] = [Permission::Drafts, Permission::Marks];
+
+    /// How the document, the routes and the command name it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Permission::Drafts => "drafts",
+            Permission::Marks => "marks",
+        }
+    }
+
+    pub fn named(word: &str) -> Option<Permission> {
+        Permission::ALL.into_iter().find(|one| one.word() == word)
+    }
+}
+
+/// Which of them a program has: none, until it is given one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct May {
+    /// It may write drafts in the accounts it reads.
+    pub drafts: bool,
+    /// It may mark their messages read or unread, and star them.
+    pub marks: bool,
+}
+
+impl May {
+    pub fn has(self, one: Permission) -> bool {
+        match one {
+            Permission::Drafts => self.drafts,
+            Permission::Marks => self.marks,
+        }
+    }
+
+    pub fn set(&mut self, one: Permission, on: bool) {
+        match one {
+            Permission::Drafts => self.drafts = on,
+            Permission::Marks => self.marks = on,
+        }
+    }
+}
+
 /// A program or an agent that may read mail.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Consumer {
@@ -32,8 +80,7 @@ pub struct Consumer {
     pub accounts: Vec<String>,
     /// It needs mail that was deleted, so its accounts' Trash is synced with their Inbox.
     pub trash: bool,
-    /// It may write drafts in those accounts.
-    pub drafts: bool,
+    pub may: May,
     pub created: String,
     digest: String,
 }
@@ -60,7 +107,7 @@ pub struct New<'a> {
     pub token: &'a mm_kernel::seams::Secret,
     pub accounts: &'a [String],
     pub trash: bool,
-    pub drafts: bool,
+    pub may: May,
     pub created: &'a str,
 }
 
@@ -86,6 +133,13 @@ fn read(text: Option<&str>) -> Result<Vec<Consumer>, Fault> {
 fn one(kept: &Value) -> Result<Consumer, Fault> {
     let text = |name: &str| kept.get(name).and_then(Value::as_str).map(str::to_owned).ok_or(UNREADABLE);
     let accounts = kept.get("accounts").and_then(Value::as_array).ok_or(UNREADABLE)?;
+    let mut may = May::default();
+    for one in Permission::ALL {
+        // One let in before there was such a permission has no word of it: it may not.
+        if let Some(given) = kept.get(one.word()) {
+            may.set(one, given.as_bool().ok_or(UNREADABLE)?);
+        }
+    }
     Ok(Consumer {
         id: text("id")?,
         name: text("name")?,
@@ -96,11 +150,7 @@ fn one(kept: &Value) -> Result<Consumer, Fault> {
             .map(|account| account.as_str().map(str::to_owned).ok_or(UNREADABLE))
             .collect::<Result<_, _>>()?,
         trash: kept.get("trash").and_then(Value::as_bool).ok_or(UNREADABLE)?,
-        // One let in before programs could be let write any has no word of it: it may not.
-        drafts: match kept.get("drafts") {
-            None => false,
-            Some(drafts) => drafts.as_bool().ok_or(UNREADABLE)?,
-        },
+        may,
         created: text("created")?,
     })
 }
@@ -108,7 +158,7 @@ fn one(kept: &Value) -> Result<Consumer, Fault> {
 fn written(consumers: &[Consumer]) -> String {
     let each = consumers.iter().map(|c| {
         json!({"id": c.id, "name": c.name, "token_sha256": c.digest, "accounts": c.accounts, "trash": c.trash,
-               "drafts": c.drafts, "created": c.created})
+               "drafts": c.may.drafts, "marks": c.may.marks, "created": c.created})
     });
     json!({"consumers": each.collect::<Vec<_>>()}).to_string()
 }
@@ -179,7 +229,7 @@ impl Consumers {
                 name: new.name.to_owned(),
                 accounts: new.accounts.to_vec(),
                 trash: new.trash,
-                drafts: new.drafts,
+                may: new.may,
                 created: new.created.to_owned(),
                 digest: digest_of(new.token.expose()),
             });
@@ -188,13 +238,16 @@ impl Consumers {
         .map(|_| ())
     }
 
-    /// Let one write drafts, or no longer: false when there is none of that name. It counts from its next request.
-    pub fn allow_drafts(&self, name: &str, drafts: bool) -> Result<bool, Failure> {
+    /// Give one each of these permissions, or take it back, and leave the rest as they are: false when there is none of
+    /// that name. It counts from its next request.
+    pub fn allow(&self, name: &str, asked: &[(Permission, bool)]) -> Result<bool, Failure> {
         let mut found = false;
         self.change(|consumers| {
             let Some(one) = consumers.iter_mut().find(|c| c.name == name) else { return Ok(false) };
             found = true;
-            Ok(std::mem::replace(&mut one.drafts, drafts) != drafts)
+            let before = one.may;
+            asked.iter().for_each(|(permission, on)| one.may.set(*permission, *on));
+            Ok(one.may != before)
         })?;
         Ok(found)
     }

@@ -33,7 +33,7 @@
    },
    "AProgram": {
     "additionalProperties": false,
-    "description": "A program that may read mail over MCP: the accounts it may read, whether their Trash is synced for it, whether it may\nwrite drafts in them, when it was added, and when it last asked anything (null when it hasn't in the last 30 days). Never\nits token.",
+    "description": "A program that may read mail over MCP: the accounts it may read, whether their Trash is synced for it, whether it may\nwrite drafts in them and mark their messages, when it was added, and when it last asked anything (null when it hasn't in\nthe last 30 days). Never its token.",
     "properties": {
      "accounts": {
       "items": {
@@ -61,6 +61,10 @@
       ],
       "title": "Last Asked"
      },
+     "marks": {
+      "title": "Marks",
+      "type": "boolean"
+     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -75,6 +79,7 @@
      "accounts",
      "trash",
      "drafts",
+     "marks",
      "created",
      "last_asked"
     ],
@@ -83,7 +88,7 @@
    },
    "AProgramChange": {
     "additionalProperties": false,
-    "description": "A draft a program wrote, once however often it saved it: the program's name then, the account, when it last saved it, and the\ndraft's subject, null once it is gone. `standing` is `kept` while it is as the program left it, `changed` once the person\nhas saved it, and `gone` once it was sent or deleted. Undoing it deletes the draft, where `undoable`: within a day, while kept.",
+    "description": "What a program changed, once: a draft however often it saved it, or the messages of an account it marked in one request,\nwith the program's name then, the account and when it last did. `subject` is the draft's, or the message's where it marked\none alone, and null once that is gone. `messages` is how many it marked, and `read` and `starred` what it marked them, null\nwhere it left that alone; all three are null for a draft. `standing` is `kept` while the change is as the program left it\n(for messages, while one at least is), `changed` once it isn't, and `gone` once the draft was sent or deleted, or no message\nis there. Undoing it deletes the draft, or marks each message still so as it was before, where `undoable`: within a day,\nwhile kept.",
     "properties": {
      "account": {
       "title": "Account",
@@ -97,9 +102,39 @@
       "title": "Id",
       "type": "integer"
      },
+     "kind": {
+      "enum": [
+       "draft",
+       "marks"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "messages": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Messages"
+     },
      "program": {
       "title": "Program",
       "type": "string"
+     },
+     "read": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Read"
      },
      "standing": {
       "enum": [
@@ -109,6 +144,17 @@
       ],
       "title": "Standing",
       "type": "string"
+     },
+     "starred": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Starred"
      },
      "subject": {
       "anyOf": [
@@ -131,7 +177,11 @@
      "program",
      "account",
      "at",
+     "kind",
      "subject",
+     "messages",
+     "read",
+     "starred",
      "standing",
      "undoable"
     ],
@@ -8289,7 +8339,7 @@
     "type": "object"
    },
    "NewProgram": {
-    "description": "A program to let in: its name (lowercase letters, digits and hyphens), the accounts it may read, at least one, whether\nit needs mail that was deleted, so their Trash is synced too, and whether it may write drafts in them.",
+    "description": "A program to let in: its name (lowercase letters, digits and hyphens), the accounts it may read, at least one, whether\nit needs mail that was deleted, so their Trash is synced too, and whether it may write drafts in them and mark their\nmessages.",
     "properties": {
      "accounts": {
       "items": {
@@ -8308,6 +8358,17 @@
        }
       ],
       "title": "Drafts"
+     },
+     "marks": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Marks"
      },
      "name": {
       "title": "Name",
@@ -10038,11 +10099,29 @@
     "type": "object"
    },
    "ProgramAllowed": {
-    "description": "Whether a program, by its name, may write drafts.",
+    "description": "Whether a program, by its name, may write drafts, and whether it may mark messages: at least one of them, and what isn't\nnamed stays as it is.",
     "properties": {
      "drafts": {
-      "title": "Drafts",
-      "type": "boolean"
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Drafts"
+     },
+     "marks": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Marks"
      },
      "name": {
       "title": "Name",
@@ -10050,8 +10129,7 @@
      }
     },
     "required": [
-     "name",
-     "drafts"
+     "name"
     ],
     "title": "ProgramAllowed",
     "type": "object"
@@ -10072,7 +10150,7 @@
    },
    "ProgramChanges": {
     "additionalProperties": false,
-    "description": "What programs wrote in the last 30 days, the newest first, at most 100.",
+    "description": "What programs changed in the last 30 days, the newest first, at most 100.",
     "properties": {
      "changes": {
       "items": {

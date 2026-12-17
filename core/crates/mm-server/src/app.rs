@@ -710,12 +710,16 @@ impl App {
                 fetch: fetch.clone(),
                 clock: seams.clock.clone(),
                 zone: zone.clone(),
-                drafts: (!read_only).then(|| {
-                    Arc::new(crate::mcp_drafts::ProgramDrafts {
+                hands: (!read_only).then(|| mm_mcp::changes::Hands {
+                    drafts: Arc::new(crate::mcp_drafts::ProgramDrafts {
                         drafting: compose.drafting.clone(),
                         database: database.clone(),
                         directory: directory.clone(),
-                    }) as Arc<dyn mm_mcp::ports::DraftBox>
+                    }),
+                    marks: Arc::new(crate::mcp_marks::ProgramMarks {
+                        filing: filing.clone(),
+                        database: database.clone(),
+                    }),
                 }),
             };
             crate::mcp_wiring::Mcp::assemble(parts, consumers)

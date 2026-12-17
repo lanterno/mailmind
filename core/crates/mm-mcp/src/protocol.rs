@@ -186,8 +186,8 @@ impl Protocol {
     }
 
     /// What a client tells its model of the server, which says no more than this program may do.
-    fn instructions(&self, consumer: &Consumer) -> &'static str {
-        if self.tools.writes(consumer) { tools::INSTRUCTIONS_DRAFTS } else { tools::INSTRUCTIONS }
+    fn instructions(&self, consumer: &Consumer) -> String {
+        tools::instructions(self.tools.may(consumer))
     }
 
     fn result(&self, consumer: &Consumer, era: Era, method: &str, params: &Map<String, Value>) -> Result<Value, Wrong> {
@@ -206,7 +206,7 @@ impl Protocol {
                        "_meta": {META_SERVER: self.itself()}})
             }
             (_, "tools/list") => {
-                let mut listed = json!({"tools": tools::listed(self.tools.writes(consumer))});
+                let mut listed = json!({"tools": tools::listed(self.tools.may(consumer))});
                 if era == Era::Modern {
                     listed["ttlMs"] = json!(KEPT_MS);
                     listed["cacheScope"] = json!("private");
