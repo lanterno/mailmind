@@ -2771,8 +2771,8 @@ export interface components {
         /**
          * AProgram
          * @description A program that may read mail over MCP: the accounts it may read, whether their Trash is synced for it, whether it may
-         *     write drafts in them, when it was added, and when it last asked anything (null when it hasn't in the last 30 days). Never
-         *     its token.
+         *     write drafts in them and mark their messages, when it was added, and when it last asked anything (null when it hasn't in
+         *     the last 30 days). Never its token.
          */
         AProgram: {
             /** Accounts */
@@ -2783,6 +2783,8 @@ export interface components {
             drafts: boolean;
             /** Last Asked */
             last_asked: string | null;
+            /** Marks */
+            marks: boolean;
             /** Name */
             name: string;
             /** Trash */
@@ -2790,9 +2792,13 @@ export interface components {
         };
         /**
          * AProgramChange
-         * @description A draft a program wrote, once however often it saved it: the program's name then, the account, when it last saved it, and the
-         *     draft's subject, null once it is gone. `standing` is `kept` while it is as the program left it, `changed` once the person
-         *     has saved it, and `gone` once it was sent or deleted. Undoing it deletes the draft, where `undoable`: within a day, while kept.
+         * @description What a program changed, once: a draft however often it saved it, or the messages of an account it marked in one request,
+         *     with the program's name then, the account and when it last did. `subject` is the draft's, or the message's where it marked
+         *     one alone, and null once that is gone. `messages` is how many it marked, and `read` and `starred` what it marked them, null
+         *     where it left that alone; all three are null for a draft. `standing` is `kept` while the change is as the program left it
+         *     (for messages, while one at least is), `changed` once it isn't, and `gone` once the draft was sent or deleted, or no message
+         *     is there. Undoing it deletes the draft, or marks each message still so as it was before, where `undoable`: within a day,
+         *     while kept.
          */
         AProgramChange: {
             /** Account */
@@ -2801,13 +2807,24 @@ export interface components {
             at: string;
             /** Id */
             id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "draft" | "marks";
+            /** Messages */
+            messages: number | null;
             /** Program */
             program: string;
+            /** Read */
+            read: boolean | null;
             /**
              * Standing
              * @enum {string}
              */
             standing: "kept" | "changed" | "gone";
+            /** Starred */
+            starred: boolean | null;
             /** Subject */
             subject: string | null;
             /** Undoable */
@@ -5488,13 +5505,16 @@ export interface components {
         /**
          * NewProgram
          * @description A program to let in: its name (lowercase letters, digits and hyphens), the accounts it may read, at least one, whether
-         *     it needs mail that was deleted, so their Trash is synced too, and whether it may write drafts in them.
+         *     it needs mail that was deleted, so their Trash is synced too, and whether it may write drafts in them and mark their
+         *     messages.
          */
         NewProgram: {
             /** Accounts */
             accounts: string[];
             /** Drafts */
             drafts?: boolean | null;
+            /** Marks */
+            marks?: boolean | null;
             /** Name */
             name: string;
             /** Trash */
@@ -6113,11 +6133,14 @@ export interface components {
         };
         /**
          * ProgramAllowed
-         * @description Whether a program, by its name, may write drafts.
+         * @description Whether a program, by its name, may write drafts, and whether it may mark messages: at least one of them, and what isn't
+         *     named stays as it is.
          */
         ProgramAllowed: {
             /** Drafts */
-            drafts: boolean;
+            drafts?: boolean | null;
+            /** Marks */
+            marks?: boolean | null;
             /** Name */
             name: string;
         };
@@ -6131,7 +6154,7 @@ export interface components {
         };
         /**
          * ProgramChanges
-         * @description What programs wrote in the last 30 days, the newest first, at most 100.
+         * @description What programs changed in the last 30 days, the newest first, at most 100.
          */
         ProgramChanges: {
             /** Changes */

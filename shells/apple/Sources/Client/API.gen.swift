@@ -22,21 +22,23 @@ extension API {
     }
 
     /// A program that may read mail over MCP: the accounts it may read, whether their Trash is synced for it, whether it may
-    /// write drafts in them, when it was added, and when it last asked anything (null when it hasn't in the last 30 days). Never
-    /// its token.
+    /// write drafts in them and mark their messages, when it was added, and when it last asked anything (null when it hasn't in
+    /// the last 30 days). Never its token.
     public struct AProgram: Codable, Hashable, Sendable {
         public var accounts: [String]
         public var created: String
         public var drafts: Bool
         public var lastAsked: String?
+        public var marks: Bool
         public var name: String
         public var trash: Bool
 
-        public init(accounts: [String], created: String, drafts: Bool, lastAsked: String? = nil, name: String, trash: Bool) {
+        public init(accounts: [String], created: String, drafts: Bool, lastAsked: String? = nil, marks: Bool, name: String, trash: Bool) {
             self.accounts = accounts
             self.created = created
             self.drafts = drafts
             self.lastAsked = lastAsked
+            self.marks = marks
             self.name = name
             self.trash = trash
         }
@@ -46,29 +48,42 @@ extension API {
             case created
             case drafts
             case lastAsked = "last_asked"
+            case marks
             case name
             case trash
         }
     }
 
-    /// A draft a program wrote, once however often it saved it: the program's name then, the account, when it last saved it, and the
-    /// draft's subject, null once it is gone. `standing` is `kept` while it is as the program left it, `changed` once the person
-    /// has saved it, and `gone` once it was sent or deleted. Undoing it deletes the draft, where `undoable`: within a day, while kept.
+    /// What a program changed, once: a draft however often it saved it, or the messages of an account it marked in one request,
+    /// with the program's name then, the account and when it last did. `subject` is the draft's, or the message's where it marked
+    /// one alone, and null once that is gone. `messages` is how many it marked, and `read` and `starred` what it marked them, null
+    /// where it left that alone; all three are null for a draft. `standing` is `kept` while the change is as the program left it
+    /// (for messages, while one at least is), `changed` once it isn't, and `gone` once the draft was sent or deleted, or no message
+    /// is there. Undoing it deletes the draft, or marks each message still so as it was before, where `undoable`: within a day,
+    /// while kept.
     public struct AProgramChange: Codable, Hashable, Sendable {
         public var account: String
         public var at: String
         public var id: Int
+        public var kind: String
+        public var messages: Int?
         public var program: String
+        public var read: Bool?
         public var standing: String
+        public var starred: Bool?
         public var subject: String?
         public var undoable: Bool
 
-        public init(account: String, at: String, id: Int, program: String, standing: String, subject: String? = nil, undoable: Bool) {
+        public init(account: String, at: String, id: Int, kind: String, messages: Int? = nil, program: String, read: Bool? = nil, standing: String, starred: Bool? = nil, subject: String? = nil, undoable: Bool) {
             self.account = account
             self.at = at
             self.id = id
+            self.kind = kind
+            self.messages = messages
             self.program = program
+            self.read = read
             self.standing = standing
+            self.starred = starred
             self.subject = subject
             self.undoable = undoable
         }
@@ -3862,16 +3877,19 @@ extension API {
     }
 
     /// A program to let in: its name (lowercase letters, digits and hyphens), the accounts it may read, at least one, whether
-    /// it needs mail that was deleted, so their Trash is synced too, and whether it may write drafts in them.
+    /// it needs mail that was deleted, so their Trash is synced too, and whether it may write drafts in them and mark their
+    /// messages.
     public struct NewProgram: Codable, Hashable, Sendable {
         public var accounts: [String]
         public var drafts: Bool?
+        public var marks: Bool?
         public var name: String
         public var trash: Bool?
 
-        public init(accounts: [String], drafts: Bool? = nil, name: String, trash: Bool? = nil) {
+        public init(accounts: [String], drafts: Bool? = nil, marks: Bool? = nil, name: String, trash: Bool? = nil) {
             self.accounts = accounts
             self.drafts = drafts
+            self.marks = marks
             self.name = name
             self.trash = trash
         }
@@ -4722,13 +4740,16 @@ extension API {
         }
     }
 
-    /// Whether a program, by its name, may write drafts.
+    /// Whether a program, by its name, may write drafts, and whether it may mark messages: at least one of them, and what isn't
+    /// named stays as it is.
     public struct ProgramAllowed: Codable, Hashable, Sendable {
-        public var drafts: Bool
+        public var drafts: Bool?
+        public var marks: Bool?
         public var name: String
 
-        public init(drafts: Bool, name: String) {
+        public init(drafts: Bool? = nil, marks: Bool? = nil, name: String) {
             self.drafts = drafts
+            self.marks = marks
             self.name = name
         }
     }
@@ -4742,7 +4763,7 @@ extension API {
         }
     }
 
-    /// What programs wrote in the last 30 days, the newest first, at most 100.
+    /// What programs changed in the last 30 days, the newest first, at most 100.
     public struct ProgramChanges: Codable, Hashable, Sendable {
         public var changes: [AProgramChange]
 
