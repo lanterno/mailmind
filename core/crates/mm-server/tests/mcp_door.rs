@@ -116,7 +116,8 @@ fn ping() -> Value {
 fn admit(app: &App, accounts: &[&str], trash: bool) {
     let accounts: Vec<String> = accounts.iter().map(|one| (*one).to_owned()).collect();
     let token = Secret::new(TOKEN.to_owned());
-    let new = New { id: "c1", name: "watcher", token: &token, accounts: &accounts, trash, created: "now" };
+    let new =
+        New { id: "c1", name: "watcher", token: &token, accounts: &accounts, trash, drafts: false, created: "now" };
     app.mcp.as_ref().unwrap().consumers.add(&new).unwrap();
 }
 
@@ -373,7 +374,7 @@ fn in_the_mac_apps_process_a_programs_trash_is_synced_only_while_programs_are_an
     // Its variable says nothing here: the person does.
     assert!(world.app.mcp.is_none());
     let programs = world.app.programs.as_ref().unwrap();
-    programs.add("watcher", &[ADA.to_owned()], true).unwrap();
+    programs.add("watcher", &[ADA.to_owned()], true, false).unwrap();
     let read = || {
         let mark = world.imap.mark();
         world.app.syncing.sync_guarded(None);
@@ -447,7 +448,8 @@ fn a_folders_part_is_known_with_no_page_ever_open_whatever_its_server_calls_it()
     admit(&world.app, &[ADA], true);
     let token = Secret::new("bea".to_owned());
     let reads = [BEA.to_owned()];
-    let bea = New { id: "c2", name: "other", token: &token, accounts: &reads, trash: false, created: "now" };
+    let bea =
+        New { id: "c2", name: "other", token: &token, accounts: &reads, trash: false, drafts: false, created: "now" };
     world.app.mcp.as_ref().unwrap().consumers.add(&bea).unwrap();
     let door = serve_app(&world.app);
     world.imap.add(ADA, "Papierkorb", [(1, note(3))]);
@@ -502,4 +504,125 @@ fn mail_servers_that_dont_answer_hold_up_the_bodies_asked_of_them_and_nothing_el
         let turned_away = read.into_iter().filter_map(Result::err).all(|said| said.contains("ask again in a moment"));
         assert!(turned_away);
     });
+}
+
+/// Ada's mail with a Drafts folder, its program let write drafts, and what is in Drafts on the server.
+fn writing() -> World {
+    let imap = Imap::start();
+    imap.add(ADA, "INBOX", [(1, note(1))]);
+    imap.add(ADA, "Drafts", []);
+    imap.held().marked.insert("Drafts".to_owned(), "\\Drafts");
+    let world = stand_in::world(imap, &[ADA, BEA], &ON);
+    world.app.syncing.sync_guarded(None);
+    admit(&world.app, &[ADA], false);
+    assert!(world.app.mcp.as_ref().unwrap().consumers.allow_drafts("watcher", true).unwrap());
+    world
+}
+
+#[test]
+fn a_draft_a_program_writes_is_on_its_server_and_goes_nowhere_else() {
+    let world = writing();
+    let door = serve_app(&world.app);
+    let mark = world.imap.mark();
+    let asked = json!({"account": ADA, "to": ["lin@example.test"], "subject": "Plans", "text": "Monday?"});
+    let written = door.call("write_draft", asked).unwrap();
+    assert_eq!((&written["account"], &written["on_server"]), (&json!(ADA), &json!(true)));
+    let held = world.imap.held_in(ADA, "Drafts");
+    assert_eq!(held.len(), 1);
+    assert!(held[0].contains("To: lin@example.test\r\n") && held[0].contains("Subject: Plans\r\n"), "{}", held[0]);
+    assert!(held[0].contains("Monday?"), "{}", held[0]);
+    let id = &world.imap.ids_in(ADA, "Drafts")[0];
+    assert!(world.imap.flags_of(ADA, "Drafts", id).contains("\\Draft"));
+    // Nothing is sent, nor put anywhere else.
+    let appended = world.imap.since(mark, ADA).into_iter().filter(|c| c.starts_with("APPEND"));
+    assert!(appended.clone().count() == 1 && appended.clone().all(|c| c.starts_with("APPEND \"Drafts\"")));
+    let sending: i64 = stand_in::database(world.home.path())
+        .read(|c| c.query_row("SELECT COUNT(*) FROM outbox", [], |r| r.get(0)))
+        .unwrap();
+    assert_eq!(sending, 0);
+
+    let again = json!({"account": ADA, "text": "Tuesday?", "draft": written["draft"]});
+    assert_eq!(door.call("write_draft", again).unwrap()["draft"], written["draft"]);
+    let held = world.imap.held_in(ADA, "Drafts");
+    assert!(held.len() == 1 && held[0].contains("Tuesday?"), "{held:?}");
+    assert_eq!(door.call("delete_draft", json!({"draft": written["draft"]})).unwrap(), json!({"deleted": true}));
+    assert!(world.imap.held_in(ADA, "Drafts").is_empty());
+}
+
+#[test]
+fn a_reply_a_program_writes_quotes_what_it_answers_over_the_accounts_signature() {
+    let world = writing();
+    let config = world.home.path().join("mailmind.config.json");
+    let mut kept: Value = serde_json::from_slice(&std::fs::read(&config).unwrap()).unwrap();
+    kept["accounts"][0]["signature"] = json!("Ada\nThe Engine");
+    std::fs::write(&config, kept.to_string()).unwrap();
+    let door = serve_app(&world.app);
+    let key = numbers(&door.call("search_mail", json!({"query": "from:lin"})).unwrap())[0];
+    door.call("write_draft", json!({"reply_to": key, "text": "Agreed."})).unwrap();
+    let held = world.imap.held_in(ADA, "Drafts").remove(0);
+    assert!(held.contains("To: lin@example.test\r\n") && held.contains("Subject: Re: Note 1\r\n"), "{held}");
+    assert!(held.contains("In-Reply-To: <note-1@example.test>"), "{held}");
+    let at = |words: &str| held.find(words).unwrap_or_else(|| panic!("no {words}: {held}"));
+    assert!(at("Agreed.") < at("The Engine") && at("The Engine") < at("wrote:"), "{held}");
+}
+
+#[test]
+fn a_draft_the_person_saved_since_is_out_of_its_programs_reach() {
+    let world = writing();
+    let door = serve_app(&world.app);
+    let asked = json!({"account": ADA, "to": ["lin@example.test"], "subject": "Plans", "text": "Monday?"});
+    let draft = door.call("write_draft", asked).unwrap()["draft"].as_i64().unwrap();
+    let theirs = mm_compose::composing::Composition {
+        account: Some(ADA.to_owned()),
+        text: Some("Never.".to_owned()),
+        draft_id: Some(draft),
+        base_version: Some(1),
+        idempotency_key: Some("a-composers-own".to_owned()),
+        ..Default::default()
+    };
+    let drafting = &world.app.compose.drafting;
+    drafting.save(&theirs).unwrap();
+    let over = json!({"account": ADA, "text": "Tuesday?", "draft": draft});
+    for refused in [door.call("write_draft", over), door.call("delete_draft", json!({"draft": draft}))] {
+        assert!(refused.unwrap_err().contains("the person has changed this draft since"));
+    }
+    let shown = world.app.mcp.as_ref().unwrap().changes.listed().unwrap();
+    assert!(shown.len() == 1 && !shown[0].undoable && shown[0].change.draft.as_ref().unwrap().changed);
+    assert!(world.app.mcp.as_ref().unwrap().changes.undo(shown[0].change.id).is_err());
+    // Nor does one that was read before it changed go.
+    assert!(drafting.discard_as_seen(draft, 1).is_err());
+    let held = world.imap.held_in(ADA, "Drafts");
+    assert!(held.len() == 1 && held[0].contains("Never."), "{held:?}");
+    drafting.discard_as_seen(draft, 2).unwrap();
+    assert!(world.imap.held_in(ADA, "Drafts").is_empty());
+}
+
+#[test]
+fn a_draft_written_while_its_server_is_away_is_kept_and_one_on_its_way_out_is_left() {
+    let world = writing();
+    let door = serve_app(&world.app);
+    world.imap.away(true);
+    let asked = json!({"account": ADA, "to": ["lin@example.test"], "subject": "Plans", "text": "Monday?"});
+    let written = door.call("write_draft", asked).unwrap();
+    assert_eq!(written["on_server"], json!(false));
+    world.imap.away(false);
+    world.clock.shift(3600);
+    world.app.compose.drafting.push_round().unwrap();
+    assert_eq!(world.imap.held_in(ADA, "Drafts").len(), 1);
+
+    // The person sends it: the outbox holds it, and it is neither the program's nor an undo's to delete.
+    let draft = written["draft"].as_i64().unwrap();
+    stand_in::database(world.home.path())
+        .write(|c| {
+            c.execute_batch(&format!(
+                "INSERT INTO outbox (account, idempotency_key, message_id, envelope, recipients, raw, draft_id, created_at) \
+                 VALUES ('{ADA}', 'k', '<1>', '[]', '{{}}', '', {draft}, 'now')"
+            ))
+        })
+        .unwrap();
+    assert!(door.call("delete_draft", json!({"draft": draft})).is_err());
+    let changes = &world.app.mcp.as_ref().unwrap().changes;
+    let id = changes.listed().unwrap()[0].change.id;
+    assert!(changes.undo(id).is_err());
+    assert_eq!(world.imap.held_in(ADA, "Drafts").len(), 1);
 }

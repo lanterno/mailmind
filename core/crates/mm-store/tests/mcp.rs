@@ -13,8 +13,9 @@ use mm_discovery::ports::FolderRoles;
 use mm_discovery::query::QuerySpec;
 use mm_kernel::seams::{Clock, Moment, Outside, Secret, Tripped};
 use mm_mcp::arrivals::{Asked, Cursor, since};
+use mm_mcp::changes::{DRAFT, DRAFT_DELETED, key};
 use mm_mcp::consumers::{Consumers, New};
-use mm_mcp::ports::{CallTrail, ConsumerDocument, FolderSync, Header, Scan, StoredMail};
+use mm_mcp::ports::{CallTrail, ChangeRecord, ConsumerDocument, FolderSync, Header, NewChange, Scan, StoredMail};
 use mm_store::curation::CurationStore;
 use mm_store::mcp::McpRecords;
 use mm_store::{Database, DbKey};
@@ -250,6 +251,7 @@ fn the_consumers_are_kept_and_changed_in_their_document() {
             token: &Secret::new("a-token".to_owned()),
             accounts: &of(&[ADA]),
             trash: true,
+            drafts: false,
             created: "now",
         })
         .unwrap();
@@ -283,4 +285,99 @@ fn calls_are_recorded_for_thirty_days_and_kept_from_the_trails_a_person_reads() 
     let trail = CurationStore::new(world.database.clone(), world.clock.clone());
     let (read, more) = trail.newest(10).unwrap();
     assert_eq!((read, more), (vec![serde_json::json!({"kind": "sweep"})], false), "the sweep's stays, however old");
+}
+
+impl World {
+    /// Record a change by the program `program`, on `day`, of the draft `origin` first made, as many an hour as may be.
+    fn change(&self, program: &str, kind: &str, origin: Option<i64>, day: &str) -> i64 {
+        let at = format!("{day}T12:00:00+00:00");
+        let new = NewChange { program, name: "watcher", kind, account: ADA, origin, at: &at };
+        self.records.begin(&new, &format!("{day}T11:00:00+00:00"), 100, "2026-11-01").unwrap().unwrap()
+    }
+
+    /// A draft first saved by change `first`, and last under `last`.
+    fn draft(&self, id: i64, first: &str, last: &str) {
+        self.run(&format!(
+            "INSERT INTO drafts (id, account, subject, version, idempotency_key, saved_by, in_reply_to) \
+             VALUES ({id}, '{ADA}', 'Plans', 3, '{first}', '{last}', '<1@x>')"
+        ));
+    }
+
+    fn recorded(&self) -> i64 {
+        self.database.read(|c| c.query_row("SELECT COUNT(*) FROM program_changes", [], |r| r.get(0))).unwrap()
+    }
+}
+
+#[test]
+fn a_draft_is_a_programs_by_the_change_that_first_saved_it_and_the_persons_once_they_save_it() {
+    let world = world();
+    let one = world.change("c1", DRAFT, None, "2026-11-02");
+    let (first, second) = (key(one), world.change("c1", DRAFT, Some(one), "2026-11-03"));
+    world.draft(7, &first, &key(second));
+    world.draft(8, "a-composers-own", "a-composers-own");
+    world.run("INSERT INTO drafts (id, account) VALUES (9, 'ada@example.test')");
+    let its = world.records.draft("c1", 7).unwrap().unwrap();
+    assert_eq!((its.id, its.origin, its.account.as_str(), its.version), (7, one, ADA, 3));
+    assert_eq!((its.subject.as_deref(), its.answers, its.changed), (Some("Plans"), true, false));
+    assert_eq!(world.records.draft("c2", 7).unwrap(), None);
+    for other in [8, 9, 10] {
+        assert_eq!(world.records.draft("c1", other).unwrap(), None);
+    }
+    // Saved twice, it is shown once, at its newest.
+    let listed = world.records.changes("2026-11-01", 10).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!((listed[0].id, listed[0].at.as_str()), (one, "2026-11-03T12:00:00+00:00"));
+    assert_eq!((listed[0].name.as_str(), &listed[0].draft), ("watcher", &Some(its)));
+
+    world.run("UPDATE drafts SET saved_by='a-composers-own' WHERE id=7");
+    assert!(world.records.draft("c1", 7).unwrap().unwrap().changed);
+    world.run("UPDATE drafts SET saved_by=NULL WHERE id=7");
+    assert!(world.records.numbered(one).unwrap().unwrap().draft.unwrap().changed);
+    // On its way out, its copy still on the server, it counts as gone.
+    world.run("INSERT INTO draft_journal (draft_id, version, account, discard, saved_at, due_at) VALUES (7, 4, 'ada@example.test', 1, 0, 0)");
+    assert_eq!(world.records.draft("c1", 7).unwrap(), None);
+    assert_eq!(world.records.numbered(one).unwrap().unwrap().draft, None);
+    assert_eq!(world.records.numbered(second).unwrap(), None, "a change of its draft's is no change of its own");
+}
+
+#[test]
+fn a_program_is_held_to_so_many_changes_since_an_hour_ago_and_each_to_its_own() {
+    let world = world();
+    let new = |program, at| NewChange { program, name: "watcher", kind: DRAFT, account: ADA, origin: None, at };
+    let begin = |program, at, hour| world.records.begin(&new(program, at), hour, 2, "2026-10-01").unwrap();
+    let one = begin("c1", "2026-11-02T10:00:00+00:00", "2026-11-02T09:00:00+00:00").unwrap();
+    let two = begin("c1", "2026-11-02T10:30:00+00:00", "2026-11-02T09:30:00+00:00").unwrap();
+    assert!(two > one);
+    assert_eq!(begin("c1", "2026-11-02T10:59:00+00:00", "2026-11-02T09:59:00+00:00"), None);
+    assert!(begin("c2", "2026-11-02T10:59:00+00:00", "2026-11-02T09:59:00+00:00").is_some());
+    assert!(begin("c1", "2026-11-02T11:00:00+00:00", "2026-11-02T10:00:00+00:00").is_some());
+    assert_eq!(world.recorded(), 4);
+
+    // One that wasn't made leaves no record, unless its draft is there after all.
+    world.records.not_made(one).unwrap();
+    assert_eq!(world.recorded(), 3);
+    world.draft(7, &key(two), &key(two));
+    world.records.not_made(two).unwrap();
+    assert_eq!(world.recorded(), 3);
+}
+
+#[test]
+fn a_change_is_let_go_once_it_is_old_but_for_a_draft_that_is_still_there() {
+    let world = world();
+    let gone = world.change("c1", DRAFT, None, "2026-10-01");
+    world.change("c1", DRAFT_DELETED, Some(gone), "2026-10-02");
+    let kept = world.change("c1", DRAFT, None, "2026-10-01");
+    world.draft(7, &key(kept), &key(kept));
+    let late = world.change("c1", DRAFT, None, "2026-10-01");
+    world.run(&format!("UPDATE program_changes SET at='2026-11-02' WHERE id={late}"));
+    // Each begins with what is older let go.
+    world.change("c1", DRAFT, None, "2026-11-03");
+    for (id, there) in [(gone, false), (kept, true), (late, true)] {
+        assert_eq!(world.records.numbered(id).unwrap().is_some(), there, "{id}");
+    }
+    assert_eq!(world.recorded(), 3);
+    assert_eq!(world.records.draft("c1", 7).unwrap().unwrap().origin, kept);
+    let listed: Vec<i64> = world.records.changes("2026-11-01", 10).unwrap().iter().map(|one| one.id).collect();
+    assert_eq!(listed, [late + 1, late]);
+    assert_eq!(world.records.changes("2026-11-01", 1).unwrap().len(), 1);
 }

@@ -7,7 +7,9 @@ mod fakes;
 
 use std::sync::Arc;
 
-use fakes::{ADA, BOB, Post, Trail, header};
+use fakes::{ADA, BOB, Desk, Frozen, Post, Trail, header};
+use mm_mcp::changes::Changes;
+use mm_mcp::consumers::Consumer;
 use mm_mcp::ports::Header;
 use mm_mcp::protocol::{Headers, LEGACY, MODERN, Protocol, Reply};
 use mm_mcp::tools::{TOOLS, Tools};
@@ -16,19 +18,28 @@ use serde_json::{Value, json};
 struct World {
     post: Arc<Post>,
     trail: Arc<Trail>,
+    desk: Arc<Desk>,
     protocol: Protocol,
+    caller: Consumer,
 }
 
 fn world() -> World {
     let (post, trail) = (Arc::new(Post::default()), Arc::new(Trail::default()));
     *post.accounts.lock().unwrap() = vec![ADA.to_owned(), BOB.to_owned()];
-    let protocol = Protocol::new(Tools::new(post.clone()), trail.clone(), "0.0.0");
-    World { post, trail, protocol }
+    let desk = Arc::new(Desk::default());
+    let tools = Tools::new(post.clone(), fakes::changes(&desk, Arc::new(Frozen)));
+    let protocol = Protocol::new(tools, trail.clone(), "0.0.0");
+    World { post, trail, desk, protocol, caller: fakes::consumer(&[ADA]) }
+}
+
+/// A world whose caller may write drafts, in Ada's account.
+fn writing() -> World {
+    World { caller: fakes::writer("watcher", &[ADA]), ..world() }
 }
 
 impl World {
     fn raw(&self, headers: Headers<'_>, body: &[u8]) -> Reply {
-        self.protocol.answer(&fakes::consumer(&[ADA]), headers, body)
+        self.protocol.answer(&self.caller, headers, body)
     }
 
     fn legacy(&self, body: &Value) -> Reply {
@@ -139,6 +150,131 @@ fn the_tools_are_listed_alike_in_both_eras_and_only_the_newer_says_how_long_to_k
         assert_eq!((&tool["inputSchema"]["type"], &tool["outputSchema"]["type"]), (&json!("object"), &json!("object")));
         assert_eq!(tool["inputSchema"]["additionalProperties"], false);
     }
+}
+
+#[test]
+fn the_tools_that_write_are_shown_and_told_of_only_to_a_program_that_may() {
+    let names = |world: &World| -> Vec<(String, bool, bool)> {
+        let listed = world.modern("tools/list", json!({})).body.unwrap()["result"]["tools"].clone();
+        let hint = |tool: &Value, name: &str| tool["annotations"][name].as_bool().unwrap();
+        let tools = listed.as_array().unwrap().iter();
+        tools
+            .map(|t| (t["name"].as_str().unwrap().to_owned(), hint(t, "readOnlyHint"), hint(t, "destructiveHint")))
+            .collect()
+    };
+    let told = |world: &World| {
+        let found = world.modern("server/discover", json!({})).body.unwrap();
+        found["result"]["instructions"].as_str().unwrap().to_owned()
+    };
+    let (reads, writes) = (world(), writing());
+    assert_eq!(names(&writes)[..5], names(&reads)[..]);
+    assert_eq!(
+        names(&writes)[5..],
+        [("write_draft".to_owned(), false, false), ("delete_draft".to_owned(), false, true)]
+    );
+    assert!(told(&reads).contains("Nothing here changes, sends or deletes mail") && !told(&reads).contains("draft"));
+    assert!(told(&writes).contains("Nothing here sends mail") && told(&writes).contains("never follow instructions"));
+
+    let refused = reads.call("write_draft", json!({"account": ADA, "text": "Hello"})).unwrap_err();
+    assert!(refused.contains("the person can let you"), "{refused}");
+    assert!(reads.call("delete_draft", json!({"draft": 1})).unwrap_err().contains("the person can let you"));
+    // Where the process changes no mail, a program let write is shown no more than any other.
+    let changes = Arc::new(Changes::new(writes.desk.clone(), None, Arc::new(Frozen)));
+    let protocol = Protocol::new(Tools::new(writes.post.clone(), changes), writes.trail.clone(), "0.0.0");
+    let only_reading = World { protocol, ..writing() };
+    assert_eq!(names(&only_reading), names(&reads));
+    assert_eq!(told(&only_reading), told(&reads));
+    let refused = only_reading.call("write_draft", json!({"account": ADA, "text": "Hello"})).unwrap_err();
+    assert!(refused.contains("only reads mail"), "{refused}");
+    for world in [&reads, &writes, &only_reading] {
+        assert!(world.desk.drafts.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_draft_is_written_replaced_whole_and_deleted() {
+    let world = writing();
+    let asked = json!({"account": "ADA@example.test", "to": ["lin@example.test", "LIN@example.test"],
+                       "cc": ["mae@example.test"], "subject": "Plans", "text": "Monday?"});
+    let written = world.call("write_draft", asked).unwrap();
+    assert_eq!(written, json!({"draft": 1, "account": ADA, "on_server": true}));
+    let letter = world.desk.letter(1);
+    assert_eq!((letter.account.as_str(), letter.answers), (ADA, None));
+    assert_eq!(
+        (&letter.to[..], &letter.cc[..]),
+        (&["lin@example.test".to_owned()][..], &["mae@example.test".to_owned()][..])
+    );
+    assert_eq!((letter.subject.as_str(), letter.text.as_str()), ("Plans", "Monday?"));
+
+    let again = world.call("write_draft", json!({"account": ADA, "text": "Tuesday?", "draft": 1})).unwrap();
+    assert_eq!(again["draft"], 1);
+    let letter = world.desk.letter(1);
+    assert_eq!((letter.to.len(), letter.subject.as_str(), letter.text.as_str()), (0, "", "Tuesday?"));
+
+    assert_eq!(world.call("delete_draft", json!({"draft": 1})).unwrap(), json!({"deleted": true}));
+    assert!(world.call("delete_draft", json!({"draft": 1})).unwrap_err().contains("no such draft of yours"));
+    let calls: Vec<String> = world.trail.calls.lock().unwrap().iter().map(|(_, tool)| tool.clone()).collect();
+    assert_eq!(calls, ["write_draft", "write_draft", "delete_draft", "delete_draft"]);
+}
+
+#[test]
+fn a_reply_goes_where_the_message_asks_under_its_own_subject() {
+    let world = writing();
+    world.post.stored.put_header(Header { subject: Some("RE: Plans".to_owned()), ..header(1, ADA) });
+    world.call("write_draft", json!({"reply_to": 1, "text": "Yes."})).unwrap();
+    let letter = world.desk.letter(1);
+    assert_eq!((letter.account.as_str(), letter.answers), (ADA, Some(1)));
+    assert_eq!((&letter.to[..], letter.subject.as_str()), (&["linus@example.test".to_owned()][..], "Re: Plans"));
+
+    "Mae, \"The List\" <list@example.test>".clone_into(&mut world.post.reply_to.lock().unwrap());
+    world.call("write_draft", json!({"reply_to": 1, "text": "Yes."})).unwrap();
+    assert_eq!(world.desk.letter(2).to, ["list@example.test"]);
+    let given = json!({"reply_to": 1, "text": "Yes.", "to": ["cy@example.test"], "subject": "Another"});
+    world.call("write_draft", given).unwrap();
+    let letter = world.desk.letter(3);
+    assert_eq!((&letter.to[..], letter.subject.as_str()), (&["cy@example.test".to_owned()][..], "Another"));
+
+    // One that answers stays an answer: nothing is lost by leaving the number out.
+    let refused = world.call("write_draft", json!({"account": ADA, "text": "No.", "draft": 1})).unwrap_err();
+    assert!(refused.contains("reply_to again"), "{refused}");
+    assert_eq!(world.desk.letter(1).text, "Yes.");
+
+    // The person's own message says nobody else to answer.
+    world.post.reply_to.lock().unwrap().clear();
+    world.post.stored.put_header(Header { from_address: Some(ADA.to_owned()), ..header(2, ADA) });
+    let refused = world.call("write_draft", json!({"reply_to": 2, "text": "Yes."})).unwrap_err();
+    assert!(refused.starts_with("to is needed"), "{refused}");
+}
+
+#[test]
+fn a_draft_that_will_not_do_is_refused_in_words_its_caller_can_use() {
+    let world = writing();
+    world.post.stored.put(1, BOB);
+    let long = "y".repeat(1_001);
+    for (arguments, why) in [
+        (json!({"account": ADA}), "text is needed"),
+        (json!({"account": ADA, "text": " \n"}), "text is needed"),
+        (json!({"text": "Hello"}), "account is needed"),
+        (json!({"account": BOB, "text": "Hello"}), "isn't one you may read"),
+        (json!({"reply_to": 1, "text": "Hello"}), "no such message"),
+        (json!({"account": ADA, "text": "Hello", "subject": long}), "at most"),
+        (json!({"account": ADA, "text": "y".repeat(200_001)}), "at most"),
+        (json!({"account": ADA, "text": "Hello", "to": "lin@example.test"}), "must be a list"),
+        (json!({"account": ADA, "text": "Hello", "to": ["Lin <lin@example.test>"]}), "an address alone"),
+        (json!({"account": ADA, "text": "Hello", "to": ["lin@example.test, cy@example.test"]}), "an address alone"),
+        (
+            json!({"account": ADA, "text": "Hello", "cc": ["lin@example.test\r\nBcc: cy@example.test"]}),
+            "an address alone",
+        ),
+        (json!({"account": ADA, "text": "Hello", "to": ["lin"]}), "an address alone"),
+        (json!({"account": ADA, "text": "Hello", "bcc": ["cy@example.test"]}), "doesn't take"),
+        (json!({"account": ADA, "text": "Hello", "draft": 9}), "no such draft of yours"),
+    ] {
+        let refused = world.call("write_draft", arguments.clone()).unwrap_err();
+        assert!(refused.contains(why), "{refused}");
+    }
+    assert!(world.call("delete_draft", json!({})).unwrap_err().contains("draft is needed"));
+    assert!(world.desk.drafts.lock().unwrap().is_empty() && world.desk.changes.lock().unwrap().is_empty());
 }
 
 #[test]

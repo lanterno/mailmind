@@ -71,6 +71,22 @@ fn only_a_consumer_that_asks_for_deleted_mail_has_the_trash_synced() {
 }
 
 #[test]
+fn a_consumer_writes_drafts_only_once_a_person_lets_it_and_until_they_stop_it() {
+    let (document, consumers) = consumers();
+    add(&consumers, "watcher", "t", &[ADA], false).unwrap();
+    let drafts = || consumers.with_token("t").unwrap().unwrap().drafts;
+    assert!(!drafts());
+    // One let in before a program could be let write has no such word in the document.
+    let mut kept: serde_json::Value = serde_json::from_str(&document.0.lock().unwrap().clone().unwrap()).unwrap();
+    kept["consumers"][0].as_object_mut().unwrap().remove("drafts");
+    *document.0.lock().unwrap() = Some(kept.to_string());
+    assert!(!drafts());
+    assert!(consumers.allow_drafts("watcher", true).unwrap() && drafts());
+    assert!(consumers.allow_drafts("watcher", false).unwrap() && !drafts());
+    assert!(!consumers.allow_drafts("nobody", true).unwrap());
+}
+
+#[test]
 fn a_consumer_that_will_not_do_is_refused_and_nothing_is_kept() {
     let (document, consumers) = consumers();
     for name in ["", "Watcher", "a b", "é", &"a".repeat(41)] {

@@ -142,6 +142,67 @@ fn no_port_is_open_until_a_person_says_so_and_then_only_programs_are_answered_th
     assert_eq!(refused(&host, "/api/programs/revoke", &json!({"name": "watcher"})).0, 404);
 }
 
+/// What a program with `token` is answered by `tool`: its object, or the words it refused in.
+fn called(port: u16, token: &str, tool: &str, arguments: &Value) -> Result<Value, String> {
+    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                      "params": {"name": tool, "arguments": arguments}});
+    let answer = sent(port, "POST /mcp", token, &call).expect("a door").1["result"].clone();
+    match answer["isError"] {
+        Value::Bool(true) => Err(answer["content"][0]["text"].as_str().unwrap().to_owned()),
+        _ => Ok(answer["structuredContent"].clone()),
+    }
+}
+
+#[test]
+fn a_person_lets_a_program_write_drafts_sees_each_and_undoes_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let host = opened(folder.path());
+    let added = post(&host, "/api/programs/add", &json!({"name": "watcher", "accounts": [ADA]}));
+    assert_eq!(added["programs"]["programs"][0]["drafts"], json!(false));
+    let token = added["token"].as_str().unwrap();
+    let port = free();
+    post(&host, "/api/programs/door", &json!({"on": true, "port": port}));
+    let letter = json!({"account": ADA, "to": ["lin@example.test"], "subject": "Plans", "text": "Monday?"});
+    assert!(called(port, token, "write_draft", &letter).unwrap_err().contains("the person can let you"));
+    assert_eq!(asked(&host, "GET", "/api/programs/changes", &Value::Null), (200, json!({"changes": []})));
+
+    let state = post(&host, "/api/programs/allow", &json!({"name": "watcher", "drafts": true}));
+    assert_eq!(state["programs"][0]["drafts"], json!(true));
+    let written = called(port, token, "write_draft", &letter).unwrap();
+    // No server answers here, so it is kept until one does.
+    assert_eq!((&written["account"], &written["on_server"]), (&json!(ADA), &json!(false)));
+    let (_, shown) = asked(&host, "GET", "/api/programs/changes", &Value::Null);
+    let id = shown["changes"][0]["id"].clone();
+    assert_eq!(
+        shown,
+        json!({"changes": [{"id": id, "program": "watcher", "account": ADA, "at": "2026-03-02T09:00:00+00:00",
+                            "subject": "Plans", "standing": "kept", "undoable": true}]})
+    );
+
+    let left = post(&host, "/api/programs/changes/undo", &json!({"id": id}));
+    let one = &left["changes"][0];
+    assert_eq!((&one["standing"], &one["subject"], &one["undoable"]), (&json!("gone"), &Value::Null, &json!(false)));
+    let (status, said) = refused(&host, "/api/programs/changes/undo", &json!({"id": id}));
+    assert_eq!((status, said.as_str()), (404, "That draft is no longer there."));
+    assert!(called(port, token, "delete_draft", &json!({"draft": written["draft"]})).is_err());
+
+    post(&host, "/api/programs/allow", &json!({"name": "watcher", "drafts": false}));
+    assert!(called(port, token, "write_draft", &letter).unwrap_err().contains("the person can let you"));
+    let (status, said) = refused(&host, "/api/programs/allow", &json!({"name": "nobody", "drafts": true}));
+    assert_eq!((status, said.as_str()), (404, "There is no program of that name."));
+    for (path, body) in [
+        ("/api/programs/allow", json!({"name": "watcher"})),
+        ("/api/programs/allow", json!({"name": "watcher", "drafts": "yes"})),
+        ("/api/programs/changes/undo", json!({})),
+        ("/api/programs/changes/undo", json!({"id": "one"})),
+    ] {
+        assert_eq!(refused(&host, path, &body).0, 400, "{path} {body}");
+    }
+    // Let in again as it is let write, both at once.
+    let added = post(&host, "/api/programs/add", &json!({"name": "notes", "accounts": [BEA], "drafts": true}));
+    assert_eq!(added["programs"]["programs"][1]["drafts"], json!(true));
+}
+
 #[test]
 fn turned_off_it_answers_no_more_and_not_to_a_connection_it_had() {
     let folder = tempfile::tempdir().unwrap();

@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used, dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -246,6 +246,13 @@ impl Imap {
         let state = self.held();
         let held = state.folders.get(&(email.to_owned(), folder.to_owned()));
         held.map(|m| m.values().filter_map(|raw| message_id(raw)).collect()).unwrap_or_default()
+    }
+
+    /// What `email`'s `folder` holds, as text, in UID order.
+    pub fn held_in(&self, email: &str, folder: &str) -> Vec<String> {
+        let state = self.held();
+        let held = state.folders.get(&(email.to_owned(), folder.to_owned()));
+        held.map(|m| m.values().map(|raw| String::from_utf8_lossy(raw).into_owned()).collect()).unwrap_or_default()
     }
 
     /// The flags of the message with Message-ID `id` in `email`'s `folder`.
@@ -553,6 +560,25 @@ impl Connection {
                     self.say(&said)?;
                 }
                 self.say(format!("{tag} OK done\r\n").as_bytes())?;
+            }
+            // A message put there: the next UID, with the flags it came with.
+            "APPEND" => {
+                let folder = command.split('"').nth(1).unwrap_or_default().to_owned();
+                let size: usize = command.rsplit('{').next().unwrap().trim_end_matches('}').parse().unwrap();
+                self.say(b"+ go on\r\n")?;
+                let mut raw = vec![0; size + 2];
+                self.io.read_exact(&mut raw)?;
+                raw.truncate(size);
+                let flags = command.split_once('(').and_then(|(_, rest)| rest.split_once(')')).map(|(flags, _)| flags);
+                let uid = {
+                    let mut state = self.held();
+                    let uid = state.next_uid(&user, &folder);
+                    let flags = flags.unwrap_or_default().split_whitespace().map(str::to_owned).collect();
+                    state.flags.insert((user.clone(), folder.clone(), uid), flags);
+                    state.folders.entry((user.clone(), folder)).or_default().insert(uid, raw);
+                    uid
+                };
+                self.say(format!("{tag} OK [APPENDUID 7 {uid}] done\r\n").as_bytes())?;
             }
             // A copy or a move: each message takes the next UID there, its flags with it.
             "UID" if upper.starts_with("UID COPY ") || upper.starts_with("UID MOVE ") => {

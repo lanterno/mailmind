@@ -3,15 +3,17 @@
 #![allow(dead_code, clippy::unwrap_used)]
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use mm_kernel::errors::{Failure, Fault, Problem};
 use mm_kernel::seams::{Clock, Moment, Secret};
 use mm_mcp::arrivals::witness;
+use mm_mcp::changes::{Changes, KEY, key};
 use mm_mcp::consumers::{Consumer, Consumers, New};
 use mm_mcp::ports::{
-    Account, CallTrail, ConsumerDocument, FolderSync, Found, Header, Mail, Opened, Said, Scan, Scanned, Slot,
-    StoredMail,
+    Account, CallTrail, ChangeRecord, Changed, ConsumerDocument, DraftBox, DraftNow, FolderSync, Found, Header, Letter,
+    Mail, NewChange, Opened, Said, Saved, Scan, Scanned, Slot, StoredMail,
 };
 
 pub const ADA: &str = "ada@example.test";
@@ -25,6 +27,16 @@ pub struct Frozen;
 impl Clock for Frozen {
     fn now(&self) -> Moment {
         Moment::from_micros(NOW * 1_000_000)
+    }
+}
+
+/// `NOW` until a test moves it on, in seconds.
+#[derive(Debug, Default)]
+pub struct Moving(pub AtomicI64);
+
+impl Clock for Moving {
+    fn now(&self) -> Moment {
+        Moment::from_micros((NOW + self.0.load(Ordering::SeqCst)) * 1_000_000)
     }
 }
 
@@ -142,6 +154,8 @@ pub struct Post {
     pub stored: Stored,
     pub accounts: Mutex<Vec<String>>,
     pub text: Mutex<String>,
+    /// The Reply-To of each message.
+    pub reply_to: Mutex<String>,
     /// What each search was asked: its accounts, then its query.
     pub searched: Mutex<Vec<(Vec<String>, String)>>,
 }
@@ -186,9 +200,143 @@ impl Mail for Post {
             header,
             text,
             to: "Ada <ada@example.test>".to_owned(),
+            reply_to: self.reply_to.lock().unwrap().clone(),
             ..Opened::default()
         }))
     }
+}
+
+/// A draft kept in memory, with the keys it was saved by: the first, and the last, None once the person has.
+#[derive(Clone, Debug)]
+pub struct OnDesk {
+    pub letter: Letter,
+    pub first: String,
+    pub last: Option<String>,
+    pub version: i64,
+}
+
+/// A change as it was recorded: its program, itself, and the first change of its draft where it isn't that.
+type Recorded = (String, Changed, Option<i64>);
+
+/// The drafts and the record of what programs changed, over one another as they are in the database.
+#[derive(Debug, Default)]
+pub struct Desk {
+    pub drafts: Mutex<BTreeMap<i64, OnDesk>>,
+    pub changes: Mutex<BTreeMap<i64, Recorded>>,
+    /// What saving and deleting are refused with.
+    pub refusing: Mutex<Option<&'static str>>,
+}
+
+impl Desk {
+    /// The person saves draft `id` themselves.
+    pub fn changed_by_the_person(&self, id: i64) {
+        let mut drafts = self.drafts.lock().unwrap();
+        let one = drafts.get_mut(&id).unwrap();
+        (one.last, one.version) = (None, one.version + 1);
+    }
+
+    pub fn letter(&self, id: i64) -> Letter {
+        self.drafts.lock().unwrap()[&id].letter.clone()
+    }
+
+    fn refused(&self) -> Result<(), Failure> {
+        self.refusing.lock().unwrap().map_or(Ok(()), |said| Err(Problem::refused(said).into()))
+    }
+
+    fn now(id: i64, one: &OnDesk) -> DraftNow {
+        DraftNow {
+            id,
+            origin: one.first.strip_prefix(KEY).unwrap().parse().unwrap(),
+            account: one.letter.account.clone(),
+            version: one.version,
+            subject: Some(one.letter.subject.clone()),
+            answers: one.letter.answers.is_some(),
+            changed: one.last.is_none(),
+        }
+    }
+
+    fn of(&self, change: i64) -> Option<DraftNow> {
+        let drafts = self.drafts.lock().unwrap();
+        drafts.iter().find(|(_, one)| one.first == key(change)).map(|(id, one)| Desk::now(*id, one))
+    }
+}
+
+impl DraftBox for Desk {
+    fn save(&self, letter: &Letter, over: Option<&DraftNow>, key: &str) -> Result<Saved, Failure> {
+        self.refused()?;
+        let mut drafts = self.drafts.lock().unwrap();
+        let id = over.map_or_else(|| drafts.keys().max().unwrap_or(&0) + 1, |draft| draft.id);
+        let before = drafts.get(&id);
+        let kept = OnDesk {
+            letter: letter.clone(),
+            first: before.map_or_else(|| key.to_owned(), |one| one.first.clone()),
+            last: Some(key.to_owned()),
+            version: before.map_or(0, |one| one.version) + 1,
+        };
+        drafts.insert(id, kept);
+        Ok(Saved { draft: id, on_server: true })
+    }
+
+    fn discard(&self, id: i64, version: i64) -> Result<(), Failure> {
+        self.refused()?;
+        let gone = self.drafts.lock().unwrap().remove(&id).unwrap();
+        assert_eq!(gone.version, version);
+        Ok(())
+    }
+}
+
+impl ChangeRecord for Desk {
+    fn begin(&self, change: &NewChange<'_>, hour: &str, most: usize, _oldest: &str) -> Result<Option<i64>, Fault> {
+        let mut changes = self.changes.lock().unwrap();
+        let made = changes.values().filter(|(by, one, _)| by == change.program && one.at.as_str() > hour).count();
+        if made >= most {
+            return Ok(None);
+        }
+        let id = changes.keys().max().unwrap_or(&0) + 1;
+        let one = Changed {
+            id,
+            name: change.name.to_owned(),
+            account: change.account.to_owned(),
+            at: change.at.to_owned(),
+            draft: None,
+        };
+        changes.insert(id, (change.program.to_owned(), one, change.origin));
+        Ok(Some(id))
+    }
+
+    fn not_made(&self, id: i64) -> Result<(), Fault> {
+        self.changes.lock().unwrap().remove(&id);
+        Ok(())
+    }
+
+    fn draft(&self, program: &str, id: i64) -> Result<Option<DraftNow>, Fault> {
+        let found = self.drafts.lock().unwrap().get(&id).map(|one| Desk::now(id, one));
+        let changes = self.changes.lock().unwrap();
+        Ok(found.filter(|draft| changes.get(&draft.origin).is_some_and(|(by, ..)| by == program)))
+    }
+
+    fn changes(&self, oldest: &str, most: usize) -> Result<Vec<Changed>, Fault> {
+        let all = self.changes.lock().unwrap().clone();
+        let mut firsts: Vec<(i64, Changed)> = Vec::new();
+        for (id, (_, one, origin)) in all {
+            match origin.and_then(|first| firsts.iter_mut().find(|(_, held)| held.id == first)) {
+                Some((last, first)) => (*last, first.at) = (id, one.at),
+                None => firsts.push((id, one)),
+            }
+        }
+        firsts.sort_by_key(|(last, _)| -last);
+        let listed = firsts.into_iter().map(|(_, one)| one).filter(|one| one.at.as_str() >= oldest).take(most);
+        Ok(listed.map(|one| Changed { draft: self.of(one.id), ..one }).collect())
+    }
+
+    fn numbered(&self, id: i64) -> Result<Option<Changed>, Fault> {
+        Ok(self.changes("", usize::MAX)?.into_iter().find(|one| one.id == id))
+    }
+}
+
+/// Changes over `desk`, in a process that writes.
+pub fn changes(desk: &Arc<Desk>, clock: Arc<dyn Clock>) -> Arc<Changes> {
+    Arc::new(Changes::new(desk.clone(), Some(desk.clone()), clock))
 }
 
 /// The consumers' document.
@@ -243,6 +391,7 @@ pub fn add(consumers: &Consumers, name: &str, token: &str, accounts: &[&str], tr
         token: &Secret::new(token.to_owned()),
         accounts: &accounts,
         trash,
+        drafts: false,
         created: "2027-01-15T08:00:00+00:00",
     })
 }
@@ -251,6 +400,14 @@ pub fn add(consumers: &Consumers, name: &str, token: &str, accounts: &[&str], tr
 pub fn consumer(accounts: &[&str]) -> Consumer {
     let (_, consumers) = consumers();
     add(&consumers, "watcher", "t", accounts, false).unwrap();
+    consumers.all().unwrap().remove(0)
+}
+
+/// One that may write drafts there too.
+pub fn writer(name: &str, accounts: &[&str]) -> Consumer {
+    let (_, consumers) = consumers();
+    add(&consumers, name, "t", accounts, false).unwrap();
+    assert!(consumers.allow_drafts(name, true).unwrap());
     consumers.all().unwrap().remove(0)
 }
 

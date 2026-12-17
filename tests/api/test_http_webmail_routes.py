@@ -76,6 +76,9 @@ WEBMAIL = {
     # Programs that read mail: let in from the Mac app alone, and never by what a page asks.
     ("GET", "/api/programs"): absent(NO_PROGRAMS),
     ("POST", "/api/programs/add"): absent(NO_PROGRAMS, {"name": "watcher", "accounts": [ADA]}),
+    ("POST", "/api/programs/allow"): absent(NO_PROGRAMS, {"name": "watcher", "drafts": True}),
+    ("GET", "/api/programs/changes"): absent(NO_PROGRAMS),
+    ("POST", "/api/programs/changes/undo"): absent(NO_PROGRAMS, {"id": 1}),
     ("POST", "/api/programs/door"): absent(NO_PROGRAMS, {"on": True}),
     ("POST", "/api/programs/revoke"): absent(NO_PROGRAMS, {"name": "watcher"}),
     # The shell itself.

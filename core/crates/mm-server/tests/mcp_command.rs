@@ -1,4 +1,4 @@
-//! `mailmind-server mcp add|list|revoke`: who may read mail over MCP, kept by hand. A token is in its own file, which
+//! `mailmind-server mcp add|allow|changes|list|revoke`: who may read mail over MCP, and write drafts, kept by hand. A token is in its own file, which
 //! its owner alone can read, and nowhere else; an account must be one MailMind reads; and what it can't do leaves
 //! nothing behind.
 
@@ -9,6 +9,7 @@ mod stand_in;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use mm_mcp::ports::Letter;
 use mm_server::Seams;
 use mm_server::environment::Environment;
 use mm_server::mcp_command::{Refused, run};
@@ -81,6 +82,49 @@ fn a_program_added_has_a_token_in_its_own_file_and_the_running_server_knows_it()
 }
 
 #[test]
+fn a_program_is_let_write_drafts_as_it_is_added_or_after_and_what_it_wrote_is_listed() {
+    let world = world();
+    let to = file(&world, "t");
+    let words = ["add", "watcher", "--account", ADA, "--drafts", "--to", to.to_str().unwrap()];
+    assert_eq!(ask(&world, &words).0, Ok(()));
+    let mcp = world.app.mcp.as_ref().unwrap();
+    let writes = || mcp.consumers.all().unwrap()[0].drafts;
+    assert!(writes());
+    assert!(ask(&world, &["list"]).1.starts_with("watcher: reads ada@example.test and may write drafts; added"));
+    assert_eq!(
+        ask(&world, &["disallow", "watcher", "drafts"]),
+        (Ok(()), "watcher may write no drafts now.\n".to_owned())
+    );
+    assert!(!writes());
+    assert!(!ask(&world, &["list"]).1.contains("drafts"));
+    assert_eq!(ask(&world, &["allow", "watcher", "drafts"]), (Ok(()), "watcher may write drafts.\n".to_owned()));
+    assert!(writes());
+    assert_eq!(ask(&world, &["allow", "nobody", "drafts"]).0.unwrap_err().code(), 1);
+
+    assert_eq!(ask(&world, &["changes"]).1, "No program has written a draft in the last 30 days.\n");
+    let one = mcp.consumers.all().unwrap().remove(0);
+    let letter = Letter {
+        account: ADA.to_owned(),
+        answers: None,
+        to: Vec::new(),
+        cc: Vec::new(),
+        subject: "Plans".to_owned(),
+        text: "Monday?".to_owned(),
+    };
+    let draft = mcp.changes.write(&one, &[ADA.to_owned()], &letter, None).unwrap().draft;
+    let said = ask(&world, &["changes"]).1;
+    assert!(
+        said.starts_with("2026-11-02T")
+            && said.ends_with(": watcher wrote a draft in ada@example.test; in Drafts, as it left it\n"),
+        "{said}"
+    );
+    stand_in::database(world.home.path()).write(|c| c.execute("UPDATE drafts SET saved_by='c'", []).map(drop)).unwrap();
+    assert!(ask(&world, &["changes"]).1.contains("changed by you since"));
+    world.app.compose.drafting.discard_as_seen(draft, 1).unwrap();
+    assert!(ask(&world, &["changes"]).1.contains("sent or deleted since"));
+}
+
+#[test]
 fn what_it_cannot_add_leaves_no_token_and_no_program() {
     let world = world();
     let to = file(&world, "t");
@@ -114,6 +158,10 @@ fn what_it_does_not_do_is_its_usage() {
         &[][..],
         &["show"],
         &["list", "all"],
+        &["allow", "watcher"],
+        &["allow", "watcher", "sending"],
+        &["disallow"],
+        &["changes", "all"],
         &["revoke"],
         &["add", "watcher"],
         &["add", "watcher", "--to", "x"],
