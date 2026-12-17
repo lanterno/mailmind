@@ -365,6 +365,46 @@ fn mail_deleted_elsewhere_before_it_was_seen_is_told_where_its_trash_is_asked_fo
 }
 
 #[test]
+fn in_the_mac_apps_process_a_programs_trash_is_synced_only_while_programs_are_answered() {
+    let imap = Imap::start();
+    imap.add(ADA, "INBOX", [(1, note(1))]);
+    imap.add(ADA, "Trash", []);
+    let world = stand_in::world_in(Mode::Hosted, imap, &[ADA], &ON);
+    // Its variable says nothing here: the person does.
+    assert!(world.app.mcp.is_none());
+    let programs = world.app.programs.as_ref().unwrap();
+    programs.add("watcher", &[ADA.to_owned()], true).unwrap();
+    let read = || {
+        let mark = world.imap.mark();
+        world.app.syncing.sync_guarded(None);
+        world.imap.since(mark, ADA).iter().any(|c| c.contains("Trash"))
+    };
+    assert!(!read());
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    let _inside = runtime.enter();
+    let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+    programs.change(Some(true), Some(i64::from(free))).unwrap();
+    assert!(read());
+    programs.change(Some(false), None).unwrap();
+    assert!(!read());
+}
+
+#[test]
+fn a_served_app_lets_no_program_in_from_its_page() {
+    let world = world();
+    assert!(world.app.programs.is_none());
+    let door = serve_app(&world.app);
+    let headers = [("Host", door.host.as_str()), ("Sec-Fetch-Site", "same-origin")];
+    let shown = door.ask("GET /api/programs", &headers, b"");
+    assert_eq!((shown.status, &shown.json()["type"]), (404, &json!("/problems/not-found")));
+    let origin = format!("http://{}", door.host);
+    let mut posted = headers.to_vec();
+    posted.extend([("Origin", origin.as_str()), ("X-CSRF-Token", world.app.csrf.as_str())]);
+    let body = json!({"name": "watcher", "accounts": [ADA]}).to_string();
+    assert_eq!(door.ask("POST /api/programs/add", &posted, body.as_bytes()).status, 404);
+}
+
+#[test]
 fn an_account_removed_is_read_no_more_even_once_it_is_added_again() {
     let world = world();
     admit(&world.app, &[ADA, BEA], true);

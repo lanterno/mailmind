@@ -86,8 +86,8 @@ fn what_it_cannot_add_leaves_no_token_and_no_program() {
     let to = file(&world, "t");
     let to = to.to_str().unwrap();
     for (words, why) in [
-        (vec!["add", "watcher", "--account", "cy@example.test", "--to", to], "isn't an account MailMind reads"),
-        (vec!["add", "The Watcher", "--account", ADA, "--to", to], "a consumer's name is"),
+        (vec!["add", "watcher", "--account", "cy@example.test", "--to", to], "isn’t an account MailMind reads."),
+        (vec!["add", "The Watcher", "--account", ADA, "--to", to], "A program’s name is"),
         (vec!["add", "watcher", "--account", ADA, "--to", "/nowhere/at/all"], "can't be written"),
     ] {
         let (done, said) = ask(&world, &words);

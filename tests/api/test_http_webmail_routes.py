@@ -24,12 +24,19 @@ PROVISIONED_REFUSED = "this mailbox is the install's: its server and sign-in can
 NO_BRIDGE = "this webmail reaches no Proton Bridge"
 INSTALL_KEYS = "this webmail's AI key is the install's, which its admin keeps"
 NO_SNAPSHOT = "this webmail's database opens only on its server: export your mail as a zip instead"
+# The routes' own (core/crates/mm-server/src/routes/programs.rs), in any App that serves a page.
+NO_PROGRAMS = "Programs are let in from the Mac app, or with mailmind-server mcp."
 KEYCHAIN = {"style": "keychain", "value": "a-password-0000"}
 
 
 def refused(words, body=None):
     """The refusal a webmail person's request is given, with the body it is asked with (a GET's is None)."""
     return ("refused", words, body)
+
+
+def absent(words, body=None):
+    """What a webmail person is told of something this App doesn't have, as `refused` says one."""
+    return ("absent", words, body)
 
 
 WEBMAIL = {
@@ -66,6 +73,11 @@ WEBMAIL = {
     # An export: the mail as a zip, never the database, whose key is the install's to derive.
     ("GET", "/api/export"): refused(NO_SNAPSHOT), ("GET", "/api/export/archive"): ALLOWED,
     ("GET", "/api/export/plan"): ALLOWED,
+    # Programs that read mail: let in from the Mac app alone, and never by what a page asks.
+    ("GET", "/api/programs"): absent(NO_PROGRAMS),
+    ("POST", "/api/programs/add"): absent(NO_PROGRAMS, {"name": "watcher", "accounts": [ADA]}),
+    ("POST", "/api/programs/door"): absent(NO_PROGRAMS, {"on": True}),
+    ("POST", "/api/programs/revoke"): absent(NO_PROGRAMS, {"name": "watcher"}),
     # The shell itself.
     ("GET", "/api/shell"): ALLOWED,
     # The health check: the front's, on loopback, with no session (test_http_healthz.py).
@@ -127,9 +139,10 @@ def test_each_refusal_is_the_use_cases_in_its_own_words(webmail):
     for (method, path), answer in WEBMAIL.items():
         if answer == ALLOWED:
             continue
-        _, words, body = answer
+        kind, words, body = answer
+        said = problems.refused(words) if kind == "refused" else problems.not_found(words)
         r = webmail.get(path) if method == "GET" else webmail.post(path, body)
-        assert (r.status, r.json) == (400, problems.refused(words)), (method, path, r.status, r.body)
+        assert (r.status, r.json) == (said["status"], said), (method, path, r.status, r.body)
     # Nothing was added, kept or taken out: their mailbox is there as it was.
     listed = webmail.get("/api/accounts").json["accounts"]
     assert [(a["email"], a["type"], a["credential"]["style"]) for a in listed] == [(ADA, "install", "session")]

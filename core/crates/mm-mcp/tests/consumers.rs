@@ -74,13 +74,13 @@ fn only_a_consumer_that_asks_for_deleted_mail_has_the_trash_synced() {
 fn a_consumer_that_will_not_do_is_refused_and_nothing_is_kept() {
     let (document, consumers) = consumers();
     for name in ["", "Watcher", "a b", "é", &"a".repeat(41)] {
-        assert!(said(add(&consumers, name, "t", &[ADA], false).unwrap_err()).starts_with("a consumer's name is"));
+        assert!(said(add(&consumers, name, "t", &[ADA], false).unwrap_err()).starts_with("A program’s name is"));
     }
-    assert_eq!(said(add(&consumers, "watcher", "t", &[], false).unwrap_err()), "name each account it may read");
+    assert_eq!(said(add(&consumers, "watcher", "t", &[], false).unwrap_err()), "Name each account it may read.");
     assert_eq!(*document.0.lock().unwrap(), None);
     add(&consumers, "watcher", "t", &[ADA], false).unwrap();
     let again = said(add(&consumers, "watcher", "u", &[ADA], false).unwrap_err());
-    assert_eq!(again, "there is a consumer of that name already: revoke it first");
+    assert_eq!(again, "There is a program of that name already. Choose another name, or remove that one first.");
     assert_eq!(consumers.all().unwrap().len(), 1);
     for n in 1..50 {
         add(&consumers, &format!("c{n}"), &format!("t{n}"), &[ADA], false).unwrap();
