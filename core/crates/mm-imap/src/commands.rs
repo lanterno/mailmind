@@ -21,6 +21,9 @@ use crate::session::{Answer, Error, Session};
 /// The class of a server's NO or BAD to a command.
 const REFUSED: &str = "error";
 
+/// How many of a folder's newest messages are read for their own Message-ID where the server's search finds none.
+const NEWEST: u32 = 100;
+
 fn uid_set(uids: &[u32]) -> String {
     uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
 }
@@ -90,6 +93,61 @@ impl Session {
         let answer = self.connection.command(command.as_bytes())?;
         Ok((fetches(&answer), answer.status == "OK"))
     }
+
+    /// The UIDs a `UID SEARCH` of these criteria names, lowest first.
+    fn searched(&mut self, criteria: &str) -> Result<Vec<u32>, ServerError> {
+        let answer = self.send(&format!("UID SEARCH {criteria}"))?;
+        let mut found: Vec<u32> = answer
+            .said()
+            .into_iter()
+            .flat_map(|said| match said {
+                Said::Search(uids) => uids,
+                _ => Vec::new(),
+            })
+            .collect();
+        found.sort_unstable();
+        Ok(found)
+    }
+
+    /// The messages with this Message-ID. A server may answer from an index that leaves the header out (Stalwart's
+    /// does as it comes) or that a message only just filed isn't in yet, so a search that finds none isn't believed
+    /// alone: the folder's newest messages, where what was just sent, saved or moved is, are asked for theirs.
+    fn with_message_id(&mut self, id: &str, undeleted: bool) -> Result<Vec<u32>, ServerError> {
+        let only = if undeleted { "UNDELETED " } else { "" };
+        let found = self.searched(&format!("{only}HEADER Message-ID {}", quoted(id)?))?;
+        let wanted = bare(id);
+        if !found.is_empty() || wanted.is_empty() || self.exists == 0 {
+            return Ok(found);
+        }
+        let first = self.exists.saturating_sub(NEWEST - 1).max(1);
+        // Whatever the server won't send of them is not found, as its search said.
+        let (newest, _) =
+            self.fetched_in_part(&format!("FETCH {first}:* (UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"))?;
+        let mut found: Vec<u32> = newest
+            .into_iter()
+            .filter(|f| !(undeleted && f.flags.iter().flatten().any(|flag| flag.eq_ignore_ascii_case("\\Deleted"))))
+            .filter(|f| f.section.as_deref().is_some_and(|raw| own_message_id(raw) == wanted))
+            .filter_map(|f| f.uid)
+            .collect();
+        found.sort_unstable();
+        Ok(found)
+    }
+}
+
+/// A Message-ID without the space and the angle brackets round it.
+fn bare(id: &str) -> &str {
+    id.trim().trim_start_matches('<').trim_end_matches('>')
+}
+
+/// The Message-ID a fetched `HEADER.FIELDS (MESSAGE-ID)` holds, bare; empty where the message has none.
+fn own_message_id(raw: &[u8]) -> String {
+    // The value may stand on the line after the name, folded (RFC 5322 2.2.3).
+    let unfolded = String::from_utf8_lossy(raw).replace("\r\n ", " ").replace("\r\n\t", " ");
+    let value = unfolded.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim().eq_ignore_ascii_case("message-id").then_some(value)
+    });
+    bare(value.unwrap_or_default()).to_owned()
 }
 
 /// The messages an answer to a FETCH holds.
@@ -126,6 +184,7 @@ impl MailServer for Session {
 
     fn select(&mut self, name: &str, readonly: bool) -> Result<Selected, ServerError> {
         let verb = if readonly { "EXAMINE" } else { "SELECT" };
+        self.exists = 0;
         let answer = self.connection.command(format!("{verb} {}", folder(name)?).as_bytes())?;
         // A folder the server says doesn't exist is told apart from any other refusal: another client deleted it.
         if answer.status != "OK" && answer.coded("NONEXISTENT") {
@@ -142,6 +201,7 @@ impl MailServer for Session {
                 _ => {}
             }
         }
+        self.exists = selected.exists;
         Ok(selected)
     }
 
@@ -157,22 +217,12 @@ impl MailServer for Session {
             Search::UndeletedBelow(uid) => format!("UNDELETED UID 1:{}", uid - 1),
             Search::Uid(uid) => format!("UID {uid}"),
             Search::Since(days) => format!("SINCE {}", imap_day(days)),
-            Search::MessageId(id) => format!("HEADER Message-ID {}", quoted(id)?),
-            Search::UndeletedMessageId(id) => format!("UNDELETED HEADER Message-ID {}", quoted(id)?),
+            Search::MessageId(id) => return self.with_message_id(id, false),
+            Search::UndeletedMessageId(id) => return self.with_message_id(id, true),
             Search::ChangedSince(modseq) => format!("MODSEQ {}", modseq.saturating_add(1)),
             Search::From(text) => format!("FROM {}", quoted(text)?),
         };
-        let answer = self.send(&format!("UID SEARCH {criteria}"))?;
-        let mut found: Vec<u32> = answer
-            .said()
-            .into_iter()
-            .flat_map(|said| match said {
-                Said::Search(uids) => uids,
-                _ => Vec::new(),
-            })
-            .collect();
-        found.sort_unstable();
-        Ok(found)
+        self.searched(&criteria)
     }
 
     fn flags(&mut self, uids: &[u32]) -> Result<BTreeMap<u32, Vec<String>>, ServerError> {

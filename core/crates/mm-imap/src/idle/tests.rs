@@ -53,7 +53,7 @@ fn session(script: impl FnOnce(Peer) + Send + 'static) -> (Session, JoinHandle<(
     });
     let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
     tcp.set_read_timeout(Some(LIMIT)).unwrap();
-    (Session { connection: Connection::new(Stream::Plain(tcp)) }, server)
+    (Session { connection: Connection::new(Stream::Plain(tcp)), exists: 0 }, server)
 }
 
 #[test]

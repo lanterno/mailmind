@@ -260,7 +260,7 @@ impl Server {
             return Err(login_failed(&answer.text));
         }
         self.connection.learn_capabilities(&answer.text)?;
-        Ok(Session { connection: self.connection })
+        Ok(Session { connection: self.connection, exists: 0 })
     }
 
     /// The mechanism `authenticate` would send a token by: OAUTHBEARER where the server offers it, else XOAUTH2.
@@ -283,7 +283,7 @@ impl Server {
             return Err(sasl::refused(&answer.text));
         }
         self.connection.learn_capabilities(&answer.text)?;
-        Ok(Session { connection: self.connection })
+        Ok(Session { connection: self.connection, exists: 0 })
     }
 }
 
@@ -318,6 +318,8 @@ fn quote(s: &str) -> String {
 #[derive(Debug)]
 pub struct Session {
     pub(crate) connection: Connection,
+    /// How many messages the selected folder held when it was selected.
+    pub(crate) exists: u32,
 }
 
 impl Session {

@@ -69,6 +69,10 @@
   it and takes the copy's UID from the answer's COPYUID (`session::Landed`); without, it finds the copy by Message-ID
   where it went. An Undo forgets the row of only the copy it moved back, by its UID
   (`Reversals::forget_left`): another copy of the message in that folder stays listed.
+- A search by Message-ID that finds nothing is checked against the folder's newest 100 messages, whose own Message-IDs
+  are fetched (`Session::with_message_id`, in `mm_imap::commands`). A Stalwart as it comes keeps no header in its search
+  index and answers such a search with nothing, and a message just filed takes a moment to be in one: believed, that
+  would refuse an Undo, leave an old draft beside the new and send an interrupted send twice.
 - A sync stores no copy flagged `\Deleted` (its searches ask `UNDELETED`, `FolderPlan::search`): such a copy is on
   its way out, as a mail client hides it. An original a refused EXPUNGE left flagged in the Inbox is not listed beside
   the copy an Undo brings back.
