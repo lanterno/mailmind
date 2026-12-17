@@ -136,7 +136,7 @@ The docs below say why. These are the ones a change can break without noticing:
 | The page, its generated types, ESLint rules | [docs/frontend.md](docs/frontend.md) |
 | The crates and how they layer, the seams, what `mm-server` binds | [docs/architecture.md](docs/architecture.md), [core/CLAUDE.md](core/CLAUDE.md) |
 | One context's model and adapters | [docs/contexts.md](docs/contexts.md) |
-| The mail other programs read: the MCP tools, their tokens, `/mcp` | [docs/mcp.md](docs/mcp.md) |
+| The mail other programs read: the MCP tools, their tokens, `/mcp`; trying it on a Mac | [docs/mcp.md](docs/mcp.md), [docs/programs-on-a-mac.md](docs/programs-on-a-mac.md) |
 | Routes, schemas, problem documents | [docs/routing.md](docs/routing.md) |
 | The database, migrations, upgrades | [docs/migrations.md](docs/migrations.md) |
 | IMAP gates, workers, IDLE, the pool | [docs/concurrency.md](docs/concurrency.md) |

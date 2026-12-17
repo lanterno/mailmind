@@ -92,7 +92,8 @@ half in their login Keychain; it never goes in the repo, a file, CI or anyone el
    `generate_appcast`, which signs the .dmg with the key in the login Keychain (macOS asks once to let it use the
    key: **Always Allow** saves asking again), and checks that signature against the public key inside the app. It
    prints the .dmg's size and a `gh release create` command, and says so if the tree has changes not committed.
-5. **Try it.** Open the .dmg, drag MailMind to a folder of your own, open it, and look around.
+5. **Try it.** Open the .dmg, drag MailMind to a folder of your own, open it, and look around. Where programs changed,
+   go through [programs-on-a-mac.md](programs-on-a-mac.md) too.
 6. **The notes.** The template (`shells/apple/Release/notes.md`) opens with one release's news under that release's
    own version. Before each release's build, that news is this release's: write it over the last one's with the
    version's commit (step 1), so the build copies it into `shells/apple/build/release/notes.md`, where it can still be
