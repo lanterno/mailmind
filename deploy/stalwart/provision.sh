@@ -60,6 +60,10 @@ readonly EXIT_USAGE=2 EXIT_SETTING=3 EXIT_UNREACHABLE=4 EXIT_REFUSED=5 EXIT_NO_K
 readonly USING='"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"]'
 # The reason each of the webmail's addresses is on Stalwart's allowed list with, which `allowed` finds them by.
 readonly WEBMAIL_REASON="MailMind's webmail"
+# Stalwart's admin page, which it downloads as it starts and doesn't carry: the newest that runs on the Stalwart
+# compose.yaml pins. Left as Stalwart makes it, its address is the newest 2.x, which soon asks for a newer Stalwart
+# and is then refused, and /admin answers 404. Raise the two together: an install keeps the address it was made with.
+readonly ADMIN_PAGE=https://github.com/stalwartlabs/webui/releases/download/v2.1.3/webui.zip
 
 say() { printf 'provision: %s\n' "$*" >&2; }
 fail() { local code=$1; shift; say "$*"; exit "$code"; }
@@ -149,7 +153,7 @@ refused() {
 }
 
 identity() {
-  local domain mail_name webmail_name admin net from admin_password client_secret recovery tmp
+  local domain mail_name webmail_name admin net from admin_password client_secret recovery tmp page
   STALWART_URL=$(setting STALWART_URL)
   domain=$(setting MAIL_DOMAIN)
   mail_name=$(setting MAIL_NAME)
@@ -172,16 +176,27 @@ identity() {
 
   # Made once: a second run would make again what the first made, or be refused part-way through, so a Stalwart that
   # holds the domain is left as it is.
-  printf '{%s,"methodCalls":[["x:Domain/get",{"properties":["name"]},"domains"]]}' "$USING" \
+  printf '{%s,"methodCalls":[["x:Domain/get",{"properties":["name"]},"domains"],%s]}' "$USING" \
+    '["x:Application/get",{"properties":["resourceUrl"]},"pages"]' \
     | jmap "$tmp/recovery.curl" "$tmp/found.json"
   refused "$tmp/found.json"
   if [ -n "$(id_of "$domain" "$(named "$tmp/found.json" 'x:Domain/get')")" ]; then
     fail "$EXIT_SET_UP" "Stalwart already holds $domain, so nothing was sent: identity sets up a new Stalwart once, and one a run stopped part-way through is set up again from a new data volume"
   fi
 
-  # One request: the domain and the server's name, the admin, MailMind's client, the OIDC provider's signature, the
-  # registration endpoint shut, the webmail's addresses never banned, the log to standard output, and a reload so all
-  # of it applies now.
+  # The admin page's own entry: a flat {"resourceUrl":…,"id":…} object, the two in either order.
+  page=$(tr -d ' \t\r\n' < "$tmp/found.json" | grep -o '{[^{}]*}' | grep -F '/stalwartlabs/webui/' \
+    | sed -n 's/.*"id":"\([A-Za-z0-9]*\)".*/\1/p' || true)
+  [ -n "$page" ] || fail "$EXIT_REFUSED" "Stalwart has no admin page to pin"
+
+  # One request: the domain and the server's name, an Archive in each mailbox, the headers searched too, the admin,
+  # MailMind's client, the OIDC provider's signature, the registration endpoint shut, the admin page pinned, the
+  # webmail's addresses never banned, the log to standard output, and a reload so all of it applies now, then the admin
+  # page downloaded again.
+  # Stalwart makes each person an Inbox, Sent, Drafts, Junk and Trash, and an Archive only where it is told to: without
+  # one, Archive has nowhere to put a message, in the webmail and in their other mail apps.
+  # indexEmailFields is Stalwart's own list with the headers added: it leaves them out, and a search by Message-ID, as
+  # mail apps look a message up again, then finds nothing and says nothing of why.
   # allowedEndpoints answers 403 to any path that starts /auth/register, in any case: Stalwart has no switch for
   # dynamic client registration, and the proxy in front refuses it too.
   {
@@ -189,6 +204,10 @@ identity() {
     printf '["x:Domain/set",{"create":{"dom":{"name":%s,"enable":true}}},"domain"],' "$(json "$domain")"
     printf '["x:SystemSettings/set",{"update":{"singleton":{"defaultHostname":%s,"defaultDomainId":"#dom"}}},"settings"],' \
       "$(json "$mail_name")"
+    printf '["x:Email/set",{"update":{"singleton":{"defaultFolders":{"archive":%s}}}},"folders"],' \
+      '{"name":"Archive","create":true,"subscribe":true}'
+    printf '["x:Search/set",{"update":{"singleton":{"indexEmailFields":{%s}}}},"search"],' \
+      '"from":true,"to":true,"cc":true,"bcc":true,"subject":true,"body":true,"attachment":true,"headers":true'
     printf '["x:Account/set",{"create":{"admin":{"@type":"User","name":%s,"domainId":"#dom","description":"Admin",' \
       "$(json "$admin")"
     printf '"roles":{"@type":"Admin"},"credentials":{"0":{"@type":"Password","secret":%s}}}}},"admin"],' \
@@ -201,9 +220,11 @@ identity() {
     printf '["x:OidcProvider/set",{"update":{"singleton":{"signatureAlgorithm":"es256"}}},"oidc"],'
     printf '["x:Http/set",{"update":{"singleton":{"allowedEndpoints":{"match":{"0":{"if":%s,"then":"403"}},"else":"200"}}}},"http"],' \
       "$(json "starts_with(to_lowercase(path), '/auth/register')")"
+    printf '["x:Application/set",{"update":{%s:{"resourceUrl":%s}}},"pages"],' "$(json "$page")" "$(json "$ADMIN_PAGE")"
     printf '["x:AllowedIp/set",{"create":{%s}},"allowed"],' "$(allowed_ips "$from")"
     printf '["x:Tracer/set",{"create":{"stdout":{"@type":"Stdout","enable":true,"level":"info","ansi":false}}},"tracer"],'
-    printf '["x:Action/set",{"create":{"reload":{"@type":"ReloadSettings"},"allowed":{"@type":"ReloadBlockedIps"}}},"reload"]'
+    printf '["x:Action/set",{"create":{"reload":{"@type":"ReloadSettings"},"allowed":{"@type":"ReloadBlockedIps"}}},"reload"],'
+    printf '["x:Action/set",{"create":{"pages":{"@type":"UpdateApps"}}},"download"]'
     printf ']}'
   } | jmap "$tmp/recovery.curl" "$tmp/identity.json"
   refused "$tmp/identity.json"

@@ -75,7 +75,10 @@ A first install sets Stalwart up without its setup wizard:
    the mail included, and MailMind's data can't be opened on another server. The mail stays readable only on the
    server that runs now.
 2. Stalwart is provisioned (`deploy/stalwart/provision.sh`): the customer's domain, its admin with Stalwart's built-in
-   Admin role, MailMind's OAuth client, a read-only API key for MailMind, and its listeners as the install runs them.
+   Admin role, an Archive folder in each mailbox, message headers in its search index (it leaves them out, and a
+   message is looked up by its Message-ID), MailMind's OAuth client, a read-only API key for MailMind, and its
+   listeners as the install runs them. Its admin page, which Stalwart downloads as it starts, is pinned to the one made
+   for the version `compose.yaml` pins (`ADMIN_PAGE`).
    The addresses the webmail reaches IMAP and SMTP from (loopback, the server's own, and those `MAILMIND_MAIL_HOST`
    resolves to) go on Stalwart's allowed list: every person's mail comes from them, so Stalwart's ban on an address
    with too many failed logins must never fall on them.

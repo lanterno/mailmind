@@ -45,8 +45,8 @@ People are added, disabled and removed in **Stalwart's admin page**, never in Ma
 accounts and keeps up with it by itself.
 
 - **Add someone:** make an account for them in Stalwart, at your domain, with a password, and tell them their address,
-  that password and `https://webmail.<your domain>`. Nothing else is needed: their webmail is made the first time they
-  sign in.
+  that password and `https://webmail.<your domain>`. The first time they sign in, Stalwart asks whether **MailMind
+  webmail** may read and send their mail: they press **Allow**. Nothing else is needed: their webmail is made then.
 - **Stop someone for now:** disable their account in Stalwart. They are signed out of the webmail within a minute,
   their mail apps can no longer log in, and everything of theirs is kept. Enable the account again and they can sign
   in as before.
