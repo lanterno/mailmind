@@ -20,13 +20,21 @@ final class ProgramsTests: XCTestCase {
 
     private static let watcher = API.AProgram(
         accounts: ["ada@example.test", "home@example.test"], created: "2026-11-01T09:00:00+00:00", drafts: false,
-        lastAsked: "2026-11-14T14:30:00+00:00", name: "watcher", trash: true)
+        lastAsked: "2026-11-14T14:30:00+00:00", marks: false, name: "watcher", trash: true)
 
     private static func change(_ id: Int, standing: String = "kept", subject: String? = "Plans",
                                undoable: Bool = true) -> API.AProgramChange
     {
-        API.AProgramChange(account: "ada@example.test", at: "2026-11-14T14:30:00+00:00", id: id, program: "watcher",
-                           standing: standing, subject: subject, undoable: undoable)
+        API.AProgramChange(account: "ada@example.test", at: "2026-11-14T14:30:00+00:00", id: id, kind: "draft",
+                           program: "watcher", standing: standing, subject: subject, undoable: undoable)
+    }
+
+    private static func marks(_ messages: Int = 1, read: Bool? = nil, starred: Bool? = nil, standing: String = "kept",
+                              subject: String? = nil) -> API.AProgramChange
+    {
+        API.AProgramChange(account: "ada@example.test", at: "2026-11-14T14:30:00+00:00", id: 1, kind: "marks",
+                           messages: messages, program: "watcher", read: read, standing: standing, starred: starred,
+                           subject: subject, undoable: standing == "kept")
     }
 
     private static func added() -> API.ProgramAdded {
@@ -83,7 +91,7 @@ final class ProgramsTests: XCTestCase {
         let added = await programs.add(draft, among: ["ada@example.test", "home@example.test"], routes: routes)
         let token = try added.get()
         XCTAssertEqual(routes.sent("POST", API.Post.ProgramsAdd.path).map(\.body), [.object([
-            "name": .string("watcher"), "trash": .bool(true), "drafts": .bool(true),
+            "name": .string("watcher"), "trash": .bool(true), "drafts": .bool(true), "marks": .bool(false),
             "accounts": .array([.string("ada@example.test"), .string("home@example.test")]),
         ])])
         XCTAssertEqual(programs.state?.programs, [Self.watcher])
@@ -131,6 +139,18 @@ final class ProgramsTests: XCTestCase {
         XCTAssertEqual(programs.state?.programs, [writer])
     }
 
+    func testLettingOneMarkMessagesLeavesItsDraftsAsTheyWere() async {
+        let routes = DeskRoutes(), programs = LetInPrograms(state: Self.state(programs: [Self.watcher]))
+        var marker = Self.watcher
+        marker.marks = true
+        routes.answer("POST", API.Post.ProgramsAllow.path, Self.state(programs: [marker]))
+        let refused = await programs.allow("watcher", marks: true, routes: routes)
+        XCTAssertNil(refused)
+        XCTAssertEqual(routes.sent("POST", API.Post.ProgramsAllow.path).map(\.body),
+                       [.object(["name": .string("watcher"), "marks": .bool(true)])], "drafts isn't named, so it stays")
+        XCTAssertEqual(programs.state?.programs, [marker])
+    }
+
     func testUndoingAChangeNamesItAloneAndARefusalShowsHowItStandsNow() async {
         let routes = DeskRoutes(), programs = LetInPrograms(state: Self.state())
         routes.answer("GET", API.Get.ProgramsChanges.path, API.ProgramChanges(changes: [Self.change(2), Self.change(1)]))
@@ -155,13 +175,24 @@ final class ProgramsTests: XCTestCase {
 
     func testWhatADraftsLineSays() {
         let kept = Self.change(1), changed = Self.change(1, standing: "changed", undoable: false)
-        XCTAssertEqual(ProgramsWords.wrote(kept), "Plans")
+        XCTAssertEqual(ProgramsWords.did(kept), "Draft: Plans")
         XCTAssertEqual(ProgramsWords.by(kept, now: Self.now), "watcher in ada@example.test, 30m ago")
         XCTAssertEqual(ProgramsWords.by(changed, now: Self.now),
                        "watcher in ada@example.test, 30m ago. You have changed it since.")
-        XCTAssertEqual(ProgramsWords.wrote(Self.change(1, subject: "")), "A draft with no subject")
-        XCTAssertEqual(ProgramsWords.wrote(Self.change(1, standing: "gone", subject: nil)),
+        XCTAssertEqual(ProgramsWords.did(Self.change(1, subject: "")), "A draft with no subject")
+        XCTAssertEqual(ProgramsWords.did(Self.change(1, standing: "gone", subject: nil)),
                        "A draft that was sent or deleted")
+    }
+
+    func testWhatALineOfMarksSays() {
+        XCTAssertEqual(ProgramsWords.did(Self.marks(12, read: true)), "Marked 12 messages read")
+        XCTAssertEqual(ProgramsWords.did(Self.marks(read: false, starred: true)), "Marked a message unread and starred")
+        XCTAssertEqual(ProgramsWords.did(Self.marks(starred: false, subject: "Plans")), "Marked not starred: Plans")
+        XCTAssertEqual(ProgramsWords.by(Self.marks(read: true), now: Self.now), "watcher in ada@example.test, 30m ago")
+        XCTAssertEqual(ProgramsWords.by(Self.marks(read: true, standing: "changed"), now: Self.now),
+                       "watcher in ada@example.test, 30m ago. Undone, or marked again since.")
+        XCTAssertEqual(ProgramsWords.by(Self.marks(read: true, standing: "gone"), now: Self.now),
+                       "watcher in ada@example.test, 30m ago. No longer here.")
     }
 
     func testWhatEachLineSays() {
@@ -197,7 +228,7 @@ final class ProgramsTests: XCTestCase {
         let allowed = await programs.allow("watcher", drafts: true, routes: core)
         XCTAssertEqual(allowed, "There is no program of that name.")
         let undone = await programs.undo(Self.change(1), routes: core)
-        XCTAssertEqual(undone, "This MailMind only reads mail, so it can’t delete the draft.", "it was opened to sync nothing")
+        XCTAssertEqual(undone, "This MailMind only reads mail, so it can’t undo this.", "it was opened to sync nothing")
         var draft = ProgramDraft()
         draft.name = "watcher"
         draft.accounts = ["ada@example.test"]
