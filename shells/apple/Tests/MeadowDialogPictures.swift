@@ -195,6 +195,27 @@ final class MeadowDialogPictures: XCTestCase {
         }
     }
 
+    /// The Programs pane: off with none let in, on with two, and on while its port is another program's; and the form
+    /// that lets one in.
+    func testProgramsAsTheyStand() throws {
+        let status = status()
+        let watcher = API.AProgram(accounts: ["ada@example.test", "home@example.test"],
+                                   created: "2026-11-01T09:00:00+00:00", lastAsked: "2026-11-14T14:30:00+00:00",
+                                   name: "watcher", trash: true)
+        let notes = API.AProgram(accounts: ["home@example.test"], created: "2026-11-12T09:00:00+00:00", name: "notes",
+                                 trash: false)
+        for (name, on, open, programs) in [("off", false, false, []), ("on", true, true, [watcher, notes]),
+                                           ("taken", true, false, [notes])] as [(String, Bool, Bool, [API.AProgram])] {
+            let state = API.Programs(on: on, open: open, port: 8722, programs: programs, url: "http://127.0.0.1:8722/mcp")
+            try draw("settings-programs-\(name)", CGSize(width: 666, height: 620)) { _ in
+                ProgramsPane(status: status, programs: LetInPrograms(state: state))
+            }
+        }
+        try draw("settings-programs-add", CGSize(width: 440, height: 420)) { _ in
+            ProgramForm(programs: LetInPrograms(), accounts: ["ada@example.test", "home@example.test"], routes: nil) {}
+        }
+    }
+
     /// The AI pane (#49): on with Claude, OpenAI with its models listed, a model on this Mac with model servers found
     /// (one of their models chosen), with none found and while looking, a compatible service with no URL, and turned
     /// off, where spending and writing ahead aren't shown.

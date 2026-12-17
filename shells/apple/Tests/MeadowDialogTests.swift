@@ -68,8 +68,8 @@ final class MeadowDialogTests: XCTestCase {
     }
 
     func testSettingsListsItsPlacesInOrderEachWithItsWords() {
-        XCTAssertEqual(SettingsTab.order, [.accounts, .general, .notifications, .ai])
-        XCTAssertEqual(SettingsTab.order.map(\.title), ["Accounts", "General", "Notifications", "AI"])
+        XCTAssertEqual(SettingsTab.order, [.accounts, .general, .notifications, .ai, .programs])
+        XCTAssertEqual(SettingsTab.order.map(\.title), ["Accounts", "General", "Notifications", "AI", "Programs"])
         XCTAssertEqual(Set(SettingsTab.order.map(\.lede)).count, SettingsTab.order.count)
         XCTAssertFalse(SettingsTab.order.contains { $0.lede.isEmpty })
     }
@@ -77,8 +77,8 @@ final class MeadowDialogTests: XCTestCase {
     func testTheArrowsGoFromOneOfSettingsPlacesToTheNext() {
         XCTAssertEqual(SettingsTab.step(from: .accounts, by: 1), .general)
         XCTAssertEqual(SettingsTab.step(from: .general, by: -1), .accounts)
-        XCTAssertEqual(SettingsTab.step(from: .ai, by: 1), .accounts, "round from the last to the first")
-        XCTAssertEqual(SettingsTab.step(from: .accounts, by: -1), .ai)
+        XCTAssertEqual(SettingsTab.step(from: .programs, by: 1), .accounts, "round from the last to the first")
+        XCTAssertEqual(SettingsTab.step(from: .accounts, by: -1), .programs)
     }
 
     func testTheGuidesArrowsGoBackAndOnAStepAndStayWithinIt() {

@@ -133,7 +133,7 @@ final class MeadowWindowTests: XCTestCase {
             window.close()
         }
         Self.settle()
-        for place in [SettingsTab.general, .notifications, .ai, .accounts] {
+        for place in [SettingsTab.general, .notifications, .ai, .programs, .accounts] {
             status.settingsTab = place
             Self.settle()
             XCTAssertEqual(window.title, place.title, "the window is named for its place")
