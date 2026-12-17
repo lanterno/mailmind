@@ -20,7 +20,7 @@ final class ProgramsTests: XCTestCase {
 
     private static let watcher = API.AProgram(
         accounts: ["ada@example.test", "home@example.test"], created: "2026-11-01T09:00:00+00:00", drafts: false,
-        lastAsked: "2026-11-14T14:30:00+00:00", marks: false, name: "watcher", trash: true)
+        lastAsked: "2026-11-14T14:30:00+00:00", marks: false, moves: false, name: "watcher", trash: true)
 
     private static func change(_ id: Int, standing: String = "kept", subject: String? = "Plans",
                                undoable: Bool = true) -> API.AProgramChange
@@ -35,6 +35,14 @@ final class ProgramsTests: XCTestCase {
         API.AProgramChange(account: "ada@example.test", at: "2026-11-14T14:30:00+00:00", id: 1, kind: "marks",
                            messages: messages, program: "watcher", read: read, standing: standing, starred: starred,
                            subject: subject, undoable: standing == "kept")
+    }
+
+    private static func moves(_ messages: Int = 1, to folder: String? = nil, standing: String = "kept",
+                              subject: String? = nil) -> API.AProgramChange
+    {
+        API.AProgramChange(account: "ada@example.test", at: "2026-11-14T14:30:00+00:00", folder: folder, id: 1,
+                           kind: "moves", messages: messages, program: "watcher", standing: standing, subject: subject,
+                           undoable: standing == "kept")
     }
 
     private static func added() -> API.ProgramAdded {
@@ -87,12 +95,13 @@ final class ProgramsTests: XCTestCase {
         draft.accounts = ["home@example.test", "ada@example.test"]
         draft.trash = true
         draft.drafts = true
+        draft.moves = true
         XCTAssertTrue(draft.ready)
         let added = await programs.add(draft, among: ["ada@example.test", "home@example.test"], routes: routes)
         let token = try added.get()
         XCTAssertEqual(routes.sent("POST", API.Post.ProgramsAdd.path).map(\.body), [.object([
             "name": .string("watcher"), "trash": .bool(true), "drafts": .bool(true), "marks": .bool(false),
-            "accounts": .array([.string("ada@example.test"), .string("home@example.test")]),
+            "moves": .bool(true), "accounts": .array([.string("ada@example.test"), .string("home@example.test")]),
         ])])
         XCTAssertEqual(programs.state?.programs, [Self.watcher])
 
@@ -151,6 +160,18 @@ final class ProgramsTests: XCTestCase {
         XCTAssertEqual(programs.state?.programs, [marker])
     }
 
+    func testLettingOneMoveMessagesNamesThatAlone() async {
+        let routes = DeskRoutes(), programs = LetInPrograms(state: Self.state(programs: [Self.watcher]))
+        var mover = Self.watcher
+        mover.moves = true
+        routes.answer("POST", API.Post.ProgramsAllow.path, Self.state(programs: [mover]))
+        let refused = await programs.allow("watcher", moves: true, routes: routes)
+        XCTAssertNil(refused)
+        XCTAssertEqual(routes.sent("POST", API.Post.ProgramsAllow.path).map(\.body),
+                       [.object(["name": .string("watcher"), "moves": .bool(true)])])
+        XCTAssertEqual(programs.state?.programs, [mover])
+    }
+
     func testUndoingAChangeNamesItAloneAndARefusalShowsHowItStandsNow() async {
         let routes = DeskRoutes(), programs = LetInPrograms(state: Self.state())
         routes.answer("GET", API.Get.ProgramsChanges.path, API.ProgramChanges(changes: [Self.change(2), Self.change(1)]))
@@ -193,6 +214,19 @@ final class ProgramsTests: XCTestCase {
                        "watcher in ada@example.test, 30m ago. Undone, or marked again since.")
         XCTAssertEqual(ProgramsWords.by(Self.marks(read: true, standing: "gone"), now: Self.now),
                        "watcher in ada@example.test, 30m ago. No longer here.")
+    }
+
+    func testWhatALineOfMovesSays() {
+        XCTAssertEqual(ProgramsWords.did(Self.moves(12)), "Archived 12 messages")
+        XCTAssertEqual(ProgramsWords.did(Self.moves()), "Archived a message")
+        XCTAssertEqual(ProgramsWords.did(Self.moves(subject: "Plans")), "Archived: Plans")
+        XCTAssertEqual(ProgramsWords.did(Self.moves(3, to: "Receipts")), "Moved 3 messages to Receipts")
+        XCTAssertEqual(ProgramsWords.did(Self.moves(to: "Receipts")), "Moved a message to Receipts")
+        XCTAssertEqual(ProgramsWords.did(Self.moves(to: "Receipts", subject: "Tickets")), "Moved to Receipts: Tickets")
+        XCTAssertEqual(ProgramsWords.by(Self.moves(), now: Self.now), "watcher in ada@example.test, 30m ago")
+        XCTAssertEqual(ProgramsWords.by(Self.moves(standing: "changed"), now: Self.now),
+                       "watcher in ada@example.test, 30m ago. Undone, moved again since, or refused by the mail server.")
+        XCTAssertEqual([Self.change(1), Self.marks(), Self.moves()].map(ProgramsWords.drafted), [true, false, false])
     }
 
     func testWhatEachLineSays() {

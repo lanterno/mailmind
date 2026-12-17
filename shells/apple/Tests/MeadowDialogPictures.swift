@@ -201,15 +201,18 @@ final class MeadowDialogPictures: XCTestCase {
         let status = status()
         let watcher = API.AProgram(accounts: ["ada@example.test", "home@example.test"],
                                    created: "2026-11-01T09:00:00+00:00", drafts: true,
-                                   lastAsked: "2026-11-14T14:30:00+00:00", marks: true, name: "watcher", trash: true)
+                                   lastAsked: "2026-11-14T14:30:00+00:00", marks: true, moves: true, name: "watcher",
+                                   trash: true)
         let notes = API.AProgram(accounts: ["home@example.test"], created: "2026-11-12T09:00:00+00:00", drafts: false,
-                                 marks: false, name: "notes", trash: false)
+                                 marks: false, moves: false, name: "notes", trash: false)
         let wrote = [("kept", "Plans for Monday"), ("changed", ""), ("gone", nil)] as [(String, String?)]
         let drafts = wrote.enumerated().map { at, one in
             API.AProgramChange(account: "ada@example.test", at: "2026-11-14T14:30:00+00:00", id: 3 - at, kind: "draft",
                                program: "watcher", standing: one.0, subject: one.1, undoable: one.0 == "kept")
         }
         let changes = [
+            API.AProgramChange(account: "ada@example.test", at: "2026-11-14T14:50:00+00:00", folder: "Receipts", id: 30,
+                               kind: "moves", messages: 3, program: "watcher", standing: "kept", undoable: true),
             API.AProgramChange(account: "ada@example.test", at: "2026-11-14T14:40:00+00:00", id: 20, kind: "marks",
                                messages: 12, program: "watcher", read: true, standing: "kept", undoable: true),
             API.AProgramChange(account: "home@example.test", at: "2026-11-14T14:35:00+00:00", id: 10, kind: "marks",
@@ -219,11 +222,11 @@ final class MeadowDialogPictures: XCTestCase {
         for (name, on, open, programs) in [("off", false, false, []), ("on", true, true, [watcher, notes]),
                                            ("taken", true, false, [notes])] as [(String, Bool, Bool, [API.AProgram])] {
             let state = API.Programs(on: on, open: open, port: 8722, programs: programs, url: "http://127.0.0.1:8722/mcp")
-            try draw("settings-programs-\(name)", CGSize(width: 666, height: on && open ? 1240 : 620)) { _ in
+            try draw("settings-programs-\(name)", CGSize(width: 666, height: on && open ? 1380 : 660)) { _ in
                 ProgramsPane(status: status, programs: LetInPrograms(state: state, changes: on && open ? changes : []))
             }
         }
-        try draw("settings-programs-add", CGSize(width: 440, height: 600)) { _ in
+        try draw("settings-programs-add", CGSize(width: 440, height: 680)) { _ in
             ProgramForm(programs: LetInPrograms(), accounts: ["ada@example.test", "home@example.test"], routes: nil) {}
         }
     }
