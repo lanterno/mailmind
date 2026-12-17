@@ -19,8 +19,15 @@ final class ProgramsTests: XCTestCase {
     }
 
     private static let watcher = API.AProgram(
-        accounts: ["ada@example.test", "home@example.test"], created: "2026-11-01T09:00:00+00:00",
+        accounts: ["ada@example.test", "home@example.test"], created: "2026-11-01T09:00:00+00:00", drafts: false,
         lastAsked: "2026-11-14T14:30:00+00:00", name: "watcher", trash: true)
+
+    private static func change(_ id: Int, standing: String = "kept", subject: String? = "Plans",
+                               undoable: Bool = true) -> API.AProgramChange
+    {
+        API.AProgramChange(account: "ada@example.test", at: "2026-11-14T14:30:00+00:00", id: id, program: "watcher",
+                           standing: standing, subject: subject, undoable: undoable)
+    }
 
     private static func added() -> API.ProgramAdded {
         API.ProgramAdded(name: "watcher", programs: state(programs: [watcher]), token: token)
@@ -71,11 +78,12 @@ final class ProgramsTests: XCTestCase {
         draft.name = " watcher "
         draft.accounts = ["home@example.test", "ada@example.test"]
         draft.trash = true
+        draft.drafts = true
         XCTAssertTrue(draft.ready)
         let added = await programs.add(draft, among: ["ada@example.test", "home@example.test"], routes: routes)
         let token = try added.get()
         XCTAssertEqual(routes.sent("POST", API.Post.ProgramsAdd.path).map(\.body), [.object([
-            "name": .string("watcher"), "trash": .bool(true),
+            "name": .string("watcher"), "trash": .bool(true), "drafts": .bool(true),
             "accounts": .array([.string("ada@example.test"), .string("home@example.test")]),
         ])])
         XCTAssertEqual(programs.state?.programs, [Self.watcher])
@@ -111,6 +119,51 @@ final class ProgramsTests: XCTestCase {
         XCTAssertEqual(programs.state?.programs, [])
     }
 
+    func testLettingOneWriteDraftsNamesItAndSaysWhichWay() async {
+        let routes = DeskRoutes(), programs = LetInPrograms(state: Self.state(programs: [Self.watcher]))
+        var writer = Self.watcher
+        writer.drafts = true
+        routes.answer("POST", API.Post.ProgramsAllow.path, Self.state(programs: [writer]))
+        let refused = await programs.allow("watcher", drafts: true, routes: routes)
+        XCTAssertNil(refused)
+        XCTAssertEqual(routes.sent("POST", API.Post.ProgramsAllow.path).map(\.body),
+                       [.object(["name": .string("watcher"), "drafts": .bool(true)])])
+        XCTAssertEqual(programs.state?.programs, [writer])
+    }
+
+    func testUndoingAChangeNamesItAloneAndARefusalShowsHowItStandsNow() async {
+        let routes = DeskRoutes(), programs = LetInPrograms(state: Self.state())
+        routes.answer("GET", API.Get.ProgramsChanges.path, API.ProgramChanges(changes: [Self.change(2), Self.change(1)]))
+        await programs.readChanges(routes: routes)
+        XCTAssertEqual(programs.changes.map(\.id), [2, 1])
+        let gone = Self.change(2, standing: "gone", subject: nil, undoable: false)
+        routes.answer("POST", API.Post.ProgramsChangesUndo.path, API.ProgramChanges(changes: [gone, Self.change(1)]))
+        let refused = await programs.undo(Self.change(2), routes: routes)
+        XCTAssertNil(refused)
+        XCTAssertEqual(routes.sent("POST", API.Post.ProgramsChangesUndo.path).map(\.body), [.object(["id": .number(2)])])
+        XCTAssertEqual(programs.changes, [gone, Self.change(1)])
+
+        let later = DeskRoutes(), changed = Self.change(1, standing: "changed", undoable: false)
+        later.refuse("POST", API.Post.ProgramsChangesUndo.path, status: 409, type: "conflict",
+                     detail: "You have changed this draft since.")
+        later.answer("GET", API.Get.ProgramsChanges.path, API.ProgramChanges(changes: [gone, changed]))
+        let said = await programs.undo(Self.change(1), routes: later)
+        XCTAssertEqual(said, "You have changed this draft since.")
+        XCTAssertEqual(programs.changes, [gone, changed])
+        XCTAssertFalse(programs.working)
+    }
+
+    func testWhatADraftsLineSays() {
+        let kept = Self.change(1), changed = Self.change(1, standing: "changed", undoable: false)
+        XCTAssertEqual(ProgramsWords.wrote(kept), "Plans")
+        XCTAssertEqual(ProgramsWords.by(kept, now: Self.now), "watcher in ada@example.test, 30m ago")
+        XCTAssertEqual(ProgramsWords.by(changed, now: Self.now),
+                       "watcher in ada@example.test, 30m ago. You have changed it since.")
+        XCTAssertEqual(ProgramsWords.wrote(Self.change(1, subject: "")), "A draft with no subject")
+        XCTAssertEqual(ProgramsWords.wrote(Self.change(1, standing: "gone", subject: nil)),
+                       "A draft that was sent or deleted")
+    }
+
     func testWhatEachLineSays() {
         XCTAssertEqual(ProgramsWords.standing(Self.state()).words, "Answering at http://127.0.0.1:8722/mcp")
         let taken = ProgramsWords.standing(Self.state(open: false))
@@ -139,6 +192,12 @@ final class ProgramsTests: XCTestCase {
         let programs = LetInPrograms()
         await programs.read(routes: core)
         XCTAssertEqual(programs.state, Self.state(on: false, open: false))
+        await programs.readChanges(routes: core)
+        XCTAssertEqual(programs.changes, [])
+        let allowed = await programs.allow("watcher", drafts: true, routes: core)
+        XCTAssertEqual(allowed, "There is no program of that name.")
+        let undone = await programs.undo(Self.change(1), routes: core)
+        XCTAssertEqual(undone, "That draft is no longer there.")
         var draft = ProgramDraft()
         draft.name = "watcher"
         draft.accounts = ["ada@example.test"]
