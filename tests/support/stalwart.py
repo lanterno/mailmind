@@ -259,8 +259,9 @@ class Stalwart:
 
     def smtp(self):
         """A submission connection over TLS, greeted."""
-        s = smtplib.SMTP_SSL("127.0.0.1", self.smtp_port, context=_trusting(), timeout=15)
-        s.ehlo("client.example.test")
+        # Named here, or smtplib asks for this machine's own name, with a DNS lookup where that has no domain.
+        s = smtplib.SMTP_SSL("127.0.0.1", self.smtp_port, "client.example.test", context=_trusting(), timeout=15)
+        s.ehlo()
         return s
 
     def deliver(self, sender, to, subject, body="Hello from the harness.\r\n"):
