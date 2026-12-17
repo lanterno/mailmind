@@ -6,6 +6,7 @@
 mod fakes;
 
 use fakes::{ADA, BOB, add, consumers, said};
+use mm_mcp::consumers::{May, Permission};
 
 #[test]
 fn a_token_finds_its_consumer_and_no_other_does() {
@@ -71,19 +72,31 @@ fn only_a_consumer_that_asks_for_deleted_mail_has_the_trash_synced() {
 }
 
 #[test]
-fn a_consumer_writes_drafts_only_once_a_person_lets_it_and_until_they_stop_it() {
+fn a_consumer_does_more_than_read_only_once_a_person_lets_it_and_until_they_stop_it() {
     let (document, consumers) = consumers();
     add(&consumers, "watcher", "t", &[ADA], false).unwrap();
-    let drafts = || consumers.with_token("t").unwrap().unwrap().drafts;
-    assert!(!drafts());
-    // One let in before a program could be let write has no such word in the document.
+    let may = || consumers.with_token("t").unwrap().unwrap().may;
+    assert_eq!(may(), May::default());
+    // One let in before a program could be let do more has no such words in the document.
     let mut kept: serde_json::Value = serde_json::from_str(&document.0.lock().unwrap().clone().unwrap()).unwrap();
-    kept["consumers"][0].as_object_mut().unwrap().remove("drafts");
+    for permission in Permission::ALL {
+        assert!(kept["consumers"][0].as_object_mut().unwrap().remove(permission.word()).is_some());
+    }
     *document.0.lock().unwrap() = Some(kept.to_string());
-    assert!(!drafts());
-    assert!(consumers.allow_drafts("watcher", true).unwrap() && drafts());
-    assert!(consumers.allow_drafts("watcher", false).unwrap() && !drafts());
-    assert!(!consumers.allow_drafts("nobody", true).unwrap());
+    assert_eq!(may(), May::default());
+    // Each is given and taken back apart from the other.
+    let (drafts, marks) = (Permission::Drafts, Permission::Marks);
+    for (asked, then) in [
+        (&[(drafts, true)][..], May { drafts: true, marks: false }),
+        (&[(marks, true)], May { drafts: true, marks: true }),
+        (&[(drafts, false)], May { drafts: false, marks: true }),
+        (&[(drafts, true), (marks, false)], May { drafts: true, marks: false }),
+        (&[], May { drafts: true, marks: false }),
+    ] {
+        assert!(consumers.allow("watcher", asked).unwrap());
+        assert_eq!(may(), then);
+    }
+    assert!(!consumers.allow("nobody", &[(drafts, true)]).unwrap());
 }
 
 #[test]

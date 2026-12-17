@@ -20,6 +20,8 @@ ALSO = {"/api/move": {"to": "Archive"}, "/api/thread/move": {"to": "Archive"}, "
         "/api/snippets": {"verb": "save", "trigger": "hi", "text": "Hello"},
         "/api/ai/key": {"provider": "anthropic", "key": "sk-ant-test-0000"},
         "/api/sender/images": {"address": "lin@example.test"},
+        # One permission at least: the document asks for neither by name.
+        "/api/programs/allow": {"drafts": True},
         # An address no account has, refused only as its host is judged, last: what is wrong with a field before is
         # refused in its own words, and no account is added.
         "/api/accounts/add": {"email": "new@example.test", "credential": {"style": "proton_bridge"}}}

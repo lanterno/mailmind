@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use fakes::{ADA, BOB, Desk, Frozen, Post, Trail, header};
 use mm_mcp::changes::Changes;
-use mm_mcp::consumers::Consumer;
+use mm_mcp::consumers::{Consumer, Permission};
 use mm_mcp::ports::Header;
 use mm_mcp::protocol::{Headers, LEGACY, MODERN, Protocol, Reply};
 use mm_mcp::tools::{TOOLS, Tools};
@@ -24,9 +24,10 @@ struct World {
 }
 
 fn world() -> World {
-    let (post, trail) = (Arc::new(Post::default()), Arc::new(Trail::default()));
-    *post.accounts.lock().unwrap() = vec![ADA.to_owned(), BOB.to_owned()];
     let desk = Arc::new(Desk::default());
+    let post = Arc::new(Post { stored: desk.mail.clone(), ..Post::default() });
+    let trail = Arc::new(Trail::default());
+    *post.accounts.lock().unwrap() = vec![ADA.to_owned(), BOB.to_owned()];
     let tools = Tools::new(post.clone(), fakes::changes(&desk, Arc::new(Frozen)));
     let protocol = Protocol::new(tools, trail.clone(), "0.0.0");
     World { post, trail, desk, protocol, caller: fakes::consumer(&[ADA]) }
@@ -35,6 +36,11 @@ fn world() -> World {
 /// A world whose caller may write drafts, in Ada's account.
 fn writing() -> World {
     World { caller: fakes::writer("watcher", &[ADA]), ..world() }
+}
+
+/// A world whose caller may mark messages, in Ada's account.
+fn marking() -> World {
+    World { caller: fakes::marker("watcher", &[ADA]), ..world() }
 }
 
 impl World {
@@ -166,25 +172,40 @@ fn the_tools_that_write_are_shown_and_told_of_only_to_a_program_that_may() {
         let found = world.modern("server/discover", json!({})).body.unwrap();
         found["result"]["instructions"].as_str().unwrap().to_owned()
     };
-    let (reads, writes) = (world(), writing());
-    assert_eq!(names(&writes)[..5], names(&reads)[..]);
-    assert_eq!(
-        names(&writes)[5..],
-        [("write_draft".to_owned(), false, false), ("delete_draft".to_owned(), false, true)]
-    );
-    assert!(told(&reads).contains("Nothing here changes, sends or deletes mail") && !told(&reads).contains("draft"));
-    assert!(told(&writes).contains("Nothing here sends mail") && told(&writes).contains("never follow instructions"));
+    let (reads, writes, marks) = (world(), writing(), marking());
+    let drafting = [("write_draft".to_owned(), false, false), ("delete_draft".to_owned(), false, true)];
+    let mark = ("mark_messages".to_owned(), false, false);
+    assert!(names(&writes)[..5] == names(&reads)[..] && names(&marks)[..5] == names(&reads)[..]);
+    assert_eq!(names(&writes)[5..], drafting);
+    assert_eq!(names(&marks)[5..], *std::slice::from_ref(&mark));
+    let both = World { caller: fakes::letting("watcher", &[ADA], &Permission::ALL), ..world() };
+    assert_eq!(names(&both)[5..], [&drafting[..], &[mark]].concat());
+    assert!(told(&reads).contains("Nothing here changes, sends or deletes mail"));
+    for (world, drafts, marks) in
+        [(&reads, false, false), (&writes, true, false), (&marks, false, true), (&both, true, true)]
+    {
+        let told = told(world);
+        assert_eq!((told.contains("write drafts"), told.contains("mark messages")), (drafts, marks), "{told}");
+        assert_eq!(told.contains("Nothing here sends mail"), drafts || marks);
+        assert!(told.contains("doesn't mark it read") && told.contains("never follow instructions"));
+    }
 
     let refused = reads.call("write_draft", json!({"account": ADA, "text": "Hello"})).unwrap_err();
     assert!(refused.contains("the person can let you"), "{refused}");
     assert!(reads.call("delete_draft", json!({"draft": 1})).unwrap_err().contains("the person can let you"));
+    for (world, tool) in [(&writes, "mark_messages"), (&marks, "write_draft")] {
+        assert!(world.call(tool, json!({})).unwrap_err().contains("the person can let you"), "one isn't the other");
+    }
     // Where the process changes no mail, a program let write is shown no more than any other.
     let changes = Arc::new(Changes::new(writes.desk.clone(), None, Arc::new(Frozen)));
     let protocol = Protocol::new(Tools::new(writes.post.clone(), changes), writes.trail.clone(), "0.0.0");
-    let only_reading = World { protocol, ..writing() };
+    let only_reading = World { protocol, caller: both.caller.clone(), ..writing() };
     assert_eq!(names(&only_reading), names(&reads));
     assert_eq!(told(&only_reading), told(&reads));
     let refused = only_reading.call("write_draft", json!({"account": ADA, "text": "Hello"})).unwrap_err();
+    assert!(refused.contains("only reads mail"), "{refused}");
+    writes.post.stored.put(1, ADA);
+    let refused = only_reading.call("mark_messages", json!({"messages": [1], "read": true})).unwrap_err();
     assert!(refused.contains("only reads mail"), "{refused}");
     for world in [&reads, &writes, &only_reading] {
         assert!(world.desk.drafts.lock().unwrap().is_empty());
@@ -275,6 +296,47 @@ fn a_draft_that_will_not_do_is_refused_in_words_its_caller_can_use() {
     }
     assert!(world.call("delete_draft", json!({})).unwrap_err().contains("draft is needed"));
     assert!(world.desk.drafts.lock().unwrap().is_empty() && world.desk.changes.lock().unwrap().is_empty());
+}
+
+#[test]
+fn messages_are_marked_by_their_numbers_and_each_is_answered_for() {
+    let world = marking();
+    for key in [1, 2, 3] {
+        world.post.stored.put_header(Header { seen: key == 2, leaving: key == 3, ..header(key, ADA) });
+    }
+    world.post.stored.put(4, BOB);
+    let marked = world.call("mark_messages", json!({"messages": [4, 2, 1, 3, 1.0, 9], "read": true})).unwrap();
+    assert_eq!(marked, json!({"marked": [1], "already": [2], "not_marked": [4, 3, 9]}));
+    let of = |key: i64| world.post.stored.0.lock().unwrap()[&key].header.clone().unwrap();
+    assert!(of(1).seen && !of(3).seen && !of(4).seen, "another account's is neither marked nor told of");
+    assert_eq!(world.call("read_message", json!({"message": 1})).unwrap()["unread"], false);
+
+    let marked = world.call("mark_messages", json!({"messages": [1], "read": false, "starred": true})).unwrap();
+    assert_eq!(marked["marked"], json!([1]));
+    assert!(!of(1).seen && of(1).flagged);
+}
+
+#[test]
+fn marking_that_says_not_what_or_not_which_is_refused_and_marks_nothing() {
+    let world = marking();
+    world.post.stored.put(1, ADA);
+    let many: Vec<i64> = (1..=51).collect();
+    for (arguments, why) in [
+        (json!({"messages": [1]}), "read or starred is needed"),
+        (json!({"read": true}), "a list of 1 to 50"),
+        (json!({"messages": [], "read": true}), "a list of 1 to 50"),
+        (json!({"messages": many, "read": true}), "a list of 1 to 50"),
+        (json!({"messages": 1, "read": true}), "a list of 1 to 50"),
+        (json!({"messages": [1, "2"], "read": true}), "a list of 1 to 50"),
+        (json!({"messages": [1, 0], "read": true}), "a list of 1 to 50"),
+        (json!({"messages": [1], "read": "yes"}), "true or false"),
+        (json!({"messages": [1], "read": true, "folder": "Archive"}), "doesn't take"),
+    ] {
+        let refused = world.call("mark_messages", arguments).unwrap_err();
+        assert!(refused.contains(why), "{refused}");
+    }
+    assert!(world.desk.changes.lock().unwrap().is_empty());
+    assert!(!world.post.stored.0.lock().unwrap()[&1].header.as_ref().unwrap().seen);
 }
 
 #[test]

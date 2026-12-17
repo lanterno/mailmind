@@ -1,5 +1,5 @@
-//! `mailmind-server mcp add|allow|changes|list|revoke`: who may read mail over MCP, and write drafts, kept by hand. A token is in its own file, which
-//! its owner alone can read, and nowhere else; an account must be one MailMind reads; and what it can't do leaves
+//! `mailmind-server mcp add|allow|changes|list|revoke`: who may read mail over MCP, and who may write drafts or mark
+//! messages, kept by hand. A token is in its own file, which its owner alone can read, and nowhere else; an account must be one MailMind reads; and what it can't do leaves
 //! nothing behind.
 
 #![allow(clippy::unwrap_used)]
@@ -88,7 +88,7 @@ fn a_program_is_let_write_drafts_as_it_is_added_or_after_and_what_it_wrote_is_li
     let words = ["add", "watcher", "--account", ADA, "--drafts", "--to", to.to_str().unwrap()];
     assert_eq!(ask(&world, &words).0, Ok(()));
     let mcp = world.app.mcp.as_ref().unwrap();
-    let writes = || mcp.consumers.all().unwrap()[0].drafts;
+    let writes = || mcp.consumers.all().unwrap()[0].may.drafts;
     assert!(writes());
     assert!(ask(&world, &["list"]).1.starts_with("watcher: reads ada@example.test and may write drafts; added"));
     assert_eq!(
@@ -101,7 +101,7 @@ fn a_program_is_let_write_drafts_as_it_is_added_or_after_and_what_it_wrote_is_li
     assert!(writes());
     assert_eq!(ask(&world, &["allow", "nobody", "drafts"]).0.unwrap_err().code(), 1);
 
-    assert_eq!(ask(&world, &["changes"]).1, "No program has written a draft in the last 30 days.\n");
+    assert_eq!(ask(&world, &["changes"]).1, "No program has changed anything in the last 30 days.\n");
     let one = mcp.consumers.all().unwrap().remove(0);
     let letter = Letter {
         account: ADA.to_owned(),
@@ -122,6 +122,41 @@ fn a_program_is_let_write_drafts_as_it_is_added_or_after_and_what_it_wrote_is_li
     assert!(ask(&world, &["changes"]).1.contains("changed by you since"));
     world.app.compose.drafting.discard_as_seen(draft, 1).unwrap();
     assert!(ask(&world, &["changes"]).1.contains("sent or deleted since"));
+}
+
+#[test]
+fn a_program_is_let_mark_messages_and_what_it_marked_is_listed() {
+    let world = world();
+    let to = file(&world, "t");
+    let words = ["add", "watcher", "--account", ADA, "--marks", "--to", to.to_str().unwrap()];
+    assert_eq!(ask(&world, &words).0, Ok(()));
+    let reads = "watcher: reads ada@example.test and may ";
+    assert!(ask(&world, &["list"]).1.starts_with(&format!("{reads}mark messages; added")));
+    ask(&world, &["allow", "watcher", "drafts"]).0.unwrap();
+    assert!(ask(&world, &["list"]).1.starts_with(&format!("{reads}write drafts and mark messages; added")));
+    let disallowed = ask(&world, &["disallow", "watcher", "marks"]);
+    assert_eq!(disallowed, (Ok(()), "watcher may mark no messages now.\n".to_owned()));
+    let allowed = ask(&world, &["allow", "watcher", "marks"]);
+    assert_eq!(allowed, (Ok(()), "watcher may mark messages read and starred.\n".to_owned()));
+    assert_eq!(ask(&world, &["allow", "watcher", "everything"]).0.unwrap_err().code(), 2);
+
+    // Two messages there are no more, as the record has them.
+    let says = |set: &str| {
+        let sql = format!(
+            "DELETE FROM program_changes; INSERT INTO program_changes \
+             (id, program, name, kind, account, origin, at, message_key, {}) VALUES {}",
+            set.split('=').next().unwrap(),
+            set.split('=').nth(1).unwrap().replace('@', "'c1', 'watcher', 'mark', 'ada@example.test'")
+        );
+        stand_in::database(world.home.path()).write(|c| c.execute_batch(&sql)).unwrap();
+        ask(&world, &["changes"]).1
+    };
+    let at = "'2026-11-02T08:00:00+00:00'";
+    let two = says(&format!("seen, flagged=(1, @, NULL, {at}, 91, 1, 1), (2, @, 1, {at}, 92, NULL, 1)"));
+    let said = "2026-11-02T08:00:00+00:00: watcher marked";
+    assert_eq!(two, format!("{said} 2 messages read and starred in ada@example.test; gone since\n"));
+    let one = says(&format!("seen=(3, @, NULL, {at}, 91, 0)"));
+    assert_eq!(one, format!("{said} a message unread in ada@example.test; gone since\n"));
 }
 
 #[test]

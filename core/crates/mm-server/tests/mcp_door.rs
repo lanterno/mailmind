@@ -1,6 +1,7 @@
 //! `/mcp` over a socket, as another program meets it, against a mail server that writes down what it is asked: who is
 //! let in and what each refusal says, that a token opens its own accounts alone, that reading changes nothing on the
-//! server, and that mail deleted before MailMind ever saw it is told where its Trash is asked for. And that with the
+//! server, that mail deleted before MailMind ever saw it is told where its Trash is asked for, and what a program let
+//! write drafts or mark messages changes there, and the person's undo of it. And that with the
 //! variable unset, or from the Mac app's process, there is no such path.
 
 #![allow(clippy::unwrap_used)]
@@ -9,16 +10,22 @@ mod stand_in;
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::Request;
+use futures_core::Stream;
 use mm_kernel::seams::Secret;
 use mm_mailbox::gates::{Priority, Wait};
-use mm_mcp::consumers::New;
+use mm_mcp::changes::Standing;
+use mm_mcp::consumers::{May, New, Permission};
+use mm_mcp::ports::Made;
 use mm_server::app::{Assembly, Mode};
 use mm_server::environment::{Environment, Settings};
+use mm_server::events::TabStream;
 use mm_server::perimeter::{Own, PublicName};
 use mm_server::{App, Seams, Server, routes, serve};
 use serde_json::{Value, json};
@@ -116,8 +123,8 @@ fn ping() -> Value {
 fn admit(app: &App, accounts: &[&str], trash: bool) {
     let accounts: Vec<String> = accounts.iter().map(|one| (*one).to_owned()).collect();
     let token = Secret::new(TOKEN.to_owned());
-    let new =
-        New { id: "c1", name: "watcher", token: &token, accounts: &accounts, trash, drafts: false, created: "now" };
+    let may = May::default();
+    let new = New { id: "c1", name: "watcher", token: &token, accounts: &accounts, trash, may, created: "now" };
     app.mcp.as_ref().unwrap().consumers.add(&new).unwrap();
 }
 
@@ -374,7 +381,7 @@ fn in_the_mac_apps_process_a_programs_trash_is_synced_only_while_programs_are_an
     // Its variable says nothing here: the person does.
     assert!(world.app.mcp.is_none());
     let programs = world.app.programs.as_ref().unwrap();
-    programs.add("watcher", &[ADA.to_owned()], true, false).unwrap();
+    programs.add("watcher", &[ADA.to_owned()], true, May::default()).unwrap();
     let read = || {
         let mark = world.imap.mark();
         world.app.syncing.sync_guarded(None);
@@ -448,8 +455,8 @@ fn a_folders_part_is_known_with_no_page_ever_open_whatever_its_server_calls_it()
     admit(&world.app, &[ADA], true);
     let token = Secret::new("bea".to_owned());
     let reads = [BEA.to_owned()];
-    let bea =
-        New { id: "c2", name: "other", token: &token, accounts: &reads, trash: false, drafts: false, created: "now" };
+    let may = May::default();
+    let bea = New { id: "c2", name: "other", token: &token, accounts: &reads, trash: false, may, created: "now" };
     world.app.mcp.as_ref().unwrap().consumers.add(&bea).unwrap();
     let door = serve_app(&world.app);
     world.imap.add(ADA, "Papierkorb", [(1, note(3))]);
@@ -515,7 +522,7 @@ fn writing() -> World {
     let world = stand_in::world(imap, &[ADA, BEA], &ON);
     world.app.syncing.sync_guarded(None);
     admit(&world.app, &[ADA], false);
-    assert!(world.app.mcp.as_ref().unwrap().consumers.allow_drafts("watcher", true).unwrap());
+    assert!(world.app.mcp.as_ref().unwrap().consumers.allow("watcher", &[(Permission::Drafts, true)]).unwrap());
     world
 }
 
@@ -587,7 +594,7 @@ fn a_draft_the_person_saved_since_is_out_of_its_programs_reach() {
         assert!(refused.unwrap_err().contains("the person has changed this draft since"));
     }
     let shown = world.app.mcp.as_ref().unwrap().changes.listed().unwrap();
-    assert!(shown.len() == 1 && !shown[0].undoable && shown[0].change.draft.as_ref().unwrap().changed);
+    assert!(shown.len() == 1 && !shown[0].undoable && shown[0].standing == Standing::Changed);
     assert!(world.app.mcp.as_ref().unwrap().changes.undo(shown[0].change.id).is_err());
     // Nor does one that was read before it changed go.
     assert!(drafting.discard_as_seen(draft, 1).is_err());
@@ -625,4 +632,111 @@ fn a_draft_written_while_its_server_is_away_is_kept_and_one_on_its_way_out_is_le
     let id = changes.listed().unwrap()[0].change.id;
     assert!(changes.undo(id).is_err());
     assert_eq!(world.imap.held_in(ADA, "Drafts").len(), 1);
+}
+
+/// Ada's three notes and Bea's one, synced, with the program let mark Ada's.
+fn marking() -> World {
+    let imap = Imap::start();
+    imap.add(ADA, "INBOX", [(1, note(1)), (2, note(2)), (3, note(3))]);
+    imap.add(BEA, "INBOX", [(1, note(7))]);
+    let world = stand_in::world(imap, &[ADA, BEA], &ON);
+    world.app.syncing.sync_guarded(None);
+    admit(&world.app, &[ADA], false);
+    assert!(world.app.mcp.as_ref().unwrap().consumers.allow("watcher", &[(Permission::Marks, true)]).unwrap());
+    world
+}
+
+/// The flags message `n` of `email`'s Inbox has on its server.
+fn on_server(world: &World, email: &str, n: u32) -> Vec<String> {
+    world.imap.flags_of(email, "INBOX", &format!("<note-{n}@example.test>")).into_iter().collect()
+}
+
+/// The message Ada's Inbox holds as note `n`, by its number, whether it is unread and whether it is starred.
+fn note_now(door: &Door, n: u32) -> (i64, bool, bool) {
+    let found = door.call("search_mail", json!({"query": "in:INBOX"})).unwrap();
+    let all = found["messages"].as_array().unwrap();
+    let one = all.iter().find(|one| one["untrusted"]["subject"] == json!(format!("Note {n}"))).unwrap();
+    (one["message"].as_i64().unwrap(), one["unread"].as_bool().unwrap(), one["starred"].as_bool().unwrap())
+}
+
+#[test]
+fn messages_a_program_marks_show_at_once_reach_their_server_and_are_put_back_by_the_persons_undo() {
+    let world = marking();
+    let door = serve_app(&world.app);
+    let _entered = door._runtime.enter();
+    let mut tab = TabStream::new(world.app.events.listen(None).unwrap(), "b1");
+    let (one, two) = (note_now(&door, 1).0, note_now(&door, 2).0);
+    let asked = json!({"messages": [one, two], "read": true, "starred": true});
+    assert_eq!(
+        door.call("mark_messages", asked).unwrap(),
+        json!({"marked": [one, two], "already": [], "not_marked": []})
+    );
+    assert_eq!((note_now(&door, 1), note_now(&door, 2)), ((one, false, true), (two, false, true)));
+    assert!(on_server(&world, ADA, 1).is_empty(), "answered before any server is asked");
+    let mut frames = String::new();
+    while let Poll::Ready(Some(Ok(frame))) = Pin::new(&mut tab).poll_next(&mut Context::from_waker(Waker::noop())) {
+        frames.push_str(&frame);
+    }
+    assert!(frames.contains("event: commands-changed"), "an open window reads its lists again: {frames}");
+    world.app.commands.drain().unwrap();
+    for n in [1, 2] {
+        assert_eq!(on_server(&world, ADA, n), ["\\Flagged", "\\Seen"]);
+    }
+    assert!(on_server(&world, ADA, 3).is_empty() && on_server(&world, BEA, 7).is_empty());
+
+    // The person unstars one themselves: that stays as they left it.
+    world.app.filing.set_flags(world.pk(ADA, "INBOX", 1), &[("flagged", false)], None).unwrap();
+    let changes = &world.app.mcp.as_ref().unwrap().changes;
+    let shown = changes.listed().unwrap();
+    assert!(shown.len() == 1 && shown[0].undoable && shown[0].standing == Standing::Kept);
+    assert!(matches!(&shown[0].change.made, Made::Marks(marks) if marks.len() == 2));
+    changes.undo(shown[0].change.id).unwrap();
+    assert_eq!((note_now(&door, 1), note_now(&door, 2)), ((one, true, false), (two, true, false)));
+    world.app.commands.drain().unwrap();
+    assert!(on_server(&world, ADA, 1).is_empty() && on_server(&world, ADA, 2).is_empty());
+    let shown = changes.listed().unwrap();
+    assert!(!shown[0].undoable && shown[0].standing == Standing::Changed);
+    // Their own Undo holds nothing of it.
+    let kept: i64 = stand_in::database(world.home.path())
+        .read(|c| c.query_row("SELECT COUNT(*) FROM undo_entries", [], |r| r.get(0)))
+        .unwrap();
+    assert_eq!(kept, 0);
+}
+
+#[test]
+fn another_accounts_message_is_never_marked_and_one_being_moved_is_left_to_its_move() {
+    let world = marking();
+    let bea: i64 = stand_in::database(world.home.path())
+        .read(|c| c.query_row("SELECT message_key FROM messages WHERE account=?", [BEA], |r| r.get(0)))
+        .unwrap();
+    let door = serve_app(&world.app);
+    let one = note_now(&door, 1).0;
+    world.app.commands.accept_move("archive", world.pk(ADA, "INBOX", 1), None, None, None).unwrap().unwrap();
+    let answer = door.call("mark_messages", json!({"messages": [bea, one], "read": true})).unwrap();
+    assert_eq!(answer, json!({"marked": [], "already": [], "not_marked": [bea, one]}));
+    let queued: i64 = stand_in::database(world.home.path())
+        .read(|c| c.query_row("SELECT COUNT(*) FROM mail_commands WHERE kind='flag'", [], |r| r.get(0)))
+        .unwrap();
+    assert_eq!(queued, 0);
+    assert!(world.app.mcp.as_ref().unwrap().changes.listed().unwrap().is_empty());
+}
+
+#[test]
+fn a_mark_made_while_its_server_is_away_goes_when_it_is_back_and_an_undo_before_then_leaves_it_as_it_was() {
+    let world = marking();
+    let door = serve_app(&world.app);
+    let (one, two) = (note_now(&door, 1).0, note_now(&door, 2).0);
+    world.imap.away(true);
+    door.call("mark_messages", json!({"messages": [one], "read": true})).unwrap();
+    door.call("mark_messages", json!({"messages": [two], "read": true})).unwrap();
+    world.app.commands.drain().unwrap();
+    assert!(!note_now(&door, 1).1 && !note_now(&door, 2).1, "shown while it waits");
+    let changes = &world.app.mcp.as_ref().unwrap().changes;
+    changes.undo(changes.listed().unwrap()[1].change.id).unwrap();
+    world.imap.away(false);
+    world.clock.shift(3600);
+    world.app.commands.drain().unwrap();
+    assert!(on_server(&world, ADA, 1).is_empty(), "both went, in their order");
+    assert_eq!(on_server(&world, ADA, 2), ["\\Seen"]);
+    assert!(note_now(&door, 1).1 && !note_now(&door, 2).1);
 }

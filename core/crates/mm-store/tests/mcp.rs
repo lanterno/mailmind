@@ -13,9 +13,12 @@ use mm_discovery::ports::FolderRoles;
 use mm_discovery::query::QuerySpec;
 use mm_kernel::seams::{Clock, Moment, Outside, Secret, Tripped};
 use mm_mcp::arrivals::{Asked, Cursor, since};
-use mm_mcp::changes::{DRAFT, DRAFT_DELETED, key};
-use mm_mcp::consumers::{Consumers, New};
-use mm_mcp::ports::{CallTrail, ChangeRecord, ConsumerDocument, FolderSync, Header, NewChange, Scan, StoredMail};
+use mm_mcp::changes::{DRAFT, DRAFT_DELETED, MARK, key};
+use mm_mcp::consumers::{Consumers, May, New};
+use mm_mcp::ports::{
+    CallTrail, ChangeRecord, ConsumerDocument, DraftNow, FolderSync, Header, Held, Made, Mark, Marked, NewChange, Scan,
+    StoredMail,
+};
 use mm_store::curation::CurationStore;
 use mm_store::mcp::McpRecords;
 use mm_store::{Database, DbKey};
@@ -129,7 +132,8 @@ fn a_message_is_read_as_its_inbox_copy_in_the_accounts_asked_alone() {
     assert_eq!(world.database.newest_copy(&[], 1).unwrap(), None);
     assert_eq!(world.database.newest_copy(&of(&[ADA]), 5).unwrap(), None);
     // One on its way out is still the message, until another copy is there.
-    assert_eq!(world.database.newest_copy(&of(&[ADA]), 4).unwrap().unwrap().0, 14);
+    let (row, leaving) = world.database.newest_copy(&of(&[ADA]), 4).unwrap().unwrap();
+    assert!(row == 14 && leaving.leaving && !one.leaving);
     world.run(
         "INSERT INTO messages (pk, account, kind, folder, uid, message_key) \
          VALUES (15, 'ada@example.test', 'imap', 'Trash', 9, 4)",
@@ -251,7 +255,7 @@ fn the_consumers_are_kept_and_changed_in_their_document() {
             token: &Secret::new("a-token".to_owned()),
             accounts: &of(&[ADA]),
             trash: true,
-            drafts: false,
+            may: May::default(),
             created: "now",
         })
         .unwrap();
@@ -291,8 +295,9 @@ impl World {
     /// Record a change by the program `program`, on `day`, of the draft `origin` first made, as many an hour as may be.
     fn change(&self, program: &str, kind: &str, origin: Option<i64>, day: &str) -> i64 {
         let at = format!("{day}T12:00:00+00:00");
-        let new = NewChange { program, name: "watcher", kind, account: ADA, origin, at: &at };
-        self.records.begin(&new, &format!("{day}T11:00:00+00:00"), 100, "2026-11-01").unwrap().unwrap()
+        let new = NewChange { program, name: "watcher", kind, account: ADA, origin, mark: None, at: &at };
+        let begun = self.records.begin(&[new], &format!("{day}T11:00:00+00:00"), 100, "2026-11-01");
+        begun.unwrap().unwrap()[0]
     }
 
     /// A draft first saved by change `first`, and last under `last`.
@@ -301,6 +306,14 @@ impl World {
             "INSERT INTO drafts (id, account, subject, version, idempotency_key, saved_by, in_reply_to) \
              VALUES ({id}, '{ADA}', 'Plans', 3, '{first}', '{last}', '<1@x>')"
         ));
+    }
+
+    /// The draft the change numbered `id` first saved.
+    fn made(&self, id: i64) -> Option<DraftNow> {
+        match self.records.numbered(id).unwrap().unwrap().made {
+            Made::Draft(draft) => draft,
+            Made::Marks(marks) => panic!("{marks:?} are marks"),
+        }
     }
 
     fn recorded(&self) -> i64 {
@@ -327,24 +340,28 @@ fn a_draft_is_a_programs_by_the_change_that_first_saved_it_and_the_persons_once_
     let listed = world.records.changes("2026-11-01", 10).unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!((listed[0].id, listed[0].at.as_str()), (one, "2026-11-03T12:00:00+00:00"));
-    assert_eq!((listed[0].name.as_str(), &listed[0].draft), ("watcher", &Some(its)));
+    assert_eq!((listed[0].name.as_str(), &listed[0].made), ("watcher", &Made::Draft(Some(its))));
 
     world.run("UPDATE drafts SET saved_by='a-composers-own' WHERE id=7");
     assert!(world.records.draft("c1", 7).unwrap().unwrap().changed);
     world.run("UPDATE drafts SET saved_by=NULL WHERE id=7");
-    assert!(world.records.numbered(one).unwrap().unwrap().draft.unwrap().changed);
+    assert!(world.made(one).unwrap().changed);
     // On its way out, its copy still on the server, it counts as gone.
     world.run("INSERT INTO draft_journal (draft_id, version, account, discard, saved_at, due_at) VALUES (7, 4, 'ada@example.test', 1, 0, 0)");
     assert_eq!(world.records.draft("c1", 7).unwrap(), None);
-    assert_eq!(world.records.numbered(one).unwrap().unwrap().draft, None);
+    assert_eq!(world.made(one), None);
     assert_eq!(world.records.numbered(second).unwrap(), None, "a change of its draft's is no change of its own");
 }
 
 #[test]
 fn a_program_is_held_to_so_many_changes_since_an_hour_ago_and_each_to_its_own() {
     let world = world();
-    let new = |program, at| NewChange { program, name: "watcher", kind: DRAFT, account: ADA, origin: None, at };
-    let begin = |program, at, hour| world.records.begin(&new(program, at), hour, 2, "2026-10-01").unwrap();
+    let new =
+        |program, at| NewChange { program, name: "watcher", kind: DRAFT, account: ADA, origin: None, mark: None, at };
+    let begin = |program, at, hour| {
+        let begun = world.records.begin(&[new(program, at)], hour, 2, "2026-10-01").unwrap();
+        begun.map(|ids| ids[0])
+    };
     let one = begin("c1", "2026-11-02T10:00:00+00:00", "2026-11-02T09:00:00+00:00").unwrap();
     let two = begin("c1", "2026-11-02T10:30:00+00:00", "2026-11-02T09:30:00+00:00").unwrap();
     assert!(two > one);
@@ -380,4 +397,88 @@ fn a_change_is_let_go_once_it_is_old_but_for_a_draft_that_is_still_there() {
     let listed: Vec<i64> = world.records.changes("2026-11-01", 10).unwrap().iter().map(|one| one.id).collect();
     assert_eq!(listed, [late + 1, late]);
     assert_eq!(world.records.changes("2026-11-01", 1).unwrap().len(), 1);
+}
+
+fn mark(account: &str, message: i64, read: Option<bool>, starred: Option<bool>) -> Mark {
+    Mark { account: account.to_owned(), message, read, starred }
+}
+
+/// What the program `c1` asks to be recorded as it marks these at once.
+fn of_marks<'a>(marks: &'a [Mark], at: &'a str) -> Vec<NewChange<'a>> {
+    let one = |mark: &'a Mark| NewChange {
+        program: "c1",
+        name: "watcher",
+        kind: MARK,
+        account: &mark.account,
+        origin: None,
+        mark: Some(mark),
+        at,
+    };
+    marks.iter().map(one).collect()
+}
+
+impl World {
+    /// Record `marks` as one request of the program `c1`, at noon on `day`.
+    fn marks(&self, marks: &[Mark], day: &str) -> Vec<i64> {
+        let at = format!("{day}T12:00:00+00:00");
+        self.records.begin(&of_marks(marks, &at), &format!("{day}T11:00:00+00:00"), 100, "2026-10-15").unwrap().unwrap()
+    }
+}
+
+#[test]
+fn messages_marked_at_once_are_one_change_of_each_account_with_each_message_as_it_is_now() {
+    let world = world();
+    let its = [
+        mark(ADA, 1, Some(true), None),
+        mark(BOB, 3, Some(true), Some(false)),
+        mark(ADA, 4, Some(true), None),
+        mark(ADA, 5, None, Some(true)),
+    ];
+    let ids = world.marks(&its, "2026-11-02");
+    let later = world.change("c1", DRAFT, None, "2026-11-03");
+    let listed = world.records.changes("2026-11-01", 10).unwrap();
+    let seen: Vec<(i64, &str)> = listed.iter().map(|one| (one.id, one.account.as_str())).collect();
+    assert_eq!(seen, [(later, ADA), (ids[0], ADA), (ids[1], BOB)], "the newest first, by the last of each");
+    assert_eq!(listed[0].made, Made::Draft(None));
+    let held = |read, leaving| Some(Held { read, starred: false, leaving, subject: Some("Quokka".to_owned()) });
+    let marked = |at: usize, now| Marked { mark: its[at].clone(), now };
+    assert_eq!(
+        listed[1].made,
+        Made::Marks(vec![marked(0, held(true, false)), marked(2, held(false, true)), marked(3, None)])
+    );
+    assert_eq!(world.records.numbered(ids[1]).unwrap().unwrap().made, Made::Marks(vec![marked(1, held(false, false))]));
+    assert_eq!(world.records.numbered(ids[2]).unwrap(), None, "one of many is no change of its own");
+    // The Inbox's copy speaks for the message, whatever another says.
+    world.run("UPDATE messages SET seen=0, flagged=1 WHERE pk=11");
+    assert_eq!(world.records.numbered(ids[0]).unwrap().unwrap().made, listed[1].made);
+    // An account gone takes what was marked in it, and no other's.
+    world.run("DELETE FROM program_changes WHERE account='bob@example.test'");
+    assert_eq!(world.records.changes("2026-11-01", 10).unwrap().len(), 2);
+}
+
+#[test]
+fn messages_marked_at_once_are_each_counted_and_none_is_recorded_past_the_most() {
+    let world = world();
+    let its: Vec<Mark> = [1, 2, 4].map(|key| mark(ADA, key, Some(true), None)).to_vec();
+    let at = "2026-11-02T12:00:00+00:00";
+    let begin = |marks: &[Mark], most| {
+        let begun = world.records.begin(&of_marks(marks, at), "2026-11-02T11:00:00+00:00", most, "2026-10-15");
+        begun.unwrap().map(|ids| ids.len())
+    };
+    assert_eq!((begin(&its, 2), world.recorded()), (None, 0));
+    assert_eq!((begin(&its, 4), world.recorded()), (Some(3), 3));
+    assert_eq!((begin(&its[..2], 4), begin(&its[..1], 4), begin(&its[..1], 4)), (None, Some(1), None));
+    assert_eq!((begin(&[], 4), world.recorded()), (Some(0), 4));
+}
+
+#[test]
+fn marks_are_let_go_once_they_are_old_all_those_of_a_request_together() {
+    let world = world();
+    let its = [mark(ADA, 1, Some(true), None), mark(ADA, 2, Some(true), None)];
+    let old = world.marks(&its, "2026-10-01");
+    let kept = world.marks(&its, "2026-10-20");
+    world.marks(&its[..1], "2026-11-03");
+    assert_eq!(world.recorded(), 3);
+    assert_eq!(world.records.numbered(old[0]).unwrap(), None);
+    assert!(world.records.numbered(kept[0]).unwrap().is_some());
 }

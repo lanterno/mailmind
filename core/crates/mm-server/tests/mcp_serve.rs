@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use mm_kernel::errors::READ_ONLY;
 use mm_kernel::seams::Secret;
-use mm_mcp::consumers::New;
+use mm_mcp::consumers::{May, New};
 use mm_server::Server;
 use mm_server::app::Mode;
 use mm_server::mcp_command::serves;
@@ -58,7 +58,7 @@ fn it_syncs_by_itself_answers_programs_alone_and_changes_nothing() {
         token: &token,
         accounts: &accounts,
         trash: true,
-        drafts: true,
+        may: May { drafts: true, marks: true },
         created: "now",
     };
     world.app.mcp.as_ref().unwrap().consumers.add(&watcher).unwrap();
@@ -73,15 +73,22 @@ fn it_syncs_by_itself_answers_programs_alone_and_changes_nothing() {
     let told = new_mail(port);
     assert!(told["accounts"][0]["inbox_synced_at"].is_string() && told["accounts"][0]["trash_synced_at"].is_string());
 
-    // Let write drafts or not, a program finds nothing here that writes.
+    // Let change what it may or not, a program finds nothing here that does.
     let headers =
         "Authorization: Bearer watcher\r\nContent-Type: application/json\r\nMCP-Protocol-Version: 2025-11-25\r\n";
     let listed = ask(port, "POST /mcp", headers, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#).1;
-    assert!(listed.contains("new_mail") && !listed.contains("write_draft"), "{listed}");
-    let params = json!({"name": "write_draft", "arguments": {"account": ADA, "text": "Hello"}});
-    let asked = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}).to_string();
-    let refused = ask(port, "POST /mcp", headers, &asked).1;
-    assert!(refused.contains("only reads mail"), "{refused}");
+    assert!(listed.contains("new_mail"), "{listed}");
+    let message = told["messages"][0]["message"].clone();
+    for (name, arguments) in [
+        ("write_draft", json!({"account": ADA, "text": "Hello"})),
+        ("mark_messages", json!({"messages": [message], "read": true})),
+    ] {
+        assert!(!listed.contains(name), "{listed}");
+        let params = json!({"name": name, "arguments": arguments});
+        let asked = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}).to_string();
+        let refused = ask(port, "POST /mcp", headers, &asked).1;
+        assert!(refused.contains("only reads mail"), "{refused}");
+    }
 
     let mut jobs = world.app.jobs.names();
     jobs.sort_unstable();

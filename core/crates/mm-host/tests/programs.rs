@@ -176,7 +176,8 @@ fn a_person_lets_a_program_write_drafts_sees_each_and_undoes_it() {
     assert_eq!(
         shown,
         json!({"changes": [{"id": id, "program": "watcher", "account": ADA, "at": "2026-03-02T09:00:00+00:00",
-                            "subject": "Plans", "standing": "kept", "undoable": true}]})
+                            "kind": "draft", "subject": "Plans", "messages": null, "read": null, "starred": null,
+                            "standing": "kept", "undoable": true}]})
     );
 
     let left = post(&host, "/api/programs/changes/undo", &json!({"id": id}));
@@ -193,6 +194,7 @@ fn a_person_lets_a_program_write_drafts_sees_each_and_undoes_it() {
     for (path, body) in [
         ("/api/programs/allow", json!({"name": "watcher"})),
         ("/api/programs/allow", json!({"name": "watcher", "drafts": "yes"})),
+        ("/api/programs/allow", json!({"name": "watcher", "drafts": true, "marks": "yes"})),
         ("/api/programs/changes/undo", json!({})),
         ("/api/programs/changes/undo", json!({"id": "one"})),
     ] {
@@ -200,7 +202,72 @@ fn a_person_lets_a_program_write_drafts_sees_each_and_undoes_it() {
     }
     // Let in again as it is let write, both at once.
     let added = post(&host, "/api/programs/add", &json!({"name": "notes", "accounts": [BEA], "drafts": true}));
-    assert_eq!(added["programs"]["programs"][1]["drafts"], json!(true));
+    let notes = &added["programs"]["programs"][1];
+    assert_eq!((&notes["drafts"], &notes["marks"]), (&json!(true), &json!(false)));
+}
+
+#[test]
+fn a_person_lets_a_program_mark_messages_sees_what_it_marked_and_undoes_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let host = opened(folder.path());
+    let database = mm_store::Database::new(
+        folder.path().join("mailmind.db"),
+        mm_store::DbKey::from_hex(KEY).unwrap(),
+        std::sync::Arc::new(mm_host::stand_in::LoopbackOnly),
+    );
+    let mail = "INSERT INTO message_identity (key, account, identity) VALUES
+                  (1, 'ada@example.test', '<1@x>'), (2, 'ada@example.test', '<2@x>');
+                INSERT INTO messages (account, kind, folder, uid, message_id, thread_id, subject, ts, seen, message_key)
+                  VALUES ('ada@example.test', 'imap', 'INBOX', 1, '<1@x>', 'a', 'Plans', 1, 0, 1),
+                         ('ada@example.test', 'imap', 'INBOX', 2, '<2@x>', 'b', 'Tickets', 2, 0, 2);";
+    database.write(|c| c.execute_batch(mail)).unwrap();
+    let added = post(&host, "/api/programs/add", &json!({"name": "watcher", "accounts": [ADA]}));
+    let (token, port) = (added["token"].as_str().unwrap(), free());
+    post(&host, "/api/programs/door", &json!({"on": true, "port": port}));
+    let both = json!({"messages": [1, 2], "read": true});
+    assert!(called(port, token, "mark_messages", &both).unwrap_err().contains("the person can let you"));
+
+    // Each permission is given apart: what isn't named stays.
+    post(&host, "/api/programs/allow", &json!({"name": "watcher", "drafts": true}));
+    let state = post(&host, "/api/programs/allow", &json!({"name": "watcher", "marks": true}));
+    assert_eq!((&state["programs"][0]["drafts"], &state["programs"][0]["marks"]), (&json!(true), &json!(true)));
+    assert_eq!(called(port, token, "mark_messages", &both).unwrap()["marked"], json!([1, 2]));
+    called(port, token, "mark_messages", &json!({"messages": [2], "starred": true})).unwrap();
+    let (_, shown) = asked(&host, "GET", "/api/programs/changes", &Value::Null);
+    let (one, two) = (&shown["changes"][0], &shown["changes"][1]);
+    let at = "2026-03-02T09:00:00+00:00";
+    assert_eq!(
+        one,
+        &json!({"id": one["id"], "program": "watcher", "account": ADA, "at": at, "kind": "marks", "subject": "Tickets",
+                "messages": 1, "read": null, "starred": true, "standing": "kept", "undoable": true})
+    );
+    assert_eq!(
+        two,
+        &json!({"id": two["id"], "program": "watcher", "account": ADA, "at": at, "kind": "marks", "subject": null,
+                "messages": 2, "read": true, "starred": null, "standing": "kept", "undoable": true})
+    );
+
+    let left = post(&host, "/api/programs/changes/undo", &json!({"id": two["id"]}));
+    assert_eq!((&left["changes"][0]["standing"], &left["changes"][1]["standing"]), (&json!("kept"), &json!("changed")));
+    let flags = || -> Vec<(i64, i64)> {
+        database
+            .read(|c| {
+                let mut rows = c.prepare("SELECT seen, flagged FROM messages ORDER BY uid")?;
+                rows.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+            })
+            .unwrap()
+    };
+    assert_eq!(flags(), [(0, 0), (0, 1)]);
+    let (status, said) = refused(&host, "/api/programs/changes/undo", &json!({"id": two["id"]}));
+    assert_eq!(
+        (status, said.as_str()),
+        (409, "There is nothing left to undo: the messages have been marked again since.")
+    );
+
+    post(&host, "/api/programs/allow", &json!({"name": "watcher", "marks": false}));
+    assert!(called(port, token, "mark_messages", &both).is_err());
+    let added = post(&host, "/api/programs/add", &json!({"name": "notes", "accounts": [BEA], "marks": true}));
+    assert_eq!(added["programs"]["programs"][1]["marks"], json!(true));
 }
 
 #[test]
