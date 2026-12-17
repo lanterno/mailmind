@@ -52,7 +52,7 @@ pub const JITTER: Duration = Duration::from_secs(30 * 60);
 /// How many absences in a row, the last on a later day than the first, tombstone a person.
 const ABSENCES: u32 = 2;
 /// How many times a refused run is tried again before the next night's.
-pub const RETRIES: u32 = 4;
+pub const RETRIES: u32 = 5;
 /// The furthest ahead an admin's acceptance of a large drop may name a day and still count.
 const ACCEPT_DAYS: i64 = 7;
 const DAY: i64 = 86_400;
@@ -363,10 +363,15 @@ impl Reconcile {
     }
 }
 
-/// How long to wait before trying again a run refused after `attempt` tries again (0 for the first run): 2, 4, 8 and
-/// 16 minutes, then None, and the run waits for the next night.
+/// How long to wait before trying again a run refused after `attempt` tries again (0 for the first run): 15 seconds,
+/// in which a mail server that started beside MailMind is up, then two minutes after the first, then 4, 8 and 16
+/// minutes more, then None, and the run waits for the next night.
 pub fn retry_after(attempt: u32) -> Option<Duration> {
-    (attempt < RETRIES).then(|| Duration::from_secs(120 << attempt))
+    match attempt {
+        0 => Some(Duration::from_secs(15)),
+        1 => Some(Duration::from_secs(105)),
+        _ => (attempt < RETRIES).then(|| Duration::from_secs(60 << attempt)),
+    }
 }
 
 /// How long from `now` until the next 03:00 UTC after it, and `jitter` past that.
