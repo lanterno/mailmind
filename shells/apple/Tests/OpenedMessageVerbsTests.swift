@@ -1466,9 +1466,10 @@ final class OpenedMessageVerbsTests: XCTestCase {
             var opened: [MailCopy] = []
             mailbox.opensWindow = { opened.append($0) }
             mailbox.file(.archive, rows: [try XCTUnwrap(world.app.list?.copy(at: 4))])
-            await waiting(for: "\(from): another message filed") { !server.asked(API.Post.Archive.path).isEmpty }
-            try await Task.sleep(for: .milliseconds(20))
+            await waiting(for: "\(from): another message filed") { mailbox.toast?.undo != nil }
             XCTAssertFalse(window.left, "\(from): a verb on another message keeps the window open")
+            // Its Undo goes, so the one waited for below is the next verb's, whose answer says what Undo opens again.
+            mailbox.dismissToast()
 
             switch from {
             case .menu: mailbox.file(.trash)
