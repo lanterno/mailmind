@@ -37,7 +37,9 @@ pub fn lost(e: &io::Error) -> Lost {
 }
 
 /// A TCP connection to `host` at `port`, each address it resolves to tried in turn, every read and write limited to
-/// `timeout`.
+/// `timeout`. What is written goes out at once (TCP_NODELAY): an IMAP command is written in two parts, and the system
+/// would hold the second until the server acknowledged the first, a round trip more for every command, and 40 ms more
+/// where the server waits to send that.
 pub fn connect(host: &str, port: u16, timeout: Duration) -> Result<TcpStream, Lost> {
     let addresses = (host, port).to_socket_addrs().map_err(|_| Lost("NameNotResolved"))?;
     let mut last = Lost("NameNotResolved");
@@ -46,6 +48,7 @@ pub fn connect(host: &str, port: u16, timeout: Duration) -> Result<TcpStream, Lo
             Ok(tcp) => {
                 tcp.set_read_timeout(Some(timeout)).map_err(|e| lost(&e))?;
                 tcp.set_write_timeout(Some(timeout)).map_err(|e| lost(&e))?;
+                tcp.set_nodelay(true).map_err(|e| lost(&e))?;
                 return Ok(tcp);
             }
             Err(e) => last = lost(&e),
