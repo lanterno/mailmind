@@ -41,12 +41,14 @@ pub fn key(id: i64) -> String {
 const CHANGED: &str = "the person has changed this draft since, so it is theirs now: write another if one is needed";
 const NOT_ITS_OWN: &str = "there is no such draft of yours: it was sent or deleted, or you didn't write it";
 const READ_ONLY: &str = "this MailMind only reads mail: it writes no draft";
+/// The same, to the person.
+const UNDOES_NOTHING: &str = "This MailMind only reads mail, so it can\u{2019}t delete the draft.";
 
 /// A change as the person is shown it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub change: Changed,
-    /// It can be undone now: it is recent, and what it made is as the program left it.
+    /// It can be undone here and now: it is recent, what it made is as the program left it, and this process changes mail.
     pub undoable: bool,
 }
 
@@ -144,12 +146,13 @@ impl Changes {
     pub fn listed(&self) -> Result<Vec<Shown>, Fault> {
         let recent = self.ago(UNDONE_FOR);
         let changes = self.record.changes(&self.ago(KEPT_FOR), LISTED)?;
-        Ok(changes.into_iter().map(|change| Shown { undoable: undoable(&change, &recent), change }).collect())
+        let here = self.writes();
+        Ok(changes.into_iter().map(|change| Shown { undoable: here && undoable(&change, &recent), change }).collect())
     }
 
     /// Undo the change numbered `id`, for the person: the draft it wrote is deleted, unless they have changed it since.
     pub fn undo(&self, id: i64) -> Result<(), Failure> {
-        let drafts = self.drafts()?;
+        let drafts = self.drafts.as_deref().ok_or_else(|| Problem::refused(UNDOES_NOTHING))?;
         let change = self.record.numbered(id)?;
         let Some((change, draft)) = change.and_then(|change| change.draft.clone().map(|draft| (change, draft))) else {
             return Err(Problem::not_found("That draft is no longer there.").into());

@@ -450,7 +450,7 @@ local first, pushed, refused while a send holds it and kept apart by version as 
   draft is the person's from then on. A save that fails takes its record back.
 - It, or the person from Settings, deletes a draft with `Drafting::discard_as_seen`, which names the version it saw. One
   saved since then is left, as is one a send holds; the composer's own discard asks neither.
-- That deletion is the undo of what a program did, offered for a day. It is no entry of the Undo a person has for their
+- That deletion is the undo of what a program did, offered for a day where the process changes mail. It is no entry of the Undo a person has for their
   own changes, so ⌘Z never takes back a program's, nor hides theirs behind one.
 - A record holds no word of the draft: its subject is read from the draft itself while it is there. It is let go 30 days
   after the draft's last change, or once the draft has gone if that is later.
