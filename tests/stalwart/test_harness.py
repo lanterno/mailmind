@@ -7,6 +7,7 @@ The tests share one Stalwart and change it (a person is disabled, mail is sent),
 """
 import imaplib
 import os
+import re
 import secrets
 import subprocess
 import time
@@ -272,6 +273,47 @@ def test_provisioning_a_stalwart_that_holds_the_domain_again_is_refused_with_not
     assert went.returncode == 7, went.stderr
     assert f"already holds {sw.DOMAIN}, so nothing was sent" in went.stderr
     assert stalwart.admin_jmap([["x:Domain/get", {"properties": ["name"]}, "g"]])[0][1]["list"] == domains
+
+
+# ── its admin page, and what a mailbox starts with ───────────────────────────
+
+def test_the_admin_page_is_the_one_made_for_this_stalwart(stalwart):
+    """Stalwart downloads its admin page, by default the newest there is, and refuses one that asks for a newer
+    Stalwart: /admin is then 404, with nobody able to add a person. provision.sh pins one that runs on this version."""
+    with open(os.path.join(sw.ROOT, "deploy/stalwart/provision.sh")) as script:
+        pinned = re.search(r"^readonly ADMIN_PAGE=(\S+)$", script.read(), re.M).group(1)
+    assert re.search(r"/download/v\d+\.\d+\.\d+/", pinned), f"{pinned} names no one version"
+    (_, pages, _), = stalwart.admin_jmap([["x:Application/get", {"properties": ["resourceUrl"]}, "g"]])
+    assert [page["resourceUrl"] for page in pages["list"]] == [pinned]
+    wait_for("the admin page", lambda: sw.request(f"{stalwart.url}/admin/", headers={"accept": "text/html"})[0] == 200)
+
+
+def test_a_new_person_s_mailbox_has_an_archive(stalwart):
+    name, secret = new_person(stalwart, "arlo")
+    token = stalwart.sign_in(name, secret)["access_token"]
+    imap = stalwart.imap()
+    try:
+        imap.authenticate("OAUTHBEARER", lambda _: sw.sasl_oauthbearer(sw.address(name), token).encode())
+        _, folders = imap.list()
+    finally:
+        imap.logout()
+    assert [line for line in folders if b"\\Archive" in line and line.endswith(b'"Archive"')], folders
+
+
+def test_a_message_is_found_by_its_message_id(stalwart):
+    """Stalwart's search index leaves the headers out until it is told, and answers such a search with nothing."""
+    name, secret = new_person(stalwart, "iris")
+    token = stalwart.sign_in(name, secret)["access_token"]
+    imap = stalwart.imap()
+    try:
+        imap.authenticate("OAUTHBEARER", lambda _: sw.sasl_oauthbearer(sw.address(name), token).encode())
+        raw = b"From: ada@example.test\r\nSubject: Found\r\nMessage-ID: <found@example.test>\r\n\r\nHello.\r\n"
+        assert imap.append("INBOX", None, None, raw)[0] == "OK"
+        imap.select("INBOX")
+        found = lambda: imap.uid("SEARCH", "HEADER", "Message-ID", '"<found@example.test>"')[1][0]
+        wait_for("the message in the index", found)
+    finally:
+        imap.logout()
 
 
 # ── the webmail's addresses, after a restore ─────────────────────────────────

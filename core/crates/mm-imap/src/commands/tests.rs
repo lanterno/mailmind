@@ -327,3 +327,58 @@ fn a_syncs_search_leaves_out_what_is_flagged_deleted() {
     assert_eq!(s.search(Search::UndeletedBelow(1)), Ok(vec![]), "none below 1, and nothing asked");
     server.join().unwrap();
 }
+
+#[test]
+fn a_message_the_servers_search_misses_is_found_among_the_folders_newest_by_its_own_message_id() {
+    let (mut s, server) = session(|mut peer| {
+        assert_eq!(peer.heard(), "MM1 SELECT \"Archive\"");
+        peer.say("* 250 EXISTS");
+        peer.say("MM1 OK done");
+        for (tag, only) in [("MM2", ""), ("MM4", "UNDELETED ")] {
+            assert_eq!(peer.heard(), format!("{tag} UID SEARCH {only}HEADER Message-ID \"<two@example.test>\""));
+            peer.say("* SEARCH");
+            peer.say(&format!("{tag} OK done"));
+            let asked = peer.heard();
+            let (tag, rest) = asked.split_once(' ').unwrap();
+            assert_eq!(rest, "FETCH 151:* (UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])");
+            let sent = [
+                ("UID 8 FLAGS (\\Deleted)", "Message-Id: <two@example.test>\r\n\r\n"),
+                ("UID 9 FLAGS ()", "Message-ID:\r\n <two@example.test>\r\n\r\n"),
+                ("UID 10 FLAGS ()", "Message-ID: <not-two@example.test>\r\n\r\n"),
+                ("UID 11 FLAGS ()", "\r\n"),
+            ];
+            for (n, (items, header)) in sent.iter().enumerate() {
+                let (seq, size) = (n + 151, header.len());
+                peer.say(&format!("* {seq} FETCH ({items} BODY[HEADER.FIELDS (MESSAGE-ID)] {{{size}}}\r\n{header})"));
+            }
+            peer.say(&format!("{tag} NO some messages could not be fetched"));
+        }
+    });
+    s.select("Archive", false).unwrap();
+    assert_eq!(s.search(Search::MessageId("<two@example.test>")), Ok(vec![8, 9]));
+    assert_eq!(s.search(Search::UndeletedMessageId("<two@example.test>")), Ok(vec![9]));
+    server.join().unwrap();
+}
+
+#[test]
+fn a_message_the_search_finds_or_an_empty_folder_asks_for_nothing_more() {
+    let (mut s, server) = session(|mut peer| {
+        assert_eq!(peer.heard(), "MM1 SELECT \"Archive\"");
+        peer.say("* 2 EXISTS");
+        peer.say("MM1 OK done");
+        assert_eq!(peer.heard(), "MM2 UID SEARCH HEADER Message-ID \"<one@example.test>\"");
+        peer.say("* SEARCH 4");
+        peer.say("MM2 OK done");
+        assert_eq!(peer.heard(), "MM3 SELECT \"Trash\"");
+        peer.say("* 0 EXISTS");
+        peer.say("MM3 OK done");
+        assert_eq!(peer.heard(), "MM4 UID SEARCH HEADER Message-ID \"<one@example.test>\"");
+        peer.say("* SEARCH");
+        peer.say("MM4 OK done");
+    });
+    s.select("Archive", false).unwrap();
+    assert_eq!(s.search(Search::MessageId("<one@example.test>")), Ok(vec![4]));
+    s.select("Trash", false).unwrap();
+    assert_eq!(s.search(Search::MessageId("<one@example.test>")), Ok(vec![]));
+    server.join().unwrap();
+}

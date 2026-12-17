@@ -85,6 +85,28 @@ def test_each_person_signs_in_through_stalwart_and_reads_only_their_own_mail(peo
     assert asked.status != 200 or not asked.json["items"], asked
 
 
+@pytest.mark.timeout(LISTED_WITHIN + 120)       # beyond the suite's 300 s, as the wait alone may take that
+def test_a_person_archives_a_message_and_undoes_it(install, people):
+    """Stalwart makes a mailbox an Archive only where provision.sh tells it to; without one this is refused. The undo
+    comes once the move is on the server, where the message is found again by its Message-ID."""
+    stalwart, (bob, _) = install.stalwart(), people["bob"]
+    subject, deadline = f"To archive {secrets.token_hex(4)}", time.monotonic() + LISTED_WITHIN
+    stalwart.deliver("ada", "bob", subject)
+    listed(bob, "bob", subject, deadline)
+    inbox = "/api/messages?" + urlencode({"account": sw.address("bob"), "folder": "INBOX", "limit": 500})
+    one = next(item for item in bob.get(inbox).json["items"] if item["subject"] == subject)
+    done = bob.post("/api/archive", {name: one[name] for name in ("key", "folder", "uid")})
+    assert done.status == 200, done
+    archive = "/api/messages?" + urlencode({"account": sw.address("bob"), "folder": "Archive", "limit": 500})
+    while subject not in {item["subject"] for item in bob.get(archive).json["items"]}:
+        assert time.monotonic() < deadline, f"{subject!r} never reached bob's Archive"
+        time.sleep(1)
+    assert subject not in subjects(bob, "bob")
+    undone = bob.post("/api/undo", {})
+    assert undone.status == 200, undone
+    listed(bob, "bob", subject, deadline)
+
+
 def test_one_person_s_csrf_token_is_refused_in_another_s_session(install, people):
     (ada, _), (bob, _) = people["ada"], people["bob"]
     assert ada.csrf != bob.csrf

@@ -504,8 +504,9 @@ fn the_nightly_run_is_due_at_three_utc_and_its_jitter_after() {
 #[test]
 fn a_refused_run_is_tried_again_within_the_half_hour_and_then_waits_for_the_night() {
     let waits: Vec<Duration> = (0..).map_while(retry_after).collect();
-    let minutes: Vec<u64> = waits.iter().map(|wait| wait.as_secs() / 60).collect();
-    assert_eq!(minutes, [2, 4, 8, 16]);
+    // Once soon, for a mail server that started beside this one.
+    let seconds: Vec<u64> = waits.iter().map(Duration::as_secs).collect();
+    assert_eq!(seconds, [15, 105, 4 * 60, 8 * 60, 16 * 60]);
     assert_eq!(waits.len(), RETRIES as usize);
     assert!(waits.iter().sum::<Duration>() <= Duration::from_secs(30 * 60));
 }

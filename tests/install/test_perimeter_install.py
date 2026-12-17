@@ -196,6 +196,17 @@ def test_a_forged_proxy_header_from_outside_cannot_reach_stalwart(install):
 
 
 @pytest.mark.install
+def test_the_admin_page_the_customer_s_admin_is_sent_to_is_there(install):
+    """docs/admin-guide.md's first step. Stalwart downloads the page as it starts, so it may come a moment later."""
+    for _ in range(60):
+        answer = install.curl(f"https://{MAIL}/admin/", at=install.outside, headers=["accept: text/html"])
+        if answer.status == 200:
+            break
+        time.sleep(1)
+    assert answer.status == 200 and "<html" in answer.body.lower(), answer
+
+
+@pytest.mark.install
 def test_stalwart_sees_the_address_a_request_through_caddy_came_from(install):
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 1))
     answer = install.curl(f"https://{MAIL}/jmap/session", at=install.outside,
