@@ -33,7 +33,7 @@
    },
    "AProgram": {
     "additionalProperties": false,
-    "description": "A program that may read mail over MCP: the accounts it may read, whether their Trash is synced for it, when it was\nadded, and when it last asked anything (null when it hasn't in the last 30 days). Never its token.",
+    "description": "A program that may read mail over MCP: the accounts it may read, whether their Trash is synced for it, whether it may\nwrite drafts in them, when it was added, and when it last asked anything (null when it hasn't in the last 30 days). Never\nits token.",
     "properties": {
      "accounts": {
       "items": {
@@ -45,6 +45,10 @@
      "created": {
       "title": "Created",
       "type": "string"
+     },
+     "drafts": {
+      "title": "Drafts",
+      "type": "boolean"
      },
      "last_asked": {
       "anyOf": [
@@ -70,10 +74,68 @@
      "name",
      "accounts",
      "trash",
+     "drafts",
      "created",
      "last_asked"
     ],
     "title": "AProgram",
+    "type": "object"
+   },
+   "AProgramChange": {
+    "additionalProperties": false,
+    "description": "A draft a program wrote, once however often it saved it: the program's name then, the account, when it last saved it, and the\ndraft's subject, null once it is gone. `standing` is `kept` while it is as the program left it, `changed` once the person\nhas saved it, and `gone` once it was sent or deleted. Undoing it deletes the draft, where `undoable`: within a day, while kept.",
+    "properties": {
+     "account": {
+      "title": "Account",
+      "type": "string"
+     },
+     "at": {
+      "title": "At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "program": {
+      "title": "Program",
+      "type": "string"
+     },
+     "standing": {
+      "enum": [
+       "kept",
+       "changed",
+       "gone"
+      ],
+      "title": "Standing",
+      "type": "string"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subject"
+     },
+     "undoable": {
+      "title": "Undoable",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "program",
+     "account",
+     "at",
+     "subject",
+     "standing",
+     "undoable"
+    ],
+    "title": "AProgramChange",
     "type": "object"
    },
    "AccountBody": {
@@ -8227,7 +8289,7 @@
     "type": "object"
    },
    "NewProgram": {
-    "description": "A program to let in: its name (lowercase letters, digits and hyphens), the accounts it may read, at least one, and\nwhether it needs mail that was deleted, so their Trash is synced too.",
+    "description": "A program to let in: its name (lowercase letters, digits and hyphens), the accounts it may read, at least one, whether\nit needs mail that was deleted, so their Trash is synced too, and whether it may write drafts in them.",
     "properties": {
      "accounts": {
       "items": {
@@ -8235,6 +8297,17 @@
       },
       "title": "Accounts",
       "type": "array"
+     },
+     "drafts": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Drafts"
      },
      "name": {
       "title": "Name",
@@ -9962,6 +10035,57 @@
      "programs"
     ],
     "title": "ProgramAdded",
+    "type": "object"
+   },
+   "ProgramAllowed": {
+    "description": "Whether a program, by its name, may write drafts.",
+    "properties": {
+     "drafts": {
+      "title": "Drafts",
+      "type": "boolean"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "drafts"
+    ],
+    "title": "ProgramAllowed",
+    "type": "object"
+   },
+   "ProgramChange": {
+    "description": "One of the programs' changes, by its number.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "ProgramChange",
+    "type": "object"
+   },
+   "ProgramChanges": {
+    "additionalProperties": false,
+    "description": "What programs wrote in the last 30 days, the newest first, at most 100.",
+    "properties": {
+     "changes": {
+      "items": {
+       "$ref": "#/components/schemas/AProgramChange"
+      },
+      "title": "Changes",
+      "type": "array"
+     }
+    },
+    "required": [
+     "changes"
+    ],
+    "title": "ProgramChanges",
     "type": "object"
    },
    "ProgramNamed": {
@@ -30385,6 +30509,410 @@
      }
     },
     "summary": "Add Program"
+   }
+  },
+  "/api/programs/allow": {
+   "post": {
+    "operationId": "allow_program_api_programs_allow_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProgramAllowed"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Programs"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    },
+    "summary": "Allow Program"
+   }
+  },
+  "/api/programs/changes": {
+   "get": {
+    "operationId": "program_changes_api_programs_changes_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProgramChanges"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    },
+    "summary": "Program Changes"
+   }
+  },
+  "/api/programs/changes/undo": {
+   "post": {
+    "operationId": "undo_program_change_api_programs_changes_undo_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProgramChange"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProgramChanges"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    },
+    "summary": "Undo Program Change"
    }
   },
   "/api/programs/door": {

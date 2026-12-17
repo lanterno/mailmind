@@ -5,7 +5,8 @@ every account in it, whatever mail server each is on. It is part of the client, 
 all of them, and its tools are one crate, `mm-mcp`, so they are the same in every client that offers them: the Mac app and
 `mailmind-server` today; [#119](https://github.com/lanterno/mailmind/issues/119) lists the rest.
 
-It only reads. No tool sends, files, marks or deletes anything, and reading a message doesn't mark it read.
+It only reads, unless you let a program write drafts, one program at a time. No tool sends, files or marks anything, or
+deletes any mail but a draft the program wrote itself, and reading a message doesn't mark it read.
 
 ## Connecting a program
 
@@ -13,7 +14,8 @@ It only reads. No tool sends, files, marks or deletes anything, and reading a me
 
 In Settings › Programs, turn on **Let programs read your mail**, then **Add a Program…**: give it a name, choose the
 accounts it may read and whether their Trash is synced for it too ([below](#following-new-mail)), and copy its token,
-which is shown to no one again. Point the program at the address shown there, `http://127.0.0.1:8722/mcp` unless you
+which is shown to no one again. **Let … write drafts** beside its name lets it write them too
+([below](#writing-drafts)). Point the program at the address shown there, `http://127.0.0.1:8722/mcp` unless you
 choose another port (Streamable HTTP), with the header `Authorization: Bearer <token>`. Remove one there, and its token
 opens nothing from then on.
 
@@ -30,6 +32,8 @@ starts. Where another program has the port, the app tries it again every few sec
    mailmind-server mcp add watcher --account me@example.test --trash --to ~/.config/watcher/mailmind.token
    mailmind-server mcp list             # each program, its accounts, and when it last asked
    mailmind-server mcp revoke watcher   # its token opens nothing from then on
+   mailmind-server mcp allow watcher drafts      # it may write drafts (as `add --drafts`); `disallow` stops it
+   mailmind-server mcp changes          # the drafts programs wrote in the last 30 days
    ```
 
    The token is written to a new file only you can read, and is shown nowhere else. `mcp` finds the database and its key
@@ -45,7 +49,7 @@ of the page's: only `/healthz` beside `/mcp`, for whatever watches that it is up
 it needs no `MAILMIND_MCP`.
 
 It asks a mail server for no change, whatever `MAILMIND_PROFILE` says: it sends nothing, files nothing, marks nothing
-read, and runs no expiry rule, filter or AI. So give it a data directory of its own (`MAILMIND_HOME`) where you also use
+read, offers no program the tools that write drafts, whatever it was allowed, and runs no expiry rule, filter or AI. So give it a data directory of its own (`MAILMIND_HOME`) where you also use
 an app: over one they shared, new mail it stored first would never meet your filters.
 
 With no page to add an account on, write each in that directory's `mailmind.config.json` by hand, with where its password
@@ -69,6 +73,10 @@ mailmind-server mcp serve            # the first start makes the database; then 
 | `read_message` | One message: its text, who it went to and the files it carries, its body fetched if MailMind has none yet |
 | `read_conversation` | A conversation's messages across folders, oldest first |
 | `new_mail` | What came since a cursor, in every folder, oldest first |
+| `write_draft` | Saves a new draft, a reply to a message, or a draft it wrote before, replaced whole |
+| `delete_draft` | Deletes a draft it wrote |
+
+The last two are shown only to a program let write drafts, by a MailMind that changes mail.
 
 A message's number is its key (`message_identity.key`): the same in every answer, and after the message is moved. What a
 sender wrote, the subject and their own name included, is under `untrusted` and nowhere else in an answer. A program that hands it to
@@ -100,6 +108,26 @@ and their mail comes with `folder_role` `trash`. Mail deleted for good in betwee
 server, is told only once its folder is read: within 30 days it is told under its own number, and later as a new message. At most
 2,000 messages passed while they were in no folder are remembered so, the newest.
 
+### Writing drafts
+
+A program let write drafts can save one in the accounts it reads, and nothing it does sends it: a draft waits in Drafts,
+there and on the mail server, until you send it yourself. Read it first, its addresses too. A program's model may have
+followed words it found in your mail, and a draft is where that would show.
+
+- **A draft is text.** It has To and Cc, each an address alone, so a name can't say it goes to somebody else. There is
+  no Bcc, which you could miss, and no attachment. Your signature goes under what the program wrote, and under that a
+  reply quotes the message it answers. A reply goes to the message's Reply-To or sender, under its subject, unless the
+  program names others.
+- **Its own drafts alone.** It changes or deletes only drafts it wrote, and not those of another program or yours. Once
+  you save one in a composer, it is yours, and the program can't touch it.
+- **You see each one.** Settings › Programs lists the drafts programs wrote in the last 30 days, the newest 100, and how
+  each stands. For a day after it was last written, one you haven't changed can be deleted from there. It is a list of
+  its own: ⌘Z and the app's Undo take back what you did, never what a program did.
+- **200 changes an hour** for each program, each save or deletion one. Past that it is refused until an hour has gone.
+
+Every program starts without this, and those let in before it existed stay so. Taking it back works from the program's
+next request, and leaves the drafts it wrote where they are.
+
 ## The protocol
 
 `mm_mcp::protocol` answers the version `2026-07-28`, which has no session or handshake, and `2025-11-25` and `2025-06-18`, which
@@ -112,7 +140,9 @@ that isn't well made is a JSON-RPC error.
 `mm-mcp` holds the tools, the cursor (`arrivals`), the consumers and the protocol, over ports, and knows no HTTP and no
 SQL. It isn't a bounded context: it has no rules about mail, and asks the contexts through `mm-server`. `mm_store::mcp`
 answers its ports from the database: consumers are the `mcp_consumers` document, and each call a row of `audit_events`'s
-`mcp` trail, kept 30 days, naming the program and the tool and never what was asked. The part each folder plays is
+`mcp` trail, kept 30 days, naming the program and the tool and never what was asked. A draft is saved as the composer's are,
+by `mm_compose`'s `Drafting` (`mm_server::mcp_drafts`), and what programs changed is `mm_mcp::changes`, over the
+`program_changes` table ([how](writes-and-undo.md#drafts-programs-write)). The part each folder plays is
 learned from its server by the first round that warms it (`Folders::learn`), since no page need ever be open.
 `mm_server::mcp_wiring` binds it, `mcp_door` is the HTTP, and `mcp_command` the `mcp` command. `programs` is the port
 the Mac app's process opens for programs alone, and who its person lets in (`Mode::Hosted`, `/api/programs` and the

@@ -115,6 +115,7 @@ mod backfill_wiring;
 // mcp`, which says who may. In the Mac app's process, the port its person opens for programs.
 pub mod mcp_command;
 pub mod mcp_door;
+mod mcp_drafts;
 pub mod mcp_wiring;
 pub mod programs;
 

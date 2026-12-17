@@ -1,15 +1,18 @@
 //! `mailmind-server mcp …`: which programs may read mail over MCP (`mcp_door`), kept by hand.
 //!
-//! - `add NAME --account ADDRESS… [--trash] --to FILE`: a new one, which may read the accounts named and no other. Its
-//!   token is written to FILE, which must not be there yet and which its owner alone can read, and is shown nowhere:
-//!   MailMind keeps only its digest, so a token lost is replaced by revoking its program and adding it again. With
-//!   `--trash` those accounts' Trash is synced too, so it hears of mail that was deleted.
-//! - `list`: each one, the accounts it may read, and when it last asked anything.
+//! - `add NAME --account ADDRESS… [--trash] [--drafts] --to FILE`: a new one, which may read the accounts named and no
+//!   other. Its token is written to FILE, which must not be there yet and which its owner alone can read, and is shown
+//!   nowhere: MailMind keeps only its digest, so a token lost is replaced by revoking its program and adding it again.
+//!   With `--trash` those accounts' Trash is synced too, so it hears of mail that was deleted. With `--drafts` it may write
+//!   drafts in them, where the server that answers it changes mail: `mcp serve` doesn't.
+//! - `allow NAME drafts` and `disallow NAME drafts`: one let write drafts, or no longer, from its next request.
+//! - `changes`: the drafts programs wrote in the last 30 days, and how each stands.
+//! - `list`: each one, the accounts it may read, whether it may write drafts, and when it last asked anything.
 //! - `revoke NAME`: one that may ask no more, from its next request.
 //! - `serve [PORT]`: the server for those programs alone, with no page, for while no app is open. `main` runs it
 //!   (`Mode::Programs`).
 //!
-//! The first three work while the server runs, which reads who they are at each request, and need the database there
+//! All but the last work while the server runs, which reads who they are at each request, and need the database there
 //! already, at this version: they make and upgrade none. A webmail install has none of this.
 //!
 //! It exits 0 when it did what was asked, 1 when it couldn't, and 2 when what was asked isn't something it does.
@@ -22,6 +25,7 @@ use std::sync::Arc;
 use mm_accounts::Directory;
 use mm_kernel::errors::Failure;
 use mm_kernel::seams::Clock;
+use mm_mcp::changes::{Changes, Shown};
 use mm_mcp::consumers::Consumers;
 use mm_mcp::ports::CallTrail;
 use mm_store::mcp::McpRecords;
@@ -40,8 +44,10 @@ pub fn serves(args: &[String], usual: u16) -> Option<u16> {
     }
 }
 
-const USAGE: &str = "usage: mailmind-server mcp add NAME --account ADDRESS [--account ADDRESS…] [--trash] --to FILE, \
-                     mailmind-server mcp list, mailmind-server mcp revoke NAME, or mailmind-server mcp serve [PORT]";
+const USAGE: &str = "usage: mailmind-server mcp add NAME --account ADDRESS [--account ADDRESS…] [--trash] [--drafts] \
+                     --to FILE, mailmind-server mcp allow NAME drafts, mailmind-server mcp disallow NAME drafts, \
+                     mailmind-server mcp list, mailmind-server mcp changes, mailmind-server mcp revoke NAME, or \
+                     mailmind-server mcp serve [PORT]";
 
 /// Why nothing was done.
 #[derive(Debug, PartialEq, Eq)]
@@ -87,7 +93,9 @@ pub fn main(args: &[String]) -> ExitCode {
 
 /// A command as asked.
 enum Asked {
-    Add { name: String, accounts: Vec<String>, trash: bool, to: PathBuf },
+    Add { name: String, accounts: Vec<String>, trash: bool, drafts: bool, to: PathBuf },
+    Allow { name: String, drafts: bool },
+    Changes,
     List,
     Revoke(String),
 }
@@ -96,19 +104,24 @@ fn asked(args: &[String]) -> Option<Asked> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
         ["list"] => Some(Asked::List),
+        ["changes"] => Some(Asked::Changes),
+        [word @ ("allow" | "disallow"), name, "drafts"] => {
+            Some(Asked::Allow { name: name.to_owned(), drafts: word == "allow" })
+        }
         ["revoke", name] => Some(Asked::Revoke(name.to_owned())),
         ["add", name, ref rest @ ..] if !name.starts_with('-') => {
-            let (mut accounts, mut trash, mut to) = (Vec::new(), false, None);
+            let (mut accounts, mut trash, mut drafts, mut to) = (Vec::new(), false, false, None);
             let mut rest = rest.iter();
             while let Some(flag) = rest.next() {
                 match *flag {
                     "--trash" if !trash => trash = true,
+                    "--drafts" if !drafts => drafts = true,
                     "--account" => accounts.push((*rest.next()?).to_owned()),
                     "--to" if to.is_none() => to = Some(PathBuf::from(rest.next()?)),
                     _ => return None,
                 }
             }
-            Some(Asked::Add { name: name.to_owned(), accounts, trash, to: to? })
+            Some(Asked::Add { name: name.to_owned(), accounts, trash, drafts, to: to? })
                 .filter(|asked| matches!(asked, Asked::Add { accounts, .. } if !accounts.is_empty()))
         }
         _ => None,
@@ -142,16 +155,25 @@ pub fn run(
     }
     let records = Arc::new(McpRecords::new(database, seams.clock.clone()));
     let consumers = Consumers::new(records.clone());
+    const NONE: &str = "there is no program of that name: mailmind-server mcp list names them";
     match asked {
         Asked::List => list(&consumers, &*records, say),
+        Asked::Changes => changes(&Changes::new(records, None, seams.clock.clone()), say),
+        Asked::Allow { name, drafts } => {
+            if !consumers.allow_drafts(&name, drafts).map_err(said)? {
+                return Err(cannot(NONE));
+            }
+            say(&format!("{name} {}.", if drafts { "may write drafts" } else { "may write no drafts now" }));
+            Ok(())
+        }
         Asked::Revoke(name) => {
             if !consumers.revoke(&name).map_err(said)? {
-                return Err(cannot("there is no program of that name: mailmind-server mcp list names them"));
+                return Err(cannot(NONE));
             }
             say(&format!("Revoked {name}: its token opens nothing now."));
             Ok(())
         }
-        Asked::Add { name, accounts, trash, to } => {
+        Asked::Add { name, accounts, trash, drafts, to } => {
             let config = Arc::new(ConfigFile::new(settings.config(), seams.outside.clone()));
             let directory = Directory::new(config, seams.keychain.clone(), seams.clock.clone());
             let accounts = crate::programs::known(&directory, &accounts).map_err(|failure| match failure {
@@ -159,7 +181,8 @@ pub fn run(
                 Failure::Fault(_) => cannot("mailmind.config.json can't be read"),
             })?;
             seams.outside.open(&to).map_err(|_| cannot("the token's file can't be written"))?;
-            add(&consumers, &*seams.clock, &name, &accounts, trash, &to)?;
+            let new = Adding { name: &name, accounts: &accounts, trash, drafts };
+            add(&consumers, &*seams.clock, &new, &to)?;
             say(&format!("Added {name}: it may read {}. Its token is in {}.", accounts.join(", "), to.display()));
             if !environment.mcp() {
                 say(&format!(
@@ -179,22 +202,23 @@ fn said(failure: Failure) -> Refused {
     }
 }
 
-/// The token is on the disk before anyone may use it, and gone again where its program couldn't be added.
-fn add(
-    consumers: &Consumers,
-    clock: &dyn Clock,
-    name: &str,
-    accounts: &[String],
+/// A program being let in, and what it may do.
+struct Adding<'a> {
+    name: &'a str,
+    accounts: &'a [String],
     trash: bool,
-    to: &Path,
-) -> Result<(), Refused> {
+    drafts: bool,
+}
+
+/// The token is on the disk before anyone may use it, and gone again where its program couldn't be added.
+fn add(consumers: &Consumers, clock: &dyn Clock, new: &Adding<'_>, to: &Path) -> Result<(), Refused> {
     let drawn = Drawn::new().map_err(said)?;
     let line = zeroize::Zeroizing::new(format!("{}\n", drawn.token.expose()));
     crate::sealed_keychain::write_private(to, line.as_bytes()).map_err(|error| match error.kind() {
         std::io::ErrorKind::AlreadyExists => cannot("the token's file is there already: name a new one"),
         _ => cannot("the token's file can't be written"),
     })?;
-    drawn.admit(consumers, clock, name, accounts, trash).map_err(|failure| {
+    drawn.admit(consumers, clock, new.name, new.accounts, new.trash, new.drafts).map_err(|failure| {
         let _ = std::fs::remove_file(to);
         said(failure)
     })
@@ -210,8 +234,26 @@ fn list(consumers: &Consumers, trail: &dyn CallTrail, say: &mut dyn FnMut(&str))
     for one in all {
         let reads = if one.accounts.is_empty() { "no account".to_owned() } else { one.accounts.join(", ") };
         let trash = if one.trash { ", with their Trash" } else { "" };
+        let drafts = if one.drafts { " and may write drafts" } else { "" };
         let asked = last.get(&one.id).map_or("never in the last 30 days".to_owned(), |at| format!("last at {at}"));
-        say(&format!("{}: reads {reads}{trash}; added {}; asked {asked}", one.name, one.created));
+        say(&format!("{}: reads {reads}{trash}{drafts}; added {}; asked {asked}", one.name, one.created));
+    }
+    Ok(())
+}
+
+fn changes(changes: &Changes, say: &mut dyn FnMut(&str)) -> Result<(), Refused> {
+    let listed = changes.listed().map_err(|fault| said(fault.into()))?;
+    if listed.is_empty() {
+        say("No program has written a draft in the last 30 days.");
+        return Ok(());
+    }
+    for Shown { change, .. } in listed {
+        let stands = match &change.draft {
+            None => "sent or deleted since",
+            Some(draft) if draft.changed => "in Drafts, changed by you since",
+            Some(_) => "in Drafts, as it left it",
+        };
+        say(&format!("{}: {} wrote a draft in {}; {stands}", change.at, change.name, change.account));
     }
     Ok(())
 }

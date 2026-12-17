@@ -193,7 +193,8 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
     trashed (`mm-store/src/curation_cleanup.rs`), and the `reconcile` trail, what a reconcile pruned
     (`mm-store/src/mailbox_commands.rs`), each record's JSON with its `ts` beside it. Curation's `AuditTrail` reads
     both, newest first, those of one moment in the order written. The `mcp` trail is there too, each call another
-    program made ([MCP](mcp.md)), kept 30 days and left out of what `AuditTrail` reads.
+    program made ([MCP](mcp.md)), kept 30 days and left out of what `AuditTrail` reads. What programs changed is a
+    table of its own, `program_changes`.
 - `mm_kernel::seams::Keychain` is the port to the login Keychain (`find`, `put`, `delete`), and
   `mm_server::login_keychain::LoginKeychain` the one reader and writer of it: generic passwords under the service
   `mailmind`, through `/usr/bin/security`. A secret goes to it on standard input (`security -i`, the secret in hex), never

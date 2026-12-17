@@ -185,23 +185,28 @@ impl Protocol {
         json!({"name": "mailmind", "title": "MailMind", "version": self.version})
     }
 
+    /// What a client tells its model of the server, which says no more than this program may do.
+    fn instructions(&self, consumer: &Consumer) -> &'static str {
+        if self.tools.writes(consumer) { tools::INSTRUCTIONS_DRAFTS } else { tools::INSTRUCTIONS }
+    }
+
     fn result(&self, consumer: &Consumer, era: Era, method: &str, params: &Map<String, Value>) -> Result<Value, Wrong> {
         let mut result = match (era, method) {
             (Era::Legacy, "initialize") => {
                 let asked = params.get("protocolVersion").and_then(Value::as_str);
                 let version = LEGACY.into_iter().find(|version| asked == Some(version)).unwrap_or(LEGACY[0]);
                 json!({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": self.itself(),
-                       "instructions": tools::INSTRUCTIONS})
+                       "instructions": self.instructions(consumer)})
             }
             (Era::Legacy, "ping") => json!({}),
             (Era::Modern, "server/discover") => {
                 let versions: Vec<&str> = std::iter::once(MODERN).chain(LEGACY).collect();
                 json!({"supportedVersions": versions, "capabilities": {"tools": {}},
-                       "instructions": tools::INSTRUCTIONS, "ttlMs": KEPT_MS, "cacheScope": "private",
+                       "instructions": self.instructions(consumer), "ttlMs": KEPT_MS, "cacheScope": "private",
                        "_meta": {META_SERVER: self.itself()}})
             }
             (_, "tools/list") => {
-                let mut listed = json!({"tools": tools::listed()});
+                let mut listed = json!({"tools": tools::listed(self.tools.writes(consumer))});
                 if era == Era::Modern {
                     listed["ttlMs"] = json!(KEPT_MS);
                     listed["cacheScope"] = json!("private");
@@ -220,8 +225,8 @@ impl Protocol {
         Ok(result)
     }
 
-    /// A tool called. It is recorded before it reads anything, so nothing is read that no record says was; and what it
-    /// can't do is its result, in words for whoever asked, since the request itself was sound.
+    /// A tool called. It is recorded before it reads or writes anything, so nothing is that no record says
+    /// was; and what it can't do is its result, in words for whoever asked, since the request itself was sound.
     fn called(&self, consumer: &Consumer, params: &Map<String, Value>) -> Result<Value, Wrong> {
         let tool = params.get("name").and_then(Value::as_str).and_then(tools::named);
         let tool = tool.ok_or_else(|| wrong(200, INVALID_PARAMS, "Unknown tool"))?;

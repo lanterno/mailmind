@@ -1,8 +1,9 @@
 //! Who may ask: each consumer has a name, a token of its own and the accounts it may read.
 //!
 //! A token is kept only as its SHA-256, which is enough to know it again and nothing to anyone who reads it: a token is
-//! 32 random bytes, so there is no guessing one from its digest. Every account a consumer may read is named: a consumer
-//! with none reads nothing, and one whose account was removed doesn't read it again when it is added back.
+//! 32 random bytes, so there is no guessing one from its digest. It only reads until it is let do more. Every account a
+//! consumer may read is named: a consumer with none reads nothing, and one whose account was removed doesn't read it
+//! again when it is added back.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -31,6 +32,8 @@ pub struct Consumer {
     pub accounts: Vec<String>,
     /// It needs mail that was deleted, so its accounts' Trash is synced with their Inbox.
     pub trash: bool,
+    /// It may write drafts in those accounts.
+    pub drafts: bool,
     pub created: String,
     digest: String,
 }
@@ -57,6 +60,7 @@ pub struct New<'a> {
     pub token: &'a mm_kernel::seams::Secret,
     pub accounts: &'a [String],
     pub trash: bool,
+    pub drafts: bool,
     pub created: &'a str,
 }
 
@@ -92,6 +96,11 @@ fn one(kept: &Value) -> Result<Consumer, Fault> {
             .map(|account| account.as_str().map(str::to_owned).ok_or(UNREADABLE))
             .collect::<Result<_, _>>()?,
         trash: kept.get("trash").and_then(Value::as_bool).ok_or(UNREADABLE)?,
+        // One let in before programs could be let write any has no word of it: it may not.
+        drafts: match kept.get("drafts") {
+            None => false,
+            Some(drafts) => drafts.as_bool().ok_or(UNREADABLE)?,
+        },
         created: text("created")?,
     })
 }
@@ -99,7 +108,7 @@ fn one(kept: &Value) -> Result<Consumer, Fault> {
 fn written(consumers: &[Consumer]) -> String {
     let each = consumers.iter().map(|c| {
         json!({"id": c.id, "name": c.name, "token_sha256": c.digest, "accounts": c.accounts, "trash": c.trash,
-               "created": c.created})
+               "drafts": c.drafts, "created": c.created})
     });
     json!({"consumers": each.collect::<Vec<_>>()}).to_string()
 }
@@ -170,12 +179,24 @@ impl Consumers {
                 name: new.name.to_owned(),
                 accounts: new.accounts.to_vec(),
                 trash: new.trash,
+                drafts: new.drafts,
                 created: new.created.to_owned(),
                 digest: digest_of(new.token.expose()),
             });
             Ok(true)
         })
         .map(|_| ())
+    }
+
+    /// Let one write drafts, or no longer: false when there is none of that name. It counts from its next request.
+    pub fn allow_drafts(&self, name: &str, drafts: bool) -> Result<bool, Failure> {
+        let mut found = false;
+        self.change(|consumers| {
+            let Some(one) = consumers.iter_mut().find(|c| c.name == name) else { return Ok(false) };
+            found = true;
+            Ok(std::mem::replace(&mut one.drafts, drafts) != drafts)
+        })?;
+        Ok(found)
     }
 
     /// Let one in no longer: false when there is none of that name.

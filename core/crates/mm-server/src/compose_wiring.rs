@@ -622,7 +622,7 @@ pub struct Compose {
     pub composing: Arc<Composing>,
     pub sending: Sending,
     /// The drafts, and `push_round`, the push job's round.
-    pub drafting: Drafting,
+    pub drafting: Arc<Drafting>,
     /// The outbox: Undo Send, Retry and Send now, and `deliver`, a pass of the worker.
     pub delivery: Arc<Delivery>,
     /// What another context sends through the outbox: an invite's answer, an unsubscribe by mail.
@@ -683,7 +683,7 @@ impl Compose {
             Arc::new(Composing::new(parts.database.clone(), accounts.clone(), copies.clone(), gate.clone()));
         let sending = Sending::new(parts.database.clone(), composing.clone(), delivery.clone(), mint.clone());
         let outgoing = Outgoing::new(parts.database.clone(), delivery.clone(), mint.clone());
-        let drafting = Drafting::new(DraftingParts {
+        let drafting = Arc::new(Drafting::new(DraftingParts {
             store: parts.database.clone(),
             composing: composing.clone(),
             delivery: delivery.clone(),
@@ -694,7 +694,7 @@ impl Compose {
             clock: parts.clock,
             mint,
             writes,
-        });
+        }));
         Compose { composing, sending, drafting, delivery, outgoing, database: parts.database, kick }
     }
 

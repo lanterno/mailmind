@@ -1,5 +1,5 @@
 //! What MailMind's MCP server (`mm_mcp`) reads and keeps here: the stored mail as its tools ask for it, the consumers'
-//! document, and the record of their calls. It writes nothing of the mail.
+//! document, and the record of their calls and of what they changed. It writes nothing of the mail.
 //!
 //! A message here is every copy of it: one on its way out by a queued move is still told, after any copy that isn't,
 //! where a list leaves it out. A list shows where mail will be. A consumer asks whether it came, and one that passed a
@@ -16,8 +16,10 @@ use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::when;
 use mm_mcp::arrivals::witness;
+use mm_mcp::changes::{KEY, key};
 use mm_mcp::ports::{
-    CallTrail, ConsumerDocument, DoorDocument, FolderSync, Found, Header, Said, Scan, Scanned, Slot, StoredMail,
+    CallTrail, ChangeRecord, Changed, ConsumerDocument, DoorDocument, DraftNow, FolderSync, Found, Header, NewChange,
+    Said, Scan, Scanned, Slot, StoredMail,
 };
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
@@ -342,5 +344,110 @@ impl CallTrail for McpRecords {
             .query_map([TRAIL], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect()
         })
+    }
+}
+
+/// A draft a program wrote: its row carries the key of the change that first saved it, which is how it is told from the
+/// person's own, and one on its way out counts as gone. Read as `d` beside the change `c` it came of.
+const ITS_DRAFT: &str = "d.idempotency_key = '{KEY}' || c.id AND NOT EXISTS \
+                         (SELECT 1 FROM draft_journal j WHERE j.draft_id=d.id AND j.discard=1)";
+
+fn its_draft() -> String {
+    ITS_DRAFT.replace("{KEY}", KEY)
+}
+
+const DRAFT_COLUMNS: &str = "d.id AS draft, c.id AS origin, d.account AS draft_account, d.version, d.subject, \
+                             d.in_reply_to, d.saved_by";
+
+fn draft_now(r: &Row<'_>) -> rusqlite::Result<Option<DraftNow>> {
+    let Some(id) = r.get("draft")? else { return Ok(None) };
+    let saved_by: Option<String> = r.get("saved_by")?;
+    Ok(Some(DraftNow {
+        id,
+        origin: r.get("origin")?,
+        account: r.get("draft_account")?,
+        version: r.get("version")?,
+        subject: r.get("subject")?,
+        answers: r.get::<_, Option<String>>("in_reply_to")?.is_some_and(|id| !id.is_empty()),
+        changed: !saved_by.is_some_and(|by| by.starts_with(KEY)),
+    }))
+}
+
+/// Each first change that `chosen` picks, with its newest change's time and its draft, the newest first.
+fn changed(c: &Connection, chosen: &str, given: &[&dyn rusqlite::ToSql]) -> rusqlite::Result<Vec<Changed>> {
+    let sql = format!(
+        "SELECT c.name, c.account, n.newest, n.last, {DRAFT_COLUMNS} FROM \
+         (SELECT COALESCE(origin, id) AS first, MAX(at) AS newest, MAX(id) AS last FROM program_changes GROUP BY 1) n \
+         JOIN program_changes c ON c.id = n.first LEFT JOIN drafts d ON {} WHERE {chosen}",
+        its_draft()
+    );
+    c.prepare(&sql)?
+        .query_map(given, |r| {
+            Ok(Changed {
+                id: r.get("origin")?,
+                name: r.get("name")?,
+                account: r.get("account")?,
+                at: r.get("newest")?,
+                draft: draft_now(r)?,
+            })
+        })?
+        .collect()
+}
+
+impl ChangeRecord for McpRecords {
+    fn begin(&self, change: &NewChange<'_>, hour: &str, most: usize, oldest: &str) -> Result<Option<i64>, Fault> {
+        self.database.write(|c| {
+            let drafts = its_draft();
+            // A change goes with the first one of its draft, or that would be listed no more.
+            c.execute(
+                &format!(
+                    "DELETE FROM program_changes WHERE COALESCE(origin, id) IN (SELECT c.id FROM \
+                     (SELECT COALESCE(origin, id) AS id FROM program_changes GROUP BY 1 HAVING MAX(at)<?) c \
+                     WHERE NOT EXISTS (SELECT 1 FROM drafts d WHERE {drafts}))"
+                ),
+                [oldest],
+            )?;
+            let made: i64 = c.query_row(
+                "SELECT COUNT(*) FROM program_changes WHERE program=? AND at>?",
+                params![change.program, hour],
+                |r| r.get(0),
+            )?;
+            if usize::try_from(made).unwrap_or(0) >= most {
+                return Ok(None);
+            }
+            c.execute(
+                "INSERT INTO program_changes(program, name, kind, account, origin, at) VALUES(?,?,?,?,?,?)",
+                params![change.program, change.name, change.kind, change.account, change.origin, change.at],
+            )?;
+            Ok(Some(c.last_insert_rowid()))
+        })
+    }
+
+    fn not_made(&self, id: i64) -> Result<(), Fault> {
+        self.database.write(|c| {
+            c.execute(
+                "DELETE FROM program_changes WHERE id=?1 AND NOT EXISTS \
+                 (SELECT 1 FROM drafts WHERE idempotency_key=?2 OR saved_by=?2)",
+                params![id, key(id)],
+            )
+            .map(drop)
+        })
+    }
+
+    fn draft(&self, program: &str, id: i64) -> Result<Option<DraftNow>, Fault> {
+        let sql = format!(
+            "SELECT {DRAFT_COLUMNS} FROM drafts d JOIN program_changes c ON {} WHERE d.id=? AND c.program=?",
+            its_draft()
+        );
+        Ok(self.database.read(|c| c.prepare(&sql)?.query_row(params![id, program], draft_now).optional())?.flatten())
+    }
+
+    fn changes(&self, oldest: &str, most: usize) -> Result<Vec<Changed>, Fault> {
+        let most = i64::try_from(most).unwrap_or(i64::MAX);
+        self.database.read(|c| changed(c, "n.newest>=? ORDER BY n.last DESC LIMIT ?", &[&oldest, &most]))
+    }
+
+    fn numbered(&self, id: i64) -> Result<Option<Changed>, Fault> {
+        Ok(self.database.read(|c| changed(c, "c.id=?", &[&id]))?.pop())
     }
 }

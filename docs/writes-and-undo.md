@@ -438,3 +438,19 @@
   `thread_summaries`, `draft_ahead`'s `t:` keys and `outbox.orig_thread_id`. A new table keyed on a thread id gets its
   lines in `rekey_thread`, beside `thread_stored`. A split doesn't split: mail left unconnected by a copy going, or
   by one stored again naming something else, keeps its one id.
+
+## Drafts programs write
+
+A program let write drafts ([MCP](mcp.md#writing-drafts)) saves them through `Drafting::save` like a composer, so each is
+local first, pushed, refused while a send holds it and kept apart by version as any other is. What is its own:
+
+- The change is recorded before the save (`mm_mcp::changes`, the `program_changes` table), and the save's idempotency key is
+  `mcp:` and that change's number. So `drafts.idempotency_key` says which change first saved a draft, which makes it the
+  program's, and `saved_by` whether the last save was still a program's. A composer's save has a key of its own, and the
+  draft is the person's from then on. A save that fails takes its record back.
+- It, or the person from Settings, deletes a draft with `Drafting::discard_as_seen`, which names the version it saw. One
+  saved since then is left, as is one a send holds; the composer's own discard asks neither.
+- That deletion is the undo of what a program did, offered for a day. It is no entry of the Undo a person has for their
+  own changes, so ⌘Z never takes back a program's, nor hides theirs behind one.
+- A record holds no word of the draft: its subject is read from the draft itself while it is there. It is let go 30 days
+  after the draft's last change, or once the draft has gone if that is later.

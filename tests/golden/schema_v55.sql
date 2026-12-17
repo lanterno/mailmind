@@ -70,6 +70,9 @@ CREATE INDEX idx_thread_links_message ON thread_links(message_pk);
 -- index idx_unsub_log_addr
 CREATE INDEX idx_unsub_log_addr ON unsub_log(from_addr);
 
+-- index program_changes_at
+CREATE INDEX program_changes_at ON program_changes(program, at);
+
 -- table ai_batch_items
 CREATE TABLE ai_batch_items( message_key INTEGER PRIMARY KEY REFERENCES message_identity(key) ON DELETE CASCADE, batch_id INTEGER NOT NULL REFERENCES ai_batches(id) ON DELETE CASCADE);
 
@@ -157,6 +160,9 @@ CREATE TABLE outbox ( id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NUL
 -- table places
 CREATE TABLE places( id TEXT PRIMARY KEY, route TEXT NOT NULL, used_at TEXT NOT NULL);
 
+-- table program_changes
+CREATE TABLE program_changes ( id INTEGER PRIMARY KEY AUTOINCREMENT, program TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, account TEXT NOT NULL, origin INTEGER, at TEXT NOT NULL );
+
 -- table reviews
 CREATE TABLE reviews( accounts TEXT NOT NULL, day TEXT NOT NULL, fingerprint TEXT NOT NULL, narrative TEXT NOT NULL, next_json TEXT NOT NULL, stats_json TEXT NOT NULL, needs_json TEXT NOT NULL, waiting_json TEXT NOT NULL, model TEXT, created_at TEXT NOT NULL, PRIMARY KEY(accounts, day));
 
@@ -184,4 +190,4 @@ CREATE TABLE undo_entries ( id INTEGER PRIMARY KEY AUTOINCREMENT, grp TEXT, -- t
 -- table unsub_log
 CREATE TABLE unsub_log( id INTEGER PRIMARY KEY, from_addr TEXT, method TEXT, status TEXT, http_status INTEGER, ts TEXT, idempotency_key TEXT UNIQUE, accounts TEXT);
 
-PRAGMA user_version=54;
+PRAGMA user_version=55;

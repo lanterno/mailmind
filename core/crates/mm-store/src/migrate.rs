@@ -71,7 +71,25 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration::new(52, m52_draft_answers),
     Migration::new(53, m53_gentlemail_ids),
     Migration::new(54, m54_gentlemail_read),
+    Migration::new(55, m55_program_changes),
 ];
+
+/// Migration 55: what the programs a person let in over MCP have changed (`crate::mcp`), each change under a number no
+/// later one is given, since a draft carries the number it was saved under.
+fn m55_program_changes(c: &Connection) -> rusqlite::Result<()> {
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS program_changes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            program TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            account TEXT NOT NULL,
+            origin INTEGER,
+            at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS program_changes_at ON program_changes(program, at);",
+    )
+}
 
 fn m54_gentlemail_read(c: &Connection) -> rusqlite::Result<()> {
     add_column(c, "gentlemail_uids", "local_read INTEGER")

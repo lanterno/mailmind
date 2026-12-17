@@ -1,5 +1,5 @@
 //! What the tools need of the world: the mail as it is stored, a body from its server where it isn't, the accounts as
-//! they are now, and a record of each call.
+//! they are now, the person's drafts, and a record of each call and each change.
 //!
 //! Every read of mail is given the accounts it may read, and gives nothing of another: an empty list reads nothing.
 
@@ -171,6 +171,91 @@ pub trait ConsumerDocument: Send + Sync + fmt::Debug {
 pub trait DoorDocument: Send + Sync + fmt::Debug {
     fn chosen(&self) -> Result<Option<String>, Fault>;
     fn choose(&self, text: &str) -> Result<(), Fault>;
+}
+
+/// A draft as a program writes it. Its addresses are bare, so a person sees where each goes, and there is no Bcc, which
+/// they could miss.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Letter {
+    /// The account it is from.
+    pub account: String,
+    /// The message it answers, by its key.
+    pub answers: Option<i64>,
+    pub to: Vec<String>,
+    pub cc: Vec<String>,
+    pub subject: String,
+    /// What the program wrote: a reply's quote and the account's signature go under it.
+    pub text: String,
+}
+
+/// A draft saved: its number, and whether its server has it yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Saved {
+    pub draft: i64,
+    pub on_server: bool,
+}
+
+/// A draft a program wrote, as it stands now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DraftNow {
+    pub id: i64,
+    /// The number of the change that first saved it.
+    pub origin: i64,
+    pub account: String,
+    pub version: i64,
+    pub subject: Option<String>,
+    /// It answers a message.
+    pub answers: bool,
+    /// Somebody else saved it last: the person, in a composer.
+    pub changed: bool,
+}
+
+/// The person's drafts, as a program's are written among them.
+pub trait DraftBox: Send + Sync + fmt::Debug {
+    /// Save `letter`, carrying `key`, as a new draft or in the place of `over`, unless that has been saved since.
+    fn save(&self, letter: &Letter, over: Option<&DraftNow>, key: &str) -> Result<Saved, Failure>;
+    /// Delete draft `id`, unless it has been saved since `version`, or is on its way out.
+    fn discard(&self, id: i64, version: i64) -> Result<(), Failure>;
+}
+
+/// A change about to be made.
+#[derive(Clone, Copy, Debug)]
+pub struct NewChange<'a> {
+    /// The program, by its id, and its name then, for once it is removed.
+    pub program: &'a str,
+    pub name: &'a str,
+    pub kind: &'a str,
+    pub account: &'a str,
+    /// The change that first made what this one changes.
+    pub origin: Option<i64>,
+    pub at: &'a str,
+}
+
+/// What a program changed, at its newest change: a draft saved three times is one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Changed {
+    /// The number of its first change.
+    pub id: i64,
+    pub name: String,
+    pub account: String,
+    pub at: String,
+    /// The draft, None once it was sent or deleted.
+    pub draft: Option<DraftNow>,
+}
+
+/// The record of what programs changed, apart from what anybody called.
+pub trait ChangeRecord: Send + Sync + fmt::Debug {
+    /// Record `change` and give its number; None, and nothing recorded, where its program has made `most` since `hour`.
+    /// What is older than `oldest` is let go, but for the record of a draft still there.
+    fn begin(&self, change: &NewChange<'_>, hour: &str, most: usize, oldest: &str) -> Result<Option<i64>, Fault>;
+    /// The change numbered `id` wasn't made: its record goes, unless a draft carries it after all.
+    fn not_made(&self, id: i64) -> Result<(), Fault>;
+    /// The draft `id`, where `program` wrote it and it is there.
+    fn draft(&self, program: &str, id: i64) -> Result<Option<DraftNow>, Fault>;
+    /// The newest `most` changes since `oldest`, the newest first.
+    fn changes(&self, oldest: &str, most: usize) -> Result<Vec<Changed>, Fault>;
+    /// The one whose first change is numbered `id`.
+    fn numbered(&self, id: i64) -> Result<Option<Changed>, Fault>;
 }
 
 /// The record of who called what, and when: never what was asked or answered.

@@ -1,5 +1,5 @@
 //! The programs that read mail over MCP, as the Mac app's Settings show and change them: whether they are answered and
-//! at which port, which there are, and one let in or out.
+//! at which port, which there are, one let in or out or let write drafts, and what they wrote, to be undone.
 //!
 //! They are asked only of an app that opens no port of its own (`App::programs`). A page is served by an app that has
 //! none, so nothing in a browser can let a program in: there they answer that there is nothing here.
@@ -23,7 +23,10 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/api/programs", get(programs))
         .route("/api/programs/door", post(door))
         .route("/api/programs/add", post(add))
+        .route("/api/programs/allow", post(allow))
         .route("/api/programs/revoke", post(revoke))
+        .route("/api/programs/changes", get(changes))
+        .route("/api/programs/changes/undo", post(undo))
 }
 
 const NOT_HERE: &str = "Programs are let in from the Mac app, or with mailmind-server mcp.";
@@ -78,11 +81,42 @@ async fn add(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
     let read = |body: &Fields| {
         let text = |value: &Value| value.as_str().map(str::to_owned).ok_or_else(Problem::bad_request);
         let accounts = body.values("accounts")?.unwrap_or_default().iter().map(text).collect::<Result<Vec<_>, _>>()?;
-        Ok((body.required_text("name")?.to_owned(), accounts, body.flag("trash")?.unwrap_or(false)))
+        let on = |name: &str| body.flag(name).map(|on| on.unwrap_or(false));
+        Ok((body.required_text("name")?.to_owned(), accounts, on("trash")?, on("drafts")?))
     };
-    changing(app, request, read, |programs, (name, accounts, trash)| {
-        let token = programs.add(&name, &accounts, trash)?;
+    changing(app, request, read, |programs, (name, accounts, trash, drafts)| {
+        let token = programs.add(&name, &accounts, trash, drafts)?;
         Ok(Some(serde_json::json!({"name": name, "token": token.expose()})))
+    })
+    .await
+}
+
+/// Let one write drafts, or no longer (`ProgramAllowed`).
+async fn allow(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
+    let read = |body: &Fields| {
+        let drafts = body.flag("drafts")?.ok_or_else(Problem::bad_request)?;
+        Ok((body.required_text("name")?.to_owned(), drafts))
+    };
+    changing(app, request, read, |programs, (name, drafts)| programs.allow(&name, drafts).map(|()| None)).await
+}
+
+/// What programs changed, the newest first (`ProgramChanges`).
+async fn changes(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
+    super::run(&app, &method, &uri, |app| here(app)?.changes()).await
+}
+
+/// Undo one of those changes (`ProgramChange`), and answer those there are then.
+async fn undo(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
+    let (method, uri) = (request.method().clone(), request.uri().clone());
+    let asked = match crate::body::fields(request).await {
+        Ok(body) => body.required_number("id"),
+        Err(refused) => return *refused,
+    };
+    super::run(&app, &method, &uri, move |app| {
+        let asked = asked?;
+        let programs = here(app)?;
+        programs.undo(asked)?;
+        programs.changes()
     })
     .await
 }

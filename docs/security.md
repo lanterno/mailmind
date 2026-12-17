@@ -176,7 +176,13 @@ Turned off, the port is closed and so is every connection it had.
 one who has its CSRF token, and its whole process only reads: what files, sends or marks is refused in it, and every
 folder it opens is opened with `EXAMINE` (`Mode::Programs`).
 
-A tool reads and never writes: folders are opened read-only (`EXAMINE`, `BODY.PEEK[]`), and a draft is never taken in hand. What a
+A program may write drafts only where its person lets it, program by program (`Consumer::drafts`), in a process that
+changes mail: elsewhere the two tools that do aren't listed, and are refused if called. It sends nothing, and reaches no
+draft but its own, none once the person has saved it. A draft's addresses are bare and it has no Bcc and no attachment,
+so a person who reads it before sending sees all of where it goes ([Writing drafts](mcp.md#writing-drafts)). Each program
+makes at most 200 changes an hour, each recorded first (`mm_mcp::changes`), with nothing of what the draft says.
+
+Every other tool reads and never writes: folders are opened read-only (`EXAMINE`, `BODY.PEEK[]`), and a draft is never taken in hand. What a
 sender wrote is under `untrusted` in an answer, but nothing can keep the program's own model from following it. What a program does
 with the mail is its own affair, sending it to an AI provider included: AI mode doesn't govern it. Each call is recorded
 before it is answered, by the program and the tool, for 30 days, and one that can't be recorded isn't answered. The log

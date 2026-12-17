@@ -2,9 +2,9 @@
 //! search's own grammar and the Mailbox's body fetch; who may call them; and the accounts' Trash synced where a
 //! consumer needs it.
 //!
-//! A read here changes nothing. A message is never opened as the reader opens one (`Bodies::message_body`), which
-//! takes a draft in hand; its body is fetched as a prefetch does, from a folder opened read-only, which marks nothing
-//! read.
+//! What a program writes, its drafts, is `mcp_drafts`'s. A read here changes nothing. A message is never opened as the
+//! reader opens one (`Bodies::message_body`), which takes a draft in hand; its body is fetched as a prefetch does, from a
+//! folder opened read-only, which marks nothing read.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex};
@@ -23,9 +23,10 @@ use mm_kernel::zone::Zone;
 use mm_mailbox::bodies::failure_of;
 use mm_mailbox::folders::Folders;
 use mm_mailbox::ports::BodyFetch;
+use mm_mcp::changes::Changes;
 use mm_mcp::consumers::Consumers;
 use mm_mcp::door::Door;
-use mm_mcp::ports::{Account, File, Found, Mail, Opened, StoredMail};
+use mm_mcp::ports::{Account, DraftBox, File, Found, Mail, Opened, StoredMail};
 use mm_mcp::protocol::Protocol;
 use mm_mcp::tools::Tools;
 use mm_store::Database;
@@ -49,6 +50,8 @@ const FETCH_WAIT: Duration = Duration::from_secs(5);
 pub struct Mcp {
     pub consumers: Arc<Consumers>,
     pub protocol: Arc<Protocol>,
+    /// What programs changed, and the undoing of it.
+    pub changes: Arc<Changes>,
     pub(crate) room: Arc<Semaphore>,
 }
 
@@ -60,6 +63,8 @@ pub(crate) struct McpParts {
     pub fetch: Arc<dyn BodyFetch>,
     pub clock: Arc<dyn Clock>,
     pub zone: Arc<dyn Zone>,
+    /// Where a program's drafts go: None in a process that changes no mail.
+    pub drafts: Option<Arc<dyn DraftBox>>,
 }
 
 /// Who may call the tools, as the database keeps them.
@@ -74,13 +79,15 @@ pub(crate) fn door(database: &Arc<Database>, clock: &Arc<dyn Clock>) -> Door {
 
 impl Mcp {
     pub(crate) fn assemble(parts: McpParts, consumers: Arc<Consumers>) -> Mcp {
-        let McpParts { database, directory, folders, fetch, clock, zone } = parts;
+        let McpParts { database, directory, folders, fetch, clock, zone, drafts } = parts;
         let trail = Arc::new(McpRecords::new(database.clone(), clock.clone()));
+        let changes = Arc::new(Changes::new(trail.clone(), drafts, clock));
         let roles = ServedRoles { listed: ListedRoles(folders), directory: directory.clone() };
         let mail = Arc::new(ServedMail { database, directory, fetch, fetches: Fetches::default(), roles, zone });
         Mcp {
             consumers,
-            protocol: Arc::new(Protocol::new(Tools::new(mail), trail, env!("CARGO_PKG_VERSION"))),
+            protocol: Arc::new(Protocol::new(Tools::new(mail, changes.clone()), trail, env!("CARGO_PKG_VERSION"))),
+            changes,
             room: Arc::new(Semaphore::new(AT_ONCE)),
         }
     }

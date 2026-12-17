@@ -20,6 +20,7 @@ use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 use mm_kernel::log::{self, Field};
 use mm_kernel::seams::{Clock, Secret};
 use mm_kernel::when;
+use mm_mcp::changes::Shown;
 use mm_mcp::consumers::{Consumers, New};
 use mm_mcp::door::{Choice, Door};
 use mm_mcp::ports::CallTrail;
@@ -33,6 +34,7 @@ use crate::serve::{self, Work};
 use crate::{answer, mcp_door};
 
 const TAG: &str = "mcp";
+const NO_SUCH: &str = "There is no program of that name.";
 /// How long until a port another program had is tried again.
 const AGAIN: Duration = Duration::from_secs(5);
 /// How long closing the door waits for its port to be let go: it is let go at once, but on a thread of the runtime's.
@@ -145,7 +147,8 @@ impl Programs {
         let open = self.standing().listening.as_ref().is_some_and(|at| at.open.load(Ordering::SeqCst));
         let last = self.trail.last_calls()?;
         let programs = self.mcp.consumers.all()?.into_iter().map(|one| {
-            json!({"name": one.name, "accounts": one.accounts, "trash": one.trash, "created": one.created,
+            json!({"name": one.name, "accounts": one.accounts, "trash": one.trash, "drafts": one.drafts,
+                   "created": one.created,
                    "last_asked": last.get(&one.id)})
         });
         Ok(json!({
@@ -181,11 +184,41 @@ impl Programs {
     }
 
     /// Let a program in: its token, which is shown to the person this once and kept as its digest alone.
-    pub fn add(&self, name: &str, accounts: &[String], trash: bool) -> Result<Secret, Failure> {
+    pub fn add(&self, name: &str, accounts: &[String], trash: bool, drafts: bool) -> Result<Secret, Failure> {
         let accounts = known(&self.directory, accounts)?;
         let drawn = Drawn::new()?;
-        drawn.admit(&self.mcp.consumers, &*self.clock, name, &accounts, trash)?;
+        drawn.admit(&self.mcp.consumers, &*self.clock, name, &accounts, trash, drafts)?;
         Ok(drawn.token)
+    }
+
+    /// Let one write drafts, or no longer, from its next request.
+    pub fn allow(&self, name: &str, drafts: bool) -> Result<(), Failure> {
+        if self.mcp.consumers.allow_drafts(name, drafts)? {
+            return Ok(());
+        }
+        Err(Problem::not_found(NO_SUCH).into())
+    }
+
+    /// What programs changed, as `/api/programs/changes` answers it (`ProgramChanges`).
+    pub fn changes(&self) -> Result<Value, Failure> {
+        let shown = self.mcp.changes.listed()?.into_iter().map(|Shown { change, undoable }| {
+            let draft = change.draft.as_ref();
+            json!({
+                "id": change.id,
+                "program": change.name,
+                "account": change.account,
+                "at": change.at,
+                "subject": draft.and_then(|draft| draft.subject.as_deref()),
+                "standing": draft.map_or("gone", |draft| if draft.changed { "changed" } else { "kept" }),
+                "undoable": undoable,
+            })
+        });
+        Ok(json!({"changes": shown.collect::<Vec<_>>()}))
+    }
+
+    /// Undo one of them: the draft it wrote is deleted.
+    pub fn undo(&self, id: i64) -> Result<(), Failure> {
+        self.mcp.changes.undo(id)
     }
 
     /// Let one in no longer, from its next request.
@@ -193,7 +226,7 @@ impl Programs {
         if self.mcp.consumers.revoke(name)? {
             return Ok(());
         }
-        Err(Problem::not_found("There is no program of that name.").into())
+        Err(Problem::not_found(NO_SUCH).into())
     }
 
     /// Answer at `port`, with `first` where its socket is open already.
@@ -288,8 +321,9 @@ impl Drawn {
         name: &str,
         accounts: &[String],
         trash: bool,
+        drafts: bool,
     ) -> Result<(), Failure> {
         let created = when::iso(clock.now());
-        consumers.add(&New { id: &self.id, name, token: &self.token, accounts, trash, created: &created })
+        consumers.add(&New { id: &self.id, name, token: &self.token, accounts, trash, drafts, created: &created })
     }
 }

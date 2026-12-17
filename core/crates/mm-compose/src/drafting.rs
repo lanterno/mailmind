@@ -179,7 +179,7 @@ impl Drafting {
         if asked.delete == Some(true)
             && let Some(id) = asked.draft_id.filter(|id| *id != 0)
         {
-            return Ok(self.discard(id)?);
+            return self.discard(id, None);
         }
         let (composed, _, account) = self.parts.composing.spec(asked)?;
         let spec = &composed.spec;
@@ -296,11 +296,20 @@ impl Drafting {
     }
 
     /// Discard a draft. A copy on the server goes first and the row after it, so a server that's away leaves the
-    /// journal asking until it's back; with no copy there's nothing to wait for.
-    fn discard(&self, id: i64) -> Result<Value, Fault> {
+    /// journal asking until it's back; with no copy there's nothing to wait for. One asked for as it stood at version
+    /// `seen` goes only as it stood then, and not while a send holds it.
+    fn discard(&self, id: i64, seen: Option<i64>) -> Result<Value, Failure> {
         let (now, stamp) = (self.now(), self.stamp());
-        let there = self.write(|book| {
-            let Some(row) = book.draft_get(id)? else { return Ok(None) };
+        let there = self.write(|book| -> Result<Result<Option<bool>, Problem>, Fault> {
+            let Some(row) = book.draft_get(id)? else { return Ok(Ok(None)) };
+            if let Some(seen) = seen {
+                if book.outbox_holds_draft(id)? {
+                    return Ok(Err(Problem::new(Kind::Locked, draft::HELD)));
+                }
+                if row.version != seen {
+                    return Ok(Err(Problem::new(Kind::Conflict, draft::CHANGED_ELSEWHERE)));
+                }
+            }
             let waiting = book.journal_get(id)?;
             if draft_journal::copy_may_be_there(row.uid, waiting.as_ref()) {
                 if !self.parts.writes {
@@ -310,17 +319,22 @@ impl Drafting {
                 let version = draft::next_version(Some(&row));
                 book.journal_discard(id, version, &row.account, now)?;
                 book.draft_note_discard(id, version, &stamp)?;
-                return Ok(Some(true));
+                return Ok(Ok(Some(true)));
             }
             book.draft_delete(id)?;
-            Ok(Some(false))
-        })?;
+            Ok(Ok(Some(false)))
+        })??;
         let Some(there) = there else { return Ok(json!({"ok": true, "deleted": true})) };
         if there && self.parts.writes {
             self.try_push(id, Priority::Interactive, GateWait::For(PUSH_WAIT));
         }
         self.parts.screen.outbox_changed();
         Ok(json!({"ok": true, "deleted": true}))
+    }
+
+    /// Discard a draft for somebody who saw it at `version`: one saved since is left, and refused.
+    pub fn discard_as_seen(&self, id: i64, version: i64) -> Result<(), Failure> {
+        self.discard(id, Some(version)).map(drop)
     }
 
     /// Do what the journal asks for this draft, as a job on its gate: the new copy's UID (None if the server didn't
