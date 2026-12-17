@@ -427,6 +427,7 @@ fn a_read_only_process_refuses_a_change_before_anything_is_written_and_leaves_wh
     assert_eq!(commands.accept_move("archive", 20, None, None, None).err(), Some(READ_ONLY));
     assert_eq!(commands.accept_flags(20, &[("seen", true)], None).err(), Some(READ_ONLY));
     assert_eq!(commands.queue_flags(&[(20, vec![("seen", true)])]).err(), Some(READ_ONLY));
+    assert_eq!(commands.queue_moves("archive", &[(20, "INBOX", "a")], None).err(), Some(READ_ONLY));
     assert_eq!(commands.retry(1).err(), Some(READ_ONLY), "nor does the tray's Retry ask again");
     commands.drain().unwrap();
     assert_eq!(world.rows.lock().unwrap().len(), 1, "nothing was queued");

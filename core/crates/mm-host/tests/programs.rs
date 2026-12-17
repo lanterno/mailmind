@@ -177,6 +177,7 @@ fn a_person_lets_a_program_write_drafts_sees_each_and_undoes_it() {
         shown,
         json!({"changes": [{"id": id, "program": "watcher", "account": ADA, "at": "2026-03-02T09:00:00+00:00",
                             "kind": "draft", "subject": "Plans", "messages": null, "read": null, "starred": null,
+                            "folder": null,
                             "standing": "kept", "undoable": true}]})
     );
 
@@ -203,15 +204,13 @@ fn a_person_lets_a_program_write_drafts_sees_each_and_undoes_it() {
     // Let in again as it is let write, both at once.
     let added = post(&host, "/api/programs/add", &json!({"name": "notes", "accounts": [BEA], "drafts": true}));
     let notes = &added["programs"]["programs"][1];
-    assert_eq!((&notes["drafts"], &notes["marks"]), (&json!(true), &json!(false)));
+    assert_eq!((&notes["drafts"], &notes["marks"], &notes["moves"]), (&json!(true), &json!(false), &json!(false)));
 }
 
-#[test]
-fn a_person_lets_a_program_mark_messages_sees_what_it_marked_and_undoes_it() {
-    let folder = tempfile::tempdir().unwrap();
-    let host = opened(folder.path());
+/// The database of `folder`'s home, with two messages of Ada's: Plans and Tickets, numbered 1 and 2.
+fn two_messages(folder: &Path) -> mm_store::Database {
     let database = mm_store::Database::new(
-        folder.path().join("mailmind.db"),
+        folder.join("mailmind.db"),
         mm_store::DbKey::from_hex(KEY).unwrap(),
         std::sync::Arc::new(mm_host::stand_in::LoopbackOnly),
     );
@@ -221,6 +220,14 @@ fn a_person_lets_a_program_mark_messages_sees_what_it_marked_and_undoes_it() {
                   VALUES ('ada@example.test', 'imap', 'INBOX', 1, '<1@x>', 'a', 'Plans', 1, 0, 1),
                          ('ada@example.test', 'imap', 'INBOX', 2, '<2@x>', 'b', 'Tickets', 2, 0, 2);";
     database.write(|c| c.execute_batch(mail)).unwrap();
+    database
+}
+
+#[test]
+fn a_person_lets_a_program_mark_messages_sees_what_it_marked_and_undoes_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let host = opened(folder.path());
+    let database = two_messages(folder.path());
     let added = post(&host, "/api/programs/add", &json!({"name": "watcher", "accounts": [ADA]}));
     let (token, port) = (added["token"].as_str().unwrap(), free());
     post(&host, "/api/programs/door", &json!({"on": true, "port": port}));
@@ -239,12 +246,12 @@ fn a_person_lets_a_program_mark_messages_sees_what_it_marked_and_undoes_it() {
     assert_eq!(
         one,
         &json!({"id": one["id"], "program": "watcher", "account": ADA, "at": at, "kind": "marks", "subject": "Tickets",
-                "messages": 1, "read": null, "starred": true, "standing": "kept", "undoable": true})
+                "messages": 1, "read": null, "starred": true, "folder": null, "standing": "kept", "undoable": true})
     );
     assert_eq!(
         two,
         &json!({"id": two["id"], "program": "watcher", "account": ADA, "at": at, "kind": "marks", "subject": null,
-                "messages": 2, "read": true, "starred": null, "standing": "kept", "undoable": true})
+                "messages": 2, "read": true, "starred": null, "folder": null, "standing": "kept", "undoable": true})
     );
 
     let left = post(&host, "/api/programs/changes/undo", &json!({"id": two["id"]}));
@@ -268,6 +275,40 @@ fn a_person_lets_a_program_mark_messages_sees_what_it_marked_and_undoes_it() {
     assert!(called(port, token, "mark_messages", &both).is_err());
     let added = post(&host, "/api/programs/add", &json!({"name": "notes", "accounts": [BEA], "marks": true}));
     assert_eq!(added["programs"]["programs"][1]["marks"], json!(true));
+}
+
+#[test]
+fn a_person_lets_a_program_archive_messages_sees_what_it_archived_and_undoes_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let host = opened(folder.path());
+    let database = two_messages(folder.path());
+    let added = post(&host, "/api/programs/add", &json!({"name": "watcher", "accounts": [ADA], "marks": true}));
+    let (token, port) = (added["token"].as_str().unwrap(), free());
+    post(&host, "/api/programs/door", &json!({"on": true, "port": port}));
+    let both = json!({"messages": [1, 2]});
+    assert!(called(port, token, "archive_messages", &both).unwrap_err().contains("the person can let you"));
+    let state = post(&host, "/api/programs/allow", &json!({"name": "watcher", "moves": true}));
+    assert_eq!((&state["programs"][0]["marks"], &state["programs"][0]["moves"]), (&json!(true), &json!(true)));
+
+    // No server answers for the account, so what is archived waits; which folders it has can't be said.
+    assert_eq!(called(port, token, "archive_messages", &both).unwrap()["moved"], json!([1, 2]));
+    assert!(called(port, token, "list_folders", &json!({"account": ADA})).unwrap_err().contains("reached"));
+    let leaving = || -> i64 {
+        let count = "SELECT COUNT(*) FROM messages WHERE pending_removal IS NOT NULL";
+        database.read(|c| c.query_row(count, [], |r| r.get(0))).unwrap()
+    };
+    assert_eq!(leaving(), 2);
+    let (_, shown) = asked(&host, "GET", "/api/programs/changes", &Value::Null);
+    let one = &shown["changes"][0];
+    assert_eq!(
+        one,
+        &json!({"id": one["id"], "program": "watcher", "account": ADA, "at": "2026-03-02T09:00:00+00:00",
+                "kind": "moves", "subject": null, "messages": 2, "read": null, "starred": null, "folder": null,
+                "standing": "kept", "undoable": true})
+    );
+    let left = post(&host, "/api/programs/changes/undo", &json!({"id": one["id"]}));
+    assert_eq!((&left["changes"][0]["standing"], leaving()), (&json!("changed"), 0));
+    assert_eq!(refused(&host, "/api/programs/changes/undo", &json!({"id": one["id"]})).0, 409);
 }
 
 #[test]

@@ -1,5 +1,5 @@
-//! What programs change: who may change which draft, which messages marking changes, how many changes an hour, what the
-//! person is shown of them, and what their undo takes back.
+//! What programs change: who may change which draft, which messages marking and filing change, how many changes an
+//! hour, what the person is shown of them, and what their undo takes back.
 
 #![allow(clippy::unwrap_used)]
 
@@ -8,10 +8,10 @@ mod fakes;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use fakes::{ADA, BOB, Desk, Moving, header, marker, said, writer};
+use fakes::{ADA, BOB, Desk, Moving, header, marker, mover, said, writer};
 use mm_mcp::changes::{Changes, MOST_AN_HOUR, Standing};
 use mm_mcp::consumers::Consumer;
-use mm_mcp::ports::{Header, Letter, Made};
+use mm_mcp::ports::{Folder, Header, Letter, Made, Move};
 
 struct World {
     desk: Arc<Desk>,
@@ -40,6 +40,9 @@ fn of(accounts: &[&str]) -> Vec<String> {
     accounts.iter().map(|one| (*one).to_owned()).collect()
 }
 
+/// A change of moves: its number, where they went, which messages, how it stands and whether it can be undone.
+type Filed = (i64, Option<String>, Vec<i64>, Standing, bool);
+
 impl World {
     fn write(&self, text: &str, over: Option<i64>) -> Result<i64, String> {
         let saved = self.changes.write(&self.watcher, &of(&[ADA]), &letter(text), over);
@@ -50,7 +53,7 @@ impl World {
     fn shown(&self) -> Vec<(i64, Option<String>, bool)> {
         let subject = |made: Made| match made {
             Made::Draft(draft) => draft.and_then(|draft| draft.subject),
-            Made::Marks(_) => None,
+            Made::Marks(_) | Made::Moves { .. } => None,
         };
         let listed = self.changes.listed().unwrap().into_iter();
         listed.map(|one| (one.change.id, subject(one.change.made), one.undoable)).collect()
@@ -83,7 +86,39 @@ impl World {
         listed
             .map(|one| match one.change.made {
                 Made::Marks(marks) => (one.change.id, marks.len(), one.standing, one.undoable),
-                Made::Draft(draft) => panic!("{draft:?} is a draft"),
+                made => panic!("{made:?} is no marks"),
+            })
+            .collect()
+    }
+
+    /// File the messages `keys` to the folder called `to`, or archive them.
+    fn file(&self, keys: &[i64], to: Option<&str>) -> Result<Vec<i64>, String> {
+        let one = |one: Header| Move {
+            account: one.account,
+            message: one.key,
+            message_id: one.message_id.unwrap(),
+            from: one.folder,
+        };
+        let moves: Vec<Move> = self.messages(keys).into_iter().map(one).collect();
+        let to =
+            to.map(|name| Folder { name: format!("Work/{name}"), called: name.to_owned(), role: "custom".to_owned() });
+        self.changes.file(&mover("watcher", &[ADA, BOB]), &moves, to.as_ref()).map_err(said)
+    }
+
+    /// The folder each message is in.
+    fn folders(&self, keys: &[i64]) -> Vec<String> {
+        self.messages(keys).into_iter().map(|one| one.folder).collect()
+    }
+
+    /// Each change of moves.
+    fn filed(&self) -> Vec<Filed> {
+        let listed = self.changes.listed().unwrap().into_iter();
+        listed
+            .map(|one| match one.change.made {
+                Made::Moves { to, each } => {
+                    (one.change.id, to, each.iter().map(|one| one.message).collect(), one.standing, one.undoable)
+                }
+                made => panic!("{made:?} is no moves"),
             })
             .collect()
     }
@@ -271,4 +306,58 @@ fn each_message_marked_is_one_of_the_hours_changes_and_none_is_marked_where_they
     assert!(world.mark(&keys[..1], None, Some(false)).is_err());
     world.pass(3600);
     assert_eq!(world.mark(&keys[..1], None, Some(false)), Ok(vec![1]));
+}
+
+#[test]
+fn messages_filed_together_are_one_change_for_each_account_and_undoing_it_puts_them_back() {
+    let world = world();
+    [(1, ADA), (2, ADA), (3, BOB)].iter().for_each(|(key, account)| world.desk.mail.put(*key, account));
+    assert_eq!(world.file(&[1, 2, 3], None), Ok(vec![1, 2, 3]));
+    assert_eq!(world.folders(&[1, 2, 3]), ["Archive", "Archive", "Archive"]);
+    assert_eq!(world.filed(), [(3, None, vec![3], Standing::Kept, true), (1, None, vec![1, 2], Standing::Kept, true)]);
+    world.changes.undo(1).unwrap();
+    assert_eq!(world.folders(&[1, 2, 3]), ["INBOX", "INBOX", "Archive"]);
+    assert_eq!(world.filed()[1], (1, None, vec![1, 2], Standing::Changed, false));
+    assert!(said(world.changes.undo(1).unwrap_err()).starts_with("There is nothing left to undo"));
+
+    // The person reads the folder's own name, whatever its server calls it.
+    assert_eq!(world.file(&[1], Some("Receipts")), Ok(vec![1]));
+    assert_eq!(world.filed()[0], (4, Some("Receipts".to_owned()), vec![1], Standing::Kept, true));
+    assert_eq!(world.file(&[], None), Ok(vec![]));
+    world.pass(24 * 3600 + 1);
+    assert!(!world.filed()[0].4);
+    assert!(said(world.changes.undo(4).unwrap_err()).starts_with("This was more than a day ago."));
+    assert_eq!(world.folders(&[1]), ["Work/Receipts"]);
+}
+
+#[test]
+fn undoing_moves_leaves_what_was_moved_since_and_says_what_could_not_be_put_back() {
+    let world = world();
+    (1..=3).for_each(|key| world.desk.mail.put(key, ADA));
+    world.file(&[1, 2, 3], None).unwrap();
+    world.touch(1, |one| one.folder = "Trips".to_owned());
+    world.desk.stuck.lock().unwrap().push(2);
+    let refused = said(world.changes.undo(1).unwrap_err());
+    assert!(refused.starts_with("1 of 2 were put back."), "{refused}");
+    assert_eq!(world.folders(&[1, 2, 3]), ["Trips", "Archive", "INBOX"]);
+    let refused = said(world.changes.undo(1).unwrap_err());
+    assert!(refused.starts_with("Nothing was put back"), "{refused}");
+    world.desk.stuck.lock().unwrap().clear();
+    assert_eq!(world.filed()[0].3, Standing::Kept, "the one that is left can be asked for again");
+    world.changes.undo(1).unwrap();
+    assert_eq!(world.folders(&[1, 2, 3]), ["Trips", "INBOX", "INBOX"]);
+}
+
+#[test]
+fn a_message_somebody_else_moved_meanwhile_is_no_change_of_the_programs() {
+    let world = world();
+    (1..=3).for_each(|key| world.desk.mail.put(key, ADA));
+    world.desk.stuck.lock().unwrap().push(1);
+    assert_eq!(world.file(&[1, 2, 3], None), Ok(vec![2, 3]));
+    assert_eq!(world.filed(), [(2, None, vec![2, 3], Standing::Kept, true)]);
+    assert_eq!(world.file(&[1], None), Ok(vec![]));
+    assert_eq!(world.filed().len(), 1);
+    *world.desk.refusing.lock().unwrap() = Some("the disk is full");
+    assert_eq!(world.file(&[1], None), Err("the disk is full".to_owned()));
+    assert_eq!(world.filed().len(), 1, "what wasn't filed leaves no record");
 }

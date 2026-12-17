@@ -6,14 +6,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use mm_kernel::errors::{Failure, Fault, Problem};
+use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 use mm_kernel::seams::{Clock, Moment, Secret};
 use mm_mcp::arrivals::witness;
-use mm_mcp::changes::{Changes, Hands, KEY, MARK, key};
+use mm_mcp::changes::{Changes, Hands, KEY, MARK, MOVE, key};
 use mm_mcp::consumers::{Consumer, Consumers, May, New, Permission};
 use mm_mcp::ports::{
-    Account, CallTrail, ChangeRecord, Changed, ConsumerDocument, DraftBox, DraftNow, FolderSync, Found, Header, Held,
-    Letter, Made, Mail, Mark, MarkBox, Marked, NewChange, Opened, Said, Saved, Scan, Scanned, Slot, StoredMail,
+    Account, CallTrail, ChangeRecord, Changed, ConsumerDocument, DraftBox, DraftNow, Folder, FolderSync, Found, Header,
+    Held, Letter, Made, Mail, Mark, MarkBox, Marked, Move, MoveBox, Moved, NewChange, Opened, Said, Saved, Scan,
+    Scanned, Slot, StoredMail, Target,
 };
 
 pub const ADA: &str = "ada@example.test";
@@ -49,9 +50,9 @@ pub struct Kept {
     pub header: Option<Header>,
 }
 
-/// The stored mail, by key.
+/// The stored mail, by key, and the further copies of some of it.
 #[derive(Debug, Default)]
-pub struct Stored(pub Mutex<BTreeMap<i64, Kept>>);
+pub struct Stored(pub Mutex<BTreeMap<i64, Kept>>, pub Mutex<Vec<Header>>);
 
 pub fn header(key: i64, account: &str) -> Header {
     Header {
@@ -94,6 +95,11 @@ impl Stored {
 impl StoredMail for Stored {
     fn newest_copy(&self, accounts: &[String], key: i64) -> Result<Option<(i64, Header)>, Fault> {
         Ok(self.headers(accounts).into_iter().find(|one| one.key == key).map(|one| (key, one)))
+    }
+
+    fn copies(&self, accounts: &[String], key: i64) -> Result<Vec<Header>, Fault> {
+        let others = self.1.lock().unwrap().clone().into_iter().filter(|one| accounts.contains(&one.account));
+        Ok(self.headers(accounts).into_iter().chain(others).filter(|one| one.key == key).collect())
     }
 
     fn at(&self, accounts: &[String], rows: &[i64]) -> Result<Vec<Header>, Fault> {
@@ -158,11 +164,18 @@ pub struct Post {
     pub reply_to: Mutex<String>,
     /// What each search was asked: its accounts, then its query.
     pub searched: Mutex<Vec<(Vec<String>, String)>>,
+    /// The folders of every account beyond its Inbox.
+    pub folders: Mutex<Vec<String>>,
+    /// No mail server can be asked which folders it has.
+    pub away: Mutex<bool>,
+    /// Every account is of Gmail's kind.
+    pub gmail: Mutex<bool>,
 }
 
 impl Mail for Post {
     fn accounts(&self) -> Result<Vec<Account>, Fault> {
-        let one = |address: &String| Account { address: address.clone(), name: None, kind: "imap".to_owned() };
+        let kind = if *self.gmail.lock().unwrap() { "gmail" } else { "imap" };
+        let one = |address: &String| Account { address: address.clone(), name: None, kind: kind.to_owned() };
         Ok(self.accounts.lock().unwrap().iter().map(one).collect())
     }
 
@@ -170,9 +183,26 @@ impl Mail for Post {
         match folder {
             "INBOX" => "inbox",
             "Bin" => "trash",
+            "Spam" => "junk",
+            "Sent" => "sent",
+            "Drafts" => "drafts",
+            "Archive" => "archive",
+            "All Mail" => "all",
             _ => "custom",
         }
         .to_owned()
+    }
+
+    fn folders(&self, account: &str) -> Result<Vec<Folder>, Failure> {
+        if *self.away.lock().unwrap() {
+            return Err(Problem::new(Kind::Unreachable, "its mail server can't be reached").into());
+        }
+        let folders = self.folders.lock().unwrap();
+        let names = std::iter::once("INBOX").chain(folders.iter().map(String::as_str));
+        let called = |name: &str| if name == "INBOX" { "Inbox".to_owned() } else { name.replace("Work/", "") };
+        Ok(names
+            .map(|name| Folder { name: name.to_owned(), called: called(name), role: self.role(account, name) })
+            .collect())
     }
 
     fn stored(&self) -> &dyn StoredMail {
@@ -224,6 +254,7 @@ pub struct Recorded {
     pub account: String,
     pub origin: Option<i64>,
     pub mark: Option<Mark>,
+    pub moved: Option<(Move, Option<String>)>,
     pub at: String,
 }
 
@@ -233,8 +264,12 @@ pub struct Desk {
     pub mail: Arc<Stored>,
     pub drafts: Mutex<BTreeMap<i64, OnDesk>>,
     pub changes: Mutex<BTreeMap<i64, Recorded>>,
-    /// What saving, deleting and marking are refused with.
+    /// What saving, deleting, marking and filing are refused with.
     pub refusing: Mutex<Option<&'static str>>,
+    /// Messages somebody else moves as a program files them, and those that can't be put back.
+    pub stuck: Mutex<Vec<i64>>,
+    /// The moves that can be taken back, each under its change's number: the folder it put its message in.
+    pub moves: Mutex<BTreeMap<i64, (Move, String)>>,
 }
 
 impl Desk {
@@ -276,8 +311,21 @@ impl Desk {
                     .collect(),
             );
         }
+        if let Some((_, to)) = &changes[&id].moved {
+            assert_eq!(changes[&id].kind, MOVE);
+            let its = changes.iter().filter(|(one, change)| **one == id || change.origin == Some(id));
+            let each = its.filter_map(|(id, one)| Some(self.moved(*id, &one.moved.as_ref()?.0))).collect();
+            return Made::Moves { to: to.clone(), each };
+        }
         let drafts = self.drafts.lock().unwrap();
         Made::Draft(drafts.iter().find(|(_, one)| one.first == key(id)).map(|(id, one)| Desk::now(*id, one)))
+    }
+
+    fn moved(&self, id: i64, one: &Move) -> Moved {
+        let header = self.mail.0.lock().unwrap().get(&one.message).and_then(|kept| kept.header.clone());
+        let moves = self.moves.lock().unwrap();
+        let there = moves.get(&id).filter(|(_, to)| header.as_ref().is_some_and(|header| header.folder == *to));
+        Moved { message: one.message, command: there.map(|_| id), subject: header.and_then(|header| header.subject) }
     }
 
     fn held(&self, mark: &Mark) -> Option<Held> {
@@ -298,6 +346,40 @@ impl MarkBox for Desk {
             }
         }
         Ok(())
+    }
+}
+
+impl MoveBox for Desk {
+    fn file(&self, moves: &[(&Move, String)], to: Target<'_>) -> Result<Vec<bool>, Failure> {
+        self.refused()?;
+        let (mut mail, stuck) = (self.mail.0.lock().unwrap(), self.stuck.lock().unwrap());
+        let to = to.map_or("Archive", |folder| folder.name.as_str());
+        let mut went = Vec::new();
+        for (one, key) in moves {
+            went.push(!stuck.contains(&one.message));
+            if !stuck.contains(&one.message) {
+                let header = mail.get_mut(&one.message).unwrap().header.as_mut().unwrap();
+                assert_eq!(header.folder, one.from);
+                header.folder = to.to_owned();
+                let id = key.strip_prefix(KEY).unwrap().parse().unwrap();
+                self.moves.lock().unwrap().insert(id, ((*one).clone(), to.to_owned()));
+            }
+        }
+        Ok(went)
+    }
+
+    fn back(&self, commands: &[i64]) -> Result<usize, Failure> {
+        let (mut mail, stuck) = (self.mail.0.lock().unwrap(), self.stuck.lock().unwrap());
+        let mut moves = self.moves.lock().unwrap();
+        let mut back = 0;
+        for id in commands {
+            if !stuck.contains(&moves[id].0.message) {
+                let (one, _) = moves.remove(id).unwrap();
+                mail.get_mut(&one.message).unwrap().header.as_mut().unwrap().folder = one.from;
+                back += 1;
+            }
+        }
+        Ok(back)
     }
 }
 
@@ -343,6 +425,7 @@ impl ChangeRecord for Desk {
                 account: change.account.to_owned(),
                 origin: change.origin.or(first),
                 mark: change.mark.cloned(),
+                moved: change.moved.map(|(one, to)| (one.clone(), to.map(str::to_owned))),
                 at: change.at.to_owned(),
             };
             changes.insert(id, one);
@@ -352,7 +435,12 @@ impl ChangeRecord for Desk {
     }
 
     fn not_made(&self, id: i64) -> Result<(), Fault> {
-        self.changes.lock().unwrap().remove(&id);
+        let mut changes = self.changes.lock().unwrap();
+        changes.remove(&id);
+        let next = changes.iter().find(|(_, one)| one.origin == Some(id)).map(|(id, _)| *id);
+        for (one, change) in changes.iter_mut().filter(|(_, change)| change.origin == Some(id)) {
+            change.origin = next.filter(|next| next != one);
+        }
         Ok(())
     }
 
@@ -385,7 +473,7 @@ impl ChangeRecord for Desk {
 
 /// Changes over `desk`, in a process that writes.
 pub fn changes(desk: &Arc<Desk>, clock: Arc<dyn Clock>) -> Arc<Changes> {
-    let hands = Hands { drafts: desk.clone(), marks: desk.clone() };
+    let hands = Hands { drafts: desk.clone(), marks: desk.clone(), moves: desk.clone() };
     Arc::new(Changes::new(desk.clone(), Some(hands), clock))
 }
 
@@ -461,6 +549,11 @@ pub fn writer(name: &str, accounts: &[&str]) -> Consumer {
 /// One that may mark messages there.
 pub fn marker(name: &str, accounts: &[&str]) -> Consumer {
     letting(name, accounts, &[Permission::Marks])
+}
+
+/// One that may archive and move them.
+pub fn mover(name: &str, accounts: &[&str]) -> Consumer {
+    letting(name, accounts, &[Permission::Moves])
 }
 
 pub fn letting(name: &str, accounts: &[&str], may: &[Permission]) -> Consumer {

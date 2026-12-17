@@ -84,14 +84,16 @@ fn a_consumer_does_more_than_read_only_once_a_person_lets_it_and_until_they_stop
     }
     *document.0.lock().unwrap() = Some(kept.to_string());
     assert_eq!(may(), May::default());
-    // Each is given and taken back apart from the other.
-    let (drafts, marks) = (Permission::Drafts, Permission::Marks);
+    // Each is given and taken back apart from the others.
+    let (drafts, marks, moves) = (Permission::Drafts, Permission::Marks, Permission::Moves);
+    let none = May::default();
     for (asked, then) in [
-        (&[(drafts, true)][..], May { drafts: true, marks: false }),
-        (&[(marks, true)], May { drafts: true, marks: true }),
-        (&[(drafts, false)], May { drafts: false, marks: true }),
-        (&[(drafts, true), (marks, false)], May { drafts: true, marks: false }),
-        (&[], May { drafts: true, marks: false }),
+        (&[(drafts, true)][..], May { drafts: true, ..none }),
+        (&[(marks, true)], May { drafts: true, marks: true, ..none }),
+        (&[(drafts, false)], May { marks: true, ..none }),
+        (&[(drafts, true), (marks, false)], May { drafts: true, ..none }),
+        (&[(moves, true), (drafts, false)], May { moves: true, ..none }),
+        (&[], May { moves: true, ..none }),
     ] {
         assert!(consumers.allow("watcher", asked).unwrap());
         assert_eq!(may(), then);

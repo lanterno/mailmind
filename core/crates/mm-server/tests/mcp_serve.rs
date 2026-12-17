@@ -58,7 +58,7 @@ fn it_syncs_by_itself_answers_programs_alone_and_changes_nothing() {
         token: &token,
         accounts: &accounts,
         trash: true,
-        may: May { drafts: true, marks: true },
+        may: May { drafts: true, marks: true, moves: true },
         created: "now",
     };
     world.app.mcp.as_ref().unwrap().consumers.add(&watcher).unwrap();
@@ -82,6 +82,9 @@ fn it_syncs_by_itself_answers_programs_alone_and_changes_nothing() {
     for (name, arguments) in [
         ("write_draft", json!({"account": ADA, "text": "Hello"})),
         ("mark_messages", json!({"messages": [message], "read": true})),
+        ("list_folders", json!({"account": ADA})),
+        ("archive_messages", json!({"messages": [message]})),
+        ("move_messages", json!({"messages": [message], "folder": "INBOX"})),
     ] {
         assert!(!listed.contains(name), "{listed}");
         let params = json!({"name": name, "arguments": arguments});

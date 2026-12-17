@@ -12,12 +12,13 @@ use mm_curation::ports::AuditTrail;
 use mm_discovery::ports::FolderRoles;
 use mm_discovery::query::QuerySpec;
 use mm_kernel::seams::{Clock, Moment, Outside, Secret, Tripped};
+use mm_mailbox::command::idempotency_key;
 use mm_mcp::arrivals::{Asked, Cursor, since};
-use mm_mcp::changes::{DRAFT, DRAFT_DELETED, MARK, key};
+use mm_mcp::changes::{DRAFT, DRAFT_DELETED, MARK, MOVE, key};
 use mm_mcp::consumers::{Consumers, May, New};
 use mm_mcp::ports::{
-    CallTrail, ChangeRecord, ConsumerDocument, DraftNow, FolderSync, Header, Held, Made, Mark, Marked, NewChange, Scan,
-    StoredMail,
+    CallTrail, ChangeRecord, ConsumerDocument, DraftNow, FolderSync, Header, Held, Made, Mark, Marked, Move, Moved,
+    NewChange, Scan, StoredMail,
 };
 use mm_store::curation::CurationStore;
 use mm_store::mcp::McpRecords;
@@ -295,7 +296,7 @@ impl World {
     /// Record a change by the program `program`, on `day`, of the draft `origin` first made, as many an hour as may be.
     fn change(&self, program: &str, kind: &str, origin: Option<i64>, day: &str) -> i64 {
         let at = format!("{day}T12:00:00+00:00");
-        let new = NewChange { program, name: "watcher", kind, account: ADA, origin, mark: None, at: &at };
+        let new = NewChange { program, name: "watcher", kind, account: ADA, origin, mark: None, moved: None, at: &at };
         let begun = self.records.begin(&[new], &format!("{day}T11:00:00+00:00"), 100, "2026-11-01");
         begun.unwrap().unwrap()[0]
     }
@@ -312,7 +313,7 @@ impl World {
     fn made(&self, id: i64) -> Option<DraftNow> {
         match self.records.numbered(id).unwrap().unwrap().made {
             Made::Draft(draft) => draft,
-            Made::Marks(marks) => panic!("{marks:?} are marks"),
+            made => panic!("{made:?} is no draft"),
         }
     }
 
@@ -356,8 +357,16 @@ fn a_draft_is_a_programs_by_the_change_that_first_saved_it_and_the_persons_once_
 #[test]
 fn a_program_is_held_to_so_many_changes_since_an_hour_ago_and_each_to_its_own() {
     let world = world();
-    let new =
-        |program, at| NewChange { program, name: "watcher", kind: DRAFT, account: ADA, origin: None, mark: None, at };
+    let new = |program, at| NewChange {
+        program,
+        name: "watcher",
+        kind: DRAFT,
+        account: ADA,
+        origin: None,
+        mark: None,
+        moved: None,
+        at,
+    };
     let begin = |program, at, hour| {
         let begun = world.records.begin(&[new(program, at)], hour, 2, "2026-10-01").unwrap();
         begun.map(|ids| ids[0])
@@ -412,6 +421,7 @@ fn of_marks<'a>(marks: &'a [Mark], at: &'a str) -> Vec<NewChange<'a>> {
         account: &mark.account,
         origin: None,
         mark: Some(mark),
+        moved: None,
         at,
     };
     marks.iter().map(one).collect()
@@ -481,4 +491,122 @@ fn marks_are_let_go_once_they_are_old_all_those_of_a_request_together() {
     assert_eq!(world.recorded(), 3);
     assert_eq!(world.records.numbered(old[0]).unwrap(), None);
     assert!(world.records.numbered(kept[0]).unwrap().is_some());
+}
+
+fn moving(account: &str, message: i64) -> Move {
+    let message_id = format!("<{message}@x>");
+    Move { account: account.to_owned(), message, message_id, from: "INBOX".to_owned() }
+}
+
+impl World {
+    /// Record `moves` as one request of the program `c1`, to the folder `to`.
+    fn moves(&self, moves: &[Move], to: Option<&str>) -> Vec<i64> {
+        let mut new = Vec::new();
+        for one in moves {
+            new.push(NewChange {
+                program: "c1",
+                name: "watcher",
+                kind: MOVE,
+                account: &one.account,
+                origin: None,
+                mark: None,
+                moved: Some((one, to)),
+                at: "2026-11-02T12:00:00+00:00",
+            });
+        }
+        self.records.begin(&new, "2026-11-02T11:00:00+00:00", 100, "2026-10-15").unwrap().unwrap()
+    }
+
+    /// The command of the move `one`, as the mailbox keeps it under `request`.
+    fn command(&self, id: i64, kind: &str, one: &Move, request: &str, state: &str) {
+        let key = idempotency_key(kind, &one.account, &one.message_id, 0, request);
+        self.run(&format!(
+            "INSERT INTO mail_commands (id, account, idempotency_key, kind, message_id, src_folder, params, state, \
+             created_at) VALUES ({id}, '{}', '{key}', '{kind}', '{}', 'INBOX', '{{\"subject\": \"As it went\"}}', \
+             '{state}', 'now')",
+            one.account, one.message_id
+        ));
+    }
+
+    /// The folder the messages of the change numbered `id` went to, and the command each can be taken back by.
+    fn filed(&self, id: i64) -> (Option<String>, Vec<Option<i64>>) {
+        match self.records.numbered(id).unwrap().unwrap().made {
+            Made::Moves { to, each } => (to, each.iter().map(|one| one.command).collect()),
+            made => panic!("{made:?} is no moves"),
+        }
+    }
+}
+
+#[test]
+fn every_copy_of_a_message_is_told_the_one_to_show_first() {
+    let world = world();
+    let folders = |accounts: &[&str], key| -> Vec<String> {
+        world.database.copies(&of(accounts), key).unwrap().into_iter().map(|one| one.folder).collect()
+    };
+    assert_eq!(folders(&[ADA], 1), ["INBOX", "All Mail"]);
+    world.run("UPDATE messages SET pending_removal=7 WHERE pk=10");
+    assert_eq!(folders(&[ADA], 1), ["All Mail", "INBOX"]);
+    assert!(folders(&[ADA], 3).is_empty() && folders(&[], 1).is_empty() && folders(&[ADA], 5).is_empty());
+}
+
+#[test]
+fn messages_filed_at_once_are_one_change_of_each_account_each_found_by_the_command_that_moved_it() {
+    let world = world();
+    let its = [moving(ADA, 1), moving(BOB, 3), moving(ADA, 5)];
+    let ids = world.moves(&its, None);
+    for (at, one) in its.iter().enumerate() {
+        world.command(20 + i64::try_from(at).unwrap(), "archive", one, &key(ids[at]), "queued");
+    }
+    let listed = world.records.changes("2026-11-01", 10).unwrap();
+    assert_eq!(listed.iter().map(|one| one.id).collect::<Vec<_>>(), [ids[0], ids[1]]);
+    let moved = |message, command, subject: &str| Moved { message, command, subject: Some(subject.to_owned()) };
+    let each = vec![moved(1, Some(20), "Quokka"), moved(5, Some(22), "As it went")];
+    assert_eq!(listed[0].made, Made::Moves { to: None, each }, "one gone from here is still told by its subject");
+
+    // To a folder is another kind of command, and its name as the person reads it is kept.
+    let to = world.moves(&its[..1], Some("Receipts"));
+    world.command(30, "move", &its[0], &key(to[0]), "done");
+    assert_eq!(world.filed(to[0]), (Some("Receipts".to_owned()), vec![Some(30)]));
+}
+
+#[test]
+fn a_move_can_be_taken_back_until_it_is_undone_or_refused_or_the_message_is_moved_again() {
+    let world = world();
+    let one = moving(ADA, 1);
+    let id = world.moves(std::slice::from_ref(&one), None)[0];
+    assert_eq!(world.filed(id).1, [None], "nothing moved it");
+    world.command(20, "archive", &one, &key(id), "queued");
+    for (sql, then) in [
+        ("UPDATE mail_commands SET state='done'", Some(20)),
+        ("UPDATE mail_commands SET state='error'", None),
+        ("UPDATE mail_commands SET state='done', params=json_set(params, '$.undone', 1)", None),
+        ("UPDATE mail_commands SET params='{}'", Some(20)),
+    ] {
+        world.run(sql);
+        assert_eq!(world.filed(id).1, [then], "{sql}");
+    }
+    // A flag is no move, nor is one that was refused or undone, or another message's.
+    world.command(21, "flag", &one, "a", "done");
+    world.command(22, "move", &moving(ADA, 2), "b", "done");
+    world.command(23, "move", &one, "c", "error");
+    assert_eq!(world.filed(id).1, [Some(20)]);
+    world.run("UPDATE mail_commands SET state='done' WHERE id=23");
+    assert_eq!(world.filed(id).1, [None]);
+    world.run("UPDATE mail_commands SET params=json_set(params, '$.undone', 1) WHERE id=23");
+    assert_eq!(world.filed(id).1, [Some(20)], "back where the program put it");
+}
+
+#[test]
+fn a_move_that_was_not_made_leaves_those_of_its_request_listed() {
+    let world = world();
+    let its = [moving(ADA, 1), moving(ADA, 2), moving(ADA, 4)];
+    let ids = world.moves(&its, None);
+    world.command(20, "archive", &its[1], &key(ids[1]), "queued");
+    world.records.not_made(ids[0]).unwrap();
+    assert_eq!(world.records.numbered(ids[0]).unwrap(), None);
+    assert_eq!(world.filed(ids[1]).1, [Some(20), None]);
+    world.records.not_made(ids[1]).unwrap();
+    assert_eq!(world.recorded(), 2, "one that was made after all stays");
+    world.records.not_made(ids[2]).unwrap();
+    assert_eq!((world.recorded(), world.filed(ids[1]).1), (1, vec![Some(20)]));
 }

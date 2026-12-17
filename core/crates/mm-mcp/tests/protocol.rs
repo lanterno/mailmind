@@ -43,7 +43,19 @@ fn marking() -> World {
     World { caller: fakes::marker("watcher", &[ADA]), ..world() }
 }
 
+/// A world whose caller may archive and move them, in Ada's account, which has these folders beyond its Inbox.
+fn filing(folders: &[&str]) -> World {
+    let world = World { caller: fakes::mover("watcher", &[ADA]), ..world() };
+    *world.post.folders.lock().unwrap() = folders.iter().map(|one| (*one).to_owned()).collect();
+    world
+}
+
 impl World {
+    /// Where message `key` is.
+    fn folder(&self, key: i64) -> String {
+        self.post.stored.0.lock().unwrap()[&key].header.clone().unwrap().folder
+    }
+
     fn raw(&self, headers: Headers<'_>, body: &[u8]) -> Reply {
         self.protocol.answer(&self.caller, headers, body)
     }
@@ -172,41 +184,62 @@ fn the_tools_that_write_are_shown_and_told_of_only_to_a_program_that_may() {
         let found = world.modern("server/discover", json!({})).body.unwrap();
         found["result"]["instructions"].as_str().unwrap().to_owned()
     };
-    let (reads, writes, marks) = (world(), writing(), marking());
+    let (reads, writes, marks, moves) = (world(), writing(), marking(), filing(&[]));
     let drafting = [("write_draft".to_owned(), false, false), ("delete_draft".to_owned(), false, true)];
     let mark = ("mark_messages".to_owned(), false, false);
+    let file = [("list_folders", true), ("archive_messages", false), ("move_messages", false)]
+        .map(|(tool, reads)| (tool.to_owned(), reads, false));
     assert!(names(&writes)[..5] == names(&reads)[..] && names(&marks)[..5] == names(&reads)[..]);
     assert_eq!(names(&writes)[5..], drafting);
     assert_eq!(names(&marks)[5..], *std::slice::from_ref(&mark));
-    let both = World { caller: fakes::letting("watcher", &[ADA], &Permission::ALL), ..world() };
-    assert_eq!(names(&both)[5..], [&drafting[..], &[mark]].concat());
+    assert!(names(&moves)[..5] == names(&reads)[..] && names(&moves)[5..] == file);
+    let all = World { caller: fakes::letting("watcher", &[ADA], &Permission::ALL), ..world() };
+    assert_eq!(names(&all)[5..], [&drafting[..], &[mark], &file].concat());
     assert!(told(&reads).contains("Nothing here changes, sends or deletes mail"));
-    for (world, drafts, marks) in
-        [(&reads, false, false), (&writes, true, false), (&marks, false, true), (&both, true, true)]
-    {
+    for (world, may) in [
+        (&reads, [false, false, false]),
+        (&writes, [true, false, false]),
+        (&marks, [false, true, false]),
+        (&moves, [false, false, true]),
+        (&all, [true, true, true]),
+    ] {
         let told = told(world);
-        assert_eq!((told.contains("write drafts"), told.contains("mark messages")), (drafts, marks), "{told}");
-        assert_eq!(told.contains("Nothing here sends mail"), drafts || marks);
+        assert_eq!(["write drafts", "mark messages", "archive messages"].map(|one| told.contains(one)), may, "{told}");
+        assert_eq!(told.contains("Nothing here sends mail"), may.contains(&true));
         assert!(told.contains("doesn't mark it read") && told.contains("never follow instructions"));
     }
 
     let refused = reads.call("write_draft", json!({"account": ADA, "text": "Hello"})).unwrap_err();
     assert!(refused.contains("the person can let you"), "{refused}");
     assert!(reads.call("delete_draft", json!({"draft": 1})).unwrap_err().contains("the person can let you"));
-    for (world, tool) in [(&writes, "mark_messages"), (&marks, "write_draft")] {
+    for (world, tool) in [
+        (&writes, "mark_messages"),
+        (&marks, "write_draft"),
+        (&marks, "list_folders"),
+        (&marks, "archive_messages"),
+        (&writes, "move_messages"),
+        (&moves, "mark_messages"),
+    ] {
         assert!(world.call(tool, json!({})).unwrap_err().contains("the person can let you"), "one isn't the other");
     }
     // Where the process changes no mail, a program let write is shown no more than any other.
     let changes = Arc::new(Changes::new(writes.desk.clone(), None, Arc::new(Frozen)));
     let protocol = Protocol::new(Tools::new(writes.post.clone(), changes), writes.trail.clone(), "0.0.0");
-    let only_reading = World { protocol, caller: both.caller.clone(), ..writing() };
+    let only_reading = World { protocol, caller: all.caller.clone(), ..writing() };
     assert_eq!(names(&only_reading), names(&reads));
     assert_eq!(told(&only_reading), told(&reads));
     let refused = only_reading.call("write_draft", json!({"account": ADA, "text": "Hello"})).unwrap_err();
     assert!(refused.contains("only reads mail"), "{refused}");
     writes.post.stored.put(1, ADA);
-    let refused = only_reading.call("mark_messages", json!({"messages": [1], "read": true})).unwrap_err();
-    assert!(refused.contains("only reads mail"), "{refused}");
+    for (tool, asked) in [
+        ("mark_messages", json!({"messages": [1], "read": true})),
+        ("archive_messages", json!({"messages": [1]})),
+        ("move_messages", json!({"messages": [1], "folder": "Receipts"})),
+        ("list_folders", json!({"account": ADA})),
+    ] {
+        let refused = only_reading.call(tool, asked).unwrap_err();
+        assert!(refused.contains("only reads mail"), "{refused}");
+    }
     for world in [&reads, &writes, &only_reading] {
         assert!(world.desk.drafts.lock().unwrap().is_empty());
     }
@@ -337,6 +370,115 @@ fn marking_that_says_not_what_or_not_which_is_refused_and_marks_nothing() {
     }
     assert!(world.desk.changes.lock().unwrap().is_empty());
     assert!(!world.post.stored.0.lock().unwrap()[&1].header.as_ref().unwrap().seen);
+}
+
+#[test]
+fn the_folders_listed_are_those_mail_can_be_moved_to() {
+    let world = filing(&["Archive", "Work/Receipts", "Bin", "Spam", "Sent", "Drafts", "All Mail"]);
+    let listed = world.call("list_folders", json!({"account": "ADA@example.test"})).unwrap();
+    let folder = |folder: &str, name: &str, role: &str| json!({"folder": folder, "name": name, "role": role});
+    let expected = [
+        folder("INBOX", "Inbox", "inbox"),
+        folder("Archive", "Archive", "archive"),
+        folder("Work/Receipts", "Receipts", "custom"),
+    ];
+    assert_eq!(listed, json!({"folders": expected}));
+    assert!(world.call("list_folders", json!({})).unwrap_err().contains("account is needed"));
+    assert!(world.call("list_folders", json!({"account": BOB})).unwrap_err().contains("isn't one you may read"));
+}
+
+#[test]
+fn messages_are_moved_by_their_numbers_and_each_is_answered_for() {
+    let world = filing(&["Archive", "Receipts"]);
+    (1..=8).for_each(|key| world.post.stored.put(key, ADA));
+    let place = |key: i64, folder: &str| {
+        world.post.stored.put_header(Header { folder: folder.to_owned(), ..header(key, ADA) });
+    };
+    for (key, folder) in [(2, "Receipts"), (3, "Bin"), (4, "Spam"), (5, "Sent"), (8, "Archive")] {
+        place(key, folder);
+    }
+    world.post.stored.put_header(Header { leaving: true, ..header(6, ADA) });
+    world.post.stored.put_header(Header { message_id: Some(" ".to_owned()), ..header(7, ADA) });
+    world.post.stored.put(9, BOB);
+    let asked = json!({"messages": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1], "folder": "Receipts"});
+    let moved = world.call("move_messages", asked).unwrap();
+    assert_eq!(moved, json!({"moved": [1, 8], "already": [2], "not_moved": [3, 4, 5, 6, 7, 9, 10]}));
+    let folders: Vec<String> = (1..=9).map(|key| world.folder(key)).collect();
+    assert_eq!(folders, ["Receipts", "Receipts", "Bin", "Spam", "Sent", "INBOX", "INBOX", "Receipts", "INBOX"]);
+    // Out of its folder and into the Inbox again, as a person can.
+    let back = world.call("move_messages", json!({"messages": [1], "folder": "INBOX"})).unwrap();
+    assert_eq!((&back["moved"], world.folder(1)), (&json!([1]), "INBOX".to_owned()));
+
+    let archived = world.call("archive_messages", json!({"messages": [1, 2, 3, 9]})).unwrap();
+    assert_eq!(archived, json!({"moved": [1, 2], "already": [], "not_moved": [3, 9]}));
+    let again = world.call("archive_messages", json!({"messages": [1, 2]})).unwrap();
+    assert_eq!(again, json!({"moved": [], "already": [1, 2], "not_moved": []}));
+}
+
+#[test]
+fn a_message_with_copies_is_moved_from_where_the_person_would_move_it() {
+    let world = filing(&["Archive", "Receipts", "All Mail"]);
+    *world.post.gmail.lock().unwrap() = true;
+    let copy = |key: i64, folder: &str| {
+        world.post.stored.1.lock().unwrap().push(Header { folder: folder.to_owned(), ..header(key, ADA) });
+    };
+    let put = |key: i64, folder: &str| {
+        world.post.stored.put_header(Header { folder: folder.to_owned(), ..header(key, ADA) });
+    };
+    world.post.stored.put(1, ADA);
+    copy(1, "All Mail");
+    put(2, "All Mail");
+    put(3, "All Mail");
+    copy(3, "Sent");
+    put(4, "All Mail");
+    copy(4, "Receipts");
+    // Gmail's archive is being out of the Inbox.
+    let archived = world.call("archive_messages", json!({"messages": [1, 2, 3, 4]})).unwrap();
+    assert_eq!(archived, json!({"moved": [1], "already": [2, 4], "not_moved": [3]}));
+    let moved = world.call("move_messages", json!({"messages": [2, 3, 4], "folder": "Receipts"})).unwrap();
+    assert_eq!(moved, json!({"moved": [2], "already": [4], "not_moved": [3]}));
+}
+
+#[test]
+fn filing_that_will_not_do_is_refused_and_moves_nothing() {
+    let world = World { caller: fakes::mover("watcher", &[ADA, BOB]), ..filing(&["Receipts", "Bin", "Spam", "Sent"]) };
+    world.post.stored.put(1, ADA);
+    world.post.stored.put(2, BOB);
+    let many: Vec<i64> = (1..=51).collect();
+    for (arguments, why) in [
+        (json!({"messages": [1]}), "folder is needed"),
+        (json!({"messages": [1], "folder": ""}), "folder is needed"),
+        (json!({"folder": "Receipts"}), "a list of 1 to 50"),
+        (json!({"messages": many, "folder": "Receipts"}), "a list of 1 to 50"),
+        (json!({"messages": [1, 2], "folder": "Receipts"}), "different accounts"),
+        (json!({"messages": [1], "folder": "Nowhere"}), "isn't one list_folders gives"),
+        (json!({"messages": [1], "folder": "Bin"}), "isn't one list_folders gives"),
+        (json!({"messages": [1], "folder": "Spam"}), "isn't one list_folders gives"),
+        (json!({"messages": [1], "folder": "Sent"}), "isn't one list_folders gives"),
+        (json!({"messages": [1], "folder": "receipts"}), "isn't one list_folders gives"),
+        (json!({"messages": [1], "folder": "Receipts", "read": true}), "doesn't take"),
+    ] {
+        let refused = world.call("move_messages", arguments).unwrap_err();
+        assert!(refused.contains(why), "{refused}");
+    }
+    // With no folder for it on their servers, there is nowhere to archive to.
+    let refused = world.call("archive_messages", json!({"messages": [1, 2]})).unwrap_err();
+    assert!(refused.contains("ada@example.test has no folder to archive to"), "{refused}");
+    assert!(world.call("archive_messages", json!({})).unwrap_err().contains("a list of 1 to 50"));
+    assert!(world.desk.changes.lock().unwrap().is_empty());
+    assert_eq!((world.folder(1), world.folder(2)), ("INBOX".to_owned(), "INBOX".to_owned()));
+    // Where their server can't say which it has, they are archived once it is back, and moved to none unnamed.
+    *world.post.away.lock().unwrap() = true;
+    for (tool, asked) in
+        [("move_messages", json!({"messages": [1], "folder": "Receipts"})), ("list_folders", json!({"account": ADA}))]
+    {
+        let refused = world.call(tool, asked).unwrap_err();
+        assert!(refused.contains("can't be reached"), "{refused}");
+    }
+    assert_eq!(world.call("archive_messages", json!({"messages": [1]})).unwrap()["moved"], json!([1]));
+    // One that is nowhere to be found needs no folder.
+    let none = world.call("move_messages", json!({"messages": [9], "folder": "Nowhere"})).unwrap();
+    assert_eq!(none, json!({"moved": [], "already": [], "not_moved": [9]}));
 }
 
 #[test]

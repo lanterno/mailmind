@@ -1,7 +1,7 @@
 //! `/mcp` over a socket, as another program meets it, against a mail server that writes down what it is asked: who is
 //! let in and what each refusal says, that a token opens its own accounts alone, that reading changes nothing on the
 //! server, that mail deleted before MailMind ever saw it is told where its Trash is asked for, and what a program let
-//! write drafts or mark messages changes there, and the person's undo of it. And that with the
+//! write drafts, or mark, archive or move messages, changes there, and the person's undo of it. And that with the
 //! variable unset, or from the Mac app's process, there is no such path.
 
 #![allow(clippy::unwrap_used)]
@@ -739,4 +739,194 @@ fn a_mark_made_while_its_server_is_away_goes_when_it_is_back_and_an_undo_before_
     assert!(on_server(&world, ADA, 1).is_empty(), "both went, in their order");
     assert_eq!(on_server(&world, ADA, 2), ["\\Seen"]);
     assert!(note_now(&door, 1).1 && !note_now(&door, 2).1);
+}
+
+/// Ada's three notes, her Archive, Receipts and Trash, and Bea's note, synced, with the program let file Ada's.
+fn filing() -> World {
+    let imap = Imap::start();
+    imap.add(ADA, "INBOX", [(1, note(1)), (2, note(2)), (3, note(3))]);
+    for folder in ["Archive", "Receipts", "Papierkorb"] {
+        imap.add(ADA, folder, []);
+    }
+    imap.held().marked.insert("Papierkorb".to_owned(), "\\Trash");
+    imap.add(BEA, "INBOX", [(1, note(7))]);
+    let world = stand_in::world(imap, &[ADA, BEA], &ON);
+    world.app.syncing.sync_guarded(None);
+    admit(&world.app, &[ADA], false);
+    assert!(world.app.mcp.as_ref().unwrap().consumers.allow("watcher", &[(Permission::Moves, true)]).unwrap());
+    world
+}
+
+/// The notes in `folder`, by what its server says.
+fn there(world: &World, folder: &str) -> Vec<String> {
+    world.imap.ids_in(ADA, folder)
+}
+
+/// The numbers the program's tools give Ada's three notes.
+fn three(door: &Door) -> [i64; 3] {
+    [1, 2, 3].map(|n| note_now(door, n).0)
+}
+
+/// How many messages the Inbox shows the program.
+fn in_inbox(door: &Door) -> usize {
+    numbers(&door.call("search_mail", json!({"query": "in:INBOX"})).unwrap()).len()
+}
+
+/// How many entries the person's own Undo holds.
+fn their_undo(world: &World) -> i64 {
+    stand_in::database(world.home.path())
+        .read(|c| c.query_row("SELECT COUNT(*) FROM undo_entries", [], |r| r.get(0)))
+        .unwrap()
+}
+
+#[test]
+fn messages_a_program_moves_leave_the_lists_at_once_reach_their_server_and_are_put_back_by_the_persons_undo() {
+    let world = filing();
+    let door = serve_app(&world.app);
+    let listed = door.call("list_folders", json!({"account": ADA})).unwrap();
+    let folders: Vec<&str> =
+        listed["folders"].as_array().unwrap().iter().map(|one| one["folder"].as_str().unwrap()).collect();
+    assert_eq!(folders, ["INBOX", "Archive", "Receipts"], "no Trash among them, whatever its server calls it");
+
+    let [one, two, three] = three(&door);
+    let mark = world.imap.mark();
+    let asked = json!({"messages": [one, two], "folder": "Receipts"});
+    let moved = door.call("move_messages", asked.clone()).unwrap();
+    assert_eq!(moved, json!({"moved": [one, two], "already": [], "not_moved": []}));
+    assert_eq!(in_inbox(&door), 1);
+    assert!(world.imap.since(mark, ADA).iter().all(|c| !c.contains("MOVE")), "answered before its server moves any");
+    // On their way, they are nobody's to move again.
+    assert_eq!(door.call("move_messages", asked).unwrap()["not_moved"], json!([one, two]));
+    world.app.commands.drain().unwrap();
+    assert_eq!(there(&world, "Receipts"), ["<note-1@example.test>", "<note-2@example.test>"]);
+    assert_eq!(there(&world, "INBOX"), ["<note-3@example.test>"]);
+
+    let changes = &world.app.mcp.as_ref().unwrap().changes;
+    let shown = changes.listed().unwrap();
+    assert!(shown.len() == 1 && shown[0].undoable && shown[0].standing == Standing::Kept);
+    let Made::Moves { to, each } = &shown[0].change.made else { panic!("{shown:?}") };
+    assert_eq!((to.as_deref(), each.len()), (Some("Receipts"), 2));
+    assert_eq!(each[0].subject.as_deref(), Some("Note 1"));
+    assert_eq!(their_undo(&world), 0, "the person's own Undo holds nothing of it");
+    changes.undo(shown[0].change.id).unwrap();
+    assert!(there(&world, "Receipts").is_empty());
+    assert_eq!((there(&world, "INBOX").len(), in_inbox(&door)), (3, 3));
+    let shown = changes.listed().unwrap();
+    assert!(!shown[0].undoable && shown[0].standing == Standing::Changed);
+    assert_eq!(their_undo(&world), 0);
+
+    // They are the program's to move again, under the numbers they had.
+    assert_eq!(numbers(&door.call("search_mail", json!({"query": "in:INBOX"})).unwrap()).len(), 3);
+    let again = door.call("archive_messages", json!({"messages": [one, three]})).unwrap();
+    assert_eq!(again["moved"], json!([one, three]));
+    world.app.commands.drain().unwrap();
+    assert_eq!(there(&world, "Archive").len(), 2);
+}
+
+#[test]
+fn a_program_files_nothing_of_another_accounts_and_nothing_into_the_trash() {
+    let world = filing();
+    let bea: i64 = stand_in::database(world.home.path())
+        .read(|c| c.query_row("SELECT message_key FROM messages WHERE account=?", [BEA], |r| r.get(0)))
+        .unwrap();
+    let door = serve_app(&world.app);
+    let one = note_now(&door, 1).0;
+    let refused = door.call("move_messages", json!({"messages": [one], "folder": "Papierkorb"})).unwrap_err();
+    assert!(refused.contains("isn't one list_folders gives"), "{refused}");
+    assert!(door.call("list_folders", json!({"account": BEA})).unwrap_err().contains("isn't one you may read"));
+    let answer = door.call("archive_messages", json!({"messages": [bea]})).unwrap();
+    assert_eq!(answer, json!({"moved": [], "already": [], "not_moved": [bea]}));
+    let queued: i64 = stand_in::database(world.home.path())
+        .read(|c| c.query_row("SELECT COUNT(*) FROM mail_commands", [], |r| r.get(0)))
+        .unwrap();
+    assert_eq!(queued, 0);
+    assert!(world.app.mcp.as_ref().unwrap().changes.listed().unwrap().is_empty());
+}
+
+#[test]
+fn an_undo_before_a_move_has_gone_asks_no_server_and_one_after_the_person_moved_it_leaves_it() {
+    let world = filing();
+    let door = serve_app(&world.app);
+    let [one, two, three] = three(&door);
+    let changes = &world.app.mcp.as_ref().unwrap().changes;
+    let newest = || changes.listed().unwrap()[0].change.id;
+    world.imap.away(true);
+    door.call("archive_messages", json!({"messages": [one]})).unwrap();
+    assert_eq!(in_inbox(&door), 2);
+    changes.undo(newest()).unwrap();
+    assert_eq!(in_inbox(&door), 3);
+    world.imap.away(false);
+    world.clock.shift(60);
+    world.app.commands.drain().unwrap();
+    assert!(there(&world, "Archive").is_empty());
+
+    door.call("archive_messages", json!({"messages": [two, three]})).unwrap();
+    world.app.commands.drain().unwrap();
+    let archived = there(&world, "Archive");
+    assert_eq!(archived.len(), 2);
+    // Where its server can't be asked, nothing is put back, and it can be asked again.
+    world.imap.away(true);
+    assert!(changes.undo(newest()).is_err());
+    world.imap.away(false);
+    assert!(changes.listed().unwrap()[0].undoable);
+    // The person moves one on themselves, and that one stays where they put it.
+    world.app.syncing.sync_guarded(None);
+    let key = |pk: i64| -> i64 {
+        stand_in::database(world.home.path())
+            .read(|c| c.query_row("SELECT message_key FROM messages WHERE pk=?", [pk], |r| r.get(0)))
+            .unwrap()
+    };
+    let uid = (1..=2).find(|uid| key(world.pk(ADA, "Archive", *uid)) == two).unwrap();
+    let (_, accepting) =
+        world.app.filing.file("move", world.pk(ADA, "Archive", uid), None, None, Some("Receipts")).unwrap();
+    world.app.filing.try_accepted(accepting);
+    assert_eq!(there(&world, "Receipts"), ["<note-2@example.test>"]);
+    changes.undo(newest()).unwrap();
+    assert_eq!(there(&world, "Receipts"), ["<note-2@example.test>"]);
+    assert!(there(&world, "Archive").is_empty() && there(&world, "INBOX").len() == 2);
+    assert_eq!(their_undo(&world), 1, "theirs is still theirs to undo");
+}
+
+#[test]
+fn a_move_its_server_will_not_make_leaves_the_message_where_it_was() {
+    let world = filing();
+    let door = serve_app(&world.app);
+    let one = note_now(&door, 1).0;
+    door.call("move_messages", json!({"messages": [one], "folder": "Receipts"})).unwrap();
+    world.imap.delete_folder(ADA, "Receipts");
+    for _ in 0..12 {
+        world.app.commands.drain().unwrap();
+        world.clock.shift(86_400 / 24);
+    }
+    assert_eq!((in_inbox(&door), there(&world, "INBOX").len()), (3, 3));
+    let shown = world.app.mcp.as_ref().unwrap().changes.listed().unwrap();
+    assert!(shown.len() == 1 && !shown[0].undoable && shown[0].standing == Standing::Changed, "{shown:?}");
+}
+
+#[test]
+fn archiving_in_gmail_takes_a_message_out_of_the_inbox_and_its_undo_puts_the_label_back() {
+    let world = filing();
+    let config = world.home.path().join("mailmind.config.json");
+    let mut kept: Value = serde_json::from_slice(&std::fs::read(&config).unwrap()).unwrap();
+    kept["accounts"][0]["type"] = json!("gmail");
+    std::fs::write(&config, kept.to_string()).unwrap();
+    world.imap.delete_folder(ADA, "Archive");
+    world.imap.add(ADA, "[Gmail]/All Mail", [(1, note(1)), (2, note(2)), (3, note(3))]);
+    world.imap.held().marked.insert("[Gmail]/All Mail".to_owned(), "\\All");
+    let door = serve_app(&world.app);
+    let one = note_now(&door, 1).0;
+    let moved = door.call("archive_messages", json!({"messages": [one]})).unwrap();
+    assert_eq!(moved["moved"], json!([one]));
+    let relabelled = |mark: usize, how: &str| {
+        let asked = world.imap.since(mark, ADA);
+        let label = |c: &String| c.contains(&format!("{how}X-GM-LABELS")) && c.contains("\\Inbox");
+        assert!(asked.iter().any(label) && !asked.iter().any(|c| c.contains("MOVE")), "{asked:?}");
+    };
+    let mark = world.imap.mark();
+    world.app.commands.drain().unwrap();
+    relabelled(mark, "-");
+    let changes = &world.app.mcp.as_ref().unwrap().changes;
+    let mark = world.imap.mark();
+    changes.undo(changes.listed().unwrap()[0].change.id).unwrap();
+    relabelled(mark, "+");
 }

@@ -160,6 +160,42 @@ fn a_program_is_let_mark_messages_and_what_it_marked_is_listed() {
 }
 
 #[test]
+fn a_program_is_let_move_messages_and_what_it_moved_is_listed() {
+    let world = world();
+    let to = file(&world, "t");
+    let words = ["add", "watcher", "--account", ADA, "--moves", "--to", to.to_str().unwrap()];
+    assert_eq!(ask(&world, &words).0, Ok(()));
+    let reads = "watcher: reads ada@example.test and may ";
+    assert!(ask(&world, &["list"]).1.starts_with(&format!("{reads}move messages; added")));
+    for one in ["drafts", "marks"] {
+        ask(&world, &["allow", "watcher", one]).0.unwrap();
+    }
+    let all = format!("{reads}write drafts, mark messages and move messages; added");
+    assert!(ask(&world, &["list"]).1.starts_with(&all));
+    let disallowed = ask(&world, &["disallow", "watcher", "moves"]);
+    assert_eq!(disallowed, (Ok(()), "watcher may move no messages now.\n".to_owned()));
+    let allowed = ask(&world, &["allow", "watcher", "moves"]);
+    assert_eq!(allowed, (Ok(()), "watcher may archive and move messages.\n".to_owned()));
+
+    world.write(
+        "INSERT INTO program_changes (id, program, name, kind, account, origin, at, message_key, message_id, folder)
+           VALUES (1, 'c1', 'watcher', 'move', 'ada@example.test', NULL, '2026-11-02T08:00:00+00:00', 91, '<a>', NULL),
+                  (2, 'c1', 'watcher', 'move', 'ada@example.test', 1, '2026-11-02T08:00:00+00:00', 92, '<b>', NULL),
+                  (3, 'c1', 'watcher', 'move', 'ada@example.test', NULL, '2026-11-02T08:00:00+00:00', 93, '<c>', 'Bills');
+         INSERT INTO mail_commands (account, idempotency_key, kind, message_id, src_folder, params, created_at)
+           VALUES ('ada@example.test', 'move:ada@example.test:<c>:mcp:3', 'move', '<c>', 'INBOX', '{}', 'now');",
+    );
+    let said = "2026-11-02T08:00:00+00:00: watcher";
+    assert_eq!(
+        ask(&world, &["changes"]).1,
+        format!(
+            "{said} moved a message to Bills in ada@example.test; where it put them\n\
+             {said} archived 2 messages in ada@example.test; moved again, undone or not moved since\n"
+        )
+    );
+}
+
+#[test]
 fn what_it_cannot_add_leaves_no_token_and_no_program() {
     let world = world();
     let to = file(&world, "t");

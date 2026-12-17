@@ -202,6 +202,29 @@ fn a_server_out_of_reach_gives_the_folders_mail_is_stored_in() {
 }
 
 #[test]
+fn which_folders_there_are_is_the_servers_to_say_and_the_last_it_said_while_it_is_out_of_reach() {
+    let away = || Err(SessionError::Unreachable("ConnectionRefused"));
+    let server = Server::answering(vec![away(), Ok(()), away(), away()]);
+    let clock = Arc::new(Ticking::default());
+    let folders = folders(&server, &clock);
+    let certain = || folders.certain("ada@example.test");
+    let names = || certain().unwrap().into_iter().map(|f| (f.name, f.role)).collect::<Vec<_>>();
+    // What is stored leaves out a folder that holds nothing read here, so it doesn't stand in.
+    let Err(Failure::Problem(problem)) = certain() else { panic!("not refused") };
+    assert_eq!(problem.kind, Kind::Unreachable);
+    let there = names();
+    assert_eq!(there.len(), 5);
+    clock.pass(25);
+    assert_eq!(names(), there, "the list kept, however old");
+    folders.invalidate(None).unwrap();
+    let mut last = there;
+    last.sort_by_key(|(name, role)| (*role != "inbox", name.clone()));
+    assert_eq!(names(), last, "and the last it gave, once that has gone");
+    let Err(Failure::Problem(problem)) = folders.certain("nobody@example.test") else { panic!("not refused") };
+    assert_eq!(problem.kind, Kind::Refused);
+}
+
+#[test]
 fn a_failed_refresh_serves_the_list_kept_however_old() {
     let failed = SessionError::Failed(Fault::new("Abort"));
     let (server, clock) = (Server::answering(vec![Ok(()), Err(failed)]), Arc::new(Ticking::default()));
