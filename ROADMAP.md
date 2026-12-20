@@ -41,12 +41,11 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   declared names are held only by their kinds: picking them would let a webmail person's edit through with one that
   names only what no style reads (`{"env": …}`), which `Directory::update_account` refuses as a credential that says
   anything at all, so that refusal would first have to say which names count.
-- **Confine the child that draws a PDF** · medium value · effort M · (issue to open) — A PDF's preview is drawn by
-  `mailmind-server pdf-pages` (`mm_server::pdf_pages`), held only to its memory (`Capped`), its time (`TIME`), an empty
-  environment and `/` as its folder. It runs as the server's user and could still read the data folder and
-  `MAILMIND_INSTALL_KEY_FILE`'s file, and hayro's libraries decode a stranger's bytes with unsafe code (zune-jpeg's SIMD,
-  zlib-rs, hayro-syntax). Once it has read its PDF, deny it the filesystem and the network: Landlock and seccomp with
-  `setrlimit` on Linux, a deny-all sandbox profile on macOS.
+- **Confine the child that draws a PDF on macOS** · low value · effort S · [#124](https://github.com/lanterno/mailmind/issues/124) — On Linux the child
+  (`mm_server::pdf_pages`) confines itself once it has read its PDF (`pdf_pages::confined`: seccomp and `setrlimit`). On
+  macOS nothing does yet; only a developer's `mailmind-server` draws there, since the Mac app's build carries no
+  renderer. A deny-all sandbox profile (`sandbox_init`), with a macOS job in CI that runs `pdf_pages`'s tests, as none
+  does today.
 - **Step 5: the page on the core's views** · high value · effort L · [#90](https://github.com/lanterno/mailmind/issues/90) — Every
   list the page shows is the core's view now: a real folder and All inboxes, the views that aren't folders, a search
   and the brief's lists (`mm_server::views::Of`; `mm_app::ListView` over a `RowSource`, held by the server's
