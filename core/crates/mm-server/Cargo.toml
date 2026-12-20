@@ -61,6 +61,12 @@ tower-service.workspace = true
 # The install's key and its file's text, wiped once dropped.
 zeroize.workspace = true
 
+# The child that draws a PDF confined, on Linux: the system calls it may make once it has read its PDF, and the limits and
+# descriptors it is left with (`pdf_pages`). Only with the `pdf` feature.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { workspace = true, optional = true }
+seccompiler = { workspace = true, optional = true }
+
 [features]
 default = ["pdf"]
 # Each name a route asks of a request's body or query string, recorded for the served suites (`mm_server::asked`):
@@ -68,7 +74,7 @@ default = ["pdf"]
 asked = []
 # A PDF's first pages drawn for its preview, each in a child process (`pdf_pages`): mailmind-server's and mm-served's.
 # The Mac and iPhone app's host (mm-host) leaves it out, and the renderer's few megabytes with it.
-pdf = ["mm-content/pdf"]
+pdf = ["mm-content/pdf", "dep:libc", "dep:seccompiler"]
 
 [dev-dependencies]
 tempfile.workspace = true
