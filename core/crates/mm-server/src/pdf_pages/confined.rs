@@ -89,3 +89,6 @@ fn none_of(resource: libc::__rlimit_resource_t) -> Result<(), &'static str> {
     let set = unsafe { libc::setrlimit(resource, &nothing) };
     if set == 0 { Ok(()) } else { Err("setrlimit") }
 }
+
+#[cfg(test)]
+mod tests;

@@ -26,6 +26,7 @@ cargo test -p mm-compose --test sending            # a send's rules and a draft'
 cargo test -p mm-content --test frame              # a mail body's own document, and an image's or a PDF's preview (8)
 cargo test -p mm-content --features pdf --test pdf # what a PDF is, the size a page is drawn at, its first pages drawn (8)
 cargo test -p mm-server --test pdf_pages           # the child that draws a PDF: its answer, and a PDF past its memory ending it (5)
+cargo test -p mm-server --lib confined             # the child confined on Linux: it still draws, and a file, the network or a program ends it (7)
 cargo test -p mm-content --test sanitize_mutations  # the sanitizer's mutation cases, and its output a fixed point over 20,000 seeded inputs (11)
 cargo test -p mm-server --test imap_wire           # every session call against a recorder of the bytes, with hostile names and terms (5)
 cargo test -p mm-server --test stopping            # what a SIGINT and a SIGTERM leave of mailmind-server (2, and 1 known bug)
