@@ -9,7 +9,9 @@
 //! people together; at most `WAITING` more wait for a turn, each `WAIT` at most, and one past either is not drawn, so
 //! slow PDFs asked for again and again hold no more than a few of the threads every route runs on. A PDF that won't
 //! draw, for whatever reason, is a preview that says it can't be shown. The child starts in `/`, away from the data
-//! folder; nothing else of the system confines it (see docs/security.md).
+//! folder, and on Linux it is confined once it has read its PDF (`confined`): no file, no network, no other program,
+//! and a child that can't be confined draws nothing. On macOS nothing else of the system confines it yet (see
+//! docs/security.md).
 //!
 //! The child is this very program (`current_exe`), never one found on a path or named by a person, so `Outside`, which
 //! guards the programs a process reaches out to, isn't asked: a webmail person's App, which starts no program of the
@@ -22,8 +24,11 @@ use std::sync::Arc;
 
 use mm_mailbox::ports::PdfPages;
 
+#[cfg(all(feature = "pdf", target_os = "linux"))]
+mod confined;
+
 #[cfg(feature = "pdf")]
-pub use drawing::{Capped, MEMORY, TIME, child, decode, encode};
+pub use drawing::{Capped, MEMORY, TIME, UNCONFINED, child, decode, encode};
 
 /// What the server is started with to be the child that draws a PDF.
 pub const SUBCOMMAND: &str = "pdf-pages";
@@ -63,7 +68,7 @@ mod drawing {
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::io::{Read, Write};
     use std::path::PathBuf;
-    use std::process::{Child, Command, ExitCode, Stdio};
+    use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
     use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
     use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
     use std::time::{Duration, Instant};
@@ -204,9 +209,12 @@ mod drawing {
         rest.is_empty().then_some(Pages { pictures, count })
     }
 
+    /// The exit of a child that could not be confined (`confined`), and so drew nothing.
+    pub const UNCONFINED: u8 = 3;
+
     /// `mailmind-server pdf-pages`: a PDF on standard input, its first pages drawn on standard output, held to
     /// `MEMORY`; exit 1 for a PDF that won't draw. It refuses to draw where the program's allocator isn't `Capped`,
-    /// since then nothing holds it to the limit.
+    /// since then nothing holds it to the limit, and on Linux where it can't be confined (`UNCONFINED`).
     pub fn child() -> ExitCode {
         LIMIT.store(MEMORY, Ordering::Relaxed);
         let mut beyond: Vec<u8> = Vec::new();
@@ -218,6 +226,11 @@ mod drawing {
         let read = std::io::stdin().lock().take(PREVIEW_MAX_BYTES as u64 + 1).read_to_end(&mut data);
         if read.is_err() || data.len() > PREVIEW_MAX_BYTES {
             return ExitCode::FAILURE;
+        }
+        // Confined before a byte of the PDF is decoded, and with nothing left to read.
+        #[cfg(target_os = "linux")]
+        if super::confined::confine().is_err() {
+            return ExitCode::from(UNCONFINED);
         }
         let Some(pages) = pdf::render(&data) else { return ExitCode::FAILURE };
         let mut out = std::io::stdout().lock();
@@ -277,7 +290,10 @@ mod drawing {
                 let ended = waited(&mut child, self.time);
                 // A child stopped has let go of its pipes, so the threads end too.
                 let answer = reading.join().ok().flatten();
-                ended.then_some(answer).flatten()
+                if ended.and_then(|status| status.code()) == Some(i32::from(UNCONFINED)) {
+                    log::warning("preview", "a PDF was not drawn, as its child could not be confined", &[], None);
+                }
+                ended.filter(ExitStatus::success).and(answer)
             })?;
             if answer.len() as u64 > ANSWER_MAX {
                 return None;
@@ -320,23 +336,23 @@ mod drawing {
         }
     }
 
-    /// Whether the child ended well within `time`; past it, it is stopped.
-    fn waited(child: &mut Child, time: Duration) -> bool {
+    /// How the child ended, where it did within `time`; past it, it is stopped.
+    fn waited(child: &mut Child, time: Duration) -> Option<ExitStatus> {
         let deadline = Instant::now() + time;
         loop {
             match child.try_wait() {
-                Ok(Some(status)) => return status.success(),
+                Ok(Some(status)) => return Some(status),
                 Ok(None) if Instant::now() < deadline => std::thread::sleep(POLL),
                 Ok(None) => {
                     log::warning("preview", "a PDF took too long to draw, and was stopped", &[], Some("Timeout"));
                     let _ = child.kill();
                     let _ = child.wait();
-                    return false;
+                    return None;
                 }
                 Err(_) => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return false;
+                    return None;
                 }
             }
         }
