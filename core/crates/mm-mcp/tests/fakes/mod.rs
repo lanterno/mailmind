@@ -264,6 +264,8 @@ pub struct Desk {
     pub mail: Arc<Stored>,
     pub drafts: Mutex<BTreeMap<i64, OnDesk>>,
     pub changes: Mutex<BTreeMap<i64, Recorded>>,
+    /// The marks undone, each by the first number of its change and its message.
+    pub undone: Mutex<Vec<(i64, i64)>>,
     /// What saving, deleting, marking and filing are refused with.
     pub refusing: Mutex<Option<&'static str>>,
     /// Messages somebody else moves as a program files them, and those that can't be put back.
@@ -306,8 +308,19 @@ impl Desk {
         if changes[&id].kind == MARK {
             let its = changes.iter().filter(|(one, change)| **one == id || change.origin == Some(id));
             return Made::Marks(
-                its.filter_map(|(_, one)| one.mark.clone())
-                    .map(|mark| Marked { now: self.held(&mark), mark })
+                its.filter_map(|(number, one)| Some((*number, one.mark.clone()?)))
+                    .map(|(number, mark)| {
+                        let later = |gave: fn(&Mark) -> bool| {
+                            let mut since = changes.range(number + 1..).filter_map(|(_, one)| one.mark.as_ref());
+                            since.any(|one| one.message == mark.message && gave(one))
+                        };
+                        let undone = self.undone.lock().unwrap().contains(&(id, mark.message));
+                        let stands = (
+                            !undone && !later(|one| one.read.is_some()),
+                            !undone && !later(|one| one.starred.is_some()),
+                        );
+                        Marked { now: self.held(&mark), stands, mark }
+                    })
                     .collect(),
             );
         }
@@ -432,6 +445,11 @@ impl ChangeRecord for Desk {
             ids.push(id);
         }
         Ok(Some(ids))
+    }
+
+    fn undone(&self, id: i64, messages: &[i64]) -> Result<(), Fault> {
+        self.undone.lock().unwrap().extend(messages.iter().map(|message| (id, *message)));
+        Ok(())
     }
 
     fn not_made(&self, id: i64) -> Result<(), Fault> {

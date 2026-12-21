@@ -9,7 +9,8 @@
 //! between, and nothing of what the draft says is kept in the record.
 //!
 //! A message marked is recorded with the flags it was given, and only those it didn't have. What undoing would put back
-//! is read from the message as it is: a flag that is another by then was changed by somebody else, and stays.
+//! is read from the message as it is: a flag that is another by then was changed by somebody else, and stays. A mark
+//! undone, or made again by a later change, is over: the same flag seen on the message since isn't this change's.
 //!
 //! A message filed is moved by a command of the mailbox's own, which carries the change's key as a draft does. What can
 //! be put back is read from that command: not a message that went somewhere else since.
@@ -326,7 +327,13 @@ impl Changes {
         match change.made {
             Made::Draft(Some(draft)) => hands.drafts.discard(draft.id, draft.version),
             Made::Draft(None) => Ok(()),
-            Made::Marks(marks) => hands.marks.mark(&marks.iter().filter_map(back).collect::<Vec<_>>()),
+            Made::Marks(marks) => {
+                hands.marks.mark(&marks.iter().filter_map(back).collect::<Vec<_>>())?;
+                // One on its way out isn't put back yet, and is still to undo once it has arrived.
+                let here = |one: &&Marked| one.now.as_ref().is_some_and(|now| !now.leaving);
+                let over: Vec<i64> = marks.iter().filter(here).map(|one| one.mark.message).collect();
+                Ok(self.record.undone(id, &over)?)
+            }
             Made::Moves { each, .. } => {
                 let commands: Vec<i64> = each.iter().filter_map(|one| one.command).collect();
                 let back = hands.moves.back(&commands)?;
@@ -350,12 +357,13 @@ impl Changes {
     }
 }
 
-/// What puts a message back as it was before it was marked: each flag still as the program left it. None where nothing
-/// is, and for a message on its way out, whose move would be in the way.
+/// What puts a message back as it was before it was marked: each flag that stands and is still as the program left it.
+/// None where nothing is, and for a message on its way out, whose move would be in the way.
 fn back(marked: &Marked) -> Option<Mark> {
     let now = marked.now.as_ref().filter(|now| !now.leaving)?;
-    let read = marked.mark.read.filter(|read| *read == now.read).map(|read| !read);
-    let starred = marked.mark.starred.filter(|starred| *starred == now.starred).map(|starred| !starred);
+    let (reads, stars) = marked.stands;
+    let read = marked.mark.read.filter(|read| reads && *read == now.read).map(|read| !read);
+    let starred = marked.mark.starred.filter(|starred| stars && *starred == now.starred).map(|starred| !starred);
     (read.is_some() || starred.is_some()).then(|| Mark { read, starred, ..marked.mark.clone() })
 }
 

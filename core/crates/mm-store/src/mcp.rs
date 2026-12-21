@@ -386,13 +386,24 @@ fn draft_now(r: &Row<'_>) -> rusqlite::Result<Option<DraftNow>> {
     }))
 }
 
+/// Whether the flag in `column` that the change `c` gave its message is still that change's (`Marked::stands`).
+fn stands(column: &str) -> String {
+    format!(
+        "c.undone IS NULL AND NOT EXISTS (SELECT 1 FROM program_changes l WHERE l.message_key=c.message_key \
+         AND l.account=c.account AND l.id>c.id AND l.{column} IS NOT NULL)"
+    )
+}
+
 /// The messages marked under the change numbered `first`, each as the copy that stands for it is now.
 fn marked(c: &Connection, first: i64) -> rusqlite::Result<Vec<Marked>> {
     let sql = format!(
-        "SELECT c.account, c.message_key, c.seen AS made_seen, c.flagged AS made_flagged, m.pk, m.seen, m.flagged, \
-         m.pending_removal, m.subject FROM program_changes c LEFT JOIN messages m ON m.pk = (SELECT pk FROM messages \
-         WHERE message_key=c.message_key AND account=c.account ORDER BY {COPY_ORDER} LIMIT 1) \
-         WHERE (c.id=?1 OR c.origin=?1) AND c.message_key IS NOT NULL ORDER BY c.id"
+        "SELECT c.account, c.message_key, c.seen AS made_seen, c.flagged AS made_flagged, {} AS seen_stands, \
+         {} AS flagged_stands, m.pk, m.seen, m.flagged, m.pending_removal, m.subject FROM program_changes c \
+         LEFT JOIN messages m ON m.pk = (SELECT pk FROM messages WHERE message_key=c.message_key \
+         AND account=c.account ORDER BY {COPY_ORDER} LIMIT 1) \
+         WHERE (c.id=?1 OR c.origin=?1) AND c.message_key IS NOT NULL ORDER BY c.id",
+        stands("seen"),
+        stands("flagged")
     );
     c.prepare_cached(&sql)?
         .query_map([first], |r| {
@@ -412,7 +423,7 @@ fn marked(c: &Connection, first: i64) -> rusqlite::Result<Vec<Marked>> {
                 read: on("made_seen")?,
                 starred: on("made_flagged")?,
             };
-            Ok(Marked { mark, now })
+            Ok(Marked { mark, stands: (r.get("seen_stands")?, r.get("flagged_stands")?), now })
         })?
         .collect()
 }
@@ -546,6 +557,14 @@ impl ChangeRecord for McpRecords {
                 )?;
             }
             Ok(())
+        })
+    }
+
+    fn undone(&self, id: i64, messages: &[i64]) -> Result<(), Fault> {
+        self.database.write(|c| {
+            let mut over =
+                c.prepare_cached("UPDATE program_changes SET undone=1 WHERE (id=?1 OR origin=?1) AND message_key=?2")?;
+            messages.iter().try_for_each(|key| over.execute([id, *key]).map(drop))
         })
     }
 

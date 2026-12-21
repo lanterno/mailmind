@@ -148,7 +148,8 @@ and a program's model may have followed words it found in your mail, so let one 
   listed, and one in an account it doesn't read is answered as one that isn't there.
 - **You can undo it for a day,** in Settings › Programs, where the messages of one account that a request marked are one
   line. Undo puts back only what is still as the program left it: what you marked again since stays as you have it, and
-  a message moved since is marked back where it is now. ⌘Z never does it, as with drafts.
+  a message moved since is marked back where it is now. What was undone, or marked again by a later request, is no
+  longer that line's to undo, however the message is marked after. ⌘Z never does it, as with drafts.
 - **The same 200 changes an hour,** drafts and marks together, and each message marked is one. A request that
   would pass it is refused whole, with nothing marked.
 

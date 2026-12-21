@@ -74,7 +74,15 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration::new(55, m55_program_changes),
     Migration::new(56, m56_program_marks),
     Migration::new(57, m57_program_moves),
+    Migration::new(58, m58_program_marks_undone),
 ];
+
+/// Migration 58: whether the person undid a mark, which its flag can't say: the message may be marked so again since.
+/// The index finds the later marks of one message.
+fn m58_program_marks_undone(c: &Connection) -> rusqlite::Result<()> {
+    add_column(c, "program_changes", "undone INTEGER")?;
+    c.execute_batch("CREATE INDEX IF NOT EXISTS program_changes_message ON program_changes(message_key);")
+}
 
 /// Migration 57: a message a program filed, by its key and its Message-ID, which finds the command that moved it, and
 /// the folder it went to as a person reads its name, null for one it archived.

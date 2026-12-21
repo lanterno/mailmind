@@ -296,6 +296,9 @@ pub struct NewChange<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Marked {
     pub mark: Mark,
+    /// Which of its flags are still this change's to answer for, read then starred: neither was undone here, nor given
+    /// to the message again by a later change.
+    pub stands: (bool, bool),
     pub now: Option<Held>,
 }
 
@@ -357,6 +360,9 @@ pub trait ChangeRecord: Send + Sync + fmt::Debug {
     ) -> Result<Option<Vec<i64>>, Fault>;
     /// The change numbered `id` wasn't made: its record goes, unless a draft carries it after all.
     fn not_made(&self, id: i64) -> Result<(), Fault>;
+    /// The marks these `messages` had of the change whose first is numbered `id` were undone: none of them stands any
+    /// more.
+    fn undone(&self, id: i64, messages: &[i64]) -> Result<(), Fault>;
     /// The draft `id`, where `program` wrote it and it is there.
     fn draft(&self, program: &str, id: i64) -> Result<Option<DraftNow>, Fault>;
     /// The newest `most` changes since `oldest`, the newest first.
