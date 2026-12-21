@@ -79,6 +79,12 @@ def test_one_session_too_many_ends_the_oldest(webmail):
     assert browsers[1].get("/api/accounts").status == 200
 
 
+def signed_out(webmail):
+    """Whether the liveness check has said it signed someone out."""
+    with open(webmail.log_path, encoding="utf-8", errors="replace") as log:
+        return "people were signed out" in log.read()
+
+
 def test_someone_the_provider_disables_is_signed_out_with_their_stream_and_their_app_closed(webmail):
     webmail.sign_in(ADA)
     bob = signed_in(webmail, BOB)
@@ -99,12 +105,14 @@ def test_someone_the_provider_disables_is_signed_out_with_their_stream_and_their
     assert time.monotonic() < deadline
     assert webmail.get("/api/accounts").status == 401
     assert bob.get("/api/accounts").status == 200, "bob is still let in"
-    with open(webmail.log_path, encoding="utf-8", errors="replace") as log:
-        assert "people were signed out" in log.read(), "the front ended her"
-    # Her App is closed just after her stream ends; bob's stays open.
+    # Her App is closed just after her stream ends; bob's stays open. The round says how many it signed out once it
+    # has closed her App, so its line comes after.
     while (open_apps := webmail.open_apps()) != 1 and time.monotonic() < deadline + 10:
         time.sleep(0.1)
     assert open_apps == 1, "her App was closed and bob's was not"
+    while not signed_out(webmail) and time.monotonic() < deadline + 10:
+        time.sleep(0.1)
+    assert signed_out(webmail), "the front ended her"
     # While she is disabled she can't sign in; once she is let in again her App opens again over what she kept.
     assert webmail.sign_in(ADA).status == 401
     webmail.provider.enable(ADA)
