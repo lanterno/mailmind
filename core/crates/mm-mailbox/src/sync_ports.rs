@@ -107,6 +107,17 @@ pub struct FlagRow {
     pub flags: [i64; 5],
 }
 
+/// A copy as a sync stored it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stored {
+    pub pk: i64,
+    /// Threading has yet to hear of it.
+    pub threads: bool,
+    /// It was stored here before, under the same UID: what Undo read back is, which the folder's next sync reads again
+    /// as its UID is above the watermark.
+    pub again: bool,
+}
+
 /// The rows the store keeps for a sync. Each call is one transaction: none stays open across a network call.
 pub trait SyncStore: Send + Sync + fmt::Debug {
     fn folder_state(&self, account: &str, folder: &str) -> Result<FolderState, Fault>;
@@ -115,19 +126,18 @@ pub trait SyncStore: Send + Sync + fmt::Debug {
     fn reset_folder(&self, account: &str, folder: &str, now: i64) -> Result<(), Fault>;
     fn set_uidvalidity(&self, account: &str, folder: &str, uidvalidity: u32) -> Result<(), Fault>;
     /// Store one message, its flags, its way out of a list, its recipients, its labels, its headers and the body read
-    /// whole, and index it for search. Its pk, and whether threading has yet to hear of it.
-    fn store_copy(&self, account: &SyncAccount, folder: &str, message: &Incoming) -> Result<(i64, bool), Fault>;
+    /// whole, and index it for search.
+    fn store_copy(&self, account: &SyncAccount, folder: &str, message: &Incoming) -> Result<Stored, Fault>;
     /// Store each of `messages` as `store_copy` does, and where the sync got to, all in one transaction: so a step is
-    /// one write to the disk, and a sync that stops goes on from the last step stored. Each one's pk and whether
-    /// threading has yet to hear of it, or None when the folder no longer holds what `place` says it must, and
-    /// nothing was stored.
+    /// one write to the disk, and a sync that stops goes on from the last step stored. None when the folder no longer
+    /// holds what `place` says it must, and nothing was stored.
     fn store_step(
         &self,
         account: &SyncAccount,
         folder: &str,
         messages: &[Incoming],
         place: &Place,
-    ) -> Result<Option<Vec<(i64, bool)>>, Fault>;
+    ) -> Result<Option<Vec<Stored>>, Fault>;
     /// Each folder whose first scan has older mail still to read: its account, its name and the lowest UID read.
     fn reading_older(&self) -> Result<Vec<(String, String, u32)>, Fault>;
     /// The rows to compare with the server's flags, those of `uids` or with None the `newest`, and the Message-IDs

@@ -46,7 +46,7 @@ use crate::session::{
 };
 use crate::sync_plan::{self, FLAG_REFRESH, OLDER_FLAG_REFRESH, Scan, Step};
 use crate::sync_ports::{
-    Classifier, Envelope, Events, FlagRow, Incoming, MailboxEvent, Place, SyncAccount, SyncAccounts, SyncStore,
+    Classifier, Envelope, Events, FlagRow, Incoming, MailboxEvent, Place, Stored, SyncAccount, SyncAccounts, SyncStore,
 };
 
 const TAG: &str = "ingest";
@@ -109,7 +109,9 @@ pub struct Synced {
     /// How many messages it stored, not junk and junk.
     pub kept: usize,
     pub junk: usize,
-    /// The newest UID it kept, junk aside, 0 for none: the message new-mail names.
+    /// How many of those kept aren't new mail, as they were stored here before (`Stored::again`).
+    pub again: usize,
+    /// The newest UID it kept that is new, junk aside, 0 for none: the message new-mail names.
     pub newest_kept: u32,
     /// It read the folder afresh, a first scan or one the server renumbered: what it stored was there before, so it
     /// isn't new mail.
@@ -352,14 +354,13 @@ impl Ingest {
         let mut synced = Synced { afresh: plan.whole && plan.scan != Scan::Whole, ..Synced::default() };
         let mut stored = Vec::new();
         for step in &steps {
-            let Some((kept, junk, newest_kept)) =
-                self.store_step(&mut *s.0, &acct, pass, step, &mut stored, &flight)?
-            else {
+            let Some(came) = self.store_step(&mut *s.0, &acct, pass, step, &mut stored, &flight)? else {
                 break;
             };
-            synced.kept += kept;
-            synced.junk += junk;
-            synced.newest_kept = synced.newest_kept.max(newest_kept);
+            synced.kept += came.kept;
+            synced.junk += came.junk;
+            synced.again += came.again;
+            synced.newest_kept = synced.newest_kept.max(came.newest_kept);
         }
         let leaves = steps.last().and_then(|step| step.leaves);
         if let Some(Scan::Down(_)) = leaves {
@@ -420,7 +421,7 @@ impl Ingest {
         let mut reached = None;
         for step in sync_plan::older_steps(floor, &below, chunks) {
             let mut stored = Vec::new();
-            let Some((kept, junk, _)) = self.store_step(&mut *s.0, &acct, pass, &step, &mut stored, &flight)? else {
+            let Some(came) = self.store_step(&mut *s.0, &acct, pass, &step, &mut stored, &flight)? else {
                 return Ok(None);
             };
             self.store.settle(&acct.email, folder, None, &stored, &self.now(), !self.read_only)?;
@@ -430,7 +431,7 @@ impl Ingest {
                 _ => None,
             };
             heard(reached);
-            let data = json!({"account": acct.email, "folder": folder, "ok": true, "new": kept + junk});
+            let data = json!({"account": acct.email, "folder": folder, "ok": true, "new": came.kept + came.junk});
             self.events.publish(MailboxEvent::Page { topic: Topic::FolderSynced, data });
         }
         Ok(reached)
@@ -479,9 +480,9 @@ impl Ingest {
         let mut stored = Vec::new();
         for row in &fetched {
             going_on(&flight)?;
-            let (pk, threads) = self.store.store_copy(&acct, folder, row)?;
-            if threads {
-                stored.push(pk);
+            let copy = self.store.store_copy(&acct, folder, row)?;
+            if copy.threads {
+                stored.push(copy.pk);
             }
         }
         self.store.settle(&acct.email, folder, None, &stored, &self.now(), !self.read_only)?;
@@ -605,9 +606,8 @@ impl Ingest {
     }
 
     /// Store one step of a pass, junk kept as a badge, in one transaction with where it leaves the folder; `stored`
-    /// gets what threading has yet to hear of. (not junk, junk, the newest UID kept, junk aside), or None when the
-    /// folder was read afresh meanwhile and the step gave way. Its account removed (`flight` stopped), it stores
-    /// nothing more.
+    /// gets what threading has yet to hear of. What it came to, or None when the folder was read afresh meanwhile and
+    /// the step gave way. Its account removed (`flight` stopped), it stores nothing more.
     fn store_step(
         &self,
         s: &mut dyn MailServer,
@@ -616,14 +616,12 @@ impl Ingest {
         step: &Step,
         stored: &mut Vec<i64>,
         flight: &Flight<'_>,
-    ) -> Result<Option<(usize, usize, u32)>, SyncError> {
+    ) -> Result<Option<Synced>, SyncError> {
         // A read-only process asks nothing of a server, and a mark kept here alone the same sync's read of the flags
         // would take back: the filters speak only in a full one.
         let filters = self.arrivals.get().filter(|_| pass.arriving && !self.read_only);
         let fetched = self.fetch(s, acct, &step.uids, pass)?;
         going_on(flight)?;
-        let junk = fetched.iter().filter(|f| f.verdict.is_junk).count();
-        let newest_kept = fetched.iter().filter(|f| !f.verdict.is_junk).map(|f| f.uid).max().unwrap_or(0);
         let news: Vec<bool> = match filters {
             Some(_) => fetched
                 .iter()
@@ -632,9 +630,16 @@ impl Ingest {
             None => vec![false; fetched.len()],
         };
         let place = Place { watermark: step.watermark, leaves: step.leaves, holds: step.holds, when: self.now() };
-        let Some(pks) = self.store.store_step(acct, pass.folder, &fetched, &place)? else { return Ok(None) };
+        let Some(copies) = self.store.store_step(acct, pass.folder, &fetched, &place)? else { return Ok(None) };
+        let mut came = Synced::default();
         let mut queued = false;
-        for ((pk, threads), news) in pks.into_iter().zip(news) {
+        for ((Stored { pk, threads, again }, news), one) in copies.into_iter().zip(news).zip(&fetched) {
+            if one.verdict.is_junk {
+                came.junk += 1;
+            } else {
+                came.kept += 1;
+                if again { came.again += 1 } else { came.newest_kept = came.newest_kept.max(one.uid) }
+            }
             if threads {
                 stored.push(pk);
             }
@@ -648,7 +653,7 @@ impl Ingest {
         if let Some(filters) = filters.filter(|_| queued) {
             filters.flags_queued();
         }
-        Ok(Some((fetched.len() - junk, junk, newest_kept)))
+        Ok(Some(came))
     }
 
     /// Read the flags of the folder's mail again and store what changed, so mail read, starred or answered in

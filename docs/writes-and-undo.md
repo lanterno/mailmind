@@ -180,6 +180,9 @@
   none ("0 new") and publishes no `new-mail`, so no badge or notification follows, only `sync-done`. So a list open as
   it runs doesn't wait for `new-mail`: the page reads its lists again on a `sync-done` that stored any mail (`kept`
   or `junk`), and the Mac app on every `sync-done`; both on each `folder-synced` that read its folder.
+- Mail an Undo puts back is no new mail either. Undo reads it back at once (`Ingest::ingest_messages`), and as its server
+  gave it a new UID, the Inbox's next sync reads it again, finds that copy stored (`Stored::again`) and leaves it out of
+  `new-mail`, so no client says "1 new" of it.
 - A UID says when a message joined the folder, not how new it is: Proton Bridge, when it is first set up, numbers the mail
   it finds from the newest back, so a folder's highest UIDs are its oldest mail. So a scan cut to the newest N
   (`Ingest::newest`) goes by when the server says each arrived: `SEARCH SINCE` over a range that widens

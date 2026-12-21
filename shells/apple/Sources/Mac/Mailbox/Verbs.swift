@@ -303,12 +303,9 @@ extension Mailbox {
         reopens = nil
         reopensWindow = nil
         var undone = false
-        let answered = undoing?()
-        var answer: API.Undone?
-        defer { answered?(answer) }
         do {
             let done = try await calls.post(API.Post.Undo.self, .init())
-            answer = done
+            afterUndo?()
             if let failed = done.failed, failed > 0, let waiting = done.waitingForFullRun, waiting > 0 {
                 // Read only kept them for a full run: ⌘Z again would only be refused.
                 say(ReadOnlyWords.undoWaits(failed: failed, waiting: waiting))

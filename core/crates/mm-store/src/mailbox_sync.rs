@@ -11,7 +11,7 @@ use mm_content::mime::Fields;
 use mm_kernel::errors::Fault;
 use mm_kernel::identity;
 use mm_mailbox::sync_plan::{COLUMNS, DOWN_TO, Scan, still_to_say};
-use mm_mailbox::sync_ports::{FlagRow, FolderState, Incoming, Place, SyncAccount, SyncStore};
+use mm_mailbox::sync_ports::{FlagRow, FolderState, Incoming, Place, Stored, SyncAccount, SyncStore};
 use mm_mailbox::threading::{StoredCopy, Threader};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
@@ -123,9 +123,11 @@ fn upsert(c: &Connection, account: &SyncAccount, folder: &str, m: &Incoming) -> 
 }
 
 /// Store one message, its flags, its way out of a list, its recipients, its labels, its headers and the body read
-/// whole, and index it for search: its pk, and whether threading has yet to hear of it. The caller's transaction holds
-/// it.
-fn store_one(c: &Connection, account: &SyncAccount, folder: &str, m: &Incoming) -> rusqlite::Result<(i64, bool)> {
+/// whole, and index it for search. The caller's transaction holds it.
+fn store_one(c: &Connection, account: &SyncAccount, folder: &str, m: &Incoming) -> rusqlite::Result<Stored> {
+    let again = c
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM messages WHERE account=? AND folder=? AND uid=?)")?
+        .query_row(params![account.email, folder, m.uid], |r| r.get(0))?;
     let pk = upsert(c, account, folder, m)?;
     set_flags(c, pk, &m.flags)?;
     show_waiting_flags(c, pk, &account.email, folder, &m.fields.message_id)?;
@@ -160,7 +162,7 @@ fn store_one(c: &Connection, account: &SyncAccount, folder: &str, m: &Incoming) 
         Some(body) => crate::mailbox::keep_body(c, pk, body)?,
         None => index_message(c, pk)?,
     }
-    Ok((pk, threads))
+    Ok(Stored { pk, threads, again })
 }
 
 fn set_flags(c: &Connection, pk: i64, flags: &[i64; 5]) -> rusqlite::Result<()> {
@@ -620,7 +622,7 @@ impl SyncStore for Database {
         })
     }
 
-    fn store_copy(&self, account: &SyncAccount, folder: &str, m: &Incoming) -> Result<(i64, bool), Fault> {
+    fn store_copy(&self, account: &SyncAccount, folder: &str, m: &Incoming) -> Result<Stored, Fault> {
         self.write(|c| store_one(c, account, folder, m))
     }
 
@@ -630,7 +632,7 @@ impl SyncStore for Database {
         folder: &str,
         messages: &[Incoming],
         place: &Place,
-    ) -> Result<Option<Vec<(i64, bool)>>, Fault> {
+    ) -> Result<Option<Vec<Stored>>, Fault> {
         self.write(|c| {
             if let Some(holds) = place.holds {
                 let now: Option<String> = c

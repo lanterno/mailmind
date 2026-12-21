@@ -152,9 +152,8 @@ final class Mailbox {
     /// The sentence being turned into a search now, if one is; and the search left before its translation came.
     @ObservationIgnored var translating: (@MainActor () -> String?)?
     @ObservationIgnored var stopsTranslating: (() -> Void)?
-    /// The desk's: an Undo is asked, and what it does once answered with what it put back, or nil when it failed, so
-    /// mail an Undo puts back in an Inbox is never said to be new (`SinceLooked.undone`).
-    @ObservationIgnored var undoing: (@MainActor () -> @MainActor (API.Undone?) -> Void)?
+    /// The desk's: what it reads again once an Undo is answered.
+    @ObservationIgnored var afterUndo: (@MainActor () -> Void)?
     /// The desk's: mail a verb sent away from where it was, so the gate whose card shows it reads its queue again.
     @ObservationIgnored var wentAway: (@MainActor ([MailCopy]) -> Void)?
     /// The desk's: read the brief's tallies again, which the rail and the brief's line over the Inbox count.
@@ -200,7 +199,7 @@ final class Mailbox {
         keepsLiteral = nil
         translating = nil
         stopsTranslating = nil
-        undoing = nil
+        afterUndo = nil
         wentAway = nil
         rereadsTallies = nil
         inDesk = nil

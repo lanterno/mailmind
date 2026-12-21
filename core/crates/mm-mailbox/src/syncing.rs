@@ -395,7 +395,8 @@ impl Syncing {
                     // the background's next round, minutes on.
                     self.around.older_to_read();
                 }
-                let new = if synced.afresh { 0 } else { synced.kept };
+                // What an Undo put back is the person's own doing, not mail that came.
+                let new = if synced.afresh { 0 } else { synced.kept - synced.again };
                 if synced.afresh {
                     // How far it got, said only where the rest will be read.
                     let reading = synced.reading.filter(|_| self.around.older_to_read());

@@ -16,8 +16,8 @@ use mm_mailbox::roles::Folder;
 use mm_mailbox::session::{Headers, Landed, MailServer, MailServers, Search, Selected, ServerError};
 use mm_mailbox::sync_plan::Scan;
 use mm_mailbox::sync_ports::{
-    Classifier, Envelope, Events, FlagRow, FolderState, Incoming, MailboxEvent, Place, SyncAccount, SyncAccounts,
-    SyncStore, Verdict,
+    Classifier, Envelope, Events, FlagRow, FolderState, Incoming, MailboxEvent, Place, Stored, SyncAccount,
+    SyncAccounts, SyncStore, Verdict,
 };
 
 const ADA: &str = "ada@example.test";
@@ -126,7 +126,7 @@ impl SyncStore for World {
     fn set_uidvalidity(&self, _: &str, _: &str, _: u32) -> Result<(), Fault> {
         Ok(())
     }
-    fn store_copy(&self, _: &SyncAccount, _: &str, _: &Incoming) -> Result<(i64, bool), Fault> {
+    fn store_copy(&self, _: &SyncAccount, _: &str, _: &Incoming) -> Result<Stored, Fault> {
         unreachable!()
     }
     fn store_step(
@@ -135,7 +135,7 @@ impl SyncStore for World {
         _: &str,
         messages: &[Incoming],
         _: &Place,
-    ) -> Result<Option<Vec<(i64, bool)>>, Fault> {
+    ) -> Result<Option<Vec<Stored>>, Fault> {
         assert!(messages.is_empty(), "no new mail");
         Ok(Some(Vec::new()))
     }

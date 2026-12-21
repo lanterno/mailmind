@@ -191,7 +191,7 @@ final class Desk {
             // A row's snooze button asks when, as the row's menu does.
             mailbox.snoozes = { rows in self?.askWhen(rows.map(MailCopy.init)) }
             mailbox.opensBrief = { self?.openBrief(deliberately: $0) }
-            mailbox.undoing = { self?.undoing() ?? { _ in } }
+            mailbox.afterUndo = { self?.undoAnswered() }
             mailbox.wentAway = { self?.wentAway($0) }
             mailbox.rereadsTallies = { self?.brief.reread() }
             mailbox.inDesk = { view in self.map { AnyView(view.environment($0)) } ?? view }
@@ -418,12 +418,9 @@ final class Desk {
     /// The last action taken back, as the page's Undo does it (`/api/undo`).
     func undo() async {
         guard let routes = link.routes else { return }
-        let answered = undoing()
-        var answer: API.Undone?
-        defer { answered(answer) }
         do {
             let undone = try await routes.post(API.Post.Undo.self, .init())
-            answer = undone
+            self.undoAnswered()
             if let failed = undone.failed, failed > 0, let waiting = undone.waitingForFullRun, waiting > 0 {
                 notices.say(ReadOnlyWords.undoWaits(failed: failed, waiting: waiting))
             } else if let failed = undone.failed, failed > 0 {
@@ -441,18 +438,10 @@ final class Desk {
         readAgain()
     }
 
-    /// An Undo is asked, from the mailbox's toast or the desk's notice: what it puts back in an Inbox is never new
-    /// mail, so the pill leaves it out. Curate, open, reads its senders and rules again once it lands, as a cleanup
-    /// undone floods the Inbox again.
-    func undoing() -> @MainActor (API.Undone?) -> Void {
-        since.undoing()
-        return { [weak self] done in
-            guard let self else { return }
-            since.undone(account: done?.account, folder: done?.folder, count: done.map { $0.reversed ?? 1 } ?? 0)
-            if done != nil, case .curate? = sheet {
-                Task { await self.curate.load() }
-            }
-        }
+    /// An Undo was answered, asked from the mailbox's toast or the desk's notice: Curate, open, reads its senders and
+    /// rules again, as a cleanup undone floods the Inbox again.
+    func undoAnswered() {
+        if case .curate? = sheet { Task { await curate.load() } }
     }
 
     // MARK: Screeners

@@ -22,7 +22,7 @@ use mm_mailbox::ports::{Accounts, MailSession, MailSessions, SessionError, Store
 use mm_mailbox::session::{MailServer, MailServers, ServerError};
 use mm_mailbox::sync_plan::Scan;
 use mm_mailbox::sync_ports::{
-    AroundSync, Classifier, Envelope, Events, FlagRow, FolderState, Incoming, MailboxEvent, Place, SyncAccount,
+    AroundSync, Classifier, Envelope, Events, FlagRow, FolderState, Incoming, MailboxEvent, Place, Stored, SyncAccount,
     SyncAccounts, SyncStore, Verdict,
 };
 use mm_mailbox::syncing::{AccountSync, Syncing, SyncingParts};
@@ -108,16 +108,10 @@ impl SyncStore for World {
     fn set_uidvalidity(&self, _: &str, _: &str, _: u32) -> Result<(), Fault> {
         unreachable!()
     }
-    fn store_copy(&self, _: &SyncAccount, _: &str, _: &Incoming) -> Result<(i64, bool), Fault> {
+    fn store_copy(&self, _: &SyncAccount, _: &str, _: &Incoming) -> Result<Stored, Fault> {
         unreachable!()
     }
-    fn store_step(
-        &self,
-        _: &SyncAccount,
-        _: &str,
-        _: &[Incoming],
-        _: &Place,
-    ) -> Result<Option<Vec<(i64, bool)>>, Fault> {
+    fn store_step(&self, _: &SyncAccount, _: &str, _: &[Incoming], _: &Place) -> Result<Option<Vec<Stored>>, Fault> {
         unreachable!()
     }
     fn reading_older(&self) -> Result<Vec<(String, String, u32)>, Fault> {

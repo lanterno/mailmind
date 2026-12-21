@@ -81,7 +81,7 @@ fn stored(database: &Database, uid: u32, flags: [i64; 5]) -> i64 {
         snippet: "Shall we say noon?".to_owned(),
         body: None,
     };
-    database.store_copy(&ada(), "INBOX", &incoming).unwrap().0
+    database.store_copy(&ada(), "INBOX", &incoming).unwrap().pk
 }
 
 fn fits(database: &Database, pk: i64, q: &str) -> bool {
