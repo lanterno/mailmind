@@ -448,6 +448,11 @@ final class AppStatus {
 
     // MARK: Listening
 
+    /// Goes up with each event after which what programs changed may stand another way, or be more: a draft saved, a
+    /// message marked or moved, by one of them or by the person. The Programs place reads it again.
+    private(set) var programChangesHeard = 0
+    static let touchesProgramChanges: Set<String> = ["outbox", "commands-changed", "undo-done", "flags-changed", "reconcile"]
+
     private func listen(to core: Core) {
         listening = Task { [weak self] in
             guard let events = try? await core.events() else { return }
@@ -463,6 +468,7 @@ final class AppStatus {
     /// how its sync stands, which nothing else says: the pill reads it, trying again or can't connect, within moments.
     /// Summaries landing (`summarized`) change how many wait for one and what today cost, which Settings' AI says.
     func heard(_ event: CoreEvent) async {
+        if Self.touchesProgramChanges.contains(event.name) { programChangesHeard += 1 }
         switch event.name {
         case "sync-done", "folder-synced", "sync-trouble":
             digestAgain()

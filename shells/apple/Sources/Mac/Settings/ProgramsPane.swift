@@ -294,6 +294,12 @@ struct ProgramsPane: View {
             await programs.read(routes: core)
             await programs.readChanges(routes: core)
         }
+        // A program goes on changing mail while the place is open, a burst of events one read.
+        .task(id: status.programChangesHeard) {
+            guard status.programChangesHeard > 0, let core = status.core else { return }
+            do { try await AppSeams.clock.sleep(for: .milliseconds(400)) } catch { return }
+            await programs.readChanges(routes: core)
+        }
         .onChange(of: programs.state?.port) { _, now in port = now.map { String($0) } ?? "" }
         // While another program has the port, look again for as long as the place is open.
         .task(id: programs.waiting) {
