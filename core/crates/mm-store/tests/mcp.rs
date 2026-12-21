@@ -451,7 +451,7 @@ fn messages_marked_at_once_are_one_change_of_each_account_with_each_message_as_i
     assert_eq!(seen, [(later, ADA), (ids[0], ADA), (ids[1], BOB)], "the newest first, by the last of each");
     assert_eq!(listed[0].made, Made::Draft(None));
     let held = |read, leaving| Some(Held { read, starred: false, leaving, subject: Some("Quokka".to_owned()) });
-    let marked = |at: usize, now| Marked { mark: its[at].clone(), now };
+    let marked = |at: usize, now| Marked { mark: its[at].clone(), stands: (true, true), now };
     assert_eq!(
         listed[1].made,
         Made::Marks(vec![marked(0, held(true, false)), marked(2, held(false, true)), marked(3, None)])
@@ -464,6 +464,26 @@ fn messages_marked_at_once_are_one_change_of_each_account_with_each_message_as_i
     // An account gone takes what was marked in it, and no other's.
     world.run("DELETE FROM program_changes WHERE account='bob@example.test'");
     assert_eq!(world.records.changes("2026-11-01", 10).unwrap().len(), 2);
+}
+
+#[test]
+fn a_mark_undone_or_made_again_by_a_later_change_stands_no_more() {
+    let world = world();
+    let its = [mark(ADA, 1, Some(true), Some(true)), mark(ADA, 2, Some(true), None)];
+    let first = world.marks(&its, "2026-11-02")[0];
+    let stands = |id: i64| match world.records.numbered(id).unwrap().unwrap().made {
+        Made::Marks(marks) => marks.iter().map(|one| one.stands).collect::<Vec<_>>(),
+        made => panic!("{made:?} is no marks"),
+    };
+    assert_eq!(stands(first), [(true, true), (true, true)]);
+    // Bob's message is another, whatever its number says.
+    world.marks(&[mark(BOB, 1, Some(true), Some(true))], "2026-11-02");
+    let again = world.marks(&[mark(ADA, 1, None, Some(true))], "2026-11-03")[0];
+    assert_eq!((stands(first), stands(again)), (vec![(true, false), (true, true)], vec![(true, true)]));
+    world.records.undone(first, &[1]).unwrap();
+    assert_eq!((stands(first), stands(again)), (vec![(false, false), (true, true)], vec![(true, true)]));
+    world.records.undone(first, &[2]).unwrap();
+    assert_eq!(stands(first), [(false, false), (false, false)]);
 }
 
 #[test]

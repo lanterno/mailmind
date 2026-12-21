@@ -597,6 +597,24 @@ final class StatusHearsTests: XCTestCase {
         XCTAssertLessThan(server.asked(API.Get.Digest.path).count, step, "a read for the burst, not one a step")
     }
 
+    /// The Programs place reads what programs changed again as they, or the person, change mail: each of these events
+    /// says it may have, and a sync's or the AI's says nothing of it.
+    func testWhatMayChangeTheProgramsListIsHeard() async {
+        let server = Fixture.server(rows: [])
+        let status = AppStatus(newMail: NewMailAlerts(notifier: SystemNotifier.Silent(), isActive: { true },
+                                                      badge: { _ in }, announce: { _ in }))
+        status.wire = server.wire
+        for name in ["sync-done", "summarized", "folder-synced"] {
+            await status.heard(CoreEvent(id: "1", name: name, data: "{}"))
+        }
+        XCTAssertEqual(status.programChangesHeard, 0)
+        let telling = ["outbox", "commands-changed", "undo-done", "flags-changed", "reconcile"]
+        for (heard, name) in telling.enumerated() {
+            await status.heard(CoreEvent(id: "2", name: name, data: "{}"))
+            XCTAssertEqual(status.programChangesHeard, heard + 1, name)
+        }
+    }
+
     /// An account's server stops answering: the core says so (`sync-trouble`) and nothing else, no sync having ended.
     /// The status reads the digest again, and the pill says it is trying again within moments, not at the next sync.
     func testAServerThatDidntAnswerIsShownTryingAgainOnceTheCoreSaysSo() async {

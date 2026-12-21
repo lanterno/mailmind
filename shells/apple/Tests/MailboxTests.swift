@@ -506,6 +506,28 @@ final class MailboxVerbsTests: XCTestCase {
         XCTAssertNil(app.mailbox.toast)
     }
 
+    /// A program saved a draft, or a save the person made earlier reached the server: the Drafts on screen opens again,
+    /// since only an open reads its folder, where any other list hears the change in place.
+    func testADraftThatCameOpensTheDraftsOnScreenAgain() async {
+        let server = Fixture.server(grouped: false)
+        let app = await opened(server, place: .folder(account: Fixture.ada, folder: "Drafts"))
+        func opens() -> Int { server.asked(API.Post.ViewOpen.path).count }
+        func hears() -> Int { server.asked(API.Post.ViewChanged.path).count }
+        let first = opens()
+        app.heard(CoreEvent(id: "1", name: "reconcile",
+                            data: #"{"account": "ada@example.test", "folder": "Drafts", "pruned": 1}"#))
+        await until { opens() == first + 1 }
+        let heard = hears()
+        for data in [#"{"account": "ada@example.test", "folder": "INBOX", "pruned": 1}"#,
+                     #"{"account": "ada@example.test", "pruned": 1}"#] {
+            let was = hears()
+            app.heard(CoreEvent(id: "2", name: "reconcile", data: data))
+            await until { hears() > was }
+        }
+        XCTAssertEqual(hears(), heard + 2)
+        XCTAssertEqual(opens(), first + 1, "a change elsewhere reads no folder")
+    }
+
     func testAMoveOffersOnlyTheAccountsOwnFoldersThatTakeFiling() async throws {
         let server = Fixture.server()
         let app = await opened(server)

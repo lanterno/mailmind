@@ -355,6 +355,12 @@ fn a_port_another_program_has_is_refused_and_what_was_open_stays() {
     let state = asked(&host, "GET", "/api/programs", &Value::Null).1;
     assert_eq!((&state["open"], &state["port"]), (&json!(true), &json!(port)));
     assert!(sent(port, "GET /mcp", "", &json!({})).is_some());
+    // Nor is it waited for where the person turns the door on and chooses it at once.
+    post(&host, "/api/programs/door", &json!({"on": false}));
+    assert_eq!(refused(&host, "/api/programs/door", &json!({"on": true, "port": taken})).0, 409);
+    let state = asked(&host, "GET", "/api/programs", &Value::Null).1;
+    assert_eq!((&state["on"], &state["port"]), (&json!(false), &json!(port)));
+    post(&host, "/api/programs/door", &json!({"on": true}));
     let (status, said) = refused(&host, "/api/programs/door", &json!({"port": 80}));
     assert_eq!((status, said.as_str()), (400, "A port is a number from 1024 to 65535."));
     for body in [json!({"on": "yes"}), json!({"port": "one"})] {
@@ -368,6 +374,31 @@ fn a_port_another_program_has_is_refused_and_what_was_open_stays() {
     let open = || asked(&host, "GET", "/api/programs", &Value::Null).1["open"] == json!(true);
     assert!(!open());
     drop(theirs);
+    eventually("the door opens once its port is free", open);
+    assert!(sent(port, "GET /mcp", "", &json!({})).is_some());
+}
+
+#[test]
+fn turned_on_while_another_program_has_its_port_it_answers_once_that_one_lets_go() {
+    let folder = tempfile::tempdir().unwrap();
+    let host = opened(folder.path());
+    let theirs = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = theirs.local_addr().unwrap().port();
+    post(&host, "/api/programs/door", &json!({"port": port}));
+    for _ in 0..2 {
+        let state = post(&host, "/api/programs/door", &json!({"on": true}));
+        assert_eq!((&state["on"], &state["open"], &state["port"]), (&json!(true), &json!(false), &json!(port)));
+    }
+    // Off again, it tries no more.
+    post(&host, "/api/programs/door", &json!({"on": false}));
+    drop(theirs);
+    std::thread::sleep(Duration::from_secs(6));
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+
+    let theirs = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    post(&host, "/api/programs/door", &json!({"on": true}));
+    drop(theirs);
+    let open = || asked(&host, "GET", "/api/programs", &Value::Null).1["open"] == json!(true);
     eventually("the door opens once its port is free", open);
     assert!(sent(port, "GET /mcp", "", &json!({})).is_some());
 }

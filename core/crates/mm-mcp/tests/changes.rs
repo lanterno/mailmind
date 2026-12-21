@@ -267,10 +267,31 @@ fn undoing_marks_leaves_what_the_person_changed_since() {
     world.changes.undo(1).unwrap();
     assert_eq!(world.flags(4), (false, false));
 
+    // Undone, it stays so, whatever the message is marked since: here by the person.
+    world.touch(1, |one| one.seen = true);
+    assert_eq!(world.marked(), [(1, 4, Standing::Changed, false)]);
+    world.touch(1, |one| one.seen = false);
+
     world.mark(&[1], Some(true), None).unwrap();
     world.desk.mail.gone(1, 0);
     assert_eq!(world.marked()[0].2, Standing::Gone);
     assert_eq!(said(world.changes.undo(5).unwrap_err()), "Those messages are no longer there.");
+}
+
+#[test]
+fn a_flag_a_later_change_gave_again_is_that_changes_alone_to_undo() {
+    let world = world();
+    world.desk.mail.put(1, ADA);
+    world.mark(&[1], Some(true), Some(true)).unwrap();
+    // The person takes the star off, and the program puts it back.
+    world.touch(1, |one| one.flagged = false);
+    world.mark(&[1], None, Some(true)).unwrap();
+    assert_eq!(world.marked(), [(2, 1, Standing::Kept, true), (1, 1, Standing::Kept, true)]);
+    world.changes.undo(1).unwrap();
+    assert_eq!(world.flags(1), (false, true), "the star is the later change's");
+    world.mark(&[1], Some(true), None).unwrap();
+    let undoable = [(3, 1, Standing::Kept, true), (2, 1, Standing::Kept, true), (1, 1, Standing::Changed, false)];
+    assert_eq!(world.marked(), undoable);
 }
 
 #[test]

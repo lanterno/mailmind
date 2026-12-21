@@ -245,6 +245,34 @@ def test_new_mail_names_the_one_message_it_brought(app, world):
     s.close()
 
 
+def test_mail_an_undo_put_back_is_no_new_mail(app, world):
+    # Its server gives the message a new UID as it comes back, so the next sync reads it again. Alone it is no new mail,
+    # and beside mail that came it isn't counted, nor named though its UID is the higher.
+    copies = [world.copy(name) for name in ("ada-inbox-05-receipt.eml", "ada-inbox-04-ci.eml")]
+
+    def undone(copy):
+        assert app.post("/api/archive", copy).status == 200
+        app.settle()
+        assert app.post("/api/undo", {}).json["ok"]
+        app.settle()
+
+    s = Stream(app)
+    s.frame()
+    undone(copies[0])
+    app.post("/api/refresh", {})
+    app.settle()
+    came = world.server.deliver(w.ADA, "INBOX", w.variant("ada-inbox-05-receipt.eml", Message_ID="<came@example.test>"))
+    undone(copies[1])
+    app.post("/api/refresh", {})
+    said = []
+    while not said:
+        head, data = s.event().split("\n")[1:]
+        if head == "event: new-mail":
+            said.append(json.loads(data.removeprefix("data: ")))
+    assert said == [{"account": w.ADA, "folder": "INBOX", "count": 1, "uid": came}]
+    s.close()
+
+
 def test_new_mail_names_the_message_it_kept_not_a_newer_one_that_was_junk(app, world):
     # Junk stays in the Inbox with a badge, and isn't new mail: one message kept and a newer junk one in the same round
     # name the one kept.
