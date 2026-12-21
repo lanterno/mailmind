@@ -3,11 +3,13 @@
 //!
 //! The door is a socket on 127.0.0.1 that answers `/mcp` alone, through `mcp_door`, as a server answers it: no page and
 //! no route is there, so nothing a program sends it can reach what the app's own window does. It is open while the
-//! person has it on and the app runs. Where another program has the port as the app starts, the door is tried again
-//! every few seconds; where it has the port a person is choosing, the choice is refused and what was open stays so.
+//! person has it on and the app runs. Where another program has the port as the app starts, or as the person turns the
+//! door on, it is tried again every few seconds; where it has another port the person is choosing, the choice is refused
+//! and what was open stays so.
 //!
 //! Turning it off ends the connections it had too: a program that kept one open is answered no more.
 
+use std::io::ErrorKind;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
@@ -128,8 +130,7 @@ impl Programs {
         }
         let first = bound(choice.port).ok();
         if first.is_none() {
-            let port = choice.port.to_string();
-            log::warning(TAG, "programs can't be answered yet: port %(port)s is taken", &[(Field::Port, &port)], None);
+            waits(choice.port);
         }
         standing.listening = Some(self.listen(choice.port, first));
     }
@@ -160,14 +161,16 @@ impl Programs {
         }))
     }
 
-    /// Turn the door on or off, or move it to another port: what isn't named stays. One that can't be opened is refused,
+    /// Turn the door on or off, or move it to another port: what isn't named stays. Turned on where another program has
+    /// its port, it waits for that port, as it does when the app starts. Any other port that can't be opened is refused,
     /// and nothing changes.
     pub fn change(&self, on: Option<bool>, port: Option<i64>) -> Result<(), Failure> {
         let mut standing = self.standing();
         if standing.closed {
             return Err(Fault::new("Closed").into());
         }
-        let choice = self.choice().changed(on, port)?;
+        let was = self.choice();
+        let choice = was.changed(on, port)?;
         let stays = standing
             .listening
             .as_ref()
@@ -175,11 +178,20 @@ impl Programs {
         if stays {
             return self.door.choose(choice);
         }
-        let opened =
-            if choice.on { Some(bound(choice.port).map_err(|error| taken(choice.port, &error))?) } else { None };
+        let first = match choice.on.then(|| bound(choice.port)) {
+            None => None,
+            Some(Ok(listener)) => Some(listener),
+            Some(Err(error)) if choice.port == was.port && error.kind() == ErrorKind::AddrInUse => None,
+            Some(Err(error)) => return Err(taken(choice.port, &error)),
+        };
         self.door.choose(choice)?;
         standing.listening = None;
-        standing.listening = opened.map(|listener| self.listen(choice.port, Some(listener)));
+        if choice.on {
+            if first.is_none() {
+                waits(choice.port);
+            }
+            standing.listening = Some(self.listen(choice.port, first));
+        }
         Ok(())
     }
 
@@ -304,10 +316,16 @@ async fn answered(own: &Own, work: &Work, mcp: &Mcp, request: Request<Body>) -> 
     response
 }
 
+/// The door is to open at `port` once the program that has it lets go.
+fn waits(port: u16) {
+    let port = port.to_string();
+    log::warning(TAG, "programs can't be answered yet: port %(port)s is taken", &[(Field::Port, &port)], None);
+}
+
 /// Why the door didn't open at `port`.
 fn taken(port: u16, error: &std::io::Error) -> Failure {
     let said = match error.kind() {
-        std::io::ErrorKind::AddrInUse => format!("Another program is using port {port}. Choose another port."),
+        ErrorKind::AddrInUse => format!("Another program is using port {port}. Choose another port."),
         _ => format!("MailMind can\u{2019}t use port {port}. Choose another port."),
     };
     Problem::new(Kind::Conflict, said).into()

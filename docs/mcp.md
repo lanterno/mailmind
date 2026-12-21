@@ -21,7 +21,8 @@ choose another port (Streamable HTTP), with the header `Authorization: Bearer <t
 opens nothing from then on.
 
 Programs are answered while the app is open. It is off until you turn it on, and then the app opens it again each time it
-starts. Where another program has the port, the app tries it again every few seconds and Settings says so.
+starts. Where another program has the port then, or as you turn it on, the app tries it again every few seconds and
+Settings says so. Changing to a port another program has is refused, and the one you had stays.
 
 ### To `mailmind-server`
 
