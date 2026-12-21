@@ -70,7 +70,8 @@ one another, and anything that can't be reached by scrolling or with the keyboar
 ### Drafts
 
 6. **It writes one.** `ask write_draft '{"account": "ada@example.test", "to": ["dee@example.test"], "subject": "Hello", "text": "Are you free?"}'`.
-   It is in Ada's Drafts, and Settings › Programs lists “Draft: Hello”. Nothing was sent: Ada's Sent has no such message.
+   With Ada's Drafts and Settings › Programs both open, it shows in Drafts and as “Draft: Hello” in the list within a few
+   seconds, with nothing clicked. Nothing was sent: Ada's Sent has no such message.
 7. **The person deletes it.** Delete Draft, in that list: it goes from both places.
 8. **Once theirs, it stays.** Have it write another, open that one from Drafts, change a word and save it. The list says they have changed
    it since, with no button, and `ask delete_draft '{"draft": N}'` is refused.
@@ -81,13 +82,15 @@ one another, and anything that can't be reached by scrolling or with the keyboar
    `ask mark_messages '{"messages": [A, B, C], "read": true, "starred": true}'`. The open Inbox shows all three read and starred without
    being clicked, and the unread count drops by three. The list has one line for the three.
 10. **The person undoes it.** Mark one of them unstarred by hand first, then Undo in the list. The other two are unread and
-    without a star again. The one marked by hand keeps no star, and is unread.
+    without a star again. The one marked by hand keeps no star, and is unread. Have the program star one of the three
+    again: that is a line of its own, and the first line's Undo doesn't come back.
 
 ### Archive and move
 
 11. **It archives.** `ask archive_messages '{"messages": [A, B]}'` with two from Ada's Inbox. They leave the open Inbox at
     once and are in her Archive. The list says “Archived 2 messages”.
-12. **The person undoes it.** Undo: both are back in the Inbox, and in Archive no longer.
+12. **The person undoes it.** With Archive open, Undo: both leave it and are back in the Inbox. Nothing says they are new
+    mail, neither “2 new — open the Inbox” nor a notification.
 13. **It moves one to a folder.** `ask list_folders '{"account": "bea@example.test"}'` has Clients, and has no Trash, Junk, Sent or
     Drafts. Move Bea's “Contract draft v2” there with the `folder` it gave. The list says “Moved to Clients: Contract draft v2”.
     Open that message in Clients and read it. Then Undo.
