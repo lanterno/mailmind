@@ -21,10 +21,9 @@ use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
 use serde_json::Value;
 
 use crate::blocks;
+use crate::conditions::{awaited, latest_of_thread, not_muted, not_snoozed, thread_count};
 use crate::copies::{copy_pk, message_pk};
 use crate::db::Database;
-use crate::discovery::not_snoozed_sql;
-use crate::mailbox::lists::latest_of_thread;
 use crate::mailbox_sync::{index_message, queue_or_show};
 
 /// Attention's view of the database.
@@ -242,9 +241,6 @@ fn unmute(c: &Connection, account: &str, thread_id: &str) -> rusqlite::Result<()
     Ok(())
 }
 
-const MUTED: &str =
-    "EXISTS (SELECT 1 FROM muted mu WHERE mu.account=followups.account AND mu.thread_id=followups.thread_id)";
-
 /// A `sent` follow-up comes due: pending still, its grace over, no answer since, and its thread not muted.
 fn promote_sql() -> String {
     let comes_due = [
@@ -254,7 +250,7 @@ fn promote_sql() -> String {
          AND m.thread_id=followups.thread_id AND m.ts > followups.first_sent_ts \
          AND lower(m.from_addr) <> lower(followups.account))"
             .to_owned(),
-        format!("NOT {MUTED}"),
+        not_muted("followups"),
     ];
     format!("UPDATE followups SET state='due', due_ts=:now WHERE {}", comes_due.join(" AND "))
 }
@@ -272,7 +268,7 @@ fn detect_sql() -> String {
         "m.pk=(SELECT pk FROM messages m2 WHERE m2.account=m.account AND m2.thread_id=m.thread_id \
          AND m2.draft=0 ORDER BY m2.ts DESC, m2.pk DESC LIMIT 1)"
             .to_owned(),
-        not_snoozed_sql("m"),
+        not_snoozed("m"),
         format!(
             "EXISTS (SELECT 1 FROM messages mi JOIN assessments s ON s.message_key=mi.message_key \
              WHERE mi.account=m.account AND mi.thread_id=m.thread_id AND {reply_worthy})"
@@ -284,7 +280,7 @@ fn detect_sql() -> String {
          AND EXISTS (SELECT 1 FROM messages th WHERE th.account=mo.account AND th.thread_id=mo.thread_id \
          AND th.draft=0 AND lower(th.from_addr) <> lower(th.account) AND th.ts < mo.ts))"
             .to_owned(),
-        "NOT EXISTS (SELECT 1 FROM muted mu WHERE mu.account=m.account AND mu.thread_id=m.thread_id)".to_owned(),
+        not_muted("m"),
         "NOT EXISTS (SELECT 1 FROM followups f WHERE f.account=m.account AND f.thread_id=m.thread_id)".to_owned(),
     ];
     format!(
@@ -294,12 +290,12 @@ fn detect_sql() -> String {
     )
 }
 
-/// What meets a live follow-up's commitment: its thread muted, their answer or mine. A reply is one only where it came
-/// after what the follow-up is about (`last_msg_ts`): a message of mine before it, as the one that began the
-/// conversation, answers nothing. The minute's round and the end of a sync both ask it.
+/// What meets a live follow-up's commitment: their answer or mine. A reply is one only where it came after what the
+/// follow-up is about (`last_msg_ts`): a message of mine before it, as the one that began the conversation, answers
+/// nothing. A mute meets nothing: whoever asks who a person waits on leaves out what is muted (`awaited`), and what was
+/// put aside is there again once it is unmuted. The minute's round and the end of a sync both ask it.
 pub(crate) fn resolve_sql() -> String {
     let met = [
-        MUTED.to_owned(),
         "(followups.kind='sent' AND EXISTS (SELECT 1 FROM messages m WHERE m.account=followups.account \
          AND m.thread_id=followups.thread_id AND m.ts > IFNULL(followups.first_sent_ts,0) \
          AND lower(m.from_addr) <> lower(followups.account)))"
@@ -322,11 +318,6 @@ fn due_keys(c: &Connection) -> rusqlite::Result<BTreeSet<(String, String)>> {
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect()
 }
-
-/// The messages of the conversation row `m` is in, as opening it shows them.
-const THREAD_COUNT: &str = "(SELECT COUNT(DISTINCT COALESCE(NULLIF(TRIM(tm.message_id), ''), 'pk:' || tm.pk)) \
-                            FROM messages tm WHERE tm.account=m.account AND tm.thread_id=m.thread_id \
-                            AND tm.pending_removal IS NULL)";
 
 fn task_rows(c: &Connection, id: Option<i64>) -> rusqlite::Result<Vec<TaskRow>> {
     let only = if id.is_some() { "WHERE t.id=? " } else { "" };
@@ -542,11 +533,12 @@ impl AttentionBook for AttentionStore {
         let marks = vec!["?"; accounts.len()].join(",");
         let sql = format!(
             "SELECT m.*, f.kind AS f_kind, f.first_sent_ts AS f_first_sent, f.due_ts AS f_due, \
-             {THREAD_COUNT} AS thread_count \
+             {} AS thread_count \
              FROM followups f JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
-             WHERE f.account IN ({marks}) AND f.state='due' AND f.kind='sent' \
-             AND {} ORDER BY m.ts, m.pk LIMIT ?",
-            latest_of_thread()
+             WHERE f.account IN ({marks}) AND f.kind='sent' AND {} AND {} ORDER BY m.ts, m.pk LIMIT ?",
+            thread_count("m"),
+            awaited("f"),
+            latest_of_thread("m")
         );
         let mut given: Vec<&dyn rusqlite::ToSql> = accounts.iter().map(|a| a as &dyn rusqlite::ToSql).collect();
         given.push(&limit);

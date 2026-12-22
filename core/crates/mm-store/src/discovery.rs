@@ -21,21 +21,12 @@ use rusqlite::{Connection, Row, params_from_iter};
 use serde_json::Value;
 
 use crate::blocks;
+use crate::conditions::{not_snoozed, snoozed};
 use crate::db::Database;
 use crate::placeholders;
 
 /// How much a hit counts in each msg_fts column: subject, from_name, from_addr, recipients, snippet, body_text.
 pub const BM25: &str = "bm25(msg_fts,8.0,4.0,4.0,2.0,1.0,3.0)";
-
-/// A stored row of `messages` named `t` is snoozed.
-pub fn snoozed_sql(t: &str) -> String {
-    format!("({t}.message_key, {t}.folder) IN (SELECT message_key, folder FROM snoozes)")
-}
-
-/// It isn't. One with no key isn't snoozed, where a NOT IN would leave it out of every list.
-pub fn not_snoozed_sql(t: &str) -> String {
-    format!("NOT EXISTS (SELECT 1 FROM snoozes z WHERE z.message_key={t}.message_key AND z.folder={t}.folder)")
-}
 
 fn quoted(value: &str) -> String {
     format!("\"{}\"", value.replace('"', "\"\""))
@@ -77,7 +68,7 @@ pub fn to_sql(spec: &QuerySpec) -> (Option<String>, Vec<String>, Vec<Sql>) {
                 wheres.push(format!("m.{column} = ?"));
                 params.push(Sql::Integer(if c.negated { 1 - on } else { on }));
             }
-            Kind::Snoozed => wheres.push(if c.negated { not_snoozed_sql("m") } else { snoozed_sql("m") }),
+            Kind::Snoozed => wheres.push(if c.negated { not_snoozed("m") } else { snoozed("m") }),
             Kind::Bucket | Kind::Category | Kind::Folder | Kind::Account => {
                 let (column, unlike) = match c.kind {
                     Kind::Bucket => ("m.bucket", "IS NOT"),
@@ -127,7 +118,7 @@ pub fn to_sql(spec: &QuerySpec) -> (Option<String>, Vec<String>, Vec<Sql>) {
 
 /// `wheres`, leaving out snoozed mail unless the query asks about it.
 pub fn visible(mut wheres: Vec<String>) -> Vec<String> {
-    let (snoozed, not) = (snoozed_sql("m"), not_snoozed_sql("m"));
+    let (snoozed, not) = (snoozed("m"), not_snoozed("m"));
     if !wheres.iter().any(|w| *w == snoozed || *w == not) {
         wheres.push(not);
     }
@@ -411,7 +402,7 @@ impl SearchIndex for DiscoveryStore {
     fn copies(&self, key: i64) -> Result<Vec<(i64, String, i64)>, Fault> {
         let sql = format!(
             "SELECT m.pk, m.folder, m.uid FROM messages m WHERE m.message_key=? AND m.pending_removal IS NULL AND {}",
-            not_snoozed_sql("m")
+            not_snoozed("m")
         );
         self.db.read(|c| c.prepare_cached(&sql)?.query_map([key], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect())
     }

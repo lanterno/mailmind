@@ -11,9 +11,8 @@ use mm_kernel::errors::Fault;
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 
+use crate::conditions::{awaited, latest_of_thread, not_muted, not_snoozed};
 use crate::db::Database;
-use crate::discovery::not_snoozed_sql;
-use crate::mailbox::lists::latest_of_thread;
 use crate::placeholders;
 
 /// A call's row added to its day's: each count of tokens and the cost held at the most a row's 64 bits take, as
@@ -392,9 +391,6 @@ fn among(accounts: &[String], column: &str) -> (String, Vec<Sql>) {
     (clause, accounts.iter().map(|a| Sql::Text(a.clone())).collect())
 }
 
-/// Muted threads are left out of every card.
-const NOT_MUTED: &str = "NOT EXISTS (SELECT 1 FROM muted mu WHERE mu.account=m.account AND mu.thread_id=m.thread_id)";
-
 fn glance(r: &rusqlite::Row) -> rusqlite::Result<Glance> {
     Ok(Glance {
         pk: r.get("pk")?,
@@ -457,8 +453,9 @@ fn week_in(
     let needing = format!(
         "FROM messages m JOIN assessments s ON s.message_key=m.message_key \
          WHERE m.folder='INBOX' AND m.is_junk=0 AND {} AND m.answered=0 AND m.pending_removal IS NULL \
-         AND (s.importance>=4 OR s.category='action-needed' OR TRIM(COALESCE(s.action,''))!='') AND {NOT_MUTED}{mac}",
-        not_snoozed_sql("m")
+         AND (s.importance>=4 OR s.category='action-needed' OR TRIM(COALESCE(s.action,''))!='') AND {}{mac}",
+        not_snoozed("m"),
+        not_muted("m")
     );
     let needs_sql = format!(
         "SELECT m.pk, m.message_key, m.uid, m.folder, m.account, m.thread_id, m.from_name, m.from_addr, m.subject, m.ts, \
@@ -487,15 +484,16 @@ fn week_in(
     let (fac, fap) = among(accounts, "f.account");
     let waiting_on = counted(
         c,
-        &format!("SELECT COUNT(*) FROM followups f WHERE f.state='due' AND f.kind='sent'{fac}"),
+        &format!("SELECT COUNT(*) FROM followups f WHERE f.kind='sent' AND {}{fac}", awaited("f")),
         fap.clone(),
     )?;
     let waiting = c
         .prepare(&format!(
             "SELECT f.account, f.thread_id, m.pk, m.message_key, m.uid, m.folder, f.first_sent_ts, m.subject, m.recipients \
-             FROM followups f LEFT JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
-             AND {} WHERE f.state='due' AND f.kind='sent'{fac} ORDER BY f.first_sent_ts ASC LIMIT ?",
-            latest_of_thread()
+             FROM followups f JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
+             AND {} WHERE f.kind='sent' AND {}{fac} ORDER BY f.first_sent_ts ASC LIMIT ?",
+            latest_of_thread("m"),
+            awaited("f")
         ))?
         .query_map(params_from_iter(fap.iter().cloned().chain([Sql::Integer(top)])), |r| {
             Ok(Awaiting {
@@ -512,7 +510,7 @@ fn week_in(
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let reply_later = counted(
         c,
-        &format!("SELECT COUNT(*) FROM followups f WHERE f.state='due' AND f.kind='replylater'{fac}"),
+        &format!("SELECT COUNT(*) FROM followups f WHERE f.kind='replylater' AND {}{fac}", awaited("f")),
         fap.clone(),
     )?;
     // Curation's: the senders unsubscribed from since then, in any of the accounts.
@@ -566,9 +564,10 @@ impl Overview for Database {
              s.summary, s.importance, s.category, s.action \
              FROM messages m JOIN assessments s ON s.message_key=m.message_key \
              WHERE m.folder='INBOX' AND m.is_junk=0 AND {} AND m.pending_removal IS NULL \
-             AND (s.importance>=2 OR s.category='action-needed' OR TRIM(COALESCE(s.action,''))!='') AND {NOT_MUTED}{ac} \
+             AND (s.importance>=2 OR s.category='action-needed' OR TRIM(COALESCE(s.action,''))!='') AND {}{ac} \
              ORDER BY s.importance DESC, m.ts DESC LIMIT ?",
-            not_snoozed_sql("m")
+            not_snoozed("m"),
+            not_muted("m")
         );
         self.read(|c| glances(c, &sql, ap.into_iter().chain([Sql::Integer(n)]).collect()))
     }
@@ -584,8 +583,9 @@ impl Overview for Database {
              COALESCE(s.category,'other') AS category, NULL AS action \
              FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
              WHERE m.folder='INBOX' AND (m.bucket IS NULL OR m.bucket NOT IN ('spam/scam','blocked')) \
-             AND {} AND m.pending_removal IS NULL AND m.ts > ? AND {NOT_MUTED}{ac} ORDER BY m.ts DESC LIMIT ?",
-            not_snoozed_sql("m")
+             AND {} AND m.pending_removal IS NULL AND m.ts > ? AND {}{ac} ORDER BY m.ts DESC LIMIT ?",
+            not_snoozed("m"),
+            not_muted("m")
         );
         let params = [Sql::Integer(since_ts)].into_iter().chain(ap).chain([Sql::Integer(n)]).collect();
         self.read(|c| glances(c, &sql, params))

@@ -291,9 +291,12 @@ See [Architecture](architecture.md) for the layers around them.
   order `AttentionBook::follow_up_round` runs them: `resolve_sql` (what meets a commitment), `EXPIRE` (a received
   nudge that has nagged long enough), `promote_sql` (a sent one comes due) and `detect_sql` (a received nudge), taking
   the days from `followups`. The end of a sync asks `resolve_sql` too (`resolve_followups` of
-  `mm-store/src/mailbox_sync.rs`). A dismissal stays through every round. `mm-store/src/attention.rs` holds the SQL of `snoozes`, `muted`,
-  `tasks` and `followups` (`AttentionStore`), and for a pin or a dismissal reads the follow-up, asks the crate and
-  writes what it says (`AttentionBook::follow_ups`). The use cases are `Snoozing`, `Muting`, `FollowUps`, `Tasks` (what
+  `mm-store/src/mailbox_sync.rs`). A dismissal stays through every round. A mute leaves a follow-up as it is: which ones
+  a person waits by is one condition (`awaited`, in `mm-store/src/conditions.rs`), which the lists, their counts, the
+  brief's card and the week's review share, and it leaves out a muted conversation's, so what was put aside is there
+  again once that is unmuted. `mm-store/src/attention.rs` holds the SQL of `snoozes`, `muted`, `tasks` and `followups`
+  (`AttentionStore`), and for a pin or a dismissal reads the follow-up, asks the crate and writes what it says
+  (`AttentionBook::follow_ups`). The use cases are `Snoozing`, `Muting`, `FollowUps`, `Tasks` (what
   a person confirmed from their mail, kept by message key and never by pk) and `followups::clocked_round`, the
   every-minute job, and what they need of the world is in `ports.rs`. They say what happened once it has committed,
   through the `Events` port (`AttentionEvent`: `SnoozesChanged`, `MutesChanged`, `FollowUpsChanged` and the like), and

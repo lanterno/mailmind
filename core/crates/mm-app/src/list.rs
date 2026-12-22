@@ -98,8 +98,8 @@ impl MailList {
 
     /// What it leaves out of what a person puts aside. A folder, the Inboxes and the brief's lists hold none of it. A
     /// search finds what is muted, and what is snoozed only where it asks for that. Snoozed and Muted hold their own
-    /// whatever else is done with it; Waiting and Reply later hold what is snoozed, and nothing muted, as muting a
-    /// conversation ends what waits on it.
+    /// whatever else is done with it; Waiting and Reply later hold what is snoozed, and leave a conversation out for as
+    /// long as it is muted.
     pub fn leaves_out(&self) -> LeftOut {
         match self {
             MailList::Folder { .. }

@@ -7,8 +7,8 @@ use mm_assistant::ports::Message;
 use mm_kernel::errors::Fault;
 use rusqlite::{OptionalExtension, params};
 
+use crate::conditions::{not_muted, not_snoozed};
 use crate::db::Database;
-use crate::discovery::not_snoozed_sql;
 
 /// One copy of each message in an Inbox (`SELECT m.*`, grouped by the key). Only the Inbox: what a person sent,
 /// drafted or deleted, and any other folder they opened, goes to no provider unasked.
@@ -117,10 +117,11 @@ fn draft_candidates_sql() -> String {
            AND (COALESCE(m.thread_id, '') = '' OR m.pk = ( \
                  SELECT m2.pk FROM messages m2 WHERE m2.account = m.account \
                    AND m2.thread_id = m.thread_id ORDER BY m2.ts DESC, m2.pk DESC LIMIT 1)) \
-           AND NOT EXISTS (SELECT 1 FROM muted mu WHERE mu.account = m.account AND mu.thread_id = m.thread_id) \
+           AND {} \
          ORDER BY s.importance DESC, m.ts DESC \
          LIMIT 40",
-        not_snoozed_sql("m")
+        not_snoozed("m"),
+        not_muted("m")
     )
 }
 

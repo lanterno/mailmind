@@ -5,6 +5,7 @@ use mm_kernel::errors::Fault;
 use mm_mailbox::ports::{StoredMail, ViewCounts};
 use rusqlite::{Connection, params_from_iter};
 
+use crate::conditions::{awaited, has_mail, not_muted, not_snoozed};
 use crate::db::Database;
 use crate::placeholders;
 
@@ -23,13 +24,12 @@ impl Database {
             let mut counts: Vec<(String, Option<i64>, i64)> = c
                 // Of the rows its list shows, so none on its way out, snoozed or muted, which the rail's count would
                 // have beside a list without them.
-                .prepare_cached(
+                .prepare_cached(&format!(
                     "SELECT m.folder, SUM(m.seen=0) AS unseen, COUNT(*) AS total FROM messages m WHERE m.account=? \
-                     AND m.pending_removal IS NULL \
-                     AND NOT EXISTS (SELECT 1 FROM snoozes z WHERE z.message_key=m.message_key AND z.folder=m.folder) \
-                     AND NOT EXISTS (SELECT 1 FROM muted mu WHERE mu.account=m.account AND mu.thread_id=m.thread_id) \
-                     GROUP BY m.folder",
-                )?
+                     AND m.pending_removal IS NULL AND {} AND {} GROUP BY m.folder",
+                    not_snoozed("m"),
+                    not_muted("m")
+                ))?
                 .query_map([account], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                 .collect::<Result<_, _>>()?;
             let synced: Vec<String> = c
@@ -71,15 +71,6 @@ impl StoredMail for Database {
     fn view_counts(&self, accounts: &[String]) -> Result<ViewCounts, Fault> {
         self.read(|c| {
             let among = |alias: &str| format!("{alias}.account IN ({})", placeholders(accounts.len()));
-            // Muting a conversation ends what waits on it, as the next round finds (`mm-attention`'s follow-ups).
-            let awaited = "f.state='due' AND NOT EXISTS(SELECT 1 FROM muted mu WHERE mu.account=f.account \
-                           AND mu.thread_id=f.thread_id)";
-            let has_mail = |alias: &str| {
-                format!(
-                    "EXISTS(SELECT 1 FROM messages m WHERE m.account={alias}.account AND m.thread_id={alias}.thread_id \
-                     AND m.pending_removal IS NULL)"
-                )
-            };
             Ok(ViewCounts {
                 snoozed: count(
                     c,
@@ -98,18 +89,18 @@ impl StoredMail for Database {
                 waiting: count(
                     c,
                     &format!(
-                        "SELECT COUNT(*) FROM followups f WHERE {} AND f.kind!='replylater' AND {awaited} AND {}",
+                        "SELECT COUNT(*) FROM followups f WHERE {} AND f.kind!='replylater' AND {}",
                         among("f"),
-                        has_mail("f")
+                        awaited("f")
                     ),
                     accounts,
                 )?,
                 replylater: count(
                     c,
                     &format!(
-                        "SELECT COUNT(*) FROM followups f WHERE {} AND f.kind='replylater' AND {awaited} AND {}",
+                        "SELECT COUNT(*) FROM followups f WHERE {} AND f.kind='replylater' AND {}",
                         among("f"),
-                        has_mail("f")
+                        awaited("f")
                     ),
                     accounts,
                 )?,

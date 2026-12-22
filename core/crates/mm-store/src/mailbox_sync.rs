@@ -474,8 +474,7 @@ fn on_ingest(c: &Connection, account: &str, when: &str, queue: bool) -> rusqlite
     Ok(())
 }
 
-/// The account's live follow-ups whose commitment is met go (`resolve_followups`): the thread is muted, they
-/// answered what was sent, or it was replied to.
+/// The account's live follow-ups whose commitment is met go: they answered what was sent, or it was replied to.
 fn resolve_followups(c: &Connection, account: &str) -> rusqlite::Result<()> {
     c.prepare_cached(&crate::attention::resolve_sql())?.execute([account])?;
     Ok(())

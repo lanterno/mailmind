@@ -10,6 +10,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, Params, ToSql, params, params_from_iter};
 use serde_json::{Value, json};
 
+use crate::conditions::{awaited, latest_of_thread, not_muted, not_snoozed, thread_count};
 use crate::db::Database;
 use crate::placeholders;
 
@@ -39,23 +40,9 @@ pub(crate) fn value_of(v: ValueRef<'_>) -> Value {
     }
 }
 
-/// Not snoozed: one with no key isn't, where a NOT IN would leave it out of every list.
-const NOT_SNOOZED: &str =
-    "NOT EXISTS (SELECT 1 FROM snoozes z WHERE z.message_key=m.message_key AND z.folder=m.folder)";
-const NOT_MUTED: &str = "NOT EXISTS (SELECT 1 FROM muted mu WHERE mu.account=m.account AND mu.thread_id=m.thread_id)";
-
-/// How many messages the conversation row `t` is in holds, as opening it shows them: in every folder of its account,
-/// each Message-ID once, a copy with none alone, none on its way out.
-fn count_sql(t: &str) -> String {
-    format!(
-        "(SELECT COUNT(DISTINCT COALESCE(NULLIF(TRIM(tm.message_id), ''), 'pk:' || tm.pk)) FROM messages tm \
-         WHERE tm.account={t}.account AND tm.thread_id={t}.thread_id AND tm.pending_removal IS NULL)"
-    )
-}
-
 /// What a list shows of the rows `picked` picks, on `m`: none on its way out, snoozed or muted.
 fn listed(picked: &str) -> String {
-    format!("{picked} AND m.pending_removal IS NULL AND {NOT_SNOOZED} AND {NOT_MUTED}")
+    format!("{picked} AND m.pending_removal IS NULL AND {} AND {}", not_snoozed("m"), not_muted("m"))
 }
 
 const IN_FOLDER: &str = "m.account=? AND m.folder=?";
@@ -141,7 +128,7 @@ fn placed_conversations_sql(picked: &str) -> String {
            WHERE {})
          SELECT fm.*, {} AS thread_count FROM fm WHERE rn=1",
         listed(picked),
-        count_sql("fm")
+        thread_count("fm")
     )
 }
 
@@ -229,13 +216,6 @@ fn placed_rows(
     Ok(out)
 }
 
-/// The latest row of each thread `f` names, of those not on their way out, joined to `f`'s table (Attention's views): a
-/// draft only where the thread has nothing else, so a reply being written never stands for what was put aside.
-pub(crate) fn latest_of_thread() -> &'static str {
-    "m.pk=(SELECT pk FROM messages m2 WHERE m2.account=m.account AND m2.thread_id=m.thread_id \
-     AND m2.pending_removal IS NULL ORDER BY m2.draft, m2.ts DESC, m2.pk DESC LIMIT 1)"
-}
-
 impl StoredLists for Database {
     fn folder_order(&self, account: &str, folder: &str, grouped: bool) -> Result<Order, Fault> {
         let sql = order_sql(IN_FOLDER, grouped.then_some("m.thread_id"));
@@ -318,9 +298,9 @@ impl StoredLists for Database {
             "SELECT m.*, {} AS thread_count \
              FROM messages m JOIN muted mu ON mu.account=m.account AND mu.thread_id=m.thread_id \
              WHERE m.account IN ({}) AND {} ORDER BY m.ts DESC",
-            count_sql("m"),
+            thread_count("m"),
             placeholders(accounts.len()),
-            latest_of_thread()
+            latest_of_thread("m")
         );
         self.read(|c| rows_of(c, &sql, params_from_iter(accounts.iter())))
     }
@@ -329,11 +309,11 @@ impl StoredLists for Database {
         let sql = format!(
             "SELECT m.*, f.kind AS f_kind, f.first_sent_ts AS f_first_sent, f.due_ts AS f_due, {} AS thread_count \
              FROM followups f JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
-             WHERE f.account IN ({}) AND f.state='due' AND f.kind!='replylater' AND {} AND {NOT_MUTED} \
-             ORDER BY f.due_ts DESC",
-            count_sql("m"),
+             WHERE f.account IN ({}) AND f.kind!='replylater' AND {} AND {} ORDER BY f.due_ts DESC",
+            thread_count("m"),
             placeholders(accounts.len()),
-            latest_of_thread()
+            awaited("f"),
+            latest_of_thread("m")
         );
         self.read(|c| rows_of(c, &sql, params_from_iter(accounts.iter())))
     }
@@ -344,13 +324,14 @@ impl StoredLists for Database {
         let sql = format!(
             "SELECT m.*, f.created_at AS f_created, {} AS thread_count \
              FROM followups f JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
-             WHERE f.account IN ({}) AND f.kind='replylater' AND f.state='due' AND {NOT_MUTED} \
+             WHERE f.account IN ({}) AND f.kind='replylater' AND {} \
              AND m.pk=(SELECT pk FROM messages m2 WHERE m2.account=m.account AND m2.thread_id=m.thread_id \
              AND m2.pending_removal IS NULL \
              ORDER BY m2.draft, lower(m2.from_addr)=lower(m2.account), m2.ts DESC, m2.pk DESC LIMIT 1) \
              ORDER BY f.created_at DESC",
-            count_sql("m"),
-            placeholders(accounts.len())
+            thread_count("m"),
+            placeholders(accounts.len()),
+            awaited("f")
         );
         self.read(|c| rows_of(c, &sql, params_from_iter(accounts.iter())))
     }

@@ -6,15 +6,19 @@ use mm_kernel::errors::Fault;
 use mm_mailbox::ports::{DigestReads, StoredDigest};
 
 use super::lists::rows_of;
+use crate::conditions::{not_muted, not_snoozed};
 use crate::db::Database;
 
-const DIGEST: &str = "SELECT m.*, s.summary, s.importance, s.category, s.action
-     FROM messages m JOIN assessments s ON s.message_key=m.message_key
-     WHERE m.folder = 'INBOX' AND m.is_junk = 0
-       AND NOT EXISTS (SELECT 1 FROM snoozes z WHERE z.message_key=m.message_key AND z.folder=m.folder)
-       AND m.pending_removal IS NULL AND s.importance >= 1
-       AND NOT EXISTS (SELECT 1 FROM muted mu WHERE mu.account=m.account AND mu.thread_id=m.thread_id)
-     ORDER BY s.importance DESC, m.ts DESC LIMIT ?";
+fn digest_sql() -> String {
+    format!(
+        "SELECT m.*, s.summary, s.importance, s.category, s.action \
+         FROM messages m JOIN assessments s ON s.message_key=m.message_key \
+         WHERE m.folder='INBOX' AND m.is_junk=0 AND m.pending_removal IS NULL AND s.importance>=1 AND {} AND {} \
+         ORDER BY s.importance DESC, m.ts DESC LIMIT ?",
+        not_snoozed("m"),
+        not_muted("m")
+    )
+}
 
 const STATS: [(&str, &str); 5] = [
     ("total", "SELECT COUNT(*) FROM messages"),
@@ -31,7 +35,7 @@ const STATS: [(&str, &str); 5] = [
 impl DigestReads for Database {
     fn digest(&self, limit: i64) -> Result<StoredDigest, Fault> {
         self.read(|c| {
-            let rows = rows_of(c, DIGEST, [limit])?;
+            let rows = rows_of(c, &digest_sql(), [limit])?;
             let mut stats = [("", 0); 5];
             for (slot, (name, sql)) in stats.iter_mut().zip(STATS) {
                 *slot = (name, c.prepare_cached(sql)?.query_row([], |r| r.get(0))?);

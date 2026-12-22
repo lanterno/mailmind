@@ -19,6 +19,8 @@ pub mod attention;
 pub mod blocks;
 // What Compose keeps: the outbox and the drafts' journal, the drafts it tracks, and the snippets.
 pub mod compose;
+// The conditions the contexts' queries share: what is snoozed or muted, and which follow-ups a person waits by.
+mod conditions;
 pub mod config;
 // The stored copy a request names.
 pub mod copies;
