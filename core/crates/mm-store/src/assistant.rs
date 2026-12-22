@@ -11,7 +11,7 @@ use mm_kernel::errors::Fault;
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 
-use crate::conditions::{awaited, latest_of_thread, not_muted, not_snoozed};
+use crate::conditions::{awaited, latest_of_thread, marked_mail, needs_you, not_muted, not_snoozed, reply_worthy};
 use crate::db::Database;
 use crate::placeholders;
 
@@ -368,10 +368,10 @@ impl Answers for Database {
 
     fn reply_worthy(&self, pk: i64) -> Result<bool, Fault> {
         self.read(|c| {
-            c.prepare_cached(
-                "SELECT 1 FROM messages m JOIN assessments s ON s.message_key = m.message_key \
-                 WHERE m.pk = ? AND (s.importance>=4 OR s.category='action-needed')",
-            )?
+            c.prepare_cached(&format!(
+                "SELECT 1 FROM messages m JOIN assessments s ON s.message_key = m.message_key WHERE m.pk = ? AND {}",
+                reply_worthy("s")
+            ))?
             .query_row([pk], |_| Ok(()))
             .optional()
             .map(|found| found.is_some())
@@ -453,8 +453,9 @@ fn week_in(
     let needing = format!(
         "FROM messages m JOIN assessments s ON s.message_key=m.message_key \
          WHERE m.folder='INBOX' AND m.is_junk=0 AND {} AND m.answered=0 AND m.pending_removal IS NULL \
-         AND (s.importance>=4 OR s.category='action-needed' OR TRIM(COALESCE(s.action,''))!='') AND {}{mac}",
+         AND {} AND {}{mac}",
         not_snoozed("m"),
+        needs_you("s"),
         not_muted("m")
     );
     let needs_sql = format!(
@@ -490,10 +491,10 @@ fn week_in(
     let waiting = c
         .prepare(&format!(
             "SELECT f.account, f.thread_id, m.pk, m.message_key, m.uid, m.folder, f.first_sent_ts, m.subject, m.recipients \
-             FROM followups f JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
-             AND {} WHERE f.kind='sent' AND {}{fac} ORDER BY f.first_sent_ts ASC LIMIT ?",
-            latest_of_thread("m"),
-            awaited("f")
+             FROM {} WHERE f.kind='sent' AND {} AND {}{fac} ORDER BY f.first_sent_ts ASC LIMIT ?",
+            marked_mail("followups", "f"),
+            awaited("f"),
+            latest_of_thread("m")
         ))?
         .query_map(params_from_iter(fap.iter().cloned().chain([Sql::Integer(top)])), |r| {
             Ok(Awaiting {
@@ -564,9 +565,9 @@ impl Overview for Database {
              s.summary, s.importance, s.category, s.action \
              FROM messages m JOIN assessments s ON s.message_key=m.message_key \
              WHERE m.folder='INBOX' AND m.is_junk=0 AND {} AND m.pending_removal IS NULL \
-             AND (s.importance>=2 OR s.category='action-needed' OR TRIM(COALESCE(s.action,''))!='') AND {}{ac} \
-             ORDER BY s.importance DESC, m.ts DESC LIMIT ?",
+             AND (s.importance>=2 OR {}) AND {}{ac} ORDER BY s.importance DESC, m.ts DESC LIMIT ?",
             not_snoozed("m"),
+            needs_you("s"),
             not_muted("m")
         );
         self.read(|c| glances(c, &sql, ap.into_iter().chain([Sql::Integer(n)]).collect()))

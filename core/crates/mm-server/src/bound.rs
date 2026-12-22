@@ -241,13 +241,7 @@ impl Attention {
                 clock: clock.clone(),
                 read_only,
             })),
-            follow_ups: Arc::new(FollowUps::new(
-                book.clone(),
-                accounts.clone(),
-                events.clone(),
-                clock.clone(),
-                zone.clone(),
-            )),
+            follow_ups: Arc::new(FollowUps::new(book.clone(), accounts.clone(), events.clone(), clock.clone())),
             tasks: Tasks::new(book, accounts, events, clock.clone(), zone.clone()),
             database: database.clone(),
         }

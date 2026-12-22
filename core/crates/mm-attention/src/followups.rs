@@ -11,9 +11,7 @@ use std::sync::Arc;
 use mm_kernel::RowName;
 use mm_kernel::errors::Failure;
 use mm_kernel::log;
-use mm_kernel::relative::{ago, rel_time};
 use mm_kernel::seams::Clock;
-use mm_kernel::zone::Zone;
 use serde_json::{Value, json};
 
 use crate::events::AttentionEvent;
@@ -82,26 +80,13 @@ pub fn unpinning_ends(current: Option<&FollowUp>) -> bool {
     current.is_some_and(|f| f.kind == REPLY_LATER)
 }
 
-/// A thread waiting on someone: on the other side if it was sent (who is the first address it went to), else on you.
-pub fn waiting_item(r: &WaitingRow, now: mm_kernel::seams::Moment, zone: &dyn Zone) -> Value {
-    let when = rel_time(r.date_iso.as_deref(), now, zone);
-    let label = if r.kind == SENT {
-        format!("Sent {} ago · no reply", ago(r.first_sent, now))
-    } else {
-        format!("Awaiting your reply · {when}")
-    };
-    let from_name = r.from_name.as_deref().filter(|n| !n.is_empty()).or(r.from_addr.as_deref());
+/// Whom a thread waits on, the first address its latest message went to, what about and since when.
+pub fn waiting_item(r: &WaitingRow) -> Value {
     let subject = r.subject.as_deref().filter(|s| !s.is_empty()).unwrap_or("(no subject)");
-    let snippet: String = r.snippet.as_deref().unwrap_or_default().chars().take(200).collect();
     let to = r.recipients.as_deref().unwrap_or_default().split(',').next().unwrap_or_default();
-    let [(_, sent_to), (_, sent_to_more)] = mm_kernel::addressees::listed(r.recipients.as_deref());
     json!({
-        "key": r.key, "folder": r.folder, "uid": r.uid, "from_name": from_name, "from_addr": r.from_addr,
-        "sent_to": sent_to, "sent_to_more": sent_to_more,
-        "subject": subject, "when": when, "snippet": snippet, "seen": r.seen, "flagged": r.flagged,
-        "has_attach": r.has_attach, "is_junk": r.is_junk, "bucket": r.bucket, "thread_id": r.thread_id, "ts": r.ts,
-        "count": r.thread_count, "waiting": true, "account": r.account, "waiting_label": label, "kind": r.kind,
-        "to": mm_kernel::text::strip(to),
+        "key": r.key, "folder": r.folder, "uid": r.uid, "account": r.account, "to": mm_kernel::text::strip(to),
+        "subject": subject, "ts": r.ts,
     })
 }
 
@@ -112,8 +97,6 @@ pub struct FollowUps {
     accounts: Arc<dyn Accounts>,
     events: Arc<dyn Events>,
     clock: Arc<dyn Clock>,
-    /// The person's, whose days a waiting thread's "yesterday" counts.
-    zone: Arc<dyn Zone>,
 }
 
 impl FollowUps {
@@ -122,9 +105,8 @@ impl FollowUps {
         accounts: Arc<dyn Accounts>,
         events: Arc<dyn Events>,
         clock: Arc<dyn Clock>,
-        zone: Arc<dyn Zone>,
     ) -> FollowUps {
-        FollowUps { threads: Threads::new(book.clone(), accounts.clone()), book, accounts, events, clock, zone }
+        FollowUps { threads: Threads::new(book.clone(), accounts.clone()), book, accounts, events, clock }
     }
 
     fn now_iso(&self) -> String {
@@ -191,9 +173,8 @@ impl FollowUps {
     /// Every account's sent threads still with no reply, the longest wait first.
     pub fn waiting_on_others(&self) -> Result<Value, Failure> {
         let accounts = self.accounts.emails()?;
-        let now = self.clock.now();
         let rows = self.book.waiting_on_others(&accounts, 100)?;
-        Ok(json!({"ok": true, "items": rows.iter().map(|r| waiting_item(r, now, &*self.zone)).collect::<Vec<_>>()}))
+        Ok(json!({"ok": true, "items": rows.iter().map(waiting_item).collect::<Vec<_>>()}))
     }
 }
 

@@ -10,7 +10,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, Params, ToSql, params, params_from_iter};
 use serde_json::{Value, json};
 
-use crate::conditions::{awaited, latest_of_thread, not_muted, not_snoozed, thread_count};
+use crate::conditions::{awaited, latest_of_thread, marked_mail, not_muted, not_snoozed, thread_count};
 use crate::db::Database;
 use crate::placeholders;
 
@@ -94,6 +94,15 @@ fn standing_sql(picked: &str, grouped: Option<&str>) -> String {
             listed(picked)
         ),
     }
+}
+
+/// The rows of a list of what a person marked: `mail`, the marks with their mail `m`, of which it shows `which`, and
+/// what a row says of its mark, `beside` what every list reads of a copy.
+fn marked_sql(beside: &str, mail: &str, which: &str, order: &str) -> String {
+    format!(
+        "SELECT {MESSAGE_COLUMNS}, {beside} FROM {mail} LEFT JOIN assessments s ON s.message_key=m.message_key \
+         WHERE {which} ORDER BY {order}"
+    )
 }
 
 /// The rows `picked` lists for the copies a JSON list of pks names, each with `placed_at`, its place in that list.
@@ -281,39 +290,36 @@ impl StoredLists for Database {
     }
 
     fn snoozed(&self, accounts: &[String]) -> Result<Vec<Row>, Fault> {
-        let sql = format!(
-            "SELECT m.pk, m.message_key, m.uid, m.account, m.folder, m.from_addr, m.from_name, m.recipients, m.subject, \
-             m.date_iso, m.ts, m.snippet, m.seen, m.flagged, m.has_attach, m.is_junk, m.bucket, m.thread_id, \
-             z.until AS snoozed_until, s.importance, s.category, s.action \
-             FROM snoozes z CROSS JOIN messages m ON m.message_key=z.message_key AND m.folder=z.folder \
-             LEFT JOIN assessments s ON s.message_key=m.message_key \
-             WHERE m.account IN ({}) AND m.pending_removal IS NULL ORDER BY z.until ASC, m.folder, m.ts, m.pk",
-            placeholders(accounts.len())
+        let sql = marked_sql(
+            "z.until AS snoozed_until",
+            "snoozes z CROSS JOIN messages m ON m.message_key=z.message_key AND m.folder=z.folder",
+            &format!("m.account IN ({}) AND m.pending_removal IS NULL", placeholders(accounts.len())),
+            "z.until ASC, m.folder, m.ts, m.pk",
         );
         self.read(|c| rows_of(c, &sql, params_from_iter(accounts.iter())))
     }
 
     fn muted(&self, accounts: &[String]) -> Result<Vec<Row>, Fault> {
-        let sql = format!(
-            "SELECT m.*, {} AS thread_count \
-             FROM messages m JOIN muted mu ON mu.account=m.account AND mu.thread_id=m.thread_id \
-             WHERE m.account IN ({}) AND {} ORDER BY m.ts DESC",
-            thread_count("m"),
-            placeholders(accounts.len()),
-            latest_of_thread("m")
+        let sql = marked_sql(
+            &format!("{} AS thread_count", thread_count("m")),
+            &marked_mail("muted", "mu"),
+            &format!("mu.account IN ({}) AND {}", placeholders(accounts.len()), latest_of_thread("m")),
+            "m.ts DESC",
         );
         self.read(|c| rows_of(c, &sql, params_from_iter(accounts.iter())))
     }
 
     fn waiting(&self, accounts: &[String]) -> Result<Vec<Row>, Fault> {
-        let sql = format!(
-            "SELECT m.*, f.kind AS f_kind, f.first_sent_ts AS f_first_sent, f.due_ts AS f_due, {} AS thread_count \
-             FROM followups f JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
-             WHERE f.account IN ({}) AND f.kind!='replylater' AND {} AND {} ORDER BY f.due_ts DESC",
-            thread_count("m"),
-            placeholders(accounts.len()),
-            awaited("f"),
-            latest_of_thread("m")
+        let sql = marked_sql(
+            &format!("f.kind AS f_kind, f.first_sent_ts AS f_first_sent, {} AS thread_count", thread_count("m")),
+            &marked_mail("followups", "f"),
+            &format!(
+                "f.account IN ({}) AND f.kind!='replylater' AND {} AND {}",
+                placeholders(accounts.len()),
+                awaited("f"),
+                latest_of_thread("m")
+            ),
+            "f.due_ts DESC",
         );
         self.read(|c| rows_of(c, &sql, params_from_iter(accounts.iter())))
     }
@@ -321,17 +327,18 @@ impl StoredLists for Database {
     fn reply_later(&self, accounts: &[String]) -> Result<Vec<Row>, Fault> {
         // What was put aside: their latest message, before one's own answer to it or a draft of one. Filing the row files
         // the copies beside it, so one's own would go out of Sent and theirs stay in the Inbox.
-        let sql = format!(
-            "SELECT m.*, f.created_at AS f_created, {} AS thread_count \
-             FROM followups f JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
-             WHERE f.account IN ({}) AND f.kind='replylater' AND {} \
-             AND m.pk=(SELECT pk FROM messages m2 WHERE m2.account=m.account AND m2.thread_id=m.thread_id \
-             AND m2.pending_removal IS NULL \
-             ORDER BY m2.draft, lower(m2.from_addr)=lower(m2.account), m2.ts DESC, m2.pk DESC LIMIT 1) \
-             ORDER BY f.created_at DESC",
-            thread_count("m"),
-            placeholders(accounts.len()),
-            awaited("f")
+        let sql = marked_sql(
+            &format!("{} AS thread_count", thread_count("m")),
+            &marked_mail("followups", "f"),
+            &format!(
+                "f.account IN ({}) AND f.kind='replylater' AND {} \
+                 AND m.pk=(SELECT pk FROM messages m2 WHERE m2.account=m.account AND m2.thread_id=m.thread_id \
+                 AND m2.pending_removal IS NULL \
+                 ORDER BY m2.draft, lower(m2.from_addr)=lower(m2.account), m2.ts DESC, m2.pk DESC LIMIT 1)",
+                placeholders(accounts.len()),
+                awaited("f")
+            ),
+            "f.created_at DESC",
         );
         self.read(|c| rows_of(c, &sql, params_from_iter(accounts.iter())))
     }

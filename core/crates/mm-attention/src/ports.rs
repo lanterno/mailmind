@@ -66,29 +66,16 @@ pub struct TaskRow {
     pub from_addr: Option<String>,
 }
 
-/// A thread waiting on someone, by its latest message.
+/// A thread waiting on someone else, by its latest message.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WaitingRow {
     pub key: Option<i64>,
     pub folder: String,
     pub uid: Option<i64>,
-    pub from_name: Option<String>,
-    pub from_addr: Option<String>,
-    pub subject: Option<String>,
-    pub date_iso: Option<String>,
-    pub snippet: Option<String>,
-    pub seen: bool,
-    pub flagged: bool,
-    pub has_attach: bool,
-    pub is_junk: bool,
-    pub bucket: Option<String>,
-    pub thread_id: Option<String>,
-    pub ts: Option<i64>,
-    pub thread_count: i64,
     pub account: String,
-    pub kind: String,
-    pub first_sent: Option<i64>,
+    pub subject: Option<String>,
     pub recipients: Option<String>,
+    pub ts: Option<i64>,
 }
 
 /// Snoozes, mutes, follow-ups and tasks.

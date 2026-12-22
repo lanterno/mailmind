@@ -21,7 +21,7 @@ use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
 use serde_json::Value;
 
 use crate::blocks;
-use crate::conditions::{awaited, latest_of_thread, not_muted, not_snoozed, thread_count};
+use crate::conditions::{awaited, latest_of_thread, marked_mail, not_muted, not_snoozed, reply_worthy};
 use crate::copies::{copy_pk, message_pk};
 use crate::db::Database;
 use crate::mailbox_sync::{index_message, queue_or_show};
@@ -257,7 +257,6 @@ fn promote_sql() -> String {
 
 /// A `received` nudge: mail from someone who waits for an answer.
 fn detect_sql() -> String {
-    let reply_worthy = format!("(s.importance>=4 OR s.category='{}')", mm_kernel::verdict::ACTION_NEEDED);
     let nudge = [
         "m.thread_id IS NOT NULL AND m.thread_id != ''".to_owned(),
         "m.seen=1".to_owned(),
@@ -271,7 +270,8 @@ fn detect_sql() -> String {
         not_snoozed("m"),
         format!(
             "EXISTS (SELECT 1 FROM messages mi JOIN assessments s ON s.message_key=mi.message_key \
-             WHERE mi.account=m.account AND mi.thread_id=m.thread_id AND {reply_worthy})"
+             WHERE mi.account=m.account AND mi.thread_id=m.thread_id AND {})",
+            reply_worthy("s")
         ),
         "lower(m.from_addr) <> lower(m.account)".to_owned(),
         // A message of mine answers only what came before it: the one that began the conversation answers nothing.
@@ -352,10 +352,6 @@ fn task_rows(c: &Connection, id: Option<i64>) -> rusqlite::Result<Vec<TaskRow>> 
         Some(id) => statement.query_map([id], row)?.collect(),
         None => statement.query_map([], row)?.collect(),
     }
-}
-
-fn flag(r: &Row, name: &str) -> rusqlite::Result<bool> {
-    Ok(r.get::<_, Option<i64>>(name)?.unwrap_or(0) != 0)
 }
 
 impl AttentionBook for AttentionStore {
@@ -532,11 +528,9 @@ impl AttentionBook for AttentionStore {
     fn waiting_on_others(&self, accounts: &[String], limit: i64) -> Result<Vec<WaitingRow>, Fault> {
         let marks = vec!["?"; accounts.len()].join(",");
         let sql = format!(
-            "SELECT m.*, f.kind AS f_kind, f.first_sent_ts AS f_first_sent, f.due_ts AS f_due, \
-             {} AS thread_count \
-             FROM followups f JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
+            "SELECT m.message_key, m.folder, m.uid, m.account, m.subject, m.recipients, m.ts FROM {} \
              WHERE f.account IN ({marks}) AND f.kind='sent' AND {} AND {} ORDER BY m.ts, m.pk LIMIT ?",
-            thread_count("m"),
+            marked_mail("followups", "f"),
             awaited("f"),
             latest_of_thread("m")
         );
@@ -549,23 +543,10 @@ impl AttentionBook for AttentionStore {
                         key: r.get("message_key")?,
                         folder: r.get("folder")?,
                         uid: r.get("uid")?,
-                        from_name: r.get("from_name")?,
-                        from_addr: r.get("from_addr")?,
-                        subject: r.get("subject")?,
-                        date_iso: r.get("date_iso")?,
-                        snippet: r.get("snippet")?,
-                        seen: flag(r, "seen")?,
-                        flagged: flag(r, "flagged")?,
-                        has_attach: flag(r, "has_attach")?,
-                        is_junk: flag(r, "is_junk")?,
-                        bucket: r.get("bucket")?,
-                        thread_id: r.get("thread_id")?,
-                        ts: r.get("ts")?,
-                        thread_count: r.get("thread_count")?,
                         account: r.get("account")?,
-                        kind: r.get("f_kind")?,
-                        first_sent: r.get("f_first_sent")?,
+                        subject: r.get("subject")?,
                         recipients: r.get("recipients")?,
+                        ts: r.get("ts")?,
                     })
                 })?
                 .collect()

@@ -7,7 +7,7 @@ use mm_assistant::ports::Message;
 use mm_kernel::errors::Fault;
 use rusqlite::{OptionalExtension, params};
 
-use crate::conditions::{not_muted, not_snoozed};
+use crate::conditions::{not_muted, not_snoozed, reply_worthy};
 use crate::db::Database;
 
 /// One copy of each message in an Inbox (`SELECT m.*`, grouped by the key). Only the Inbox: what a person sent,
@@ -111,7 +111,7 @@ fn draft_candidates_sql() -> String {
          WHERE m.folder = 'INBOX' \
            AND m.is_junk = 0 AND m.answered = 0 AND m.pending_removal IS NULL \
            AND {} \
-           AND (s.importance >= 4 OR s.category = 'action-needed') \
+           AND {} \
            AND m.ts >= ? \
            AND (COALESCE(m.thread_id, '') <> '' OR COALESCE(m.message_id, '') <> '') \
            AND (COALESCE(m.thread_id, '') = '' OR m.pk = ( \
@@ -121,6 +121,7 @@ fn draft_candidates_sql() -> String {
          ORDER BY s.importance DESC, m.ts DESC \
          LIMIT 40",
         not_snoozed("m"),
+        reply_worthy("s"),
         not_muted("m")
     )
 }

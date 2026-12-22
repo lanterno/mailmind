@@ -12511,100 +12511,17 @@
       "title": "Account",
       "type": "string"
      },
-     "bucket": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Bucket"
-     },
-     "count": {
-      "title": "Count",
-      "type": "integer"
-     },
-     "flagged": {
-      "title": "Flagged",
-      "type": "boolean"
-     },
      "folder": {
       "title": "Folder",
       "type": "string"
-     },
-     "from_addr": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "From Addr"
-     },
-     "from_name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "From Name"
-     },
-     "has_attach": {
-      "title": "Has Attach",
-      "type": "boolean"
-     },
-     "is_junk": {
-      "title": "Is Junk",
-      "type": "boolean"
      },
      "key": {
       "title": "Key",
       "type": "integer"
      },
-     "kind": {
-      "title": "Kind",
-      "type": "string"
-     },
-     "seen": {
-      "title": "Seen",
-      "type": "boolean"
-     },
-     "sent_to": {
-      "items": {
-       "$ref": "#/components/schemas/Addressee"
-      },
-      "title": "Sent To",
-      "type": "array"
-     },
-     "sent_to_more": {
-      "title": "Sent To More",
-      "type": "integer"
-     },
-     "snippet": {
-      "title": "Snippet",
-      "type": "string"
-     },
      "subject": {
       "title": "Subject",
       "type": "string"
-     },
-     "thread_id": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Thread Id"
      },
      "to": {
       "title": "To",
@@ -12624,44 +12541,15 @@
      "uid": {
       "title": "Uid",
       "type": "integer"
-     },
-     "waiting": {
-      "const": true,
-      "title": "Waiting",
-      "type": "boolean"
-     },
-     "waiting_label": {
-      "title": "Waiting Label",
-      "type": "string"
-     },
-     "when": {
-      "title": "When",
-      "type": "string"
      }
     },
     "required": [
      "key",
      "folder",
      "uid",
-     "from_name",
-     "from_addr",
-     "sent_to",
-     "sent_to_more",
      "subject",
-     "when",
-     "snippet",
-     "seen",
-     "flagged",
-     "has_attach",
-     "is_junk",
-     "bucket",
-     "thread_id",
      "ts",
-     "count",
      "account",
-     "waiting",
-     "waiting_label",
-     "kind",
      "to"
     ],
     "title": "WaitingRow",
