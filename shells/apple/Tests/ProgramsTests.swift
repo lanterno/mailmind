@@ -222,6 +222,7 @@ final class ProgramsTests: XCTestCase {
         XCTAssertEqual(ProgramsWords.did(Self.moves(subject: "Plans")), "Archived: Plans")
         XCTAssertEqual(ProgramsWords.did(Self.moves(3, to: "Receipts")), "Moved 3 messages to Receipts")
         XCTAssertEqual(ProgramsWords.did(Self.moves(to: "Receipts")), "Moved a message to Receipts")
+        XCTAssertEqual(ProgramsWords.did(Self.moves(5, to: "INBOX")), "Moved 5 messages to Inbox")
         XCTAssertEqual(ProgramsWords.did(Self.moves(to: "Receipts", subject: "Tickets")), "Moved to Receipts: Tickets")
         XCTAssertEqual(ProgramsWords.by(Self.moves(), now: Self.now), "watcher in ada@example.test, 30m ago")
         XCTAssertEqual(ProgramsWords.by(Self.moves(standing: "changed"), now: Self.now),
