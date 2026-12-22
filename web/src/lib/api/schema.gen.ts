@@ -562,23 +562,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/archive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Archive */
-        post: operations["archive_api_archive_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/audit": {
         parameters: {
             query?: never;
@@ -643,40 +626,6 @@ export interface paths {
         put?: never;
         /** Write Delta */
         post: operations["write_delta_api_briefing_since_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/bulk/file": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Bulk File */
-        post: operations["bulk_file_api_bulk_file_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/bulk/move": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Bulk Move */
-        post: operations["bulk_move_api_bulk_move_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -802,7 +751,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/command/discard_change": {
+    "/api/command": {
         parameters: {
             query?: never;
             header?: never;
@@ -811,183 +760,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["discard_change_api_command_discard_change_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/command/dismiss_follow_up": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["dismiss_follow_up_api_command_dismiss_follow_up_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/command/file": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["file_api_command_file_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/command/flag": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["flag_api_command_flag_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/command/move": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["move_rows_api_command_move_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/command/mute": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["mute_api_command_mute_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/command/reply_later": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["reply_later_api_command_reply_later_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/command/retry_change": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["retry_change_api_command_retry_change_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/command/snooze": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["snooze_api_command_snooze_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/command/undo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["undo_api_command_undo_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/command/unmute": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["unmute_api_command_unmute_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/command/unsnooze": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["unsnooze_api_command_unsnooze_post"];
+        post: operations["command_api_command_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1308,23 +1081,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/flag": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Flag */
-        post: operations["flag_api_flag_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/folders": {
         parameters: {
             query?: never;
@@ -1410,40 +1166,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/followups/dismiss": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Dismiss Followup */
-        post: operations["dismiss_followup_api_followups_dismiss_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/inboxes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Inboxes */
-        get: operations["inboxes_api_inboxes_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/invite/rsvp": {
         parameters: {
             query?: never;
@@ -1455,23 +1177,6 @@ export interface paths {
         put?: never;
         /** Rsvp */
         post: operations["rsvp_api_invite_rsvp_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/junk": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Junk */
-        post: operations["junk_api_junk_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1563,74 +1268,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/message/row": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Listed Copy */
-        get: operations["listed_copy_api_message_row_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/messages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Messages */
-        get: operations["messages_api_messages_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/move": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Move */
-        post: operations["move_api_move_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/mute": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Mute */
-        post: operations["mute_api_mute_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/outbox": {
         parameters: {
             query?: never;
@@ -1710,40 +1347,6 @@ export interface paths {
         get: operations["pending_api_pending_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pending/discard": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Pending Discard */
-        post: operations["pending_discard_api_pending_discard_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pending/retry": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Pending Retry */
-        post: operations["pending_retry_api_pending_retry_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1955,23 +1558,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/replylater": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Reply Later */
-        post: operations["reply_later_api_replylater_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/review": {
         parameters: {
             query?: never;
@@ -2076,40 +1662,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Search */
-        get: operations["search_api_search_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/seen": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Seen */
-        post: operations["seen_api_seen_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/send": {
         parameters: {
             query?: never;
@@ -2174,23 +1726,6 @@ export interface paths {
         put?: never;
         /** Snippets Post */
         post: operations["snippets_post_api_snippets_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/snooze": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Snooze */
-        post: operations["snooze_api_snooze_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2351,57 +1886,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/thread/archive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Thread Archive */
-        post: operations["thread_archive_api_thread_archive_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/thread/move": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Thread Move */
-        post: operations["thread_move_api_thread_move_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/thread/trash": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Thread Trash */
-        post: operations["thread_trash_api_thread_trash_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/tidy": {
         parameters: {
             query?: never;
@@ -2413,91 +1897,6 @@ export interface paths {
         get: operations["tidy_api_tidy_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tidy/undo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Tidy Undo */
-        post: operations["tidy_undo_api_tidy_undo_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/trash": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Trash */
-        post: operations["trash_api_trash_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/undo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Undo */
-        post: operations["undo_api_undo_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/unmute": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Unmute */
-        post: operations["unmute_api_unmute_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/unsnooze": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Unsnooze */
-        post: operations["unsnooze_api_unsnooze_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2521,22 +1920,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/view/changed": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["changed_api_view_changed_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/view/close": {
         parameters: {
             query?: never;
@@ -2547,6 +1930,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["close_api_view_close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/view/hear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["hear_api_view_hear_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2569,7 +1968,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/view/visible": {
+    "/api/view/row": {
         parameters: {
             query?: never;
             header?: never;
@@ -2578,7 +1977,23 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["visible_api_view_visible_post"];
+        post: operations["row_api_view_row_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/view/show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["show_api_view_show_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2867,19 +2282,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /**
-         * ACopy
-         * @description A copy of a message, one of many a request names: its key, the folder it is in and its uid there. Without a uid it is
-         *     the only copy of that key in that folder, or none.
-         */
-        ACopy: {
-            /** Folder */
-            folder: string;
-            /** Key */
-            key: number;
-            /** Uid */
-            uid?: number | null;
-        };
         /**
          * AProgram
          * @description A program that may read mail over MCP: the accounts it may read, whether their Trash is synced for it, whether it may
@@ -3525,8 +2927,6 @@ export interface components {
         BatchCleanupBody: {
             /** Senders */
             senders?: string[] | null;
-            /** Undo Group */
-            undo_group?: string | null;
         };
         /**
          * BatchPreview
@@ -3624,38 +3024,6 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** BulkFileBody */
-        BulkFileBody: {
-            /** Mutation Id */
-            mutation_id?: string | null;
-            /** Rows */
-            rows?: components["schemas"]["BulkRow"][] | null;
-            /** Undo Group */
-            undo_group?: string | null;
-            verb?: components["schemas"]["FilingVerb"] | null;
-        };
-        /** BulkMoveBody */
-        BulkMoveBody: {
-            /** Mutation Id */
-            mutation_id?: string | null;
-            /** Rows */
-            rows?: components["schemas"]["BulkRow"][] | null;
-            /** To */
-            to: string;
-            /** Undo Group */
-            undo_group?: string | null;
-        };
-        /** BulkRow */
-        BulkRow: {
-            /** Folder */
-            folder: string;
-            /** Key */
-            key: number;
-            /** Uid */
-            uid?: number | null;
-            /** Whole */
-            whole?: boolean | null;
-        };
         /** Cancelled */
         Cancelled: {
             /**
@@ -3663,16 +3031,6 @@ export interface components {
              * @constant
              */
             ok: true;
-        };
-        /**
-         * ChangeCommand
-         * @description The contract's `retry_change` and `discard_change` commands, by the id the tray names a change by: one that was
-         *     given up on (its `state` is `error`) asked again, and any its server hasn't taken dropped. One still waiting is asked
-         *     again on its own, so a retry of it is not found.
-         */
-        ChangeCommand: {
-            /** Id */
-            id: number;
         };
         /**
          * ChangedPreferences
@@ -3770,8 +3128,6 @@ export interface components {
             do_unsubscribe?: boolean | null;
             /** From Addr */
             from_addr?: string | null;
-            /** Undo Group */
-            undo_group?: string | null;
         };
         /** CleanupRationales */
         CleanupRationales: {
@@ -3791,8 +3147,6 @@ export interface components {
         ConfirmBody: {
             /** Plan */
             plan?: string | null;
-            /** Undo Group */
-            undo_group?: string | null;
         };
         /** ContactCard */
         ContactCard: {
@@ -3819,23 +3173,6 @@ export interface components {
             recent: components["schemas"]["RecentMail"][];
             /** Replied */
             replied: number;
-        };
-        /**
-         * ConversationCommand
-         * @description The contract's `unmute` and `dismiss_follow_up` commands: a conversation by its account and thread (`account` and `thread_id`), which goes
-         *     first, or by a copy of one of its messages (`key`, `folder` and `uid`).
-         */
-        ConversationCommand: {
-            /** Account */
-            account?: string | null;
-            /** Folder */
-            folder?: string | null;
-            /** Key */
-            key?: number | null;
-            /** Thread Id */
-            thread_id?: string | null;
-            /** Uid */
-            uid?: number | null;
         };
         /**
          * Copy
@@ -4217,14 +3554,6 @@ export interface components {
             shown: number;
             /** Total */
             total: number;
-        };
-        /** Done */
-        Done: {
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
         };
         /** DraftAheadReady */
         DraftAheadReady: {
@@ -4652,18 +3981,6 @@ export interface components {
             label: string;
         };
         /**
-         * FileCommand
-         * @description The contract's `file` command: the rows a filing verb files as one, one row at least and 500 at most, under one
-         *     undo group. Junk takes each row's own message, never its conversation.
-         */
-        FileCommand: {
-            /** Rows */
-            rows: components["schemas"]["MarkedRow"][];
-            /** Undo Group */
-            undo_group?: string | null;
-            verb: components["schemas"]["FilingVerb"];
-        };
-        /**
          * FileGiven
          * @description A file a composer sends, as `attachments::decode` reads one: its name, its type, its bytes in base64 and, for a picture
          *     in the text, the token its mark names it by. What it can't take is refused in its own words; a field it doesn't
@@ -4688,22 +4005,6 @@ export interface components {
             /** Filename */
             filename?: string | null;
         };
-        /** Filed */
-        Filed: {
-            /** Msg */
-            msg: string;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /** Status */
-            status?: string | null;
-            /** Undoable */
-            undoable: boolean;
-        };
-        /** @enum {string} */
-        FilingVerb: "archive" | "trash" | "junk";
         /** FilterChange */
         FilterChange: {
             /** Id */
@@ -4728,37 +4029,6 @@ export interface components {
              */
             ok: true;
         };
-        /** FlagBody */
-        FlagBody: {
-            flag?: components["schemas"]["FlagName"] | null;
-            /** Folder */
-            folder: string;
-            /** Key */
-            key: number;
-            /** Mutation Id */
-            mutation_id?: string | null;
-            /** On */
-            on?: boolean | null;
-            /** Uid */
-            uid?: number | null;
-        };
-        /**
-         * FlagCommand
-         * @description The contract's `flag` command: a mark on a copy of a message, set (`on`) or taken off.
-         */
-        FlagCommand: {
-            flag: components["schemas"]["FlagName"];
-            /** Folder */
-            folder: string;
-            /** Key */
-            key: number;
-            /** On */
-            on: boolean;
-            /** Uid */
-            uid: number;
-        };
-        /** @enum {string} */
-        FlagName: "flagged" | "seen";
         /** FolderChanged */
         FolderChanged: {
             /** Folder */
@@ -4807,93 +4077,6 @@ export interface components {
             trashed?: number | null;
             /** Type */
             type: string;
-        };
-        /** FolderListing */
-        FolderListing: {
-            /** Account */
-            account: string | null;
-            /** Catching Up */
-            catching_up?: true | null;
-            /** Folder */
-            folder: string;
-            /** Grouped */
-            grouped: boolean;
-            /** Has More */
-            has_more: boolean;
-            /** Items */
-            items: components["schemas"]["FolderRow"][];
-            /** Offset */
-            offset: number;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /** Sync Failed */
-            sync_failed?: true | null;
-            /** Syncing */
-            syncing?: true | null;
-            /** Total */
-            total: number;
-        };
-        /** FolderRow */
-        FolderRow: {
-            /** Account */
-            account: string;
-            /** Action */
-            action: string;
-            /** Bucket */
-            bucket: string | null;
-            /** Category */
-            category: string | null;
-            /** Commitment Worthy */
-            commitment_worthy: boolean;
-            /** Count */
-            count?: number | null;
-            /** Flagged */
-            flagged: boolean;
-            /** Folder */
-            folder: string;
-            /** From Addr */
-            from_addr: string | null;
-            /** From Name */
-            from_name: string | null;
-            /** Has Attach */
-            has_attach: boolean;
-            /** Importance */
-            importance: number | null;
-            /** Is Junk */
-            is_junk: boolean;
-            /** Key */
-            key: number;
-            /** Needs You */
-            needs_you: boolean;
-            /** Reply Worthy */
-            reply_worthy: boolean;
-            /** Safe To File */
-            safe_to_file: boolean;
-            /** Seen */
-            seen: boolean;
-            /** Sent To */
-            sent_to: components["schemas"]["Addressee"][];
-            /** Sent To More */
-            sent_to_more: number;
-            /** Snippet */
-            snippet: string;
-            /** Subject */
-            subject: string;
-            /** Summary */
-            summary: string;
-            /** Thread Count */
-            thread_count?: number | null;
-            /** Thread Id */
-            thread_id: string | null;
-            /** Ts */
-            ts: number | null;
-            /** Uid */
-            uid: number;
-            /** When */
-            when: string;
         };
         /** Folders */
         Folders: {
@@ -5092,28 +4275,6 @@ export interface components {
             /** Senders */
             senders: string[];
         };
-        /** InboxesListing */
-        InboxesListing: {
-            /** Folder */
-            folder: string;
-            /** Grouped */
-            grouped: boolean;
-            /** Has More */
-            has_more: boolean;
-            /** Items */
-            items: components["schemas"]["FolderRow"][];
-            /** Offset */
-            offset: number;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /** Syncing */
-            syncing?: true | null;
-            /** Total */
-            total: number;
-        };
         /** Invite */
         Invite: {
             /** All Day */
@@ -5208,24 +4369,6 @@ export interface components {
             set: boolean;
         };
         /**
-         * KeptCopy
-         * @description The copy open in the reader, which a tab or a search holds where it stands. `account` and `thread` name the conversation
-         *     it is read in, both or neither, where the reader has it open as one: a list of conversations then holds that one's row
-         *     in a tab whichever of its messages the row shows, where that is in the copy's folder.
-         */
-        KeptCopy: {
-            /** Account */
-            account?: string | null;
-            /** Folder */
-            folder: string;
-            /** Key */
-            key: number;
-            /** Thread */
-            thread?: string | null;
-            /** Uid */
-            uid: number;
-        };
-        /**
          * KeyBody
          * @description An AI provider's API key, as typed or pasted.
          */
@@ -5318,15 +4461,6 @@ export interface components {
             /** Signature Default */
             signature_default: string;
         };
-        /** ListedCopy */
-        ListedCopy: {
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            row: components["schemas"]["FolderRow"];
-        };
         /** ListedView */
         ListedView: {
             /** Builtin */
@@ -5400,41 +4534,6 @@ export interface components {
             read: boolean;
             /** Star */
             star: boolean;
-        };
-        /** ManyFiled */
-        ManyFiled: {
-            /** Count */
-            count: number;
-            /** Failed */
-            failed: number;
-            /** Filed */
-            filed: components["schemas"]["Copy"][];
-            /** Msg */
-            msg: string;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /** Queued */
-            queued: number;
-            /** Undoable */
-            undoable: boolean;
-        };
-        /**
-         * MarkedRow
-         * @description A row a command files: a copy of a message by its key, the folder it is in and its uid there, and whether the
-         *     row stands for its whole conversation in its folder (`whole`).
-         */
-        MarkedRow: {
-            /** Folder */
-            folder: string;
-            /** Key */
-            key: number;
-            /** Uid */
-            uid: number;
-            /** Whole */
-            whole?: boolean | null;
         };
         /** MessageOpened */
         MessageOpened: {
@@ -5520,153 +4619,6 @@ export interface components {
              */
             ok: true;
         };
-        /** MoveBody */
-        MoveBody: {
-            /** Folder */
-            folder: string;
-            /** Key */
-            key: number;
-            /** Mutation Id */
-            mutation_id?: string | null;
-            /** Uid */
-            uid?: number | null;
-            /** Undo Group */
-            undo_group?: string | null;
-        };
-        /**
-         * MoveCommand
-         * @description The contract's `move` command: the rows, all of one account, to a folder of that account's a person picked, as
-         *     `file` files them.
-         */
-        MoveCommand: {
-            /** Rows */
-            rows: components["schemas"]["MarkedRow"][];
-            /** To */
-            to: string;
-            /** Undo Group */
-            undo_group?: string | null;
-        };
-        /** MoveToBody */
-        MoveToBody: {
-            /** Folder */
-            folder: string;
-            /** Key */
-            key: number;
-            /** Mutation Id */
-            mutation_id?: string | null;
-            /** To */
-            to: string;
-            /** Uid */
-            uid?: number | null;
-            /** Undo Group */
-            undo_group?: string | null;
-        };
-        /** MuteBody */
-        MuteBody: {
-            /** Account */
-            account?: string | null;
-            /** Folder */
-            folder?: string | null;
-            /** Key */
-            key?: number | null;
-            /** Thread Id */
-            thread_id?: string | null;
-            /** Uid */
-            uid?: number | null;
-            /** Undo Group */
-            undo_group?: string | null;
-        };
-        /**
-         * MuteCommand
-         * @description The contract's `mute` command: a conversation by its account and thread (`account` and `thread_id`), which goes
-         *     first, or by a copy of one of its messages (`key`, `folder` and `uid`),
-         *     silenced under `undo_group` if one is named.
-         */
-        MuteCommand: {
-            /** Account */
-            account?: string | null;
-            /** Folder */
-            folder?: string | null;
-            /** Key */
-            key?: number | null;
-            /** Thread Id */
-            thread_id?: string | null;
-            /** Uid */
-            uid?: number | null;
-            /** Undo Group */
-            undo_group?: string | null;
-        };
-        /** MutedListing */
-        MutedListing: {
-            /** Account */
-            account: string | null;
-            /** Folder */
-            folder: string;
-            /** Has More */
-            has_more: boolean;
-            /** Items */
-            items: components["schemas"]["MutedRow"][];
-            /**
-             * Muted
-             * @constant
-             */
-            muted: true;
-            /** Offset */
-            offset: number;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /** Total */
-            total: number;
-        };
-        /** MutedRow */
-        MutedRow: {
-            /** Account */
-            account: string;
-            /** Bucket */
-            bucket: string | null;
-            /** Count */
-            count: number;
-            /** Flagged */
-            flagged: boolean;
-            /** Folder */
-            folder: string;
-            /** From Addr */
-            from_addr: string | null;
-            /** From Name */
-            from_name: string | null;
-            /** Has Attach */
-            has_attach: boolean;
-            /** Is Junk */
-            is_junk: boolean;
-            /** Key */
-            key: number;
-            /**
-             * Muted
-             * @constant
-             */
-            muted: true;
-            /** Seen */
-            seen: boolean;
-            /** Sent To */
-            sent_to: components["schemas"]["Addressee"][];
-            /** Sent To More */
-            sent_to_more: number;
-            /** Snippet */
-            snippet: string;
-            /** Subject */
-            subject: string;
-            /** Thread Id */
-            thread_id: string | null;
-            /** Ts */
-            ts: number | null;
-            /** Uid */
-            uid: number;
-            /** When */
-            when: string;
-        };
         /**
          * NamesAMessage
          * @description A message by its key, and the copy the page has of it by that key, its folder and its uid there.
@@ -5680,57 +4632,15 @@ export interface components {
             /** Uid */
             uid?: number | null;
         };
-        /** NamesAPending */
-        NamesAPending: {
-            /** Id */
-            id: number;
-        };
         /** NamesASend */
         NamesASend: {
             /** Id */
             id: number;
         };
-        /**
-         * NamesAThread
-         * @description A thread, by its account and id, or by a message of it (`Threads.target`), its key and the folder of the copy the
-         *     page has.
-         */
-        NamesAThread: {
-            /** Account */
-            account?: string | null;
-            /** Folder */
-            folder?: string | null;
-            /** Key */
-            key?: number | null;
-            /** Thread Id */
-            thread_id?: string | null;
-            /** Uid */
-            uid?: number | null;
-        };
         /** NamesAnAccount */
         NamesAnAccount: {
             /** Email */
             email?: string | null;
-        };
-        /**
-         * NamesThreadOrMessages
-         * @description A whole thread, by its account and id, else the copies named by key and folder (`snooze.named_thread`, `named_pks`):
-         *     `copies`, or the one `key` and `folder` name. More copies than BULK_CAP is the `bad request`, never the first of them: the
-         *     page sends more as more requests, under one undo group.
-         */
-        NamesThreadOrMessages: {
-            /** Account */
-            account?: string | null;
-            /** Copies */
-            copies?: components["schemas"]["ACopy"][] | null;
-            /** Folder */
-            folder?: string | null;
-            /** Key */
-            key?: number | null;
-            /** Thread Id */
-            thread_id?: string | null;
-            /** Uid */
-            uid?: number | null;
         };
         /** NewFolderBody */
         NewFolderBody: {
@@ -5802,25 +4712,6 @@ export interface components {
             /** Senders */
             senders: components["schemas"]["NoisySender"][];
         };
-        /** NothingAsked */
-        NothingAsked: {
-            /** Has More */
-            has_more: boolean;
-            /** Items */
-            items: components["schemas"]["SearchHit"][];
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /**
-             * Query
-             * @constant
-             */
-            query: "";
-            /** Total */
-            total: number;
-        };
         /** NothingToSave */
         NothingToSave: {
             /** Draft Id */
@@ -5863,55 +4754,6 @@ export interface components {
             title: string;
             /** Type */
             type: string;
-        };
-        /** OnThread */
-        OnThread: {
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /** Thread Id */
-            thread_id: string;
-        };
-        /**
-         * OpenViewBody
-         * @description A list to hold as a view, a window at a time: one account's folder (`list` "folder", with `account` and `folder`) or
-         *     every account's Inbox (`list` "inboxes"), as one row a conversation when `grouped`, held to the rows one of the
-         *     Inbox's tabs shows when `only` names one, with the copy open in the reader (`keep`) held where it stands whatever
-         *     it is now; a view that isn't a folder (`list` "snoozed", "muted", "waiting" or "replylater"), over `account` or,
-         *     with none, every account; what a search finds (`list` "search", with `q`, and `scope`, `account`, `thread` and
-         *     `lane` as `/api/search` reads them); or one of the brief's lists (`list` "brief", with `brief`, and a topic's
-         *     `label`); and, if it says, the rows it shows first, `count` of them from `first`, no more than 500.
-         */
-        OpenViewBody: {
-            /** Account */
-            account?: string | null;
-            brief?: components["schemas"]["ViewBrief"] | null;
-            /** Count */
-            count?: number | null;
-            /** First */
-            first?: number | null;
-            /** Folder */
-            folder?: string | null;
-            /** Grouped */
-            grouped?: boolean | null;
-            keep?: components["schemas"]["KeptCopy"] | null;
-            /** Label */
-            label?: string | null;
-            /** Lane */
-            lane?: string | null;
-            /**
-             * List
-             * @enum {string}
-             */
-            list: "folder" | "inboxes" | "snoozed" | "muted" | "waiting" | "replylater" | "search" | "brief";
-            only?: components["schemas"]["ViewTab"] | null;
-            /** Q */
-            q?: string | null;
-            scope?: components["schemas"]["SearchScope"] | null;
-            /** Thread */
-            thread?: string | null;
         };
         /**
          * Outbox
@@ -6075,19 +4917,21 @@ export interface components {
         PlanCarriedOut: {
             /** Count */
             count: number;
-            /** Failed */
-            failed: number;
-            /** Gone */
+            /**
+             * Gone
+             * @description Of the messages the preview froze, how many had gone from where it saw them, or were on their way out: a mark follows one of those to where it goes, and counts it as done.
+             */
             gone: number;
             /**
              * Ok
              * @constant
              */
             ok: true;
-            /** Queued */
-            queued: number;
-            /** Undoable */
-            undoable: boolean;
+            /**
+             * Undo Group
+             * @description The group an `undo` names to take it back; null where nothing can.
+             */
+            undo_group: string | null;
             verb: components["schemas"]["PlanVerb"];
         };
         /**
@@ -6586,18 +5430,6 @@ export interface components {
             /** Name */
             name?: string | null;
         };
-        /** RepliedLater */
-        RepliedLater: {
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /** On */
-            on: boolean;
-            /** Thread Id */
-            thread_id: string;
-        };
         /**
          * ReplyDraft
          * @description A reply already saved to a message, which Reply opens rather than a second, empty one: its newest.
@@ -6608,114 +5440,6 @@ export interface components {
             in_drafts: components["schemas"]["Copy"] | null;
             /** More */
             more: number;
-        };
-        /** ReplyLaterBody */
-        ReplyLaterBody: {
-            /** Account */
-            account?: string | null;
-            /** Folder */
-            folder?: string | null;
-            /** Key */
-            key?: number | null;
-            /** On */
-            on?: boolean | null;
-            /** Thread Id */
-            thread_id?: string | null;
-            /** Uid */
-            uid?: number | null;
-        };
-        /**
-         * ReplyLaterCommand
-         * @description The contract's `reply_later` command: a conversation by its account and thread (`account` and `thread_id`), which goes
-         *     first, or by a copy of one of its messages (`key`, `folder` and `uid`),
-         *     put in the stack to reply to later (`on`), or taken off it.
-         */
-        ReplyLaterCommand: {
-            /** Account */
-            account?: string | null;
-            /** Folder */
-            folder?: string | null;
-            /** Key */
-            key?: number | null;
-            /** On */
-            on: boolean;
-            /** Thread Id */
-            thread_id?: string | null;
-            /** Uid */
-            uid?: number | null;
-        };
-        /** ReplyLaterListing */
-        ReplyLaterListing: {
-            /** Account */
-            account: string | null;
-            /** Folder */
-            folder: string;
-            /** Has More */
-            has_more: boolean;
-            /** Items */
-            items: components["schemas"]["ReplyLaterRow"][];
-            /** Offset */
-            offset: number;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /**
-             * Replylater
-             * @constant
-             */
-            replylater: true;
-            /** Total */
-            total: number;
-        };
-        /** ReplyLaterRow */
-        ReplyLaterRow: {
-            /** Account */
-            account: string;
-            /** Bucket */
-            bucket: string | null;
-            /** Count */
-            count: number;
-            /** Flagged */
-            flagged: boolean;
-            /** Folder */
-            folder: string;
-            /** From Addr */
-            from_addr: string | null;
-            /** From Name */
-            from_name: string | null;
-            /** Has Attach */
-            has_attach: boolean;
-            /** Is Junk */
-            is_junk: boolean;
-            /** Key */
-            key: number;
-            /**
-             * Replylater
-             * @constant
-             */
-            replylater: true;
-            /** Seen */
-            seen: boolean;
-            /** Sent To */
-            sent_to: components["schemas"]["Addressee"][];
-            /** Sent To More */
-            sent_to_more: number;
-            /** Snippet */
-            snippet: string;
-            /** Subject */
-            subject: string;
-            /** Thread Id */
-            thread_id: string | null;
-            /** Ts */
-            ts: number | null;
-            /** Uid */
-            uid: number;
-            /** Waiting Label */
-            waiting_label: string;
-            /** When */
-            when: string;
         };
         /**
          * ResumeBody
@@ -6907,30 +5631,6 @@ export interface components {
             /** Text */
             text: string;
         };
-        /** RowsFiled */
-        RowsFiled: {
-            /** Count */
-            count: number;
-            /** Failed */
-            failed: number;
-            /** Filed */
-            filed: components["schemas"]["Copy"][];
-            /** Msg */
-            msg: string;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /** Partial */
-            partial: boolean;
-            /** Queued */
-            queued: number;
-            /** Rows Failed */
-            rows_failed: number;
-            /** Undoable */
-            undoable: boolean;
-        };
         /**
          * RsvpBody
          * @description The invite, by its message's key, and the folder and uid of the copy the page has.
@@ -7089,79 +5789,6 @@ export interface components {
             /** Suggestions */
             suggestions: components["schemas"]["ScreenerSuggestion"][];
         };
-        /** SearchHit */
-        SearchHit: {
-            /** Account */
-            account: string;
-            /** Action */
-            action: string | null;
-            /** Alias */
-            alias: string | null;
-            /** Bucket */
-            bucket: string | null;
-            /** Commitment Worthy */
-            commitment_worthy: boolean;
-            /** Date */
-            date: string;
-            /** Flagged */
-            flagged: boolean;
-            /** Folder */
-            folder: string;
-            /** From Addr */
-            from_addr: string | null;
-            /** From Name */
-            from_name: string | null;
-            /** Has Attach */
-            has_attach: boolean;
-            /** Importance */
-            importance: number | null;
-            /** Is Junk */
-            is_junk: boolean;
-            /** Key */
-            key: number;
-            /** Needs You */
-            needs_you: boolean;
-            /** Reply Worthy */
-            reply_worthy: boolean;
-            /** Safe To File */
-            safe_to_file: boolean;
-            /** Seen */
-            seen: boolean;
-            /** Sent To */
-            sent_to: components["schemas"]["Addressee"][];
-            /** Sent To More */
-            sent_to_more: number;
-            /** Snippet */
-            snippet: string;
-            /** Subject */
-            subject: string;
-            /** Thread Id */
-            thread_id: string | null;
-            /** Uid */
-            uid: number;
-            /** When */
-            when: string;
-        };
-        /** SearchPage */
-        SearchPage: {
-            /** Generated */
-            generated: string;
-            /** Has More */
-            has_more: boolean;
-            /** Items */
-            items: components["schemas"]["SearchHit"][];
-            /** Offset */
-            offset: number;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /** Query */
-            query: string;
-            /** Scope */
-            scope: string;
-        };
         /** @enum {string} */
         SearchScope: "all" | "account";
         /** SearchSuggestion */
@@ -7184,19 +5811,6 @@ export interface components {
              * @constant
              */
             ok: true;
-        };
-        /** SeenBody */
-        SeenBody: {
-            /** Folder */
-            folder: string;
-            /** Key */
-            key: number;
-            /** Mutation Id */
-            mutation_id?: string | null;
-            /** Seen */
-            seen?: boolean | null;
-            /** Uid */
-            uid?: number | null;
         };
         /** SendBody */
         SendBody: {
@@ -7407,44 +6021,6 @@ export interface components {
             /** Snippets */
             snippets: components["schemas"]["Snippet"][];
         };
-        /** SnoozeBody */
-        SnoozeBody: {
-            /** Account */
-            account?: string | null;
-            /** Copies */
-            copies?: components["schemas"]["ACopy"][] | null;
-            /** Folder */
-            folder?: string | null;
-            /** Key */
-            key?: number | null;
-            preset?: components["schemas"]["SnoozePreset"] | null;
-            /** Thread Id */
-            thread_id?: string | null;
-            /** Uid */
-            uid?: number | null;
-            /** Undo Group */
-            undo_group?: string | null;
-            /** Until */
-            until?: number | string | null;
-        };
-        /**
-         * SnoozeCommand
-         * @description The contract's `snooze` command: a whole conversation (`account` and `thread_id`), which goes first, or the copies
-         *     listed, at most 500, hidden until a preset wakes them, or else `until`: seconds since 1970, or a time as text.
-         */
-        SnoozeCommand: {
-            /** Account */
-            account?: string | null;
-            /** Copies */
-            copies?: components["schemas"]["Copy"][] | null;
-            preset?: components["schemas"]["SnoozePreset"] | null;
-            /** Thread Id */
-            thread_id?: string | null;
-            /** Undo Group */
-            undo_group?: string | null;
-            /** Until */
-            until?: number | string | null;
-        };
         /** @enum {string} */
         SnoozePreset: "later_today" | "tomorrow" | "weekend" | "next_week";
         /**
@@ -7463,92 +6039,6 @@ export interface components {
         SnoozePresetWakes: {
             /** Presets */
             presets: components["schemas"]["SnoozePresetWake"][];
-        };
-        /** Snoozed */
-        Snoozed: {
-            /** Count */
-            count: number;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /** Until */
-            until: number;
-        };
-        /** SnoozedListing */
-        SnoozedListing: {
-            /** Account */
-            account: string | null;
-            /** Folder */
-            folder: string;
-            /** Has More */
-            has_more: boolean;
-            /** Items */
-            items: components["schemas"]["SnoozedRow"][];
-            /** Offset */
-            offset: number;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /**
-             * Snoozed
-             * @constant
-             */
-            snoozed: true;
-            /** Total */
-            total: number;
-        };
-        /** SnoozedRow */
-        SnoozedRow: {
-            /** Account */
-            account: string;
-            /** Bucket */
-            bucket: string | null;
-            /** Commitment Worthy */
-            commitment_worthy: boolean;
-            /** Flagged */
-            flagged: boolean;
-            /** Folder */
-            folder: string;
-            /** From Addr */
-            from_addr: string | null;
-            /** From Name */
-            from_name: string | null;
-            /** Has Attach */
-            has_attach: boolean;
-            /** Importance */
-            importance: number | null;
-            /** Is Junk */
-            is_junk: boolean;
-            /** Key */
-            key: number;
-            /** Needs You */
-            needs_you: boolean;
-            /** Reply Worthy */
-            reply_worthy: boolean;
-            /** Safe To File */
-            safe_to_file: boolean;
-            /** Seen */
-            seen: boolean;
-            /** Sent To */
-            sent_to: components["schemas"]["Addressee"][];
-            /** Sent To More */
-            sent_to_more: number;
-            /** Snippet */
-            snippet: string;
-            /** Snoozed Until */
-            snoozed_until: number;
-            /** Subject */
-            subject: string;
-            /** Thread Id */
-            thread_id: string | null;
-            /** Uid */
-            uid: number;
-            /** When */
-            when: string;
         };
         /**
          * Spending
@@ -7686,8 +6176,6 @@ export interface components {
             account?: string | null;
             /** Dry Run */
             dry_run?: boolean | null;
-            /** Undo Group */
-            undo_group?: string | null;
         };
         /**
          * SweepBucket
@@ -7932,11 +6420,6 @@ export interface components {
              */
             ok: true;
         };
-        /** TidyUndoBody */
-        TidyUndoBody: {
-            /** Group */
-            group?: string | null;
-        };
         /** Totals */
         Totals: {
             /** In Inbox */
@@ -7994,69 +6477,6 @@ export interface components {
             /** Type */
             type: string;
         };
-        /** UndoBody */
-        UndoBody: {
-            /** Group */
-            group?: string | null;
-        };
-        /**
-         * UndoCommand
-         * @description The contract's `undo` command: what `group` named is taken back, or with none the last thing done that can be.
-         *     Filing, moving, a snooze and a mute can be undone; a mark, waking, unmuting, Reply later and a follow-up dismissed can't,
-         *     and an undo after one of those takes back what was done before it.
-         */
-        UndoCommand: {
-            /** Group */
-            group?: string | null;
-        };
-        /** Undone */
-        Undone: {
-            /** Account */
-            account: string | null;
-            /** Failed */
-            failed?: number | null;
-            /** Folder */
-            folder: string | null;
-            /** Label */
-            label: string | null;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /** Remaining */
-            remaining: number;
-            /** Reversed */
-            reversed?: number | null;
-            /**
-             * Waiting For Full Run
-             * @description Of a group's members that didn't go back, how many a read-only process kept on the stack for a full run, as they would have asked a server: an Undo here would only be refused again.
-             */
-            waiting_for_full_run?: number | null;
-        };
-        /**
-         * UnsnoozeCommand
-         * @description The contract's `unsnooze` command: a whole conversation (`account` and `thread_id`), which goes first, or the
-         *     copies listed, at most 500, woken now.
-         */
-        UnsnoozeCommand: {
-            /** Account */
-            account?: string | null;
-            /** Copies */
-            copies?: components["schemas"]["Copy"][] | null;
-            /** Thread Id */
-            thread_id?: string | null;
-        };
-        /** Unsnoozed */
-        Unsnoozed: {
-            /** Count */
-            count: number;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-        };
         /** @enum {string} */
         UnsubMethod: "one-click" | "mailto" | "http-page" | "none";
         /** Upcoming */
@@ -8100,50 +6520,6 @@ export interface components {
         };
         /** @enum {string} */
         Verdict: "keep" | "block";
-        /**
-         * ViewAddressee
-         * @description One person a message went to, as a held list's row names them (`mm_app::Addressee`): the name it was
-         *     written with, or null, and their address.
-         */
-        ViewAddressee: {
-            /** Address */
-            address: string;
-            /** Name */
-            name: string | null;
-        };
-        /**
-         * ViewBatch
-         * @description What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for
-         *     `held_count` rows, dropping any others it has. Where the list changed under the view (`/api/view/changed`),
-         *     `moved` says which rows the page holds the list still holds as they were, each run from its old place to its new
-         *     one: the page keeps those at their new places and lets go of every other row it holds before it takes `ranges`.
-         */
-        ViewBatch: {
-            /** Held Count */
-            held_count: number;
-            /** Held First */
-            held_first: number;
-            /** Moved */
-            moved?: components["schemas"]["ViewMoved"][];
-            /** Ranges */
-            ranges: components["schemas"]["ViewRowRange"][];
-            /** Total */
-            total: number;
-        };
-        /**
-         * ViewBody
-         * @description A view the page no longer shows.
-         */
-        ViewBody: {
-            /** View */
-            view: number;
-        };
-        /**
-         * ViewBrief
-         * @description Which of the brief's lists a view holds: what needs you, what is safe to file, or a topic the brief named.
-         * @enum {string}
-         */
-        ViewBrief: "needs_you" | "safe_to_file" | "topic";
         /** ViewChange */
         ViewChange: {
             /** Id */
@@ -8153,39 +6529,6 @@ export interface components {
             /** Q */
             q?: string | null;
             verb?: components["schemas"]["ViewVerb"] | null;
-        };
-        /**
-         * ViewChanged
-         * @description What moved of the rows the page holds once the view read its list again, or null when nothing did, and how
-         *     many rows each tab holds now when it was opened as one.
-         */
-        ViewChanged: {
-            /** Batch */
-            batch: components["schemas"]["ViewBatch"] | null;
-            counts?: components["schemas"]["ViewTabCounts"] | null;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-        };
-        /**
-         * ViewChangedBody
-         * @description A view whose list may have changed, and the copy open in the reader now (`keep`), which a view of one of the
-         *     Inbox's tabs, or of a search, holds where it stands whatever it is now. With no `keep`, no copy is open.
-         */
-        ViewChangedBody: {
-            keep?: components["schemas"]["KeptCopy"] | null;
-            /** View */
-            view: number;
-        };
-        /** ViewClosed */
-        ViewClosed: {
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
         };
         /**
          * ViewCounts
@@ -8205,161 +6548,6 @@ export interface components {
             snoozed: number;
             /** Waiting */
             waiting: number;
-        };
-        /**
-         * ViewMoved
-         * @description Rows the page holds that a changed list still holds as they were: `count` of them, from place `from` before
-         *     the change to place `to` after it.
-         */
-        ViewMoved: {
-            /** Count */
-            count: number;
-            /** From */
-            from: number;
-            /** To */
-            to: number;
-        };
-        /**
-         * ViewOpened
-         * @description A view opened: its id, the rows in its list, how its sync went as it opened, as the list's route says on its
-         *     first page, how many rows each tab holds when it was opened as one, and the first window's batch when the body
-         *     named one.
-         */
-        ViewOpened: {
-            /** Batch */
-            batch?: components["schemas"]["ViewBatch"] | null;
-            /** Catching Up */
-            catching_up?: true | null;
-            counts?: components["schemas"]["ViewTabCounts"] | null;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /** Sync Failed */
-            sync_failed?: true | null;
-            /** Syncing */
-            syncing?: true | null;
-            /** Total */
-            total: number;
-            /** View */
-            view: number;
-        };
-        /**
-         * ViewRow
-         * @description One row of a held list, as the contract's `mm_app::MessageRow` says it in every shell alike: the copy it is
-         *     (`key`, `account`, `folder`, `uid`), who sent it (`sender`, their name or else their address, and
-         *     `sender_address`) and the first people it went to (`sent_to`, and `sent_to_more`), its `subject` and
-         *     `snippet`, when it came (`date`, seconds since 1970, 0 for none; `when`, as the list says it in the person's
-         *     zone, or what a view that isn't a folder says in its place: when a snoozed message wakes, what a thread waits
-         *     on), whether it is `unread`, `flagged`, has an `attachment` or is `junk`, its conversation (`thread`, empty
-         *     for none; `count`, how many of it the row stands for in this list; `thread_count`, how many it holds in every
-         *     folder), what the AI's verdict asks (`needs_you`, `reply_worthy`, its next step `action` and its `summary`,
-         *     each empty for none) and the Inbox's `bucket`. A conversation's row is its latest message, unread, flagged
-         *     or with a file where any of it is.
-         */
-        ViewRow: {
-            /** Account */
-            account: string;
-            /** Action */
-            action: string;
-            /** Attachment */
-            attachment: boolean;
-            /** Bucket */
-            bucket: string | null;
-            /** Count */
-            count: number;
-            /** Date */
-            date: number;
-            /** Flagged */
-            flagged: boolean;
-            /** Folder */
-            folder: string;
-            /** Junk */
-            junk: boolean;
-            /** Key */
-            key: number;
-            /** Needs You */
-            needs_you: boolean;
-            /** Reply Worthy */
-            reply_worthy: boolean;
-            /** Sender */
-            sender: string;
-            /** Sender Address */
-            sender_address: string;
-            /** Sent To */
-            sent_to: components["schemas"]["ViewAddressee"][];
-            /** Sent To More */
-            sent_to_more: number;
-            /** Snippet */
-            snippet: string;
-            /** Subject */
-            subject: string;
-            /** Summary */
-            summary: string;
-            /** Thread */
-            thread: string;
-            /** Thread Count */
-            thread_count: number;
-            /** Uid */
-            uid: number;
-            /** Unread */
-            unread: boolean;
-            /** When */
-            when: string;
-        };
-        /**
-         * ViewRowRange
-         * @description Rows that start at one place in the list.
-         */
-        ViewRowRange: {
-            /** First */
-            first: number;
-            /** Rows */
-            rows: components["schemas"]["ViewRow"][];
-        };
-        /**
-         * ViewShown
-         * @description The rows the page lacks of what it is to hold, or null when it lacks none.
-         */
-        ViewShown: {
-            /** Batch */
-            batch: components["schemas"]["ViewBatch"] | null;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-        };
-        /**
-         * ViewShownBody
-         * @description The rows of a view the page shows: `count` of them from `first`, no more than 500.
-         */
-        ViewShownBody: {
-            /** Count */
-            count: number;
-            /** First */
-            first: number;
-            /** View */
-            view: number;
-        };
-        /**
-         * ViewTab
-         * @description Which of a held list's rows one of the Inbox's tabs shows: every one, those that need you, or those unread.
-         * @enum {string}
-         */
-        ViewTab: "everything" | "needs_you" | "unread";
-        /**
-         * ViewTabCounts
-         * @description How many rows each of a held list's tabs holds, the copy kept in the reader left out.
-         */
-        ViewTabCounts: {
-            /** Everything */
-            everything: number;
-            /** Needs You */
-            needs_you: number;
-            /** Unread */
-            unread: number;
         };
         /** @enum {string} */
         ViewVerb: "create" | "delete";
@@ -8389,31 +6577,6 @@ export interface components {
             saved_at: number;
             /** Subject */
             subject: string;
-        };
-        /** WaitingListing */
-        WaitingListing: {
-            /** Account */
-            account: string | null;
-            /** Folder */
-            folder: string;
-            /** Has More */
-            has_more: boolean;
-            /** Items */
-            items: components["schemas"]["WaitingRow"][];
-            /** Offset */
-            offset: number;
-            /**
-             * Ok
-             * @constant
-             */
-            ok: true;
-            /** Total */
-            total: number;
-            /**
-             * Waiting
-             * @constant
-             */
-            waiting: true;
         };
         /** WaitingOnOthers */
         WaitingOnOthers: {
@@ -12352,129 +10515,6 @@ export interface operations {
             };
         };
     };
-    archive_api_archive_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MoveBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Filed"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
     audit_api_audit_get: {
         parameters: {
             query?: {
@@ -13202,252 +11242,6 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Unavailable"];
-                };
-            };
-        };
-    };
-    bulk_file_api_bulk_file_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BulkFileBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RowsFiled"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    bulk_move_api_bulk_move_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BulkMoveBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RowsFiled"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
                 };
             };
         };
@@ -14307,7 +12101,7 @@ export interface operations {
             };
         };
     };
-    discard_change_api_command_discard_change_post: {
+    command_api_command_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -14316,7 +12110,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ChangeCommand"];
+                "application/json": unknown;
             };
         };
         responses: {
@@ -14326,7 +12120,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Done"];
+                    "application/json": unknown;
                 };
             };
             /** @description Bad Request */
@@ -14371,1360 +12165,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    dismiss_follow_up_api_command_dismiss_follow_up_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ConversationCommand"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OnThread"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    file_api_command_file_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FileCommand"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RowsFiled"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    flag_api_command_flag_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FlagCommand"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Filed"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    move_rows_api_command_move_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MoveCommand"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RowsFiled"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    mute_api_command_mute_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MuteCommand"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OnThread"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    reply_later_api_command_reply_later_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReplyLaterCommand"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RepliedLater"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    retry_change_api_command_retry_change_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChangeCommand"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Done"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    snooze_api_command_snooze_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SnoozeCommand"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Snoozed"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    undo_api_command_undo_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UndoCommand"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Undone"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["NothingToUndo"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    unmute_api_command_unmute_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ConversationCommand"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OnThread"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    unsnooze_api_command_unsnooze_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UnsnoozeCommand"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Unsnoozed"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
+                    "application/problem+json": components["schemas"]["Failure"] | components["schemas"]["NothingToUndo"];
                 };
             };
             /** @description Conflict */
@@ -17966,129 +14407,6 @@ export interface operations {
             };
         };
     };
-    flag_api_flag_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FlagBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Filed"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
     folders_api_folders_get: {
         parameters: {
             query?: {
@@ -18698,252 +15016,6 @@ export interface operations {
             };
         };
     };
-    dismiss_followup_api_followups_dismiss_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NamesAThread"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OnThread"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    inboxes_api_inboxes_get: {
-        parameters: {
-            query?: {
-                offset?: number;
-                limit?: number;
-                group?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InboxesListing"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
     rsvp_api_invite_rsvp_post: {
         parameters: {
             query?: never;
@@ -18964,129 +15036,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RsvpQueued"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    junk_api_junk_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MoveBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Filed"];
                 };
             };
             /** @description Bad Request */
@@ -19801,501 +15750,6 @@ export interface operations {
             };
         };
     };
-    listed_copy_api_message_row_get: {
-        parameters: {
-            query?: {
-                account?: string | null;
-                folder?: string;
-                uid?: number | null;
-                key?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ListedCopy"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    messages_api_messages_get: {
-        parameters: {
-            query?: {
-                offset?: number;
-                limit?: number;
-                group?: string | null;
-                account?: string | null;
-                folder?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FolderListing"] | components["schemas"]["SnoozedListing"] | components["schemas"]["MutedListing"] | components["schemas"]["WaitingListing"] | components["schemas"]["ReplyLaterListing"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    move_api_move_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MoveToBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Filed"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    mute_api_mute_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MuteBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OnThread"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
     outbox_api_outbox_get: {
         parameters: {
             query?: {
@@ -20802,252 +16256,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Pending"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    pending_discard_api_pending_discard_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NamesAPending"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Done"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    pending_retry_api_pending_retry_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NamesAPending"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Bad Request */
@@ -22738,129 +17946,6 @@ export interface operations {
             };
         };
     };
-    reply_later_api_replylater_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReplyLaterBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RepliedLater"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
     review_api_review_get: {
         parameters: {
             query?: never;
@@ -23834,256 +18919,6 @@ export interface operations {
             };
         };
     };
-    search_api_search_get: {
-        parameters: {
-            query?: {
-                q?: string | null;
-                scope?: string | null;
-                account?: string | null;
-                limit?: number;
-                offset?: number;
-                thread?: string | null;
-                lane?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SearchPage"] | components["schemas"]["NothingAsked"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    seen_api_seen_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SeenBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Filed"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
     send_api_send_post: {
         parameters: {
             query?: never;
@@ -24707,129 +19542,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Snippets"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    snooze_api_snooze_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SnoozeBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Snoozed"];
                 };
             };
             /** @description Bad Request */
@@ -26149,375 +20861,6 @@ export interface operations {
             };
         };
     };
-    thread_archive_api_thread_archive_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MoveBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ManyFiled"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    thread_move_api_thread_move_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MoveToBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ManyFiled"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    thread_trash_api_thread_trash_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MoveBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ManyFiled"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
     tidy_api_tidy_get: {
         parameters: {
             query?: never;
@@ -26534,621 +20877,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TidyRun"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    tidy_undo_api_tidy_undo_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TidyUndoBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Undone"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["NothingToUndo"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    trash_api_trash_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MoveBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Filed"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    undo_api_undo_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UndoBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Undone"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["NothingToUndo"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    unmute_api_unmute_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NamesAThread"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OnThread"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Payment Required */
-            402: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Failure"];
-                };
-            };
-        };
-    };
-    unsnooze_api_unsnooze_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NamesThreadOrMessages"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Unsnoozed"];
                 };
             };
             /** @description Bad Request */
@@ -27371,7 +21099,7 @@ export interface operations {
             };
         };
     };
-    changed_api_view_changed_post: {
+    close_api_view_close_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -27380,7 +21108,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ViewChangedBody"];
+                "application/json": unknown;
             };
         };
         responses: {
@@ -27390,7 +21118,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ViewChanged"];
+                    "application/json": null;
                 };
             };
             /** @description Bad Request */
@@ -27494,7 +21222,7 @@ export interface operations {
             };
         };
     };
-    close_api_view_close_post: {
+    hear_api_view_hear_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -27503,7 +21231,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ViewBody"];
+                "application/json": unknown;
             };
         };
         responses: {
@@ -27513,7 +21241,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ViewClosed"];
+                    "application/json": unknown;
                 };
             };
             /** @description Bad Request */
@@ -27626,7 +21354,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OpenViewBody"];
+                "application/json": unknown;
             };
         };
         responses: {
@@ -27636,7 +21364,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ViewOpened"];
+                    "application/json": unknown;
                 };
             };
             /** @description Bad Request */
@@ -27740,7 +21468,7 @@ export interface operations {
             };
         };
     };
-    visible_api_view_visible_post: {
+    row_api_view_row_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -27749,7 +21477,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ViewShownBody"];
+                "application/json": unknown;
             };
         };
         responses: {
@@ -27759,7 +21487,130 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ViewShown"];
+                    "application/json": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Payment Required */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    show_api_view_show_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Bad Request */

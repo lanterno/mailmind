@@ -5,13 +5,11 @@ export const LIMITS = {
   ai_daily_limit_usd: 1000,
   ai_model_chars: 200,
   attach_bytes: 26214400,
-  bulk_rows: 500,
   instruction_chars: 400,
   place_bytes: 4096,
   places_at_once: 64,
   retention_days_fewest: 7,
   retention_days_most: 3650,
-  snooze_copies: 500,
   undo_send_longest: 60,
   undo_send_shortest: 5,
 } as const;
