@@ -22,26 +22,34 @@ def free_port():
         return s.getsockname()[1]
 
 
-def wait_for_mail(app, proc):
+def until(proc, what, met):
+    """What `met` answers once it is something, as the demo runs."""
     deadline = time.monotonic() + 60
     while True:
-        assert proc.poll() is None and time.monotonic() < deadline, "the demo's mail never came"
+        assert proc.poll() is None and time.monotonic() < deadline, what
         try:
-            app.csrf = app.page_token()
-            rows = app.rows("inboxes", grouped=False)
-            if len({row["account"] for row in rows}) == 3:
-                return rows
+            if found := met():
+                return found
         except OSError:
             pass
         time.sleep(0.1)
+
+
+def wait_for_mail(app, proc):
+    def every_accounts():
+        app.csrf = app.page_token()
+        rows = app.rows("inboxes", grouped=False)
+        return rows if len({row["account"] for row in rows}) == 3 else None
+    return until(proc, "the demo's mail never came", every_accounts)
 
 
 def test_the_demo_runs_on_the_fictional_world_and_leaves_nothing(tmp_path, tmp_path_factory):
     port = free_port()
     dist = tiny_build.write(str(tmp_path_factory.mktemp("dist") / "dist"))     # `just demo` serves web/dist, built first
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "MAILMIND_HOME", "MAILMIND_DB_KEY")}
-    proc = subprocess.Popen([sys.executable, "tests/support/demo.py", str(port), dist], cwd=ROOT, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True, env={**env, "TMPDIR": str(tmp_path)})
+    proc = subprocess.Popen([sys.executable, "tests/support/demo.py", str(port), dist], cwd=ROOT, text=True,
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            env={**env, "TMPDIR": str(tmp_path)})
     try:
         app = AppClient(port)
         rows = wait_for_mail(app, proc)
@@ -54,6 +62,15 @@ def test_the_demo_runs_on_the_fictional_world_and_leaves_nothing(tmp_path, tmp_p
         [part] = app.get("/api/message/body?" + urlencode(report)).json["attachments"]
         preview = app.get("/api/message/attachment/preview.html?" + urlencode({**report, "part_id": part["part_id"]}))
         assert preview.status == 200 and preview.body.count(b"data:image/png;base64,") == 3, preview.body[:300]
+        # What is typed at it is done: mail comes, some of it in the conversation about lunch, and moves are refused.
+        print("mail 2\nreply\nrefusing", file=proc.stdin, flush=True)
+
+        def named(subject):
+            return [row for row in app.rows("inboxes", grouped=True) if row["subject"] == subject]
+        [letter] = until(proc, "the letters never came", lambda: named("Letter 2"))
+        until(proc, "the reply never came", lambda: named("Re: Lunch on Thursday?")[0]["count"] == 3)
+        assert app.file("archive", copy_of(letter)).status == 200
+        until(proc, "the move was never refused", lambda: app.get("/api/pending").json["stuck"] == 1)
         assert [p.name for p in tmp_path.iterdir()][0].startswith("mailmind-demo-")
         proc.send_signal(signal.SIGINT)
         assert proc.wait(timeout=20) in (0, -signal.SIGINT, 130)
