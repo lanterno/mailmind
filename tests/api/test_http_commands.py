@@ -1,7 +1,15 @@
-"""The contract's commands as the page sends them (/api/command/*, #90): rows filed and moved, a mark set and taken off, and
-mail snoozed and woken. Each runs through the use case its route of old ran (the Mailbox's filing, and so its one path for a
-change to mail on a server, and Attention's snooze), so each test says what changed on the server or in the lists, and what
-a command that names nothing, or too much, is answered."""
+"""The contract's commands as the page sends them (/api/command/*, #90): rows filed and moved, a mark set and taken off, mail
+snoozed and woken, a conversation muted, put aside to reply to later or waited on no more, the last thing done taken back,
+and a change its server hasn't taken asked again or dropped. Each runs through the use case its route of old ran (the
+Mailbox's filing, and so its one path for a change to mail on a server, its undo, and what Attention keeps of a
+conversation), so each test says what changed on the server or in the lists, and what a command that names nothing, or too
+much, is answered."""
+from urllib.parse import urlencode
+
+import pytest
+
+import problems
+import stored as store
 from fixtures import world as w
 
 RECEIPT = "ada-inbox-05-receipt.eml"
@@ -134,3 +142,107 @@ def test_a_snooze_that_names_nothing_or_no_time_is_refused(app, world):
         assert app.post("/api/command/snooze", body).status == 400, body
     assert app.post("/api/command/unsnooze", {}).status == 400
     assert world.key(RECEIPT) in inbox(app)
+
+
+def view(app, folder):
+    """The rows of a view that isn't a folder, over every account, by their keys."""
+    return [m["key"] for m in app.get("/api/messages?" + urlencode({"folder": folder, "limit": 200})).json["items"]]
+
+
+def thread_of(world, name):
+    row = world.row(name)
+    return {"account": row["account"], "thread_id": row["thread_id"]}
+
+
+@pytest.mark.parametrize("named", ["its thread", "a copy"])
+def test_a_conversation_is_muted_and_speaks_again_by_its_thread_or_a_copy_of_it(app, world, named):
+    about = thread_of(world, LUNCH[1]) if named == "its thread" else world.copy(LUNCH[1])
+    r = app.post("/api/command/mute", {**about, "undo_group": "ug-mute"})
+    assert (r.status, r.json) == (200, {"ok": True, "thread_id": thread_of(world, LUNCH[1])["thread_id"]})
+    assert world.key(LUNCH[1]) not in inbox(app) and world.key(LUNCH[1]) in view(app, "__muted__")
+    assert app.post("/api/command/unmute", about).status == 200
+    assert world.key(LUNCH[1]) in inbox(app) and view(app, "__muted__") == []
+
+
+def test_a_mute_is_taken_back_by_its_group_and_nothing_left_to_undo_says_so(app, world):
+    app.post("/api/command/mute", {**world.copy(LUNCH[1]), "undo_group": "ug-one"})
+    assert app.post("/api/command/reply_later", {**world.copy(RECEIPT), "on": True}).status == 200     # undoes nothing
+    r = app.post("/api/command/undo", {"group": "ug-one"})
+    assert (r.status, r.json["ok"], r.json["remaining"]) == (200, True, 0), r.json
+    assert world.key(LUNCH[1]) in inbox(app)
+    for body in ({"group": "ug-one"}, {}):
+        r = app.post("/api/command/undo", body)
+        assert (r.status, r.json) == (404, problems.not_found(empty=True)), body
+
+
+def test_the_last_thing_done_is_taken_back_with_no_group(app, world):
+    assert app.post("/api/command/file", {"verb": "archive", "rows": [world.copy(RECEIPT)]}).status == 200
+    landed(app)
+    assert app.post("/api/command/undo", {}).json["ok"]
+    app.settle()
+    assert boxes(world, RECEIPT) == {"INBOX"} and world.key(RECEIPT) in inbox(app)
+
+
+def test_a_conversation_goes_in_the_stack_to_reply_to_and_comes_off_it(app, world):
+    r = app.post("/api/command/reply_later", {**thread_of(world, RECEIPT), "on": True})
+    assert (r.status, r.json["on"]) == (200, True), r.json
+    assert view(app, "__replylater__") == [world.key(RECEIPT)]
+    assert app.post("/api/command/reply_later", {**world.copy(RECEIPT), "on": False}).json["on"] is False
+    assert view(app, "__replylater__") == []
+
+
+def test_an_answer_waited_on_is_waited_on_no_more(app, world):
+    waits = thread_of(world, BEA)
+    with app.stopped():
+        c = store.conn()
+        try:
+            c.execute("INSERT INTO followups(account, thread_id, kind, state, last_msg_ts, due_ts, created_at) "
+                      "VALUES(?,?,'received','due',1793500000,1793600000,'2026-11-01T00:00:00+00:00')", tuple(waits.values()))
+            c.commit()
+        finally:
+            c.close()
+    assert view(app, "__waiting__") != []
+    assert app.post("/api/command/dismiss_follow_up", waits).status == 200
+    assert view(app, "__waiting__") == []
+
+
+def test_a_conversation_named_by_nothing_or_in_part_is_refused(app, world):
+    copy = world.copy(RECEIPT)
+    for command, more in (("mute", {}), ("unmute", {}), ("dismiss_follow_up", {}), ("reply_later", {"on": True})):
+        for about in ({}, {"account": w.ADA}, {"thread_id": "t"}, {"key": copy["key"], "folder": "INBOX"}):
+            assert app.post(f"/api/command/{command}", {**about, **more}).status == 400, (command, about)
+    assert app.post("/api/command/reply_later", copy).status == 400                      # in the stack or off it: it must say
+    assert view(app, "__muted__") == view(app, "__replylater__") == []
+
+
+def test_a_change_its_server_hasnt_taken_is_asked_again_and_then_dropped(app, world):
+    for command in ("UID MOVE", "UID COPY"):
+        world.server.fail(command, user=w.ADA, times=None)
+    for name in (RECEIPT, SCAM):
+        assert app.post("/api/command/file", {"verb": "archive", "rows": [world.copy(name)]}).status == 200
+        landed(app)
+    stuck = app.get("/api/pending").json["items"]
+    assert [(i["op"], i["state"]) for i in stuck] == [("archive", "error")] * 2, stuck
+    ids = sorted(i["id"] for i in stuck)
+    world.server.clear_faults()
+    assert app.post("/api/command/retry_change", {"id": ids[0]}).json == {"ok": True}
+    landed(app)
+    assert boxes(world, RECEIPT) == {"Archive"}
+    assert app.post("/api/command/discard_change", {"id": ids[1]}).json == {"ok": True}
+    app.settle()
+    assert boxes(world, SCAM) == {"INBOX"} and world.key(SCAM) in inbox(app)
+    assert app.get("/api/pending").json["items"] == []
+    for command in ("retry_change", "discard_change"):
+        assert app.post(f"/api/command/{command}", {"id": ids[0]}).status == 404
+        assert app.post(f"/api/command/{command}", {}).status == 400
+
+
+def test_a_command_that_would_reach_a_server_is_refused_read_only(app, world):
+    assert app.post("/api/command/file", {"verb": "archive", "rows": [world.copy(RECEIPT)]}).status == 200
+    landed(app)
+    app.env["MAILMIND_PROFILE"] = "read-only"
+    app.restart()
+    since = world.mark()
+    r = app.post("/api/command/undo", {})
+    assert (r.status, r.json["type"], r.json["read_only"]) == (409, "/problems/read-only", True), r.json
+    assert world.writes(since) == []

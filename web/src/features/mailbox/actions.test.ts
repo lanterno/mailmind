@@ -4,7 +4,7 @@ import { get, post } from "../../lib/api/client";
 import { LIMITS } from "../../lib/api/limits.gen";
 import { copyOf, type Copy } from "../../lib/copy";
 import { toast } from "../../lib/toast";
-import { armDwell, bulk, clearMarks, fileRow, filing, marked, markedRow, markOpenedRead, moveMarked, moveRow, readOnly, seenRow, snooze, starRow, toggleMark, undo, unsnooze } from "./actions";
+import { armDwell, bulk, clearMarks, dismissFollowup, fileRow, filing, marked, markedRow, markOpenedRead, moveMarked, moveRow, mute, readOnly, replyLater, replyLaterDone, seenRow, snooze, starRow, toggleMark, undo, unmute, unsnooze } from "./actions";
 import type { Row } from "./rows";
 
 vi.mock("../../lib/api/client", () => ({ get: vi.fn(), post: vi.fn(), refusalOf: vi.fn() }));
@@ -115,6 +115,33 @@ describe("the core's commands, as each verb sends one", () => {
       ["/api/command/snooze", { copies: [one], preset: "tomorrow" }],
       ["/api/command/snooze", { account: "ada@example.test", thread_id: "t1", until: "2026-11-03T08:00:00" }],
       ["/api/command/unsnooze", { copies: [one] }]]);
+  });
+
+  it("names the conversation a verb is about by its account and thread, or by the copy open alone", async () => {
+    const whole = { account: "ada@example.test", thread_id: "t1" }, alone = { ...one, thread_id: "t1" };
+    await mute(qc, whole, ["7:70:INBOX"], null);
+    await unmute(qc, alone, ["7:70:INBOX"], null);
+    await replyLater(qc, alone, null);
+    await replyLaterDone(qc, whole, ["7:70:INBOX"], null);
+    await dismissFollowup(qc, whole, ["7:70:INBOX"], null);
+    expect(vi.mocked(post).mock.calls).toEqual([
+      ["/api/command/mute", whole],
+      ["/api/command/unmute", one],
+      ["/api/command/reply_later", { ...one, on: true }],
+      ["/api/command/reply_later", { ...whole, on: false }],
+      ["/api/command/dismiss_follow_up", whole]]);
+  });
+
+  it("mutes each marked conversation once, under one undo group, and undoes the last thing done with no group", async () => {
+    const [a, b] = rows(2);
+    await bulk(qc, "mute", [{ ...a!, account: "ada@example.test", threadId: "t1" }, { ...b!, account: "ada@example.test", threadId: "t1" }], () => true, null);
+    const [[path, body]] = vi.mocked(post).mock.calls as [[string, { undo_group: string }]];
+    expect(vi.mocked(post)).toHaveBeenCalledTimes(1);
+    expect([path, body]).toEqual(["/api/command/mute", { account: "ada@example.test", thread_id: "t1", undo_group: body.undo_group }]);
+    expect(body.undo_group).toMatch(/^ug-/);
+    vi.mocked(post).mockClear();
+    await undo({ ...qc, removeQueries: vi.fn() } as unknown as QueryClient);
+    expect(vi.mocked(post).mock.calls).toEqual([["/api/command/undo", {}]]);
   });
 });
 

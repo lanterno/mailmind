@@ -73,8 +73,8 @@ def test_marking_senders_cleans_them_up_as_one_and_one_undo_takes_it_back(page, 
     until(page, lambda: not any(box == "INBOX" for _, box, *_ in world.where(NEWS)["server"]), "the sweep")
     # It failed here once on CI, with nothing to say why: whether z was taken, and what the undo answered, is said now.
     undone = []
-    page.on("request", lambda r: undone.append("asked") if r.url.endswith("/api/undo") else None)
-    page.on("response", lambda r: undone.append(r.text()) if r.url.endswith("/api/undo") else None)
+    page.on("request", lambda r: undone.append("asked") if r.url.endswith("/undo") else None)
+    page.on("response", lambda r: undone.append(r.text()) if r.url.endswith("/undo") else None)
     page.keyboard.press("Escape")
     page.keyboard.press("z")
     for _ in range(100):

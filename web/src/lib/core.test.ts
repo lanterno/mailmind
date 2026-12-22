@@ -31,6 +31,13 @@ describe("the commands the page sends", () => {
     expectTypeOf<CommandBody<"flag">>().toExtend<PostBodies["/api/command/flag"]>();
     expectTypeOf<CommandBody<"snooze">>().toExtend<PostBodies["/api/command/snooze"]>();
     expectTypeOf<CommandBody<"unsnooze">>().toExtend<PostBodies["/api/command/unsnooze"]>();
+    expectTypeOf<CommandBody<"mute">>().toExtend<PostBodies["/api/command/mute"]>();
+    expectTypeOf<CommandBody<"unmute">>().toExtend<PostBodies["/api/command/unmute"]>();
+    expectTypeOf<CommandBody<"reply_later">>().toExtend<PostBodies["/api/command/reply_later"]>();
+    expectTypeOf<CommandBody<"dismiss_follow_up">>().toExtend<PostBodies["/api/command/dismiss_follow_up"]>();
+    expectTypeOf<CommandBody<"undo">>().toExtend<PostBodies["/api/command/undo"]>();
+    expectTypeOf<CommandBody<"retry_change">>().toExtend<PostBodies["/api/command/retry_change"]>();
+    expectTypeOf<CommandBody<"discard_change">>().toExtend<PostBodies["/api/command/discard_change"]>();
   });
 
   it("name a copy as the page holds one", () => {
