@@ -163,35 +163,17 @@ fn a_dismissal_stays_and_unpinning_ends_only_a_pin() {
 
 #[test]
 fn a_sent_thread_waits_on_its_first_recipient() {
-    let now = at(2026, 11, 2, 12, 0);
     let row = WaitingRow {
         key: Some(7),
         folder: "Sent".to_owned(),
         uid: Some(3),
-        from_name: Some(String::new()),
-        from_addr: Some("ada@example.test".to_owned()),
-        subject: None,
-        date_iso: Some("2026-10-30T12:00:00+00:00".to_owned()),
-        snippet: None,
-        seen: true,
-        flagged: false,
-        has_attach: false,
-        is_junk: false,
-        bucket: None,
-        thread_id: Some("t".to_owned()),
-        ts: Some(now - 3 * 86_400),
-        thread_count: 2,
         account: "ada@example.test".to_owned(),
-        kind: followups::SENT.to_owned(),
-        first_sent: Some(now - 3 * 86_400),
+        subject: None,
         recipients: Some(" lin@example.test , bea@example.test".to_owned()),
+        ts: Some(at(2026, 10, 30, 12, 0)),
     };
-    let item = waiting_item(&row, moment(now), &Utc);
-    assert_eq!(item["waiting_label"], "Sent 3d ago · no reply");
-    assert_eq!(item["to"], "lin@example.test");
-    assert_eq!(item["from_name"], "ada@example.test");
-    assert_eq!(item["subject"], "(no subject)");
-    assert_eq!(item["when"], "3d ago");
+    let item = waiting_item(&row);
+    assert_eq!((&item["to"], &item["subject"]), (&json!("lin@example.test"), &json!("(no subject)")));
 }
 
 #[test]

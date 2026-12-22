@@ -84,8 +84,6 @@ def test_snoozed_waiting_and_the_brief_name_them_as_the_list_does(app, world, fo
     assert whom(row_of(app.rows("needs_you"), "Lunch on Thursday?")) == whom(lunch)
     [item] = [it for it in app.get("/api/digest").json["items"] if it["key"] == lunch["key"]]
     assert ([person["addr"] for person in item["sent_to"]], item["sent_to_more"]) == ([w.ADA], 0)
-    others = row_of(app.get("/api/waiting-on-others").json["items"], "Plans for four")
-    assert [person["addr"] for person in others["sent_to"]] == ["lin@example.test", "bea@example.test"]
-    assert others["sent_to_more"] == 2
+    assert row_of(app.get("/api/waiting-on-others").json["items"], "Plans for four")["to"] == "Lin Mori <lin@example.test>"
     assert app.snooze(whole(four), preset="tomorrow").status == 200
     assert whom(row_of(app.rows("snoozed"), "Plans for four")) == whom(four)

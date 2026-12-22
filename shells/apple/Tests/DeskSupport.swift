@@ -220,11 +220,8 @@ enum DeskFixture {
     ], ok: true)
 
     static let waiting = API.WaitingOnOthers(items: [
-        API.WaitingRow(account: "ada@example.test", count: 1, flagged: false, folder: "Sent", hasAttach: false, isJunk: false,
-                       key: 401, kind: "message", seen: true, sentTo: [], sentToMore: 0,
-                       snippet: "", subject: "Contract for the new office",
-                       to: "Ruth Lane <ruth@example.test>", ts: 1_762_819_200, uid: 41, waiting: true, waitingLabel: "",
-                       when: "Nov 11"),
+        API.WaitingRow(account: "ada@example.test", folder: "Sent", key: 401, subject: "Contract for the new office",
+                       to: "Ruth Lane <ruth@example.test>", ts: 1_762_819_200, uid: 41),
     ], ok: true)
 
     static let tasks = API.TaskList(items: [

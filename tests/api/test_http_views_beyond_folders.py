@@ -57,6 +57,18 @@ LISTS = {
 
 
 @pytest.mark.parametrize("kind", LISTS)
+def test_what_the_ai_said_of_a_message_is_on_its_row_in_every_list(app, world, marked, kind):
+    """Its summary, its next step and what they ask of a person, which the reader shows of the row it was opened from."""
+    with app.stopped(), store.write() as c:
+        for name in LISTS[kind]:
+            store.save_summary(c, world.pk(name), f"What {name} says.", 4, "action-needed", f"Answer {name}", "stub",
+                               "2026-11-02T11:00:00+00:00")
+    for name, row in zip(LISTS[kind], app.rows(kind), strict=True):
+        assert (row["summary"], row["action"]) == (f"What {name} says.", f"Answer {name}")
+        assert row["needs_you"] == row["reply_worthy"] == (not row["junk"])     # junk asks nothing, whatever was said of it
+
+
+@pytest.mark.parametrize("kind", LISTS)
 def test_a_list_that_isnt_a_folder_holds_what_was_marked_for_it(app, world, marked, golden, kind):
     rows = app.rows(kind)
     golden.note(kind, rows)

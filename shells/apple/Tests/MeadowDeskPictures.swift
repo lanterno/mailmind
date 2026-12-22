@@ -452,11 +452,8 @@ enum DeskPictures {
     ], ok: true)
 
     static let waiting = API.WaitingOnOthers(items: [
-        API.WaitingRow(account: work, count: 1, flagged: false, folder: "Sent", hasAttach: false, isJunk: false,
-                       key: 401, kind: "message", seen: true, sentTo: [], sentToMore: 0,
-                       snippet: "", subject: "Sign quote for the lobby",
-                       to: "Kit Marlowe <kit@example.test>", ts: 1_794_480_000, uid: 41, waiting: true,
-                       waitingLabel: "", when: "Nov 12"),
+        API.WaitingRow(account: work, folder: "Sent", key: 401, subject: "Sign quote for the lobby",
+                       to: "Kit Marlowe <kit@example.test>", ts: 1_794_480_000, uid: 41),
     ], ok: true)
 
     static let tasks = API.TaskList(items: [

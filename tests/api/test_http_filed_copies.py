@@ -378,10 +378,14 @@ def test_a_draft_never_stands_for_the_message_that_waits_on_an_answer(app, world
                         "idempotency_key": "k-where"})
     app.clock.shift(timedelta(days=5))
     app.work("follow-ups")
-    waits = lambda: [(i["folder"], i["snippet"]) for i in app.get("/api/waiting-on-others").json["items"]  # noqa: E731
-                     if i["thread_id"] == lunch["thread_id"]]
-    [(folder, _)] = before = waits()
-    assert folder == "Sent"
+    def waits():
+        """The message that stands for the conversation, where a person waits on others: Waiting's, and the brief's card's."""
+        [listed] = [row for row in app.rows("waiting") if row["thread"] == lunch["thread_id"]]
+        [card] = [it for it in app.get("/api/waiting-on-others").json["items"] if it["key"] == listed["key"]]
+        return copy_of(listed), listed["snippet"], card
+
+    before = waits()
+    assert before[0]["folder"] == "Sent"
     r = app.post("/api/draft", {"account": w.ADA, "mode": "reply", "original_key": lunch["message_key"],
                                 "to": ["bo@example.test"], "subject": "Re: Lunch", "text": "Half-written nudge."})
     assert r.json["pushed"] is True, r.json
