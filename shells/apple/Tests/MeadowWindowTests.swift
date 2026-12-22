@@ -54,7 +54,7 @@ final class MeadowWindowTests: XCTestCase {
     /// Each tab says what its view counts of the whole list, with no "+": none is counted over the rows read alone.
     /// Before the view has opened, none says a count.
     func testEachTabSaysWhatTheViewCountsOfTheWholeList() {
-        let counts = API.ViewTabCounts(everything: 1_204, needsYou: 3, unread: 172)
+        let counts = TabCounts(everything: 1_204, needsYou: 3, unread: 172)
         XCTAssertEqual(InboxTab.allCases.map { MeadowListHead.count($0, counts) }, ["3", "1204", "172"])
         XCTAssertEqual(InboxTab.allCases.map { MeadowListHead.count($0, nil) }, [nil, nil, nil])
     }

@@ -7,13 +7,13 @@ import XCTest
 /// window's other Undo toasts stay.
 @MainActor
 final class CurateUndoTests: XCTestCase {
-    private func opened(_ server: FakeServer) async -> MailApp {
+    private func opened(_ server: FakeCore) async -> MailApp {
         let app = MailApp()
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.place = .folder(account: Fixture.ada, folder: "INBOX")
-        await until { app.list?.copy(at: 0) != nil }
+        await until { app.list?.row(at: 0) != nil }
         return app
     }
 
@@ -30,10 +30,9 @@ final class CurateUndoTests: XCTestCase {
         server.on("POST", API.Post.CleanupExecute.path, Self.cleaned)
         server.on("GET", API.Get.CleanupSenders.path,
                   API.NoisySenders(generated: "2026-11-15T09:00:00Z", ok: true, senders: []))
-        server.on("POST", API.Post.Undo.path, API.Undone(label: "Clean Up", ok: true, remaining: 0, reversed: 31))
         let app = await opened(server)
         let desk = Desk()
-        desk.use(app, routes: server.wire)
+        desk.use(app, routes: server)
         let window = UndoManager(), sheet = UndoManager()
         window.groupsByEvent = false
         sheet.groupsByEvent = false
@@ -50,19 +49,20 @@ final class CurateUndoTests: XCTestCase {
             window.endUndoGrouping()
         }
 
+        let undone = Command.undo(group: "ug-1")
         await cleanUp()
         XCTAssertEqual(sheet.undoActionName, "Clean Up")
         sheet.undo()
-        await until { server.asked(API.Post.Undo.path).count == 1 }
+        await until { server.commands == [undone] }
         XCTAssertFalse(window.canUndo, "taken back through the window's Edit ▸ Undo")
 
         await cleanUp()
         app.mailbox.undo()   // the toast's Undo
-        await until { server.asked(API.Post.Undo.path).count == 2 }
+        await until { server.commands == [undone, undone] }
         XCTAssertTrue(sheet.canUndo, "the sheet's entry is still there")
         sheet.undo()
         try await Task.sleep(for: .milliseconds(200))
-        XCTAssertEqual(server.asked(API.Post.Undo.path).count, 2, "nothing older is undone")
+        XCTAssertEqual(server.commands, [undone, undone], "nothing older is undone")
         withExtendedLifetime(desk) {}
     }
 
@@ -94,13 +94,13 @@ final class CurateUndoTests: XCTestCase {
                   API.NoisySenders(generated: "2026-11-15T09:00:00Z", ok: true, senders: []))
         let app = await opened(server)
         let desk = Desk()
-        desk.use(app, routes: server.wire)
+        desk.use(app, routes: server)
 
         await desk.curate.previewCleanup("news@shop.example.test")
         await desk.curate.pressCleanup()
         await desk.curate.pressCleanup()
         XCTAssertEqual(app.mailbox.toast?.text, "Blocked · swept 31 · unsubscribed")
-        XCTAssertNotNil(app.mailbox.toast?.undo)
+        XCTAssertEqual(app.mailbox.toast?.undo, Undoable(name: "Clean Up", group: "ug-1"))
         let said = app.mailbox.toast?.id
         try await Task.sleep(for: .milliseconds(Toast.saysMs + 1000))
         XCTAssertEqual(app.mailbox.toast?.id, said, "still offering Undo past a plain word's time")

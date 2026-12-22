@@ -30,23 +30,21 @@ final class OneCoreTests: XCTestCase {
     }
 
     func testTwoStartsAtOnceOpenOneCoreAndALaterStartOpensNone() async throws {
-        let opened = Opened()
+        let opened = Locked(0)
         let home = home
         let app = MailApp(home: { home }, open: { home in
-            await opened.add()
+            opened.change { $0 += 1 }
             return try await Core.open(home)
         })
         async let first: Void = app.start()
         async let second: Void = app.start()
         _ = await (first, second)
-        let once = await opened.count
-        XCTAssertEqual(once, 1, "a second window's start leaves the opening to the first")
+        XCTAssertEqual(opened.value, 1, "a second window's start leaves the opening to the first")
         XCTAssertEqual(app.stage, .open)
         XCTAssertEqual(app.folder?.lastPathComponent, folder.lastPathComponent, "the folder its log and Start Fresh use")
         // The window closed, and opened again from the Dock.
         await app.start()
-        let still = await opened.count
-        XCTAssertEqual(still, 1, "a window opened again shows the core already open")
+        XCTAssertEqual(opened.value, 1, "a window opened again shows the core already open")
         await app.core?.close()
     }
 
@@ -91,7 +89,7 @@ final class OneCoreTests: XCTestCase {
     /// said in the window's notice.
     private func deskAnswers(_ app: MailApp) async {
         app.mailbox.dismissToast()
-        app.selection.copy = MailCopy.named(key: 101, folder: "INBOX", uid: 11, account: "ada@example.test")
+        app.selection.copy = MailCopy(key: 101, folder: "INBOX", uid: 11, account: "ada@example.test")
         app.mailbox.keys["l"]?()
         await until { app.mailbox.toast != nil }
     }
@@ -148,7 +146,7 @@ final class OneCoreTests: XCTestCase {
         let desk = Desk()
         XCTAssertNil(desk.inboxesUnread, "in no window yet")
         desk.attach(app)
-        app.mailbox.wire = Fixture.server().wire
+        app.mailbox.standIn = Fixture.server()
         await app.mailbox.refresh()
         XCTAssertEqual(desk.inboxesUnread, 5, "Ada's 4 and Work's 1, as the rail counts them")
         await app.core?.close()
@@ -167,21 +165,24 @@ final class OneCoreTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: ["accounts": accounts])
             .write(to: folder.appending(path: "mailmind.config.json"))
         let home = home
-        let opened = OpenedCore()
+        let opened = Locked<Core?>(nil), beaWent = Locked(false)
         let app = MailApp(home: { home }, open: { home in
             let core = try await Core.open(home)
-            await opened.keep(core)
+            opened.value = core
             return core
         })
-        app.mailbox.wire = Wire(send: { method, target, body in
-            let core = await opened.core!
-            let answer = await core.send(method, target, body)
-            if target.hasPrefix(API.Get.Digest.path), await opened.first() {
+        let rail = FakeCore()
+        rail.on("GET", API.Get.Digest.path) { asked in
+            let core = opened.value!
+            let answer = await core.send("GET", asked.path, Data())
+            if !beaWent.value {
+                beaWent.value = true
                 let gone = try! JSONEncoder().encode(API.RemoveBody(email: bea))
                 _ = await core.send("POST", API.Post.AccountsDelete.path, gone)
             }
             return answer
-        })
+        }
+        app.mailbox.standIn = rail
         await app.start()
         XCTAssertEqual(app.mailbox.accounts, [ada, bea], "the first digest was read before Bea went")
         await until { app.mailbox.accounts == [ada] }
@@ -195,29 +196,5 @@ final class OneCoreTests: XCTestCase {
         await app.start()
         XCTAssertEqual(app.stage, .failed("the database key doesn't open the database", .startFresh),
                        "the core's words, never the name of a Swift type")
-    }
-}
-
-private actor Opened {
-    private(set) var count = 0
-
-    func add() {
-        count += 1
-    }
-}
-
-/// The core a test's app opened, for the wire it reads the rail through.
-private actor OpenedCore {
-    private(set) var core: Core?
-    private var asked = false
-
-    func keep(_ core: Core) {
-        self.core = core
-    }
-
-    /// Whether this is the first time it is asked.
-    func first() -> Bool {
-        defer { asked = true }
-        return !asked
     }
 }

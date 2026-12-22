@@ -698,7 +698,7 @@ final class ComposerTests: XCTestCase {
 /// What a composer needs of the app, as a test sets it, and what the composer told it.
 @MainActor
 final class FakeHost: ComposeHost {
-    var routes: (any Routes)?
+    var routes: (any CoreCalls)?
     var senders = ["ada@example.test"]
     var mine: Set<String> = SendGuard.mineSet(["ada@example.test"])
     var tone = API.DraftTone.balanced
@@ -714,7 +714,7 @@ final class FakeHost: ComposeHost {
     private(set) var closedCount = 0
     private(set) var outboxTurns = 0
 
-    init(routes: (any Routes)? = nil) {
+    init(routes: (any CoreCalls)? = nil) {
         self.routes = routes
     }
 

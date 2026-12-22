@@ -223,13 +223,11 @@ final class MeadowDeskTests: XCTestCase {
 
     // MARK: The paper trail
 
-    private func receipt(_ date: String, _ subject: String, account: String = "ada@example.test",
-                         folder: String = "INBOX") -> API.SearchHit {
-        API.SearchHit(account: account, commitmentWorthy: false, date: date, flagged: false, folder: folder,
-                      fromAddr: "shop@example.test", fromName: "Shop", hasAttach: false, isJunk: false, key: 1,
-                      needsYou: false, replyWorthy: false, safeToFile: true, seen: true, sentTo: [], sentToMore: 0,
-                      snippet: "", subject: subject,
-                      uid: 1, when: date)
+    /// A receipt come at noon of `day`, or with no date.
+    private func receipt(_ day: String, _ subject: String, account: String = Fixture.ada,
+                         folder: String = "INBOX") -> MessageRow {
+        Fixture.row(1, account: account, folder: folder, from: "Shop", subject: subject,
+                    date: day.isEmpty ? 0 : Fixture.noon(day))
     }
 
     private var trail: [Ledger.Month] {
@@ -286,13 +284,21 @@ final class MeadowDeskTests: XCTestCase {
 
     // MARK: The gate
 
-    func testTheGatePutsASenderOffToTheBackAndRemembersWhatItDecided() async {
+    /// An account's gate, read, with three visitors at it: no letter of theirs is found, and what a person decides
+    /// goes well.
+    private func gate(_ account: String = "ada@example.test") async -> (ScreenerModel, DeskRoutes) {
         let routes = DeskRoutes()
         routes.answer("GET", "/api/screener", DeskFixture.screener)
+        routes.lists { _ in FakeCore.Listed([]) }
         routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 0, rules: DeskFixture.rules,
-                                                            token: "marie@example.test", trashed: false))
-        let model = ScreenerModel(account: "ada@example.test", link: CoreLink(routes), notices: DeskNotices())
+                                                            token: "hello@studio.example.test", trashed: false))
+        let model = ScreenerModel(account: account, link: CoreLink(routes), notices: DeskNotices())
         await model.load()
+        return (model, routes)
+    }
+
+    func testTheGatePutsASenderOffToTheBackAndRemembersWhatItDecided() async {
+        let (model, _) = await gate()
         XCTAssertEqual(model.visitor?.fromAddr, "hello@studio.example.test")
 
         model.putOff("hello@studio.example.test")
@@ -308,32 +314,21 @@ final class MeadowDeskTests: XCTestCase {
     }
 
     func testTheGateReadsAVisitorsLatestLetterOnceByASearchOfTheirAddress() async {
-        let routes = DeskRoutes()
-        routes.answer("GET", "/api/search", API.SearchAnswer.searchPage(API.SearchPage(
-            generated: "2026-11-15T09:00:00Z", hasMore: false, items: [Fixture.hit(9, subject: "Hello")], offset: 0,
-            ok: true, query: "", scope: "account")))
-        let model = ScreenerModel(account: "ada@example.test", link: CoreLink(routes), notices: DeskNotices())
+        let core = FakeCore()
+        core.lists { _ in FakeCore.Listed([Fixture.hit(9, subject: "Hello"), Fixture.hit(8, subject: "Before it")]) }
+        let model = ScreenerModel(account: "ada@example.test", link: CoreLink(core), notices: DeskNotices())
         await model.readLetter("hello@studio.example.test")
         await model.readLetter("hello@studio.example.test")
 
-        let asked = routes.sent("GET", "/api/search")
-        XCTAssertEqual(asked.count, 1)
-        XCTAssertEqual(asked.first?.query, ["q": "from:\"hello@studio.example.test\"", "scope": "account",
-                                            "account": "ada@example.test", "limit": "1", "offset": "0"])
+        let theirs = MailList.search(q: "from:\"hello@studio.example.test\"", account: "ada@example.test", thread: nil,
+                                     lane: false)
+        XCTAssertEqual(core.listCalls, [.open(theirs, shown: .rows(0, 1)), .close], "its first row, read once")
         XCTAssertEqual(model.letters["hello@studio.example.test"]??.subject, "Hello")
         XCTAssertEqual(ScreenerModel.quoted(#"a"b\c"#), #""a\"b\\c""#)
     }
 
     func testTheGatesKeysWorkWheneverItHasTheKeyboardAndNeverFromAField() async throws {
-        let routes = DeskRoutes()
-        routes.answer("GET", "/api/screener", DeskFixture.screener)
-        routes.answer("GET", "/api/search", API.SearchAnswer.searchPage(API.SearchPage(
-            generated: "2026-11-15T09:00:00Z", hasMore: false, items: [], offset: 0, ok: true, query: "",
-            scope: "account")))
-        routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 0, rules: DeskFixture.rules,
-                                                            token: "hello@studio.example.test", trashed: false))
-        let model = ScreenerModel(account: "ada@example.test", link: CoreLink(routes), notices: DeskNotices())
-        await model.load()
+        let (model, routes) = await gate()
         let host = NSHostingView(rootView: VStack(spacing: 0) {
             TextField("Search", text: .constant(""))
             ScreenerScreen(model: model)
@@ -377,15 +372,7 @@ final class MeadowDeskTests: XCTestCase {
     func testUnderANonLatinLayoutTheGatesKeysAreTheOnesTheyStandOn() async throws {
         let close = try KeyLayouts.arabic()
         defer { close() }
-        let routes = DeskRoutes()
-        routes.answer("GET", "/api/screener", DeskFixture.screener)
-        routes.answer("GET", "/api/search", API.SearchAnswer.searchPage(API.SearchPage(
-            generated: "2026-11-15T09:00:00Z", hasMore: false, items: [], offset: 0, ok: true, query: "",
-            scope: "account")))
-        routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 0, rules: DeskFixture.rules,
-                                                            token: "hello@studio.example.test", trashed: false))
-        let model = ScreenerModel(account: "ada@example.test", link: CoreLink(routes), notices: DeskNotices())
-        await model.load()
+        let (model, routes) = await gate()
         let host = NSHostingView(rootView: VStack(spacing: 0) {
             TextField("Search", text: .constant(""))
             ScreenerScreen(model: model)
@@ -423,19 +410,7 @@ final class MeadowDeskTests: XCTestCase {
     /// leaves the keyboard on the rail, and the gate takes it back as its account changes, so Y lets in the new
     /// account's visitor, as it does as the gate first shows. The first account's is left alone.
     func testTheGateTakesTheKeyboardAgainAsItsAccountChanges() async throws {
-        func gate(_ account: String) async -> (ScreenerModel, DeskRoutes) {
-            let routes = DeskRoutes()
-            routes.answer("GET", "/api/screener", DeskFixture.screener)
-            routes.answer("GET", "/api/search", API.SearchAnswer.searchPage(API.SearchPage(
-                generated: "2026-11-15T09:00:00Z", hasMore: false, items: [], offset: 0, ok: true, query: "",
-                scope: "account")))
-            routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 0, rules: DeskFixture.rules,
-                                                                token: "hello@studio.example.test", trashed: false))
-            let model = ScreenerModel(account: account, link: CoreLink(routes), notices: DeskNotices())
-            await model.load()
-            return (model, routes)
-        }
-        let (ada, adaRoutes) = await gate("ada@example.test")
+        let (ada, adaRoutes) = await gate()
         let (work, workRoutes) = await gate("work@example.test")
         let shown = GateShown(ada)
         let host = NSHostingView(rootView: GateBesideARail(shown: shown, gates: [ada, work]).meadowLight(.day))
@@ -499,13 +474,7 @@ final class MeadowDeskTests: XCTestCase {
     /// as the gate shows, stands with no ring round it, as the mockup draws it (only a button that has the keyboard
     /// draws one, Let in where keyboard navigation is on).
     func testTheGateHoldingTheKeysRingsNoButtonThatHasNotGotThem() async throws {
-        let routes = DeskRoutes()
-        routes.answer("GET", "/api/screener", DeskFixture.screener)
-        routes.answer("GET", "/api/search", API.SearchAnswer.searchPage(API.SearchPage(
-            generated: "2026-11-15T09:00:00Z", hasMore: false, items: [], offset: 0, ok: true, query: "",
-            scope: "account")))
-        let model = ScreenerModel(account: "ada@example.test", link: CoreLink(routes), notices: DeskNotices())
-        await model.load()
+        let (model, _) = await gate()
         _ = NSApplication.shared
         MeadowVoiceOverTests.assistive(true)
         defer { MeadowVoiceOverTests.assistive(false) }

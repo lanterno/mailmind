@@ -580,7 +580,7 @@ final class StatusHearsTests: XCTestCase {
         server.on("GET", API.Get.Digest.path, Fixture.digest(accounts: [Fixture.ada]))
         let status = AppStatus(newMail: NewMailAlerts(notifier: SystemNotifier.Silent(), isActive: { true },
                                                       badge: { _ in }, announce: { _ in }))
-        status.wire = server.wire
+        status.standIn = server
         let started = ContinuousClock.now
         var step = 0
         while status.digest == nil {
@@ -603,7 +603,7 @@ final class StatusHearsTests: XCTestCase {
         let server = Fixture.server(rows: [])
         let status = AppStatus(newMail: NewMailAlerts(notifier: SystemNotifier.Silent(), isActive: { true },
                                                       badge: { _ in }, announce: { _ in }))
-        status.wire = server.wire
+        status.standIn = server
         for name in ["sync-done", "summarized", "folder-synced"] {
             await status.heard(CoreEvent(id: "1", name: name, data: "{}"))
         }
@@ -625,7 +625,7 @@ final class StatusHearsTests: XCTestCase {
         server.on("GET", API.Get.Digest.path, trying)
         let status = AppStatus(newMail: NewMailAlerts(notifier: SystemNotifier.Silent(), isActive: { true },
                                                       badge: { _ in }, announce: { _ in }))
-        status.wire = server.wire
+        status.standIn = server
         await status.heard(CoreEvent(id: "1", name: "sync-trouble", data: #"{"account": "ada@example.test"}"#))
         let started = ContinuousClock.now
         while status.digest == nil {
@@ -644,7 +644,7 @@ final class StatusHearsTests: XCTestCase {
         server.on("GET", API.Get.Digest.path, digest)
         let status = AppStatus(newMail: NewMailAlerts(notifier: SystemNotifier.Silent(), isActive: { true },
                                                       badge: { _ in }, announce: { _ in }))
-        status.wire = server.wire
+        status.standIn = server
         await status.heard(CoreEvent(id: "1", name: "summarized", data: #"{"count": 9}"#))
         let started = ContinuousClock.now
         while status.digest == nil {
@@ -670,7 +670,7 @@ final class SearchOperatorsTests: XCTestCase {
                                            value: "is:starred")
         server.on("GET", API.Get.Suggest.path, API.SearchSuggestions(items: [offered], ok: true))
         let app = MailApp()
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
 
         let said = await app.mailbox.suggestions(for: "is:st")
 

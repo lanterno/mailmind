@@ -396,7 +396,7 @@ final class ReaderDocumentTests: XCTestCase {
 
     func testTheReplyBoxStandsNowhereMailIsPutAway() async {
         let app = MailApp()
-        app.mailbox.wire = Fixture.server().wire
+        app.mailbox.standIn = Fixture.server()
         await app.mailbox.refresh()
         func place(_ folder: String) -> DocumentPlace {
             DocumentPlace.of(app: app, copy: MailCopy(Fixture.row(1, folder: folder)), needsYou: false, replied: false)

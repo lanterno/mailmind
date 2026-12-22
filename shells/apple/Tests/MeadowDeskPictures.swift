@@ -127,7 +127,7 @@ final class MeadowDeskPictures: XCTestCase {
             decision: .accept, ok: true, organizer: "Grace Hopper", outboxId: 7, queued: true, summary: "Studio sync",
             undoSeconds: 30))
         let event = DeskPictures.upcoming.items[0]
-        let copy = MailCopy.named(key: event.key, folder: event.folder, uid: event.uid, account: event.account)
+        let copy = MailCopy(key: event.key, folder: event.folder, uid: event.uid, account: event.account)
 
         await desk.invites.reply(to: copy, .accept)
 
@@ -190,10 +190,11 @@ final class MeadowDeskPictures: XCTestCase {
 
     func testThePaperTrailInEachLight() async throws {
         guard Self.folder != nil else { return }
-        let server = Fixture.server()
-        server.on("GET", API.Get.Search.path, API.SearchAnswer.searchPage(API.SearchPage(
-            generated: "2026-11-15T09:00:00Z", hasMore: false, items: DeskPictures.receipts, offset: 0, ok: true,
-            query: "category:receipt", scope: "all")))
+        let server = Fixture.server(), receipts = DeskPictures.receipts
+        server.lists { list in
+            if case .search = list { return FakeCore.Listed(receipts) }
+            return FakeCore.Listed(Fixture.inbox)
+        }
         let app = try await inbox(server)
         let desk = try await desk()
         app.place = .search(Search(q: "category:receipt", account: "", lane: .papertrail))
@@ -225,13 +226,13 @@ final class MeadowDeskPictures: XCTestCase {
     // MARK: The window around them
 
     /// The Inbox's Everything on the fixture's mail, nothing open.
-    private func inbox(_ server: FakeServer = Fixture.server()) async throws -> MailApp {
+    private func inbox(_ server: FakeCore = Fixture.server()) async throws -> MailApp {
         let app = MailApp()
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.openList()
-        await until { app.list?.copy(at: 0) != nil }
+        await until { app.list?.row(at: 0) != nil }
         return app
     }
 
@@ -476,25 +477,24 @@ enum DeskPictures {
                          when: "Wed"),
     ], ok: true, total: 3)
 
-    static let letter = API.SearchHit(
-        account: work, commitmentWorthy: false, date: "2026-11-15", flagged: false, folder: "INBOX",
-        fromAddr: "yuki@library.example.test", fromName: "Yuki Mori", hasAttach: false, isJunk: false, key: 501,
-        needsYou: false, replyWorthy: false, safeToFile: false, seen: false, sentTo: [], sentToMore: 0,
-        snippet: "Dear Ada, Ruth mentioned you're finishing the lease this week, so I wanted to introduce myself "
-            + "before the November opening. I chair the library board, and we'd love a few words from you at the "
-            + "opening.",
-        subject: "Hello from the library board", uid: 51, when: "9:40 am")
+    static let letter: MessageRow = {
+        var letter = Fixture.row(501, account: work, unread: true, from: "Yuki Mori",
+                                 fromAddr: "yuki@library.example.test", subject: "Hello from the library board",
+                                 date: Fixture.noon("2026-11-15"), when: "9:40 am")
+        letter.snippet = "Dear Ada, Ruth mentioned you're finishing the lease this week, so I wanted to introduce "
+            + "myself before the November opening. I chair the library board, and we'd love a few words from you at "
+            + "the opening."
+        return letter
+    }()
 
-    private static func receipt(_ key: Int, _ date: String, from: String, subject: String,
-                                account: String = Fixture.ada, folder: String = "INBOX") -> API.SearchHit {
-        API.SearchHit(account: account, commitmentWorthy: false, date: date, flagged: false, folder: folder,
-                      fromAddr: "receipts@\(from.lowercased().filter(\.isLetter)).example.test", fromName: from,
-                      hasAttach: false, isJunk: false, key: key, needsYou: false, replyWorthy: false, safeToFile: true,
-                      seen: true, sentTo: [], sentToMore: 0,
-                      snippet: "Thank you for your order.", subject: subject, uid: key, when: date)
+    private static func receipt(_ key: Int, _ day: String, from: String, subject: String,
+                                account: String = Fixture.ada, folder: String = "INBOX") -> MessageRow {
+        Fixture.row(key, account: account, folder: folder, from: from,
+                    fromAddr: "receipts@\(from.lowercased().filter(\.isLetter)).example.test", subject: subject,
+                    date: Fixture.noon(day), when: day)
     }
 
-    static let receipts: [API.SearchHit] = [
+    static let receipts: [MessageRow] = [
         receipt(601, "2026-11-13", from: "Northwind Rail", subject: "Your e-ticket — $98.50", folder: "Travel"),
         receipt(602, "2026-11-11", from: "Tessera", subject: "Invoice for the team plan — $45.00",
                 account: Fixture.work, folder: "Invoices"),
@@ -523,8 +523,8 @@ enum DeskPictures {
                                 snippet: "Two returns to the coast on the 8:10, seats 12C and 12D.",
                                 subject: "Your e-ticket: the coast, Sat 21 Nov", uid: 4)])
 
-    /// The routes the desk reads, answered with the day above.
-    static func routes(found: [API.SearchHit] = receipts, digest: API.Digest = digest,
+    /// What the desk reads, answered with the day above; a search finds `found`.
+    static func routes(found: [MessageRow] = receipts, digest: API.Digest = digest,
                        brief: API.Brief = brief) -> DeskRoutes {
         let routes = DeskRoutes()
         routes.answer("GET", "/api/digest", digest)
@@ -536,9 +536,7 @@ enum DeskPictures {
                                                          snoozed: 3, waiting: 1))
         routes.answer("GET", "/api/tasks", tasks)
         routes.answer("GET", "/api/screener", screener)
-        routes.answer("GET", "/api/search", API.SearchAnswer.searchPage(API.SearchPage(
-            generated: "2026-11-15T09:00:00Z", hasMore: false, items: found, offset: 0, ok: true,
-            query: "category:receipt", scope: "all")))
+        routes.lists { _ in FakeCore.Listed(found) }
         routes.answer("POST", "/api/ai/ask", answered)
         return routes
     }

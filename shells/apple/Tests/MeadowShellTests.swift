@@ -335,12 +335,12 @@ final class MeadowShellTests: XCTestCase {
     private func barWidths() async throws -> [CGFloat] {
         _ = MeadowFonts.register()
         let app = MailApp()
-        app.mailbox.wire = Fixture.server().wire
+        app.mailbox.standIn = Fixture.server()
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.openList()
-        await until { app.list?.copy(at: 0) != nil }
-        app.mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
+        await until { app.list?.row(at: 0) != nil }
+        app.mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
         func width(_ fold: PaneBarFold) -> CGFloat {
             NSHostingView(rootView: MeadowPaneBar(app: app, mailbox: app.mailbox,
                                                   writing: PaneWriting(replyTo: app.selection.copy), only: fold)
@@ -373,12 +373,12 @@ final class MeadowShellTests: XCTestCase {
     func testThePanesSnoozeSaysWhereItStandsHoweverTheBarFolds() async throws {
         _ = MeadowFonts.register()
         let app = MailApp()
-        app.mailbox.wire = Fixture.server().wire
+        app.mailbox.standIn = Fixture.server()
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.openList()
-        await until { app.list?.copy(at: 0) != nil }
-        app.mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
+        await until { app.list?.row(at: 0) != nil }
+        app.mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
         let anchors = MeadowAnchors()
         let width = PaneWidth()
         let host = NSHostingView(rootView: BarAt(width: width, app: app)
@@ -409,10 +409,10 @@ final class MeadowShellTests: XCTestCase {
         let link = CoreLink(DeskRoutes())
         let notices = DeskNotices()
         let item = DeskFixture.item(140, from: "grace@example.test", name: "Grace Hopper", subject: "Notes from review")
-        let copy = BriefModel.copy(of: item)
+        let copy = MailCopy(item)
         let anchors = MeadowAnchors()
         let row = CGRect(x: 300, y: 200, width: 20, height: 20)
-        anchors.rowClock = { $0 == copy ? row : nil }
+        anchors.rowClock = { $0.contains(copy) ? row : nil }
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "mm-card-snooze-\(UUID().uuidString)"))
         let card = NeedCard(item: item, model: BriefModel(link: link, notices: notices, defaults: defaults),
                             attention: AttentionModel(link: link, notices: notices), actions: BriefActions())
@@ -425,7 +425,7 @@ final class MeadowShellTests: XCTestCase {
         let hung = try XCTUnwrap(anchors.snooze(for: [copy], open: nil))
         XCTAssertNotEqual(hung, row, "the card's own Snooze, not the row's clock")
         XCTAssertGreaterThan(hung.minX, 320, "on the card's right, where its Snooze stands")
-        XCTAssertEqual(anchors.snooze(for: [copy, BriefModel.copy(of: DeskFixture.item(141, from: "a@example.test",
+        XCTAssertEqual(anchors.snooze(for: [copy, MailCopy(DeskFixture.item(141, from: "a@example.test",
                                                                                       name: "A", subject: "B"))],
                                       open: nil), row, "more than its one message: the first row's clock")
         window.contentView = nil

@@ -370,15 +370,13 @@ final class DeskWordsTests: XCTestCase {
         // The page's words, all in its sentence case.
         XCTAssertEqual(API.SnoozePreset.allCases.map { Snoozing.words($0, at: Self.at(12), calendar: Self.utc) },
                        ["Later today", "Tomorrow 8am", "This weekend", "Next week"])
-        XCTAssertEqual(AttentionStack(folder: "__replylater__"), .replyLater)
-        XCTAssertNil(AttentionStack(folder: "INBOX"))
-        XCTAssertNil(AttentionStack(folder: nil))
+        XCTAssertEqual(API.SnoozePreset.allCases.map { Snoozing.preset($0).asked },
+                       [.preset(.laterToday), .preset(.tomorrow), .preset(.weekend), .preset(.nextWeek)])
         XCTAssertEqual(CurateModel.cleaned("mailto_sent"), "unsub email sent")
         XCTAssertEqual(CurateModel.cleaned("something new"), "")
         XCTAssertEqual(CurateModel.does(API.MailFilter(id: "f", q: "x", read: true, star: true)), "Star and mark read")
         XCTAssertEqual(InviteReplies.words(.tentative), "Tentative ?")
-        XCTAssertEqual(BriefModel.filedWords(.archive, API.Filed(msg: "", ok: true, status: "queued", undoable: true)),
-                       "Archived · once the server is back")
+        XCTAssertEqual(BriefModel.filedWords(.archive), "Archived · in the mailbox's Archive")
     }
 
     func testAnInviteNamesItsPeople() {
@@ -407,12 +405,14 @@ final class DeskWordsTests: XCTestCase {
         XCTAssertEqual(parts.minute, 0)
     }
 
+    /// A copy a route named is the one a list has, and a command names it alone or with its conversation.
     func testACopyNamedByARouteIsTheListsCopy() {
-        let named = MailCopy.named(key: 101, folder: "INBOX", uid: 11, account: "ada@example.test")
-        XCTAssertEqual(named, DeskFixture.ada)
-        XCTAssertEqual(named.aCopy, API.ACopy(folder: "INBOX", key: 101, uid: 11))
-        XCTAssertTrue(newUndoGroup().hasPrefix("ug-"))
-        XCTAssertNotEqual(newUndoGroup(), newUndoGroup())
+        let copy = MailCopy(key: 101, folder: "INBOX", uid: 101, account: Fixture.ada)
+        XCTAssertEqual(copy, MailCopy(Fixture.row(101)))
+        let named = MessageCopy(key: 101, folder: "INBOX", uid: 101)
+        XCTAssertEqual(copy.alone, RowName(copy: named, conversation: nil))
+        XCTAssertEqual(copy.whole("t-1"),
+                       RowName(copy: named, conversation: MailConversation(account: Fixture.ada, threadId: "t-1")))
     }
 
     /// The page's own cases (features/assistant/prose.test.ts), so the two decide alike what costs a call.

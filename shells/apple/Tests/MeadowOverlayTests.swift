@@ -101,7 +101,7 @@ final class MeadowOverlayTests: XCTestCase {
         let notices = DeskNotices()
         routes.answer("POST", "/api/ai/do-plan", API.AiDoPlanAnswer.planPreview(DeskFixture.preview(.trash)))
         routes.answer("POST", "/api/ai/do-confirm", API.PlanCarriedOut(
-            count: 40, failed: 0, gone: 0, ok: true, queued: 0, undoable: true, verb: .trash))
+            count: 40, gone: 0, ok: true, undoGroup: "command:1", verb: .trash))
         let model = PlanModel(link: CoreLink(routes), notices: notices)
         await model.plan("delete the shop's newsletters older than a week")
         var closed = 0

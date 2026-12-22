@@ -13,9 +13,7 @@ final class ReadOnlyTests: XCTestCase {
     nonisolated private static let detail = "MailMind is running read-only"
 
     /// The read-only 409 as both servers answer it.
-    nonisolated private static var problem: Problem {
-        Problem(FakeServer.refused(409, detail, more: ["read_only": true]))
-    }
+    nonisolated private static var problem: Problem { FakeCore.problem(409, detail, more: ["read_only": .bool(true)]) }
 
     func testTheWordsAreThePagesAndNameTheSwitchOnlyWhereThereIsOne() {
         let note = """
@@ -33,7 +31,7 @@ final class ReadOnlyTests: XCTestCase {
         XCTAssertEqual(ReadOnlyWords.note, note, "so its words name none")
         XCTAssertEqual(ReadOnlyWords.refused, Self.refused)
         XCTAssertTrue(Self.problem.isReadOnly)
-        XCTAssertFalse(Problem(FakeServer.refused(409, "busy", more: ["busy": true])).isReadOnly)
+        XCTAssertFalse(FakeCore.problem(409, "busy", more: ["busy": .bool(true)]).isReadOnly)
         XCTAssertEqual(ReadOnlyWords.said(Self.problem, else: "other"), Self.refused)
         XCTAssertEqual(ReadOnlyWords.said(URLError(.timedOut), else: "other"), "other")
     }
@@ -52,66 +50,69 @@ final class ReadOnlyTests: XCTestCase {
 
     // MARK: The mailbox
 
-    private func opened(_ server: FakeServer) async -> MailApp {
+    private func opened(_ server: FakeCore) async -> MailApp {
         let app = MailApp()
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.place = .folder(account: Fixture.ada, folder: "INBOX")
-        await until { app.list?.copy(at: 0) != nil }
+        await until { app.list?.row(at: 0) != nil }
         return app
     }
 
-    private func refusing(_ paths: String..., rows: [API.FolderRow]? = nil) -> FakeServer {
-        let server = rows.map { Fixture.server(rows: $0, grouped: false) } ?? Fixture.server(grouped: false)
-        for path in paths {
-            server.on("POST", path) { _ in FakeServer.refused(409, Self.detail, more: ["read_only": true]) }
-        }
+    /// A core that turns down every change to mail.
+    private func refusing(rows: [MessageRow] = Fixture.inbox) -> FakeCore {
+        let server = Fixture.server(rows: rows, grouped: false)
+        server.runs { _ in throw Self.problem }
         return server
     }
 
     /// A row leaves at the click, before the server says no: the no brings it back, and the reader to it.
     func testFilingAMessageSaysReadOnlyAndTheReaderStays() async throws {
-        let app = await opened(refusing(API.Post.Archive.path))
-        app.mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
+        let app = await opened(refusing())
+        app.mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
         await app.mailbox.fileNow(.archive)
         XCTAssertEqual(app.mailbox.toast?.text, Self.refused)
         XCTAssertNil(app.mailbox.toast?.undo, "nothing was done, so nothing undoes")
-        await waiting(for: "the reader back on it") { app.selection.copy?.key == 1 }
-        XCTAssertEqual(app.list?.copy(at: 0)?.key, 1, "the message didn't go, so its row is back")
+        await eventually("the reader back on it") { app.selection.copy?.key == 1 }
+        XCTAssertEqual(app.list?.row(at: 0)?.key, 1, "the message didn't go, so its row is back")
     }
 
     func testMovingSaysReadOnly() async throws {
-        let app = await opened(refusing(API.Post.Move.path))
-        app.mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
+        let app = await opened(refusing())
+        app.mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
         await app.mailbox.moveNow(to: "Receipts", label: "Receipts")
         XCTAssertEqual(app.mailbox.toast?.text, Self.refused)
     }
 
     func testManyRowsAskOnceAndSayReadOnly() async {
         let rows = (1...1200).map { Fixture.row($0) }
-        let server = refusing(API.Post.BulkFile.path, rows: rows)
+        let server = refusing(rows: rows)
         let app = await opened(server)
         await app.mailbox.fileNow(.trash, rows: rows)
-        XCTAssertEqual(server.asked(API.Post.BulkFile.path).count, 1, "read only's no is the same for every chunk")
+        XCTAssertEqual(server.commands, [.file(verb: .trash, rows: rows.map { MailCopy($0).alone })],
+                       "one command for them all, and its one no")
         XCTAssertEqual(app.mailbox.toast?.text, Self.refused)
     }
 
     func testStarringAndMarkingSayReadOnlyAndAskOnce() async throws {
-        let server = refusing(API.Post.Flag.path, API.Post.Seen.path)
+        let server = refusing()
         let app = await opened(server)
-        let first = try XCTUnwrap(app.list?.copy(at: 0)), second = try XCTUnwrap(app.list?.copy(at: 1))
+        let first = try XCTUnwrap(app.list?.row(at: 0)), second = try XCTUnwrap(app.list?.row(at: 1))
         await app.mailbox.starNow(rows: [first])
         XCTAssertEqual(app.mailbox.toast?.text, Self.refused)
         await app.mailbox.setSeenNow(false, rows: [first])
         XCTAssertEqual(app.mailbox.toast?.text, Self.refused)
         await app.mailbox.starNow(rows: [first, second])
-        XCTAssertEqual(server.asked(API.Post.Flag.path).count, 2, "one for the one row, then one for the two")
         XCTAssertEqual(app.mailbox.toast?.text, Self.refused)
+        let (one, two) = (MailCopy(first).alone, MailCopy(second).alone)
+        XCTAssertEqual(server.commands, [.flag(flag: .flagged, on: true, rows: [one]),
+                                         .flag(flag: .seen, on: false, rows: [one]),
+                                         .flag(flag: .flagged, on: true, rows: [one, two])], "each asked once")
     }
 
     func testAnUndoThatWouldReachAServerSaysReadOnly() async {
-        let app = await opened(refusing(API.Post.Undo.path))
+        let app = await opened(refusing())
         await app.mailbox.undoNow()
         XCTAssertEqual(app.mailbox.toast?.text, Self.refused)
     }
@@ -121,7 +122,7 @@ final class ReadOnlyTests: XCTestCase {
     /// Opening mail marks it read only once the digest says MailMind runs with its writes on, as the page does: read
     /// only would turn each one down with its 409, and before the profile is known nothing is asked either. Both the
     /// reader's message and a conversation's members go this way.
-    func testOpeningMailAsksNoServerToMarkItReadWhileReadOnlyOrBeforeTheProfileIsKnown() async throws {
+    func testOpeningMailAsksNoServerToMarkItReadWhileReadOnlyOrBeforeTheProfileIsKnown() async {
         let member = API.ThreadMessage(answered: false, draft: false, flagged: false, folder: "INBOX", hasAttach: false,
                                        isJunk: false, key: 22, seen: false, sentTo: [], sentToMore: 0,
                                        snippet: "", subject: "Plans", uid: 22,
@@ -129,54 +130,50 @@ final class ReadOnlyTests: XCTestCase {
         let copy = MailCopy(member, account: Fixture.ada)
         for (profile, marks) in [(nil, false), ("read-only", false), ("full", true)] as [(String?, Bool)] {
             XCTAssertEqual(MarksOpened.marks(profile), marks, "\(profile ?? "not known yet")")
-            let routes = FakeRoutes()
-            routes.answer(API.Post.Seen.path, #"{"msg": "ok", "ok": true, "undoable": true}"#)
-            let conversation = ConversationModel(routes: routes, account: Fixture.ada, id: "t1", profile: { profile })
+            let core = FakeCore()
+            let conversation = ConversationModel(routes: core, account: Fixture.ada, id: "t1", profile: { profile })
             await conversation.markRead(member)
-            await MarksOpened.mark(copy, routes: routes, profile: profile)
-            let asked = routes.calls(to: API.Post.Seen.path)
-            XCTAssertEqual(asked.count, marks ? 2 : 0, "\(profile ?? "not known yet")")
-            for call in asked {
-                XCTAssertEqual(call.body, try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(
-                    API.SeenBody(folder: "INBOX", key: 22, seen: true, uid: 22))))
-            }
+            await MarksOpened.mark(copy, routes: core, profile: profile)
+            let read = Command.flag(flag: .seen, on: true, rows: [copy.alone])
+            XCTAssertEqual(core.commands, marks ? [read, read] : [], "\(profile ?? "not known yet")")
         }
     }
 
     func testAMemberAlreadyReadIsntMarkedAgain() async {
-        let routes = FakeRoutes()
-        let conversation = ConversationModel(routes: routes, account: Fixture.ada, id: "t1", profile: { "full" })
+        let core = FakeCore()
+        let conversation = ConversationModel(routes: core, account: Fixture.ada, id: "t1", profile: { "full" })
         await conversation.markRead(API.ThreadMessage(answered: false, draft: false, flagged: false, folder: "INBOX",
                                                       hasAttach: false,
                                                       isJunk: false, key: 21, seen: true, sentTo: [], sentToMore: 0,
                                                       snippet: "", subject: "Plans",
                                                       uid: 21, when: ""))
-        XCTAssertTrue(routes.calls(to: API.Post.Seen.path).isEmpty)
+        XCTAssertEqual(core.commands, [])
     }
 
     // MARK: The outbox's tray
 
-    private func tray(refusing paths: [String], with problem: Problem = ReadOnlyTests.problem) -> (OutboxTray, () -> [String]) {
+    /// The tray over a core that turns down whatever it asks with `problem`, that core, and what the tray says.
+    private func tray(refusing problem: Problem = ReadOnlyTests.problem) -> (OutboxTray, FakeRoutes, () -> [String]) {
         let routes = FakeRoutes()
-        for path in paths {
+        routes.runs { _ in throw problem }
+        for path in [API.Post.OutboxSendnow.path, API.Post.OutboxRetry.path] {
             routes.answer(path) { _ in throw problem }
         }
         var said: [String] = []
         let tray = OutboxTray(routes: routes) { said.append($0) }
-        return (tray, { said })
+        return (tray, routes, { said })
     }
 
     func testTheTraysRetryAndSendNowSayReadOnlyBeforeABusyNo() async {
-        let (tray, said) = tray(refusing: [API.Post.PendingRetry.path, API.Post.OutboxSendnow.path,
-                                           API.Post.OutboxRetry.path])
-        await tray.act("retry", 3)
+        let (tray, core, said) = tray()
+        await tray.retryChange(3)
         await tray.sendNow(4)
         await tray.retry(5)
         XCTAssertEqual(said(), [Self.refused, Self.refused, Self.refused])
+        XCTAssertEqual(core.commands, [.retryChange(id: 3)])
 
-        let busy = Problem(FakeServer.refused(409, "it is being tried", more: ["busy": true]))
-        let (other, saidOther) = self.tray(refusing: [API.Post.PendingRetry.path], with: busy)
-        await other.act("retry", 3)
+        let (other, _, saidOther) = self.tray(refusing: FakeCore.problem(409, "it is being tried", more: ["busy": .bool(true)]))
+        await other.retryChange(3)
         XCTAssertEqual(saidOther(), ["It’s being tried now. Try again in a moment"], "a busy 409 keeps its words")
     }
 
@@ -399,16 +396,15 @@ final class ReadOnlyTests: XCTestCase {
     // MARK: Attention
 
     func testMutingSeveralSaysReadOnlyAndAsksOnce() async {
-        let routes = DeskRoutes(), notices = DeskNotices()
-        routes.refuse("POST", API.Post.Mute.path, status: 409, type: "read-only", detail: Self.detail,
-                      more: #""read_only": true"#)
-        let model = AttentionModel(link: CoreLink(routes), notices: notices)
+        let core = refusing(), notices = DeskNotices()
+        let model = AttentionModel(link: CoreLink(core), notices: notices)
 
         await model.mute([DeskFixture.ada, DeskFixture.grace])
 
         XCTAssertEqual(notices.shown?.text, Self.refused, "not \"Muted 0 threads\"")
-        XCTAssertEqual(notices.shown?.undoable, false)
-        XCTAssertEqual(routes.sent("POST", API.Post.Mute.path).count, 1, "read only's no is the same for every thread")
+        XCTAssertNil(notices.shown?.undo)
+        XCTAssertEqual(core.commands, [.mute(rows: [DeskFixture.ada.alone, DeskFixture.grace.alone])],
+                       "one command for both, and its one no")
     }
 
     // MARK: The desk, curation and folders

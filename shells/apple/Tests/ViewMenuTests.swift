@@ -19,7 +19,7 @@ final class ViewMenuTests: XCTestCase {
     private func mailbox() async -> Mailbox {
         let app = MailApp()
         self.app = app
-        app.mailbox.wire = Fixture.server(rows: Array(Fixture.inbox.prefix(6))).wire
+        app.mailbox.standIn = Fixture.server(rows: Array(Fixture.inbox.prefix(6)))
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.openList()

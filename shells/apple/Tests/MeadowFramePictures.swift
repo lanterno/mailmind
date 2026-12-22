@@ -26,12 +26,12 @@ final class MeadowFramePictures: XCTestCase {
     /// The Inbox's Everything on the fixture's mail, its first message open.
     private func opened() async throws -> MailApp {
         let app = MailApp()
-        app.mailbox.wire = Fixture.server().wire
+        app.mailbox.standIn = Fixture.server()
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.openList()
-        await until { app.list?.copy(at: 0) != nil }
-        app.mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
+        await until { app.list?.row(at: 0) != nil }
+        app.mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
         return app
     }
 

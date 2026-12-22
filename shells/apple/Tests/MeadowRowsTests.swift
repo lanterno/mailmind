@@ -164,21 +164,18 @@ final class MeadowRowsTests: XCTestCase {
     }
 
     func testInitialsComeFromTheNameElseTheAddress() {
-        XCTAssertEqual(RowWords.initials(Fixture.row(1, from: "Ren Takeda")), "RT")
-        var row = Fixture.row(2)
-        row.fromName = nil
-        row.fromAddr = "news@example.test"
-        XCTAssertEqual(RowWords.initials(row), "N")
+        XCTAssertEqual(RowWords.initials(name: "Ren Takeda", address: "ren@example.test"), "RT")
+        XCTAssertEqual(RowWords.initials(name: "", address: "news@example.test"), "N")
     }
 
     // MARK: Whom a row names
 
     private static let mine = SendGuard.mineSet([Fixture.ada, Fixture.work])
-    private static let lin = API.Addressee(addr: "lin@example.test", name: "Lin Mori")
-    private static let bea = API.Addressee(addr: "bea@example.test", name: nil)
+    private static let lin = Addressee(name: "Lin Mori", address: "lin@example.test")
+    private static let bea = Addressee(name: nil, address: "bea@example.test")
 
     /// A row of Ada's own mail: from her address, to `to` and `more` besides.
-    private func yours(_ to: [API.Addressee], more: Int = 0, from: String = Fixture.ada) -> API.FolderRow {
+    private func yours(_ to: [Addressee], more: UInt32 = 0, from: String = Fixture.ada) -> MessageRow {
         Fixture.row(1, folder: "Sent", from: "Ada Park", fromAddr: from, to: to, more: more)
     }
 
@@ -193,7 +190,7 @@ final class MeadowRowsTests: XCTestCase {
                        RowWords.Who(name: "To Lin", avatarName: "Lin Mori", avatarAddress: "lin@example.test"))
         XCTAssertEqual(RowWords.who(yours([Self.lin, Self.bea], more: 2), mine: Self.mine).name,
                        "To Lin, bea@example.test +2")
-        XCTAssertEqual(RowWords.who(yours([API.Addressee(addr: "help@parcel.example.test", name: "Parcel Service")]),
+        XCTAssertEqual(RowWords.who(yours([Addressee(name: "Parcel Service", address: "help@parcel.example.test")]),
                                     mine: Self.mine).name, "To Parcel Service", "an organisation's name whole")
     }
 
@@ -204,10 +201,10 @@ final class MeadowRowsTests: XCTestCase {
     }
 
     func testYouAreLeftOutOfWhomYourOwnWentTo() {
-        let ada = API.Addressee(addr: "ADA@example.test", name: "Ada")
+        let ada = Addressee(name: "Ada", address: "ADA@example.test")
         XCTAssertEqual(RowWords.who(yours([ada, Self.lin], more: 1), mine: Self.mine).name, "To Lin +1")
         // A note to yourself, or a draft that names no one yet, is named by who wrote it.
-        XCTAssertEqual(RowWords.who(yours([API.Addressee(addr: "ada+notes@example.test", name: nil)]),
+        XCTAssertEqual(RowWords.who(yours([Addressee(name: nil, address: "ada+notes@example.test")]),
                                     mine: Self.mine).name, "Ada Park")
         XCTAssertEqual(RowWords.who(yours([]), mine: Self.mine).name, "Ada Park")
         XCTAssertEqual(RowWords.who(yours([Self.lin]), mine: []).name, "Ada Park", "before your addresses are known")
@@ -217,7 +214,8 @@ final class MeadowRowsTests: XCTestCase {
         let item = API.DigestItem(account: Fixture.ada, action: "", commitmentWorthy: false, flagged: false,
                                   folder: "INBOX", fromAddr: Fixture.ada, fromName: "Ada Park", hasAttach: false, key: 1,
                                   kind: "imap", link: "", needsYou: true, replyWorthy: true, safeToFile: false,
-                                  seen: false, sentTo: [Self.lin], sentToMore: 0, subject: "Notes", uid: 1, when: "Mon")
+                                  seen: false, sentTo: [API.Addressee(addr: "lin@example.test", name: "Lin Mori")],
+                                  sentToMore: 0, subject: "Notes", uid: 1, when: "Mon")
         XCTAssertEqual(RowWords.who(item, mine: Self.mine).name, "To Lin")
         XCTAssertEqual(RowWords.named(item, mine: Self.mine), "To Lin", "the read and tidy rows name it so too")
         var nameless = item
@@ -251,30 +249,26 @@ final class MeadowRowsTests: XCTestCase {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
         let now = Date(timeIntervalSince1970: 1_790_000_000)  // a Tuesday afternoon, UTC
-        let ts = Int(now.timeIntervalSince1970)
-        XCTAssertEqual(DayGroup.of(ts - 60, now: now, calendar: calendar), "Today")
-        XCTAssertEqual(DayGroup.of(ts - 86_400, now: now, calendar: calendar), "Yesterday")
-        XCTAssertEqual(DayGroup.of(ts - 3 * 86_400, now: now, calendar: calendar), "Past week")
-        XCTAssertEqual(DayGroup.of(ts - 9 * 86_400, now: now, calendar: calendar), "Earlier")
+        XCTAssertEqual(DayGroup.of(1_790_000_000 - 60, now: now, calendar: calendar), "Today")
+        XCTAssertEqual(DayGroup.of(1_790_000_000 - 86_400, now: now, calendar: calendar), "Yesterday")
+        XCTAssertEqual(DayGroup.of(1_790_000_000 - 3 * 86_400, now: now, calendar: calendar), "Past week")
+        XCTAssertEqual(DayGroup.of(1_790_000_000 - 9 * 86_400, now: now, calendar: calendar), "Earlier")
     }
 
     func testAHeadStandsOverEachDaysFirstRowOnly() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
         let now = Date(timeIntervalSince1970: 1_790_000_000)
-        var first = Fixture.row(1), second = Fixture.row(2), older = Fixture.row(3)
-        first.ts = 1_790_000_000 - 60
-        second.ts = 1_790_000_000 - 120
-        older.ts = 1_790_000_000 - 86_400
+        let first = Fixture.row(1, date: 1_790_000_000 - 60), second = Fixture.row(2, date: 1_790_000_000 - 120)
+        let older = Fixture.row(3, date: 1_790_000_000 - 86_400)
         XCTAssertEqual(DayGroup.head(first, after: .none, now: now, calendar: calendar), "Today")
         XCTAssertNil(DayGroup.head(second, after: .some(first), now: now, calendar: calendar))
         XCTAssertEqual(DayGroup.head(older, after: .some(second), now: now, calendar: calendar), "Yesterday")
         XCTAssertNil(DayGroup.head(older, after: .some(nil), now: now, calendar: calendar),
                      "the row before isn't read yet")
         XCTAssertNil(DayGroup.head(first, after: .some(older), now: now, calendar: calendar), "not newest first")
-        var search = first
-        search.ts = nil
-        XCTAssertNil(DayGroup.head(search, after: .none, now: now, calendar: calendar))
+        XCTAssertNil(DayGroup.head(Fixture.row(1, date: 0), after: .none, now: now, calendar: calendar),
+                     "a search's rows say no day")
         XCTAssertTrue(DayGroup.sections(.allInboxes))
         XCTAssertTrue(DayGroup.sections(.folder(account: Fixture.ada, folder: "INBOX")))
         XCTAssertFalse(DayGroup.sections(.virtual(.snoozed, account: nil)))
@@ -298,15 +292,15 @@ final class MeadowRowsTests: XCTestCase {
 
     // MARK: The table
 
-    private func table(rows: [API.FolderRow] = Fixture.inbox, brief: BriefLine?) async throws
+    private func table(rows: [MessageRow] = Fixture.inbox, brief: BriefLine?) async throws
         -> (MailApp, MailListModel, MailboxTableController) {
         let app = MailApp()
-        app.mailbox.wire = Fixture.server(rows: rows).wire
+        app.mailbox.standIn = Fixture.server(rows: rows)
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.openList()
         let list = try XCTUnwrap(app.list)
-        await until { list.copy(at: 0) != nil }
+        await until { list.row(at: 0) != nil }
         let look = RowLook(inks: RowInks.of(.day, light: .day, highContrast: false), measure: RowMeasure(.comfortable),
                            accounts: app.mailbox.accounts)
         let controller = MailboxTableController(list: list, mailbox: app.mailbox, look: look, sections: true)
@@ -383,17 +377,17 @@ final class MeadowRowsTests: XCTestCase {
 
     func testTheBriefBesideAnAccountsInboxKeepsItsList() async throws {
         let app = MailApp()
-        app.mailbox.wire = Fixture.server().wire
+        app.mailbox.standIn = Fixture.server()
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         let work = Place.folder(account: Fixture.work, folder: "INBOX")
         app.place = work
-        await until { app.list?.copy(at: 0) != nil }
+        await until { app.list?.row(at: 0) != nil }
         let list = try XCTUnwrap(app.list)
         app.place = .desk(.brief)
         XCTAssertEqual(app.listed, work)
         XCTAssertTrue(app.list === list, "the list, and where it was scrolled, stay as they were")
-        app.mailbox.chose([try XCTUnwrap(list.copy(at: 2))])
+        app.mailbox.chose([try XCTUnwrap(list.row(at: 2))])
         XCTAssertEqual(app.place, work, "a row chosen beside the brief goes back to the Inbox it is in")
         app.place = .folder(account: Fixture.work, folder: "[Gmail]/Sent Mail")
         app.place = .desk(.brief)
@@ -431,7 +425,7 @@ final class MeadowRowsTests: XCTestCase {
     func testChoosingARowTellsTheMailboxItsMail() async throws {
         let (app, list, controller) = try await table(brief: BriefLine(needs: [], waiting: 0, canWait: 0))
         controller.table.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
-        XCTAssertEqual(app.mailbox.chosenRows.map(MailCopy.init), [MailCopy(try XCTUnwrap(list.copy(at: 1)))])
+        XCTAssertEqual(app.mailbox.chosenRows.map(MailCopy.init), [MailCopy(try XCTUnwrap(list.row(at: 1)))])
         controller.press(.check, row: 3)
         XCTAssertEqual(app.mailbox.chosenRows.count, 2, "a row's check box adds it to the rows chosen")
         controller.press(.check, row: 3)
@@ -441,7 +435,7 @@ final class MeadowRowsTests: XCTestCase {
     func testACheckBoxMarksItsRowAloneAndOpensNothing() async throws {
         let (app, list, controller) = try await table(brief: nil)
         controller.press(.check, row: 2)
-        XCTAssertEqual(app.mailbox.marked, [MailCopy(try XCTUnwrap(list.copy(at: 2)))])
+        XCTAssertEqual(app.mailbox.marked, [MailCopy(try XCTUnwrap(list.row(at: 2)))])
         XCTAssertTrue(app.mailbox.marking, "one row checked is marked, and the bulk bar shows for it")
         XCTAssertNil(app.selection.copy, "and nothing opens")
         XCTAssertEqual(controller.table.selectedRowIndexes, IndexSet(integer: 2))
@@ -464,7 +458,7 @@ final class MeadowRowsTests: XCTestCase {
         XCTAssertTrue(try state(1).chosen)
         XCTAssertFalse(try state(1).checked)
         app.mailbox.markOpen()
-        controller.follow(app.mailbox.marked, scroll: false)
+        controller.follow(app.mailbox.marks, scroll: false)
         XCTAssertTrue(try state(1).checked, "a row marked alone shows its check")
         XCTAssertTrue(try state(3).selecting, "and every row its box")
         app.mailbox.move(by: 1)
@@ -524,21 +518,19 @@ final class MeadowRowsTests: XCTestCase {
         XCTAssertFalse(alone.contains("Account"), "one account's own folder says none")
     }
 
+    /// Ada's Inbox, one row a message.
+    private static let inbox = MailList.folder(account: Fixture.ada, folder: "INBOX", grouped: false, only: nil)
+
     func testARowAfterAPageThatCameLateDrawsTheHeadItsHeightMadeRoomFor() async throws {
-        let now = Int(Date().timeIntervalSince1970)
+        let now = Int64(Date().timeIntervalSince1970)
         // The first 149 rows' mail is from the past week, the rest a month old: row 149 starts "Earlier".
-        let rows = (0..<650).map { index in
-            var row = Fixture.row(index + 1)
-            row.ts = now - (index < 149 ? 3 : 30) * 86_400 - index
-            return row
+        let core = LateRows(before: 149)
+        core.lists { _ in
+            FakeCore.Listed(total: 650) { Fixture.row($0 + 1, date: now - ($0 < 149 ? 3 : 30) * 86_400 - Int64($0)) }
         }
-        let gate = PageGate()
-        let list = MailListModel(link: ServedList { offset, limit in
-            while offset < 149, gate.shut { try await Task.sleep(for: .milliseconds(5)) }
-            return (rows.count, Array(rows.dropFirst(offset).prefix(limit)))
-        }.link)
+        let list = MailListModel(Self.inbox, calls: core)
         list.start()
-        await until { list.copy(at: 0) != nil }
+        await until { list.row(at: 0) != nil }
         let app = MailApp()
         let look = RowLook(inks: RowInks.of(.day, light: .day, highContrast: false), measure: RowMeasure(.comfortable),
                            accounts: [Fixture.ada])
@@ -549,18 +541,18 @@ final class MeadowRowsTests: XCTestCase {
 
         // Down at the foot the top is let go; back up, the row that starts the month is held before the one above it.
         table.scrollRowToVisible(649)
-        await until { list.copy(at: 640) != nil && list.copy(at: 0) == nil }
-        gate.shut = true
+        await until { list.row(at: 640) != nil && list.row(at: 0) == nil }
+        core.gate.shut()
         // Row 200 at the top holds from row 149, 50 above the row the screen starts at.
         table.scrollRowToVisible(200)
-        await until { list.copy(at: 149) != nil }
+        await until { list.row(at: 149) != nil }
         table.scrollRowToVisible(149)
         table.layoutSubtreeIfNeeded()
-        XCTAssertNil(list.copy(at: 148))
+        XCTAssertNil(list.row(at: 148))
         let before = try XCTUnwrap(table.view(atColumn: 0, row: 149, makeIfNecessary: false) as? MailRowCell)
         XCTAssertNil(before.head, "the row before it isn't here yet")
-        gate.shut = false
-        await until { list.copy(at: 148) != nil }
+        core.gate.open()
+        await until { list.row(at: 148) != nil }
         table.layoutSubtreeIfNeeded()
 
         let cell = try XCTUnwrap(table.view(atColumn: 0, row: 149, makeIfNecessary: false) as? MailRowCell)
@@ -570,22 +562,21 @@ final class MeadowRowsTests: XCTestCase {
     }
 
     func testNewMailAboveMeasuresAgainOnlyTheRowsWhoseHeightCanChange() async throws {
-        let now = Int(Date().timeIntervalSince1970)
+        let now = Int64(Date().timeIntervalSince1970)
         let total = 100_000
-        let above = Locked(0)
+        let core = FakeCore(), above = Locked(0)
         // Three of today's, then mail from days ago: the fourth row starts a day, until new mail comes above it.
-        let list = MailListModel(link: ServedList { offset, limit in
+        core.lists { _ in
             let added = above.value
-            let rows = (offset..<min(offset + limit, total + added)).map { position in
+            return FakeCore.Listed(total: total + added) { position in
                 let index = position - added
-                var row = Fixture.row(index < 0 ? 500_000 + position : index + 1)
-                row.ts = index < 3 ? now - 60 - index : now - 3 * 86_400 - index
-                return row
+                return Fixture.row(index < 0 ? 500_000 + position : index + 1,
+                                   date: now - (index < 3 ? 60 : 3 * 86_400) - Int64(index))
             }
-            return (total + added, rows)
-        }.link)
+        }
+        let list = MailListModel(Self.inbox, calls: core)
         list.start()
-        await until { list.copy(at: 0) != nil }
+        await until { list.row(at: 0) != nil }
         let app = MailApp()
         let look = RowLook(inks: RowInks.of(.day, light: .day, highContrast: false), measure: RowMeasure(.comfortable),
                            accounts: [Fixture.ada])
@@ -594,7 +585,7 @@ final class MeadowRowsTests: XCTestCase {
         defer { window.close() }
         let table = controller.table
         func height(_ position: Int, head: Bool) throws -> CGFloat {
-            RowMeasure(.comfortable).height(RowShape(try XCTUnwrap(list.copy(at: position)), head: head))
+            RowMeasure(.comfortable).height(RowShape(try XCTUnwrap(list.row(at: position)), head: head))
         }
         let started = try height(3, head: true)
         XCTAssertEqual(table.rect(ofRow: 3).height, started)
@@ -602,8 +593,8 @@ final class MeadowRowsTests: XCTestCase {
         let noted = try await NotedHeights.during {
             above.value = 1
             list.refresh()
-            // The view hears the change and sends the window shown anew, the new mail at its top.
-            await until { list.total == total + 1 && list.copy(at: 0)?.key == 500_000 }
+            // The view hears the change and sends the new mail, the rows under it moved down.
+            await until { list.total == total + 1 && list.row(at: 0)?.key == 500_000 }
             table.layoutSubtreeIfNeeded()
         }
         XCTAssertLessThan(noted.count, 2_000, "the rows measured, not the folder's 100,000")
@@ -617,13 +608,13 @@ final class MeadowRowsTests: XCTestCase {
     func testANewWidthMeasuresAgainOnlyTheRowsWhoseSummaryChangesLines() async throws {
         let total = 100_000
         // A short summary, then one that fits on one line 420 wide and needs two 300 wide, all the way down.
-        let list = MailListModel(link: ServedList { offset, limit in
-            (total, (offset..<min(offset + limit, total)).map { position in
-                Fixture.row(position + 1, summary: position % 2 == 0 ? "Stub summary." : Self.middle)
-            })
-        }.link)
+        let core = FakeCore()
+        core.lists { _ in
+            FakeCore.Listed(total: total) { Fixture.row($0 + 1, summary: $0 % 2 == 0 ? "Stub summary." : Self.middle) }
+        }
+        let list = MailListModel(Self.inbox, calls: core)
         list.start()
-        await until { list.copy(at: 0) != nil }
+        await until { list.row(at: 0) != nil }
         let app = MailApp()
         let measure = RowMeasure(.comfortable)
         let look = RowLook(inks: RowInks.of(.day, light: .day, highContrast: false), measure: measure,
@@ -652,7 +643,7 @@ final class MeadowRowsTests: XCTestCase {
 
         // A row not worked out yet comes at the new width.
         table.scrollRowToVisible(5_001)
-        await until { list.copy(at: 5_001) != nil }
+        await until { list.row(at: 5_001) != nil }
         table.layoutSubtreeIfNeeded()
         XCTAssertEqual(table.rect(ofRow: 5_001).height, two)
         XCTAssertEqual(table.rect(ofRow: 5_000).height, one)
@@ -697,19 +688,9 @@ final class MeadowRowsTests: XCTestCase {
         let cell = MailRowCell()
         cell.frame = NSRect(x: 0, y: 0, width: 400, height: measure.height(RowShape(row, head: false)))
         // The dot's middle: at the avatar's foot, 4 in from its corner.
-        let left = RowMeasure.listSide + RowMeasure.side + RowMeasure.avatar - 4
-        let top = measure.padTop + RowMeasure.avatar - 4
         func dot() throws -> NSColor {
-            let rep = try XCTUnwrap(cell.bitmapImageRepForCachingDisplay(in: cell.bounds))
-            cell.cacheDisplay(in: cell.bounds, to: rep)
-            let scale = CGFloat(rep.pixelsWide) / cell.bounds.width
-            let colour = try XCTUnwrap(rep.colorAt(x: Int(left * scale), y: Int(top * scale)))
-            return try XCTUnwrap(colour.usingColorSpace(.sRGB))
-        }
-        func near(_ a: NSColor, _ b: NSColor) -> Bool {
-            guard let b = b.usingColorSpace(.sRGB) else { return false }
-            return abs(a.redComponent - b.redComponent) + abs(a.greenComponent - b.greenComponent)
-                + abs(a.blueComponent - b.blueComponent) < 0.06
+            try colour(cell, x: RowMeasure.listSide + RowMeasure.side + RowMeasure.avatar - 4,
+                       y: measure.padTop + RowMeasure.avatar - 4)
         }
         XCTAssertFalse(near(try XCTUnwrap(inks.account(0).usingColorSpace(.sRGB)), inks.account(1)))
 
@@ -799,7 +780,7 @@ final class MeadowRowsTests: XCTestCase {
         XCTAssertEqual(snoozed, [], "a press dragged off the button does nothing")
         XCTAssertTrue(table.beginPress(at: on))
         table.endPress(at: on)
-        XCTAssertEqual(snoozed, [MailCopy(try XCTUnwrap(list.copy(at: 1)))])
+        XCTAssertEqual(snoozed, [MailCopy(try XCTUnwrap(list.row(at: 1)))])
         XCTAssertTrue(app.mailbox.chosenRows.isEmpty, "a button chooses no row")
     }
 
@@ -820,44 +801,34 @@ final class MeadowRowsTests: XCTestCase {
     }
 }
 
-/// Holds the first page back while it is shut, as a slow read would.
-private final class PageGate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var held = false
+/// A core slow to send a window that holds any row before `first`, while its gate is shut.
+private final class LateRows: FakeCore, @unchecked Sendable {
+    let gate = Gate(shut: false)
+    private let first: Int
 
-    var shut: Bool {
-        get { lock.withLock { held } }
-        set { lock.withLock { held = newValue } }
-    }
-}
-
-/// A value the loader reads on its own task while the test sets it.
-private final class Locked<Value>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var held: Value
-
-    init(_ value: Value) {
-        held = value
+    init(before first: Int) {
+        self.first = first
     }
 
-    var value: Value {
-        get { lock.withLock { held } }
-        set { lock.withLock { held = newValue } }
+    override func showRows(_ id: UInt32, _ shown: RowsShown) async throws -> ViewAnswer {
+        // A view holds 50 rows on each side of those shown.
+        if Int(shown.first) - 50 < first { await gate.passes() }
+        return try await super.showRows(id, shown)
     }
 }
 
 /// The rows every table is told changed height while `body` runs, as the table itself is then told.
 @MainActor
 private enum NotedHeights {
-    static func during(_ body: () async throws -> Void) async rethrows -> IndexSet {
-        let noted = Locked(IndexSet())
+    static func during(_ body: () async throws -> Void) async rethrows -> Set<Int> {
+        let noted = Locked(Set<Int>())
         let selector = #selector(NSTableView.noteHeightOfRows(withIndexesChanged:))
         guard let method = class_getInstanceMethod(NSTableView.self, selector) else { return [] }
         typealias Note = @convention(c) (NSTableView, Selector, NSIndexSet) -> Void
         let original = method_getImplementation(method)
         let note = unsafeBitCast(original, to: Note.self)
         let recording: @convention(block) (NSTableView, NSIndexSet) -> Void = { table, rows in
-            noted.value.formUnion(rows as IndexSet)
+            noted.change { $0.formUnion(rows as IndexSet) }
             note(table, selector, rows)
         }
         method_setImplementation(method, imp_implementationWithBlock(recording))

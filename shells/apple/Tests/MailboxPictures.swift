@@ -14,20 +14,25 @@ final class MailboxPictures: XCTestCase {
         try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
     }
 
-    private func opened(_ server: FakeServer, place: Place) async -> MailApp {
-        server.on("GET", API.Get.Search.path) { asked in
-            let q = asked.query["q"] ?? ""
-            let hits = q.contains("receipt") ? Self.receipts : q.contains("newsletter") ? Self.newsletters
-                : Fixture.inbox.prefix(5).map { Self.hit(of: $0) }
-            return FakeServer.ok(API.SearchAnswer.searchPage(API.SearchPage(generated: "", hasMore: false, items: hits, offset: 0,
-                                                                            ok: true, query: q, scope: "all")))
+    private func opened(_ server: FakeCore, place: Place) async -> MailApp {
+        server.lists { list in
+            guard case .search(let q, _, _, _) = list else { return FakeCore.Listed(Fixture.inbox) }
+            return FakeCore.Listed(q.contains("receipt") ? Self.receipts : q.contains("newsletter") ? Self.newsletters
+                : Self.found)
         }
         let app = MailApp()
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.place = place
         return app
+    }
+
+    /// The Inbox's first five rows as a search finds them: each for itself, and none with the AI's summary.
+    nonisolated private static let found = Fixture.inbox.prefix(5).map { row in
+        var row = row
+        (row.count, row.threadCount, row.whole, row.summary) = (1, 1, false, "")
+        return row
     }
 
     /// Draw `view` at `size` in light and dark, and save each as a PNG named `name`. The bitmap is returned for checks.
@@ -62,9 +67,9 @@ final class MailboxPictures: XCTestCase {
 
     func testTheInboxList() async throws {
         let app = await opened(Fixture.server(), place: .allInboxes)
-        await until { app.list?.copy(at: 0) != nil }
-        app.mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
-        app.mailbox.say("Archived", undo: "Archived")
+        await until { app.list?.row(at: 0) != nil }
+        app.mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
+        app.mailbox.say("Archived", undo: Undoable(name: "Archive", group: "command:1"))
         let drawn = try await picture("inbox", CGSize(width: 460, height: 720),
                                       MailboxColumn(app: app, mailbox: app.mailbox))
         XCTAssertTrue(drawn.allSatisfy(hasInk))
@@ -72,22 +77,23 @@ final class MailboxPictures: XCTestCase {
 
     func testAFolderWithRowsMarked() async throws {
         let app = await opened(Fixture.server(grouped: false), place: .folder(account: Fixture.ada, folder: "Receipts"))
-        await until { app.list?.copy(at: 2) != nil }
-        app.mailbox.chose((0..<3).compactMap { app.list?.copy(at: $0) })
+        await until { app.list?.row(at: 2) != nil }
+        app.mailbox.chose((0..<3).compactMap { app.list?.row(at: $0) })
         try await picture("folder-marked", CGSize(width: 460, height: 520), MailboxColumn(app: app, mailbox: app.mailbox))
     }
 
     func testTheRowsAtAWideWidth() async throws {
         let app = await opened(Fixture.server(), place: .allInboxes)
-        await until { app.list?.copy(at: 5) != nil }
+        await until { app.list?.row(at: 5) != nil }
         let list = try XCTUnwrap(app.list)
         try await picture("rows-wide", CGSize(width: 760, height: 420),
-                          MailboxTable(list: list, mailbox: app.mailbox, chosen: [MailCopy(list.copy(at: 1)!)], showsAccount: true))
+                          MailboxTable(list: list, mailbox: app.mailbox, chosen: [MailCopy(list.row(at: 1)!)],
+                                       showsAccount: true))
     }
 
     func testASearch() async throws {
         let app = await opened(Fixture.server(), place: .search(Search(q: "from:grace", account: Fixture.ada)))
-        await until { app.list?.copy(at: 0) != nil }
+        await until { app.list?.row(at: 0) != nil }
         try await picture("search", CGSize(width: 460, height: 420), MailboxColumn(app: app, mailbox: app.mailbox))
     }
 
@@ -150,24 +156,16 @@ final class MailboxPictures: XCTestCase {
         return differing > 50
     }
 
-    nonisolated private static func hit(of row: API.FolderRow) -> API.SearchHit {
-        API.SearchHit(account: row.account, commitmentWorthy: false, date: "2026-11-02", flagged: row.flagged, folder: row.folder,
-                      fromAddr: row.fromAddr, fromName: row.fromName, hasAttach: row.hasAttach, isJunk: row.isJunk, key: row.key,
-                      needsYou: row.needsYou, replyWorthy: false, safeToFile: false, seen: row.seen,
-                      sentTo: [], sentToMore: 0, snippet: row.snippet,
-                      subject: row.subject, uid: row.uid, when: row.when)
-    }
-
     nonisolated private static let receipts = [
         Fixture.hit(31, subject: "Your order: $42.10", from: "Bookshop"),
         Fixture.hit(32, subject: "Refund of $5.00", from: "Bookshop"),
-        Fixture.hit(33, subject: "Invoice 2211 — €1.234,50", from: "Studio", seen: false),
+        Fixture.hit(33, subject: "Invoice 2211 — €1.234,50", from: "Studio", unread: true),
         Fixture.hit(34, subject: "Receipt for your ride", from: "Cabs", account: Fixture.work),
-        Fixture.hit(35, subject: "Paid $1.50", date: "2026-10-30", from: "Coffee"),
+        Fixture.hit(35, subject: "Paid $1.50", day: "2026-10-30", from: "Coffee"),
     ]
 
     nonisolated private static let newsletters = [
-        Fixture.hit(41, subject: "This week in compilers", from: "Weekly", seen: false),
+        Fixture.hit(41, subject: "This week in compilers", from: "Weekly", unread: true),
         Fixture.hit(42, subject: "Twelve letters from the archive", from: "Letters"),
         Fixture.hit(43, subject: "On orbits", from: "Sky Notes", account: Fixture.work),
     ]

@@ -134,12 +134,7 @@ final class ScreensTests: XCTestCase {
     func testTheReader() async throws {
         let core = try await Core.open(CoreHome(folder: home.path(percentEncoded: false), variables: ["MAILMIND_DB_KEY": Self.key],
                                                 standIn: home.appending(path: "keychain.json").path(percentEncoded: false)))
-        let copy = MailCopy(API.FolderRow(
-            account: "ada@example.test", action: "", commitmentWorthy: false, flagged: false, folder: "INBOX",
-            fromAddr: "bo@bank.example.test", fromName: "Bo Brown", hasAttach: true, isJunk: false, key: 7, needsYou: false,
-            replyWorthy: true, safeToFile: false, seen: true, sentTo: [], sentToMore: 0,
-            snippet: "", subject: "The guild dinner", summary: "",
-            ts: 1_793_620_800, uid: 7, when: ""))
+        let copy = MailCopy(key: 7, folder: "INBOX", uid: 7, account: "ada@example.test")
         let message = API.MessageOpened(
             account: "ada@example.test",
             attachments: [API.AttachmentPart(contentType: "application/pdf", filename: "menu.pdf", isInline: 0, partId: "2",

@@ -8,30 +8,21 @@ import XCTest
 final class FolderRailTests: XCTestCase {
     private let receipts = Fixture.folder("Receipts", role: "custom")
 
-    private func opened(_ server: FakeServer, place: Place) async -> MailApp {
+    private func opened(_ server: FakeCore, place: Place) async -> MailApp {
         let app = MailApp()
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.place = place
-        await until { app.list?.copy(at: 0) != nil }
+        await until { app.list?.row(at: 0) != nil }
         return app
     }
 
     /// The server's 409 for a folder that holds mail, with how many, and whether it goes to Trash.
     nonisolated private static func holds(_ count: Int, toTrash: Bool = true) -> CoreAnswer {
-        conflict(toTrash ? "This folder holds \(count) messages. Deleting it moves them to Trash first."
-                     : "This folder holds \(count) messages. Deleting it leaves them in All Mail.",
-                 ["messages": .number(Double(count)), "to_trash": .bool(toTrash)])
-    }
-
-    nonisolated private static func conflict(_ detail: String, _ more: [String: JSONValue]) -> CoreAnswer {
-        let fields: [String: JSONValue] = [
-            "type": .string("/problems/conflict"), "title": .string("Conflict"), "status": .number(409),
-            "detail": .string(detail),
-        ].merging(more) { kept, _ in kept }
-        return CoreAnswer(status: 409, contentType: "application/problem+json", headers: [],
-                          body: try! JSONEncoder().encode(JSONValue.object(fields)))
+        FakeCore.refused(409, "This folder holds \(count) messages. "
+                             + (toTrash ? "Deleting it moves them to Trash first." : "Deleting it leaves them in All Mail."),
+                         more: ["messages": .number(Double(count)), "to_trash": .bool(toTrash)])
     }
 
     func testOnlyTheFoldersTheServerSaysAPersonMayChangeAreOffered() async {
@@ -66,7 +57,7 @@ final class FolderRailTests: XCTestCase {
         let server = Fixture.server()
         server.on("POST", API.Post.FoldersDelete.path) { asked in
             let body = try? JSONDecoder().decode(API.DeleteFolderBody.self, from: asked.body)
-            return body?.confirm == true ? FakeServer.ok(API.FolderDeleted(ok: true, trashed: 3)) : Self.holds(3)
+            return body?.confirm == true ? FakeCore.ok(API.FolderDeleted(ok: true, trashed: 3)) : Self.holds(3)
         }
         let app = await opened(server, place: .folder(account: Fixture.ada, folder: "Receipts"))
         let mailbox = app.mailbox
@@ -101,7 +92,8 @@ final class FolderRailTests: XCTestCase {
     func testADeleteStoppedHalfwayReadsTheFoldersAgain() async {
         let server = Fixture.server()
         server.on("POST", API.Post.FoldersDelete.path) { _ in
-            Self.conflict("Moved 3 messages to Trash, but the server kept the folder.", ["trashed": .number(3)])
+            FakeCore.refused(409, "Moved 3 messages to Trash, but the server kept the folder.",
+                             more: ["trashed": .number(3)])
         }
         let app = await opened(server, place: .folder(account: Fixture.ada, folder: "Receipts"))
         let read = server.asked(API.Get.Folders.path).count
@@ -113,7 +105,7 @@ final class FolderRailTests: XCTestCase {
     func testARefusalIsSaidInTheServersWords() async {
         let server = Fixture.server()
         server.on("POST", API.Post.FoldersDelete.path) { _ in
-            FakeServer.refused(409, "This folder has folders inside it. Delete or move those first.")
+            FakeCore.refused(409, "This folder has folders inside it. Delete or move those first.")
         }
         let app = await opened(server, place: .folder(account: Fixture.ada, folder: "INBOX"))
         let said = await app.mailbox.deleteFolder(receipts, account: Fixture.ada, confirm: false)
@@ -151,14 +143,14 @@ final class FolderRailTests: XCTestCase {
         let server = Fixture.server()
         server.on("POST", API.Post.FoldersCreate.path, API.FolderChanged(folder: "Tickets", ok: true))
         let app = await opened(server, place: .folder(account: Fixture.ada, folder: "INBOX"))
-        app.mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
+        app.mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
         XCTAssertEqual(FolderSheet.startingName(.make(account: Fixture.ada)), "")
         let said = await app.mailbox.newFolder("Tickets", account: Fixture.ada)
         XCTAssertEqual(said, .done("Tickets"))
         let body = try JSONDecoder().decode(API.NewFolderBody.self,
                                             from: try XCTUnwrap(server.asked(API.Post.FoldersCreate.path).first).body)
         XCTAssertEqual(body, API.NewFolderBody(account: Fixture.ada, name: "Tickets"))
-        XCTAssertTrue(server.asked(API.Post.Move.path).isEmpty, "the mail chosen stays where it is")
+        XCTAssertEqual(server.commands, [], "the mail chosen stays where it is")
         XCTAssertEqual(app.mailbox.toast?.text, "Made Tickets")
     }
 

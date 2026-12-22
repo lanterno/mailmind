@@ -39,32 +39,40 @@ final class OwnWindowTests: XCTestCase {
     }
 
     /// The mailbox over the verbs' fake server, its Inbox read.
-    private func mailbox(_ server: FakeServer = OpenedMessageVerbsTests.server()) async -> Mailbox {
+    private func mailbox(_ server: FakeCore = OpenedMessageVerbsTests.server()) async -> Mailbox {
         let app = MailApp()
         self.app = app
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         return app.mailbox
     }
 
     private static let copy = OpenedMessageVerbsTests.away
 
-    /// The window's message, opened, with an invite in it.
+    /// The window's message, as it opened.
+    private static let opened = OpenedMessageVerbsTests.head(copy, thread: nil)
+
+    /// The message opened, with an invite in it.
     private static func invited() -> API.MessageOpened {
-        var opened = OpenedMessageVerbsTests.head(copy, thread: nil)
+        var opened = opened
         opened.invite = DeskFixture.invite
         return opened
     }
 
-    /// The window over `copy`, as `MessageWindow` makes it, its reader holding `opened`.
-    private func window(_ core: Core, _ mailbox: Mailbox, opened: API.MessageOpened, server: FakeServer,
-                        room: ToastRoom? = nil) -> (AnyView, MessageWindowVerbs)
-    {
+    /// The verbs of a window over `copy`, its reader holding the message opened.
+    private func verbs(_ mailbox: Mailbox, _ server: FakeCore) -> MessageWindowVerbs {
         let reader = ReaderModel()
-        reader.hold(Self.copy, opened)
-        let verbs = MessageWindowVerbs(copy: Self.copy, mailbox: mailbox, reader: reader, routes: server.wire)
-        let content = MessageWindowContent(core: core, copy: Self.copy, reader: reader, find: ReaderFind(), verbs: verbs,
-                                           room: room)
+        reader.hold(Self.copy, Self.opened)
+        return MessageWindowVerbs(copy: Self.copy, mailbox: mailbox, reader: reader, routes: server)
+    }
+
+    /// The window over `copy`, as `MessageWindow` makes it, its reader holding the message opened.
+    private func window(_ core: Core, _ mailbox: Mailbox, server: FakeCore, room: ToastRoom? = nil)
+        -> (AnyView, MessageWindowVerbs)
+    {
+        let verbs = verbs(mailbox, server)
+        let content = MessageWindowContent(core: core, copy: Self.copy, reader: verbs.reader, find: ReaderFind(),
+                                           verbs: verbs, room: room)
         return (MessageWindow.inDesk(of: mailbox, content), verbs)
     }
 
@@ -116,11 +124,10 @@ final class OwnWindowTests: XCTestCase {
         let core = try await openCore()
         let server = OpenedMessageVerbsTests.server()
         let mailbox = await mailbox(server)
-        let (view, verbs) = window(core, mailbox, opened: OpenedMessageVerbsTests.head(Self.copy, thread: nil),
-                                   server: server)
+        let (view, verbs) = window(core, mailbox, server: server)
         verbs.file(.trash)
-        await until { !server.asked(API.Post.Trash.path).isEmpty }
         await until { mailbox.toast?.undo != nil }
+        XCTAssertEqual(server.commands, [.file(verb: .trash, rows: [Self.copy.alone])])
         XCTAssertTrue(verbs.left, "the message has left: the window closes")
         let said = try XCTUnwrap(mailbox.toast?.text)
         XCTAssertTrue(Self.words(view).contains(said), "the window says “\(said)” too")
@@ -132,14 +139,12 @@ final class OwnWindowTests: XCTestCase {
     func testDDeletesAndZUndoesAsFromThePane() async throws {
         let server = OpenedMessageVerbsTests.server()
         let mailbox = await mailbox(server)
-        let reader = ReaderModel()
-        reader.hold(Self.copy, OpenedMessageVerbsTests.head(Self.copy, thread: nil))
-        let verbs = MessageWindowVerbs(copy: Self.copy, mailbox: mailbox, reader: reader, routes: server.wire)
+        let verbs = verbs(mailbox, server)
         XCTAssertTrue(verbs.key("d"))
-        await until { !server.asked(API.Post.Trash.path).isEmpty }
         await until { mailbox.toast?.undo != nil }
         XCTAssertTrue(verbs.key("z"))
-        await until { !server.asked(API.Post.Undo.path).isEmpty }
+        await until { server.commands.count == 2 }
+        XCTAssertEqual(server.commands, [.file(verb: .trash, rows: [Self.copy.alone]), .undo(group: "command:1")])
     }
 
     /// The page reader's single keys act on the window's message alone: e, b, s and u at once, m asks where and h
@@ -147,28 +152,26 @@ final class OwnWindowTests: XCTestCase {
     func testTheReadersSingleKeysActOnTheWindowsMessage() async throws {
         let server = OpenedMessageVerbsTests.server()
         let mailbox = await mailbox(server)
-        func verbs() -> MessageWindowVerbs {
-            let reader = ReaderModel()
-            reader.hold(Self.copy, OpenedMessageVerbsTests.head(Self.copy, thread: nil))
-            return MessageWindowVerbs(copy: Self.copy, mailbox: mailbox, reader: reader, routes: server.wire)
+        let rows = [Self.copy.alone]
+        let acts: [(Character, Command)] = [
+            ("e", .file(verb: .archive, rows: rows)), ("b", .file(verb: .junk, rows: rows)),
+            ("s", .flag(flag: .flagged, on: true, rows: rows)), ("u", .flag(flag: .seen, on: false, rows: rows)),
+        ]
+        for (key, command) in acts {
+            XCTAssertTrue(verbs(mailbox, server).key(key), "\(key)")
+            await until { server.commands.last == command }
         }
-        for (key, path) in [("e", API.Post.Archive.path), ("b", API.Post.Junk.path), ("s", API.Post.Flag.path),
-                            ("u", API.Post.Seen.path)] as [(Character, String)] {
-            let before = server.asked(path).count
-            XCTAssertTrue(verbs().key(key), "\(key)")
-            await until { server.asked(path).count > before }
-            let sent = try XCTUnwrap(server.asked(path).last?.body)
-            XCTAssertTrue(String(decoding: sent, as: UTF8.self).contains("\"uid\":90"), "\(key) acts on the window's")
-        }
-        let moving = verbs()
+        let moving = verbs(mailbox, server)
         XCTAssertTrue(moving.key("m"))
         XCTAssertEqual(moving.moving, MoveAsk(account: Fixture.ada, from: "INBOX"), "m asks where, over the window")
-        let snoozing = verbs()
+        let snoozing = verbs(mailbox, server)
         XCTAssertTrue(snoozing.key("h"))
         XCTAssertTrue(snoozing.choosingSnooze, "h asks when")
         XCTAssertFalse(snoozing.key("e"), "nothing else while the chooser asks")
-        XCTAssertFalse(verbs().key("q"), "a key the reader doesn't have")
-        XCTAssertFalse(verbs().key("j"), "nor a list's")
+        XCTAssertFalse(verbs(mailbox, server).key("q"), "a key the reader doesn't have")
+        XCTAssertFalse(verbs(mailbox, server).key("j"), "nor a list's")
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(server.commands, acts.map { $0.1 }, "each on the window's message, and nothing else asked")
     }
 
     /// The keys come as AppKit hands them: a key nothing in the window took reaches its catcher, after the window, and
@@ -176,9 +179,7 @@ final class OwnWindowTests: XCTestCase {
     func testAKeyNothingTookIsTheReadersAndATypedOneNever() async throws {
         let server = OpenedMessageVerbsTests.server()
         let mailbox = await mailbox(server)
-        let reader = ReaderModel()
-        reader.hold(Self.copy, OpenedMessageVerbsTests.head(Self.copy, thread: nil))
-        let verbs = MessageWindowVerbs(copy: Self.copy, mailbox: mailbox, reader: reader, routes: server.wire)
+        let verbs = verbs(mailbox, server)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -195,7 +196,7 @@ final class OwnWindowTests: XCTestCase {
         XCTAssertTrue(window.makeFirstResponder(content))
         try type("s", 1, held: .command)
         try type("s", 1)
-        await until { server.asked(API.Post.Flag.path).count == 1 }
+        await until { !server.commands.isEmpty }
 
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
         content.addSubview(field)
@@ -214,11 +215,15 @@ final class OwnWindowTests: XCTestCase {
             "nor while the reply box is typed in")
         verbs.typing = false
         try await Task.sleep(for: .milliseconds(50))
-        XCTAssertTrue(server.asked(API.Post.Archive.path).isEmpty, "no e reached the message")
+        XCTAssertEqual(server.commands, [.flag(flag: .flagged, on: true, rows: [Self.copy.alone])],
+                       "no e reached the message")
         let hash = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .shift, timestamp: 0,
                                                   windowNumber: 0, context: nil, characters: "#",
                                                   charactersIgnoringModifiers: "#", isARepeat: false, keyCode: 20))
         XCTAssertEqual(MessageWindowKeys.Catcher.single(hash, in: window, verbs: verbs), "#", "⇧ for # and ?")
+        let off = await self.mailbox(Fixture.server(singleKeys: false))
+        XCTAssertNil(MessageWindowKeys.Catcher.single(hash, in: window, verbs: self.verbs(off, server)),
+                     "nor while they are off")
         window.contentView = nil
     }
 
@@ -230,9 +235,7 @@ final class OwnWindowTests: XCTestCase {
         defer { close() }
         let server = OpenedMessageVerbsTests.server()
         let mailbox = await mailbox(server)
-        let reader = ReaderModel()
-        reader.hold(Self.copy, OpenedMessageVerbsTests.head(Self.copy, thread: nil))
-        let verbs = MessageWindowVerbs(copy: Self.copy, mailbox: mailbox, reader: reader, routes: server.wire)
+        let verbs = verbs(mailbox, server)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -244,7 +247,8 @@ final class OwnWindowTests: XCTestCase {
         XCTAssertTrue(window.makeFirstResponder(content))
         window.sendEvent(try KeyLayouts.event("س", 1, held: .command, in: window))
         window.sendEvent(try KeyLayouts.event("س", 1, in: window))
-        await until { server.asked(API.Post.Flag.path).count == 1 }
+        let starred = Command.flag(flag: .flagged, on: true, rows: [Self.copy.alone])
+        await until { !server.commands.isEmpty }
 
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
         content.addSubview(field)
@@ -252,12 +256,12 @@ final class OwnWindowTests: XCTestCase {
         window.sendEvent(try KeyLayouts.event("ث", 14, in: window))
         XCTAssertEqual(field.currentEditor()?.string, "ث", "typed in the field")
         try await Task.sleep(for: .milliseconds(50))
-        XCTAssertTrue(server.asked(API.Post.Archive.path).isEmpty, "no e reached the message")
+        XCTAssertEqual(server.commands, [starred], "⌘س starred nothing, and no e reached the message")
 
         XCTAssertTrue(window.makeFirstResponder(content))
         window.sendEvent(try KeyLayouts.event("ث", 14, in: window))
-        await until { !server.asked(API.Post.Archive.path).isEmpty }
-        XCTAssertEqual(server.asked(API.Post.Flag.path).count, 1, "⌘س starred nothing")
+        await until { server.commands.count == 2 }
+        XCTAssertEqual(server.commands, [starred, .file(verb: .archive, rows: [Self.copy.alone])])
     }
 
     /// e and d reach the message in its window as s does, past the Edit menu, whose Emoji & Symbols and Start
@@ -267,15 +271,10 @@ final class OwnWindowTests: XCTestCase {
         let core = try await openCore()
         let (taken, restore) = RealKeys.withEditMenu()
         defer { restore() }
-        for (typed, code, path) in [("e", UInt16(14), API.Post.Archive.path), ("d", 2, API.Post.Trash.path)] {
+        for (typed, code, filing) in [("e", UInt16(14), FilingVerb.archive), ("d", 2, .trash)] {
             let server = OpenedMessageVerbsTests.server()
-            let mailbox = await mailbox(server)
-            let reader = ReaderModel()
-            reader.hold(Self.copy, OpenedMessageVerbsTests.head(Self.copy, thread: nil))
-            let verbs = MessageWindowVerbs(copy: Self.copy, mailbox: mailbox, reader: reader, routes: server.wire)
-            let content = MessageWindowContent(core: core, copy: Self.copy, reader: reader, find: ReaderFind(),
-                                               verbs: verbs)
-            let host = NSHostingView(rootView: MessageWindow.inDesk(of: mailbox, content).meadowLight(.day))
+            let view = window(core, await mailbox(server), server: server).0
+            let host = NSHostingView(rootView: view.meadowLight(.day))
             host.frame = CGRect(x: 0, y: 0, width: 820, height: 700)
             let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -293,10 +292,12 @@ final class OwnWindowTests: XCTestCase {
                 }
             }
             try RealKeys.press("s", 1, in: window)
-            await until { server.asked(API.Post.Flag.path).count == 1 }
+            await until { server.commands.count == 1 }
             try RealKeys.press(typed, code, in: window)
-            await until { !server.asked(path).isEmpty }
-            XCTAssertFalse(server.asked(path).isEmpty, "\(typed) files the message")
+            await until { server.commands.count == 2 }
+            XCTAssertEqual(server.commands, [.flag(flag: .flagged, on: true, rows: [Self.copy.alone]),
+                                             .file(verb: filing, rows: [Self.copy.alone])],
+                           "\(typed) files the message")
             window.orderOut(nil)
             window.contentView = nil
         }
@@ -315,7 +316,7 @@ final class OwnWindowTests: XCTestCase {
         let mailbox = await mailbox(server)
         let reader = ReaderModel()
         let find = ReaderFind()
-        let verbs = MessageWindowVerbs(copy: Self.copy, mailbox: mailbox, reader: reader, routes: server.wire)
+        let verbs = MessageWindowVerbs(copy: Self.copy, mailbox: mailbox, reader: reader, routes: server)
         let content = MessageWindowContent(core: core, copy: Self.copy, reader: reader, find: find, verbs: verbs)
         let host = NSHostingView(rootView: MessageWindow.inDesk(of: mailbox, content).meadowLight(.day))
         host.frame = CGRect(x: 0, y: 0, width: 820, height: 700)
@@ -342,7 +343,7 @@ final class OwnWindowTests: XCTestCase {
         try await settle()
         XCTAssertFalse(window.performKeyEquivalent(with: try command("f", 3)), "nothing to find before it opens")
 
-        reader.hold(Self.copy, OpenedMessageVerbsTests.head(Self.copy, thread: nil))
+        reader.hold(Self.copy, Self.opened)
         try await settle()
         XCTAssertTrue(window.performKeyEquivalent(with: try command("f", 3)), "the window's own, before the menus")
         XCTAssertTrue(find.open, "Find in Message's bar opens")
@@ -397,9 +398,7 @@ final class OwnWindowTests: XCTestCase {
         let height: CGFloat = 360
         for width in [640, 820] as [CGFloat] {
             let room = ToastRoom()
-            let view = window(core, mailbox, opened: OpenedMessageVerbsTests.head(Self.copy, thread: nil),
-                              server: server, room: room).0
-                .meadowLight(.day)
+            let view = window(core, mailbox, server: server, room: room).0.meadowLight(.day)
             let host = NSHostingView(rootView: view.frame(width: width, height: height))
             host.frame = CGRect(x: 0, y: 0, width: width, height: height)
             let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)

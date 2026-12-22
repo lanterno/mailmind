@@ -41,15 +41,10 @@ final class QuittingTests: XCTestCase {
     }
 
     func testAMessageInItsUndoWindowIsSentNowAndQuittingWaitsForIt() async {
-        let routes = FakeRoutes()
-        let reads = Reads()
+        // Queued until the send now has been asked, then sending, then sent.
+        let routes = FakeRoutes(), states = Locked(["queued", "sending", "sent"])
         routes.answer("/api/outbox") { _ in
-            // Queued until the send now has been asked, then sending, then sent.
-            switch reads.next() {
-            case 0: Self.outbox([Self.item(1, "queued")])
-            case 1: Self.outbox([Self.item(1, "sending")])
-            default: Self.outbox([Self.item(1, "sent")])
-            }
+            Self.outbox([Self.item(1, states.change { $0.count > 1 ? $0.removeFirst() : $0[0] })])
         }
         routes.answer("/api/outbox/sendnow", #"{"ok": true}"#)
         var said: [String] = []
@@ -57,7 +52,7 @@ final class QuittingTests: XCTestCase {
                                          say: { said.append($0) }, poll: .milliseconds(10))
         XCTAssertTrue(quit)
         XCTAssertEqual(routes.calls(to: "/api/outbox/sendnow").map(\.body), [.object(["id": .number(1)])])
-        XCTAssertEqual(reads.count, 3, "it waited until the message had gone")
+        XCTAssertEqual(routes.calls(to: "/api/outbox").count, 3, "it waited until the message had gone")
         XCTAssertEqual(said, ["Sending before MailMind quits…"])
     }
 
@@ -93,13 +88,17 @@ final class QuittingTests: XCTestCase {
 
     // MARK: What is being written
 
+    /// What a draft's save answers.
+    nonisolated private static let saved =
+        #"{"ok": true, "draft_id": 41, "version": 1, "message_id": "<d@example.test>", "pushed": true}"#
+
     /// Routes that take a draft's save, or refuse it, and list `outbox`.
     private func writingRoutes(outbox: [String] = [], saves: Bool = true) -> FakeRoutes {
         let routes = FakeRoutes()
         routes.answer("/api/contacts/known", #"{"ok": true, "thin": false, "bad": [], "items": {}}"#)
         routes.answer("/api/draft") { _ in
             guard saves else { throw FakeRoutes.problem(502, "The server is away") }
-            return #"{"ok": true, "draft_id": 41, "version": 1, "message_id": "<d@example.test>", "pushed": true}"#
+            return Self.saved
         }
         routes.answer("/api/outbox", Self.outbox(outbox))
         return routes
@@ -183,8 +182,11 @@ final class QuittingTests: XCTestCase {
     /// A save that hasn't answered when the wait runs out isn't one that failed: it may yet be kept, so the question
     /// doesn't say what was written is lost.
     func testASaveStillGoingWhenTheWaitEndsIsAskedAboutAsStillSaving() async {
-        let routes = writingRoutes()
-        host = FakeHost(routes: SlowDrafts(routes: routes, delay: .seconds(1)))
+        let routes = writingRoutes(), gate = Gate()
+        routes.on("POST", API.Post.Draft.path) { _ in
+            await gate.passes()
+            return FakeCore.ok(Data(Self.saved.utf8))
+        }
         let reply = writing("On its way", routes)
         var asked: [Quitting.Question] = []
         let stay = await Quitting.settle(routes, writing: [reply], ask: { asked.append($0); return false },
@@ -195,8 +197,9 @@ final class QuittingTests: XCTestCase {
             A message you’re writing is still being saved as a draft. If you quit now, some of what you wrote may be \
             lost.
             """)
-        await until { !reply.dirty }
-        XCTAssertEqual(routes.calls(to: "/api/draft").count, 1, "and it was kept after all")
+        gate.open()
+        await eventually("it kept after all") { !reply.dirty }
+        XCTAssertEqual(routes.calls(to: "/api/draft").count, 1, "asked once")
     }
 
     func testTheQuestionSaysItSendsWhenMailMindIsNextOpen() {
@@ -254,42 +257,4 @@ final class QuittingTests: XCTestCase {
 @MainActor
 private final class Answers {
     var said: [Bool] = []
-}
-
-/// Routes whose draft saves answer only after `delay`, as a core's might while it is busy.
-private struct SlowDrafts: Routes {
-    let routes: FakeRoutes
-    let delay: Duration
-
-    func get<R: GetRoute>(_ route: R.Type, _ query: KeyValuePairs<String, String?>) async throws -> R.Answer
-        where R.Answer: Decodable
-    {
-        try await routes.get(route, query)
-    }
-
-    func post<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer where R.Answer: Decodable {
-        if R.path == API.Post.Draft.path { try? await Task.sleep(for: delay) }
-        return try await routes.post(route, body)
-    }
-
-    func postOverLimit<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer
-        where R.Answer: Decodable
-    {
-        try await routes.postOverLimit(route, body)
-    }
-}
-
-/// Counts the outbox's reads, from any thread.
-private final class Reads: @unchecked Sendable {
-    private let lock = NSLock()
-    private var made = 0
-
-    var count: Int { lock.withLock { made } }
-
-    func next() -> Int {
-        lock.withLock {
-            defer { made += 1 }
-            return made
-        }
-    }
 }

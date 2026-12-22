@@ -7,7 +7,7 @@ import XCTest
 final class MeadowRailTests: XCTestCase {
     private func mailbox() async -> Mailbox {
         let mailbox = Mailbox()
-        mailbox.wire = Fixture.server().wire
+        mailbox.standIn = Fixture.server()
         await mailbox.refresh()
         return mailbox
     }
@@ -99,7 +99,7 @@ final class MeadowRailTests: XCTestCase {
         server.on("GET", API.Get.Folders.path, API.Folders(account: Fixture.ada, folders: Fixture.adaFolders + nested + [kept],
                                                             muted: 0, ok: true, replylater: 0, snoozed: 0, waiting: 0))
         let mailbox = Mailbox()
-        mailbox.wire = server.wire
+        mailbox.standIn = server
         await mailbox.refresh()
         let items = RailPlaces.entries(mailbox, desk: DeskRail(brief: true)).compactMap(\.item)
         for (name, title) in [("Folders/Clients", "Clients"), ("[Gmail]/Starred", "Starred"),
@@ -244,7 +244,7 @@ final class MeadowRailTests: XCTestCase {
     /// account's or every account's, so it never says every account over one account's rows.
     func testTheAccountsButtonNamesTheAccountTheListShows() async {
         let app = MailApp()
-        app.mailbox.wire = Fixture.server().wire
+        app.mailbox.standIn = Fixture.server()
         await app.mailbox.refresh()
         app.place = .folder(account: Fixture.work, folder: "INBOX")
         XCTAssertEqual(RailAccountButton.place(of: app)?.account, Fixture.work)

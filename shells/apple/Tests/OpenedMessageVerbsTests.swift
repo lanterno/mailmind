@@ -3,21 +3,11 @@ import Foundation
 import Observation
 import XCTest
 
-/// The desk's and the composer's routes over a test's wire, so one server sees every verb, whichever area sends it.
-extension Wire: RouteCaller, Routes {
-    func document<R: GetRoute>(_ route: R.Type, _ query: KeyValuePairs<String, String?>) async throws -> NotJSON
-        where R.Answer == NotJSON
-    {
-        let answer = await send("GET", R.path + Core.query(query), Data())
-        guard (200..<300).contains(answer.status) else { throw Problem(answer) }
-        return NotJSON(data: answer.body, contentType: answer.contentType)
-    }
-}
-
-/// Every verb on the message open, from every way a message reaches the reading pane: each acts on that message at the
-/// server, by the route the page sends it to, with its folder, key and uid, and what was open moves on in the list or
-/// the lane it came from, or closes to show where it was opened from. A message opened from the brief once had every
-/// verb but Snooze and Later do nothing at all, as only the list's rows were looked in.
+/// Every verb on the message open, from every way a message reaches the reading pane: each is one of the core's
+/// commands, naming that message by its folder, key and uid, or its whole conversation where its row stands for one,
+/// and what was open moves on in the list or the lane it came from, or closes to show where it was opened from. A
+/// message opened from the brief once had every verb but Snooze and Later do nothing at all, as only the list's rows
+/// were looked in.
 ///
 /// Each surface is pressed through the function it calls: the pane's bar, the Message menu and the palette as their
 /// buttons run them (`Mailbox.fileOpen`, `file`, `askMove`, `star(on:)`, `setSeen`, the desk's `paneCommands` and
@@ -28,63 +18,57 @@ final class OpenedMessageVerbsTests: XCTestCase {
     // MARK: The mail
 
     /// The Inbox: a message, a conversation of three, and three more.
-    static let rows = [
+    nonisolated static let rows = [
         Fixture.row(1, needs: true, subject: "Launch date"),
         Fixture.row(2, account: Fixture.work, count: 3, subject: "Re: The engine's notes"),
         Fixture.row(3), Fixture.row(4), Fixture.row(5),
     ]
     /// What a search, the Feed and the Paper Trail find.
-    static let hits = [Fixture.hit(50, subject: "Paid $20.00"), Fixture.hit(51, subject: "Paid $5.00"),
-                       Fixture.hit(52, subject: "Paid $9.00")]
+    nonisolated static let hits = [Fixture.hit(50, subject: "Paid $20.00"), Fixture.hit(51, subject: "Paid $5.00"),
+                                   Fixture.hit(52, subject: "Paid $9.00")]
     /// A message no list on screen holds: the brief's "can wait", an answer's mail, a file's message, a sender's
     /// older mail.
     nonisolated static let away = MailCopy(key: 90, folder: "INBOX", uid: 90, account: Fixture.ada)
     /// Its head as the reader opened it, naming its conversation.
     nonisolated static func head(_ copy: MailCopy = away, thread: String? = "t90") -> API.MessageOpened {
-        API.MessageOpened(account: copy.account, attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "", date: "Mon", designed: false,
-                          folder: copy.folder, fromAddr: "cy@example.test", fromName: "Cy Young", hasHtml: false,
-                          imagesAllowed: false, key: copy.key, ok: true, replyTo: "", subject: "Whenever suits", text: "No rush.",
-                          threadId: thread, to: Fixture.ada, uid: copy.uid)
+        API.MessageOpened(account: copy.account, attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "",
+                          date: "Mon", designed: false, folder: copy.folder, fromAddr: "cy@example.test",
+                          fromName: "Cy Young", hasHtml: false, imagesAllowed: false, key: copy.key, ok: true,
+                          replyTo: "", subject: "Whenever suits", text: "No rush.", threadId: thread, to: Fixture.ada,
+                          uid: copy.uid)
     }
 
     /// As its conversation says it stands: unread, and starred.
-    nonisolated static let awayMember = API.ThreadMessage(answered: false, draft: false, flagged: true,
-                                                          folder: "INBOX", fromAddr: "cy@example.test",
-                                              fromName: "Cy Young", hasAttach: false, isJunk: false, key: 90, seen: false,
-                                              sentTo: [], sentToMore: 0,
-                                              snippet: "No rush.", subject: "Whenever suits", uid: 90, when: "Mon")
+    nonisolated static let awayMember = API.ThreadMessage(answered: false, draft: false, flagged: true, folder: "INBOX",
+                                                          fromAddr: "cy@example.test", fromName: "Cy Young",
+                                                          hasAttach: false, isJunk: false, key: 90, seen: false,
+                                                          sentTo: [], sentToMore: 0, snippet: "No rush.",
+                                                          subject: "Whenever suits", uid: 90, when: "Mon")
 
-    static func hitCopy(_ index: Int) -> MailCopy { MailCopy(API.FolderRow(hits[index])) }
+    /// A conversation of Ada's that holds `member` alone.
+    nonisolated static func thread(_ member: API.ThreadMessage = awayMember, id: String = "t90") -> API.Thread {
+        API.Thread(account: Fixture.ada, count: 1, items: [member], ok: true, replyKey: member.key, threadId: id)
+    }
 
-    /// The server: the mailbox's routes, every verb's, the search's hits, the away message's conversation and any
-    /// message's head.
-    static func server(rows: [API.FolderRow] = rows, grouped: Bool = true) -> FakeServer {
-        let server = Fixture.server(rows: rows, grouped: grouped)
-        let filed = API.Filed(msg: "ok", ok: true, undoable: true)
-        for path in [API.Post.Archive.path, API.Post.Trash.path, API.Post.Junk.path, API.Post.Move.path,
-                     API.Post.Seen.path, API.Post.Flag.path] {
-            server.on("POST", path, filed)
+    nonisolated static func hitCopy(_ index: Int) -> MailCopy { MailCopy(hits[index]) }
+
+    /// The core: the mailbox's routes, `rows` in every list but a search's, which finds the hits, the away message's
+    /// conversation and any message's head.
+    static func server(rows: [MessageRow] = rows) -> FakeCore {
+        let server = Fixture.server(rows: rows)
+        server.lists { list in
+            if case .search = list { FakeCore.Listed(hits) } else { FakeCore.Listed(rows) }
         }
-        let many = API.ManyFiled(count: 3, failed: 0, filed: [], msg: "", ok: true, queued: 0, undoable: true)
-        for path in [API.Post.ThreadArchive.path, API.Post.ThreadTrash.path, API.Post.ThreadMove.path] {
-            server.on("POST", path, many)
-        }
-        server.on("POST", API.Post.Snooze.path, API.Snoozed(count: 1, ok: true, until: 1_800_000_000))
-        server.on("POST", API.Post.Replylater.path, API.RepliedLater(ok: true, on: true, threadId: "t"))
-        server.on("POST", API.Post.Undo.path, API.Undone(label: "Archive", ok: true, remaining: 0))
-        server.on("GET", API.Get.Search.path, API.SearchAnswer.searchPage(API.SearchPage(
-            generated: "", hasMore: false, items: hits, offset: 0, ok: true, query: "", scope: "all")))
         server.on("GET", API.Get.Thread.path) { asked in
             guard asked.query["thread_id"] == "t90", asked.query["account"] == Fixture.ada else {
-                return FakeServer.refused(400, "missing account/thread")
+                return FakeCore.refused(400, "missing account/thread")
             }
-            return FakeServer.ok(API.Thread(account: Fixture.ada, count: 1, items: [awayMember], ok: true, replyKey: 90,
-                                            threadId: "t90"))
+            return FakeCore.ok(thread())
         }
         server.on("GET", API.Get.MessageBody.path) { asked in
             let copy = MailCopy(key: Int(asked.query["key"] ?? "") ?? 0, folder: asked.query["folder"] ?? "",
                                 uid: Int(asked.query["uid"] ?? "") ?? 0, account: Fixture.ada)
-            return FakeServer.ok(API.MessageBodyAnswer.messageOpened(head(copy)))
+            return FakeCore.ok(API.MessageBodyAnswer.messageOpened(head(copy)))
         }
         return server
     }
@@ -92,19 +76,19 @@ final class OpenedMessageVerbsTests: XCTestCase {
     /// A window over `server`, every account's mail in it, Everything the Inbox's tab, and the desk joined.
     @MainActor
     struct World {
-        let server: FakeServer
+        let server: FakeCore
         let app: MailApp
         let desk: Desk
         var mailbox: Mailbox { app.mailbox }
     }
 
-    func world(_ server: FakeServer = server()) async -> World {
+    func world(_ server: FakeCore = server()) async -> World {
         let app = MailApp()
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         let desk = Desk()
-        desk.use(app, routes: server.wire)
+        desk.use(app, routes: server)
         return World(server: server, app: app, desk: desk)
     }
 
@@ -112,7 +96,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
     func inbox(_ app: MailApp, tab: InboxTab = .all) async {
         app.mailbox.tab = tab
         app.place = .folder(account: Fixture.ada, folder: "INBOX")
-        await waiting(for: "the Inbox's rows") { app.list?.copy(at: 0) != nil }
+        await waiting(for: "the Inbox's rows") { app.list?.row(at: 0) != nil }
     }
 
     // MARK: The ways a message is opened
@@ -122,25 +106,29 @@ final class OpenedMessageVerbsTests: XCTestCase {
     /// rows marked.
     enum Way: String, CaseIterable {
         case listRow, conversation, upNext, search, feed, paperTrail
-        case briefCanWait, briefNeedsYou, todayInvite, documentHub, gate, answer, paletteAnswer
+        case briefCanWait, briefNeedsYou, documentHub, gate, answer, paletteAnswer
         case notification, notificationAway, senderCard, senderCardAway, sheetOverAChosenRow
         case ownWindow, ownWindowAway
     }
 
-    /// What a way opened: the message, whether the pane shows it as its whole conversation, whether the server has
-    /// it starred and unread, what opens once it leaves (nil: it closes), and its row in the list on screen, where a
-    /// row's menu can be opened on it. In a window of its own: that window, and what the mail window had open and
+    /// What a way opened: the message, its conversation where its row stands for the whole of one, whether the server
+    /// has it starred and unread, what opens once it leaves (nil: it closes), and its row in the list on screen, where
+    /// a row's menu can be opened on it. In a window of its own: that window, and what the mail window had open and
     /// chosen, which stays.
     struct Opened {
         let copy: MailCopy
-        var whole = false
+        var conversation: String?
         var flagged = false
         var unread = false
         let next: MailCopy?
-        var row: API.FolderRow?
+        var row: MessageRow?
         var window: MessageWindowVerbs?
         var mainOpen: MailCopy?
         var mainChosen: [MailCopy] = []
+
+        /// As a command names it: a conversation's row by its whole conversation, so none of its messages stays behind
+        /// as a row of its own.
+        var name: RowName { conversation.map(copy.whole) ?? copy.alone }
     }
 
     /// A message in a window of its own over `world`'s mailbox, its reader open on `head`, once it knows how the
@@ -148,7 +136,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
     func window(on copy: MailCopy, head: API.MessageOpened, in world: World) async -> MessageWindowVerbs {
         let reader = ReaderModel()
         reader.hold(copy, head)
-        let window = MessageWindowVerbs(copy: copy, mailbox: world.mailbox, reader: reader, routes: world.server.wire)
+        let window = MessageWindowVerbs(copy: copy, mailbox: world.mailbox, reader: reader, routes: world.server)
         await window.reread()
         return window
     }
@@ -159,31 +147,31 @@ final class OpenedMessageVerbsTests: XCTestCase {
         /// does as it opens one from outside the list: the menus then say Unstar and Mark as Read.
         func reads() async {
             app.reader.hold(away, Self.head())
-            await waiting(for: "how it stands") { Marks(mailbox.shownRows) == Marks([API.FolderRow(away, head: nil,
-                                                                                               member: Self.awayMember)]) }
+            let stands = Marks([MessageRow(away, head: nil, member: Self.awayMember)])
+            await waiting(for: "how it stands") { Marks(mailbox.shownRows) == stands }
         }
         switch way {
         case .listRow:
             await inbox(app)
-            let row = try XCTUnwrap(app.list?.copy(at: 0))
+            let row = try XCTUnwrap(app.list?.row(at: 0))
             mailbox.chose([row])
             return Opened(copy: MailCopy(row), next: MailCopy(Self.rows[1]), row: row)
         case .conversation:
             await inbox(app)
-            let row = try XCTUnwrap(app.list?.copy(at: 1))
+            let row = try XCTUnwrap(app.list?.row(at: 1))
             mailbox.chose([row])
-            return Opened(copy: MailCopy(row), whole: true, next: MailCopy(Self.rows[2]), row: row)
+            return Opened(copy: MailCopy(row), conversation: "t2", next: MailCopy(Self.rows[2]), row: row)
         case .upNext:
             // Up next's row, and Keep & next, go on down the list.
             await inbox(app)
-            mailbox.chose([try XCTUnwrap(app.list?.copy(at: 1))])
+            mailbox.chose([try XCTUnwrap(app.list?.row(at: 1))])
             mailbox.move(by: 1)
-            let row = try XCTUnwrap(app.list?.copy(at: 2))
+            let row = try XCTUnwrap(app.list?.row(at: 2))
             return Opened(copy: MailCopy(row), next: MailCopy(Self.rows[3]), row: row)
         case .search:
             app.place = .search(Search(q: "paid", account: Fixture.ada))
-            await waiting(for: "the search's rows") { app.list?.copy(at: 0) != nil }
-            let row = try XCTUnwrap(app.list?.copy(at: 0))
+            await waiting(for: "the search's rows") { app.list?.row(at: 0) != nil }
+            let row = try XCTUnwrap(app.list?.row(at: 0))
             mailbox.chose([row])
             return Opened(copy: MailCopy(row), next: Self.hitCopy(1), row: row)
         case .feed, .paperTrail:
@@ -191,16 +179,15 @@ final class OpenedMessageVerbsTests: XCTestCase {
             app.place = .search(way == .feed ? Search(q: "category:newsletter", lane: .feed)
                                              : Search(q: "category:receipt", lane: .papertrail))
             await waiting(for: "the lane's hits") { mailbox.lane?.loaded == true }
-            let row = API.FolderRow(try XCTUnwrap(mailbox.lane?.hits.first))
+            let row = try XCTUnwrap(mailbox.lane?.hits.first)
             mailbox.chose([row])
             return Opened(copy: MailCopy(row), next: Self.hitCopy(1))
-        case .briefCanWait, .todayInvite:
+        case .briefCanWait:
             // The brief beside the Inbox on Needs you: its "can wait" card, and Today & next's invite, open mail
             // the list there doesn't hold (`BriefActions.open`).
             await inbox(app, tab: .needs)
             app.place = .desk(.brief)
-            desk.open(way == .briefCanWait ? away : .named(key: away.key, folder: away.folder, uid: away.uid,
-                                                            account: away.account))
+            desk.open(away)
             await reads()
             return Opened(copy: away, flagged: true, unread: true, next: nil)
         case .briefNeedsYou:
@@ -230,17 +217,17 @@ final class OpenedMessageVerbsTests: XCTestCase {
             return Opened(copy: away, flagged: true, unread: true, next: nil)
         case .notification:
             mailbox.openInItsFolder(MailCopy(Self.rows[0]))
-            await waiting(for: "the folder's rows") { app.list?.copy(at: 0) != nil }
-            return Opened(copy: MailCopy(Self.rows[0]), next: MailCopy(Self.rows[1]), row: app.list?.copy(at: 0))
+            await waiting(for: "the folder's rows") { app.list?.row(at: 0) != nil }
+            return Opened(copy: MailCopy(Self.rows[0]), next: MailCopy(Self.rows[1]), row: app.list?.row(at: 0))
         case .notificationAway:
             mailbox.openInItsFolder(away)
             await reads()
-            await waiting(for: "the folder's rows") { app.list?.copy(at: 0) != nil }
+            await waiting(for: "the folder's rows") { app.list?.row(at: 0) != nil }
             return Opened(copy: away, flagged: true, unread: true, next: nil)
         case .senderCard:
             await inbox(app)
             mailbox.open(MailCopy(Self.rows[2]))
-            return Opened(copy: MailCopy(Self.rows[2]), next: MailCopy(Self.rows[3]), row: app.list?.copy(at: 2))
+            return Opened(copy: MailCopy(Self.rows[2]), next: MailCopy(Self.rows[3]), row: app.list?.row(at: 2))
         case .senderCardAway:
             await inbox(app)
             mailbox.open(away)
@@ -249,7 +236,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         case .sheetOverAChosenRow:
             // Your Week or Commitments, over the Inbox with a row chosen, opens another message.
             await inbox(app)
-            mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
+            mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
             desk.open(away)
             await reads()
             return Opened(copy: away, flagged: true, unread: true, next: nil)
@@ -257,7 +244,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
             // A double-click on the conversation's row, with the first row open in the mail window: the window
             // shows its newest message, and acts on that alone.
             await inbox(app)
-            mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
+            mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
             let copy = MailCopy(Self.rows[1])
             let window = await window(on: copy, head: Self.head(copy, thread: "t2"), in: world)
             return Opened(copy: copy, next: nil, window: window, mainOpen: MailCopy(Self.rows[0]),
@@ -265,7 +252,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         case .ownWindowAway:
             // A sender's older mail in a window of its own, with two rows marked in the mail window.
             await inbox(app)
-            let marked = [try XCTUnwrap(app.list?.copy(at: 0)), try XCTUnwrap(app.list?.copy(at: 3))]
+            let marked = [try XCTUnwrap(app.list?.row(at: 0)), try XCTUnwrap(app.list?.row(at: 3))]
             mailbox.chose(marked)
             let window = await window(on: away, head: Self.head(), in: world)
             return Opened(copy: away, flagged: true, unread: true, next: nil, window: window,
@@ -286,7 +273,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         case windowArchive, windowDelete, windowJunk, windowMoveTo, windowUnread, windowStar, windowSnooze, windowLater
 
         enum Does: Equatable {
-            case file(API.FilingVerb)
+            case file(FilingVerb)
             case move
             /// Star, or Unstar where the server has it starred: the key toggles it, and the menus say which.
             case star
@@ -306,6 +293,14 @@ final class OpenedMessageVerbsTests: XCTestCase {
             case .menuUnread, .keyU, .paletteUnread, .rowUnread, .windowUnread: .unread
             case .paneSnooze, .keyH, .paletteSnooze, .rowSnooze, .windowSnooze: .snooze
             case .paneLater, .keyL, .paletteLater, .rowLater, .windowLater: .later
+            }
+        }
+
+        /// Filed, moved or snoozed, a message leaves, and Undo brings it back; any other verb leaves it where it is.
+        var leaves: Bool {
+            switch does {
+            case .file, .move, .snooze: true
+            case .star, .unread, .later: false
             }
         }
 
@@ -432,83 +427,52 @@ final class OpenedMessageVerbsTests: XCTestCase {
         _ = (item.target as? NSObject)?.perform(action, with: item)
     }
 
-    // MARK: What the server sees
+    // MARK: What the core is asked
 
-    /// That `verb` reached the server for `opened`, and what happened after.
+    /// The command `verb` is on `opened`.
+    func command(_ verb: Verb, on opened: Opened) -> Command {
+        let rows = [opened.name]
+        switch verb.does {
+        case .file(let filing):
+            return .file(verb: filing, rows: rows)
+        case .move:
+            // The first folder Move To offers: one of the message's own account's, and not the one it is in.
+            return .move(to: opened.copy.account == Fixture.work ? "[Gmail]/Sent Mail" : "Sent", rows: rows)
+        case .star:
+            return .flag(flag: .flagged, on: !opened.flagged, rows: rows)
+        case .unread:
+            // The Message menu says what it will do as the message stands: Mark as Read while it is unread.
+            return .flag(flag: .seen, on: (verb == .menuUnread || verb == .windowUnread) && opened.unread, rows: rows)
+        case .snooze:
+            return .snooze(rows: rows, when: .preset(.tomorrow))
+        case .later:
+            return .replyLater(on: true, rows: rows)
+        }
+    }
+
+    /// That `verb` ran its command on `opened`, and what happened after.
     func check(_ verb: Verb, _ way: Way, in world: World, opened: Opened) async throws {
         let server = world.server, app = world.app, mailbox = world.mailbox, copy = opened.copy
         let said = "\(way.rawValue) × \(verb.rawValue)"
-        func asked(_ path: String) async throws -> Data {
-            await waiting(for: said + " asks " + path) { !server.asked(path).isEmpty }
-            return try XCTUnwrap(server.asked(path).first, said).body
-        }
-        switch verb.does {
-        case .file(let kind):
-            let path = switch kind {
-            case .archive: opened.whole ? API.Post.ThreadArchive.path : API.Post.Archive.path
-            case .trash: opened.whole ? API.Post.ThreadTrash.path : API.Post.Trash.path
-            case .junk: API.Post.Junk.path
-            }
-            let body = try JSONDecoder().decode(API.MoveBody.self, from: try await asked(path))
-            XCTAssertEqual(body, API.MoveBody(folder: copy.folder, key: copy.key, uid: copy.uid), said)
-        case .move:
-            let path = opened.whole ? API.Post.ThreadMove.path : API.Post.Move.path
-            let body = try JSONDecoder().decode(API.MoveToBody.self, from: try await asked(path))
-            XCTAssertEqual([body.folder, String(body.key), String(body.uid ?? -1)],
-                           [copy.folder, String(copy.key), String(copy.uid)], said)
-            XCTAssertNotEqual(body.to, copy.folder, said)
-        case .star:
-            let body = try JSONDecoder().decode(API.FlagBody.self, from: try await asked(API.Post.Flag.path))
-            XCTAssertEqual([body.folder, String(body.key), String(body.uid ?? -1)],
-                           [copy.folder, String(copy.key), String(copy.uid)], said)
-            XCTAssertEqual(body.flag, .flagged, said)
-            XCTAssertEqual(body.on, !opened.flagged, said + ": as the server has it starred or not")
-        case .unread:
-            let body = try JSONDecoder().decode(API.SeenBody.self, from: try await asked(API.Post.Seen.path))
-            // The Message menu says what it will do as the message stands: Mark as Read while it is unread.
-            let seen = (verb == .menuUnread || verb == .windowUnread) && opened.unread
-            XCTAssertEqual(body, API.SeenBody(folder: copy.folder, key: copy.key, seen: seen, uid: copy.uid), said)
-        case .snooze:
-            let body = try JSONDecoder().decode(API.SnoozeBody.self, from: try await asked(API.Post.Snooze.path))
-            if opened.whole {
-                // A conversation's row snoozes the whole conversation, by its thread, as the page's does: none of
-                // its messages stays behind as a row of its own.
-                let row = try XCTUnwrap(opened.row)
-                XCTAssertEqual([body.account, body.threadId], [row.account, row.threadId], said)
-                XCTAssertNil(body.key, said + ": no one message of it")
-            } else {
-                XCTAssertEqual([body.folder, body.key.map(String.init), body.uid.map(String.init)],
-                               [copy.folder, String(copy.key), String(copy.uid)], said)
-            }
-        case .later:
-            let body = try JSONDecoder().decode(API.ReplyLaterBody.self, from: try await asked(API.Post.Replylater.path))
-            XCTAssertEqual([body.folder, body.key.map(String.init), body.uid.map(String.init)],
-                           [copy.folder, String(copy.key), String(copy.uid)], said)
-            XCTAssertEqual(body.on, true, said)
-        }
+        await waiting(for: said + " asks") { !server.commands.isEmpty }
         if let window = opened.window {
             // In a window of its own, only its message was acted on: the mail window keeps what it had open and
             // chosen. Once the message has left, its window closes, and the mail window says so with Undo.
-            switch verb.does {
-            case .file, .move, .snooze:
+            if verb.leaves {
                 await waiting(for: said + " closes the window") { window.left }
                 XCTAssertFalse(MessageMenuVerbs(window: window, mailbox: nil).acting, said + ": nothing more to do")
                 await waiting(for: said + " offers Undo") { mailbox.toast?.undo != nil }
                 mailbox.undo()
-                await waiting(for: said + " undone") { !server.asked(API.Post.Undo.path).isEmpty }
-            default:
+                await waiting(for: said + " undone") { server.commands.count == 2 }
+            } else {
                 await waiting(for: said + " says so") { mailbox.toast != nil }
                 XCTAssertFalse(window.left, said + " keeps the window open")
             }
             XCTAssertEqual(app.selection.copy, opened.mainOpen, said + ": the mail window's message stays open")
             XCTAssertEqual(mailbox.marked, opened.mainChosen, said + ": and its rows chosen")
-            XCTAssertEqual(server.asked.filter { Self.verbs.contains($0.path) }.count, 1, said + ": one request")
-            return
-        }
-        // Filed, moved or snoozed, it leaves: the list or the lane moves on, else the message closes to where it was
-        // opened from. Undo is offered, and takes it back. Reply later keeps it where it is, and open.
-        switch verb.does {
-        case .file, .move, .snooze:
+        } else if verb.leaves {
+            // The list or the lane moves on, else the message closes to where it was opened from. Undo is offered, and
+            // takes it back.
             await waiting(for: said + " says so") { mailbox.toast != nil }
             XCTAssertNotNil(mailbox.toast?.undo, said + " offers Undo")
             await waiting(for: said + " moves on to \(opened.next.map { String($0.key) } ?? "nothing")") {
@@ -516,25 +480,19 @@ final class OpenedMessageVerbsTests: XCTestCase {
             }
             if opened.next == nil { XCTAssertTrue(mailbox.chosenRows.isEmpty, said) }
             mailbox.undo()
-            await waiting(for: said + " undone") { !server.asked(API.Post.Undo.path).isEmpty }
+            await waiting(for: said + " undone") { server.commands.count == 2 }
             // Back, it opens again as it was opened: chosen in its row where the list or the lane holds it, else
             // from outside them.
             await waiting(for: said + " opens it again") { app.selection.copy == copy }
             XCTAssertEqual(mailbox.marked, opened.next == nil ? [] : [copy], said)
-        default:
+        } else {
             await waiting(for: said + " says so") { mailbox.toast != nil }
             XCTAssertEqual(app.selection.copy, copy, said + " keeps it open")
         }
-        // Nothing else was acted on: no other message, and no other verb.
-        XCTAssertEqual(server.asked.filter { Self.verbs.contains($0.path) }.count, 1, said + ": one request")
+        // One command, undone by its own group: no other message was acted on, and by no other verb.
+        let undone: [Command] = verb.leaves ? [.undo(group: "command:1")] : []
+        XCTAssertEqual(server.commands, [command(verb, on: opened)] + undone, said)
     }
-
-    /// The routes a verb changes mail by.
-    static let verbs: Set<String> = [
-        API.Post.Archive.path, API.Post.Trash.path, API.Post.Junk.path, API.Post.Move.path, API.Post.Seen.path,
-        API.Post.Flag.path, API.Post.ThreadArchive.path, API.Post.ThreadTrash.path, API.Post.ThreadMove.path,
-        API.Post.Snooze.path, API.Post.Replylater.path,
-    ]
 
     // MARK: The matrix
 
@@ -580,31 +538,27 @@ final class OpenedMessageVerbsTests: XCTestCase {
     func testDoneInReplyLaterMovesOnAsFileDoes() async throws {
         let world = await world()
         world.app.place = .virtual(.replyLater, account: Fixture.ada)
-        await waiting(for: "Reply Later's rows") { world.app.list?.copy(at: 1) != nil }
-        world.mailbox.chose([try XCTUnwrap(world.app.list?.copy(at: 0))])
+        await waiting(for: "Reply Later's rows") { world.app.list?.row(at: 1) != nil }
+        world.mailbox.chose([try XCTUnwrap(world.app.list?.row(at: 0))])
         let done = try XCTUnwrap(world.desk.paneCommands.first { $0.id == "later" }, "the bar's Later")
         XCTAssertEqual(done.label, "Reply later — Done")
         done.run()
-        await waiting(for: "Done asks") { !world.server.asked(API.Post.Replylater.path).isEmpty }
-        let body = try JSONDecoder().decode(API.ReplyLaterBody.self,
-                                            from: try XCTUnwrap(world.server.asked(API.Post.Replylater.path).first).body)
-        XCTAssertEqual(body.key, Self.rows[0].key)
-        XCTAssertEqual(body.on, false, "Done takes it off Reply Later")
+        await waiting(for: "Done asks") { !world.server.commands.isEmpty }
+        XCTAssertEqual(world.server.commands, [.replyLater(on: false, rows: [MailCopy(Self.rows[0]).alone])],
+                       "Done takes it off Reply Later")
         await waiting(for: "the list moves on") { world.app.selection.copy == MailCopy(Self.rows[1]) }
     }
 
     /// Mute takes the thread off the Inbox, so the list moves on as File does, one message or several, as the page's
     /// mute does; and a message opened from outside the list closes.
     func testMuteMovesOnAsFileDoes() async throws {
-        let server = Self.server()
-        server.on("POST", API.Post.Mute.path, API.OnThread(ok: true, threadId: "t1"))
-        let world = await world(server)
+        let world = await world()
         await inbox(world.app)
-        world.mailbox.chose([try XCTUnwrap(world.app.list?.copy(at: 0))])
+        world.mailbox.chose([try XCTUnwrap(world.app.list?.row(at: 0))])
         let mute = try XCTUnwrap(world.desk.paneCommands.first { $0.id == "mute" }, "the bar's Mute")
         XCTAssertEqual(mute.label, "Mute thread")
         mute.run()
-        await waiting(for: "Mute asks") { !world.server.asked(API.Post.Mute.path).isEmpty }
+        await waiting(for: "Mute asks") { !world.server.commands.isEmpty }
         await waiting(for: "the list moves on") { world.app.selection.copy == MailCopy(Self.rows[1]) }
         XCTAssertEqual(world.mailbox.marked, [MailCopy(Self.rows[1])], "chosen in its row")
 
@@ -614,6 +568,28 @@ final class OpenedMessageVerbsTests: XCTestCase {
         world.mailbox.open(Self.away)
         await world.desk.attention.mute([try XCTUnwrap(world.app.selection.copy)])
         await waiting(for: "a message opened from outside closes") { world.app.selection.copy == nil }
+        XCTAssertEqual(world.server.commands, [
+            .mute(rows: [MailCopy(Self.rows[0]).alone]),
+            .mute(rows: [MailCopy(Self.rows[1]).whole("t2"), MailCopy(Self.rows[2]).alone]),
+            .mute(rows: [Self.away.alone]),
+        ], "several in one command")
+    }
+
+    /// A search goes on finding what is muted, so a mute from one leaves its row, and the message open: only a snooze
+    /// takes it off, but where the search asks for what is snoozed.
+    func testASearchKeepsWhatIsMutedAndLetsGoOfWhatIsSnoozed() async throws {
+        let world = await world()
+        for (q, keeps) in [("from:shop", false), ("from:shop is:snoozed", true)] {
+            world.app.place = .search(Search(q: q, account: Fixture.ada))
+            await waiting(for: "the search's rows") { world.app.list?.row(at: 1) != nil }
+            world.mailbox.chose([try XCTUnwrap(world.app.list?.row(at: 0))])
+            await world.desk.attention.mute([Self.hitCopy(0)])
+            XCTAssertEqual(world.mailbox.toast?.text, "Muted")
+            XCTAssertEqual(world.app.selection.copy, Self.hitCopy(0), "\(q): the reader stays")
+            XCTAssertEqual(world.app.list?.leaving, [], q)
+            await world.desk.attention.snooze([Self.hitCopy(0)], .preset(.tomorrow))
+            XCTAssertEqual(world.app.selection.copy, Self.hitCopy(keeps ? 0 : 1), q)
+        }
     }
 
     /// A commitment's Done files its message to Archive from the Commitments sheet: the message open moves on as
@@ -622,7 +598,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
     func testDoneOnACommitmentMovesTheMessageOpenOnAsFileDoes() async throws {
         let world = await world()
         await inbox(world.app)
-        world.mailbox.chose([try XCTUnwrap(world.app.list?.copy(at: 0))])
+        world.mailbox.chose([try XCTUnwrap(world.app.list?.row(at: 0))])
         func item(_ copy: MailCopy) -> API.DigestItem {
             var item = DeskFixture.item(copy.key, from: "ada@example.test", name: "Ada Lovelace",
                                         subject: "Launch date", action: "Send the date", commitment: true)
@@ -630,7 +606,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
             return item
         }
         await world.desk.brief.file(item(MailCopy(Self.rows[0])), .archive)
-        XCTAssertEqual(world.server.asked(API.Post.Archive.path).count, 1)
+        XCTAssertEqual(world.server.commands, [.file(verb: .archive, rows: [MailCopy(Self.rows[0]).alone])])
         await waiting(for: "the list moves on") { world.app.selection.copy == MailCopy(Self.rows[1]) }
         XCTAssertEqual(world.mailbox.marked, [MailCopy(Self.rows[1])], "chosen in its row")
 
@@ -642,23 +618,19 @@ final class OpenedMessageVerbsTests: XCTestCase {
     /// Your Week leaves out what was filed since it was read, as the server reads it, once the mail changes: a
     /// commitment's Done, or a command from anywhere (`commands-changed`). It once still listed and counted it.
     func testYourWeekIsReadAgainOnceMailIsFiled() async throws {
-        final class Filed: @unchecked Sendable {
-            var yes = false
-        }
         for viaDone in [true, false] {
-            let filed = Filed()
-            let server = Self.server()
+            let filed = Locked(false), server = Self.server()
             server.on("GET", API.Get.Review.path) { _ in
                 var review = DeskFixture.review
-                if filed.yes {
+                if filed.value {
                     review.needs = []
                     review.stats.needsYou = 0
                 }
-                return FakeServer.ok(API.ReviewAnswer.review(review))
+                return FakeCore.ok(API.ReviewAnswer.review(review))
             }
-            server.on("POST", API.Post.Archive.path) { _ in
-                filed.yes = true
-                return FakeServer.ok(API.Filed(msg: "ok", ok: true, undoable: true))
+            server.runs { command in
+                filed.value = true
+                return FakeCore.wentWell(command)
             }
             let world = await world(server)
             await world.desk.review.open()
@@ -670,7 +642,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
                 item.uid = try XCTUnwrap(need.uid)
                 await world.desk.brief.file(item, .archive)
             } else {
-                filed.yes = true
+                filed.value = true
                 await world.desk.heard(CoreEvent(id: "1", name: "commands-changed", data: "{}"))
             }
             await waiting(for: "the week read again") { world.desk.review.review?.needs.isEmpty == true }
@@ -682,19 +654,19 @@ final class OpenedMessageVerbsTests: XCTestCase {
     }
 
     /// Snooze and Mute offer Undo on their toast, and so on Edit ▸ Undo as "Undo Snooze" and "Undo Mute": ⌘Z, sent
-    /// to the window as the menu sends it, asks the server to undo once, as z and the toast's Undo do; and once z has
-    /// taken it back, Edit ▸ Undo has nothing of it left to take back again.
+    /// to the window as the menu sends it, asks the core to undo once, by the group it gave, as z and the toast's Undo
+    /// do; and once z has taken it back, Edit ▸ Undo has nothing of it left to take back again.
     func testSnoozeAndMuteAreOnEditUndoAndZAndCommandZShareOneUndo() async throws {
-        let server = Self.server()
-        server.on("POST", API.Post.Mute.path, API.OnThread(ok: true, threadId: "t1"))
-        let world = await world(server)
+        let world = await world()
         await inbox(world.app)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
                               backing: .buffered, defer: true)
         let undo = try XCTUnwrap(window.undoManager)
         undo.groupsByEvent = false
         world.mailbox.undoManager = undo
-        func undos() -> Int { world.server.asked(API.Post.Undo.path).count }
+        func undos() -> [Command] {
+            world.server.commands.filter { if case .undo = $0 { true } else { false } }
+        }
         func done(_ verb: () async -> Void) async {
             undo.beginUndoGrouping()
             await verb()
@@ -706,35 +678,34 @@ final class OpenedMessageVerbsTests: XCTestCase {
         XCTAssertNotNil(world.mailbox.toast?.undo, "the toast offers Undo")
         XCTAssertEqual(undo.undoActionName, "Snooze", "Edit ▸ Undo Snooze")
         XCTAssertTrue(window.tryToPerform(commandZ, with: nil), "⌘Z")
-        await waiting(for: "⌘Z undoes Snooze") { undos() == 1 }
+        await waiting(for: "⌘Z undoes Snooze") { undos() == [.undo(group: "command:1")] }
         XCTAssertFalse(undo.canUndo)
 
         await done { await world.desk.attention.mute([MailCopy(Self.rows[1])]) }
         XCTAssertEqual(undo.undoActionName, "Mute", "Edit ▸ Undo Mute")
         world.mailbox.undo()  // z, or the toast's Undo
-        await waiting(for: "z undoes Mute") { undos() == 2 }
+        await waiting(for: "z undoes Mute") { undos().last == .undo(group: "command:3") }
         XCTAssertFalse(undo.canUndo, "z took Edit ▸ Undo's with it: ⌘Z has nothing more of it to take back")
         try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(undos(), 2, "Mute was undone once")
+        XCTAssertEqual(undos().count, 2, "Mute was undone once")
 
         await done { await world.desk.attention.snooze([MailCopy(Self.rows[2])], .preset(.tomorrow)) }
         XCTAssertTrue(window.tryToPerform(commandZ, with: nil))
-        await waiting(for: "⌘Z undoes the second Snooze") { undos() == 3 }
+        await waiting(for: "⌘Z undoes the second Snooze") { undos().last == .undo(group: "command:5") }
         XCTAssertNil(world.mailbox.toast?.undo, "its toast no longer offers Undo")
     }
 
     /// Unsnooze in Snoozed, Unmute in Muted and Dismiss in Waiting take the message off the stack shown, so the list
     /// moves on as File does; and a message opened from outside the stack closes.
     func testUnsnoozeUnmuteAndDismissInTheirStacksMoveOnAsFileDoes() async throws {
-        for stack in [VirtualFolder.snoozed, .muted, .waiting] {
-            let server = Self.server()
-            server.on("POST", API.Post.Unsnooze.path, API.Unsnoozed(count: 1, ok: true))
-            server.on("POST", API.Post.Unmute.path, API.OnThread(ok: true, threadId: "t1"))
-            server.on("POST", API.Post.FollowupsDismiss.path, API.OnThread(ok: true, threadId: "t1"))
-            let world = await world(server)
+        let stacks: [(VirtualFolder, ([RowName]) -> Command)] = [
+            (.snoozed, Command.unsnooze), (.muted, Command.unmute), (.waiting, Command.dismissFollowUp),
+        ]
+        for (stack, command) in stacks {
+            let world = await world()
             world.app.place = .virtual(stack, account: Fixture.ada)
-            await waiting(for: "\(stack)'s rows") { world.app.list?.copy(at: 1) != nil }
-            world.mailbox.chose([try XCTUnwrap(world.app.list?.copy(at: 0))])
+            await waiting(for: "\(stack)'s rows") { world.app.list?.row(at: 1) != nil }
+            world.mailbox.chose([try XCTUnwrap(world.app.list?.row(at: 0))])
             try await leave(stack, world)
             await waiting(for: "\(stack) moves on") { world.app.selection.copy == MailCopy(Self.rows[1]) }
             XCTAssertEqual(world.mailbox.marked, [MailCopy(Self.rows[1])], "\(stack): chosen in its row")
@@ -744,66 +715,54 @@ final class OpenedMessageVerbsTests: XCTestCase {
             try await leave(stack, world)
             await waiting(for: "\(stack) closes the message") { world.app.selection.copy == nil }
             XCTAssertEqual(world.app.place, .virtual(stack, account: Fixture.ada))
+            XCTAssertEqual(world.server.commands, [command([MailCopy(Self.rows[0]).alone]), command([Self.away.alone])])
         }
     }
 
     /// A conversation's row in Snoozed is brought back whole, by its thread, as the page's open conversation is; a
     /// message's row by its copy.
     func testUnsnoozeBringsAConversationsRowBackWhole() async throws {
-        let server = Self.server()
-        server.on("POST", API.Post.Unsnooze.path, API.Unsnoozed(count: 3, ok: true))
-        let world = await world(server)
+        let world = await world()
         world.app.place = .virtual(.snoozed, account: Fixture.ada)
-        await waiting(for: "Snoozed's rows") { world.app.list?.copy(at: 1) != nil }
-        let conversation = try XCTUnwrap(world.app.list?.copy(at: 1))
-        XCTAssertTrue(conversation.isConversation(grouped: world.mailbox.grouped), "the row stands for a conversation")
+        await waiting(for: "Snoozed's rows") { world.app.list?.row(at: 1) != nil }
+        let conversation = try XCTUnwrap(world.app.list?.row(at: 1))
+        XCTAssertTrue(world.mailbox.standsForAll(conversation), "the row stands for a conversation")
         world.mailbox.chose([conversation])
         await world.desk.attention.unsnooze([MailCopy(conversation)])
-        let body = try JSONDecoder().decode(API.NamesThreadOrMessages.self,
-                                            from: try XCTUnwrap(server.asked(API.Post.Unsnooze.path).first).body)
-        XCTAssertEqual(body, API.NamesThreadOrMessages(account: conversation.account, threadId: conversation.threadId))
-
-        let message = try XCTUnwrap(world.app.list?.copy(at: 0))
+        let message = try XCTUnwrap(world.app.list?.row(at: 0))
         await world.desk.attention.unsnooze([MailCopy(message)])
-        let again = try JSONDecoder().decode(API.NamesThreadOrMessages.self,
-                                             from: try XCTUnwrap(server.asked(API.Post.Unsnooze.path).last).body)
-        XCTAssertEqual(again, API.NamesThreadOrMessages(folder: message.folder, key: message.key, uid: message.uid))
+        XCTAssertEqual(world.server.commands, [.unsnooze(rows: [MailCopy(conversation).whole("t2")]),
+                                               .unsnooze(rows: [MailCopy(message).alone])])
     }
 
     /// In an `is:unread` search, the row open stays where it stood once it is read and the search no longer finds it,
     /// as the Unread tab keeps it, so e moves on to the next row; once left, it goes.
     func testASearchKeepsTheRowOpenUntilItIsLeftSoEMovesOn() async throws {
-        let rows = [Fixture.row(50, seen: false), Fixture.row(51, seen: false), Fixture.row(52, seen: false)]
-        let server = Self.server(rows: rows)
-        func finds(_ keys: [Int]) {
-            server.on("GET", API.Get.Search.path, API.SearchAnswer.searchPage(API.SearchPage(
-                generated: "", hasMore: false, items: keys.map { Fixture.hit($0, subject: "Message \($0)", seen: false) },
-                offset: 0, ok: true, query: "is:unread", scope: "all")))
+        let server = Self.server(), read = Locked(false)
+        // Once read, the first isn't found any more, and the core holds it where it stood while the reader has it open.
+        server.lists { _ in
+            FakeCore.Listed((read.value ? [51, 52] : [50, 51, 52]).map { Fixture.row($0, unread: true) })
         }
-        finds([50, 51, 52])
         let world = await world(server)
         let app = world.app
         app.place = .search(Search(q: "is:unread", account: Fixture.ada))
-        await waiting(for: "the search's rows") { app.list?.copy(at: 2) != nil }
-        world.mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
+        await waiting(for: "the search's rows") { app.list?.row(at: 2) != nil }
+        world.mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
         XCTAssertEqual(app.selection.copy?.key, 50)
 
         // Read, it is no longer found: the list read again keeps it where it stood.
-        finds([51, 52])
+        read.value = true
         let asked = server.listReads
         world.mailbox.readAgain()
         await waiting(for: "the search read again") { server.listReads > asked }
         try await Task.sleep(for: .milliseconds(100))
-        // A search held as the core's view holds no copy where it stands: only a view of an Inbox's tab takes the copy
-        // open in the reader (`keep`), so the row read leaves as the view hears the change, as it does in the page.
-        XCTExpectFailure("A search's view doesn't hold the copy open in the reader yet (#90)")
-        XCTAssertEqual((0..<3).compactMap { app.list?.copy(at: $0)?.key }, [50, 51, 52], "the row open stays")
+        XCTAssertEqual((0..<3).compactMap { app.list?.row(at: $0)?.key }, [50, 51, 52], "the row open stays")
 
         // e moves on to the next row, and the row left goes.
         await world.mailbox.fileNow(.archive)
         XCTAssertEqual(app.selection.copy?.key, 51, "e chooses the next row")
-        await waiting(for: "the row left goes") { app.list?.copy(at: 0)?.key == 51 }
-        XCTAssertNil(app.list?.copy(at: 2))
+        await waiting(for: "the list read again") { app.list?.leaving.isEmpty == true }
+        XCTAssertEqual((0..<3).compactMap { app.list?.row(at: $0)?.key }, [51, 52], "the row left goes")
     }
 
     /// The stack's verb that takes the message open off it, as the pane's bar and the snooze chooser run it.
@@ -832,37 +791,33 @@ final class OpenedMessageVerbsTests: XCTestCase {
             let world = await world()
             let app = world.app, mailbox = world.mailbox, desk = world.desk
             await inbox(app)
-            let marks = [try XCTUnwrap(app.list?.copy(at: 0)), try XCTUnwrap(app.list?.copy(at: 4))]
+            let marks = [try XCTUnwrap(app.list?.row(at: 0)), try XCTUnwrap(app.list?.row(at: 4))]
             mailbox.chose(marks)
-            let shown = try XCTUnwrap(app.list?.copy(at: 2))
+            let shown = try XCTUnwrap(app.list?.row(at: 2))
             mailbox.openBeside(shown)
             XCTAssertTrue(mailbox.marking, "\(pane)")
             let copy = MailCopy(shown)
             // The bar's File and Delete, and Up next's File & next and Delete & next, which run the same.
+            let command: Command
             switch pane {
-            case .file: mailbox.fileOpen(.archive)
-            case .delete: mailbox.fileOpen(.trash)
+            case .file:
+                mailbox.fileOpen(.archive)
+                command = .file(verb: .archive, rows: [copy.alone])
+            case .delete:
+                mailbox.fileOpen(.trash)
+                command = .file(verb: .trash, rows: [copy.alone])
             case .snooze:
                 try XCTUnwrap(desk.paneCommands.first { $0.id == "snooze" }, "the bar's Snooze").run()
                 guard case .snoozeUntil(let copies, _)? = desk.sheet else { return XCTFail("Snooze asks when") }
                 XCTAssertEqual(copies, [copy], "Snooze asks for the message in the pane")
                 await desk.attention.snooze(copies, .preset(.tomorrow))
+                command = .snooze(rows: [copy.alone], when: .preset(.tomorrow))
             case .later:
                 try XCTUnwrap(desk.paneCommands.first { $0.id == "later" }, "the bar's Later").run()
+                command = .replyLater(on: true, rows: [copy.alone])
             }
-            let path = switch pane {
-            case .file: API.Post.Archive.path
-            case .delete: API.Post.Trash.path
-            case .snooze: API.Post.Snooze.path
-            case .later: API.Post.Replylater.path
-            }
-            await waiting(for: "\(pane) asks") { !world.server.asked(path).isEmpty }
-            let asked = world.server.asked.filter { Self.verbs.contains($0.path) }
-            XCTAssertEqual(asked.count, 1, "\(pane): one request, for one message")
-            let body = try JSONSerialization.jsonObject(with: try XCTUnwrap(asked.first).body) as? [String: Any]
-            XCTAssertEqual(body?["key"] as? Int, copy.key, "\(pane) acts on the message in the pane")
-            XCTAssertNil(body?["copies"], "\(pane) names no marks")
             await waiting(for: "\(pane) says so") { mailbox.toast != nil }
+            XCTAssertEqual(world.server.commands, [command], "\(pane) acts on the message in the pane, and no marks")
             XCTAssertEqual(mailbox.marked, marks.map(MailCopy.init), "\(pane): the marks stay marked")
             XCTAssertTrue(mailbox.marking, "\(pane): and are still the bulk bar's")
             guard pane != .later else {
@@ -877,22 +832,16 @@ final class OpenedMessageVerbsTests: XCTestCase {
             XCTAssertEqual(mailbox.marked, marks.map(MailCopy.init), "\(pane): beside the marks, which stay")
         }
 
-        // The list's keys still act on the marks, as one request for them all.
-        let server = Self.server()
-        server.on("POST", API.Post.BulkFile.path, API.RowsFiled(count: 2, failed: 0, filed: [], msg: "", ok: true,
-                                                                partial: false, queued: 0, rowsFailed: 0,
-                                                                undoable: true))
-        let world = await world(server)
+        // The list's keys still act on the marks, in one command for them all.
+        let world = await world()
         await inbox(world.app)
-        let marks = [try XCTUnwrap(world.app.list?.copy(at: 0)), try XCTUnwrap(world.app.list?.copy(at: 4))]
+        let marks = [try XCTUnwrap(world.app.list?.row(at: 0)), try XCTUnwrap(world.app.list?.row(at: 4))]
         world.mailbox.chose(marks)
-        world.mailbox.openBeside(try XCTUnwrap(world.app.list?.copy(at: 2)))
+        world.mailbox.openBeside(try XCTUnwrap(world.app.list?.row(at: 2)))
         key("#", world.mailbox)
-        await waiting(for: "# asks") { !server.asked(API.Post.BulkFile.path).isEmpty }
-        let body = try JSONDecoder().decode(API.BulkFileBody.self,
-                                            from: try XCTUnwrap(server.asked(API.Post.BulkFile.path).first).body)
-        XCTAssertEqual(Set(body.rows?.map(\.key) ?? []), Set(marks.map(\.key)), "# deletes the marks")
-        XCTAssertTrue(server.asked(API.Post.Trash.path).isEmpty, "and not the message in the pane")
+        await waiting(for: "# asks") { !world.server.commands.isEmpty }
+        XCTAssertEqual(world.server.commands, [.file(verb: .trash, rows: marks.map { MailCopy($0).alone })],
+                       "# deletes the marks, and not the message in the pane")
     }
 
     /// The pane over a message no list holds, filed already or in Trash, takes it back to its account's Inbox.
@@ -904,10 +853,8 @@ final class OpenedMessageVerbsTests: XCTestCase {
             world.desk.open(copy)
             // The bar's Move to Inbox and Restore.
             world.mailbox.restoreOpen()
-            await waiting(for: "\(folder) restores") { !world.server.asked(API.Post.Move.path).isEmpty }
-            let body = try JSONDecoder().decode(API.MoveToBody.self,
-                                                from: try XCTUnwrap(world.server.asked(API.Post.Move.path).first).body)
-            XCTAssertEqual(body, API.MoveToBody(folder: folder, key: 91, to: "INBOX", uid: 91), folder)
+            await waiting(for: "\(folder) restores") { !world.server.commands.isEmpty }
+            XCTAssertEqual(world.server.commands, [.move(to: "INBOX", rows: [copy.alone])], folder)
         }
     }
 
@@ -917,7 +864,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         let world = await world()
         _ = try await open(.briefCanWait, in: world)
         let composing = Composing()
-        composing.use(world.server.wire, digest: Fixture.digest())
+        composing.use(world.server, digest: Fixture.digest())
         let reply = try await replied(composing, try XCTUnwrap(world.app.selection.copy))
         reply.close(force: true)
         let asked = try XCTUnwrap(world.server.asked(API.Get.MessageBody.path).last)
@@ -932,7 +879,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         let world = await world()
         await inbox(world.app)
         XCTAssertEqual(PaneEmptyWords.of(world.app).title, "Pick a message to read")
-        let rows = try [0, 2, 3, 4].map { try XCTUnwrap(world.app.list?.copy(at: $0)) }
+        let rows = try [0, 2, 3, 4].map { try XCTUnwrap(world.app.list?.row(at: $0)) }
         world.mailbox.chose(rows)
         XCTAssertNil(world.app.selection.copy, "no message open")
         let words = PaneEmptyWords.of(world.app)
@@ -948,8 +895,8 @@ final class OpenedMessageVerbsTests: XCTestCase {
         }
         let trash = await self.world(Self.server(rows: trashed))
         trash.app.place = .folder(account: Fixture.ada, folder: "Trash")
-        await waiting(for: "Trash's rows") { trash.app.list?.copy(at: 2) != nil }
-        trash.mailbox.chose(try [0, 2].map { try XCTUnwrap(trash.app.list?.copy(at: $0)) })
+        await waiting(for: "Trash's rows") { trash.app.list?.row(at: 2) != nil }
+        trash.mailbox.chose(try [0, 2].map { try XCTUnwrap(trash.app.list?.row(at: $0)) })
         XCTAssertEqual(PaneEmptyWords.of(trash.app),
                        PaneEmptyWords(title: "2 selected", line: "Restore them from the bar over the list, or press Esc "
                                           + "to clear the selection.", everything: false))
@@ -959,20 +906,13 @@ final class OpenedMessageVerbsTests: XCTestCase {
     /// you, is drawn again as the list fills and asks for a message to read, as the page's empty reader follows its
     /// list; and says nothing needs you again once the list empties.
     func testTheEmptyPaneFollowsNeedsYouAsItFillsAndEmpties() async throws {
-        let needing = NeedsBox()
-        let server = Self.server(), inbox = Self.rows
-        server.on("GET", API.Get.Messages.path) { asked in
-            let rows = inbox.map { row in
+        let server = Self.server(), needing = Locked(false)
+        server.lists { _ in
+            FakeCore.Listed(Self.rows.map { row in
                 var row = row
-                row.needsYou = needing.on
+                row.needsYou = needing.value
                 return row
-            }
-            let offset = Int(asked.query["offset"] ?? "0") ?? 0
-            let items = Array(rows.dropFirst(offset))
-            return FakeServer.ok(API.MessagesAnswer.folderListing(API.FolderListing(
-                account: asked.query["account"], folder: asked.query["folder"] ?? "INBOX",
-                grouped: asked.query["group"] != nil, hasMore: false, items: items, offset: offset, ok: true,
-                total: rows.count)))
+            })
         }
         let world = await world(server)
         world.app.mailbox.tab = .needs
@@ -983,20 +923,20 @@ final class OpenedMessageVerbsTests: XCTestCase {
 
         // As a view reads them: drawn again once the list changes.
         func redrawn(after change: () -> Void) async -> Bool {
-            let told = NeedsBox()
-            withObservationTracking { _ = PaneEmptyWords.of(world.app) } onChange: { told.on = true }
+            let told = Locked(false)
+            withObservationTracking { _ = PaneEmptyWords.of(world.app) } onChange: { told.value = true }
             change()
-            await waiting(for: "the list read again") { told.on }
-            return told.on
+            await waiting(for: "the list read again") { told.value }
+            return told.value
         }
         let filled = await redrawn {
-            needing.on = true
+            needing.value = true
             list.refresh()
         }
         XCTAssertTrue(filled, "the pane is drawn again as Needs you fills")
         XCTAssertEqual(PaneEmptyWords.of(world.app).title, "Pick a message to read")
         let emptied = await redrawn {
-            needing.on = false
+            needing.value = false
             list.refresh()
         }
         XCTAssertTrue(emptied)
@@ -1015,13 +955,11 @@ final class OpenedMessageVerbsTests: XCTestCase {
 
     // MARK: Undo
 
-    /// The Inbox's rows, listed one at a time.
-    static func listing(_ rows: [API.FolderRow]) -> FakeServer.Answer {
-        { asked in
-            FakeServer.ok(API.MessagesAnswer.folderListing(API.FolderListing(
-                account: asked.query["account"], folder: asked.query["folder"] ?? "INBOX", grouped: false,
-                hasMore: false, items: rows, offset: 0, ok: true, total: rows.count)))
-        }
+    /// The Inbox once a move's Undo has brought back the message that stood at `place`, a copy with the uid `uid` now.
+    nonisolated static func broughtBack(_ place: Int, uid: Int64) -> FakeCore.Listed {
+        var rows = rows
+        rows[place].uid = uid
+        return FakeCore.Listed(rows)
     }
 
     /// A move's Undo brings the copy back with a new uid: the message it moved the pane on from is found by its key
@@ -1030,12 +968,10 @@ final class OpenedMessageVerbsTests: XCTestCase {
         let server = Self.server()
         let world = await world(server)
         await inbox(world.app)
-        world.mailbox.chose([try XCTUnwrap(world.app.list?.copy(at: 0))])
+        world.mailbox.chose([try XCTUnwrap(world.app.list?.row(at: 0))])
         await world.mailbox.fileNow(.archive)
         XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[1]), "it moved on")
-        var back = Self.rows
-        back[0].uid = 101
-        server.on("GET", API.Get.Messages.path, Self.listing(back))
+        server.lists { _ in Self.broughtBack(0, uid: 101) }
         await world.mailbox.undoNow()
         let again = MailCopy(key: 1, folder: "INBOX", uid: 101, account: Fixture.ada)
         await waiting(for: "it opens again") { world.app.selection.copy == again }
@@ -1048,16 +984,14 @@ final class OpenedMessageVerbsTests: XCTestCase {
         let world = await world(server)
         await inbox(world.app)
         let list = try XCTUnwrap(world.app.list)
-        let other = try XCTUnwrap(list.copy(at: 2)), one = try XCTUnwrap(list.copy(at: 0))
+        let other = try XCTUnwrap(list.row(at: 2)), one = try XCTUnwrap(list.row(at: 0))
         world.mailbox.chose([other])
         world.mailbox.toggleMark(other)
         world.mailbox.openBeside(one)
         XCTAssertEqual(world.app.selection.copy, MailCopy(one))
         world.mailbox.clearMarks()
         await world.mailbox.fileNow(.archive)
-        var back = Self.rows
-        back[0].uid = 101
-        server.on("GET", API.Get.Messages.path, Self.listing(back))
+        server.lists { _ in Self.broughtBack(0, uid: 101) }
         await world.mailbox.undoNow()
         let again = MailCopy(key: 1, folder: "INBOX", uid: 101, account: Fixture.ada)
         await waiting(for: "it opens again") { world.app.selection.copy == again }
@@ -1068,51 +1002,49 @@ final class OpenedMessageVerbsTests: XCTestCase {
     /// server: its answer brings the words and the Undo, which opens the message again. A no brings the row back
     /// and the reader to it, unless a person has opened something else meanwhile.
     func testAFiledRowLeavesAtTheClickAndComesBackOnANo() async throws {
-        let server = Self.server()
-        let answers = DispatchSemaphore(value: 0)
-        server.on("POST", API.Post.Archive.path) { _ in
-            answers.wait()
-            return FakeServer.ok(API.Filed(msg: "ok", ok: true, undoable: true))
-        }
-        server.on("POST", API.Post.Trash.path) { _ in
-            answers.wait()
-            return FakeServer.refused(502, "The mail server said no")
+        let server = Self.server(), gate = Gate()
+        server.runs { command in
+            await gate.passes()
+            if case .file(.trash, _) = command { throw FakeCore.problem(502, "The mail server said no") }
+            return FakeCore.wentWell(command)
         }
         let world = await world(server)
         await inbox(world.app)
         let list = try XCTUnwrap(world.app.list)
-        world.mailbox.chose([try XCTUnwrap(list.copy(at: 0))])
+        world.mailbox.chose([try XCTUnwrap(list.row(at: 0))])
 
         world.mailbox.file(.archive)
-        await waiting(for: "the server asked") { !server.asked(API.Post.Archive.path).isEmpty }
+        await waiting(for: "the server asked") { server.commands.count == 1 }
         XCTAssertEqual(list.total, 4, "off the list before the server has answered")
-        XCTAssertEqual(list.copy(at: 0).map(MailCopy.init), MailCopy(Self.rows[1]))
+        XCTAssertEqual(list.row(at: 0).map(MailCopy.init), MailCopy(Self.rows[1]))
         XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[1]), "and the reader on to the next")
         XCTAssertNil(world.mailbox.toast?.undo, "nothing to undo is offered before the server says so")
-        answers.signal()
+        gate.open()
         await waiting(for: "the answer said") { world.mailbox.toast?.undo != nil }
         XCTAssertEqual(world.mailbox.reopens, MailCopy(Self.rows[0]), "its Undo opens it again")
         // This test's server lists what it always did, so the row is back once the list is read again.
         await waiting(for: "the list read again") { list.total == 5 }
         XCTAssertTrue(list.leaving.isEmpty)
 
-        world.mailbox.chose([try XCTUnwrap(list.copy(at: 2))])
+        gate.shut()
+        world.mailbox.chose([try XCTUnwrap(list.row(at: 2))])
         world.mailbox.file(.trash)
-        await waiting(for: "the server asked") { !server.asked(API.Post.Trash.path).isEmpty }
+        await waiting(for: "the server asked") { server.commands.count == 2 }
         XCTAssertEqual(list.total, 4)
         XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[3]))
-        answers.signal()
+        gate.open()
         await waiting(for: "the no said") { world.mailbox.toast?.text == "Couldn’t delete" }
         await waiting(for: "the reader back on it") { world.app.selection.copy == MailCopy(Self.rows[2]) }
         XCTAssertEqual(list.total, 5, "and its row back")
         XCTAssertNil(world.mailbox.toast?.undo)
 
         // A person who opened another message while the server was asked stays there.
+        gate.shut()
         world.mailbox.file(.trash)
-        await waiting(for: "the server asked") { server.asked(API.Post.Trash.path).count == 2 }
-        let other = try XCTUnwrap(list.copy(at: 3))
+        await waiting(for: "the server asked") { server.commands.count == 3 }
+        let other = try XCTUnwrap(list.row(at: 3))
         world.mailbox.chose([other])
-        answers.signal()
+        gate.open()
         await waiting(for: "the row back") { list.total == 5 }
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(world.app.selection.copy, MailCopy(other))
@@ -1122,82 +1054,79 @@ final class OpenedMessageVerbsTests: XCTestCase {
     /// while the server is still asked (#79): its answer brings the words and the Undo, which opens the message again.
     /// A no brings the row back and the reader to it.
     func testSnoozeMuteAndDoneLeaveAtTheClickAndComeBackOnANo() async throws {
-        let server = Self.server()
-        let answers = DispatchSemaphore(value: 0)
-        server.on("POST", API.Post.Snooze.path) { _ in
-            answers.wait()
-            return FakeServer.ok(API.Snoozed(count: 1, ok: true, until: 1_800_000_000))
-        }
-        server.on("POST", API.Post.Mute.path) { _ in
-            answers.wait()
-            return FakeServer.refused(502, "The mail server said no")
-        }
-        server.on("POST", API.Post.Replylater.path) { _ in
-            answers.wait()
-            return FakeServer.refused(502, "The mail server said no")
+        let server = Self.server(), gate = Gate()
+        server.runs { command in
+            await gate.passes()
+            guard case .snooze = command else { throw FakeCore.problem(502, "The mail server said no") }
+            return FakeCore.wentWell(command)
         }
         let world = await world(server)
         await inbox(world.app)
         let list = try XCTUnwrap(world.app.list)
-        world.mailbox.chose([try XCTUnwrap(list.copy(at: 0))])
+        world.mailbox.chose([try XCTUnwrap(list.row(at: 0))])
 
         let snoozing = Task { await world.desk.attention.snooze([MailCopy(Self.rows[0])], .preset(.tomorrow)) }
-        await waiting(for: "the server asked") { !server.asked(API.Post.Snooze.path).isEmpty }
+        await waiting(for: "the server asked") { server.commands.count == 1 }
         XCTAssertEqual(list.total, 4, "off the list before the server has answered")
         XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[1]), "and the reader on to the next")
         XCTAssertNil(world.mailbox.toast?.undo, "nothing to undo is offered before the server says so")
-        answers.signal()
+        gate.open()
         await snoozing.value
         XCTAssertNotNil(world.mailbox.toast?.undo)
         XCTAssertEqual(world.mailbox.reopens, MailCopy(Self.rows[0]), "its Undo opens it again")
         // This test's server lists what it always did, so the row is back once the list is read again.
         await waiting(for: "the list read again") { list.total == 5 }
 
-        world.mailbox.chose([try XCTUnwrap(list.copy(at: 2))])
+        gate.shut()
+        world.mailbox.chose([try XCTUnwrap(list.row(at: 2))])
         let muting = Task { await world.desk.attention.mute([MailCopy(Self.rows[2])]) }
-        await waiting(for: "the server asked") { !server.asked(API.Post.Mute.path).isEmpty }
+        await waiting(for: "the server asked") { server.commands.count == 2 }
         XCTAssertEqual(list.total, 4)
         XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[3]))
-        answers.signal()
+        gate.open()
         await muting.value
         XCTAssertEqual(world.mailbox.toast?.text, "Couldn’t mute: The mail server said no")
         await waiting(for: "the reader back on it") { world.app.selection.copy == MailCopy(Self.rows[2]) }
         await waiting(for: "its row back") { list.total == 5 }
         XCTAssertNil(world.mailbox.toast?.undo)
 
+        gate.shut()
         world.app.place = .virtual(.replyLater, account: Fixture.ada)
-        await waiting(for: "Reply Later's rows") { world.app.list?.copy(at: 1) != nil }
+        await waiting(for: "Reply Later's rows") { world.app.list?.row(at: 1) != nil }
         let later = try XCTUnwrap(world.app.list)
-        world.mailbox.chose([try XCTUnwrap(later.copy(at: 0))])
+        world.mailbox.chose([try XCTUnwrap(later.row(at: 0))])
         let doing = Task { await world.desk.attention.replyLaterDone([MailCopy(Self.rows[0])]) }
-        await waiting(for: "the server asked") { !server.asked(API.Post.Replylater.path).isEmpty }
+        await waiting(for: "the server asked") { server.commands.count == 3 }
         XCTAssertEqual(later.total, 4, "Done takes it off Reply Later at the click")
         XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[1]))
-        answers.signal()
+        gate.open()
         await doing.value
         await waiting(for: "the reader back on it") { world.app.selection.copy == MailCopy(Self.rows[0]) }
         await waiting(for: "its row back") { later.total == 5 }
+        XCTAssertEqual(server.commands, [.snooze(rows: [MailCopy(Self.rows[0]).alone], when: .preset(.tomorrow)),
+                                         .mute(rows: [MailCopy(Self.rows[2]).alone]),
+                                         .replyLater(on: false, rows: [MailCopy(Self.rows[0]).alone])])
     }
 
     /// A lane's hit leaves the same way: off the lane and the reader on at the click, back on a no.
     func testALanesHitLeavesAtTheClickAndComesBackOnANo() async throws {
-        let server = Self.server()
-        let answers = DispatchSemaphore(value: 0)
-        server.on("POST", API.Post.Trash.path) { _ in
-            answers.wait()
-            return FakeServer.refused(502, "The mail server said no")
+        let server = Self.server(), gate = Gate()
+        server.runs { _ in
+            await gate.passes()
+            throw FakeCore.problem(502, "The mail server said no")
         }
         let world = await world(server)
         world.app.place = .search(Search(q: "category:newsletter", lane: .feed))
         await waiting(for: "the lane's hits") { world.mailbox.lane?.loaded == true }
         let lane = try XCTUnwrap(world.mailbox.lane)
-        world.mailbox.chose([API.FolderRow(try XCTUnwrap(lane.hits.first))])
+        world.mailbox.chose([try XCTUnwrap(lane.hits.first)])
 
         world.mailbox.file(.trash)
-        await waiting(for: "the server asked") { !server.asked(API.Post.Trash.path).isEmpty }
+        await waiting(for: "the server asked") { !server.commands.isEmpty }
+        XCTAssertEqual(server.commands, [.file(verb: .trash, rows: [Self.hitCopy(0).alone])])
         XCTAssertEqual(lane.hits.map(\.key), [51, 52], "off the lane before the server has answered")
         XCTAssertEqual(world.app.selection.copy, Self.hitCopy(1), "and the reader on to the next")
-        answers.signal()
+        gate.open()
         await waiting(for: "its hit back") { lane.hits.map(\.key) == [50, 51, 52] }
         await waiting(for: "the reader back on it") { world.app.selection.copy == Self.hitCopy(0) }
     }
@@ -1207,29 +1136,29 @@ final class OpenedMessageVerbsTests: XCTestCase {
     func testUndoOpensNothingAgainThatItDidntMoveThePaneOnFrom() async throws {
         let world = await world()
         await inbox(world.app)
-        world.mailbox.chose([try XCTUnwrap(world.app.list?.copy(at: 0))])
+        world.mailbox.chose([try XCTUnwrap(world.app.list?.row(at: 0))])
         await world.mailbox.fileNow(.archive)
         // Another row filed, which wasn't open: its Undo is the one next.
-        await world.mailbox.fileNow(.archive, rows: [try XCTUnwrap(world.app.list?.copy(at: 3))])
+        await world.mailbox.fileNow(.archive, rows: [try XCTUnwrap(world.app.list?.row(at: 3))])
         await world.mailbox.undoNow()
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[1]), "the pane stays where it moved on to")
 
-        world.mailbox.chose([try XCTUnwrap(world.app.list?.copy(at: 1))])
+        world.mailbox.chose([try XCTUnwrap(world.app.list?.row(at: 1))])
         await world.mailbox.fileNow(.trash)
         XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[2]))
         await world.mailbox.undoNow()
-        await waiting(for: "the list read again") { world.app.list?.copy(at: 4) != nil }
-        let chosen = try XCTUnwrap(world.app.list?.copy(at: 4))
+        await waiting(for: "the list read again") { world.app.list?.row(at: 4) != nil }
+        let chosen = try XCTUnwrap(world.app.list?.row(at: 4))
         world.mailbox.chose([chosen])
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(world.app.selection.copy, MailCopy(chosen), "a row chosen since the Undo stays")
 
         let server = Self.server()
-        server.on("POST", API.Post.Archive.path, API.Filed(msg: "ok", ok: true, undoable: false))
+        server.comesTo { $0.undoGroup = nil }
         let other = await self.world(server)
         await inbox(other.app)
-        other.mailbox.chose([try XCTUnwrap(other.app.list?.copy(at: 0))])
+        other.mailbox.chose([try XCTUnwrap(other.app.list?.row(at: 0))])
         await other.mailbox.fileNow(.archive)
         XCTAssertNil(other.mailbox.toast?.undo, "no Undo offered")
         await other.mailbox.undoNow()
@@ -1251,7 +1180,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
             await waiting(for: "\(typed) says why") { world.mailbox.toast != nil }
             XCTAssertEqual(world.mailbox.toast?.text, "Choose a message first", typed)
         }
-        XCTAssertFalse(world.server.asked.contains { Self.verbs.contains($0.path) }, "nothing was acted on")
+        XCTAssertEqual(world.server.commands, [], "nothing was acted on")
     }
 
     /// A move to the folder the message is in already says so, and asks nothing.
@@ -1260,7 +1189,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         world.mailbox.open(MailCopy(key: 92, folder: "Receipts", uid: 92, account: Fixture.ada))
         await world.mailbox.moveNow(to: "Receipts", label: "Receipts")
         XCTAssertEqual(world.mailbox.toast?.text, "Already in Receipts")
-        XCTAssertTrue(world.server.asked(API.Post.Move.path).isEmpty)
+        XCTAssertEqual(world.server.commands, [])
     }
 
     // MARK: As it stands now
@@ -1271,23 +1200,24 @@ final class OpenedMessageVerbsTests: XCTestCase {
         let server = Self.server()
         let world = await world(server)
         await inbox(world.app)
-        let row = try XCTUnwrap(world.app.list?.copy(at: 0))
+        let row = try XCTUnwrap(world.app.list?.row(at: 0))
         world.mailbox.chose([row])
         XCTAssertFalse(Marks(world.mailbox.shownRows).unstars)
         await world.mailbox.starNow()
-        var starred = Self.rows
-        starred[0].flagged = true
-        server.on("GET", API.Get.Messages.path, API.MessagesAnswer.folderListing(API.FolderListing(
-            account: Fixture.ada, folder: "INBOX", grouped: true, hasMore: false, items: starred, offset: 0, ok: true,
-            total: starred.count)))
+        server.lists { _ in
+            var starred = Self.rows
+            starred[0].flagged = true
+            return FakeCore.Listed(starred)
+        }
         world.app.list?.refresh()
-        await waiting(for: "the list reads the star") { world.app.list?.copy(at: 0)?.flagged == true }
+        await waiting(for: "the list reads the star") { world.app.list?.row(at: 0)?.flagged == true }
         XCTAssertTrue(Marks(world.mailbox.shownRows).unstars, "the Message menu says Unstar")
         let rowMenu = RowMenu.items(for: world.mailbox, clicked: row).map(\.title)
         XCTAssertTrue(rowMenu.contains("Unstar"), "and so does the row's menu")
         await world.mailbox.starNow()
-        let flags = try server.asked(API.Post.Flag.path).map { try JSONDecoder().decode(API.FlagBody.self, from: $0.body).on }
-        XCTAssertEqual(flags, [true, false], "the second press unstars")
+        let named = [MailCopy(row).alone]
+        XCTAssertEqual(server.commands, [.flag(flag: .flagged, on: true, rows: named),
+                                         .flag(flag: .flagged, on: false, rows: named)], "the second press unstars")
     }
 
     /// A message no list holds is read from the server as it stands: unread and starred, as its conversation says.
@@ -1297,15 +1227,15 @@ final class OpenedMessageVerbsTests: XCTestCase {
         let row = await world.mailbox.openRow(Self.away)
         XCTAssertEqual(MailCopy(row), Self.away)
         XCTAssertTrue(row.flagged)
-        XCTAssertFalse(row.seen)
-        XCTAssertFalse(row.isConversation(grouped: true), "it stands for itself, as the pane shows it")
-        XCTAssertEqual(row.fromAddr, "cy@example.test")
+        XCTAssertTrue(row.unread)
+        XCTAssertFalse(row.whole, "it stands for itself, as the pane shows it")
+        XCTAssertEqual(row.senderAddress, "cy@example.test")
         XCTAssertTrue(Marks(world.mailbox.shownRows).unstars, "the Message menu says Unstar once it is read")
         XCTAssertTrue(Marks(world.mailbox.shownRows).unread, "and Mark as Read")
 
         // One whose conversation isn't known is named by its copy alone, read and not starred.
-        let alone = API.FolderRow(Self.away, head: Self.head(thread: nil), member: nil)
-        XCTAssertTrue(alone.seen)
+        let alone = MessageRow(Self.away, head: Self.head(thread: nil), member: nil)
+        XCTAssertFalse(alone.unread)
         XCTAssertFalse(alone.flagged)
         XCTAssertEqual(alone.subject, "Whenever suits")
     }
@@ -1321,8 +1251,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
 
         var read = Self.awayMember
         read.seen = true
-        world.server.on("GET", API.Get.Thread.path, API.Thread(account: Fixture.ada, count: 1, items: [read], ok: true,
-                                                               replyKey: 90, threadId: "t90"))
+        world.server.on("GET", API.Get.Thread.path, Self.thread(read))
         world.mailbox.rereadOutside()
         await waiting(for: "the message read again") { !Marks(world.mailbox.shownRows).unread }
         let unreadNow = await world.mailbox.opensUnread(Self.away)
@@ -1330,10 +1259,10 @@ final class OpenedMessageVerbsTests: XCTestCase {
 
         // A row the list holds is as the list has it, and a message not open is never asked after.
         await inbox(world.app)
-        let row = try XCTUnwrap(world.app.list?.copy(at: 0))
+        let row = try XCTUnwrap(world.app.list?.row(at: 0))
         world.mailbox.chose([row])
         let listed = await world.mailbox.opensUnread(MailCopy(row))
-        XCTAssertEqual(listed, !row.seen)
+        XCTAssertEqual(listed, row.unread)
         let notOpen = await world.mailbox.opensUnread(Self.away)
         XCTAssertFalse(notOpen)
     }
@@ -1359,13 +1288,12 @@ final class OpenedMessageVerbsTests: XCTestCase {
             if before {
                 XCTAssertFalse(Marks(world.mailbox.shownRows).unstars, said + ": nothing is known of it yet")
                 try await Task.sleep(for: .milliseconds(50))
-                XCTAssertTrue(world.server.asked(API.Post.Flag.path).isEmpty, said + ": s waits for the reader")
+                XCTAssertEqual(world.server.commands, [], said + ": s waits for the reader")
                 comes.finish()
             }
-            await waiting(for: said + ": s stars or unstars") { !world.server.asked(API.Post.Flag.path).isEmpty }
-            let flag = try JSONDecoder().decode(API.FlagBody.self,
-                                                from: try XCTUnwrap(world.server.asked(API.Post.Flag.path).first).body)
-            XCTAssertEqual(flag.on, false, said + ": starred at the server, s unstars it")
+            await waiting(for: said + ": s stars or unstars") { !world.server.commands.isEmpty }
+            XCTAssertEqual(world.server.commands, [.flag(flag: .flagged, on: false, rows: [Self.away.alone])],
+                           said + ": starred at the server, s unstars it")
             let known = await unread.value
             XCTAssertTrue(known, said + ": the dwell marks it read")
         }
@@ -1380,7 +1308,9 @@ final class OpenedMessageVerbsTests: XCTestCase {
             return Self.head()
         })
         world.mailbox.file(.archive)
-        await waiting(for: "File asks without waiting") { !world.server.asked(API.Post.Archive.path).isEmpty }
+        await waiting(for: "File asks without waiting") {
+            world.server.commands == [.file(verb: .archive, rows: [Self.away.alone])]
+        }
         comes.finish()
     }
 
@@ -1398,22 +1328,17 @@ final class OpenedMessageVerbsTests: XCTestCase {
     // MARK: Going elsewhere
 
     /// A server whose folders each hold mail of their own: the Inbox its rows, Sent and Drafts one message each, and
-    /// Snoozed none.
-    static func ownFolders() -> FakeServer {
+    /// Snoozed none; and a search what it finds.
+    static func ownFolders() -> FakeCore {
         let server = Self.server()
-        let inbox = Self.rows
-        let sent = [Fixture.row(60, folder: "Sent", subject: "Sent on")]
-        let drafts = [Fixture.row(70, folder: "Drafts", subject: "Not yet")]
-        server.on("GET", API.Get.Messages.path) { asked in
-            let items: [API.FolderRow] = switch asked.query["folder"] {
-            case "INBOX": inbox
-            case "Sent": sent
-            case "Drafts": drafts
-            default: []
+        server.lists { list in
+            switch list {
+            case .folder(_, "INBOX", _, _), .inboxes: FakeCore.Listed(rows)
+            case .folder(_, "Sent", _, _): FakeCore.Listed([Fixture.row(60, folder: "Sent", subject: "Sent on")])
+            case .folder(_, "Drafts", _, _): FakeCore.Listed([Fixture.row(70, folder: "Drafts", subject: "Not yet")])
+            case .search: FakeCore.Listed(hits)
+            default: FakeCore.Listed([])
             }
-            return FakeServer.ok(API.MessagesAnswer.folderListing(API.FolderListing(
-                account: asked.query["account"], folder: asked.query["folder"] ?? "INBOX", grouped: false,
-                hasMore: false, items: items, offset: 0, ok: true, total: items.count)))
         }
         return server
     }
@@ -1433,8 +1358,8 @@ final class OpenedMessageVerbsTests: XCTestCase {
             let said = "\(from) → \(to)"
             let world = await world(Self.ownFolders())
             world.app.place = from
-            await waiting(for: said + ": the rows") { world.app.list?.copy(at: 0) != nil }
-            world.mailbox.chose([try XCTUnwrap(world.app.list?.copy(at: 0))])
+            await waiting(for: said + ": the rows") { world.app.list?.row(at: 0) != nil }
+            world.mailbox.chose([try XCTUnwrap(world.app.list?.row(at: 0))])
             XCTAssertNotNil(world.app.selection.copy, said)
             world.app.place = to
             await waiting(for: said + " closes the message") { world.app.selection.copy == nil }
@@ -1451,11 +1376,11 @@ final class OpenedMessageVerbsTests: XCTestCase {
         for to in [Place.allInboxes, .desk(.ask)] {
             let world = await world(Self.ownFolders())
             await inbox(world.app)
-            let row = try XCTUnwrap(world.app.list?.copy(at: 0))
+            let row = try XCTUnwrap(world.app.list?.row(at: 0))
             world.mailbox.chose([row])
             world.app.place = to
             if to == .allInboxes {
-                await waiting(for: "every Inbox's rows") { world.app.list?.copy(at: 0) != nil }
+                await waiting(for: "every Inbox's rows") { world.app.list?.row(at: 0) != nil }
             }
             try await Task.sleep(for: .milliseconds(20))
             XCTAssertEqual(world.app.selection.copy, MailCopy(row), "\(to) keeps it open")
@@ -1463,10 +1388,10 @@ final class OpenedMessageVerbsTests: XCTestCase {
 
         let world = await world(Self.ownFolders())
         world.app.place = .folder(account: Fixture.ada, folder: "Sent")
-        await waiting(for: "Sent's rows") { world.app.list?.copy(at: 0) != nil }
-        world.mailbox.chose([try XCTUnwrap(world.app.list?.copy(at: 0))])
+        await waiting(for: "Sent's rows") { world.app.list?.row(at: 0) != nil }
+        world.mailbox.chose([try XCTUnwrap(world.app.list?.row(at: 0))])
         world.mailbox.openInItsFolder(Self.away)
-        await waiting(for: "the Inbox's rows") { world.app.list?.copy(at: 0) != nil }
+        await waiting(for: "the Inbox's rows") { world.app.list?.row(at: 0) != nil }
         try await Task.sleep(for: .milliseconds(20))
         XCTAssertEqual(world.app.selection.copy, Self.away, "a notification's message stays open in its folder")
     }
@@ -1481,14 +1406,14 @@ final class OpenedMessageVerbsTests: XCTestCase {
             let world = await world(server)
             let mailbox = world.mailbox
             await inbox(world.app)
-            let row = try XCTUnwrap(world.app.list?.copy(at: 2))
+            let row = try XCTUnwrap(world.app.list?.row(at: 2))
             let copy = MailCopy(row)
             // A double-click: the row chosen, and its message in a window of its own.
             mailbox.chose([row])
             let window = await window(on: copy, head: Self.head(copy, thread: nil), in: world)
             var opened: [MailCopy] = []
             mailbox.opensWindow = { opened.append($0) }
-            mailbox.file(.archive, rows: [try XCTUnwrap(world.app.list?.copy(at: 4))])
+            mailbox.file(.archive, rows: [try XCTUnwrap(world.app.list?.row(at: 4))])
             await waiting(for: "\(from): another message filed") { mailbox.toast?.undo != nil }
             XCTAssertFalse(window.left, "\(from): a verb on another message keeps the window open")
             // Its Undo goes, so the one waited for below is the next verb's, whose answer says what Undo opens again.
@@ -1504,9 +1429,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
             await waiting(for: "\(from) closes the window") { window.left }
             await waiting(for: "\(from) offers Undo") { mailbox.toast?.undo != nil }
             // Back with a new uid: found by its key in the folder it left.
-            var back = Self.rows
-            back[2].uid = 103
-            server.on("GET", API.Get.Messages.path, Self.listing(back))
+            server.lists { _ in Self.broughtBack(2, uid: 103) }
             await mailbox.undoNow()
             await waiting(for: "\(from)'s Undo opens the window again") { !opened.isEmpty }
             XCTAssertEqual(opened, [MailCopy(key: copy.key, folder: "INBOX", uid: 103, account: copy.account)],
@@ -1516,17 +1439,56 @@ final class OpenedMessageVerbsTests: XCTestCase {
         // Nothing undoable closed it: the next Undo opens no window.
         let world = await world()
         await inbox(world.app)
-        let copy = MailCopy(try XCTUnwrap(world.app.list?.copy(at: 2)))
+        let copy = MailCopy(try XCTUnwrap(world.app.list?.row(at: 2)))
         let window = await window(on: copy, head: Self.head(copy, thread: nil), in: world)
         var opened: [MailCopy] = []
         world.mailbox.opensWindow = { opened.append($0) }
         await window.mailbox.fileNow(.trash, rows: window.shown)
         XCTAssertTrue(window.left)
-        await waiting(for: "the list read again") { world.app.list?.copy(at: 4) != nil }
-        await world.mailbox.fileNow(.archive, rows: [try XCTUnwrap(world.app.list?.copy(at: 4))])
+        await waiting(for: "the list read again") { world.app.list?.row(at: 4) != nil }
+        await world.mailbox.fileNow(.archive, rows: [try XCTUnwrap(world.app.list?.row(at: 4))])
         await world.mailbox.undoNow()
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(opened, [], "the Undo is the later verb's, which closed no window")
+    }
+
+    /// Muted from its own window, a message leaves an Inbox: the window closes, and a refusal opens it again. A search
+    /// goes on finding it, so there it stays open, whatever the core answers.
+    func testAMuteFromAMessagesOwnWindowClosesItOnlyWhereTheMessageLeaves() async throws {
+        let places: [(Place, stays: Bool)] = [(.folder(account: Fixture.ada, folder: "INBOX"), false),
+                                              (.search(Search(q: "from:shop", account: Fixture.ada)), true)]
+        for (place, stays) in places {
+            for refused in [false, true] {
+                let server = Self.server(), world = await world(server)
+                world.app.place = place
+                await waiting(for: "the rows") { world.app.list?.row(at: 1) != nil }
+                let copy = MailCopy(try XCTUnwrap(world.app.list?.row(at: 0)))
+                let window = await window(on: copy, head: Self.head(copy, thread: nil), in: world)
+                var opened: [MailCopy] = []
+                world.mailbox.opensWindow = { opened.append($0) }
+                if refused { server.runs { _ in throw FakeCore.problem(502, "The mail server said no") } }
+                await window.attention.mute([copy])
+                XCTAssertEqual(server.commands, [.mute(rows: [copy.alone])])
+                XCTAssertEqual(window.left, !stays, "\(place), refused: \(refused)")
+                if refused, !stays { await waiting(for: "the window again") { opened == [copy] } }
+                XCTAssertEqual(opened, refused && !stays ? [copy] : [])
+            }
+        }
+    }
+
+    /// A list that goes on holding what is snoozed keeps a row of its own there, never a message it doesn't hold: one
+    /// snoozed from its own window, or in the pane from outside the list, leaves as it does everywhere.
+    func testAMessageTheListDoesntHoldLeavesWhateverTheListKeeps() async throws {
+        for stack in VirtualFolder.allCases {
+            let world = await world()
+            world.app.place = .virtual(stack, account: Fixture.ada)
+            await waiting(for: "\(stack)'s rows") { world.app.list?.row(at: 1) != nil }
+            let window = await window(on: Self.away, head: Self.head(thread: nil), in: world)
+            world.mailbox.open(Self.away)
+            await window.attention.snooze([Self.away], .preset(.tomorrow))
+            XCTAssertTrue(window.left, "\(stack)")
+            XCTAssertNil(world.app.selection.copy, "\(stack)")
+        }
     }
 
     /// At the gate, "Read it whole" and then Delete in the pane: the gate reads its queue again, so the card goes with
@@ -1534,24 +1496,22 @@ final class OpenedMessageVerbsTests: XCTestCase {
     /// the gate doesn't show reads nothing again.
     func testTheGatesCardGoesWithItsMessageWhenItIsSentAway() async throws {
         for left in [false, true] {
-            let server = Self.server()
+            let server = Self.server(), gone = Locked(false)
             let shop = API.ScreenerItem(count: left ? 2 : 1, domain: "example.test", fromAddr: "shop@example.test",
                                         fromName: "Shop", when: "Nov 2")
             let other = API.ScreenerItem(count: 1, domain: "example.test", fromAddr: "cy@example.test",
                                          fromName: "Cy Young", when: "Mon")
-            // Once the letter has gone: the sender is gone from the gate, or their other message is their latest.
-            server.on("GET", API.Get.Screener.path) { [server] _ in
-                let gone = !server.asked(API.Post.Trash.path).isEmpty
-                let items = gone && !left ? [other] : [shop, other]
-                return FakeServer.ok(try! JSONEncoder().encode(API.ScreenerQueue(account: Fixture.ada, items: items,
-                                                                                 ok: true, total: items.count)))
+            server.runs { command in
+                if case .file(.trash, _) = command { gone.value = true }
+                return FakeCore.wentWell(command)
             }
-            let hits = Self.hits
-            server.on("GET", API.Get.Search.path) { [server] _ in
-                let gone = !server.asked(API.Post.Trash.path).isEmpty
-                return FakeServer.ok(try! JSONEncoder().encode(API.SearchAnswer.searchPage(API.SearchPage(
-                    generated: "", hasMore: false, items: [gone ? hits[1] : hits[0]], offset: 0, ok: true,
-                    query: "", scope: "account"))))
+            // Once the letter has gone: the sender is gone from the gate, or their other message is their latest.
+            server.on("GET", API.Get.Screener.path) { _ in
+                let items = gone.value && !left ? [other] : [shop, other]
+                return FakeCore.ok(API.ScreenerQueue(account: Fixture.ada, items: items, ok: true, total: items.count))
+            }
+            server.lists { list in
+                if case .search = list { FakeCore.Listed([Self.hits[gone.value ? 1 : 0]]) } else { FakeCore.Listed([]) }
             }
             let world = await world(server)
             let gate = world.desk.screener(for: Fixture.ada)
@@ -1560,12 +1520,13 @@ final class OpenedMessageVerbsTests: XCTestCase {
             await gate.readLetter("shop@example.test")
             XCTAssertEqual(gate.visitor?.fromAddr, "shop@example.test")
             let letter = try XCTUnwrap(gate.letters["shop@example.test"] ?? nil)
-            await world.mailbox.fileNow(.archive, rows: [API.FolderRow(Fixture.hit(77, subject: "Elsewhere"))])
+            await world.mailbox.fileNow(.archive, rows: [Fixture.hit(77, subject: "Elsewhere")])
             try await Task.sleep(for: .milliseconds(20))
-            XCTAssertEqual(server.asked(API.Get.Search.path).count, 1, "a message the gate doesn't show reads nothing")
+            let letters = server.listCalls.filter { if case .open(.search, _, _) = $0 { true } else { false } }
+            XCTAssertEqual(letters.count, 1, "a message the gate doesn't show reads nothing")
 
             // Read it whole, then the pane's Delete.
-            world.desk.open(.named(key: letter.key, folder: letter.folder, uid: letter.uid, account: letter.account))
+            world.desk.open(MailCopy(letter))
             await world.mailbox.fileNow(.trash, rows: await world.mailbox.paneTargets(standing: false))
             if left {
                 await waiting(for: "the card reads the sender's next message") {
@@ -1600,7 +1561,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         other.mailbox.openInItsFolder(copy)
         let first = MailCopy(Self.rows[0])
         other.mailbox.open(first)
-        await waiting(for: "the Inbox's rows") { other.app.list?.copy(at: 0) != nil }
+        await waiting(for: "the Inbox's rows") { other.app.list?.row(at: 0) != nil }
         try await Task.sleep(for: .milliseconds(20))
         XCTAssertEqual(other.app.selection.copy, first, "a message opened since stays open")
         XCTAssertNotEqual(other.mailbox.marked, [copy])
@@ -1612,20 +1573,15 @@ final class OpenedMessageVerbsTests: XCTestCase {
     /// when it came, whether it needs you and its summary, and its conversation how it stands now, read and starred.
     func testAMessageOpenedFromOutsideTheListShowsItsTimeChipsAndSummary() async throws {
         let filed = MailCopy(key: 95, folder: "Archive", uid: 95, account: Fixture.ada)
-        let listed = Fixture.row(95, folder: "Archive", seen: true, needs: true, action: "Pay by Friday",
+        let listed = Fixture.row(95, folder: "Archive", unread: false, needs: true, action: "Pay by Friday",
                                  summary: "The invoice for October.", subject: "Invoice", when: "2h ago")
         let server = Self.server()
-        let inbox = Self.rows
-        server.on("GET", API.Get.Messages.path) { asked in
-            let items = asked.query["folder"] == "Archive" ? [listed] : inbox
-            return FakeServer.ok(API.MessagesAnswer.folderListing(API.FolderListing(
-                account: asked.query["account"], folder: asked.query["folder"] ?? "INBOX", grouped: false,
-                hasMore: false, items: items, offset: 0, ok: true, total: items.count)))
+        server.lists { list in
+            if case .folder(_, "Archive", _, _) = list { FakeCore.Listed([listed]) } else { FakeCore.Listed(Self.rows) }
         }
         var member = Self.awayMember
         (member.key, member.uid, member.folder) = (95, 95, "Archive")
-        server.on("GET", API.Get.Thread.path, API.Thread(account: Fixture.ada, count: 1, items: [member], ok: true,
-                                                         replyKey: 95, threadId: "t95"))
+        server.on("GET", API.Get.Thread.path, Self.thread(member, id: "t95"))
         let world = await world(server)
         world.app.place = .desk(.brief)
         world.mailbox.open(filed)
@@ -1636,18 +1592,17 @@ final class OpenedMessageVerbsTests: XCTestCase {
         XCTAssertEqual(row.action, "Pay by Friday")
         XCTAssertTrue(row.needsYou, "the Needs you chip")
         XCTAssertEqual(row.when, "2h ago", "when it came, as the list says it")
-        XCTAssertFalse(row.seen, "unread, as its conversation says now")
+        XCTAssertTrue(row.unread, "unread, as its conversation says now")
         XCTAssertTrue(row.flagged, "and starred")
-        XCTAssertFalse(row.isConversation(grouped: true), "it stands for itself")
+        XCTAssertFalse(row.whole, "it stands for itself")
 
         // Read again after mail changed, it keeps what its listing said, its marks as the server has them now.
         member.seen = true
-        server.on("GET", API.Get.Thread.path, API.Thread(account: Fixture.ada, count: 1, items: [member], ok: true,
-                                                         replyKey: 95, threadId: "t95"))
+        server.on("GET", API.Get.Thread.path, Self.thread(member, id: "t95"))
         world.mailbox.rereadOutside()
-        await waiting(for: "read again") { world.mailbox.shownRow(of: filed)?.seen == true }
+        await waiting(for: "read again") { world.mailbox.shownRow(of: filed)?.unread == false }
         XCTAssertEqual(world.mailbox.shownRow(of: filed)?.summary, "The invoice for October.")
-        XCTAssertEqual(server.asked(API.Get.MessageRow.path).filter { $0.query["folder"] == "Archive" }.count, 1,
+        XCTAssertEqual(server.sought, [FakeCore.Sought(account: Fixture.ada, folder: "Archive", uid: 95, key: 95)],
                        "its row is read once as it opens")
     }
 
@@ -1719,21 +1674,19 @@ final class OpenedMessageVerbsTests: XCTestCase {
     /// menu offers Mark as Unread. Then the list and the counts are read again, as after a verb's mark.
     func testAMessageMarkedReadForItsMomentShowsReadAtOnce() async throws {
         var unread = Self.rows
-        unread[0].seen = false
+        unread[0].unread = true
         let server = Self.server(rows: unread)
         let world = await world(server)
         await inbox(world.app)
-        let row = try XCTUnwrap(world.app.list?.copy(at: 0))
+        let row = try XCTUnwrap(world.app.list?.row(at: 0))
         world.mailbox.chose([row])
         XCTAssertTrue(Marks(world.mailbox.shownRows).unread, "the Message menu offers Mark as Read")
         let lists = server.listReads, counts = server.asked(API.Get.Folders.path).count
 
         await world.mailbox.markOpenedRead(MailCopy(row), profile: "full")
-        XCTAssertEqual(world.app.list?.copy(at: 0)?.seen, true, "its row is read in the list at once")
+        XCTAssertEqual(world.app.list?.row(at: 0)?.unread, false, "its row is read in the list at once")
         XCTAssertFalse(Marks(world.mailbox.shownRows).unread, "the Message menu offers Mark as Unread")
-        let marked = try XCTUnwrap(server.asked(API.Post.Seen.path).first).body
-        XCTAssertEqual(try JSONDecoder().decode(API.SeenBody.self, from: marked),
-                       API.SeenBody(folder: "INBOX", key: 1, seen: true, uid: 1))
+        XCTAssertEqual(server.commands, [.flag(flag: .seen, on: true, rows: [MailCopy(row).alone])])
         await waiting(for: "the list and the counts read again") {
             server.listReads > lists && server.asked(API.Get.Folders.path).count > counts
         }
@@ -1742,16 +1695,16 @@ final class OpenedMessageVerbsTests: XCTestCase {
     /// Read only, or before the digest has said how MailMind runs, opening marks nothing, and the row stays unread.
     func testAMessageReadForItsMomentStaysUnreadWhereOpeningMarksNothing() async throws {
         var unread = Self.rows
-        unread[0].seen = false
+        unread[0].unread = true
         for profile in [nil, "read-only"] as [String?] {
             let server = Self.server(rows: unread)
             let world = await world(server)
             await inbox(world.app)
-            let row = try XCTUnwrap(world.app.list?.copy(at: 0))
+            let row = try XCTUnwrap(world.app.list?.row(at: 0))
             world.mailbox.chose([row])
             await world.mailbox.markOpenedRead(MailCopy(row), profile: profile)
-            XCTAssertTrue(server.asked(API.Post.Seen.path).isEmpty, profile ?? "not known yet")
-            XCTAssertEqual(world.app.list?.copy(at: 0)?.seen, false, profile ?? "not known yet")
+            XCTAssertEqual(server.commands, [], profile ?? "not known yet")
+            XCTAssertEqual(world.app.list?.row(at: 0)?.unread, true, profile ?? "not known yet")
         }
     }
 
@@ -1767,17 +1720,17 @@ final class OpenedMessageVerbsTests: XCTestCase {
         let server = Self.server()
         let other = await self.world(server)
         await inbox(other.app)
-        let row = try XCTUnwrap(other.app.list?.copy(at: 1))
+        let row = try XCTUnwrap(other.app.list?.row(at: 1))
         other.mailbox.chose([row])
         let lists = server.listReads
-        let conversation = ConversationModel(routes: server.wire, account: Fixture.work, id: "t2",
+        let conversation = ConversationModel(routes: server, account: Fixture.work, id: "t2",
                                              profile: { "full" }, marked: { other.mailbox.markedRead($0) })
         await conversation.markRead(API.ThreadMessage(answered: false, draft: false, flagged: false, folder: "INBOX",
                                                       hasAttach: false, isJunk: false, key: 2, seen: false,
                                                       sentTo: [], sentToMore: 0,
                                                       snippet: "", subject: "Re: The engine's notes", uid: 2,
                                                       when: ""))
-        XCTAssertFalse(server.asked(API.Post.Seen.path).isEmpty)
+        XCTAssertEqual(server.commands, [.flag(flag: .seen, on: true, rows: [MailCopy(row).alone])])
         await waiting(for: "the list read again") { server.listReads > lists }
     }
 
@@ -1786,12 +1739,10 @@ final class OpenedMessageVerbsTests: XCTestCase {
     func testAMessageWithNoConversationIsReadAsItsFolderListsIt() async throws {
         let receipt = MailCopy(key: 93, folder: "Receipts", uid: 93, account: Fixture.ada)
         let server = Self.server()
-        let inbox = Self.rows, listed = Fixture.row(93, folder: "Receipts", seen: false, flagged: true, count: 2)
-        server.on("GET", API.Get.Messages.path) { asked in
-            let items = asked.query["folder"] == "Receipts" ? inbox + [listed] : inbox
-            return FakeServer.ok(API.MessagesAnswer.folderListing(API.FolderListing(
-                account: asked.query["account"], folder: asked.query["folder"] ?? "INBOX", grouped: false,
-                hasMore: false, items: items, offset: 0, ok: true, total: items.count)))
+        let listed = Fixture.row(93, folder: "Receipts", unread: true, flagged: true, count: 2)
+        server.lists { list in
+            guard case .folder(_, "Receipts", _, _) = list else { return FakeCore.Listed(Self.rows) }
+            return FakeCore.Listed(Self.rows + [listed])
         }
         let world = await world(server)
         world.app.place = .documents
@@ -1799,22 +1750,19 @@ final class OpenedMessageVerbsTests: XCTestCase {
         world.app.reader.hold(receipt, Self.head(receipt, thread: nil))
         let row = await world.mailbox.openRow(receipt)
         XCTAssertTrue(row.flagged)
-        XCTAssertFalse(row.seen)
-        XCTAssertFalse(row.isConversation(grouped: true), "it stands for itself, as the pane shows it")
+        XCTAssertTrue(row.unread)
+        XCTAssertFalse(row.whole, "it stands for itself, as the pane shows it")
         let unread = await world.mailbox.opensUnread(receipt)
         XCTAssertTrue(unread, "the dwell marks it read")
-        let asked = try XCTUnwrap(server.asked(API.Get.MessageRow.path).last)
-        XCTAssertEqual([asked.query["account"], asked.query["folder"], asked.query["uid"]],
-                       [Fixture.ada, "Receipts", "93"], "its row, by its folder and UID")
+        XCTAssertEqual(server.sought.last, FakeCore.Sought(account: Fixture.ada, folder: "Receipts", uid: 93, key: 93),
+                       "its row, by its folder and UID")
         await world.mailbox.starNow()
-        let flag = try JSONDecoder().decode(API.FlagBody.self,
-                                            from: try XCTUnwrap(server.asked(API.Post.Flag.path).first).body)
-        XCTAssertEqual([flag.key, flag.uid], [93, 93])
-        XCTAssertEqual(flag.on, false, "starred in its folder, s unstars it")
+        XCTAssertEqual(server.commands, [.flag(flag: .flagged, on: false, rows: [receipt.alone])],
+                       "starred in its folder, s unstars it")
 
         let gone = MailCopy(key: 94, folder: "Receipts", uid: 94, account: Fixture.ada)
         let alone = await world.mailbox.standing(of: gone, head: Self.head(gone, thread: nil))
-        XCTAssertTrue(alone.seen)
+        XCTAssertFalse(alone.unread)
         XCTAssertFalse(alone.flagged)
     }
 }
@@ -1829,16 +1777,5 @@ func waiting(for what: String, _ done: @MainActor () -> Bool) async {
             return
         }
         try? await Task.sleep(for: .milliseconds(2))
-    }
-}
-
-/// A flag the fake server reads on its own task while the test sets it, and that a change seen sets.
-private final class NeedsBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var held = false
-
-    var on: Bool {
-        get { lock.withLock { held } }
-        set { lock.withLock { held = newValue } }
     }
 }

@@ -233,25 +233,6 @@ final class OverLimitTests: XCTestCase {
         return seed
     }
 
-    func testASendersSummaryOnTheMailboxsWireAsksToo() async throws {
-        let person = Person(saying: true)
-        let summary = API.SenderSummary(addr: "grace@example.test", ok: true, open: "", summary: "Writes about the board.",
-                                        threads: 3, topics: ["Q3 figures"])
-        let refusal = CoreAnswer(status: 402, contentType: "application/problem+json", headers: [], body: Data(#"""
-            {"type": "/problems/over-limit", "status": 402, "over_limit": true,
-             "spent_micros": 15250000, "limit_micros": 15000000}
-            """#.utf8))
-        let answer = CoreAnswer(status: 200, contentType: "application/json", headers: [],
-                                body: try JSONEncoder().encode(summary))
-        let wire = Wire(send: { _, _, _ in refusal }, sendOverLimit: { _, _, _ in answer }, asksOverLimit: person.ask)
-
-        let said = try await wire.post(API.Post.ContactSummary.self, API.SenderSummaryBody(addr: "grace@example.test"),
-                                       asking: wire.asksOverLimit)
-
-        XCTAssertEqual(said, summary)
-        XCTAssertEqual(person.asked, [Self.atTheLimit])
-    }
-
     // MARK: The question
 
     func testTheQuestionSaysWhatWasSpentAndTheLimitInThePagesWords() {

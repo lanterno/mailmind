@@ -4,23 +4,23 @@ import XCTest
 /// moves the mail chosen into it; a refusal is said in the server's words and moves nothing.
 @MainActor
 final class FolderChangeTests: XCTestCase {
-    private func opened(_ server: FakeServer) async -> MailApp {
+    private func opened(_ server: FakeCore) async -> MailApp {
         let app = MailApp()
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.place = .folder(account: Fixture.ada, folder: "INBOX")
-        await until { app.list?.copy(at: 0) != nil }
+        await until { app.list?.row(at: 0) != nil }
         return app
     }
 
     func testNewFolderMakesItThenMovesTheMailChosenThere() async throws {
         let server = Fixture.server(grouped: false)
         server.on("POST", API.Post.FoldersCreate.path, API.FolderChanged(folder: "Tickets", ok: true))
-        server.on("POST", API.Post.Move.path, API.Filed(msg: "ok", ok: true, status: nil, undoable: true))
         let app = await opened(server)
         let mailbox = app.mailbox
-        mailbox.chose([try XCTUnwrap(app.list?.copy(at: 2))])
+        let chosen = try XCTUnwrap(app.list?.row(at: 2))
+        mailbox.chose([chosen])
         let foldersRead = server.asked(API.Get.Folders.path).count
         let said = await mailbox.makeFolderAndMove("Tickets", ask: MoveAsk(account: Fixture.ada, from: "INBOX"))
         XCTAssertEqual(said, .done("Tickets"))
@@ -28,21 +28,19 @@ final class FolderChangeTests: XCTestCase {
                                             from: try XCTUnwrap(server.asked(API.Post.FoldersCreate.path).first).body)
         XCTAssertEqual(made, API.NewFolderBody(account: Fixture.ada, name: "Tickets"))
         XCTAssertGreaterThan(server.asked(API.Get.Folders.path).count, foldersRead, "the rail reads the new folder")
-        let moved = try JSONDecoder().decode(API.MoveToBody.self,
-                                             from: try XCTUnwrap(server.asked(API.Post.Move.path).first).body)
-        XCTAssertEqual(moved, API.MoveToBody(folder: "INBOX", key: 3, to: "Tickets", uid: 3))
+        XCTAssertEqual(server.commands, [.move(to: "Tickets", rows: [MailCopy(chosen).alone])])
     }
 
     func testARefusalIsSaidInTheServersWordsAndMovesNothing() async throws {
         let server = Fixture.server(grouped: false)
         server.on("POST", API.Post.FoldersCreate.path) { _ in
-            FakeServer.refused(409, "There’s a folder by that name already.")
+            FakeCore.refused(409, "There’s a folder by that name already.")
         }
         let app = await opened(server)
-        app.mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
+        app.mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
         let said = await app.mailbox.makeFolderAndMove("Receipts", ask: MoveAsk(account: Fixture.ada, from: "INBOX"))
         XCTAssertEqual(said, .refused("There’s a folder by that name already."))
-        XCTAssertTrue(server.asked(API.Post.Move.path).isEmpty)
+        XCTAssertEqual(server.commands, [])
     }
 
     func testTheFolderDialogComesBeforeMoveTo() {

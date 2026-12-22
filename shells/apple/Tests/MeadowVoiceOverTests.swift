@@ -92,7 +92,7 @@ final class MeadowVoiceOverTests: XCTestCase {
         XCTAssertFalse(read.contains { $0.role == NSAccessibility.Role.button.rawValue && $0.label == "Undo" },
                        "a rule has no Undo, as on the page:\n\(Self.said(read))")
 
-        mailbox.say("Blocked · swept 3", undo: "Undo")
+        mailbox.say("Blocked · swept 3", undo: Undoable(name: "Clean Up", group: "ug-1"))
         try await Task.sleep(for: .milliseconds(400))
         read = Self.read(host)
         XCTAssertTrue(read.contains { $0.value == "Blocked · swept 3" }, Self.said(read))
@@ -200,7 +200,7 @@ final class MeadowVoiceOverTests: XCTestCase {
         XCTAssertFalse(read.contains { $0.label == "Accept" }, "no Accept that says nothing of its event")
 
         XCTAssertTrue(firing.element.accessibilityPerformPress?() ?? false, "the row opens its invite")
-        XCTAssertEqual(opened, [MailCopy.named(key: 7, folder: "INBOX", uid: 7, account: "ada@example.test")])
+        XCTAssertEqual(opened, [MailCopy(key: 7, folder: "INBOX", uid: 7, account: "ada@example.test")])
     }
 
     private static func fields(in view: NSView) -> [NSTextField] {
@@ -216,12 +216,12 @@ final class MeadowVoiceOverTests: XCTestCase {
     /// The same, and the window's shell.
     private func windowReadWithShell() async throws -> (read: [Read], shell: MeadowShell) {
         let app = MailApp()
-        app.mailbox.wire = Fixture.server().wire
+        app.mailbox.standIn = Fixture.server()
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.openList()
-        await until { app.list?.copy(at: 0) != nil }
-        let row = try XCTUnwrap(app.list?.copy(at: 0))
+        await until { app.list?.row(at: 0) != nil }
+        let row = try XCTUnwrap(app.list?.row(at: 0))
         app.mailbox.chose([row])
         let desk = Desk()
         let shell = MeadowShell(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))

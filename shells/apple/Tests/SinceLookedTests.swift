@@ -77,7 +77,7 @@ final class SinceLookedTests: XCTestCase {
         since.isActive = { true }
         since.snoozeWake(SinceLooked.Woke(accounts: [ada], count: 1), on: .documents)
         await since.writeHeadline()
-        XCTAssertTrue(routes.sent.isEmpty, "asking would count as someone here, and spend")
+        XCTAssertTrue(routes.sent.isEmpty, "nobody is reading it, and asking spends")
     }
 
     func testOverTheDaysLimitThePlainCountStands() async {
@@ -95,10 +95,10 @@ final class SinceLookedTests: XCTestCase {
     func testTheDeskSaysOnlyMailThatLandedAwayFromTheListOnScreen() async {
         let server = Fixture.server()
         let app = MailApp()
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         let desk = Desk()
-        desk.use(app, routes: server.wire)
+        desk.use(app, routes: server)
         let mail = CoreEvent(id: "1", name: "new-mail", data: #"{"account": "ada@example.test", "folder": "INBOX"}"#)
         app.place = .desk(.brief)
         XCTAssertEqual(app.listed, .allInboxes)

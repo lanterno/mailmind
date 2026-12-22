@@ -26,12 +26,12 @@ final class MeadowOverlayPictures: XCTestCase {
         _ = NSApplication.shared
         suite = "meadow-overlays-\(UUID().uuidString)"
         app = MailApp()
-        app.mailbox.wire = Fixture.server().wire
+        app.mailbox.standIn = Fixture.server()
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.openList()
-        await until { self.app.list?.copy(at: 0) != nil }
-        app.mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
+        await until { self.app.list?.row(at: 0) != nil }
+        app.mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
         routes = DeskRoutes()
         desk = Desk()
         desk.link.routes = routes
@@ -173,7 +173,7 @@ final class MeadowOverlayPictures: XCTestCase {
         outbox.answer("/api/pending", #"{"ok": true, "items": [], "waiting": 0, "stuck": 0}"#)
         let tray = OutboxTray(routes: outbox) { _ in }
         await tray.load()
-        app.mailbox.say("Archived", undo: "Archived")
+        app.mailbox.say("Archived", undo: Undoable(name: "Archive", group: "command:1"))
         let toasts = VStack(spacing: 8) {
             MeadowToast(icon: .send, text: Text("Sending in \(Text(verbatim: "9s").monospacedDigit())")) {
                 MeadowToastButton(title: "Undo", icon: .undo) {}

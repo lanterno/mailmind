@@ -399,7 +399,7 @@ final class MeadowDialogPictures: XCTestCase {
 
     func testASendersCard() async throws {
         let mailbox = Mailbox()
-        mailbox.wire = Fixture.server().wire
+        mailbox.standIn = Fixture.server()
         await mailbox.refresh()
         mailbox.composeTo = { _ in }
         let card = API.ContactCard(

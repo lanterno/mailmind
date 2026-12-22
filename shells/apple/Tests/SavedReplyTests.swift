@@ -8,6 +8,9 @@ import XCTest
 @MainActor
 final class SavedReplyTests: XCTestCase {
     private let copy = MailCopy(Fixture.row(7))
+    /// What a draft's save answers.
+    nonisolated private static let saved =
+        #"{"ok": true, "draft_id": 41, "version": 1, "message_id": "<d@example.test>", "pushed": true}"#
 
     /// A fresh Composing whose message names `saved` as its reply draft, and the draft it reopens.
     private func restarted(_ saved: API.ReplyDraft?, reopens draftId: Int = 41,
@@ -126,8 +129,7 @@ final class SavedReplyTests: XCTestCase {
     /// server; once a send or discard has taken it, the message names none and r opens a new one.
     func testInASessionTheBoxKeepsItsOwnAndANewOneOpensOnceNoneIsSaved() async throws {
         let (composing, routes) = try restarted(nil)
-        routes.answer(API.Post.Draft.path,
-                      #"{"ok": true, "draft_id": 41, "version": 1, "message_id": "<d@example.test>", "pushed": true}"#)
+        routes.answer(API.Post.Draft.path, Self.saved)
         composing.openWindow = { _ in XCTFail("no window") }
         composing.inlineSlot = copy
         let boxed = try await replied(composing, copy)
@@ -146,8 +148,7 @@ final class SavedReplyTests: XCTestCase {
     /// the message it answers, and go on with its words closed there. Opened anew, the conversation answers what came.
     func testAReplyBegunInTheBoxKeepsItsMessageAsMailComesInTheConversation() async throws {
         let (composing, routes) = try restarted(nil)
-        routes.answer(API.Post.Draft.path,
-                      #"{"ok": true, "draft_id": 41, "version": 1, "message_id": "<d@example.test>", "pushed": true}"#)
+        routes.answer(API.Post.Draft.path, Self.saved)
         let copy = copy
         let member = { (key: Int) in
             API.ThreadMessage(answered: false, draft: false, flagged: false, folder: copy.folder, hasAttach: false,
@@ -185,17 +186,10 @@ final class SavedReplyTests: XCTestCase {
     /// A reply closed in a window and r at once: the message is read only once the closing save has landed, so it
     /// names that reply, never a second one.
     func testRWaitsForTheReplyJustClosedToBeSaved() async throws {
-        let (composing, routes) = try restarted(API.ReplyDraft(draftId: 41, inDrafts: nil, more: 0))
-        let landed = Landing()
-        routes.answer(API.Post.Draft.path) { _ in
-            Thread.sleep(forTimeInterval: 0.3)   // a save that takes a moment
-            landed.mark()
-            return #"{"ok": true, "draft_id": 41, "version": 1, "message_id": "<d@example.test>", "pushed": true}"#
-        }
-        let body = try messageBody()
-        routes.answer(API.Get.MessageBody.path) { _ in
-            landed.read()
-            return body
+        let (composing, routes) = try restarted(API.ReplyDraft(draftId: 41, inDrafts: nil, more: 0)), gate = Gate()
+        routes.on("POST", API.Post.Draft.path) { _ in
+            await gate.passes()
+            return FakeCore.ok(Data(Self.saved.utf8))
         }
         composing.openWindow = { _ in }
         var seed = ComposeSeed()
@@ -207,29 +201,13 @@ final class SavedReplyTests: XCTestCase {
         first.setBody("Thursday works.", selection: NSRange(location: 15, length: 0))
         first.close()
 
-        let again = try await replied(composing, copy)
-        XCTAssertEqual(landed.readAfterSave, true, "saved, then read")
+        let answering = Task { try await replied(composing, copy) }
+        await eventually("the closing save asked") { routes.calls(to: API.Post.Draft.path).count == 1 }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(routes.calls(to: API.Get.MessageBody.path).isEmpty, "saved, then read")
+        gate.open()
+        let again = try await answering.value
         XCTAssertEqual(again.draftId, 41)
         again.close(force: true)
     }
-
-    /// What the message answered as `restarted` set it up.
-    private func messageBody() throws -> String {
-        let opened = API.MessageOpened(
-            account: Fixture.ada, attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "", date: "Mon", designed: false,
-            folder: "INBOX", fromAddr: "bo@example.test", fromName: "Bo Brown", hasHtml: false, imagesAllowed: false, key: 7,
-            messageId: "<m7@example.test>", ok: true, replyDraft: API.ReplyDraft(draftId: 41, inDrafts: nil, more: 0),
-            replyTo: "", subject: "Lunch", text: "Thursday?", to: Fixture.ada, uid: 7)
-        return String(decoding: try JSONEncoder().encode(opened), as: UTF8.self)
-    }
-}
-
-/// Whether a fake save had landed when the message was read.
-private final class Landing: @unchecked Sendable {
-    private let lock = NSLock()
-    private var saved = false
-    private var readAt: Bool?
-    func mark() { lock.withLock { saved = true } }
-    func read() { lock.withLock { if readAt == nil { readAt = saved } } }
-    var readAfterSave: Bool? { lock.withLock { readAt } }
 }

@@ -614,7 +614,7 @@ final class AITurnedOffTests: XCTestCase {
         let app = MailApp()
         let server = Fixture.server()
         server.on("GET", API.Get.Digest.path, Fixture.digest(ai: false, off: .turnedOff))
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         let mailbox = app.mailbox
         app.place = .folder(account: Fixture.ada, folder: "INBOX")
@@ -643,7 +643,7 @@ final class AITurnedOffTests: XCTestCase {
         let app = MailApp()
         let server = Fixture.server()
         server.on("GET", API.Get.Digest.path, Fixture.digest(ai: false, off: .noKey))
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         XCTAssertFalse(app.mailbox.aiTurnedOff)
         XCTAssertEqual(app.mailbox.submitted("?what did Grace say"), .question("what did Grace say"),

@@ -123,13 +123,16 @@ final class OutboxButtonTests: XCTestCase {
 
     /// Reads in flight together answer in any order: the tray shows the newest one's.
     func testAnOlderReadThatAnswersLateIsLetGo() async {
-        let routes = FakeRoutes()
-        let gate = Gate()
+        let routes = FakeRoutes(), gate = Gate()
+        let held = FakeCore.ok(Data(Self.holding("queued", scheduled: true).utf8))
         routes.answer(API.Get.Pending.path, Self.nothingHeld)
-        routes.answer(API.Get.Outbox.path, Self.holding("queued", scheduled: true))
-        let tray = OutboxTray(routes: SlowFirst(routes: routes, gate: gate)) { _ in }
+        routes.on("GET", API.Get.Outbox.path) { _ in
+            await gate.passes()
+            return held
+        }
+        let tray = OutboxTray(routes: routes) { _ in }
         let first = Task { await tray.load() }
-        await until { gate.waiting }
+        await until { routes.calls(to: API.Get.Outbox.path).count == 1 }
         routes.answer(API.Get.Outbox.path, Self.empty)
         await tray.load()
         XCTAssertEqual(tray.active, 0)
@@ -166,59 +169,9 @@ final class OutboxButtonTests: XCTestCase {
         let refused = heard(#"{"given_back": {"op": "archive", "why": "refused"}}"#)
         XCTAssertEqual(refused?.text, "Couldn’t archive — the server refused it")
         XCTAssertEqual(refused?.refused, true)
-        XCTAssertEqual(refused?.undoable, false)
+        XCTAssertNil(refused?.undo)
         XCTAssertNil(refused?.subject)
         XCTAssertNil(heard("{}"), "a change that landed")
         XCTAssertNil(heard(#"{"given_back": {"op": "archive", "why": "refused"}}"#, name: "outbox"))
-    }
-}
-
-/// Holds the first outbox read until the test lets it go; every other read goes at once.
-@MainActor
-private final class Gate {
-    private(set) var waiting = false
-    private var held: CheckedContinuation<Void, Never>?
-
-    func hold() async {
-        waiting = true
-        await withCheckedContinuation { held = $0 }
-    }
-
-    func open() {
-        held?.resume()
-        held = nil
-    }
-}
-
-/// `routes`, its first outbox read answered as it was then but handed back only once `gate` opens.
-private final class SlowFirst: Routes, @unchecked Sendable {
-    private let routes: FakeRoutes
-    private let gate: Gate
-    private var first = true
-
-    init(routes: FakeRoutes, gate: Gate) {
-        self.routes = routes
-        self.gate = gate
-    }
-
-    func get<R: GetRoute>(_ route: R.Type, _ query: KeyValuePairs<String, String?>) async throws -> R.Answer
-        where R.Answer: Decodable
-    {
-        let answer = try await routes.get(route, query)
-        if R.path == API.Get.Outbox.path, first {
-            first = false
-            await gate.hold()
-        }
-        return answer
-    }
-
-    func post<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer where R.Answer: Decodable {
-        try await routes.post(route, body)
-    }
-
-    func postOverLimit<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer
-        where R.Answer: Decodable
-    {
-        try await routes.postOverLimit(route, body)
     }
 }

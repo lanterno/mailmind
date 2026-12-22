@@ -20,21 +20,18 @@ final class SummarizingTests: XCTestCase {
     }
 
     /// Every account's Inbox: two messages, neither summarized, so none needs you yet.
-    private func server(ai: String = "anthropic", summarizing: Bool) -> FakeServer {
-        let server = Fixture.server(rows: [Fixture.row(1, seen: false), Fixture.row(2)])
+    private func server(ai: String = "anthropic", summarizing: Bool) -> FakeCore {
+        let server = Fixture.server(rows: [Fixture.row(1, unread: true), Fixture.row(2)])
         server.on("GET", API.Get.Digest.path, Self.digest(ai: ai, summarizing: summarizing))
         return server
     }
 
     /// The round landed and nothing waits: the first message needs you, in the Inbox's list and in the digest.
-    private func summarize(_ server: FakeServer, needs: Bool = true) {
-        let rows = [Fixture.row(1, seen: false, needs: needs, action: needs ? "Reply by Friday" : "",
+    private func summarize(_ server: FakeCore, needs: Bool = true) {
+        let rows = [Fixture.row(1, unread: true, needs: needs, action: needs ? "Reply by Friday" : "",
                                 summary: "Asks about Friday."),
                     Fixture.row(2, summary: "For your information.")]
-        server.on("GET", API.Get.Inboxes.path) { asked in
-            FakeServer.ok(API.InboxesListing(folder: "INBOX", grouped: asked.query["group"] != nil, hasMore: false,
-                                             items: rows, offset: 0, ok: true, total: rows.count))
-        }
+        server.lists { _ in FakeCore.Listed(rows) }
         server.on("GET", API.Get.Digest.path, Self.digest(summarizing: false, items: [
             DeskFixture.item(1, from: "grace.hopper@example.test", name: "Grace Hopper", subject: "Message 1",
                              needs: needs, action: needs ? "Reply by Friday" : ""),
@@ -44,12 +41,12 @@ final class SummarizingTests: XCTestCase {
     }
 
     /// The window on every account's Inbox, at its Needs you tab, with the desk keeping the rail's tallies.
-    private func opened(_ server: FakeServer) async -> (MailApp, Desk) {
+    private func opened(_ server: FakeCore) async -> (MailApp, Desk) {
         let app = MailApp()
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         let desk = Desk()
-        desk.use(app, routes: server.wire)
+        desk.use(app, routes: server)
         await desk.brief.keepTallied()?.value
         app.place = .allInboxes
         app.openList()
@@ -195,24 +192,24 @@ final class BriefAfterSummariesTests: XCTestCase {
     }
 
     /// The brief is read and written at one path: a GET reads it, a POST writes it.
-    private func briefReads(_ server: FakeServer) -> Int {
+    private func briefReads(_ server: FakeCore) -> Int {
         server.asked(API.Get.Briefing.path).filter { $0.method == "GET" }.count
     }
 
-    private func briefWrites(_ server: FakeServer) -> Int {
+    private func briefWrites(_ server: FakeCore) -> Int {
         server.asked(API.Post.Briefing.path).filter { $0.method == "POST" }.count
     }
 
     /// The brief opened while the AI reads the mail that waits: nothing to brief yet.
-    private func opened(ai: String = "anthropic", summarizing: Bool) async -> (FakeServer, Desk) {
-        let server = Fixture.server(rows: [Fixture.row(1, seen: false), Fixture.row(2)])
+    private func opened(ai: String = "anthropic", summarizing: Bool) async -> (FakeCore, Desk) {
+        let server = Fixture.server(rows: [Fixture.row(1, unread: true), Fixture.row(2)])
         server.on("GET", API.Get.Digest.path, Self.digest(ai: ai, summarizing: summarizing))
         server.on("GET", API.Get.Briefing.path, Self.nothingYet)
         let app = MailApp()
-        app.mailbox.wire = server.wire
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         let desk = Desk()
-        desk.use(app, routes: server.wire)
+        desk.use(app, routes: server)
         await desk.brief.load()
         XCTAssertEqual(desk.brief.brief?.narrative, "")
         return (server, desk)
@@ -220,7 +217,7 @@ final class BriefAfterSummariesTests: XCTestCase {
 
     /// Once read, the stored brief is missing, as the server says with summarized mail and none written: opening it
     /// on purpose writes it, as the page's read does.
-    private func summarize(_ server: FakeServer, stillWaiting: Bool = false) {
+    private func summarize(_ server: FakeCore, stillWaiting: Bool = false) {
         server.on("GET", API.Get.Digest.path, Self.digest(summarizing: stillWaiting, items: DeskFixture.digest().items))
         server.on("GET", API.Get.Briefing.path, stillWaiting ? Self.nothingYet : Self.missing)
         server.on("POST", API.Post.Briefing.path, DeskFixture.brief)

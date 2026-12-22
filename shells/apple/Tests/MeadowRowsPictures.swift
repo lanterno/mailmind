@@ -34,7 +34,7 @@ final class MeadowRowsPictures: XCTestCase {
         guard Self.folder != nil else { return }
         let (app, desk) = try await opened()
         // The first message open, as in the mockup.
-        app.mailbox.chose([try XCTUnwrap(app.list?.copy(at: 0))])
+        app.mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
         for light in MeadowLight.allCases {
             try await draw("rows-\(light.rawValue)", light: light, app: app, desk: desk)
             try await draw("rows-\(light.rawValue)-rail-open", light: light, app: app, desk: desk, railOpen: true)
@@ -44,7 +44,7 @@ final class MeadowRowsPictures: XCTestCase {
     func testRowsCheckedTrashAndOffline() async throws {
         guard Self.folder != nil else { return }
         let (app, desk) = try await opened()
-        let rows = try (0..<2).map { try XCTUnwrap(app.list?.copy(at: $0)) }
+        let rows = try (0..<2).map { try XCTUnwrap(app.list?.row(at: $0)) }
         app.mailbox.chose(rows)
         for light in MeadowLight.allCases {
             try await draw("rows-\(light.rawValue)-select", light: light, app: app, desk: desk)
@@ -59,7 +59,7 @@ final class MeadowRowsPictures: XCTestCase {
         AppStatus.shared.hold()
 
         app.place = .folder(account: Fixture.ada, folder: "Trash")
-        await until { app.list?.copy(at: 0) != nil }
+        await until { app.list?.row(at: 0) != nil }
         for light in MeadowLight.allCases {
             try await draw("rows-\(light.rawValue)-trash", light: light, app: app, desk: desk, hover: 1)
         }
@@ -108,28 +108,25 @@ final class MeadowRowsPictures: XCTestCase {
 
     /// Mail like the mockup's, all fictional: three that need you today with the AI's summaries and next steps, then
     /// yesterday's and older, a receipt, a newsletter and junk.
-    static func mail(now: Date = Date()) -> [API.FolderRow] {
-        let today = Int(Calendar.current.startOfDay(for: now).timeIntervalSince1970)
-        func row(_ key: Int, _ from: String, _ subject: String, account: String = Fixture.ada, folder: String = "INBOX",
-                 seen: Bool = true, count: Int? = nil, attach: Bool = false, flagged: Bool = false, action: String = "",
-                 summary: String = "", snippet: String, bucket: String? = nil, junk: Bool = false, at: Int,
-                 when: String) -> API.FolderRow {
-            API.FolderRow(account: account, action: action, bucket: bucket, commitmentWorthy: false, count: count,
-                          flagged: flagged, folder: folder,
-                          fromAddr: from.lowercased().replacingOccurrences(of: " ", with: ".") + "@example.test",
-                          fromName: from, hasAttach: attach, isJunk: junk, key: key, needsYou: !action.isEmpty,
-                          replyWorthy: !action.isEmpty, safeToFile: false, seen: seen, sentTo: [], sentToMore: 0,
-                          snippet: snippet,
-                          subject: subject, summary: summary, threadCount: count,
-                          threadId: count.map { _ in "t\(key)" }, ts: at, uid: key, when: when)
+    static func mail(now: Date = Date()) -> [MessageRow] {
+        let today = Int64(Calendar.current.startOfDay(for: now).timeIntervalSince1970)
+        func row(_ key: Int, _ from: String, _ subject: String, account: String = Fixture.ada, unread: Bool = false,
+                 count: UInt32? = nil, attach: Bool = false, flagged: Bool = false, action: String = "",
+                 summary: String = "", snippet: String, bucket: String? = nil, junk: Bool = false, at: Int64,
+                 when: String) -> MessageRow {
+            var row = Fixture.row(key, account: account, unread: unread, flagged: flagged, attach: attach, count: count,
+                                  junk: junk, needs: !action.isEmpty, action: action, summary: summary, from: from,
+                                  subject: subject, date: at, when: when)
+            (row.snippet, row.bucket) = (snippet, bucket)
+            return row
         }
         return [
-            row(1, "Ren Takeda", "Harbor Library contract — signature needed", account: Fixture.work, seen: false,
+            row(1, "Ren Takeda", "Harbor Library contract — signature needed", account: Fixture.work, unread: true,
                 count: 3, attach: true, action: "Due Mon",
                 summary: "Needs your signature by Monday. Payment moves to 45 days, and the studio credit you asked "
                     + "for is in the new draft.", snippet: "Hi — attached is the revised contract.",
                 at: today + 42_120, when: "11:42 am"),
-            row(2, "Mira Okafor", "Re: Wayfinding concepts — round two", seen: false, count: 4, action: "Due Tue",
+            row(2, "Mira Okafor", "Re: Wayfinding concepts — round two", unread: true, count: 4, action: "Due Tue",
                 summary: "The board picked concept B. She wants larger floor numbers on the stair signs and revised "
                     + "PDFs before Tuesday's meeting.", snippet: "Thanks for the concepts!", at: today + 36_300,
                 when: "10:05 am"),
@@ -141,14 +138,15 @@ final class MeadowRowsPictures: XCTestCase {
             row(5, "Windbell Shop", "Your order is on its way",
                 snippet: "Order #4521 · Total $48.00 · arriving Thursday", bucket: "receipts/transactional",
                 at: today - 30_000, when: "Yesterday"),
-            row(6, "Deals Daily", "Last chance on autumn coats", seen: false,
+            row(6, "Deals Daily", "Last chance on autumn coats", unread: true,
                 snippet: "Everything must go by midnight.", junk: true, at: today - 3 * 86_400, when: "Tue"),
             row(7, "Grace Hopper", "Notes from the design review", account: Fixture.work, attach: true,
                 summary: "Grace sums up the review: keep the stair colours, shorten the lift signs.",
                 snippet: "Notes attached.", at: today - 4 * 86_400, when: "Mon"),
         ] + (8...30).map { key in
-            row(key, "Sender \(key)", "A fictional message \(key)", seen: key % 3 != 0,
-                snippet: "A line of fictional mail, number \(key).", at: today - key * 86_400, when: "Oct \(key)")
+            row(key, "Sender \(key)", "A fictional message \(key)", unread: key % 3 == 0,
+                snippet: "A line of fictional mail, number \(key).", at: today - Int64(key) * 86_400,
+                when: "Oct \(key)")
         }
     }
 
@@ -156,28 +154,24 @@ final class MeadowRowsPictures: XCTestCase {
     private func opened() async throws -> (MailApp, Desk) {
         let app = MailApp()
         let rows = Self.mail()
-        let server = Fixture.server(rows: rows)
-        server.on("GET", API.Get.Messages.path) { asked in
-            let folder = asked.query["folder"] ?? "INBOX"
-            let items: [API.FolderRow] = switch folder {
-            case "Trash": rows.prefix(6).map { row in
-                var row = row
-                row.folder = "Trash"
-                row.action = ""
-                return row
-            }
-            case "INBOX": rows
-            default: []
-            }
-            return FakeServer.ok(API.MessagesAnswer.folderListing(API.FolderListing(
-                account: asked.query["account"], folder: folder, grouped: false, hasMore: false, items: items,
-                offset: 0, ok: true, total: items.count)))
+        let trash = rows.prefix(6).map { row in
+            var row = row
+            (row.folder, row.action) = ("Trash", "")
+            return row
         }
-        app.mailbox.wire = server.wire
+        let server = Fixture.server()
+        server.lists { list in
+            switch list {
+            case .inboxes: FakeCore.Listed(rows)
+            case .folder(_, "Trash", _, _): FakeCore.Listed(trash)
+            default: FakeCore.Listed([])
+            }
+        }
+        app.mailbox.standIn = server
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.openList()
-        await until { app.list?.copy(at: 0) != nil }
+        await until { app.list?.row(at: 0) != nil }
         let desk = Desk()
         let routes = DeskRoutes()
         routes.answer("GET", API.Get.Digest.path, DeskFixture.digest())

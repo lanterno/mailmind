@@ -2,8 +2,8 @@ import Foundation
 import XCTest
 
 /// What the assistant's, curation's, attention's and the calendar's models send and say, against routes scripted as
-/// the server answers them: each sends the body the page sends, words what came back as the page does, and offers
-/// Undo only where the server can take it back.
+/// the server answers them and commands that go as a test says: each asks what the page asks, words what came back as
+/// the page does, and offers Undo only where the core can take it back.
 @MainActor
 final class DeskModelTests: XCTestCase {
     private var routes: DeskRoutes!
@@ -17,7 +17,8 @@ final class DeskModelTests: XCTestCase {
     }
 
     private var said: String? { notices.shown?.text }
-    private var undoable: Bool { notices.shown?.undoable ?? false }
+    /// What the notice shown offers to take back, if anything.
+    private var undo: Undoable? { notices.shown?.undo }
 
     private func aiOff(_ method: String, _ path: String) {
         routes.refuse(method, path, status: 409, type: "ai-off", detail: "AI is off: there is no API key",
@@ -31,32 +32,27 @@ final class DeskModelTests: XCTestCase {
 
     // MARK: Attention
 
+    /// When the stand-in wakes what is snoozed, as the app says it.
+    private static var wakes: String { SendTimes.words(1_800_000_000) }
+
     func testSnoozingOneMessageNamesItAndOffersUndo() async {
-        routes.answer("POST", "/api/snooze", API.Snoozed(count: 1, ok: true, until: 1_763_200_000))
         let model = AttentionModel(link: link, notices: notices)
         var changed = 0
         model.changed = { changed += 1 }
 
         await model.snooze([DeskFixture.ada], .preset(.tomorrow))
 
-        let sent = routes.sent("POST", "/api/snooze")
-        XCTAssertEqual(sent.count, 1)
-        XCTAssertEqual(sent[0]["preset"], .string("tomorrow"))
-        XCTAssertEqual(sent[0]["key"], .number(101))
-        XCTAssertEqual(sent[0]["folder"], .string("INBOX"))
-        XCTAssertNil(sent[0]["copies"])
-        XCTAssertNil(sent[0]["undo_group"])
-        XCTAssertEqual(said, "Snoozed until \(SendTimes.words(1_763_200_000))", "until when, as the server set it")
-        XCTAssertTrue(undoable)
+        XCTAssertEqual(routes.commands, [.snooze(rows: [DeskFixture.ada.alone], when: .preset(.tomorrow))])
+        XCTAssertEqual(said, "Snoozed until \(Self.wakes)", "until when, as the core set it")
+        XCTAssertEqual(undo, Undoable(name: "Snooze", group: "command:1"))
         XCTAssertEqual(changed, 1)
     }
 
     func testASnoozeAwayFromTheMessageOnScreenSaysWhichItWas() async {
-        routes.answer("POST", "/api/snooze", API.Snoozed(count: 1, ok: true, until: 1_763_200_000))
         let model = AttentionModel(link: link, notices: notices)
         model.naming = { copies in copies == [DeskFixture.ada] ? "Fabric samples" : nil }
         await model.snooze([DeskFixture.ada], .preset(.tomorrow))
-        XCTAssertEqual(said, "Snoozed “Fabric samples” until \(SendTimes.words(1_763_200_000))")
+        XCTAssertEqual(said, "Snoozed “Fabric samples” until \(Self.wakes)")
     }
 
     func testSnoozeWordsSayUntilWhenAndWhich() throws {
@@ -78,52 +74,64 @@ final class DeskModelTests: XCTestCase {
         XCTAssertEqual(MailboxToast.icon(said), .clock, "and every one keeps the clock")
     }
 
-    func testSnoozingSeveralIsOneRequestUnderOneUndoGroup() async {
-        routes.answer("POST", "/api/snooze", API.Snoozed(count: 2, ok: true, until: 1_763_200_000))
+    func testSnoozingSeveralIsOneCommandAndOneUndo() async {
         let model = AttentionModel(link: link, notices: notices)
         let until = Date(timeIntervalSince1970: 1_763_200_000.4)
 
         await model.snooze([DeskFixture.ada, DeskFixture.grace], .until(until))
 
-        let sent = routes.sent("POST", "/api/snooze")
-        XCTAssertEqual(sent.count, 1)
-        XCTAssertEqual(sent[0]["copies"], .array([
-            .object(["folder": .string("INBOX"), "key": .number(101), "uid": .number(11)]),
-            .object(["folder": .string("INBOX"), "key": .number(102), "uid": .number(12)]),
-        ]))
         // A time of a person's own goes as whole seconds, never before the moment chosen.
-        XCTAssertEqual(sent[0]["until"], .number(1_763_200_001))
-        guard case .string(let group)? = sent[0]["undo_group"] else { return XCTFail("no undo group") }
-        XCTAssertTrue(group.hasPrefix("ug-"))
-        XCTAssertNil(sent[0]["key"])
+        XCTAssertEqual(routes.commands, [.snooze(rows: [DeskFixture.ada.alone, DeskFixture.grace.alone],
+                                                 when: .until(.seconds(1_763_200_001)))])
+        XCTAssertEqual(said, "Snoozed 2 until \(Self.wakes)")
+        XCTAssertEqual(undo, Undoable(name: "Snooze", group: "command:1"))
+    }
+
+    /// What there was nothing left of is said beside what was done to the rest, as filing says it.
+    func testAVerbThatWentInPartSaysHowManyWereGone() async {
+        let model = AttentionModel(link: link, notices: notices)
+        let three = [DeskFixture.ada, DeskFixture.grace, MailCopy(key: 103, folder: "INBOX", uid: 13, account: Fixture.ada)]
+        // Two conversations of five messages.
+        routes.comesTo { ($0.count, $0.rowsFailed) = (5, 1) }
+        await model.snooze(three, .preset(.tomorrow))
+        XCTAssertEqual(said, "Snoozed 2 until \(Self.wakes), 1 failed")
+        // A mute counts the conversations it muted.
+        routes.comesTo { ($0.count, $0.rowsFailed) = (2, 1) }
+        await model.mute(three)
+        XCTAssertEqual(said, "Muted 2 threads, 1 failed")
+        await model.unsnooze(three)
+        XCTAssertEqual(said, "Unsnoozed, 1 failed")
+        await model.unmute(three)
+        XCTAssertEqual(said, "Unmuted, 1 failed")
+        await model.replyLater(three)
+        XCTAssertEqual(said, "Saved to Reply later, 1 failed")
+        await model.replyLaterDone(three)
+        XCTAssertEqual(said, "Done, 1 failed")
+        await model.dismissFollowup(three)
+        XCTAssertEqual(said, "Dismissed, 1 failed")
     }
 
     func testARefusedSnoozeSaysWhyAndOffersNoUndo() async {
-        routes.refuse("POST", "/api/snooze", status: 409, detail: "MailMind is read-only.")
+        routes.runs { _ in throw FakeCore.problem(409, "MailMind is read-only.") }
         let model = AttentionModel(link: link, notices: notices)
 
         await model.snooze([DeskFixture.ada], .preset(.weekend))
 
         XCTAssertEqual(said, "Couldn’t snooze: MailMind is read-only.")
-        XCTAssertFalse(undoable)
+        XCTAssertNil(undo)
     }
 
-    func testMutingSeveralSendsEachUnderOneGroupAndCountsThem() async {
-        routes.answer("POST", "/api/mute", API.OnThread(ok: true, threadId: "t-1"))
+    func testMutingSeveralIsOneCommandAndCountsThem() async {
         let model = AttentionModel(link: link, notices: notices)
 
         await model.mute([DeskFixture.ada, DeskFixture.grace])
 
-        let sent = routes.sent("POST", "/api/mute")
-        XCTAssertEqual(sent.count, 2)
-        XCTAssertNotNil(sent[0]["undo_group"])
-        XCTAssertEqual(sent[0]["undo_group"], sent[1]["undo_group"])
+        XCTAssertEqual(routes.commands, [.mute(rows: [DeskFixture.ada.alone, DeskFixture.grace.alone])])
         XCTAssertEqual(said, "Muted 2 threads")
-        XCTAssertTrue(undoable)
+        XCTAssertEqual(undo, Undoable(name: "Mute", group: "command:1"))
     }
 
     func testReplyLaterPinsAndDoneUnpins() async {
-        routes.answer("POST", "/api/replylater", API.RepliedLater(ok: true, on: true, threadId: "t-1"))
         let model = AttentionModel(link: link, notices: notices)
 
         await model.replyLater([DeskFixture.ada])
@@ -131,46 +139,54 @@ final class DeskModelTests: XCTestCase {
         await model.replyLaterDone([DeskFixture.ada])
         XCTAssertEqual(said, "Done")
 
-        XCTAssertEqual(routes.sent("POST", "/api/replylater").map { $0["on"] }, [.bool(true), .bool(false)])
+        XCTAssertEqual(routes.commands, [.replyLater(on: true, rows: [DeskFixture.ada.alone]),
+                                         .replyLater(on: false, rows: [DeskFixture.ada.alone])])
     }
 
-    /// Snooze, Mute and Reply Later's Done take their mail off the place shown at the click, before the server has
-    /// answered (#79); the server's answer then settles it: taken, with whether Undo brings it back, or refused, and it
-    /// comes back. Reply later itself leaves nothing.
+    /// Snooze, Mute and Reply Later's Done take their mail off the place shown at the click, before the core has
+    /// answered (#79); its answer then settles it: taken, with whether Undo brings it back, or refused, and it comes
+    /// back. Reply later itself leaves nothing.
     func testAVerbThatLeavesThePlaceShownLeavesAtTheClickAndHearsHowTheServerAnswered() async {
-        let model = AttentionModel(link: link, notices: notices)
+        let model = AttentionModel(link: link, notices: notices), gate = Gate()
         var left: [[MailCopy]] = []
+        var aside: [PutAside?] = []
         var settled: [ServerSaid] = []
-        model.leaving = { copies in
-            left.append(copies)
+        model.leaving = {
+            left.append($0)
+            aside.append($1)
             return { settled.append($0) }
         }
 
-        routes.answer("POST", "/api/snooze", API.Snoozed(count: 1, ok: true, until: 1_763_200_000))
-        routes.hold("POST", "/api/snooze")
+        routes.runs { command in
+            await gate.passes()
+            return FakeCore.wentWell(command)
+        }
         let snoozing = Task { await model.snooze([DeskFixture.ada], .preset(.tomorrow)) }
-        await deskEventually { !routes.sent("POST", "/api/snooze").isEmpty }
+        await deskEventually { !routes.commands.isEmpty }
         XCTAssertEqual(left, [[DeskFixture.ada]], "gone at the click")
-        XCTAssertTrue(settled.isEmpty, "the server hasn't answered")
-        routes.release("POST", "/api/snooze")
+        XCTAssertTrue(settled.isEmpty, "the core hasn't answered")
+        gate.open()
         await snoozing.value
         XCTAssertEqual(settled, [.took(undoable: true)])
 
-        routes.refuse("POST", "/api/mute", status: 502, detail: "The mail server said no")
+        routes.runs { _ in throw FakeCore.problem(502, "The mail server said no") }
         await model.mute([DeskFixture.grace])
         XCTAssertEqual(left.last, [DeskFixture.grace])
         XCTAssertEqual(settled.last, .refused, "a no brings it back")
         XCTAssertEqual(said, "Couldn’t mute: The mail server said no")
 
-        // Several, none of which the server took: they all come back.
+        // Several, none of which the core took: they all come back.
+        routes.runs { _ in throw FakeCore.problem(502, "The server is away") }
         await model.mute([DeskFixture.ada, DeskFixture.grace])
-        XCTAssertEqual(settled.last, .refused)
-        XCTAssertEqual(said, "Couldn’t mute")
-        XCTAssertFalse(undoable)
+        XCTAssertEqual(left.last, [DeskFixture.ada, DeskFixture.grace])
+        XCTAssertEqual(settled, [.took(undoable: true), .refused, .refused])
+        XCTAssertEqual(said, "Couldn’t mute: The server is away", "one command, so its one reason")
+        XCTAssertNil(undo)
 
-        routes.answer("POST", "/api/replylater", API.RepliedLater(ok: true, on: false, threadId: "t-1"))
+        routes.runs { FakeCore.wentWell($0) }
         await model.replyLaterDone([DeskFixture.ada])
         XCTAssertEqual(settled.last, .took(undoable: false), "Done can't be undone, so nothing opens again")
+        XCTAssertEqual(aside, [.snoozed, .muted, .muted, nil], "a list that holds what is put aside keeps it")
         let before = left.count
         await model.replyLater([DeskFixture.ada])
         XCTAssertEqual(left.count, before, "Reply later keeps the message where it is")
@@ -180,7 +196,7 @@ final class DeskModelTests: XCTestCase {
         let model = AttentionModel(link: CoreLink(), notices: notices)
         await model.snooze([DeskFixture.ada], .preset(.tomorrow))
         await AttentionModel(link: link, notices: notices).mute([])
-        XCTAssertTrue(routes.sent.isEmpty)
+        XCTAssertEqual(routes.commands, [])
         XCTAssertNil(said)
     }
 
@@ -260,7 +276,7 @@ final class DeskModelTests: XCTestCase {
     func testADestructivePlanTakesTwoPressesAndConfirmsByItsId() async {
         routes.answer("POST", "/api/ai/do-plan", API.AiDoPlanAnswer.planPreview(DeskFixture.preview(.trash)))
         routes.answer("POST", "/api/ai/do-confirm", API.PlanCarriedOut(
-            count: 40, failed: 2, gone: 0, ok: true, queued: 0, undoable: true, verb: .trash))
+            count: 40, gone: 2, ok: true, undoGroup: "command:1", verb: .trash))
         let model = PlanModel(link: link, notices: notices)
         var changed = 0
         model.changed = { changed += 1 }
@@ -274,27 +290,24 @@ final class DeskModelTests: XCTestCase {
         XCTAssertTrue(routes.sent("POST", "/api/ai/do-confirm").isEmpty, "the first press only arms it")
 
         await model.press()
-        let confirmed = routes.sent("POST", "/api/ai/do-confirm")
-        XCTAssertEqual(confirmed.count, 1)
-        XCTAssertEqual(confirmed[0]["plan"], .string("plan-7"))
-        XCTAssertNotNil(confirmed[0]["undo_group"])
+        XCTAssertEqual(routes.sent("POST", "/api/ai/do-confirm").map(\.body), [.object(["plan": .string("plan-7")])])
         XCTAssertNil(model.doing)
-        XCTAssertEqual(said, "Trashed 40, 2 failed")
-        XCTAssertTrue(undoable)
+        XCTAssertEqual(said, "Trashed 40, 2 had moved")
+        XCTAssertEqual(undo, Undoable(name: "Delete", group: "command:1"))
         XCTAssertEqual(changed, 1)
     }
 
     func testAnArchivePlanConfirmsOnTheFirstPress() async {
         routes.answer("POST", "/api/ai/do-plan", API.AiDoPlanAnswer.planPreview(DeskFixture.preview(.archive)))
         routes.answer("POST", "/api/ai/do-confirm", API.PlanCarriedOut(
-            count: 42, failed: 0, gone: 1, ok: true, queued: 0, undoable: true, verb: .archive))
+            count: 42, gone: 0, ok: true, undoGroup: "command:1", verb: .archive))
         let model = PlanModel(link: link, notices: notices)
 
         await model.plan("archive the shop's newsletters")
         await model.press()
 
         XCTAssertEqual(routes.sent("POST", "/api/ai/do-confirm").count, 1)
-        XCTAssertEqual(said, "Archived 42, 1 had moved")
+        XCTAssertEqual(said, "Archived 42")
     }
 
     func testAPlanThatIsASearchActsOnNothing() async {
@@ -321,7 +334,7 @@ final class DeskModelTests: XCTestCase {
         await model.press()
 
         XCTAssertEqual(said, "That preview has expired. Run the command again.")
-        XCTAssertFalse(undoable)
+        XCTAssertNil(undo)
     }
 
     // MARK: The brief
@@ -342,6 +355,11 @@ final class DeskModelTests: XCTestCase {
     private func briefModel() -> BriefModel {
         let defaults = UserDefaults(suiteName: "mm-desk-tests-\(UUID().uuidString)")!
         return BriefModel(link: link, notices: notices, defaults: defaults)
+    }
+
+    /// The digest's message `key`, as its copy.
+    private static func item(_ key: Int) -> MailCopy {
+        MailCopy(key: key, folder: "INBOX", uid: key - 100, account: "ada@example.test")
     }
 
     func testOpeningTheBriefWritesTodaysWhenNoneIsStoredAndAIIsOn() async {
@@ -398,11 +416,27 @@ final class DeskModelTests: XCTestCase {
         XCTAssertEqual(model.replyLaterCount, 4)
     }
 
+    /// Every mail window has a desk of its own over the process's one mailbox, and each says what it did in the
+    /// mailbox's toast, which all of them draw, so its Undo is offered there too.
+    func testEachWindowsDeskSaysWhatItDidInTheMailboxsToast() async {
+        let app = MailApp(), server = Fixture.server()
+        app.mailbox.standIn = server
+        await app.mailbox.refresh()
+        let desks = [Desk(), Desk()]
+        for desk in desks { desk.use(app, routes: server) }
+        for (asked, desk) in desks.enumerated() {
+            app.mailbox.dismissToast()
+            await desk.attention.mute([DeskFixture.ada])
+            XCTAssertEqual(app.mailbox.toast?.text, "Muted")
+            XCTAssertEqual(app.mailbox.toast?.undo, Undoable(name: "Mute", group: "command:\(asked + 1)"))
+        }
+    }
+
     /// The brief is a place of no account: its tallies open the stacks of the account whose Inbox it stands beside,
     /// and every account's beside All Inboxes, as the page's `goToFolder` does; and they count those.
     func testTheBriefsTalliesOpenTheStacksOfTheInboxItStandsBeside() async {
         let app = MailApp()
-        app.mailbox.wire = Fixture.server().wire
+        app.mailbox.standIn = Fixture.server()
         await app.mailbox.refresh()
         let desk = Desk()
         desk.use(app, routes: routes)
@@ -490,7 +524,7 @@ final class DeskModelTests: XCTestCase {
         XCTAssertEqual(BriefWords.safeToFile(model.items).map(\.key), [105, 106], "the digest still carries the ratings")
         XCTAssertTrue(model.tidy.isEmpty, "no card, no File to Archive and no \"can wait\"")
         await model.fileTidy()
-        XCTAssertTrue(routes.sent("POST", "/api/bulk/file").isEmpty)
+        XCTAssertEqual(routes.commands, [])
     }
 
     func testAStoredBriefIsShownWithoutWritingOne() async {
@@ -608,15 +642,15 @@ final class DeskModelTests: XCTestCase {
     /// out whatever is being filed: not once the server has carried it, which a server that doesn't answer puts off.
     func testMailSentAwayFromAnyWindowLeavesTheBriefAtOnce() async {
         scriptTheBrief(briefing: .brief(DeskFixture.brief))
-        let desk = Desk()
-        desk.connect(routes)
+        let app = MailApp(), desk = Desk()
+        desk.use(app, routes: routes)
         await desk.brief.keepTallied()?.value
         await until { desk.brief.digest != nil }
         let first = desk.brief.needs[0]
         let reads = routes.sent("GET", "/api/digest").count
         XCTAssertEqual(desk.rail.needs(in: nil, grouped: false), 3)
 
-        desk.wentAway([BriefModel.copy(of: first)])
+        app.mailbox.sentAway([MailCopy(first)])
 
         XCTAssertFalse(desk.brief.needs.contains { $0.key == first.key })
         XCTAssertEqual(desk.rail.needs(in: nil, grouped: false), 2)
@@ -626,7 +660,9 @@ final class DeskModelTests: XCTestCase {
 
     func testMailChangingReadsOnlyTheTalliesUntilTheBriefIsOpenAndABurstReadsOnceMore() async {
         scriptTheBrief(briefing: .brief(DeskFixture.brief))
+        routes.lists { _ in FakeCore.Listed([]) }
         let model = briefModel()
+        model.paperTrailQuery = { "category:receipt" }
         XCTAssertNil(model.reread(), "nothing is kept yet, so mail changing reads nothing")
         await model.keepTallied()?.value
         XCTAssertEqual(model.needs.count, 3, "the rail's count")
@@ -635,17 +671,20 @@ final class DeskModelTests: XCTestCase {
         let burst = (0..<5).map { _ in model.reread() }
         for read in burst { await read?.value }
         XCTAssertEqual(routes.sent("GET", "/api/digest").count, 2)
-        for path in ["/api/upcoming", "/api/waiting-on-others", "/api/tidy", "/api/folders", "/api/search"] {
+        for path in ["/api/upcoming", "/api/waiting-on-others", "/api/tidy", "/api/folders"] {
             XCTAssertEqual(routes.sent("GET", path).count, 0, "\(path) waits for the brief to open")
         }
+        XCTAssertEqual(routes.listReads, 0, "and so does the paper trail")
 
+        /// How often today and next were read, and the paper trail.
+        func beside() -> [Int] { [routes.sent("GET", "/api/upcoming").count, routes.listReads] }
         await model.load()
-        XCTAssertEqual(routes.sent("GET", "/api/upcoming").count, 1)
+        XCTAssertEqual(beside(), [1, 1])
         await model.reread()?.value
-        XCTAssertEqual(routes.sent("GET", "/api/upcoming").count, 2, "open, all it shows is read again")
+        XCTAssertEqual(beside(), [2, 2], "open, all it shows is read again")
         model.close()
         await model.reread()?.value
-        XCTAssertEqual(routes.sent("GET", "/api/upcoming").count, 2, "closed, only the tallies")
+        XCTAssertEqual(beside(), [2, 2], "closed, only the tallies")
         XCTAssertEqual(routes.sent("GET", "/api/digest").count, 5)
     }
 
@@ -664,33 +703,27 @@ final class DeskModelTests: XCTestCase {
 
     func testTidyFilesWhatIsSafeAsOneUndoableAction() async {
         scriptTheBrief(briefing: .brief(DeskFixture.brief))
-        routes.answer("POST", "/api/bulk/file", API.RowsFiled(
-            count: 2, failed: 0, filed: [], msg: "", ok: true, partial: false, queued: 0, rowsFailed: 0, undoable: true))
         let model = briefModel()
         await model.load()
 
         await model.fileTidy()
 
-        let sent = routes.sent("POST", "/api/bulk/file")
-        XCTAssertEqual(sent.count, 1)
-        XCTAssertEqual(sent[0]["verb"], .string("archive"))
-        guard case .array(let rows)? = sent[0]["rows"] else { return XCTFail("no rows") }
-        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(routes.commands, [.file(verb: .archive, rows: [Self.item(105).alone, Self.item(106).alone])])
         XCTAssertTrue(model.tidy.isEmpty, "filed rows leave before the lists are read again")
         XCTAssertEqual(said, "Archived 2")
-        XCTAssertTrue(undoable)
+        XCTAssertEqual(undo, Undoable(name: "Archive", group: "command:1"))
     }
 
     func testACardFiledToTrashSaysWhereItWent() async {
         scriptTheBrief(briefing: .brief(DeskFixture.brief))
-        routes.answer("POST", "/api/trash", API.Filed(msg: "", ok: true, status: nil, undoable: true))
         let model = briefModel()
         await model.load()
 
         await model.file(model.needs[0], .trash)
 
-        XCTAssertEqual(routes.sent("POST", "/api/trash").first?["key"], .number(101))
+        XCTAssertEqual(routes.commands, [.file(verb: .trash, rows: [Self.item(101).alone])])
         XCTAssertEqual(said, "Deleted · in the mailbox's Trash")
+        XCTAssertEqual(undo, Undoable(name: "Delete", group: "command:1"))
         XCTAssertFalse(model.needs.contains { $0.key == 101 })
     }
 
@@ -709,6 +742,35 @@ final class DeskModelTests: XCTestCase {
         XCTAssertNil(model.tidyShown)
         XCTAssertNil(BriefModel(link: link, notices: notices, defaults: defaults).tidyShown)
         XCTAssertEqual(defaults.string(forKey: BriefModel.tidyDismissedKey), "tidy-1")
+    }
+
+    func testATidyRunIsTakenBackByItsGroup() async {
+        routes.answer("GET", "/api/tidy", API.TidyRun(filed: 3, group: "tidy-1", items: [], ok: true))
+        routes.answer("GET", "/api/tidy", API.TidyRun(filed: 0, group: nil, items: [], ok: true))
+        let model = briefModel()
+        await model.refresh()
+        XCTAssertEqual(model.tidyShown?.group, "tidy-1")
+
+        await model.undoTidy()
+
+        XCTAssertEqual(routes.commands, [.undo(group: "tidy-1")])
+        XCTAssertNil(model.tidyShown, "read again: nothing of it is left to take back")
+        XCTAssertNil(said)
+    }
+
+    /// What a mail server kept from going back is said, and the run stands with what is left of it.
+    func testATidyRunTakenBackInPartSaysSo() async {
+        for left in [3, 2] {
+            routes.answer("GET", "/api/tidy", API.TidyRun(filed: left, group: "tidy-1", items: [], ok: true))
+        }
+        routes.comesTo { ($0.count, $0.failed) = (1, 2) }
+        let model = briefModel()
+        await model.refresh()
+
+        await model.undoTidy()
+
+        XCTAssertEqual(said, "2 couldn’t be restored — press Undo to try again")
+        XCTAssertEqual(model.tidyShown?.filed, 2)
     }
 
     // MARK: Review and tasks
@@ -747,7 +809,7 @@ final class DeskModelTests: XCTestCase {
         XCTAssertEqual(routes.sent("POST", "/api/tasks/done").first?["id"], .number(1))
         XCTAssertEqual(routes.sent("POST", "/api/tasks/done").first?["done"], .bool(true))
         XCTAssertEqual(routes.sent("GET", "/api/tasks").count, 2)
-        XCTAssertEqual(TasksModel.copy(of: model.tasks[0]), .named(key: 104, folder: "INBOX", uid: 4, account: "ada@example.test"))
+        XCTAssertEqual(TasksModel.copy(of: model.tasks[0]), Self.item(104))
         XCTAssertNil(TasksModel.copy(of: model.tasks[1]), "a task whose mail is gone opens nothing")
     }
 
@@ -895,7 +957,7 @@ final class DeskModelTests: XCTestCase {
         XCTAssertEqual(sent?["do_unsubscribe"], .bool(true))
         XCTAssertNil(model.cleaning)
         XCTAssertEqual(said, "Blocked · swept 31 · unsubscribed")
-        XCTAssertTrue(undoable)
+        XCTAssertEqual(undo, Undoable(name: "Clean Up", group: "ug-1"))
     }
 
     /// The cleanup's note says an unsubscribe can't be undone only when one will be sent: with the box unticked, or
@@ -980,7 +1042,7 @@ final class DeskModelTests: XCTestCase {
         sheet.beginUndoGrouping()
         await model.pressCleanup()
         sheet.endUndoGrouping()
-        XCTAssertTrue(undoable, "the toast offers Undo")
+        XCTAssertEqual(undo, Undoable(name: "Clean Up", group: "ug-1"), "the toast offers Undo")
         XCTAssertTrue(sheet.canUndo)
         XCTAssertEqual(sheet.undoActionName, "Clean Up")
         sheet.undo()
@@ -1002,16 +1064,14 @@ final class DeskModelTests: XCTestCase {
         await model.armSweep("ada@example.test")
         XCTAssertEqual(model.sweepArmed?.planned, 12)
         XCTAssertEqual(model.sweepArmed?.going, going, "what goes is shown before Confirm")
+        XCTAssertNil(notices.shown, "a plan moves nothing, so there is nothing to say or undo")
         await model.sweep()
 
         let sent = routes.sent("POST", "/api/sweep")
         XCTAssertEqual(sent.map { $0["dry_run"] }, [.bool(true), .bool(false)])
-        XCTAssertNil(sent.first?["undo_group"], "a plan moves nothing, so it has nothing to undo")
-        guard case .string(let group)? = sent.last?["undo_group"] else { return XCTFail("the sweep names its undo group") }
-        XCTAssertTrue(group.hasPrefix("ug-"))
         XCTAssertNil(model.sweepArmed)
         XCTAssertEqual(said, "Swept 11/12 · 1 unverified")
-        XCTAssertTrue(undoable)
+        XCTAssertEqual(undo, Undoable(name: "Sweep", group: "ug-sweep"))
     }
 
     /// Planning a sweep reads the whole Inbox from its server, and the sweep reads it again as it moves what goes: while
@@ -1093,7 +1153,7 @@ final class DeskModelTests: XCTestCase {
         await model.sweep()
 
         XCTAssertEqual(said, "Couldn’t reach the mail server, so nothing was swept. Try again in a moment. (abort)")
-        XCTAssertFalse(undoable, "nothing went, so there is nothing to undo")
+        XCTAssertNil(undo, "nothing went, so there is nothing to undo")
     }
 
     /// A sweep stopped where the server couldn't be asked again what had left the Inbox counts none gone, but keeps a
@@ -1114,7 +1174,8 @@ final class DeskModelTests: XCTestCase {
             Couldn’t reach the mail server, so the sweep stopped part way and MailMind couldn’t check how much went. \
             Undo puts back whatever did; sweep again for the rest. (ConnectionLost)
             """)
-        XCTAssertTrue(undoable, "some of it may be in the Trash, and Undo brings back whatever is")
+        XCTAssertEqual(undo, Undoable(name: "Sweep", group: "ug-sweep"),
+                       "some of it may be in the Trash, and Undo brings back whatever is")
     }
 
     /// A sweep the server stopped part way says how many went, that Undo brings them back, and to sweep again for
@@ -1134,7 +1195,7 @@ final class DeskModelTests: XCTestCase {
             Couldn’t reach the mail server, so the sweep stopped after 12. Undo brings them back; sweep again for the \
             rest. (ConnectionLost)
             """)
-        XCTAssertTrue(undoable)
+        XCTAssertEqual(undo, Undoable(name: "Sweep", group: "ug-sweep"))
         XCTAssertEqual(CurateModel.sweepStopped("ConnectionLost", moved: 1), """
             Couldn’t reach the mail server, so the sweep stopped after 1. Undo brings it back; sweep again for the rest. \
             (ConnectionLost)
@@ -1486,14 +1547,29 @@ final class DeskModelTests: XCTestCase {
         XCTAssertTrue(AttentionCommands.list(copies: [], stack: nil, model: model) { _ in }.isEmpty)
     }
 
+    /// The stack is the list the window shows, of one account or of every one; an Inbox is none.
+    func testTheStackIsTheListTheWindowShows() {
+        let app = MailApp(), desk = Desk()
+        XCTAssertNil(desk.stack, "no window yet")
+        desk.use(app, routes: routes)
+        for stack in VirtualFolder.allCases {
+            for account in [nil, Fixture.ada] {
+                app.place = .virtual(stack, account: account)
+                XCTAssertEqual(desk.stack, stack)
+            }
+        }
+        app.place = .folder(account: Fixture.ada, folder: "INBOX")
+        XCTAssertNil(desk.stack)
+        withExtendedLifetime(app) {}
+    }
+
     func testAMuteCommandMutesWhatWasChosen() async {
-        routes.answer("POST", "/api/mute", API.OnThread(ok: true, threadId: "t-1"))
         let model = AttentionModel(link: link, notices: notices)
 
         AttentionCommands.list(copies: [DeskFixture.grace], stack: nil, model: model) { _ in }[1].run()
 
         await deskEventually { self.said == "Muted" }
-        XCTAssertEqual(routes.sent("POST", "/api/mute").first?["key"], .number(102))
+        XCTAssertEqual(routes.commands, [.mute(rows: [DeskFixture.grace.alone])])
     }
 
     /// What the desk says of a refusal or a failure shows a refusal's mark, never the tick, as the mailbox's do: a rule
@@ -1538,14 +1614,16 @@ final class DeskModelTests: XCTestCase {
     }
 
     func testNoticesGoWhereTheWindowSaysThem() {
-        var heard: [String] = []
-        notices.relay = { text, undo, _ in heard.append("\(text), Undo \(undo ?? "none")") }
+        let snooze = Undoable(name: "Snooze", group: "command:1")
+        var heard: [String] = [], offered: [Undoable?] = []
+        notices.relay = { text, undo, _ in (heard, offered) = (heard + [text], offered + [undo]) }
 
-        notices.say("Snoozed", undo: "Snooze")
+        notices.say("Snoozed", undo: snooze)
         notices.say("Unsnoozed")
 
         XCTAssertNil(notices.shown)
-        XCTAssertEqual(heard, ["Snoozed, Undo Snooze", "Unsnoozed, Undo none"], "what Undo takes back, by name")
+        XCTAssertEqual(heard, ["Snoozed", "Unsnoozed"])
+        XCTAssertEqual(offered, [snooze, nil], "with what Undo takes back")
     }
 
     // MARK: Invites

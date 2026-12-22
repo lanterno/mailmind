@@ -6,12 +6,12 @@ import XCTest
 final class MessageWindowTests: XCTestCase {
     private func table(brief: BriefLine? = nil) async throws -> (MailApp, MailboxTableController) {
         let app = MailApp()
-        app.mailbox.wire = Fixture.server().wire
+        app.mailbox.standIn = Fixture.server()
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.openList()
         let list = try XCTUnwrap(app.list)
-        await until { list.copy(at: 0) != nil }
+        await until { list.row(at: 0) != nil }
         let look = RowLook(inks: RowInks.of(.day, light: .day, highContrast: false), measure: RowMeasure(.comfortable),
                            accounts: app.mailbox.accounts)
         let controller = MailboxTableController(list: list, mailbox: app.mailbox, look: look, sections: true)
@@ -96,7 +96,7 @@ final class MessageWindowTests: XCTestCase {
         XCTAssertFalse(TypingWatch.types(nil))
 
         let app = MailApp()
-        app.mailbox.wire = Fixture.server().wire
+        app.mailbox.standIn = Fixture.server()
         let copy = MailCopy(key: 3, folder: "INBOX", uid: 3, account: Fixture.ada)
         let window = MessageWindowVerbs(copy: copy, mailbox: app.mailbox, reader: ReaderModel(), routes: nil)
         XCTAssertFalse(MessageMenuVerbs(window: window, mailbox: app.mailbox).typing)

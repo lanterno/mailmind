@@ -1,76 +1,70 @@
 import Foundation
 import XCTest
 
-/// The routes as a test answers them: each path's answer written as JSON, and every call kept with its body.
-final class FakeRoutes: Routes, @unchecked Sendable {
+/// The core as the composer's tests stand in for it: a path answers JSON made from the body it was sent, or a refusal
+/// thrown.
+final class FakeRoutes: FakeCore, @unchecked Sendable {
     struct Call {
         let path: String
         let query: [String: String]
         let body: JSONValue
-        /// Sent with the person's leave to go over today's AI limit.
         let overLimit: Bool
     }
 
-    private let lock = NSLock()
-    private var answers: [String: @Sendable (JSONValue) throws -> String] = [:]
-    private var made: [Call] = []
-
-    /// What `path` answers: JSON made from the body it was sent, or thrown.
+    /// What `path` answers: JSON made from the body it was sent, or the problem thrown.
     func answer(_ path: String, _ make: @escaping @Sendable (JSONValue) throws -> String) {
-        lock.withLock { answers[path] = make }
+        for method in ["GET", "POST"] {
+            on(method, path) { asked in
+                do {
+                    return FakeCore.ok(Data(try make(Self.json(asked.body)).utf8))
+                } catch let problem as Problem {
+                    return CoreAnswer(problem)
+                } catch {
+                    return FakeCore.refused(500, "\(error)")
+                }
+            }
+        }
     }
 
     func answer(_ path: String, _ json: String) {
         answer(path) { _ in json }
     }
 
-    var calls: [Call] { lock.withLock { made } }
+    var calls: [Call] {
+        asked.map { Call(path: $0.path, query: $0.query, body: Self.json($0.body), overLimit: $0.overLimit) }
+    }
 
     func calls(to path: String) -> [Call] { calls.filter { $0.path == path } }
 
-    func get<R: GetRoute>(_ route: R.Type, _ query: KeyValuePairs<String, String?>) async throws -> R.Answer
-        where R.Answer: Decodable
-    {
-        var asked: [String: String] = [:]
-        for (name, value) in query { if let value { asked[name] = value } }
-        return try reply(R.path, asked, .null)
+    private static func json(_ body: Data) -> JSONValue {
+        (try? JSONDecoder().decode(JSONValue.self, from: body)) ?? .null
     }
 
-    func post<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer where R.Answer: Decodable {
-        let sent = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(body))
-        return try reply(R.path, [:], sent)
-    }
-
-    func postOverLimit<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer
-        where R.Answer: Decodable
-    {
-        let sent = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(body))
-        return try reply(R.path, [:], sent, overLimit: true)
-    }
-
-    private func reply<A: Decodable>(_ path: String, _ query: [String: String], _ body: JSONValue,
-                                     overLimit: Bool = false) throws -> A
-    {
-        let make = lock.withLock { () -> (@Sendable (JSONValue) throws -> String)? in
-            made.append(Call(path: path, query: query, body: body, overLimit: overLimit))
-            return answers[path]
-        }
-        guard let make else { throw FakeRoutes.problem(404, "Not found") }
-        return try JSONDecoder().decode(A.self, from: Data(try make(body).utf8))
-    }
-
-    /// A refusal as the core would send it.
+    /// A refusal as the core would send it, said by its title alone.
     static func problem(_ status: UInt16, _ title: String) -> Problem {
         Problem(CoreAnswer(status: status, contentType: "application/problem+json", headers: [],
                            body: Data(#"{"title": "\#(title)", "status": \#(status)}"#.utf8)))
     }
 
-    /// Today's AI limit reached, as the server says it: $15.25 spent of $15.
+    /// Today's AI limit reached, as the core says it: $15.25 spent of $15.
     static let overLimit = Problem(CoreAnswer(status: 402, contentType: "application/problem+json", headers: [], body: Data(#"""
         {"type": "/problems/over-limit", "title": "Over the daily AI limit", "status": 402,
          "detail": "today's AI spending has reached the daily limit", "over_limit": true,
          "spent_micros": 15250000, "limit_micros": 15000000}
         """#.utf8)))
+}
+
+extension CoreAnswer {
+    /// The answer a refusal is read from.
+    init(_ problem: Problem) {
+        var fields = problem.more
+        fields["type"] = .string(problem.type)
+        fields["title"] = .string(problem.title)
+        fields["status"] = .number(Double(problem.status))
+        fields["detail"] = problem.detail.map(JSONValue.string)
+        self.init(status: UInt16(problem.status), contentType: "application/problem+json", headers: [],
+                  body: try! JSONEncoder().encode(JSONValue.object(fields)))
+    }
 }
 
 extension JSONValue {

@@ -89,7 +89,7 @@ final class ReaderPictures: XCTestCase {
                            chosen: 4) { message(world, Mail.news) }
         }
         world.app.place = .folder(account: Fixture.ada, folder: "Trash")
-        await until { world.app.list?.copy(at: 2) != nil }
+        await until { world.app.list?.row(at: 2) != nil }
         for light in MeadowLight.allCases {
             try await draw("reader-\(light.rawValue)-1440-trash", light: light, width: 1440, world: world,
                            chosen: 2) { message(world, Mail.trashed) }
@@ -171,7 +171,7 @@ final class ReaderPictures: XCTestCase {
                            mine: world.mine, app: world.app)
     }
 
-    private func message(_ world: World, _ mail: (row: API.FolderRow, opened: API.MessageOpened)) -> some View {
+    private func message(_ world: World, _ mail: (row: MessageRow, opened: API.MessageOpened)) -> some View {
         MessageReader(core: world.core, copy: MailCopy(mail.row), opened: mail.opened, row: mail.row,
                       prefs: ReadingPrefs(nil), mine: world.mine, app: world.app)
     }
@@ -182,7 +182,7 @@ final class ReaderPictures: XCTestCase {
         let app: MailApp
         let desk: Desk
         let core: Core
-        let routes: PictureRoutes
+        let routes: FakeCore
         let thread: ConversationModel
         let mine: Set<String>
     }
@@ -196,33 +196,34 @@ final class ReaderPictures: XCTestCase {
                                                     .path(percentEncoded: false)))
         self.core = core
         let app = MailApp()
-        let rows = Mail.rows
-        let server = Fixture.server(rows: rows)
-        server.on("GET", API.Get.Messages.path) { asked in
-            let folder = asked.query["folder"] ?? "INBOX"
-            let items: [API.FolderRow] = switch folder {
-            case "Trash": rows.prefix(6).map { row in
-                var row = row
-                row.folder = "Trash"
-                row.action = ""
-                row.needsYou = false
-                return row
-            }
-            case "INBOX": rows
-            default: []
-            }
-            return FakeServer.ok(API.MessagesAnswer.folderListing(API.FolderListing(
-                account: asked.query["account"], folder: folder, grouped: false, hasMore: false, items: items,
-                offset: 0, ok: true, total: items.count)))
+        let trash = Mail.rows.prefix(6).map { row in
+            var row = row
+            (row.folder, row.action, row.needsYou) = ("Trash", "", false)
+            return row
         }
-        app.mailbox.wire = server.wire
+        let server = Fixture.server()
+        server.lists { list in
+            switch list {
+            case .inboxes: FakeCore.Listed(Mail.rows)
+            case .folder(_, "Trash", _, _): FakeCore.Listed(trash)
+            default: FakeCore.Listed([])
+            }
+        }
+        app.mailbox.standIn = server
         app.mailbox.composeTo = { _ in }
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         app.openList()
-        await until { app.list?.copy(at: 0) != nil }
+        await until { app.list?.row(at: 0) != nil }
 
-        let routes = PictureRoutes()
+        let routes = FakeCore()
+        routes.on("GET", API.Get.Thread.path, Mail.thread)
+        routes.on("GET", API.Get.MessageBody.path) { asked in
+            guard let key = Int(asked.query["key"] ?? ""), let body = Mail.body(key) else {
+                return FakeCore.refused(404, "Not found")
+            }
+            return FakeCore.ok(body)
+        }
         let thread = ConversationModel(routes: routes, account: Fixture.work, id: "t1", profile: { nil })
         await thread.load()
 
@@ -244,11 +245,11 @@ final class ReaderPictures: XCTestCase {
                       focus: Bool = false, scrolledToFoot: Bool = false, showDetails: Bool = false, measureLetter: Bool = false,
                       @ViewBuilder reader: () -> some View) async throws {
         let app = world.app
-        if let chosen, let row = app.list?.copy(at: chosen) { app.mailbox.chose([row]) } else { app.mailbox.chose([]) }
+        if let chosen, let row = app.list?.row(at: chosen) { app.mailbox.chose([row]) } else { app.mailbox.chose([]) }
         let shell = MeadowShell(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
         if focus { shell.toggleFocus() }
         let size = CGSize(width: width, height: 900)
-        let replyTo = app.list.flatMap { list in list.chosenPosition.flatMap { list.copy(at: $0) } }.map(MailCopy.init)
+        let replyTo = app.list.flatMap { list in list.chosenPosition.flatMap { list.row(at: $0) } }.map(MailCopy.init)
         let pane = VStack(spacing: 0) {
             MeadowPaneBar(app: app, mailbox: app.mailbox, message: chosen != nil,
                           writing: PaneWriting(replyTo: replyTo))
@@ -390,7 +391,7 @@ private enum Mail {
                                  + "stand, $48.00 in all, arriving Thursday.",
                              snippet: "Order #4521 · Total $48.00", bucket: "receipts/transactional", when: "Yesterday")
 
-    static let rows: [API.FolderRow] = [
+    static let rows: [MessageRow] = [
         renRow,
         row(2, from: "Mira Okafor", subject: "Re: Wayfinding concepts — round two", count: 4, action: "Due Tue",
             summary: "The board picked concept B. She wants larger floor numbers on the stair signs.",
@@ -400,33 +401,28 @@ private enum Mail {
         row(6, from: "Grace Hopper", subject: "Notes from the design review", when: "Mon"),
     ] + (8...20).map { row($0, from: "Sender \($0)", subject: "A fictional message \($0)", when: "Oct \($0)") }
 
-    static func row(_ key: Int, from: String, subject: String, account: String = Fixture.ada, count: Int? = nil,
+    static func row(_ key: Int, from: String, subject: String, account: String = Fixture.ada, count: UInt32? = nil,
                     action: String = "", attach: Bool = false, summary: String = "", snippet: String? = nil,
-                    bucket: String? = nil, when: String) -> API.FolderRow {
-        API.FolderRow(account: account, action: action, bucket: bucket, commitmentWorthy: false, count: count,
-                      flagged: false, folder: "INBOX", fromAddr: address(from), fromName: from, hasAttach: attach,
-                      isJunk: false, key: key, needsYou: !action.isEmpty, replyWorthy: !action.isEmpty,
-                      safeToFile: false, seen: true, sentTo: [], sentToMore: 0,
-                      snippet: snippet ?? summary, subject: subject, summary: summary,
-                      threadCount: count, threadId: count.map { _ in "t\(key)" }, ts: 1_793_620_800 - key * 600,
-                      uid: key, when: when)
+                    bucket: String? = nil, when: String) -> MessageRow {
+        var row = Fixture.row(key, account: account, attach: attach, count: count, needs: !action.isEmpty,
+                              action: action, summary: summary, from: from, subject: subject,
+                              date: 1_793_620_800 - Int64(key) * 600, when: when)
+        (row.snippet, row.bucket) = (snippet ?? summary, bucket)
+        return row
     }
 
-    static func address(_ name: String) -> String {
-        name.lowercased().replacingOccurrences(of: " ", with: ".") + "@example.test"
-    }
-
-    static func opened(_ row: API.FolderRow, to: String = Fixture.ada, html: Bool = false, body: String? = nil,
+    static func opened(_ row: MessageRow, to: String = Fixture.ada, html: Bool = false, body: String? = nil,
                        designed: Bool = false, attachments: [API.AttachmentPart] = [],
                        facts: API.SenderFacts? = nil, blocked: Int = 0,
                        invite: API.Invite? = nil) -> API.MessageOpened {
         API.MessageOpened(account: row.account, attachments: attachments, blockedCssUrls: 0, blockedImages: blocked,
-                          cc: "", date: row.when, designed: designed, folder: row.folder, fromAddr: row.fromAddr,
-                          fromName: row.fromName,
+                          cc: "", date: row.when, designed: designed, folder: row.folder,
+                          fromAddr: row.senderAddress, fromName: row.sender,
                           hasHtml: html || body != nil, html: body, imagesAllowed: false, invite: invite,
-                          invitePart: invite == nil ? nil : "2", key: row.key,
+                          invitePart: invite == nil ? nil : "2", key: Int(row.key),
                           messageId: "<m\(row.key)@example.test>", ok: true, replyTo: "", sender: facts,
-                          subject: row.subject, threadId: row.threadId, to: to, uid: row.uid)
+                          subject: row.subject, threadId: row.thread.isEmpty ? nil : row.thread, to: to,
+                          uid: Int(row.uid))
     }
 
     /// A receipt as a shop lays one out: a style sheet, a page of its own colour, a card 600 wide with a dark band,
@@ -456,11 +452,11 @@ private enum Mail {
         </td></tr></table>
         """
 
-    static let receipt: (row: API.FolderRow, opened: API.MessageOpened) = (shopRow, opened(
+    static let receipt: (row: MessageRow, opened: API.MessageOpened) = (shopRow, opened(
         shopRow, body: receiptHTML, designed: true, facts: API.SenderFacts(count: 6, firstAgo: "1y", replied: 0),
         blocked: 2))
 
-    static let invite: (row: API.FolderRow, opened: API.MessageOpened) = (clinicRow, opened(
+    static let invite: (row: MessageRow, opened: API.MessageOpened) = (clinicRow, opened(
         clinicRow, facts: API.SenderFacts(count: 1, replied: 0),
         invite: API.Invite(allDay: false, attendees: [], description: "", endIso: "2026-11-06T10:00:00", exdates: [],
                            location: "Sato Family Clinic, 2-14 Kichijoji", method: "REQUEST",
@@ -470,16 +466,16 @@ private enum Mail {
                            summary: "Check-up with Dr. Emi Sato", tzid: "", uid: "clinic-1@example.test",
                            when: "Thursday 6 November · 9:30 – 10:00 am")))
 
-    static let news: (row: API.FolderRow, opened: API.MessageOpened) = (newsRow, opened(
+    static let news: (row: MessageRow, opened: API.MessageOpened) = (newsRow, opened(
         newsRow, html: true, facts: API.SenderFacts(count: 24, firstAgo: "6mo", replied: 0), blocked: 3))
 
-    static let trashed: (row: API.FolderRow, opened: API.MessageOpened) = {
+    static let trashed: (row: MessageRow, opened: API.MessageOpened) = {
         var row = aoiRow
         row.folder = "Trash"
         return (row, opened(row, facts: API.SenderFacts(count: 88, firstAgo: "2y", replied: 40)))
     }()
 
-    static let aoi: (row: API.FolderRow, opened: API.MessageOpened) = (aoiRow, opened(
+    static let aoi: (row: MessageRow, opened: API.MessageOpened) = (aoiRow, opened(
         aoiRow, facts: API.SenderFacts(count: 88, firstAgo: "2y", replied: 40)))
 
     static let summary = API.Summary(
@@ -511,14 +507,26 @@ private enum Mail {
                           subject: "Harbor Library contract — signature needed", uid: 1, when: "11:42 am"),
     ], ok: true, replyKey: 1, threadId: "t1")
 
-    static let bodies: [Int: API.MessageOpened] = [
-        1: opened(renRow, to: Fixture.work, attachments: [
-            API.AttachmentPart(contentType: "application/pdf", filename: "Harbor-Library-agreement-v3.pdf",
-                               isInline: 0, partId: "2", size: 1_288_000, travels: true),
-            API.AttachmentPart(contentType: "application/pdf", filename: "Changes-from-v2.pdf", isInline: 0,
-                               partId: "3", size: 96_000, travels: true),
-        ], facts: API.SenderFacts(count: 41, firstAgo: "8mo", replied: 12)),
-    ]
+    /// Ren's latest, opened, with its two files.
+    static let latest = opened(renRow, to: Fixture.work, attachments: [
+        API.AttachmentPart(contentType: "application/pdf", filename: "Harbor-Library-agreement-v3.pdf",
+                           isInline: 0, partId: "2", size: 1_288_000, travels: true),
+        API.AttachmentPart(contentType: "application/pdf", filename: "Changes-from-v2.pdf", isInline: 0,
+                           partId: "3", size: 96_000, travels: true),
+    ], facts: API.SenderFacts(count: 41, firstAgo: "8mo", replied: 12))
+
+    /// The message `key` names, opened: a row's, or an earlier one of the conversation's.
+    static func body(_ key: Int) -> API.MessageOpened? {
+        if key == latest.key { return latest }
+        if let row = rows.first(where: { $0.key == key }) { return opened(row) }
+        return thread.items.first { $0.key == key }.map { member in
+            API.MessageOpened(
+                account: Fixture.work, attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "",
+                date: member.when, designed: false, folder: member.folder, fromAddr: member.fromAddr,
+                fromName: member.fromName, hasHtml: false, imagesAllowed: false, key: member.key, ok: true, replyTo: "",
+                subject: member.subject, to: Fixture.work, uid: member.uid)
+        }
+    }
 
     /// What each frame shows, by the sender its title names: the core's kind of document with the look written in.
     static func document(for title: String, light: MeadowLight) -> String {
@@ -556,46 +564,5 @@ private enum Mail {
         let answer = CoreAnswer(status: 200, contentType: "text/html; charset=utf-8", headers: [],
                                 body: Data((head + body).utf8))
         return String(decoding: FrameGuard.dressed(answer, look: look, html: html), as: UTF8.self)
-    }
-}
-
-/// The routes the pictures' conversation and reply read: the thread, and each message's body by its key.
-final class PictureRoutes: Routes, @unchecked Sendable {
-    func get<R: GetRoute>(_ route: R.Type, _ query: KeyValuePairs<String, String?>) async throws -> R.Answer
-        where R.Answer: Decodable
-    {
-        let key = query.first { $0.key == "key" }?.value.flatMap { $0 }.flatMap(Int.init)
-        let value: any Encodable
-        switch R.path {
-        case API.Get.Thread.path:
-            value = Mail.thread
-        case API.Get.MessageBody.path:
-            if let key, let body = Mail.bodies[key] {
-                value = body
-            } else if let key, let row = (Mail.rows + [Mail.trashed.row]).first(where: { $0.key == key }) {
-                value = Mail.opened(row)
-            } else if let key, let member = Mail.thread.items.first(where: { $0.key == key }) {
-                value = API.MessageOpened(
-                    account: Fixture.work, attachments: [], blockedCssUrls: 0, blockedImages: 0, cc: "",
-                    date: member.when, designed: false, folder: member.folder, fromAddr: member.fromAddr, fromName: member.fromName,
-                    hasHtml: false, imagesAllowed: false, key: member.key, ok: true, replyTo: "", subject: member.subject,
-                    to: Fixture.work, uid: member.uid)
-            } else {
-                throw FakeRoutes.problem(404, "Not found")
-            }
-        default:
-            throw FakeRoutes.problem(404, "Not found")
-        }
-        return try JSONDecoder().decode(R.Answer.self, from: JSONEncoder().encode(value))
-    }
-
-    func post<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer where R.Answer: Decodable {
-        throw FakeRoutes.problem(404, "Not found")
-    }
-
-    func postOverLimit<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer
-        where R.Answer: Decodable
-    {
-        throw FakeRoutes.problem(404, "Not found")
     }
 }

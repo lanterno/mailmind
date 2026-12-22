@@ -25,7 +25,7 @@ final class MenuKeysTests: XCTestCase {
         let app = MailApp()
         self.app = app
         let mailbox = app.mailbox
-        mailbox.wire = Fixture.server(rows: Array(Fixture.inbox.prefix(6))).wire
+        mailbox.standIn = Fixture.server(rows: Array(Fixture.inbox.prefix(6)))
         await mailbox.refresh()
         app.openList()
         XCTAssertEqual(app.place, .allInboxes)
@@ -72,10 +72,6 @@ final class MenuKeysTests: XCTestCase {
         return bar
     }
 
-    private final class Fired: @unchecked Sendable {
-        var titles: [String] = []
-    }
-
     /// The mail window as a test opens and closes it, and how often the menus opened it again.
     private final class Door {
         var open = false
@@ -101,13 +97,13 @@ final class MenuKeysTests: XCTestCase {
         let app = MailApp()
         self.app = app
         let mailbox = app.mailbox
-        mailbox.wire = Fixture.server(rows: Array(Fixture.inbox.prefix(6))).wire
+        mailbox.standIn = Fixture.server(rows: Array(Fixture.inbox.prefix(6)))
         await mailbox.refresh()
         mailbox.tab = .all
         app.place = .folder(account: Fixture.ada, folder: "INBOX")
         let list = try XCTUnwrap(app.list)
-        await until { list.copy(at: 0) != nil }
-        let copy = MailCopy(try XCTUnwrap(list.copy(at: 0)))
+        await until { list.row(at: 0) != nil }
+        let copy = MailCopy(try XCTUnwrap(list.row(at: 0)))
         mailbox.open(copy)
         let writing = MailWriting(replyTo: copy, draft: nil, current: nil)
         let door = Door()
@@ -165,7 +161,7 @@ final class MenuKeysTests: XCTestCase {
         let open = { self.bar(mailbox: mailbox, window: nil, writing: writing, door: doors) }
         XCTAssertEqual(titles("Window", in: open()), [])
         app.place = .folder(account: Fixture.ada, folder: "INBOX")
-        await until { app.list?.copy(at: 0) != nil }
+        await until { app.list?.row(at: 0) != nil }
         mailbox.open(copy)
         XCTAssertTrue(try enabled("Archive", in: open()))
         XCTAssertTrue(try enabled("Reply", in: open()))
@@ -183,7 +179,7 @@ final class MenuKeysTests: XCTestCase {
         let app = MailApp()
         self.app = app
         let mailbox = app.mailbox
-        mailbox.wire = Fixture.server(rows: Array(Fixture.inbox.prefix(6))).wire
+        mailbox.standIn = Fixture.server(rows: Array(Fixture.inbox.prefix(6)))
         await mailbox.refresh()
         // The window's desk, which hangs its hooks on the mailbox as the window opens.
         let desk = Desk()
@@ -202,17 +198,17 @@ final class MenuKeysTests: XCTestCase {
             let bar = bar(mailbox: handed, window: nil, writing: nil, door: doors)
             // The window opens, and the keys come before SwiftUI draws the menus again.
             status.mailWindows = 1
-            let fired = Fired()
+            let fired = Locked<[String]>([])
             let token = NotificationCenter.default.addObserver(forName: NSMenu.didSendActionNotification, object: nil,
                                                                queue: nil) { note in
-                if let item = note.userInfo?["MenuItem"] as? NSMenuItem { fired.titles.append(item.title) }
+                if let item = note.userInfo?["MenuItem"] as? NSMenuItem { fired.change { $0.append(item.title) } }
             }
             _ = bar.performKeyEquivalent(with: try RealKeys.event(k, .maskCommand))
             _ = bar.performKeyEquivalent(with: try RealKeys.event(f, .maskCommand))
             _ = bar.performKeyEquivalent(with: try RealKeys.event(b, [.maskAlternate, .maskCommand]))
             NotificationCenter.default.removeObserver(token)
             let said = handed == nil ? "drawn as MailMind opens" : "drawn with the window closed"
-            XCTAssertEqual(fired.titles, ["Command Palette…", "Search", "Today’s Brief"], said)
+            XCTAssertEqual(fired.value, ["Command Palette…", "Search", "Today’s Brief"], said)
             XCTAssertTrue(mailbox.paletteOpen, "\(said): the palette opens over the window open")
             XCTAssertTrue(mailbox.searchFocus, said)
             XCTAssertEqual(app.place, .desk(.brief), "\(said): the brief opens in the window open")
@@ -230,27 +226,27 @@ final class MenuKeysTests: XCTestCase {
     /// The items `event` fires in a menu bar `make` draws afresh, by their titles.
     private func fired(_ event: NSEvent, in make: () -> NSMenu) -> [String] {
         let bar = make()
-        let fired = Fired()
+        let fired = Locked<[String]>([])
         let token = NotificationCenter.default.addObserver(forName: NSMenu.didSendActionNotification, object: nil,
                                                            queue: nil) { note in
-            if let item = note.userInfo?["MenuItem"] as? NSMenuItem { fired.titles.append(item.title) }
+            if let item = note.userInfo?["MenuItem"] as? NSMenuItem { fired.change { $0.append(item.title) } }
         }
         defer { NotificationCenter.default.removeObserver(token) }
         _ = bar.performKeyEquivalent(with: event)
-        return fired.titles
+        return fired.value
     }
 
     func testEachKeyFiresItsOwnItemInTheMailWindowAndAMessagesWindow() async throws {
         let app = MailApp()
         self.app = app
         let mailbox = app.mailbox
-        mailbox.wire = Fixture.server(rows: Array(Fixture.inbox.prefix(6))).wire
+        mailbox.standIn = Fixture.server(rows: Array(Fixture.inbox.prefix(6)))
         await mailbox.refresh()
         mailbox.tab = .all
         app.openList()
         let list = try XCTUnwrap(app.list)
-        await until { list.copy(at: 0) != nil }
-        let copy = MailCopy(try XCTUnwrap(list.copy(at: 0)))
+        await until { list.row(at: 0) != nil }
+        let copy = MailCopy(try XCTUnwrap(list.row(at: 0)))
         mailbox.open(copy)
         let writing = MailWriting(replyTo: copy, draft: nil, current: nil)
         let verbs = MessageWindowVerbs(copy: copy, mailbox: mailbox, reader: ReaderModel(), routes: nil)
@@ -315,25 +311,6 @@ final class MenuKeysTests: XCTestCase {
 
     // MARK: The window AppKit says is key
 
-    /// The keys a request's body names, wherever in it.
-    private static func keys(_ value: JSONValue) -> [Int] {
-        switch value {
-        case .object(let fields):
-            var found: [Int] = []
-            if case .number(let key)? = fields["key"] { found.append(Int(key)) }
-            return found + fields.filter { $0.key != "key" }.values.flatMap(keys)
-        case .array(let items):
-            return items.flatMap(keys)
-        default:
-            return []
-        }
-    }
-
-    /// The keys each request to `path` named.
-    private static func keys(_ server: FakeServer, _ path: String) -> [Int] {
-        server.asked(path).flatMap { keys((try? JSONDecoder().decode(JSONValue.self, from: $0.body)) ?? .null) }
-    }
-
     private static func content(_ shows: KeyWindow.Shows?, _ tracker: KeyWindow) -> AnyView {
         AnyView(Color.clear.frame(width: 240, height: 120).keyWindowShows(shows, in: tracker))
     }
@@ -356,11 +333,10 @@ final class MenuKeysTests: XCTestCase {
     /// window's, whatever SwiftUI still hands on.
     func testTheMessageMenuActsOnTheKeyMessageWindowsMessage() async throws {
         let server = OpenedMessageVerbsTests.server()
-        server.on("POST", API.Post.Mute.path, API.OnThread(ok: true, threadId: "t90"))
         let app = MailApp()
         self.app = app
         let mailbox = app.mailbox
-        mailbox.wire = server.wire
+        mailbox.standIn = server
         await mailbox.refresh()
         let copy = OpenedMessageVerbsTests.away
         let reader = ReaderModel()
@@ -371,7 +347,9 @@ final class MenuKeysTests: XCTestCase {
 
         let center = NotificationCenter()
         let tracker = KeyWindow(center: center)
-        var verbs = MessageWindowVerbs(copy: copy, mailbox: mailbox, reader: reader, routes: server.wire)
+        var verbs = MessageWindowVerbs(copy: copy, mailbox: mailbox, reader: reader, routes: server)
+        // As the window reads it as it opens: unread, and starred.
+        await verbs.reread()
         let (window, host) = tagged(.message(verbs), tracker)
         defer { window.close() }
         center.post(name: NSWindow.didBecomeKeyNotification, object: window)
@@ -380,7 +358,7 @@ final class MenuKeysTests: XCTestCase {
         let menus = { self.bar(mailbox: mailbox, window: nil, writing: stale, keyWindow: tracker) }
         // A fresh window over the same message, once a verb has sent the last one's away.
         func again() async {
-            verbs = MessageWindowVerbs(copy: copy, mailbox: mailbox, reader: reader, routes: server.wire)
+            verbs = MessageWindowVerbs(copy: copy, mailbox: mailbox, reader: reader, routes: server)
             host.rootView = Self.content(.message(verbs), tracker)
             host.layoutSubtreeIfNeeded()
             await until { tracker.message === verbs }
@@ -397,15 +375,12 @@ final class MenuKeysTests: XCTestCase {
         XCTAssertEqual(fired(try RealKeys.event(f, [.maskShift, .maskCommand]), in: menus), ["Forward"])
 
         // Mark, Star and Reply Later ask the server about it, and leave it in the window.
-        XCTAssertEqual(fired(try RealKeys.event(u, [.maskShift, .maskCommand]), in: menus).count, 1)
-        await until { !server.asked(API.Post.Seen.path).isEmpty }
-        XCTAssertEqual(Self.keys(server, API.Post.Seen.path), [copy.key])
-        XCTAssertEqual(fired(try RealKeys.event(l, [.maskShift, .maskCommand]), in: menus).count, 1)
-        await until { !server.asked(API.Post.Flag.path).isEmpty }
-        XCTAssertEqual(Self.keys(server, API.Post.Flag.path), [copy.key])
+        XCTAssertEqual(fired(try RealKeys.event(u, [.maskShift, .maskCommand]), in: menus), ["Mark as Read"])
+        await until { server.commands.count == 1 }
+        XCTAssertEqual(fired(try RealKeys.event(l, [.maskShift, .maskCommand]), in: menus), ["Unstar"])
+        await until { server.commands.count == 2 }
         XCTAssertEqual(fired(try RealKeys.event(l, [.maskControl, .maskCommand]), in: menus), ["Reply Later"])
-        await until { !server.asked(API.Post.Replylater.path).isEmpty }
-        XCTAssertEqual(Self.keys(server, API.Post.Replylater.path), [copy.key])
+        await until { server.commands.count == 3 }
 
         // Move To… asks where, over the window.
         XCTAssertEqual(fired(try RealKeys.event(m, [.maskShift, .maskCommand]), in: menus), ["Move To…"])
@@ -416,18 +391,15 @@ final class MenuKeysTests: XCTestCase {
         // Delete, with the server asked behind.
         XCTAssertEqual(fired(try RealKeys.event(a, [.maskControl, .maskCommand]), in: menus), ["Archive"])
         await until { verbs.left }
-        await until { !server.asked(API.Post.Archive.path).isEmpty }
-        XCTAssertEqual(Self.keys(server, API.Post.Archive.path), [copy.key])
+        await until { server.commands.count == 4 }
         await again()
         XCTAssertEqual(fired(try RealKeys.event(delete, .maskCommand), in: menus), ["Delete"])
         await until { verbs.left }
-        await until { !server.asked(API.Post.Trash.path).isEmpty }
-        XCTAssertEqual(Self.keys(server, API.Post.Trash.path), [copy.key])
+        await until { server.commands.count == 5 }
         await again()
         XCTAssertEqual(fired(try RealKeys.event(m, [.maskControl, .maskCommand]), in: menus), ["Mute Thread"])
         await until { verbs.left }
-        await until { !server.asked(API.Post.Mute.path).isEmpty }
-        XCTAssertEqual(Self.keys(server, API.Post.Mute.path), [copy.key])
+        await until { server.commands.count == 6 }
         await again()
         let snooze = try XCTUnwrap(menus().item(withTitle: "Message")?.submenu?.item(withTitle: "Snooze")?.submenu)
         snooze.update()
@@ -435,8 +407,13 @@ final class MenuKeysTests: XCTestCase {
                                   "\(snooze.items.map(\.title))")
         snooze.performActionForItem(at: first)
         await until { verbs.left }
-        await until { !server.asked(API.Post.Snooze.path).isEmpty }
-        XCTAssertEqual(Self.keys(server, API.Post.Snooze.path), [copy.key])
+        await until { server.commands.count == 7 }
+        let rows = [copy.alone]
+        XCTAssertEqual(server.commands, [
+            .flag(flag: .seen, on: true, rows: rows), .flag(flag: .flagged, on: false, rows: rows),
+            .replyLater(on: true, rows: rows), .file(verb: .archive, rows: rows), .file(verb: .trash, rows: rows),
+            .mute(rows: rows), .snooze(rows: rows, when: .preset(.laterToday)),
+        ], "each on the window's message alone")
 
         // The mail window key again: the menus act on its mailbox, though SwiftUI hands on the message window still.
         await again()
@@ -491,7 +468,7 @@ final class MenuKeysTests: XCTestCase {
         let app = MailApp()
         self.app = app
         let mailbox = app.mailbox
-        mailbox.wire = Fixture.server().wire
+        mailbox.standIn = Fixture.server()
         await mailbox.refresh()
         let door = Door()
         let doors = MailWindowDoor(isOpen: { door.open }, mailbox: { mailbox }, reopen: { door.reopened += 1 })

@@ -3,36 +3,45 @@ import Foundation
 import SwiftUI
 import XCTest
 
-/// The core's stand-in for the desk's models: each route answers what a test scripted for it, and every request is
-/// kept, so a test reads what was sent as the server would. A route nothing was scripted for answers the 404 the
-/// server's router does. Answers go through the same decoding and problem reading as `Core`'s.
-final class DeskRoutes: RouteCaller, @unchecked Sendable {
+/// The core as the desk's tests stand in for it: a route answers each thing said for it in turn, the last one from then
+/// on, and can be kept from answering for a while.
+final class DeskRoutes: FakeCore, @unchecked Sendable {
+    /// A request, its body as JSON.
     struct Sent: Equatable {
         let method: String
         let path: String
         let query: [String: String]
         let body: JSONValue?
-        /// Sent with the person's leave to go over today's AI limit.
         let overLimit: Bool
+
+        /// A field of what was posted.
+        subscript(_ field: String) -> JSONValue? { body?[field] }
     }
 
-    private let lock = NSLock()
-    private var answers: [String: [CoreAnswer]] = [:]
-    private var log: [Sent] = []
+    private let answers = Locked<[String: [CoreAnswer]]>([:])
+    private let held = Locked<Set<String>>([])
 
-    /// What `method path` answers next: each scripted answer once, the last one from then on.
+    /// What `method path` answers next: each answer said once, the last one from then on.
     func answer(_ method: String, _ path: String, status: UInt16 = 200, json: String) {
-        let answer = CoreAnswer(status: status, contentType: status < 300 ? "application/json" : "application/problem+json",
-                                headers: [], body: Data(json.utf8))
-        lock.withLock { answers["\(method) \(path)", default: []].append(answer) }
+        let route = "\(method) \(path)"
+        let type = status < 300 ? "application/json" : "application/problem+json"
+        answers.change {
+            $0[route, default: []].append(CoreAnswer(status: status, contentType: type, headers: [], body: Data(json.utf8)))
+        }
+        on(method, path) { [answers, held] _ in
+            let next = answers.change { said in
+                said[route]!.count > 1 ? said[route]!.removeFirst() : said[route]![0]
+            }
+            while held.value.contains(route) { try? await Task.sleep(for: .milliseconds(5)) }
+            return next
+        }
     }
 
     func answer<T: Encodable>(_ method: String, _ path: String, _ value: T) {
-        let json = String(decoding: try! JSONEncoder().encode(value), as: UTF8.self)
-        answer(method, path, json: json)
+        answer(method, path, json: String(decoding: try! JSONEncoder().encode(value), as: UTF8.self))
     }
 
-    /// A refusal as the server words one: its problem document.
+    /// A refusal as the core words one: its problem document.
     func refuse(_ method: String, _ path: String, status: UInt16, type: String = "refused", detail: String,
                 more: String = "") {
         answer(method, path, status: status, json: """
@@ -40,7 +49,12 @@ final class DeskRoutes: RouteCaller, @unchecked Sendable {
             """)
     }
 
-    var sent: [Sent] { lock.withLock { log } }
+    var sent: [Sent] {
+        asked.map {
+            Sent(method: $0.method, path: $0.path, query: $0.query,
+                 body: try? JSONDecoder().decode(JSONValue.self, from: $0.body), overLimit: $0.overLimit)
+        }
+    }
 
     func sent(_ method: String, _ path: String) -> [Sent] {
         sent.filter { $0.method == method && $0.path == path }
@@ -48,81 +62,9 @@ final class DeskRoutes: RouteCaller, @unchecked Sendable {
 
     /// Keep `method path`'s answers back until `release`, as a slow server does: a request is sent at once and waits
     /// for its answer.
-    func hold(_ method: String, _ path: String) {
-        lock.withLock { _ = held.insert("\(method) \(path)") }
-    }
+    func hold(_ method: String, _ path: String) { held.change { $0.insert("\(method) \(path)") } }
 
-    func release(_ method: String, _ path: String) {
-        lock.withLock { _ = held.remove("\(method) \(path)") }
-    }
-
-    private var held: Set<String> = []
-
-    private func waitWhileHeld(_ method: String, _ path: String) async {
-        while lock.withLock({ held.contains("\(method) \(path)") }) {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-    }
-
-    // MARK: RouteCaller
-
-    func get<R: GetRoute>(_ route: R.Type, _ query: KeyValuePairs<String, String?>) async throws -> R.Answer
-        where R.Answer: Decodable
-    {
-        let answer = reply("GET", R.path, query, nil)
-        await waitWhileHeld("GET", R.path)
-        return try Core.decoded(R.Answer.self, from: answer)
-    }
-
-    func post<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer where R.Answer: Decodable {
-        let sent = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(body))
-        let answer = reply("POST", R.path, [:], sent)
-        await waitWhileHeld("POST", R.path)
-        return try Core.decoded(R.Answer.self, from: answer)
-    }
-
-    func postOverLimit<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer
-        where R.Answer: Decodable
-    {
-        let sent = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(body))
-        return try Core.decoded(R.Answer.self, from: reply("POST", R.path, [:], sent, overLimit: true))
-    }
-
-    func document<R: GetRoute>(_ route: R.Type, _ query: KeyValuePairs<String, String?>) async throws -> NotJSON
-        where R.Answer == NotJSON
-    {
-        let answer = reply("GET", R.path, query, nil)
-        guard (200..<300).contains(answer.status) else { throw Problem(answer) }
-        return NotJSON(data: answer.body, contentType: answer.contentType)
-    }
-
-    private func reply(_ method: String, _ path: String, _ query: KeyValuePairs<String, String?>, _ body: JSONValue?,
-                       overLimit: Bool = false) -> CoreAnswer
-    {
-        var named: [String: String] = [:]
-        for (key, value) in query { if let value { named[key] = value } }
-        return lock.withLock {
-            log.append(Sent(method: method, path: path, query: named, body: body, overLimit: overLimit))
-            let key = "\(method) \(path)"
-            guard var queue = answers[key], let next = queue.first else {
-                return CoreAnswer(status: 404, contentType: "application/problem+json", headers: [], body: Data(
-                    #"{"type": "/problems/not-found", "title": "Not Found", "status": 404, "detail": "nothing scripted"}"#.utf8))
-            }
-            if queue.count > 1 {
-                queue.removeFirst()
-                answers[key] = queue
-            }
-            return next
-        }
-    }
-}
-
-extension DeskRoutes.Sent {
-    /// A field of what was posted.
-    subscript(_ field: String) -> JSONValue? {
-        if case .object(let object)? = body { return object[field] }
-        return nil
-    }
+    func release(_ method: String, _ path: String) { held.change { $0.remove("\(method) \(path)") } }
 }
 
 /// Wait, a little at a time, until `done` holds or a few seconds pass.
@@ -173,8 +115,8 @@ enum DeskScreens {
 
 /// Fictional mail and what Claude might say of it: every address at example.test.
 enum DeskFixture {
-    static let ada = MailCopy.named(key: 101, folder: "INBOX", uid: 11, account: "ada@example.test")
-    static let grace = MailCopy.named(key: 102, folder: "INBOX", uid: 12, account: "ada@example.test")
+    static let ada = MailCopy(key: 101, folder: "INBOX", uid: 11, account: "ada@example.test")
+    static let grace = MailCopy(key: 102, folder: "INBOX", uid: 12, account: "ada@example.test")
 
     static let summary = API.Summary(
         account: "ada@example.test", action: "Send Grace the Q3 figures by Friday", cached: false,
@@ -356,5 +298,4 @@ enum DeskFixture {
                                            API.MailFilter(id: "f2", q: "subject:receipt", read: true, star: false)],
                                  keepDomains: ["school.example.test"], keepSenders: ["grace@example.test"])
 
-    static let undoneAnswer = #"{"ok": true, "remaining": 0, "label": "Snoozed"}"#
 }
