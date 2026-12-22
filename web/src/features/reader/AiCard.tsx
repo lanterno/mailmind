@@ -1,11 +1,12 @@
 // A summary above the mail: the one ingest already wrote, shown at once with no AI call, or the deeper one you ask for.
 import { ApiError, post } from "../../lib/api/client";
 import type { PostAnswers } from "../../lib/api/types";
+import type { RowName } from "../../lib/contract";
 import { createStore } from "../../lib/store";
 import { askOverLimit } from "../../lib/overLimit";
 import { Icon } from "../../lib/ui/Icon";
 import { SetUpAi } from "../../lib/ui/SetUpAi";
-import type { OneTarget, Row } from "../mailbox";
+import type { Row } from "../mailbox";
 
 type Summary = PostAnswers["/api/ai/summarize"];
 type Card = { kind: "loading" } | { kind: "error"; error: string; off?: boolean } | { kind: "done"; d: Summary };
@@ -13,10 +14,12 @@ type Card = { kind: "loading" } | { kind: "error"; error: string; off?: boolean 
 const cards = createStore<{ key: string; card: Card } | null>(null);
 const inFlight = new Set<string>();
 
-const keyOf = (t: OneTarget) => JSON.stringify(t);
+// What is read: a conversation, whichever of its messages is at hand, else the message.
+const readOf = (about: RowName) => about.conversation ?? about.copy;
+const keyOf = (about: RowName) => JSON.stringify(readOf(about));
 
-export async function summarize(target: OneTarget, force = false) {
-  const key = keyOf(target);
+export async function summarize(about: RowName, force = false) {
+  const key = keyOf(about);
   if (inFlight.has(key)) return;   // a second i asks nothing more of the AI
   inFlight.add(key);
   const show = (card: Card) => {
@@ -24,7 +27,7 @@ export async function summarize(target: OneTarget, force = false) {
   };
   show({ kind: "loading" });
   try {
-    const d = await post("/api/ai/summarize", force ? { ...target, force: true } : target, { askOverLimit });
+    const d = await post("/api/ai/summarize", force ? { ...readOf(about), force: true } : readOf(about), { askOverLimit });
     show({ kind: "done", d });
   } catch (e) {
     show({ kind: "error", error: e instanceof ApiError ? e.message : String(e), off: e instanceof ApiError && e.aiOff });
@@ -33,11 +36,11 @@ export async function summarize(target: OneTarget, force = false) {
   }
 }
 
-export function AiCard({ target, row }: { target: OneTarget | null; row: Row | undefined }) {
+export function AiCard({ about, row }: { about: RowName | null; row: Row | undefined }) {
   const state = cards.useValue();
-  const shown = target && state?.key === keyOf(target) ? state.card : null;
+  const shown = about && state?.key === keyOf(about) ? state.card : null;
   const rerun = (force = true) => {
-    if (target) void summarize(target, force);
+    if (about) void summarize(about, force);
   };
   const heading = <span className="ai-mark"><Icon name="wind" />Summary</span>;
   if (!shown) {

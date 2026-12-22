@@ -12,51 +12,41 @@
 // person) all open the list again at that window, at its places now. An Inbox tab is a view of its own (`only`), which
 // holds the copy open in the reader where it stands (`keep`), as a search does (`holdsOpen`).
 //
-// A batch and its rows are the contract's (`ViewBatch`, `MessageRow`, from lib/core.ts), as every shell's list takes them.
+// Which list it is (`MailList`), a batch and its rows (`ViewBatch`, `MessageRow`) are the contract's, as every shell's list
+// has them.
 import { post, refusalOf } from "../../lib/api/client";
-import type { PostAnswers, PostBodies, SearchScope, ViewBrief, ViewTab, ViewTabCounts } from "../../lib/api/types";
-import { copyOf, type Copy } from "../../lib/copy";
-import type { RowRange, ViewBatch } from "../../lib/core";
+import type { LeftOut, MailList, RowName, RowRange, RowsShown, TabCounts, ViewAnswer, ViewBatch } from "../../lib/contract";
+import { moment } from "./ahead";
 import { fromView, type Row } from "./rows";
-
-type Batch = ViewBatch;
-type Opened = PostAnswers["/api/view/open"];
-
-// Which list: one account's folder, or every account's Inbox, as one row a conversation when grouped, and the Inbox tab it
-// is held to, if any; a view that isn't a folder, of one account or (with none) every account; what a search finds, as
-// `/api/search` reads it; or one of the brief's lists, a topic by its label.
-export type HeldList = (
-  | { list: "folder"; account: string; folder: string }
-  | { list: "inboxes" }
-  | { list: "snoozed" | "muted" | "waiting" | "replylater"; account?: string }
-  | { list: "search"; q: string; scope: SearchScope; account: string; thread?: string; lane?: string }
-  | { list: "brief"; brief: ViewBrief; label?: string }
-) & { grouped: boolean; only?: ViewTab };
 
 // Whether a list is in the order its mail came, newest first, which the list may mark by day (`inDaySections`): a search
 // and the brief's lists are in an order of their own, so their rows say no day.
-export const byDate = (list: HeldList) => list.list !== "search" && list.list !== "brief";
+export const byDate = (list: MailList) => !["search", "needs_you", "safe_to_file", "topic"].includes(list.kind);
 
-// A window of a list: the rows it shows, `count` of them from `first`.
-export interface Shown { first: number; count: number }
-
-// What the page holds of a view: the rows from `first`, `count` of them, each with its place in the list (`Row.at`), but
-// any the page took off it since (filed); the window it was last served for (`asked`); the list's total, how many each tab
-// holds where it is one, how its folder's sync went as it opened, and whether its rows say their day (`byDate`).
+// What the page holds of a view: the rows from `first`, each with its place in the list (`Row.at`); the window it was last
+// served for (`asked`); when the list was read, as `moment` counts it, which what is shown ahead of it goes by (ahead.ts);
+// the list's total, how many each tab holds where it is one, what it leaves out of what is put aside, how its folder's sync
+// went as it opened, and whether its rows say their day (`byDate`).
 export interface Held {
   view: number;
   dated?: boolean;      // true where it says none
   first: number;
-  count: number;
-  asked: Shown;
+  asked: RowsShown;
+  read: number;
   total: number;
   rows: Row[];
-  counts: ViewTabCounts | null;
+  counts: TabCounts | null;
+  leavesOut: LeftOut;
   syncing: boolean;
   syncFailed: boolean;
   catchingUp: boolean;
   error?: string;       // a search the index can't read: the server's words, shown where its results would be
 }
+type Sync = Pick<Held, "syncing" | "syncFailed" | "catchingUp">;
+export const QUIET: Sync = { syncing: false, syncFailed: false, catchingUp: false };
+
+// Where the rows a list holds end: the place after the last.
+export const endOf = (list: Held) => list.first + list.rows.length;
 
 // The views this page holds, by the list each is of, oldest first. Past `KEPT`, the oldest is let go.
 const KEPT = 8;
@@ -66,12 +56,7 @@ const views = new Map<string, number>();
 const onTheWay = new Map<number, number>();
 const closing = new Set<number>();
 
-export const keyOf = (list: HeldList) => JSON.stringify(list);
-
-// The copy open in the reader, and the conversation it is read in where it is open as one: a tab holds that one's row,
-// whichever of its messages the row shows.
-export interface Kept extends Copy { account?: string; thread?: string }
-const keepOf = (kept: Kept) => ({ ...copyOf(kept), ...(kept.thread ? { account: kept.account, thread: kept.thread } : {}) });
+export const keyOf = (list: MailList) => JSON.stringify(list);
 
 function letGo(view: number) {
   if (onTheWay.has(view)) closing.add(view);
@@ -97,45 +82,32 @@ const placed = (dated: boolean) => (range: RowRange) =>
 // the rows it sent added. A batch from a change its view heard (`moved`) carries the rows the page holds that the list
 // still holds as they were to their new places, and lets go of the rest. Null when the page would lack a row of that range,
 // held neither before nor sent now, or a change moves rows the page never held: the view and the page no longer line up.
-// A row the page took off itself (filed) stays off, wherever the view moves its place.
-export function taken(was: Held, batch: Batch | null | undefined, asked: Shown): Held | null {
+export function taken(was: Held, batch: ViewBatch | null, asked: RowsShown): Held | null {
   if (!batch) return { ...was, asked };
-  const first = batch.held_first, end = first + batch.held_count;
-  const sent = batch.ranges.flatMap(placed(was.dated ?? true));
-  const has = new Set(sent.map((r) => r.at));
-  let kept: Row[];
+  const { held_first: first, held_count: count } = batch;
+  let kept = was.rows;
   if (batch.moved) {
-    const at = new Map(was.rows.map((r) => [r.at!, r]));
-    kept = [];
-    for (const run of batch.moved) {
-      if (run.from < was.first || run.from + run.count > was.first + was.count) return null;
-      for (let i = 0; i < run.count; i++) {
-        has.add(run.to + i);
-        const row = at.get(run.from + i);
-        if (row) kept.push({ ...row, at: run.to + i });
-      }
-    }
-    for (let place = first; place < end; place++) if (!has.has(place)) return null;
-  } else {
-    for (let place = first; place < end; place++) if ((place < was.first || place >= was.first + was.count) && !has.has(place)) return null;
-    kept = was.rows;
+    if (batch.moved.some((run) => run.from < was.first || run.from + run.count > endOf(was))) return null;
+    kept = batch.moved.flatMap(({ from, to, count: n }) => was.rows.slice(from - was.first, from - was.first + n).map((row, i) => ({ ...row, at: to + i })));
   }
-  const rows = [...kept.filter((r) => r.at! >= first && r.at! < end), ...sent].sort((a, b) => a.at! - b.at!);
-  return { ...was, first, count: end - first, asked, total: batch.total, rows };
+  const at = new Map([...kept, ...batch.ranges.flatMap(placed(was.dated ?? true))].map((row) => [row.at!, row]));
+  const rows = Array.from({ length: count }, (_, i) => at.get(first + i)).filter((row) => row !== undefined);
+  return rows.length < count ? null : { ...was, first, asked, total: batch.total, rows };
 }
 
-// The list opened afresh at the window `asked`: a new view, and the one this list had let go. `kept` is the copy open in
+// The list opened afresh at the window `asked`: a new view, and the one this list had let go. `kept` is the row open in
 // the reader, which a tab holds where it stands. `wanted` says, as the answer comes, whether the page still shows what
 // it brings: a list read again twice at once shows only the open asked last, whichever answers first, so an open no
 // longer wanted lets its own view go, and leaves the one the page shows open.
-export async function openHeld(list: HeldList, kept: Kept | null, asked: Shown, wanted: () => boolean = () => true): Promise<Held> {
-  const body: PostBodies["/api/view/open"] = { ...list, ...(list.only && kept ? { keep: keepOf(kept) } : {}), ...asked };
-  const a: Opened = await post("/api/view/open", body);
+export async function openHeld(list: MailList, kept: RowName | null, asked: RowsShown, wanted: () => boolean = () => true): Promise<Held> {
+  const read = moment();
+  const a = await post("/api/view/open", { list, ...(tabOf(list) && kept ? { keep: kept } : {}), shown: asked });
   if (wanted()) keep(keyOf(list), a.view);
   else letGo(a.view);
   const empty: Held = {
-    view: a.view, dated: byDate(list), first: 0, count: 0, asked, total: a.total, rows: [], counts: a.counts ?? null,
-    syncing: Boolean(a.syncing), syncFailed: Boolean(a.sync_failed), catchingUp: Boolean(a.catching_up),
+    view: a.view, dated: byDate(list), first: 0, asked, read, total: a.batch.total, rows: [], counts: a.counts ?? null,
+    leavesOut: a.leaves_out,
+    syncing: a.sync === "syncing", syncFailed: a.sync === "failed", catchingUp: a.sync === "catching_up",
   };
   return taken(empty, a.batch, asked) ?? empty;
 }
@@ -164,19 +136,20 @@ async function orGone<T>(view: number, asking: () => Promise<T>): Promise<T | ty
   }
 }
 
-// The batch `view` sends for the window from `first`, `count` rows: null where the page lacks none of what it is to hold.
-export async function windowOf(view: number, first: number, count: number): Promise<Batch | null | typeof GONE> {
-  const a = await orGone(view, () => post("/api/view/visible", { view, first, count }));
-  return a === GONE ? GONE : a.batch ?? null;
+// The batch `view` sends for the window `shown`: null where the page lacks none of what it is to hold.
+export async function windowOf(view: number, shown: RowsShown): Promise<ViewBatch | null | typeof GONE> {
+  const a = await orGone(view, () => post("/api/view/show", { view, shown }));
+  return a === GONE ? GONE : a.batch;
 }
 
-// Whether a list holds the copy open in the reader where it stands as it hears a change, though it no longer fits: the
-// Inbox's tabs, and a search, whose `is:unread` would else let go of each message as it is read.
-export const holdsOpen = (list: HeldList) => Boolean(list.only) || list.list === "search";
+const tabOf = (list: MailList) => ("only" in list ? list.only : undefined);
 
-// What moved of the rows the page holds once `view` heard its list change (null where nothing did), and how many rows each
-// tab holds now where it is one. `kept` is the copy open in the reader now, which a tab holds where it stands.
-export async function changesOf(view: number, kept: Kept | null = null): Promise<{ batch: Batch | null; counts: ViewTabCounts | null } | typeof GONE> {
-  const a = await orGone(view, () => post("/api/view/changed", { view, ...(kept ? { keep: keepOf(kept) } : {}) }));
-  return a === GONE ? GONE : { batch: a.batch ?? null, counts: a.counts ?? null };
+// Whether a list holds the row open in the reader where it stands as it hears a change, though it no longer fits: the
+// Inbox's tabs, and a search, whose `is:unread` would else let go of each message as it is read.
+export const holdsOpen = (list: MailList) => Boolean(tabOf(list)) || list.kind === "search";
+
+// What moved of the rows the page holds once `view` heard its list change (no batch where nothing did), and how many rows
+// each tab holds now where it is one. `kept` is the row open in the reader now, which a tab holds where it stands.
+export async function changesOf(view: number, kept: RowName | null = null): Promise<ViewAnswer | typeof GONE> {
+  return orGone(view, () => post("/api/view/hear", { view, ...(kept ? { keep: kept } : {}) }));
 }

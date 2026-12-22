@@ -2,7 +2,7 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import { EMPTY } from "../lib/emptyWords";
 import { post, refusalOf } from "../lib/api/client";
-import { copyId, copyOf } from "../lib/copy";
+import { alone, copyId, type Copy } from "../lib/copy";
 import { composing, myAddresses } from "../features/compose/compose";
 import { asking, keepLiteral, stopAsking, translating } from "../features/assistant/ask";
 import { AskPane } from "../features/assistant/AskPane";
@@ -12,11 +12,13 @@ import { READING, summarizing } from "../features/assistant/model";
 import { cameBack, lookedAt, NewMailPill } from "../features/assistant/NewMail";
 import { Panels } from "../features/assistant/Panels";
 import { ComposerModal, SendFloatView } from "../features/compose/Composer";
-import { clearMarks, readOnly, undo, undoFloat, type BulkVerb } from "../features/mailbox/actions";
+import { clearMarks, readOnly, undo, type BulkVerb } from "../features/mailbox/actions";
 import { searchScope, setSearchScope } from "../features/mailbox/data";
 import { FirstRead } from "../features/mailbox/FirstRead";
+import { windowOf } from "../features/mailbox/heldScroll";
 import { FolderRail } from "./FolderRail";
 import { MessageList } from "../features/mailbox/MessageList";
+import { undoFloat } from "../features/mailbox/offers";
 import { WIDTHS, readPrefs } from "../features/mailbox/readPrefs";
 import { Reader, readFocus, setReadFocus } from "../features/reader/Reader";
 import type { InboxTab } from "../features/mailbox/rows";
@@ -123,7 +125,7 @@ function BulkBar({ m }: { m: Mailbox }) {
       {verb("Mark unread", "unread")}
       {verb("Star", "star", "star")}
       {verb("Junk", "junk", "ban", true)}
-      <button className="bb" onClick={(e) => snoozeAsk.set({ target: { copies: m.markedRows.map(copyOf) }, rows: [...m.marks], anchor: e.currentTarget, canUnsnooze: false })}><Icon name="clock" /> Snooze</button>
+      <button className="bb" onClick={(e) => snoozeAsk.set({ about: m.markedRows.map(m.nameOf), anchor: e.currentTarget, canUnsnooze: false })}><Icon name="clock" /> Snooze</button>
       <button className="bb" id="bbMove" onClick={m.askMove}><Icon name="folder" /> Move</button>
       {verb("Mute", "mute", "bell-off")}
       <button className="bclear" onClick={clearMarks}>Clear</button>
@@ -244,8 +246,8 @@ export function App() {
   useEffect(() => void document.body.classList.toggle("reading", reading), [reading]);
   useEffect(closeRailDrawer, [source]);
   useEffect(() => { if (focused) closeRailDrawer(); }, [focused]);
-  useEffect(() => clearMarks(), [source]);
   const sourceKind = source?.kind, where = sourceWhere(source);
+  useEffect(() => clearMarks(), [where]);      // marks are of the list they were made in, whatever is opened from it
   useEffect(() => {
     if (sourceKind === "search") return;
     stopAsking();
@@ -263,10 +265,12 @@ export function App() {
   }, [source, accountsNow]);
   useEffect(() => document.body.style.setProperty("--measure", `${WIDTHS[prefs.width]}px`), [prefs.width]);
 
-  useSwipe(
-    (copy) => m.file(all.find((r) => r.id === copyId(copy)) ?? copy, "archive"),
-    (copy) => m.snooze(copy, { preset: "tomorrow" }, [copyId(copy)]),
-  );
+  // The row swiped, as the list has it, stands for what it shows: its message, or its conversation.
+  const swiped = (copy: Copy) => {
+    const row = all.find((r) => r.id === copyId(copy));
+    return row ? m.nameOf(row) : alone(copy);
+  };
+  useSwipe((copy) => m.file(swiped(copy), "archive"), (copy) => m.snooze([swiped(copy)], { preset: "tomorrow" }));
   const ui = { toggleRail, openSearchBar, saveSearch: () => void saveSearch(m), createFilter: () => createFilter(m) };
   // The guide opens on the page it points at.
   const showGuide = () => {
@@ -376,9 +380,10 @@ export function App() {
           <BulkBar m={m} />
           <NewMailPill />
           {asked ? <AskPane at={asked} m={m} /> : documents ? <Hub m={m} /> : screening ? <ScreenerPane account={m.account} /> : lane === "feed" ? <FeedRiver m={m} /> : lane === "papertrail" ? <PaperTrail m={m} /> : <MessageList
+            key={where}
             above={inInbox && !searching ? <BriefRow m={m} /> : null}
             rows={rows}
-            held={list.held ? { total: list.held.total, show: list.show } : null}
+            held={windowOf(list)}
             mine={myAddresses(m.digest)}
             openId={m.openId}
             openedAs={m.openedAs}
@@ -388,10 +393,10 @@ export function App() {
             isWhole={m.isWhole}
             accountChip={(r) => (source?.kind === "folder" ? null : aliases[r.account] || shortAddress(r.account))}
             onOpen={m.open}
-            onFile={m.file}
+            onFile={(r, kind) => m.file(m.nameOf(r), kind)}
             onStar={m.starRow}
             onSeen={m.seenRow}
-            onSnooze={(r, anchor) => snoozeAsk.set({ target: r.count > 1 && r.threadId ? { account: r.account, thread_id: r.threadId } : copyOf(r), rows: [r.id], anchor, canUnsnooze: false })}
+            onSnooze={(r, anchor) => snoozeAsk.set({ about: [m.nameOf(r)], anchor, canUnsnooze: false })}
             onFocusRead={() => setReadFocus(true)}
             empty={empty}
           />}

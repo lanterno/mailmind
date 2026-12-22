@@ -1,14 +1,14 @@
 // What a list shows, the same shape from every list. Each list row says what the AI's verdict asks of
 // you (`needsYou`); the page reads that and never works it out.
-import type { AnyOf, GetAnswers } from "../../lib/api/types";
+import type { GetAnswers } from "../../lib/api/types";
 import { copyId } from "../../lib/copy";
-import type { MessageRow } from "../../lib/core";
+import type { CommandDone, MessageRow } from "../../lib/contract";
 import { isMine } from "../../lib/mine";
 import { calling } from "../../lib/text";
 
 export type FolderInfo = GetAnswers["/api/folders"]["folders"][number];
-// One of the people a message went to, as its To or Cc names them, as the routes' rows name them.
-export type Addressee = AnyOf<GetAnswers["/api/messages"]["items"][number]>["sent_to"][number];
+// One of the people a message went to, as its To or Cc names them, as the digest's rows name them.
+export type Addressee = GetAnswers["/api/digest"]["items"][number]["sent_to"][number];
 
 // A row is a copy: its key, folder and uid name it to the server, and `id` (`copyId`) on the page.
 export interface Row {
@@ -35,6 +35,7 @@ export interface Row {
   threadId: string;
   count: number;       // how many of its conversation this list holds, which is what filing the row takes
   threadCount: number; // all of it, in every folder, which is what opening it shows
+  whole: boolean;      // it stands for its whole conversation, as the core says (`MessageRow.whole`)
   action: string;
   summary: string;
   needsYou: boolean;
@@ -74,6 +75,7 @@ export function fromView(it: MessageRow, at: number): Row {
     threadId: it.thread,
     count: it.count,
     threadCount: it.thread_count,
+    whole: it.whole,
     action: it.action,
     summary: it.summary,
     needsYou: it.needs_you,
@@ -95,10 +97,6 @@ export function whoOf(r: Pick<Row, "fromName" | "fromAddr" | "sentTo" | "sentToM
   const names = others.map((p) => calling(p.name, p.addr) ?? p.addr).join(", ");
   return { name: `To ${names}${r.sentToMore ? ` +${r.sentToMore}` : ""}`, avatarName: first.name, avatarAddr: first.addr };
 }
-
-// A row that stands for a whole conversation: it opens in the conversation view, and files whole.
-export const isConversation = (r: Row, grouped: boolean, folder = r.folder) =>
-  grouped && r.count > 1 && Boolean(r.threadId) && !/draft/i.test(folder);
 
 export type InboxTab = "needs" | "all" | "unread";
 
@@ -132,12 +130,10 @@ export function folderTitle(name: string, folders: FolderInfo[] | undefined): st
   return known ? roleLabel(known) : name;
 }
 
-// How filing went, in words. What was queued goes once the server answers again: read only queues nothing, it refuses.
-export function filedWords(verb: string, r: { count?: number; failed?: number; status?: string | null; queued?: unknown }, to?: string): string {
-  const n = r.count || 1;
-  const later = r.status === "queued" || r.queued ? " · once the server is back" : "";
+// How filing one row went, in words.
+export function filedWords(verb: string, { count, failed }: Pick<CommandDone, "count" | "failed">, to?: string): string {
   const where = to ? ` to ${to}` : "";
-  return (r.failed ? `${verb} ${n} of ${n + r.failed}${where} — the rest stayed` : n > 1 ? `${verb} ${n} messages${where}` : `${verb}${where}`) + later;
+  return failed ? `${verb} ${count} of ${count + failed}${where} — the rest stayed` : count > 1 ? `${verb} ${count} messages${where}` : `${verb}${where}`;
 }
 
 // A label as the search grammar takes it. A name can hold a space or a quote, and shlex reads it back through either.

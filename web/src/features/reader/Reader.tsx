@@ -120,17 +120,17 @@ function Rsvp({ invite }: { invite: Copy }) {
 
 // The verbs both views share, ahead of filing.
 function Triage({ m, thread, ai }: { m: Mailbox; thread: boolean; ai: boolean }) {
-  const target = m.target();
+  const open = m.openName;
   const later = m.folder === "__replylater__", muted = m.folder === "__muted__", waiting = m.folder === "__waiting__";
   return (
     <>
       {ai && (
         <>
-          <Cab ca="summarize" thread={thread} icon="wind" label="Summarize" title="AI summary (i)" onClick={() => { if (target) void summarize(target); }} />
+          <Cab ca="summarize" thread={thread} icon="wind" label="Summarize" title="AI summary (i)" onClick={() => { if (open) void summarize(open); }} />
           <Cab ca="extract" thread={thread} icon="todo" label="Find events and tasks" title="Find events and tasks in this message" onClick={() => { const to = m.replyTo(); if (to) void findSuggestions(to); }}>Find dates</Cab>
         </>
       )}
-      <Cab ca="snooze" thread={thread} icon="clock" label="Snooze" title="Snooze (h)" onClick={(e) => { if (target && m.openId !== null) snoozeAsk.set({ target, rows: [m.openId], anchor: e.currentTarget, canUnsnooze: m.folder === "__snoozed__" }); }} />
+      <Cab ca="snooze" thread={thread} icon="clock" label="Snooze" title="Snooze (h)" onClick={(e) => { if (open) snoozeAsk.set({ about: [open], anchor: e.currentTarget, canUnsnooze: m.folder === "__snoozed__" }); }} />
       {later
         ? <Cab ca="rldone" thread={thread} icon="check" label="Done" title="Done — remove from Reply later" onClick={m.replyLaterDone} />
         : <Cab ca="replylater" thread={thread} icon="bookmark" label="Reply later" title="Reply later (l)" onClick={m.replyLater}>Later</Cab>}
@@ -373,7 +373,7 @@ function MessageView({ copy, m }: { copy: Copy; m: Mailbox }) {
       )}
       {ai && (
         <>
-          <AiCard target={m.target()} row={row} />
+          <AiCard about={m.openName} row={row} />
           <SuggestionCard copies={[copy]} />
         </>
       )}
@@ -492,7 +492,7 @@ function ConversationView({ opened, m }: { opened: { id: string; account: string
           <div className="rd-subj">{members[0]!.m.subject || "(no subject)"} <span className="thr-n">{members.length} message{members.length === 1 ? "" : "s"}</span></div>
           {ai && (
             <>
-              <AiCard target={m.target()} row={m.openRow} />
+              <AiCard about={m.openName} row={m.openRow} />
               <SuggestionCard copies={members.map((x) => copyOf(x.m))} />
             </>
           )}

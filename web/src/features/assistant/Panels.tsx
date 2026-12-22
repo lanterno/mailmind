@@ -3,12 +3,12 @@ import { Dialog, Modal, ModalOverlay } from "react-aria-components";
 import { offLine } from "../../lib/ai";
 import { EMPTY } from "../../lib/emptyWords";
 import { ApiError, refusalOf } from "../../lib/api/client";
-import { copyId, copyOf } from "../../lib/copy";
+import { alone, copyId } from "../../lib/copy";
 import { minute } from "../../lib/clock";
 import { createStore } from "../../lib/store";
 import { Icon } from "../../lib/ui/Icon";
 import { SetUpAi } from "../../lib/ui/SetUpAi";
-import { filing } from "../mailbox";
+import { useGoing } from "../mailbox";
 import type { Mailbox } from "../mailbox";
 import { useReview, type Review } from "./data";
 import { COMMIT_CAP, commitments, meetingWhen, ofWhole, reviewRange } from "./model";
@@ -70,7 +70,7 @@ function Tasks({ m }: { m: Mailbox }) {
 }
 
 function Commitments({ m }: { m: Mailbox }) {
-  const hidden = filing.useValue();
+  const hidden = useGoing();
   const all = commitments((m.digest?.items ?? []).filter((it) => !hidden.has(copyId(it))));
   const shown = all.slice(0, COMMIT_CAP);
   return (
@@ -84,13 +84,13 @@ function Commitments({ m }: { m: Mailbox }) {
           const link = typeof it.link === "string" && it.link.startsWith("https://") ? it.link : null;
           return (
             <div className="commit-row" key={copyId(it)} data-key={it.key} data-folder={it.folder} data-uid={it.uid}>
-              <button className="cm-check" title="Done — archive" aria-label="Done" onClick={() => m.file(copyOf(it), "archive", "card")}>✓</button>
+              <button className="cm-check" title="Done — archive" aria-label="Done" onClick={() => m.file(alone(it), "archive", "card")}>✓</button>
               <button className="cm-main" onClick={() => { close(); m.openAny(it); }}>
                 <div className="cm-action">{it.action}</div>
                 <div className="cm-meta"><span className="who">{it.from_name || it.from_addr || "—"}</span> · {(it.subject || "(no subject)").slice(0, 64)} · p{level}</div>
               </button>
               <div className="cm-side">
-                <button title="Later — snooze to tomorrow" aria-label="Later — snooze to tomorrow" onClick={() => m.snooze(copyOf(it), { preset: "tomorrow" }, [copyId(it)])}><Icon name="clock" /></button>
+                <button title="Later — snooze to tomorrow" aria-label="Later — snooze to tomorrow" onClick={() => m.snooze([alone(it)], { preset: "tomorrow" }, "card")}><Icon name="clock" /></button>
                 {link && <button title="Open original" aria-label="Open original" onClick={() => window.open(link, "_blank", "noopener")}><Icon name="external" /></button>}
               </div>
             </div>

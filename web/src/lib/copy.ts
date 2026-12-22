@@ -2,10 +2,18 @@
 // its key, the folder it is in and its uid there. Two copies in one folder can share a key (a sender who reuses a
 // Message-ID, a list's copy beside the one sent straight), so the uid says which: the server gives each copy in a folder
 // its own. A row's number in the database is no name: a move, an Undo or a renumber gives the copy a new one, so a page
-// that kept it could act on another message.
-export interface Copy { key: number; folder: string; uid: number }
+// that kept it could act on another message. A row of a list is named by its copy, with the conversation it stands for
+// where it stands for a whole one (`RowName`), which is how a command is told what it is about.
+import type { MessageCopy, RowName } from "./contract";
+
+export type Copy = MessageCopy;
 
 export const copyOf = (x: Copy): Copy => ({ key: x.key, folder: x.folder, uid: x.uid });
+
+// A message by the copy of it at hand, whatever conversation it is in.
+export const alone = (copy: Copy): RowName => ({ copy: copyOf(copy) });
+// A conversation by the copy of it at hand: a command takes all of it.
+export const conversationOf = (copy: Copy, account: string, thread_id: string): RowName => ({ copy: copyOf(copy), conversation: { account, thread_id } });
 
 // One string for a copy, for a set, a map or a React key. The key and the uid are numbers, so the second colon ends them.
 export const copyId = (c: Copy) => `${c.key}:${c.uid}:${c.folder}`;
@@ -21,14 +29,3 @@ export const sameCopy = (a: Copy | null | undefined, b: Copy | null | undefined)
 
 // A copy as a request's query names it.
 export const copyQuery = (c: Copy) => `key=${c.key}&folder=${encodeURIComponent(c.folder)}&uid=${c.uid}`;
-
-// The first row of each copy: pages of a list that moved between them can hold one twice.
-export function eachCopyOnce<T extends Copy>(rows: T[]): T[] {
-  const seen = new Set<string>();
-  return rows.filter((r) => {
-    const id = copyId(r);
-    if (seen.has(id)) return false;
-    seen.add(id);
-    return true;
-  });
-}

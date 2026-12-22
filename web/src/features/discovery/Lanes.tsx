@@ -4,23 +4,20 @@ import { EMPTY } from "../../lib/emptyWords";
 import type { Copy } from "../../lib/copy";
 import { shortAddress } from "../../lib/text";
 import { myAddresses } from "../compose";
-import { useHeldScroll, whoOf, type Row, type Mailbox } from "../mailbox";
+import { intoView, useHeldScroll, whoOf, windowOf, type Row, type Mailbox } from "../mailbox";
 import { fmtMoney, ledger, monthName } from "./model";
 
 const accountOf = (m: Mailbox, r: Row) => m.aliases[r.account] || shortAddress(r.account);
 
 // A lane is a search held as the core's view: it draws the rows its view holds between two spaces standing in for the
 // rest, and says which it shows as it scrolls, as the message list does.
-function useHeldLane(m: Mailbox) {
-  const held = m.list.held ? { total: m.list.held.total, show: m.list.show } : null;
-  return useHeldScroll(held, m.rows);
-}
+const useHeldLane = (m: Mailbox) => useHeldScroll(windowOf(m.list), m.rows, m.marks.size > 0);
 
 // j and k move here too, so what opens stays in view. `open` is the open copy (`copyId`).
 function useOpenInView(open: Copy | null) {
   const key = open?.key ?? null, folder = open?.folder ?? "", uid = open?.uid ?? 0;
   useEffect(() => {
-    if (key !== null) document.querySelector(`#rows [data-key="${key}"][data-uid="${uid}"][data-folder="${CSS.escape(folder)}"]`)?.scrollIntoView({ block: "nearest" });
+    if (key !== null) intoView(document.querySelector(`#rows [data-key="${key}"][data-uid="${uid}"][data-folder="${CSS.escape(folder)}"]`));
   }, [key, folder, uid]);
 }
 
@@ -42,7 +39,7 @@ export function FeedRiver({ m }: { m: Mailbox }) {
             </div>
             <h2 className="fr-head"><button className="fr-open" onClick={(e) => { e.stopPropagation(); m.open(r); }}>{r.subject || "(no subject)"}</button></h2>
             {(r.summary || r.snippet) && <p className="fr-deck">{r.summary || r.snippet}</p>}
-            <button className="fr-arch" title="Read &amp; archive" aria-label={`Archive “${r.subject || "(no subject)"}”`} onClick={(e) => { e.stopPropagation(); m.file(r, "archive"); }}>Archive ↓</button>
+            <button className="fr-arch" title="Read &amp; archive" aria-label={`Archive “${r.subject || "(no subject)"}”`} onClick={(e) => { e.stopPropagation(); m.file(m.nameOf(r), "archive"); }}>Archive ↓</button>
           </article>
         ))}
         <div role="presentation" style={{ height: after }} />

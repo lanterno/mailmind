@@ -8,10 +8,10 @@ import type { GetAnswers } from "../lib/api/types";
 import { onNewMail, onSnoozeWake } from "../features/assistant/NewMail";
 import { onDraftReady } from "../features/compose/draftAhead";
 import { givenBackWords } from "../features/compose/tray";
-import { listsChanged } from "../features/mailbox/data";
-import { syncedList, type ListData } from "../features/mailbox/listData";
+import { givenBack } from "../features/mailbox/actions";
+import { again as readAgain, listsChanged } from "../features/mailbox/data";
+import type { Held } from "../features/mailbox/listView";
 import { createStore } from "../lib/store";
-import { toast } from "../lib/toast";
 import { shortAddress } from "../lib/text";
 import { currentRoute } from "./route";
 
@@ -24,12 +24,7 @@ export function useRealtime() {
   const qc = useQueryClient();
   useEffect(() => {
     const es = new EventSource("/api/events");
-    // A tab nobody is looking at reads nothing: most reads count as someone here, and that lets the AI go on drafting ahead.
-    // It marks what changed, and that is read when the tab comes back.
-    // `gone`: an account removed, whose own lists the server no longer answers for, so they aren't read again.
-    const again = (key: string, gone?: string) => void qc.invalidateQueries({
-      queryKey: [key], refetchType: document.hidden ? "none" : "active", predicate: (query) => !gone || !query.queryKey.includes(gone),
-    });
+    const again = (key: string, gone?: string) => readAgain(qc, key, gone);
     let digestSoon: ReturnType<typeof setTimeout> | undefined;
     const digestLater = () => {
       clearTimeout(digestSoon);
@@ -66,9 +61,9 @@ export function useRealtime() {
       if (d.ok) return mail();
       // A read that failed: the list says so and stays. Reading it again would read the folder again, and the end of that
       // would come back here, for as long as the server says no. Retry, or opening the folder again, is a person asking.
-      const settled = (failed: boolean) => (list?: ListData) => list && syncedList(list, (p) => ({ syncing: false, catchingUp: false, syncFailed: p.syncFailed || (failed && p.syncing) }));
-      qc.setQueriesData<ListData>({ queryKey: ["messages", "folder", d.account, d.folder] }, settled(true));
-      qc.setQueriesData<ListData>({ queryKey: ["messages", "all"] }, settled(false));
+      const settled = (failed: boolean) => (list?: Held) => list && { ...list, syncing: false, catchingUp: false, syncFailed: list.syncFailed || (failed && list.syncing) };
+      qc.setQueriesData<Held>({ queryKey: ["messages", "folder", d.account, d.folder] }, settled(true));
+      qc.setQueriesData<Held>({ queryKey: ["messages", "all"] }, settled(false));
     });
     es.addEventListener("new-mail", (e) => {
       const digest = qc.getQueryData<GetAnswers["/api/digest"]>(["digest"]);
@@ -118,11 +113,12 @@ export function useRealtime() {
       again("outbox");
       again("pending");
     });
-    // A change given back says so: a move is answered once it is accepted, and its server may refuse it after.
+    // A move or a mark is answered once it is accepted, and its server may refuse it after. It is given back then: the
+    // page says so, and its lists show the mail as it is.
     es.addEventListener("commands-changed", (e) => {
       again("pending");
       const d = JSON.parse((e as MessageEvent<string>).data) as { given_back?: { op?: string; why?: string } };
-      if (d.given_back) toast(givenBackWords(d.given_back));
+      if (d.given_back) givenBack(givenBackWords(d.given_back));
     });
     es.addEventListener("tasks-changed", () => again("tasks"));
     es.addEventListener("draft-ready", (e) => onDraftReady((JSON.parse((e as MessageEvent<string>).data) as { key?: number }).key));

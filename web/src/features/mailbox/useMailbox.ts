@@ -2,16 +2,18 @@
 // The reader's buttons, the keys and the command palette all go through this one set of verbs.
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { AnyOf, GetAnswers, ViewTab } from "../../lib/api/types";
+import type { GetAnswers } from "../../lib/api/types";
 import { currentRoute, go, isVirtual, useRoute, type ListSource, type Opened, type Route } from "../../app/route";
 import { pref } from "../../lib/prefs";
 import { createStore, store, stored } from "../../lib/store";
-import { copyId, copyOf, sameCopy, type Copy } from "../../lib/copy";
+import type { MailTab, RowName, SnoozeWhen } from "../../lib/contract";
+import { alone, conversationOf, copyId, copyOf, sameCopy, type Copy } from "../../lib/copy";
 import { toast } from "../../lib/toast";
 import { openSettings } from "../../lib/settingsOpen";
 import * as actions from "./actions";
 import { useDigest, useEveryAccountsFolders, useFolders, useMessages, useViews, warmBody } from "./data";
-import { folderTitle, inTab, isConversation, type InboxTab, type Row } from "./rows";
+import { endOf } from "./listView";
+import { folderTitle, inTab, type InboxTab, type Row } from "./rows";
 
 function initialTab(): InboxTab {
   const saved = stored("mm_inbox_tab");
@@ -20,8 +22,8 @@ function initialTab(): InboxTab {
 const DIGEST_TITLE = { needs: "Needs you", tidy: "Safe to file" };
 const LANE_TITLE = { feed: "Feed", papertrail: "Paper Trail" };
 const inboxTab = createStore<InboxTab>(initialTab());
-// The view each Inbox tab holds its list to (`HeldList.only`).
-const ONLY: Record<InboxTab, ViewTab> = { needs: "needs_you", all: "everything", unread: "unread" };
+// The tab of the core's each Inbox tab holds its list to.
+const ONLY: Record<InboxTab, MailTab> = { needs: "needs_you", all: "everything", unread: "unread" };
 const grouping = pref("conversations");
 // The conversation that last went on under another id, and the id it had as it opened. A store, as the route is one: a render
 // that has the new id has this too.
@@ -42,7 +44,6 @@ export function useMailbox() {
   const aliases = digest.data?.aliases ?? {};
   const grouped = grouping.useValue();
   const tab = inboxTab.useValue();
-  const hidden = actions.filing.useValue();
   const marks = actions.marked.useValue();
 
   const searching = source?.kind === "search";
@@ -52,28 +53,29 @@ export function useMailbox() {
   const inInbox = allInboxes || folder.toUpperCase() === "INBOX";
   const openCopy: Copy | null = opened ? copyOf(opened) : null;
   const openId = openCopy ? copyId(openCopy) : null;
-  // The Inbox's tabs are views of their own, which hold the copy open in the reader where it stands.
-  const list = useMessages(source, grouped, inInbox && !searching ? ONLY[tab] : null,
-    opened?.kind === "thread" ? { ...copyOf(opened), account: opened.account, thread: opened.id } : openCopy);
+  // What is open, as a command names it: a conversation whole, a message by its copy alone.
+  const openName: RowName | null = !opened ? null
+    : opened.kind === "thread" ? conversationOf(opened, opened.account, opened.id) : alone(opened);
+  // The Inbox's tabs are views of their own, which hold the row open in the reader where it stands.
+  const list = useMessages(source, grouped, inInbox && !searching ? ONLY[tab] : null, openName);
   const account = source?.kind === "folder" ? source.account : source?.kind === "search" && source.account ? source.account : allInboxes || across ? undefined : accounts[0];
   const { data: folderData } = useFolders(account);
   const everyFolder = useEveryAccountsFolders(accounts);
 
-  const all = list.rows.filter((r) => !hidden.has(r.id));
+  const all = list.rows;
   const rows = inInbox && !searching ? inTab(all, tab, openId) : all;
   // The row open, as the page holds it, or as it last held it where a held list let go of it as it scrolled on: the reader
   // keeps its place in the list, and j and k walk on from there.
   const heldOpen = openId === null ? undefined : all.find((r) => r.id === openId);
   const [lastOpen, setLastOpen] = useState<Row | null>(null);
   if (heldOpen && heldOpen !== lastOpen) setLastOpen(heldOpen);
-  const away = list.held && lastOpen && lastOpen.id === openId && !hidden.has(lastOpen.id) && lastOpen.at !== undefined
-    && (lastOpen.at < list.held.first || lastOpen.at >= list.held.first + list.held.count) ? lastOpen : undefined;
+  const letGo = (r: Row) => list.held !== null && r.at !== undefined && (r.at < list.held.first || r.at >= endOf(list.held));
+  const away = lastOpen && lastOpen.id === openId && !list.gone.has(lastOpen.id) && letGo(lastOpen) ? lastOpen : undefined;
   const openRow = heldOpen ?? away;
   // What is marked, in the list's order, then any marked a held list let go of as it scrolled on, as they were when marked.
   // One missing from where the page still holds the list has left it.
-  const letGo = (r: Row) => list.held !== null && r.at !== undefined && (r.at < list.held.first || r.at >= list.held.first + list.held.count);
   const markedRows = [...all.filter((r) => marks.has(r.id)),
-    ...[...marks].filter((id) => !hidden.has(id) && !all.some((r) => r.id === id)).flatMap((id) => actions.markedRow(id) ?? []).filter(letGo)];
+    ...[...marks].filter((id) => !list.gone.has(id) && !all.some((r) => r.id === id)).flatMap((id) => actions.markedRow(id) ?? []).filter(letGo)];
   const views = useViews().data?.views ?? [];
 
   // The next two rows' bodies, so moving down shows them at once. The server skips one it would have to wait for.
@@ -88,7 +90,10 @@ export function useMailbox() {
   // The conversation being read, if what's open is part of one: a search can be held to it.
   const conversation = opened?.kind === "thread" ? { id: opened.id, account: opened.account }
     : openRow?.threadId ? { id: openRow.threadId, account: openRow.account } : null;
-  const isWhole = (r: Row) => !searching && isConversation(r, grouped, r.folder);
+  // A row that stands for its whole conversation opens as one, and a verb on it takes all of it. The lists that aren't
+  // folders hold a conversation a row whatever the person chose, so without grouping theirs are messages too.
+  const isWhole = (r: Row) => grouped && r.whole;
+  const nameOf = (r: Row): RowName => (isWhole(r) ? conversationOf(r, r.account, r.threadId) : alone(r));
   const opening = (r: Row): Opened =>
     isWhole(r) ? { kind: "thread", id: r.threadId, account: r.account, ...copyOf(r) } : { kind: "message", ...copyOf(r) };
   const open = (r: Row) => go({ source, opened: opening(r) }, { replace: Boolean(opened) });
@@ -116,7 +121,7 @@ export function useMailbox() {
   }, [openId, openRow?.at]);
   const moveOffGoneCopy = useEffectEvent(() => {
     const held = list.held, at = openAt.current.at;
-    const end = held ? held.first + held.count : 0;
+    const end = held ? endOf(held) : 0;
     const again = openId !== null && movedOff.current.has(openId);
     if (!again && held && (at === null || at < held.first || (at >= end && end < held.total))) return;
     if (openId !== null) movedOff.current.add(openId);
@@ -217,13 +222,6 @@ export function useMailbox() {
     const target = next ?? (i < 0 ? beside(by) : undefined) ?? rows[i < 0 ? shownFirst() : Math.max(0, Math.min(rows.length - 1, i + by))];
     if (target) open(target);
   };
-  // Where the row open is in its list, and how many the list holds: a held list counts them all, its view says.
-  const placeOf = (r: Row | undefined) => {
-    if (!r) return null;
-    if (list.held && r.at !== undefined) return { at: r.at, of: list.held.total };
-    const at = rows.findIndex((x) => x.id === r.id);
-    return at < 0 ? null : { at, of: rows.length };
-  };
   const moveUnread = (by: number) => {
     const i = rows.findIndex((r) => r.id === openId);
     for (let j = i + by; j >= 0 && j < rows.length; j += by) {
@@ -235,34 +233,27 @@ export function useMailbox() {
     return false;
   };
 
-  // What a verb on the open thing is about. A conversation is named whole; a message by its copy.
-  const target = (): actions.OneTarget | null => {
-    if (!opened) return null;
-    if (opened.kind === "thread") return { account: opened.account, thread_id: opened.id };
-    return copyOf(opened);
-  };
-  const muteTarget = (): actions.OneTarget | null => {
-    if (!opened) return null;
-    if (opened.kind === "thread") return { account: opened.account, thread_id: opened.id };
-    return { ...copyOf(opened), thread_id: openRow?.threadId || null };
-  };
-
   // What a reply answers: the message, or the conversation's latest that isn't yours, as the copy the list or the thread has.
   const replyTo = (): Copy | null => {
     if (opened?.kind !== "thread") return openCopy;
-    const t = qc.getQueryData<AnyOf<GetAnswers["/api/thread"]>>(["thread", opened.account, opened.id]);
+    const t = qc.getQueryData<GetAnswers["/api/thread"]>(["thread", opened.account, opened.id]);
     const latest = t?.items.find((x) => x.key === t.reply_key);
     return latest ? copyOf(latest) : null;
   };
 
-  const wholeOf = (r: Copy & Partial<Row>) => (opened?.kind === "thread" && sameCopy(opened, r) ? true : "threadId" in r ? isWhole(r as Row) : false);
-  const file = (r: Copy & Partial<Row>, kind: actions.Filing, from?: "card") => {
-    void actions.fileRow(qc, kind, copyOf(r), wholeOf(r), afterLeaving([copyId(r)]), from);
+  const file = (row: RowName, kind: actions.Filing, from?: "card") => {
+    void actions.fileRow(qc, kind, row, afterLeaving([copyId(row.copy)]), from);
   };
   const fileOpen = (kind: actions.Filing) => {
-    if (openCopy !== null) file(openRow ?? openCopy, kind);
+    if (openName) file(openName, kind);
   };
-  const bulk = (verb: actions.BulkVerb) => void actions.bulk(qc, verb, markedRows, isWhole, afterLeaving(markedRows.map((r) => r.id)));
+  // What is snoozed or muted is off the list at once, but where it goes on holding such mail, as a search does what is
+  // muted: its row stays then, and the reader.
+  const keeps = (aside: "snoozed" | "muted") => list.held?.leavesOut[aside] === false;
+  const bulk = (verb: actions.BulkVerb) => {
+    const stay = verb === "mute" && keeps("muted");
+    void actions.bulk(qc, verb, markedRows, nameOf, stay ? null : afterLeaving(markedRows.map((r) => r.id)), stay);
+  };
 
   // Whose folders a move may go to: what is marked, all of one account, or what is open, whichever list it came from.
   const askMove = () => {
@@ -279,16 +270,14 @@ export function useMailbox() {
   const moveTo = (to: string, label: string) => {
     if (markedRows.length) {
       const going = markedRows.filter((r) => r.folder !== to);
-      void actions.moveMarked(qc, to, label, going, isWhole, afterLeaving(going.map((r) => r.id)));
-    } else if (openCopy !== null) {
-      const r = openRow ?? openCopy;
-      void actions.moveRow(qc, to, label, copyOf(r), wholeOf(r), afterLeaving([copyId(r)]));
-    }
+      void actions.moveMarked(qc, to, label, going, nameOf, afterLeaving(going.map((r) => r.id)));
+    } else if (openName) void actions.moveRow(qc, to, label, openName, afterLeaving([copyId(openName.copy)]));
   };
 
-  const onOpen = (run: (t: actions.OneTarget, rows: string[], after: Route | null) => void, get = target) => {
-    const t = get();
-    if (t && openId !== null) run(t, [openId], afterLeaving([openId]));
+  // A verb on what is open, whose row `leaves` the list for it, and the reader moves on.
+  const onOpen = (run: (about: RowName, rows: string[], after: Route | null) => void, leaves = true) => {
+    if (!openName || openId === null) return;
+    run(openName, leaves ? [openId] : [], leaves ? afterLeaving([openId]) : null);
   };
   const nextAfterOpen = (): Route | null => {
     if (opened?.kind === "thread") return null;
@@ -320,6 +309,7 @@ export function useMailbox() {
     rows,
     views,
     openCopy,
+    openName,
     openId,
     openedAs,
     openRow,
@@ -328,8 +318,10 @@ export function useMailbox() {
     markedRows,
     title: allInboxes ? "Inbox" : source?.kind === "documents" ? "Documents" : source?.kind === "search" ? (source.lane ? LANE_TITLE[source.lane] : "Search") : source?.kind === "digest" ? (source.list === "topic" ? source.label : DIGEST_TITLE[source.list]) : folderTitle(folder, folderData?.folders),
     held: list.held,
-    place: placeOf(openRow),
+    // Where the row open is in its list, and how many rows its view says the list holds.
+    place: list.held && openRow?.at !== undefined ? { at: openRow.at, of: list.held.total } : null,
     isWhole,
+    nameOf,
     open,
     openAny,
     openNamed,
@@ -344,32 +336,32 @@ export function useMailbox() {
     bulk,
     askMove,
     moveTo,
-    target,
     replyTo,
     undo: () => void actions.undo(qc),
     star: () => {
-      if (openRow) void actions.setStar(qc, openRow);
+      if (openRow && openName) void actions.star(qc, openName, !openRow.flagged);
     },
-    starRow: (r: Row) => void actions.starRow(qc, r, isWhole(r)),
-    seenRow: (r: Row) => void actions.seenRow(qc, r, isWhole(r), r.id === openId),
+    starRow: (r: Row) => void actions.star(qc, nameOf(r), !r.flagged),
+    seenRow: (r: Row) => void actions.setSeen(qc, nameOf(r), !r.seen, r.id === openId),
     unread: () => {
-      if (openCopy !== null) void actions.markUnread(qc, openCopy);
+      if (openName) void actions.setSeen(qc, openName, false, true);
     },
-    mute: () => onOpen((t, r, a) => void actions.mute(qc, t, r, a), muteTarget),
-    unmute: () => onOpen((t, r, a) => void actions.unmute(qc, t, folder === "__muted__" ? r : [], folder === "__muted__" ? a : null), muteTarget),
-    dismissFollowup: () => onOpen((t, r, a) => void actions.dismissFollowup(qc, t, r, a), muteTarget),
+    mute: () => onOpen((it, r, a) => void actions.mute(qc, it, r, a), !keeps("muted")),
+    unmute: () => onOpen((it, r, a) => void actions.unmute(qc, it, r, a)),
+    dismissFollowup: () => onOpen((it, r, a) => void actions.dismissFollowup(qc, it, r, a)),
     replyLater: () => {
-      const t = muteTarget();
-      if (t) void actions.replyLater(qc, t, nextAfterOpen());
+      if (openName) void actions.replyLater(qc, openName, nextAfterOpen());
     },
-    replyLaterDone: () => onOpen((t, r, a) => void actions.replyLaterDone(qc, t, r, a), muteTarget),
-    snooze: (t: actions.Target, when: actions.Snoozing, asked: string[]) => {
+    replyLaterDone: () => onOpen((it, r, a) => void actions.replyLaterDone(qc, it, r, a)),
+    // From a card on the brief, or a to-do, it leaves that at once whatever the list behind holds.
+    snooze: (about: RowName[], when: SnoozeWhen, from?: "card") => {
       // The conversation open may show in the list by another of its messages than when the menu opened.
-      const ids = "thread_id" in t && opened?.kind === "thread" && t.thread_id === opened.id && openId !== null ? [openId] : asked;
-      void actions.snooze(qc, t, when, ids, afterLeaving(ids));
-      actions.clearMarks();
+      const ids = keeps("snoozed") && from !== "card" ? [] : about.map(({ copy, conversation }) =>
+        (opened?.kind === "thread" && conversation?.thread_id === opened.id && openId !== null ? openId : copyId(copy)));
+      void actions.snooze(qc, about, when, ids, afterLeaving(ids));
+      actions.unmark(about.map(({ copy }) => copyId(copy)));
     },
-    unsnooze: () => onOpen((t, r, a) => void actions.unsnooze(qc, t, r, a)),
+    unsnooze: () => onOpen((it, r, a) => void actions.unsnooze(qc, [it], r, a)),
     goToFolder: (name: string) => {
       if ((allInboxes || across) && isVirtual(name)) return go({ source: { kind: "across", folder: name }, opened: null });
       const acct = account ?? accounts[0];

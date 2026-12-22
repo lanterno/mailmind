@@ -16,7 +16,7 @@ import { setGrouping, type Mailbox } from "../features/mailbox/useMailbox";
 import { helpOpen, type Legend } from "../features/status/Help";
 import { reconcile, syncNow } from "../features/status/Status";
 import { aiOffered } from "../lib/ai";
-import { copyOf, type Copy } from "../lib/copy";
+import type { Copy } from "../lib/copy";
 import { shortAddress } from "../lib/text";
 import { setTheme, theme, THEME_LABEL, themeSaid, type ThemeName } from "../lib/theme";
 import { toast } from "../lib/toast";
@@ -97,11 +97,8 @@ export function buildCommands(m: Mailbox, ui: Ui, whatever = false): Command[] {
     add({
       id: "snooze", group: "Actions", label: "Snooze…", legend: "Snooze (then 1–4)", keys: ["h"], hint: "h",
       run: () => {
-        if (any) snoozeAsk.set({ target: { copies: m.markedRows.map(copyOf) }, rows: [...m.marks], anchor: document.querySelector("#bulkbar"), canUnsnooze: false });
-        else {
-          const target = m.target();
-          if (target && m.openId !== null) snoozeAsk.set({ target, rows: [m.openId], anchor: document.querySelector('#reader [data-ca="snooze"],#reader [data-tca="snooze"]'), canUnsnooze: m.folder === "__snoozed__" });
-        }
+        if (any) snoozeAsk.set({ about: m.markedRows.map(m.nameOf), anchor: document.querySelector("#bulkbar"), canUnsnooze: false });
+        else if (m.openName) snoozeAsk.set({ about: [m.openName], anchor: document.querySelector('#reader [data-ca="snooze"],#reader [data-tca="snooze"]'), canUnsnooze: m.folder === "__snoozed__" });
       },
     });
     add({
@@ -123,7 +120,7 @@ export function buildCommands(m: Mailbox, ui: Ui, whatever = false): Command[] {
     });
     if (m.folder === "__waiting__") add({ id: "dismiss", group: "Actions", label: "Dismiss follow-up", run: m.dismissFollowup });
     if (ai) {
-      add({ id: "summarize", group: "Actions", label: "AI summarize", keys: ["i"], hint: "i", run: () => { const t = m.target(); if (t) void summarize(t); } });
+      add({ id: "summarize", group: "Actions", label: "AI summarize", keys: ["i"], hint: "i", run: () => { if (m.openName) void summarize(m.openName); } });
       add({ id: "extract", group: "Actions", label: "Find events and tasks in this message", run: () => { const to = m.replyTo(); if (to) void findSuggestions(to); } });
     }
     add({ id: "mark", group: "Actions", label: "Select", keys: ["x"], hint: "x", run: () => actions.toggleMark(m.openId!, m.openRow) });

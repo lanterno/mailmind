@@ -54,6 +54,7 @@ export function fromDigest(it: DigestItem): Row {
     threadId: it.thread_id ?? "",
     count: 1,
     threadCount: 1,
+    whole: false,
     action: String(it.action ?? "").trim(),
     summary: it.summary ?? "",
     needsYou: Boolean(it.needs_you),

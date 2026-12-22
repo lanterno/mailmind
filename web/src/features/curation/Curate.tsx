@@ -14,7 +14,7 @@ import { createStore } from "../../lib/store";
 import { shortAddress } from "../../lib/text";
 import { toast } from "../../lib/toast";
 import { Icon } from "../../lib/ui/Icon";
-import { offerUndo, readAgain, undoGroup, useDigest } from "../mailbox";
+import { offerUndo, readAgain, useDigest } from "../mailbox";
 import { FilterDialog, Filters } from "./Filters";
 import { ShelfLifeDialog, ShelfLives } from "./ShelfLife";
 import { sendsUnsubscribe, wayOutChip } from "./cleanupWords";
@@ -64,7 +64,7 @@ async function runCleanup(qc: QueryClient, p: Cleaning) {
   toast(`Cleaning up ${p.d.from_addr}…`);
   let d;
   try {
-    d = await post("/api/cleanup/execute", { from_addr: p.d.from_addr, block_scope: p.scope, do_unsubscribe: p.unsubscribe, confirm_token: p.d.confirm_token, undo_group: undoGroup() });
+    d = await post("/api/cleanup/execute", { from_addr: p.d.from_addr, block_scope: p.scope, do_unsubscribe: p.unsubscribe, confirm_token: p.d.confirm_token });
   } catch (e) {
     tab?.close();
     return toast(readOnlyOr(e, "Cleanup failed"));
@@ -78,7 +78,7 @@ async function runCleanup(qc: QueryClient, p: Cleaning) {
   }
   const extra = CLEANED[d.status ?? ""] ?? "";
   toast(`Blocked · swept ${d.swept}${extra ? ` · ${extra}` : ""}`);
-  offerUndo(`Cleaned up ${p.d.from_addr}`);
+  offerUndo(`Cleaned up ${p.d.from_addr}`, d.undo_group);
   again(qc);
 }
 
@@ -96,12 +96,12 @@ async function runBatch(qc: QueryClient, senders: string[]) {
   toast(`Cleaning up ${senders.length} senders…`);
   let d;
   try {
-    d = await post("/api/cleanup/batch", { senders, undo_group: undoGroup() });
+    d = await post("/api/cleanup/batch", { senders });
   } catch (e) {
     return toast(readOnlyOr(e, "Cleanup failed"));
   }
   toast(`Blocked ${d.blocked.length} · swept ${d.swept}${d.sweep_failed ? ` · ${d.sweep_failed} failed` : ""}`);
-  offerUndo(`Cleaned up ${d.blocked.length} senders`);
+  offerUndo(`Cleaned up ${d.blocked.length} senders`, d.undo_group);
   again(qc);
 }
 
@@ -297,12 +297,12 @@ function Inboxes() {
     setArmed(null);
     toast(`Sweeping ${planned}…`);
     try {
-      const d = await post("/api/sweep", { account, dry_run: false, undo_group: undoGroup() });
+      const d = await post("/api/sweep", { account, dry_run: false });
       const r = d.results[0]!;
       toast(r.error ? sweepStopped(r.error, r.moved ?? 0, !!d.undo_group) : `Swept ${r.moved}/${r.planned}${r.stragglers?.length ? ` · ${r.stragglers.length} unverified` : ""}`);
       // Undo is offered for what went, or may have: a sweep stopped where the server couldn't be asked again keeps a way
       // back for all of it. One the server stopped before anything moved has none.
-      if (d.undo_group && (r.moved || r.error)) offerUndo(r.moved ? `Swept ${r.moved} to Trash` : "Sweep stopped part way");
+      if (d.undo_group) offerUndo(r.moved ? `Swept ${r.moved} to Trash` : "Sweep stopped part way", d.undo_group);
     } catch (e) {
       toast(readOnlyOr(e, sweepFailed(refusalOf(e)?.detail, false)));
     }

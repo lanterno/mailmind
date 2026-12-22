@@ -3,12 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, Popover } from "react-aria-components";
 import { get } from "../../lib/api/client";
+import type { RowName, SnoozeWhen } from "../../lib/contract";
 import { createStore } from "../../lib/store";
 import { useDigitKeys, useFocusFirst } from "../../lib/ui/menuKeys";
-import type { Snoozing, Target } from "../mailbox";
 import { snoozePresets, wakeWords } from "./presets";
 
-export interface SnoozeAsk { target: Target; rows: string[]; anchor: Element | null; canUnsnooze: boolean }
+export interface SnoozeAsk { about: RowName[]; anchor: Element | null; canUnsnooze: boolean; from?: "card" }
 export const snoozeAsk = createStore<SnoozeAsk | null>(null);
 
 // A verb the window is too narrow to show opens under ⋯.
@@ -16,7 +16,7 @@ export function visibleAnchor(el: Element | null): Element | null {
   return el?.getClientRects().length ? el : document.querySelector("#reader .rd-more") ?? el;
 }
 
-function Choices({ ask, pick, unsnooze }: { ask: SnoozeAsk; pick: (when: Snoozing) => void; unsnooze: () => void }) {
+function Choices({ ask, pick, unsnooze }: { ask: SnoozeAsk; pick: (when: SnoozeWhen) => void; unsnooze: () => void }) {
   const inside = useFocusFirst<HTMLDivElement>();
   // As they stand as the menu opens: Later today says so once it means the next morning.
   const now = new Date();
@@ -42,13 +42,13 @@ function Choices({ ask, pick, unsnooze }: { ask: SnoozeAsk; pick: (when: Snoozin
   );
 }
 
-export function SnoozeMenu({ onSnooze, onUnsnooze }: { onSnooze: (t: Target, when: Snoozing, rows: string[]) => void; onUnsnooze: () => void }) {
+export function SnoozeMenu({ onSnooze, onUnsnooze }: { onSnooze: (about: RowName[], when: SnoozeWhen, from?: "card") => void; onUnsnooze: () => void }) {
   const ask = snoozeAsk.useValue();
   const close = () => snoozeAsk.set(null);
   if (!ask) return null;
-  const pick = (when: Snoozing) => {
+  const pick = (when: SnoozeWhen) => {
     close();
-    onSnooze(ask.target, when, ask.rows);
+    onSnooze(ask.about, when, ask.from);
   };
   return (
     <Popover className="snooze-menu rac" isOpen triggerRef={{ current: visibleAnchor(ask.anchor) ?? document.body }} placement="bottom start" offset={4} onOpenChange={(open) => { if (!open) close(); }}>

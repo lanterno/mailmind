@@ -9,11 +9,10 @@ build. `/assets/` serves only `.css`, `.js` and `.woff2`, each kept for good. Wi
 `app/route.ts` writes one) answer 404 and say how to build. `/next` redirects, to the app's own
 places only. `/api/events` opens with `hello{build}` (`HELLO` in `mm-server/src/events.rs`, no id), naming `Page::edition`: the files, and a hash of the token a
 restart changes. A tab that loaded another offers a reload (`newBuild` in `app/realtime.ts`). `web/src` is strict TypeScript, and its API client
-is `lib/api/client.ts`, typed by `lib/api/types.ts` from the routes' schemas. A held list's rows are the core's contract's
-(`MessageRow`), typed by `lib/core.ts` from the TypeScript `just web gen` writes from `mm-app` (ts-rs), which
-`lib/core.test.ts` holds to the schema document's `ViewRow`; and so is what it asks of mail (`Command`, which
-[clients.md](clients.md#step-5-the-page-on-the-cores-views) lists, `features/mailbox/actions.ts`'s `command`), each command's body
-held there to its route's. Where you are lives in the URL
+is `lib/api/client.ts`, typed by `lib/api/types.ts` from the routes' schemas. Every list of mail and every change to mail is
+the core's contract's (`MailList`, `MessageRow`, `Command`: [clients.md](clients.md#one-contract-three-carriers)), typed by the TypeScript
+`just gen-api` writes from `mm-app` (`lib/contract.gen`, through ts-rs), which a feature imports from `lib/contract.ts`; `lib/contract.test.ts`
+holds the six calls to the ones the schema document leaves to the contract. Where you are lives in the URL
 (`app/route.ts`: a `ListSource` and what is open), and code outside React reads it through `currentRoute()`, never from
 `location` itself. A URL names nothing of a person's ([At rest](security.md#at-rest)): `pathOf` writes a route that holds an
 address, a folder, a search, a topic or an opened message as a place, `/p/<id>`, with a random id made in the page and kept
@@ -31,8 +30,8 @@ page from the server again. The rest (`/`, `/all`,
 themselves, and `parseRoute` still reads the readable forms a person may type (`/m/<account>/<folder>`, `/search?q=`,
 `/brief/topic/<label>`, `?key=&folder=&uid=`). Nothing goes into `history.state` but Back's own mark (`lib/backTrap.ts`).
 The event stream invalidates queries (`app/realtime.ts`), `app/FolderRail.tsx` is the rail, `features/reader` the reader, `features/mailbox` holds the list, the mail frame
-and filing (a real folder's list and All inboxes are the core's views, `features/mailbox/listView.ts`: [clients.md](clients.md#step-5-the-page-on-the-cores-views)), and `app/commands.ts` the one list of commands that the keys, the palette (⌘K) and the keyboard help all read. `features/compose` is the composer: `machine.ts` holds its rules with no DOM (`createComposing(env)`, what
-`machine.test.ts` drives), `compose.ts` binds that to the page, and `Composer.tsx` shows the copy the machine publishes. `features/assistant` is today's brief, the lists the digest answers (`/brief/needs`, `tidy`, `topic/<label>`),
+and filing (every list is held as the core's view, `features/mailbox/listView.ts`, and every verb is one command, `features/mailbox/actions.ts`, shown ahead of the lists until each has been read since its answer, `features/mailbox/ahead.ts`: [clients.md](clients.md#step-5-every-client-on-the-cores-views-and-commands)), and `app/commands.ts` the one list of commands that the keys, the palette (⌘K) and the keyboard help all read. `features/compose` is the composer: `machine.ts` holds its rules with no DOM (`createComposing(env)`, what
+`machine.test.ts` drives), `compose.ts` binds that to the page, and `Composer.tsx` shows the copy the machine publishes. `features/assistant` is today's brief and its lists (`/brief/needs`, `tidy`, `topic/<label>`),
 Commitments, Your week, the new-mail pill, and Ask and Do from the search box, `features/status` the sync pill, the account alert, the meeting reminder, the keyboard help and the first-run guide, and `features/settings` the connections, the Preferences tab, which reads and writes `/api/preferences` (`mm_accounts::preferences`, a `"preferences"` block in `mailmind.config.json`; the page's `lib/prefs.ts` holds them and brings in once what a browser kept under its old keys), and the AI tab: AI mode, and only once it is on the connection (the provider, its key, model and URL, and how AI stands; for a model on this Mac, the model servers found running here by `GET /api/ai/local`, a model picked from them setting its server's URL too, and a key kept anew asking the provider for its models again; with none running, the steps to Ollama and one model to start with), the daily limit with the models in use, what waits for a summary and what AI cost over the last 7 days and this month (`GET /api/ai/spending`), and what is written ahead, drafting replies ahead among it. Under AI mode's switch, on or off, and in Help, `lib/ai.ts`'s `aiSends` says what AI mode sends and to whom, and each paid provider's key card says how it bills (`aiChoices.ts`'s `BILLING`). What the page says of AI is `lib/ai.ts`'s, from the digest's `ai` (the provider in force, and `off`, why AI is off). AI turned off in Settings (`aiOffered`), nothing only AI can do is offered, nothing is asked of AI (`r` and Reply open a plain reply, never one written ahead) and nothing says so, and turning it on asks again for what it left empty, the brief; off for want of a key, a model or a URL, it stays and says why, with `lib/ui/SetUpAi.tsx` opening Settings at AI.
 `features/discovery` is the Feed and the Paper Trail, the contact card and the Document Hub, `features/curation` the Screener, the drawer, a sender's cleanup and the filters, and `features/attention` the snooze menu. `lib/backTrap.ts` makes Back close the top layer (`useLayer`), and `features/mailbox/swipe.ts` is a phone's swipe. `tests/e2e/browser/test_details.py` holds what an audit found the app has to do, and ROADMAP says what is left. A modal makes everything outside it inert, and a click goes straight through that, so what must stay in reach over one carries `data-react-aria-top-layer`, as the floats do. The
 search box is a combobox that acts on Enter, and the new-mail pill names only mail that landed outside the list on screen, since a list refreshes in place, and snoozed mail that woke out of sight (a notice is persistent if and only if it happened while the person wasn't looking; `lib/toast.tsx` states the rule). A value hooks read outside React is a `lib/store.ts` store, whose hook is `useValue`, since the compiler
@@ -41,18 +40,17 @@ doesn't take a method named `use` for a hook. The compiler also keeps what a cal
 ## Types and limits from the server
 
 `just check-web` (part of `just verify`) type-checks `web/src` with `tsc`, lints it with ESLint and runs its Vitest suites; it installs `web/node_modules` from the lockfile if they
-are missing. First it writes the API's types and the page's limits afresh and fails if they differ from `web/src/lib/api/schema.gen.ts`
-and `limits.gen.ts`, saying to run `just gen-api`. The API's schema document is `api/openapi.json`, kept in the repo
+are missing. First it writes the API's types, the page's limits and the contract's types afresh and fails if they differ from
+`web/src/lib/api/schema.gen.ts`, `limits.gen.ts` and `web/src/lib/contract.gen`, saying to run `just gen-api`. The API's schema document is `api/openapi.json`, kept in the repo
 (nothing writes it: a route or a schema that changes is changed there, by hand, with the server's own reading of the request in
 `mm-server/src/body.rs`), and openapi-typescript writes
 `schema.gen.ts` from it. `limits.gen.ts`, `LIMITS`, is what `mailmind-server page-limits` prints (`mm-server/src/page_limits.rs`): each
-limit the page holds a person to before it asks (what one message's files may come to, the rows one `/api/command/file` names, the copies one
-`/api/command/snooze` names, the length of an instruction for a drafted reply, the shortest and longest Undo Send's window may be set to, the most the AI's daily limit may be set to), as the constant its use case enforces. A send's own window comes on its answer (`undo_seconds`), and what each preference is with nothing said is `PAGE_PREFERENCE_DEFAULTS`. They are a build's, as the types are, so nothing serves them
-and nothing waits for them to load. Run `just gen-api` when the schema document or a limit changes, and review the diff, in a
+limit the page holds a person to before it asks (what one message's files may come to, the length of an instruction for a drafted reply, the shortest and longest Undo Send's window may be set to, the most the AI's daily limit may be set to), as the constant its use case enforces. A send's own window comes on its answer (`undo_seconds`), and what each preference is with nothing said is `PREFERENCE_DEFAULTS`. They are a build's, as the types are, so nothing serves them
+and nothing waits for them to load. Run `just gen-api` when the schema document, a limit or the contract changes, and review the diff, in a
 commit of its own. `lib/api/types.ts` reads the types by path: `GetAnswers` and `PostAnswers`, each a route's JSON answer at 200 (a
-file, a document or a stream has none), `PostBodies`, and `AnyOf`, a union read field by field for code that takes each of its shapes as
-one, as a list's rows do. It also names each closed set the server takes (`SnoozePreset`, `DraftTone`, `RewriteOp`, `PlanVerb`,
-`FilingVerb`, `RuleChange`, `BlockScope`, `RsvpDecision`, `ComposeMode`, `DocumentKind` and the like). The page never keeps its own copy of a closed set or
+file, a document or a stream has none), and `PostBodies`. It also names each closed set the server takes (`DraftTone`, `RewriteOp`,
+`PlanVerb`, `RuleChange`, `BlockScope`, `RsvpDecision`, `ComposeMode`, `DocumentKind` and the like); what a command takes, a filing's
+verb or a snooze's preset, is the contract's (`lib/contract.ts`). The page never keeps its own copy of a closed set or
 a limit the server owns: its words for a set are a `Record<Set, string>` in its menu's order (`lib/entries.ts` walks one with its keys'
 type), so tsc fails when the server adds or drops a member, and a limit is `LIMITS`'s. A choice of the page's alone (the send-later
 times, a page's size) stays the page's.

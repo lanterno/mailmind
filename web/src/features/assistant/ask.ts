@@ -3,7 +3,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { ApiError, post } from "../../lib/api/client";
 import type { PlanVerb, PostAnswers } from "../../lib/api/types";
-import { readAgain, offerUndo, undoGroup } from "../mailbox";
+import { readAgain, offerUndo } from "../mailbox";
 import { askOverLimit } from "../../lib/overLimit";
 import { readOnlyOr } from "../../lib/readOnly";
 import { createStore } from "../../lib/store";
@@ -123,10 +123,10 @@ export async function confirmPlan(qc: QueryClient, plan: Plan, clearBox: () => v
   const verb = plan.verb;
   toast(`${VERB_LABEL[verb]} ${plan.capped ? plan.cap : plan.count}…`);
   try {
-    const r = await post("/api/ai/do-confirm", { plan: plan.plan, undo_group: undoGroup() });
+    const r = await post("/api/ai/do-confirm", { plan: plan.plan });
     const done = VERB_DONE[verb] || "Updated";
-    toast([`${done} ${r.count}`, ...(r.failed ? [`${r.failed} failed`] : []), ...(r.gone ? [`${r.gone} had moved`] : [])].join(", "));
-    if (r.undoable) offerUndo(`${done} ${r.count}`);
+    toast(`${done} ${r.count}${r.gone ? `, ${r.gone} had moved` : ""}`);
+    if (r.undo_group) offerUndo(`${done} ${r.count}`, r.undo_group);
   } catch (e) {
     toast(readOnlyOr(e, e instanceof ApiError && e.status === 410 ? "That preview has expired. Run the command again." : "Couldn’t finish that. Check what was done before trying again."));
   }

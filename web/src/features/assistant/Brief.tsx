@@ -4,23 +4,21 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { go, type DigestList, type ListSource } from "../../app/route";
 import { aiOffered, aiSends, offLine, sendsOf } from "../../lib/ai";
-import { get, post } from "../../lib/api/client";
+import { get } from "../../lib/api/client";
 import { inWebmail, useShell } from "../../lib/api/shell";
 import type { AiStatus } from "../../lib/api/types";
 import { EMPTY } from "../../lib/emptyWords";
 import { minute } from "../../lib/clock";
 import { prefs } from "../../lib/prefs";
-import { readOnlyOr } from "../../lib/readOnly";
-import { copyFromId, copyId, copyOf } from "../../lib/copy";
+import { alone, copyFromId, copyId, copyOf } from "../../lib/copy";
 import { askConfirm } from "../../lib/confirm";
 import { store, stored } from "../../lib/store";
 import { avatarHue, initialsOf, shortAddress } from "../../lib/text";
-import { toast } from "../../lib/toast";
 import { Icon } from "../../lib/ui/Icon";
 import { Scene } from "../../lib/ui/Scene";
 import { SetUpAi } from "../../lib/ui/SetUpAi";
 import { answer, myAddresses, peekCards, useDraftChip } from "../compose";
-import { filing, bulk, fromDigest, needsYou, safeToFile, topicItems, useFoldersAcross, whoOf, type DigestItem } from "../mailbox";
+import { bulk, fromDigest, needsYou, safeToFile, takeBack, topicItems, useFoldersAcross, useGoing, whoOf, type DigestItem } from "../mailbox";
 import { snoozeAsk } from "../attention";
 import type { Mailbox } from "../mailbox";
 import { LIMIT, useBrief, useSide } from "./data";
@@ -77,9 +75,9 @@ function NeedCard({ it, m, multi, ai }: { it: DigestItem; m: Mailbox; multi: boo
             : <button className="bf-act" onClick={() => void answer(copyOf(it), ai)}><Icon name="reply" />Reply</button>}
           <button className="bf-act quiet" onClick={() => m.openAny(it)}><Icon name="eye" />Read</button>
           <span className="sp" />
-          <button className="bf-ic" title="Snooze" aria-label={`Snooze “${subject}”`} onClick={(e) => snoozeAsk.set({ target: copyOf(it), rows: [copyId(it)], anchor: e.currentTarget, canUnsnooze: false })}><Icon name="clock" /></button>
-          <button className="bf-ic" title="Archive" aria-label={`Archive “${subject}”`} onClick={() => m.file(copyOf(it), "archive", "card")}><Icon name="archive" /></button>
-          <button className="bf-ic del" title="Delete" aria-label={`Delete “${subject}”`} onClick={() => m.file(copyOf(it), "trash", "card")}><Icon name="trash" /></button>
+          <button className="bf-ic" title="Snooze" aria-label={`Snooze “${subject}”`} onClick={(e) => snoozeAsk.set({ about: [alone(it)], anchor: e.currentTarget, canUnsnooze: false, from: "card" })}><Icon name="clock" /></button>
+          <button className="bf-ic" title="Archive" aria-label={`Archive “${subject}”`} onClick={() => m.file(alone(it), "archive", "card")}><Icon name="archive" /></button>
+          <button className="bf-ic del" title="Delete" aria-label={`Delete “${subject}”`} onClick={() => m.file(alone(it), "trash", "card")}><Icon name="trash" /></button>
         </footer>
       </div>
     </article>
@@ -161,9 +159,8 @@ function TidyRun() {
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState(() => stored(TIDY_DISMISSED));
   const undo = useMutation({
-    mutationFn: (group: string) => post("/api/tidy/undo", { group }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["tidy"] }),
-    onError: (e) => toast(readOnlyOr(e, "Couldn’t take that back.")),
+    mutationFn: (group: string) => takeBack(qc, group),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["tidy"] }),
   });
   if (!data?.group || data.group === dismissed) return null;
   const group = data.group, n = data.filed;
@@ -179,7 +176,7 @@ function TidyRun() {
 }
 
 export function BriefPane({ m }: { m: Mailbox }) {
-  const hidden = filing.useValue();
+  const hidden = useGoing();
   const items = (m.digest?.items ?? []).filter((it) => !hidden.has(copyId(it)));
   const ai = m.digest?.ai;
   const aiOn = ai ? ai.engine !== "none" : undefined;
@@ -218,7 +215,7 @@ export function BriefPane({ m }: { m: Mailbox }) {
       body: "They stay searchable and you can undo with z.",
       yes: "File to Archive",
     });
-    if (yes) void bulk(m.qc, "archive", tidy.map(fromDigest), () => false, null);
+    if (yes) void bulk(m.qc, "archive", tidy.map(fromDigest), alone, null);
   };
 
   return (
@@ -273,7 +270,7 @@ export function BriefPane({ m }: { m: Mailbox }) {
 
 // The row above the Inbox's list that comes back to the brief.
 export function BriefRow({ m }: { m: Mailbox }) {
-  const hidden = filing.useValue();
+  const hidden = useGoing();
   const n = needsYou((m.digest?.items ?? []).filter((it) => !hidden.has(copyId(it)))).length;
   const word = needsNote(n, summarizing(m.digest?.ai));
   return (

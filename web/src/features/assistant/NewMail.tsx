@@ -47,7 +47,7 @@ const landedHere = (source: ListSource | null, account: string, folder: string) 
 let writing = false, aiOn = false, timer: ReturnType<typeof setTimeout> | undefined;
 async function headline(ai: boolean) {
   const p = pending.get();
-  if (!p?.count || !ai || writing || document.hidden) return;     // nobody's reading it, and asking would count as someone here
+  if (!p?.count || !ai || writing || document.hidden) return;     // nobody's reading it, and asking spends
   writing = true;
   try {
     const since = Math.floor(p.since / 1000);

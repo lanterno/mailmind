@@ -24,8 +24,8 @@ const COULDNT: Record<string, string> = {
   archive: "archive", trash: "delete", junk: "mark junk", move: "move", flag: "change a flag",
 };
 
-// The words for a change given back: a move is answered as soon as it is accepted, so a server that refuses it later
-// says so here, and its message is listed where it was again. Why is the tray's.
+// The words for a change given back: a move or a mark is answered as soon as it is accepted, so a server that refuses
+// it later says so here, and its message is listed as it was again. Why is the tray's.
 export function givenBackWords(given: { op?: string; why?: string }): string {
   const what = COULDNT[given.op ?? ""] ?? "make a change";
   return `Couldn’t ${what} — ${WHY[given.why ?? ""] ?? "couldn’t reach the server"}`;

@@ -7,7 +7,7 @@ import { avatarHue, dayGroup, initialsOf } from "../../lib/text";
 import { Icon } from "../../lib/ui/Icon";
 import { toggleMark, type Filing } from "./actions";
 import { warmBody } from "./data";
-import { useHeldScroll, type HeldWindow } from "./heldScroll";
+import { intoView, useHeldScroll, type HeldWindow } from "./heldScroll";
 import { inDaySections, whoOf, type Row } from "./rows";
 
 // A row's DOM id, from its copy's (`Row.id`): a folder's name can hold a space, which an id can't.
@@ -110,11 +110,11 @@ export function MessageList({ above, rows, held, mine, openId, openedAs, marks, 
     const el = document.getElementById(rowId(openId));
     if (!el) return;      // not among the rows the page holds yet: it scrolls there once they come
     scrolled.current = openedAs;
-    el.scrollIntoView({ block: "nearest" });
+    intoView(el);
   }, [openId, openedAs, rows]);
 
   // A held list draws the rows its view holds between two spaces standing in for the rest, and says which it shows.
-  const { box, lead, before, after } = useHeldScroll(held, rows);
+  const { box, lead, before, after } = useHeldScroll(held, rows, marks.size > 0);
 
   if (!rows.length) return <div id="rows">{above}{empty}</div>;
   const active = openId !== null && rows.some((r) => r.id === openId) ? rowId(openId) : undefined;

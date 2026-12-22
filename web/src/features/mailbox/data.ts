@@ -1,19 +1,18 @@
 // What the mailbox reads, and when it reads it again. The event stream says what changed (app/realtime.ts); a query
 // refetches in place, so the row you are on and what you were reading stay put.
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { useQuery, useQueryClient, type Query, type QueryClient, useQueries } from "@tanstack/react-query";
 import { get, refusalOf } from "../../lib/api/client";
-import type { GetAnswers, SearchScope, ViewTab } from "../../lib/api/types";
+import type { GetAnswers, SearchScope } from "../../lib/api/types";
 import { isVirtual, sourceKey, type ListSource } from "../../app/route";
 import { pref } from "../../lib/prefs";
 import { copyId, copyQuery, type Copy } from "../../lib/copy";
-import { isHeld, type ListData, type Sync } from "./listData";
-import { GONE, changesOf, holdsOpen, openHeld, taken, windowOf, type Held, type HeldList, type Kept, type Shown } from "./listView";
+import type { MailList, MailTab, RowName, RowsShown } from "../../lib/contract";
+import { asShown, moment, showsAheadOf, useShown } from "./ahead";
+import { GONE, QUIET, changesOf, holdsOpen, openHeld, taken, windowOf, type Held } from "./listView";
 import type { Row } from "./rows";
 
 const q = encodeURIComponent;
-
-export type { ListData } from "./listData";
 
 export const useDigest = () => useQuery({
   queryKey: ["digest"],
@@ -37,41 +36,39 @@ export type { SearchScope };
 export const searchScope = pref("search_scope");
 export const setSearchScope = (s: SearchScope) => searchScope.set(s);
 
-// The views that aren't folders, by the name the page gives each as its folder, and the brief's lists, as their views name
-// them.
-const MARKED = { __snoozed__: "snoozed", __muted__: "muted", __waiting__: "waiting", __replylater__: "replylater" } as const;
-const BRIEF = { needs: "needs_you", tidy: "safe_to_file", topic: "topic" } as const;
+// The lists that aren't folders, by the name the page gives each as its folder.
+const MARKED = { __snoozed__: "snoozed", __muted__: "muted", __waiting__: "waiting", __replylater__: "reply_later" } as const;
 
 // Every list is held as the core's view: a real folder, or every account's Inbox (newest first, from what is stored: an
 // account that's away leaves the rest in place, and the sync pill and the account alert speak for it), held to an Inbox tab
 // where it is one; a view that isn't a folder, of one account or every one; a search, in every account or the one you're
 // on as `scope` says (always that one for a conversation's), a lane's leaving out the Trash and Junk; and the brief's
 // lists. Documents and the Screener list on their own, and nowhere to be lists nothing.
-export function heldListOf(source: ListSource | null, grouped: boolean, only: ViewTab | null, scope: SearchScope = "all"): HeldList | null {
+export function heldListOf(source: ListSource | null, grouped: boolean, only: MailTab | null, scope: SearchScope = "all"): MailList | null {
   const tab = only ? { only } : {};
   switch (source?.kind) {
     case "folder":
-      if (isVirtual(source.folder)) return { list: MARKED[source.folder], ...(source.account ? { account: source.account } : {}), grouped };
-      return source.account && !source.folder.startsWith("__") ? { list: "folder", account: source.account, folder: source.folder, grouped, ...tab } : null;
+      if (isVirtual(source.folder)) return { kind: MARKED[source.folder], ...(source.account ? { account: source.account } : {}) };
+      return source.account && !source.folder.startsWith("__") ? { kind: "folder", account: source.account, folder: source.folder, grouped, ...tab } : null;
     case "allInboxes":
-      return { list: "inboxes", grouped, ...tab };
+      return { kind: "inboxes", grouped, ...tab };
     case "across":
-      return { list: MARKED[source.folder], grouped };
+      return { kind: MARKED[source.folder] };
     case "search": {
-      const where = source.thread ? { scope: "account" as const, thread: source.thread } : { scope: source.account ? scope : "all" };
-      return { list: "search", q: source.q, account: source.account, ...where, ...(source.lane ? { lane: source.lane } : {}), grouped };
+      const here = source.account && (source.thread || scope === "account") ? { account: source.account } : {};
+      return { kind: "search", q: source.q, ...here, ...(source.thread ? { thread: source.thread } : {}), lane: Boolean(source.lane) };
     }
     case "digest":
-      return { list: "brief", brief: BRIEF[source.list], ...(source.list === "topic" ? { label: source.label } : {}), grouped };
+      return source.list === "topic" ? { kind: "topic", label: source.label } : { kind: source.list === "needs" ? "needs_you" : "safe_to_file" };
     default:
       return null;
   }
 }
 
 // What a held list shows first, before it has said what it shows: its top.
-const FIRST: Shown = { first: 0, count: 50 };
+const FIRST: RowsShown = { first: 0, count: 50 };
 // The window each held list last asked for, by its query's key: where it opens again when what it holds changed.
-const wanted = new Map<string, Shown>();
+const wanted = new Map<string, RowsShown>();
 // The held lists asking for a window now, each until the last window asked of it is in: one at a time each, so each batch is
 // taken on the rows the one before left.
 const asking = new Map<string, Promise<void>>();
@@ -85,24 +82,22 @@ function forgetScrolled(qc: QueryClient, list: readonly unknown[]) {
   const whole = JSON.stringify(list), prefix = whole.slice(0, -1);
   for (const k of [...wanted.keys()]) if (k === whole || k.startsWith(`${prefix},`)) wanted.delete(k);
   qc.removeQueries({ queryKey: list, predicate: (query) => {
-    const d = query.state.data as ListData | undefined;
-    return isHeld(d) && d.first > 0;
+    const d = query.state.data as Held | undefined;
+    return d !== undefined && d.first > 0;
   } });
 }
-
-const QUIET: Sync = { syncing: false, syncFailed: false, catchingUp: false };
 
 // The held lists whose view is to hear that its list may have changed, by their query's key, and the list and the copy open
 // in the reader each is shown with now, which a tab's view, or a search's, holds where it stands as it hears a change, and
 // which a tab opens again with where its view is gone.
 const heard = new Set<string>();
-const openers = new Map<string, { list: HeldList; kept: Kept | null }>();
+const openers = new Map<string, { list: MailList; kept: RowName | null }>();
 
-// Show the window `want` of the held list at `key`: the batch its view sends taken on the rows the page holds as it lands
-// (so rows filed meanwhile stay off), or the list opened again there. A window asked while another is on its way waits for
-// it, and only the last asked meanwhile goes; each ask is done once that one is in. A list not open yet opens at the last one
-// asked. One a move asks for (`move`) isn't taken over by what the list says it shows while it is on its way.
-function showWindow(qc: QueryClient, key: readonly unknown[], list: HeldList, kept: Kept | null, want: Shown, move = false): Promise<void> {
+// Show the window `want` of the held list at `key`: the batch its view sends taken on the rows the page holds as it lands,
+// or the list opened again there. A window asked while another is on its way waits for it, and only the last asked meanwhile
+// goes; each ask is done once that one is in. A list not open yet opens at the last one asked. One a move asks for (`move`)
+// isn't taken over by what the list says it shows while it is on its way.
+function showWindow(qc: QueryClient, key: readonly unknown[], list: MailList, kept: RowName | null, want: RowsShown, move = false): Promise<void> {
   const k = JSON.stringify(key);
   if (move) moving.add(k);
   else if (moving.has(k)) return asking.get(k) ?? Promise.resolve();
@@ -119,6 +114,23 @@ export function hearChange(qc: QueryClient, key: readonly unknown[]): Promise<vo
   return ask(qc, key, k);
 }
 
+// Whether nobody is looking at the tab. It reads nothing then: what changed is marked, and read once the tab is back.
+const unwatched = () => typeof document !== "undefined" && document.hidden;
+
+// Have what the page reads under `key` read again where it is on screen. `gone`: an account removed, whose own the server no
+// longer answers for, so it isn't read again.
+export const again = (qc: QueryClient, key: string, gone?: string) => void qc.invalidateQueries({
+  queryKey: [key], refetchType: unwatched() ? "none" : "active", predicate: (query) => !gone || !query.queryKey.includes(gone),
+});
+
+// When the lists were last told of a change (`moment`): one being opened meanwhile may have been read before it, and its
+// view hears it once it is open.
+let told = 0;
+
+// Whether a held list hears of a change from its view: one still reading its folder is opened again, as only an opening says
+// how that goes, and so is one that has no view.
+const hears = (d: Held, asked = false) => !d.syncing && !d.catchingUp && !d.error && !(asked && d.syncFailed);
+
 // What the lists show may have changed (the event stream said so, or the page changed mail itself): a held list on screen
 // hears it from its view, which sends only what moved, and the rest are read again, as are held lists still reading their
 // folder (opened again, they say how that went) and any list while nobody is looking at the tab, which is read once the tab
@@ -126,11 +138,12 @@ export function hearChange(qc: QueryClient, key: readonly unknown[]): Promise<vo
 // a person's own change, not the event stream's word, for which a list whose folder couldn't be read is opened again, which
 // tries it once more: told by the stream, it would be asked again for as long as its server says no.
 export function listsChanged(qc: QueryClient, gone?: string, asked = false) {
-  const away = typeof document !== "undefined" && document.hidden;
+  told = moment();
+  const away = unwatched();
   const theirs = (query: Query) => Boolean(gone) && query.queryKey.includes(gone);
   const hearing = (query: Query) => {
-    const d = query.state.data as ListData | undefined;
-    return !away && query.isActive() && isHeld(d) && !d.syncing && !d.catchingUp && !d.error && !(asked && d.syncFailed);
+    const d = query.state.data as Held | undefined;
+    return !away && query.isActive() && d !== undefined && hears(d, asked);
   };
   const hear = qc.getQueryCache().findAll({ queryKey: ["messages"], predicate: (query) => !theirs(query) && hearing(query) });
   void qc.invalidateQueries({ queryKey: ["messages"], refetchType: away ? "none" : "active", predicate: (query) => !theirs(query) && !hear.includes(query) });
@@ -151,14 +164,14 @@ function ask(qc: QueryClient, key: readonly unknown[], k: string): Promise<void>
 // with how many each tab holds now, a tab holding the copy open in the reader now where it stands. Where the view is gone,
 // or what moved no longer lines up with what the page holds, the list is read again: opened afresh at the window it shows.
 async function hear(qc: QueryClient, key: readonly unknown[], k: string, held: Held) {
-  const opener = openers.get(k);
+  const opener = openers.get(k), began = moment();
   const said = await changesOf(held.view, opener && holdsOpen(opener.list) ? opener.kept : null);
-  const now = qc.getQueryData<ListData>(key);
-  if (!isHeld(now) || now.view !== held.view) return;
+  const now = qc.getQueryData<Held>(key);
+  if (now?.view !== held.view) return;
   const next = said === GONE ? null : taken(now, said.batch, now.asked);
   if (said === GONE || !next) return void qc.invalidateQueries({ queryKey: key, exact: true });
-  const counted: Held = { ...next, counts: said.counts ?? now.counts };
-  qc.setQueryData<ListData>(key, counted);
+  // When it was read matters only to what is shown ahead of it: with nothing shown, what moved nothing draws nothing.
+  qc.setQueryData<Held>(key, { ...next, counts: said.counts ?? now.counts, read: showsAheadOf(now.read) ? began : now.read });
 }
 
 // The windows asked of the held list at `key`, and the changes it is to hear, one at a time, until the last asked is in. It
@@ -166,36 +179,29 @@ async function hear(qc: QueryClient, key: readonly unknown[], k: string, held: H
 async function serve(qc: QueryClient, key: readonly unknown[], k: string) {
   try {
     for (;;) {
-      const held = qc.getQueryData<ListData>(key);
-      if (!isHeld(held)) return void heard.delete(k);
+      const held = qc.getQueryData<Held>(key);
+      if (!held) return void heard.delete(k);
       if (heard.delete(k)) {
         await hear(qc, key, k, held);
         continue;
       }
       const asked = wanted.get(k);
       if (!asked || (held.asked.first === asked.first && held.asked.count === asked.count)) return;
-      const sent = await windowOf(held.view, asked.first, asked.count);
-      const now = qc.getQueryData<ListData>(key);
-      if (isHeld(now) && now.view === held.view) {
+      const sent = await windowOf(held.view, asked);
+      const now = qc.getQueryData<Held>(key);
+      if (now?.view === held.view) {
         // Read again meanwhile, the list shows the view that brought, and an open of its own here is let go.
-        const still = () => {
-          const there = qc.getQueryData<ListData>(key);
-          return isHeld(there) && there.view === now.view;
-        };
+        const still = () => qc.getQueryData<Held>(key)?.view === now.view;
         const opener = openers.get(k);
         const next = (sent !== GONE && taken(now, sent, asked)) || (opener && { ...(await openHeld(opener.list, opener.kept, asked, still)), ...QUIET });
         if (!next) void qc.invalidateQueries({ queryKey: key, exact: true });
-        else if (still()) qc.setQueryData<ListData>(key, next);
+        else if (still()) qc.setQueryData<Held>(key, next);
       }
       if (wanted.get(k) === asked && !heard.has(k)) return;
     }
   } catch {
     // What the view holds is unknown, or the server is away: the window is asked again as the list next moves.
-    const held = qc.getQueryData<ListData>(key);
-    if (isHeld(held)) {
-      const unsure: Held = { ...held, asked: { first: -1, count: 0 } };
-      qc.setQueryData<ListData>(key, unsure);
-    }
+    qc.setQueryData<Held>(key, (held) => held && { ...held, asked: { first: -1, count: 0 } });
   } finally {
     asking.delete(k);
     moving.delete(k);
@@ -204,7 +210,8 @@ async function serve(qc: QueryClient, key: readonly unknown[], k: string) {
 
 // What a list shows, from its view, and what can be done with it.
 export interface Listing {
-  rows: Row[];                 // the rows the page holds, in the list's order, each copy once
+  rows: Row[];                 // the rows the page holds, in the list's order, as a person's own commands leave them
+  gone: ReadonlySet<string>;   // the copies on their way out of it, which its rows leave out
   held: Held | null;           // a held list's view: its window, its total and how many each tab holds
   syncing: boolean;
   syncFailed: boolean;
@@ -219,9 +226,9 @@ export interface Listing {
   rowAt: (at: number) => Promise<Row | undefined>;  // the row at place `at` of a held list, its window shown to have it
 }
 
-// A list, as the route says: `only` the Inbox tab it is held to, and `kept` the copy open in the reader, which a tab, or a
+// A list, as the route says: `only` the Inbox tab it is held to, and `kept` the row open in the reader, which a tab, or a
 // search, holds in its place whatever it is now.
-export function useMessages(source: ListSource | null, grouped: boolean, only: ViewTab | null = null, kept: Kept | null = null): Listing {
+export function useMessages(source: ListSource | null, grouped: boolean, only: MailTab | null = null, kept: RowName | null = null): Listing {
   const qc = useQueryClient();
   const scope = searchScope.useValue();
   const held = heldListOf(source, grouped, only, scope);
@@ -240,21 +247,33 @@ export function useMessages(source: ListSource | null, grouped: boolean, only: V
     // Read again while an open is on its way, or left, the list cancels that open, whose view is let go as it answers: the
     // list shows only the open asked last. A search the index can't read is refused in words of its own, which the list
     // shows where its results would be.
-    queryFn: async ({ signal }): Promise<ListData> => {
+    queryFn: async ({ signal }): Promise<Held> => {
       try {
         return await openHeld(held!, kept, wanted.get(JSON.stringify(heldKey)) ?? FIRST, () => !signal.aborted);
       } catch (e) {
-        const no = held?.list === "search" ? refusalOf(e) : null;
+        const no = held?.kind === "search" ? refusalOf(e) : null;
         if (!no || no.status !== 400) throw e;
-        return { view: 0, dated: false, first: 0, count: 0, asked: FIRST, total: 0, rows: [], counts: null, ...QUIET, ...(no.detail ? { error: no.detail } : {}) };
+        return { view: 0, dated: false, first: 0, asked: FIRST, read: 0, total: 0, rows: [], counts: null, leavesOut: { snoozed: false, muted: false }, ...QUIET, ...(no.detail ? { error: no.detail } : {}) };
       }
     },
     // The same list's other tab, until this one opens; never another list's rows.
     placeholderData: (was, before) => (before && JSON.stringify(before.queryKey.slice(0, -1)) === JSON.stringify(heldKey.slice(0, -1)) ? was : undefined),
   });
-  const data = held !== null && isHeld(view.data) ? view.data : null;
+  const data = held !== null ? view.data ?? null : null;
+  // Told of a change while it was being opened, or shown again from what was kept of it, with no opening on its way.
+  const hearMissed = useEffectEvent(() => {
+    if (!data || told <= data.read || unwatched() || qc.isFetching({ queryKey: heldKey, exact: true })) return;
+    if (hears(data)) void hearChange(qc, heldKey);
+    else void qc.invalidateQueries({ queryKey: heldKey, exact: true });
+  });
+  const opened = data?.view;
+  useEffect(() => {
+    if (opened) hearMissed();
+  }, [opened]);
+  const { rows, gone } = useShown(data);
   return {
-    rows: data?.rows ?? [],
+    rows,
+    gone,
     held: data,
     syncing: Boolean(data?.syncing),
     syncFailed: Boolean(data?.syncFailed),
@@ -269,8 +288,7 @@ export function useMessages(source: ListSource | null, grouped: boolean, only: V
     rowAt: async (at) => {
       if (!held) return undefined;
       await showWindow(qc, heldKey, held, kept, { first: at, count: 1 }, true);
-      const d = qc.getQueryData<ListData>(heldKey);
-      return isHeld(d) ? d.rows.find((r) => r.at === at) : undefined;
+      return asShown(qc.getQueryData<Held>(heldKey) ?? null).rows.find((r) => r.at === at);
     },
   };
 }
