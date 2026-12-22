@@ -266,14 +266,13 @@ final class BriefModel {
 
     private func readStacks(_ routes: any CoreCalls) async {
         let whose = stacksAccount()
-        var (waiting, later) = (0, 0)
-        for account in whose.map({ [$0] }) ?? digest?.accounts ?? [] {
-            if let folders = try? await routes.get(API.Get.Folders.self, ["account": account]) {
-                waiting += folders.waiting
-                later += folders.replylater
-            }
+        if let whose {
+            let one = try? await routes.get(API.Get.Folders.self, ["account": whose])
+            (waitingCount, replyLaterCount) = (one?.waiting, one?.replylater)
+        } else {
+            let every = try? await routes.get(API.Get.FoldersAcross.self)
+            (waitingCount, replyLaterCount) = (every?.waiting, every?.replylater)
         }
-        (waitingCount, replyLaterCount) = (waiting, later)
         counted = whose ?? ""
     }
 
