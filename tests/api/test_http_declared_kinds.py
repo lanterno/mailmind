@@ -18,8 +18,9 @@ from api.test_http_declared_fields import REFUSED_ANYWAY, bad_request, kinds, ta
 ACCOUNTS = ("/api/accounts/add", "/api/accounts/edit")
 COMPOSING = ("/api/send", "/api/draft")
 # Fields inside a field that a use case reads, not the route: it refuses a wrong kind as it does a wrong value, in its
-# own words (a `refused` problem), not the bad request a field's reading gives. An account's credential is judged whole by `credential::credential_from`, each of its fields beside the style
-# that reads it (`BESIDE`); a file a composer sends by `attachments::decode`.
+# own words (a `refused` problem), not the bad request a field's reading gives. An account's credential is judged by
+# `credential::credential_from`, each of its fields beside the style that reads it (`BESIDE`); a file a composer sends by
+# `attachments::decode`.
 WORDED = {(path, f"credential.{name}") for path in ACCOUNTS for name in ("ref", "value", "var")} \
     | {(path, f"attachments.{name}") for path in COMPOSING for name in ("b64", "cid", "content_type", "filename")}
 BESIDE = {"credential.value": {"style": "keychain"}, "credential.ref": {"style": "op"}, "credential.var": {"style": "env"}}
@@ -35,9 +36,13 @@ WHOLE_INSIDE = {"keep": {"key": 5, "folder": "INBOX", "uid": 5}}
 # Fields inside a field whose kind the server doesn't refuse, with why. A credential's style: the document names its
 # closed set, and any other value, of any kind, is no credential at all, which an edit reads as keeping the saved one.
 # A draft account's endpoints and its credential, which the document leaves without a kind: what `/api/accounts/test`
-# can't read is a failed test it answers, not a failed request.
+# can't read is a failed test it answers, not a failed request. A preference a browser kept, left without a kind too: a
+# value it can't be is left out of the import (`preferences::importable`).
+HELD = {("/api/preferences/import", f"held.{name}")
+        for name in route_tables.document()["components"]["schemas"]["HeldPreferences"]["properties"]["held"]["properties"]}
 LOOSE = {(path, "credential.style") for path in ACCOUNTS} \
-    | {("/api/accounts/test", f"draft.{name}") for name in ("credential", "host", "port", "smtp_host", "smtp_port", "type")}
+    | {("/api/accounts/test", f"draft.{name}") for name in ("credential", "host", "port", "smtp_host", "smtp_port", "type")} \
+    | HELD
 
 
 def good_body(world, path, schema):
@@ -183,5 +188,6 @@ def test_each_field_left_to_a_use_case_or_loose_is_one_the_document_declares_so(
     assert {outer for _, name in WORDED for outer in [name.split(".", 1)[0]]} >= set(GOOD_INSIDE)
     assert {(path, name.split(".", 1)[0]) for path, name in WORDED} >= LISTED_WORDED
     assert LOOSE <= set(declared)
-    # A draft account's fields are left without a kind; a credential's style is a closed set any other value misses.
-    assert all(declared[(path, name)] is None for path, name in LOOSE if name.startswith("draft."))
+    # A draft account's fields and a browser's preferences are left without a kind; a credential's style is a closed set
+    # any other value misses.
+    assert all(declared[(path, name)] is None for path, name in LOOSE if name.startswith(("draft.", "held.")))

@@ -159,10 +159,18 @@ def test_a_person_chooses_no_credential_and_tries_no_server_of_their_own(webmail
     ada = signed_in(webmail, ADA)
     synced(webmail, ada)
     logins = len(webmail.imap.token_logins)
-    for credential in ({"env": "ANTHROPIC_API_KEY"}, {"style": "env", "value": "MAILMIND_PROTON_BRIDGE_PASS"},
-                       {"op": "op://Private/Mail/password"}, {"style": "keychain", "value": "a-password-0000"}):
+    [before] = ada.get("/api/accounts").json["accounts"]
+    for credential in ({"style": "env", "value": "MAILMIND_PROTON_BRIDGE_PASS"}, {"var": "ANTHROPIC_API_KEY"},
+                       {"ref": "op://Private/Mail/password"}, {"style": "keychain", "value": "a-password-0000"},
+                       {"style": "session"}, {"style": "nothing-known"}, "a-password-0000"):
         r = ada.post("/api/accounts/edit", {"email": ADA, "credential": credential})
         assert r.status == 400 and r.json["type"] == "/problems/refused", (credential, r)
+    # The config file's own words for one are no name a request has: they say nothing, and nothing changes.
+    for credential in ({"env": "ANTHROPIC_API_KEY"}, {"op": "op://Private/Mail/password"}, {"session": "install"},
+                       {"keychain": "anthropic-api-key"}, {"plain": "a-password-0000"}, {"proton_bridge": True}):
+        r = ada.post("/api/accounts/edit", {"email": ADA, "credential": credential})
+        assert r.status == 200, (credential, r)
+        assert ada.get("/api/accounts").json["accounts"] == [before], credential
     # Nor the server it is reached on: not the back channel's port on the same host, nor any other host.
     for moved in ({"port": 8080}, {"host": "10.0.0.5"}, {"smtp_host": "169.254.169.254"}):
         r = ada.post("/api/accounts/edit", {"email": ADA, **moved})
