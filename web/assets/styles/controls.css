@@ -9,14 +9,12 @@
   .ico.fill{fill:currentColor}
     .list{overflow-y:auto;background:var(--bg);scrollbar-color:var(--line-hi) transparent}
   .list::-webkit-scrollbar,.reader::-webkit-scrollbar,.drawer::-webkit-scrollbar,
-  .feed-river::-webkit-scrollbar,.paper-trail::-webkit-scrollbar,.ask-wrap::-webkit-scrollbar,
-  .plist::-webkit-scrollbar,.folderrail::-webkit-scrollbar{width:10px}
+  .ask-wrap::-webkit-scrollbar,.plist::-webkit-scrollbar,.folderrail::-webkit-scrollbar{width:10px}
   .list::-webkit-scrollbar-thumb,.reader::-webkit-scrollbar-thumb,.drawer::-webkit-scrollbar-thumb,
-  .feed-river::-webkit-scrollbar-thumb,.paper-trail::-webkit-scrollbar-thumb,.ask-wrap::-webkit-scrollbar-thumb,
-  .plist::-webkit-scrollbar-thumb,.folderrail::-webkit-scrollbar-thumb{
+  .ask-wrap::-webkit-scrollbar-thumb,.plist::-webkit-scrollbar-thumb,.folderrail::-webkit-scrollbar-thumb{
     background:var(--line-hi);border-radius:var(--r-pill);border:2px solid transparent;background-clip:padding-box}
   .list::-webkit-scrollbar-thumb:hover,.reader::-webkit-scrollbar-thumb:hover,.drawer::-webkit-scrollbar-thumb:hover{background:var(--scroll-hi);border:2px solid transparent;background-clip:padding-box}
-  .reader,.drawer,.feed-river,.paper-trail,.ask-wrap,.plist,.folderrail{scrollbar-color:var(--line-hi) transparent}
+  .reader,.drawer,.ask-wrap,.plist,.folderrail{scrollbar-color:var(--line-hi) transparent}
   .nores .linkbtn{background:none;border:none;padding:0;color:var(--primary-ink);font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
   .abtn{background:none;border:none;border-radius:var(--r-sm);color:var(--mute);font-size:12.5px;font-weight:500;
     padding:10px 14px;cursor:pointer;transition:background var(--t-fast),color var(--t-fast);display:inline-flex;gap:7px;align-items:center}
