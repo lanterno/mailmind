@@ -493,6 +493,83 @@ def test_a_draft_replaced_or_discarded_leaves_the_list_at_once(page, world):
     page.locator('#reader [data-ca="edit"]').click()
     page.get_by_role("button", name="Discard").click()
     expect(rows).not_to_contain_text("Re: Contract draft")
+    expect(page.locator("#reader")).not_to_contain_text("Re: Contract draft")      # nor on the last one, thrown away
+    clean(page)
+
+
+def lists_opened(page):
+    """The lists the page opens from now on. What the server files, it stores before it says so, so a list on screen hears
+    it from its view and none is opened again (#90)."""
+    asked = []
+    page.pw.on("request", lambda req: asked.append(req.post_data) if req.url.endswith("/api/view/open") else None)
+    return asked
+
+
+def test_a_draft_saved_while_drafts_is_on_screen_shows_there_with_nothing_opened_again(page, app, world):
+    open_folder(page, w.ADA, "Drafts")
+    rows = page.locator("#rows")
+    expect(rows).to_contain_text("Notes for the review")
+    app.settle()
+    lists = lists_opened(page)
+    writing(page, LIN, "Thread colours", "Which blue did you mean?")
+    page.keyboard.press("Escape")                         # closing saves it on the server
+    expect(rows).to_contain_text("Thread colours")
+    # One the push job sends later, with no composer left to say so.
+    saved = app.post("/api/draft", {"account": w.ADA, "mode": "new", "to": [LIN], "subject": "Kiln rota",
+                                    "text": "Which week?", "autosave": True})
+    assert saved.json["pushed"] is False
+    app.clock.shift(timedelta(minutes=2))
+    app.work("drafts")
+    expect(rows).to_contain_text("Kiln rota")
+    assert lists == []
+    clean(page)
+
+
+def test_a_message_sent_while_sent_is_on_screen_shows_there_once_it_goes(page, app, world):
+    opened(page)
+    open_folder(page, w.ADA, "Sent")
+    rows = page.locator("#rows")
+    expect(page.locator("#rows .row").first).to_be_visible()
+    app.settle()
+    lists = lists_opened(page)
+    writing(page, LIN, "Fabric order", "Two metres of the blue.")
+    send_button(page).click()
+    due(app, page)
+    expect(rows).to_contain_text("Fabric order")
+    assert lists == []
+    clean(page)
+
+
+def test_a_reply_sent_shows_in_the_conversation_open_once_it_goes(page, app, world):
+    opened(page)
+    row(page, world, LUNCH[1]).click()
+    turns = page.locator("#thread .tmsg")
+    expect(turns).to_have_count(3)
+    page.keyboard.press("r")
+    body(page).fill("Noon it is.")
+    send_button(page).click()
+    due(app, page)
+    expect(turns).to_have_count(4)
+    page.keyboard.press("r")                              # it still answers Lin, not the reply that just went
+    expect(page.locator("#cmpTo")).to_contain_text(LIN)
+    expect(page.locator("#cmpTo")).not_to_contain_text(w.ADA)
+    clean(page)
+
+
+def test_reply_opens_the_saved_reply_again_from_the_conversation_which_holds_it_now(page, world):
+    opened(page)
+    row(page, world, LUNCH[1]).click()
+    turns = page.locator("#thread .tmsg")
+    expect(turns).to_have_count(3)
+    page.keyboard.press("r")
+    body(page).fill("Noon, or so.")
+    page.keyboard.press("Escape")                         # saved to Drafts
+    expect(turns).to_have_count(4)
+    page.keyboard.press("r")
+    expect(body(page)).to_have_value("Noon, or so.")
+    expect(page.locator("#cmpTo")).to_contain_text(LIN)
+    page.get_by_role("button", name="Discard").click()
+    expect(turns).to_have_count(3)
     clean(page)
 
 

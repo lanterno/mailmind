@@ -3,11 +3,13 @@
 The message as it opens (`/api/message/body`) names the newest draft that answers it (`reply_draft`): MailMind's own by its
 id, wherever its newest save is, and another app's by its copy in Drafts, with how many more answer it. `/api/draft/resume`
 opens either. A save kept on this Mac opens from the journal; one that has reached Drafts opens from its copy there, listed
-first if Drafts hasn't been caught up since, as after a restart. A send or a discard leaves the message with no reply
+as it was filed, or first if it isn't, as where no list had opened Drafts by then. A send or a discard leaves the message with no reply
 waiting, and so does a copy another app deleted.
 """
 from datetime import timedelta
 from urllib.parse import urlencode
+
+import pytest
 
 from fixtures import world as w
 
@@ -55,6 +57,20 @@ def listed_in_drafts():
         c.close()
 
 
+def never_opened(app, account, folder):
+    """The folder as one no list has opened: nothing of it is stored, and no scan of it has begun. Written while the server
+    is stopped."""
+    import stored as store
+    with app.stopped():
+        c = store.conn()
+        try:
+            c.execute("DELETE FROM sync_state WHERE account=? AND folder=?", (account, folder))
+            c.execute("DELETE FROM messages WHERE account=? AND folder=?", (account, folder))
+            c.commit()
+        finally:
+            c.close()
+
+
 def test_a_message_no_draft_answers_names_none(app, world):
     assert waiting(app, world) is None
 
@@ -83,7 +99,8 @@ def test_a_reply_kept_here_read_only_opens_after_a_restart(app, world):
     assert drafts_on_the_server(world) == {}
 
 
-def test_a_reply_that_reached_drafts_opens_after_a_restart_though_drafts_was_never_listed_since(app, world):
+def test_a_reply_that_reached_drafts_opens_after_a_restart_though_drafts_was_never_opened(app, world):
+    never_opened(app, w.ADA, "Drafts")
     saved = save(app, reply(world))
     assert saved["pushed"] is True and len(drafts_on_the_server(world)) == 1
     app.restart()
@@ -100,8 +117,7 @@ def test_a_reply_that_reached_drafts_opens_after_a_restart_though_drafts_was_nev
 
 def test_a_reply_listed_in_drafts_opens_from_its_copy(app, world):
     saved = save(app, reply(world))
-    app.work("sync", w.ADA, "Drafts")
-    assert listed_in_drafts() == 1
+    assert listed_in_drafts() == 1                     # as it was filed, with no sync of Drafts
     found = waiting(app, world)
     assert found == {"draft_id": saved["draft_id"], "in_drafts": None, "more": 0}
     r = reopen(app, found)
@@ -164,3 +180,68 @@ def test_a_reply_whose_copy_another_app_deleted_answers_nothing_any_more(app, wo
     r = reopen(app, found)
     assert r.status == 404 and r.json["detail"] == "That draft is no longer in Drafts."
     assert waiting(app, world) is None
+
+
+def other_app_renumbers(world):
+    """Ada's server numbers her Drafts afresh, as one rebuilt does: its UIDs now name other messages."""
+    world.server.renumber(w.ADA, "Drafts", first=20)
+
+
+def other_app_saves_it_again(world):
+    """Another app replaces the copy, under its own Message-ID, as Thunderbird saves a draft again."""
+    with world.server.lock:
+        box = world.server.mailbox(w.ADA, "Drafts")
+        [(uid, copy)] = [(uid, m) for uid, m in box.messages.items() if b"Thursday suits" in m.raw]
+        raw = copy.raw
+        del box.messages[uid]
+    world.server.deliver(w.ADA, "Drafts", raw, flags=("\\Seen", "\\Draft"))
+
+
+@pytest.mark.parametrize("moved", [other_app_renumbers, other_app_saves_it_again])
+def test_a_reply_whose_copy_has_another_number_now_still_opens(app, world, moved):
+    saved = save(app, reply(world))
+    moved(world)
+    found = waiting(app, world)
+    r = reopen(app, found)
+    assert r.status == 200, r.json
+    assert (r.json["draft_id"], r.json["text"].startswith("Thursday suits me.")) == (saved["draft_id"], True)
+    assert waiting(app, world) == found                 # and the message still names it, once
+
+
+def test_a_reply_whose_folder_cant_be_read_again_is_still_the_messages(app, world):
+    save(app, reply(world))
+    other_app_renumbers(world)
+    found = waiting(app, world)
+    world.server.fail("UID SEARCH", user=w.ADA, times=None, when=lambda args: "Message-ID" not in str(args) and "UID" not in str(args))
+    r = reopen(app, found)
+    world.server.clear_faults()
+    assert r.status != 404, r.json
+    assert waiting(app, world) == found
+    assert reopen(app, found).status == 200
+
+
+def test_a_reply_on_gmail_opens_though_all_mail_holds_it_too(app, world):
+    """Gmail lists the draft in All Mail under the same Message-ID, read later than its copy in Drafts."""
+    app.get("/api/messages?" + urlencode({"account": w.CY, "folder": "[Gmail]/Drafts"}))
+    original = world.key("cy-inbox-03-unrelated.eml")
+    saved = save(app, {"account": w.CY, "mode": "reply", "original_key": original, "to": ["lin@example.test"],
+                       "subject": "Re: that", "text": "Thursday suits me.", "idempotency_key": "box-gmail"})
+    with world.server.lock:
+        [copy] = [m.raw for m in world.server.mailbox(w.CY, "[Gmail]/Drafts").messages.values() if b"Thursday suits" in m.raw]
+        held = any(b"Thursday suits" in m.raw for m in world.server.mailbox(w.CY, "[Gmail]/All Mail").messages.values())
+    if not held:
+        world.server.deliver(w.CY, "[Gmail]/All Mail", copy, flags=("\\Seen", "\\Draft"))
+    app.work("sync", w.CY, "[Gmail]/All Mail")
+    r = app.post("/api/draft/resume", {"draft_id": saved["draft_id"]})
+    assert r.status == 200 and r.json["text"].startswith("Thursday suits me."), r.json
+
+
+def test_a_connection_lost_as_a_draft_is_looked_for_says_so(app, world):
+    save(app, reply(world))
+    other_app_renumbers(world)
+    found = waiting(app, world)
+    world.server.drop("UID SEARCH", user=w.ADA, times=None, when=lambda args: "Message-ID" not in str(args) and "UID" not in str(args))
+    r = reopen(app, found)
+    world.server.clear_faults()
+    assert r.status == 502 and r.json["type"] == "/problems/unreachable", r.json
+    assert reopen(app, found).status == 200

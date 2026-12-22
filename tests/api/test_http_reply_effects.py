@@ -23,12 +23,13 @@ def waiting(app):
 
 def awaiting_her_reply(app, world):
     """Ivo's thread waiting on Bea's reply, as the minute's round would have found it. Its id."""
-    thread = world.row(CLIENT)["thread_id"]
+    waits = world.row(CLIENT)
+    thread = waits["thread_id"]
     with app.stopped():
         c = store.conn()
         try:
             c.execute("INSERT INTO followups(account, thread_id, kind, state, last_msg_ts, due_ts, created_at) "
-                      "VALUES(?,?,'received','due',1793500000,1793600000,'2026-11-01T00:00:00+00:00')", (w.BEA, thread))
+                      "VALUES(?,?,'received','due',?,1793600000,'2026-11-01T00:00:00+00:00')", (w.BEA, thread, waits["ts"]))
             c.commit()
         finally:
             c.close()

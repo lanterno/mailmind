@@ -44,6 +44,7 @@ uv run pytest tests/api/test_http_events.py                # the live event stre
 uv run pytest tests/api/test_http_send.py                  # a send end to end: the outbox, the bytes over SMTP, the Sent copy, the draft cleaned up (20)
 uv run pytest tests/api/test_http_export.py                # the archive as it downloads (3)
 uv run pytest tests/api/test_http_declared_fields.py        # every field the schema document says a POST takes is read as the kind it says (1 walk, 276 fields)
+uv run pytest tests/api/test_http_filed_copies.py          # a draft saved, a message sent and one put back are in their list as it hears of them, with no sync, and what is written stands for nothing a person answers, put aside or said (24)
 uv run pytest tests/api/test_http_declared_kinds.py         # every field inside a POST's field, every list's items and every query parameter is read as the kind the schema document says (4)
 uv run pytest tests/api/test_http_asked_names.py            # every name a route reads of a body or a query string is one the schema document declares, each name it declares inside a field and each query parameter it declares is read (3)
 uv run pytest tests/api/test_http_error_scrubbing.py        # every route with a secret planted in what fails: no answer and no log line shows it (22)

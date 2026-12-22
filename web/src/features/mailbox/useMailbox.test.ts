@@ -448,4 +448,22 @@ describe("a list held as the core's view", () => {
     await open();
     expect(the.go).not.toHaveBeenCalled();
   });
+  it("stays on the oldest draft as another leaves a list scrolled back to its top", async () => {
+    the.folders = { folders: [{ name: "Drafts", role: "drafts" }] };
+    holding(50, 71, 110, 121, { folder: "Drafts" });
+    the.route = { source: { kind: "folder", account: A, folder: "Drafts" }, opened: message(row(121, { folder: "Drafts" })) };
+    const { rerender } = await open();
+    holding(0, 100, 0, 120, { folder: "Drafts" });
+    await rerender(undefined);
+    expect(the.go).not.toHaveBeenCalled();
+  });
+  it("moves off the last draft of the list once it is thrown away", async () => {
+    the.folders = { folders: [{ name: "Drafts", role: "drafts" }] };
+    holding(0, 1, 0, 1, { folder: "Drafts" });
+    the.route = { source: { kind: "folder", account: A, folder: "Drafts" }, opened: message(row(1, { folder: "Drafts" })) };
+    const { rerender } = await open();
+    holding(0, 0, 0, 0, { folder: "Drafts" });
+    await rerender(undefined);
+    expect(wentTo()).toEqual([{ source: the.route.source, opened: null, replace: true }]);
+  });
 });

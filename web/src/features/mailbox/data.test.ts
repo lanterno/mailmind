@@ -335,6 +335,22 @@ describe("a list", () => {
       expect(r.result.rows.map((row) => row.at)).toEqual(placesFrom(0, 100));
       expect(r.result.held!.view).toBe(1);
     });
+    it("opens a list whose folder couldn't be read again for a person's own change, and never for the stream's word", async () => {
+      api.post
+        .mockResolvedValueOnce({ ok: true, view: 1, total: 0, sync_failed: true })
+        .mockResolvedValueOnce({ ok: true, batch: null })
+        .mockResolvedValue({ ok: true, view: 2, total: 1000, batch: from(0, 100, [0, 100], 1000) });
+      const { r, client, settled } = await listing(inbox);
+      await settled();
+      expect(r.result.syncFailed).toBe(true);
+      const listsChanged = await heard();
+      await act(async () => listsChanged(client));
+      await waitFor(() => expect(posted().map(([path]) => path)).toEqual(["/api/view/open", "/api/view/changed"]));
+      expect(r.result.syncFailed).toBe(true);
+      await act(async () => listsChanged(client, undefined, true));
+      await waitFor(() => expect(r.result.held!.total).toBe(1000));
+      expect(r.result.syncFailed).toBe(false);
+    });
     it("takes how many each of its tabs holds now", async () => {
       const counts = { everything: 1000, needs_you: 4, unread: 9 };
       api.post

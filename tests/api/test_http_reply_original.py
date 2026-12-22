@@ -40,7 +40,9 @@ def test_a_reply_reads_an_original_this_mac_doesnt_keep_from_its_server_and_keep
                                     "to": ["lin@example.test"], "subject": "Re: Lunch on Thursday?",
                                     "text": "Thursday suits me.", "idempotency_key": "box-1"})
     assert saved.status == 200 and saved.json["ok"], saved.json
-    assert bodies_asked(world, since) == [(w.ADA, "INBOX", world.uid(LUNCH))]
+    # The original once, and the draft's own new copy, which its folder's lists show.
+    [original, (_, folder, _)] = bodies_asked(world, since)
+    assert (original, folder) == ((w.ADA, "INBOX", world.uid(LUNCH)), "Drafts")
     assert not kept(world, LUNCH)
     # Opening it is what keeps it.
     assert app.get("/api/message/body?" + urlencode(world.copy(LUNCH))).status == 200

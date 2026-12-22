@@ -101,6 +101,26 @@ describe("what the stream says changed", () => {
     await send("reconcile", { account: "a@example.test", pruned: 2 });
     expect(readKeys()).toEqual(["messages", "folders", "screener", "tidy", "stats"]);
   });
+  it("a reply filed in Sent, or saved in Drafts, reads the conversation open as well, and mail gone elsewhere doesn't", async () => {
+    await open();
+    qc.setQueryData(["folders", "a@example.test"], { folders: [{ name: "Sent Mail", role: "sent" }, { name: "Drafts", role: "drafts" }, { name: "Archive", role: "archive" }] });
+    for (const folder of ["Sent Mail", "Drafts"]) {
+      vi.mocked(qc.invalidateQueries).mockClear();
+      await send("reconcile", { account: "a@example.test", folder, pruned: 1 });
+      expect(readKeys()).toEqual(["thread", "messages", "folders", "screener", "tidy", "stats"]);
+    }
+    vi.mocked(qc.invalidateQueries).mockClear();
+    await send("reconcile", { account: "a@example.test", folder: "Archive", pruned: 1 });
+    expect(readKeys()).not.toContain("thread");
+  });
+  it("a folder read again reads the conversation open where it stored something, and only then", async () => {
+    await open();
+    await send("folder-synced", { account: "a@example.test", folder: "Sent", ok: true, new: 1 });
+    expect(readKeys()).toContain("thread");
+    vi.mocked(qc.invalidateQueries).mockClear();
+    await send("folder-synced", { account: "a@example.test", folder: "Sent", ok: true, new: 0 });
+    expect(readKeys()).not.toContain("thread");
+  });
   it("an account removed reads its own lists no more, and the digest at once to take it off the rail", async () => {
     await open();
     await send("reconcile", { account: "bo@example.test", pruned: 3, removed: true });

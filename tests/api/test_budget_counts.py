@@ -124,6 +124,7 @@ def test_a_reply_sent_and_filed_in_sent(app, world):
     since = world.mark()
     app.clock.shift(timedelta(seconds=r.json["undo_seconds"] + 1))
     app.work("outbox")
+    app.settle()                                  # its copy is read back after the pass
     assert len(world.smtp.messages) == 1
     assert "Re: Lunch" in [m.headers()["Subject"] for m in world.server.messages(w.ADA, "Sent").values()]
     sent = asked(world, since, w.ADA)

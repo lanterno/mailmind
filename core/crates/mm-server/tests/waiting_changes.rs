@@ -1,11 +1,15 @@
 //! Changes a person makes while their server is away go as soon as it is back, against an IMAP server on loopback:
 //! a sync that works after one that failed, a wake between them or not, and a person's Try again each let go of the
-//! waits the changes were backing off, rather than leave them for minutes more.
+//! waits the changes were backing off, rather than leave them for minutes more. One given up on, asked again from the
+//! tray, wakes the worker too.
 
 #![allow(clippy::unwrap_used)]
 
 mod stand_in;
 
+use std::time::Duration;
+
+use mm_mailbox::workers::Queue as _;
 use stand_in::{ADA, World, note, world};
 
 /// Ada's Inbox of two notes and her Archive, synced, then the server gone, and a note archived meanwhile, tried by the
@@ -65,6 +69,24 @@ fn a_wake_between_the_sync_that_failed_and_the_one_that_works_still_sends_what_w
     w.app.syncing.woke();
     back_but_still_waiting(&w);
     w.app.syncing.sync_once();
+    w.app.commands.drain().unwrap();
+    assert_eq!(archived(&w), ["<note-1@example.test>"]);
+}
+
+#[test]
+fn a_change_given_up_on_and_asked_again_wakes_the_worker_which_sends_it() {
+    let w = archived_while_away();
+    let id: i64 = stand_in::database(w.home.path())
+        .write(|tx| {
+            tx.execute("UPDATE mail_commands SET state='error'", [])?;
+            tx.query_row("SELECT id FROM mail_commands", [], |r| r.get(0))
+        })
+        .unwrap();
+    w.imap.away(false);
+    let worker = w.app.commands.kicked();
+    worker.wait(Duration::ZERO);
+    w.app.filing.pending_retry(id).unwrap();
+    assert!(worker.wait(Duration::ZERO), "the worker would sleep on, for up to half a minute");
     w.app.commands.drain().unwrap();
     assert_eq!(archived(&w), ["<note-1@example.test>"]);
 }

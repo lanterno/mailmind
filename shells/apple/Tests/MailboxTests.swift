@@ -329,15 +329,37 @@ final class MailboxVerbsTests: XCTestCase {
         XCTAssertEqual(app.selection.copy?.key, 2, "the reader moves on to the next row")
     }
 
-    /// A draft saved or a message sent opens the list on screen again, as the page's does: hearing a change starts no
-    /// sync, and the open's catch-up sync is what brings the new copy in.
-    func testMailWrittenOpensTheListAgainRatherThanHearingAChange() async {
+    /// A draft saved or a message sent has the list on screen hear a change, as the page's does: the core stores the new
+    /// copy itself, so nothing opens the list again for it.
+    func testMailWrittenHasTheListHearAChangeAndOpensNothingAgain() async {
         let server = Fixture.server(grouped: false)
         let app = await opened(server)
         let (opens, heard) = (server.asked(API.Post.ViewOpen.path).count, server.asked(API.Post.ViewChanged.path).count)
         app.mailbox.mailWritten()
+        await until { server.asked(API.Post.ViewChanged.path).count == heard + 1 }
+        XCTAssertEqual(server.asked(API.Post.ViewOpen.path).count, opens)
+    }
+
+    /// A list whose folder couldn't be read opens again for what a person wrote, which tries the read once more, and not
+    /// for what the event stream says, or it would be asked again for as long as its server says no.
+    func testMailWrittenOpensAgainAListWhoseFolderCouldntBeRead() async {
+        let server = Fixture.server(grouped: false)
+        server.on("GET", API.Get.Messages.path) { asked in
+            FakeServer.ok(API.MessagesAnswer.folderListing(API.FolderListing(
+                account: asked.query["account"], folder: asked.query["folder"] ?? "INBOX", grouped: false, hasMore: false,
+                items: [], offset: 0, ok: true, syncFailed: true, total: 0)))
+        }
+        let app = MailApp()
+        app.mailbox.wire = server.wire
+        await app.mailbox.refresh()
+        app.place = .folder(account: Fixture.ada, folder: "Drafts")
+        await until { app.list?.facts.syncFailed == true }
+        let (opens, heard) = (server.asked(API.Post.ViewOpen.path).count, server.asked(API.Post.ViewChanged.path).count)
+        app.heard(CoreEvent(id: "1", name: "flags-changed", data: "{}"))
+        await until { server.asked(API.Post.ViewChanged.path).count == heard + 1 }
+        XCTAssertEqual(server.asked(API.Post.ViewOpen.path).count, opens)
+        app.mailbox.mailWritten()
         await until { server.asked(API.Post.ViewOpen.path).count == opens + 1 }
-        XCTAssertEqual(server.asked(API.Post.ViewChanged.path).count, heard, "no change heard in its place")
     }
 
     /// A message opened from the Unread tab keeps its row once it is read: the tab's view holds the copy open in the
@@ -506,26 +528,21 @@ final class MailboxVerbsTests: XCTestCase {
         XCTAssertNil(app.mailbox.toast)
     }
 
-    /// A program saved a draft, or a save the person made earlier reached the server: the Drafts on screen opens again,
-    /// since only an open reads its folder, where any other list hears the change in place.
-    func testADraftThatCameOpensTheDraftsOnScreenAgain() async {
+    /// A program saved a draft, or a save the person made earlier reached the server: the Drafts on screen hears it in
+    /// place, as any other list does, and as it hears of a change elsewhere.
+    func testADraftThatCameIsHeardByTheDraftsOnScreen() async {
         let server = Fixture.server(grouped: false)
         let app = await opened(server, place: .folder(account: Fixture.ada, folder: "Drafts"))
-        func opens() -> Int { server.asked(API.Post.ViewOpen.path).count }
         func hears() -> Int { server.asked(API.Post.ViewChanged.path).count }
-        let first = opens()
-        app.heard(CoreEvent(id: "1", name: "reconcile",
-                            data: #"{"account": "ada@example.test", "folder": "Drafts", "pruned": 1}"#))
-        await until { opens() == first + 1 }
-        let heard = hears()
-        for data in [#"{"account": "ada@example.test", "folder": "INBOX", "pruned": 1}"#,
+        let opens = server.asked(API.Post.ViewOpen.path).count
+        for data in [#"{"account": "ada@example.test", "folder": "Drafts", "pruned": 1}"#,
+                     #"{"account": "ada@example.test", "folder": "INBOX", "pruned": 1}"#,
                      #"{"account": "ada@example.test", "pruned": 1}"#] {
             let was = hears()
-            app.heard(CoreEvent(id: "2", name: "reconcile", data: data))
-            await until { hears() > was }
+            app.heard(CoreEvent(id: "1", name: "reconcile", data: data))
+            await until { hears() == was + 1 }
         }
-        XCTAssertEqual(hears(), heard + 2)
-        XCTAssertEqual(opens(), first + 1, "a change elsewhere reads no folder")
+        XCTAssertEqual(server.asked(API.Post.ViewOpen.path).count, opens)
     }
 
     func testAMoveOffersOnlyTheAccountsOwnFoldersThatTakeFiling() async throws {
