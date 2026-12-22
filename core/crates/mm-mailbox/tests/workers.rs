@@ -3,12 +3,12 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mm_kernel::errors::Fault;
-use mm_mailbox::workers::{Kick, Queue, Stop, run_forever};
+use mm_mailbox::workers::{Kick, Lanes, Queue, Stop, drain, lanes, run_forever};
 
 /// Long enough that a test which waits it out has gone wrong.
 const LONG: Duration = Duration::from_secs(30);
@@ -49,10 +49,11 @@ fn a_kick_from_another_thread_wakes_one_waiting() {
 struct Counted {
     kicked: Arc<Kick>,
     recovered: AtomicUsize,
-    drained: AtomicUsize,
-    /// What the next drain says went wrong, once.
+    /// How many times it was asked what is due.
+    looked: AtomicUsize,
+    /// The next look fails, once.
     failing: AtomicUsize,
-    /// The next drain panics, once.
+    /// The next look panics, once.
     panicking: AtomicUsize,
 }
 
@@ -78,54 +79,58 @@ impl Queue for Counted {
         30
     }
 
-    fn drain(&self) -> Result<(), Fault> {
-        self.drained.fetch_add(1, Ordering::SeqCst);
-        assert!(self.panicking.swap(0, Ordering::SeqCst) == 0, "a drain that panics");
-        if self.failing.swap(0, Ordering::SeqCst) > 0 { Err(Fault::new("Failed")) } else { Ok(()) }
+    fn due(&self) -> Result<Lanes, Fault> {
+        self.looked.fetch_add(1, Ordering::SeqCst);
+        assert!(self.panicking.swap(0, Ordering::SeqCst) == 0, "a look that panics");
+        if self.failing.swap(0, Ordering::SeqCst) > 0 { Err(Fault::new("Failed")) } else { Ok(Lanes::new()) }
+    }
+
+    fn take(&self, _id: i64) -> Result<(), Fault> {
+        unreachable!("nothing is due")
     }
 }
 
 #[test]
-fn the_worker_puts_back_what_a_crash_left_then_drains_each_time_it_is_kicked_until_stopped() {
+fn the_worker_puts_back_what_a_crash_left_then_looks_as_it_starts_and_each_time_it_is_kicked_until_stopped() {
     let queue = Arc::new(Counted::default());
     let stop = Arc::new(Stop::default());
     let worker = {
         let (queue, stop) = (queue.clone(), stop.clone());
         std::thread::spawn(move || run_forever(&*queue, &stop))
     };
-    until(|| queue.recovered.load(Ordering::SeqCst) == 1);
-    // Nothing is due for 30 seconds: only a kick brings a pass.
-    assert_eq!(queue.drained.load(Ordering::SeqCst), 0);
+    until(|| queue.looked.load(Ordering::SeqCst) == 1);
+    assert_eq!(queue.recovered.load(Ordering::SeqCst), 1);
+    // Nothing is due for 30 seconds: only a kick brings another look.
     queue.failing.store(1, Ordering::SeqCst);
     queue.kicked.kick();
-    until(|| queue.drained.load(Ordering::SeqCst) == 1);
-    // A pass that failed is logged, and the next kick still brings one.
+    until(|| queue.looked.load(Ordering::SeqCst) == 2);
+    // A look that failed is logged, and the next kick still brings one.
     queue.kicked.kick();
-    until(|| queue.drained.load(Ordering::SeqCst) == 2);
-    // A stop wakes it from its wait, and it ends with no pass more.
+    until(|| queue.looked.load(Ordering::SeqCst) == 3);
+    // A stop wakes it from its wait, and it ends with no look more.
     let began = Instant::now();
     stop.stop();
     worker.join().unwrap();
     assert!(began.elapsed() < LONG);
-    assert_eq!(queue.drained.load(Ordering::SeqCst), 2);
+    assert_eq!(queue.looked.load(Ordering::SeqCst), 3);
     assert_eq!(queue.recovered.load(Ordering::SeqCst), 1);
 }
 
 #[test]
-fn a_pass_that_panics_is_logged_and_the_worker_goes_on() {
+fn a_look_that_panics_is_logged_and_the_worker_goes_on() {
     let queue = Arc::new(Counted::default());
     let stop = Arc::new(Stop::default());
     let worker = {
         let (queue, stop) = (queue.clone(), stop.clone());
         std::thread::spawn(move || run_forever(&*queue, &stop))
     };
-    until(|| queue.recovered.load(Ordering::SeqCst) == 1);
+    until(|| queue.looked.load(Ordering::SeqCst) == 1);
     queue.panicking.store(1, Ordering::SeqCst);
     queue.kicked.kick();
-    until(|| queue.drained.load(Ordering::SeqCst) == 1);
-    // The worker's thread is still there, and the next kick still brings a pass.
+    until(|| queue.looked.load(Ordering::SeqCst) == 2);
+    // The worker's thread is still there, and the next kick still brings a look.
     queue.kicked.kick();
-    until(|| queue.drained.load(Ordering::SeqCst) == 2);
+    until(|| queue.looked.load(Ordering::SeqCst) == 3);
     assert!(!worker.is_finished());
     stop.stop();
     worker.join().unwrap();
@@ -138,23 +143,32 @@ fn a_worker_started_after_the_stop_ends_at_once() {
     stop.stop();
     assert!(stop.is_set());
     run_forever(&queue, &stop);
-    assert_eq!(queue.drained.load(Ordering::SeqCst), 0);
+    assert_eq!(queue.looked.load(Ordering::SeqCst), 0);
 }
 
-/// One row, due before the worker starts, answering `until_due` as the change queue does.
+/// Rows due until they are taken, each in its lane, "ada" held as long as a test holds it.
 #[derive(Debug, Default)]
-struct DueAlready {
+struct Rows {
     kicked: Arc<Kick>,
-    drained: AtomicUsize,
+    due: Mutex<Vec<(i64, String)>>,
+    /// The rows being taken, and those taken.
+    taking: Mutex<Vec<i64>>,
+    taken: Mutex<Vec<i64>>,
+    held: AtomicBool,
 }
 
-impl DueAlready {
-    const NOW: i64 = 1_793_620_800;
-    const DUE: i64 = DueAlready::NOW - 5;
-    const POLL: i64 = 3600;
+impl Rows {
+    fn queue(&self, id: i64, lane: &str) {
+        self.due.lock().unwrap().push((id, lane.to_owned()));
+        self.kicked.kick();
+    }
+
+    fn taken(&self) -> Vec<i64> {
+        self.taken.lock().unwrap().clone()
+    }
 }
 
-impl Queue for DueAlready {
+impl Queue for Rows {
     fn tag(&self) -> &'static str {
         "test"
     }
@@ -168,31 +182,83 @@ impl Queue for DueAlready {
     }
 
     fn now(&self) -> i64 {
-        DueAlready::NOW
+        1_793_620_800
     }
 
-    fn until_due(&self, looked: i64) -> i64 {
-        let waiting = self.drained.load(Ordering::SeqCst) == 0 && DueAlready::DUE > looked;
-        if waiting { (DueAlready::DUE - DueAlready::NOW).clamp(0, DueAlready::POLL) } else { DueAlready::POLL }
+    fn until_due(&self, _looked: i64) -> i64 {
+        3600
     }
 
-    fn drain(&self) -> Result<(), Fault> {
-        self.drained.fetch_add(1, Ordering::SeqCst);
-        Ok(())
+    fn due(&self) -> Result<Lanes, Fault> {
+        Ok(lanes(self.due.lock().unwrap().clone()))
+    }
+
+    fn take(&self, id: i64) -> Result<(), Fault> {
+        self.taking.lock().unwrap().push(id);
+        let lane = self.due.lock().unwrap().iter().find(|(due, _)| *due == id).unwrap().1.clone();
+        until(|| lane != "ada" || !self.held.load(Ordering::SeqCst));
+        self.due.lock().unwrap().retain(|(due, _)| *due != id);
+        self.taken.lock().unwrap().push(id);
+        match id {
+            90 => panic!("a row that panics"),
+            91 => Err(Fault::new("Failed")),
+            _ => Ok(()),
+        }
     }
 }
 
+/// What a quit left queued, or a send whose Undo window ended while nothing ran: no kick is coming for it.
 #[test]
-fn a_row_already_due_when_the_worker_starts_is_taken_at_once_not_at_its_first_poll() {
-    // Queued while nothing ran (the server stopped, a send's Undo window ending meanwhile): no kick is coming for it.
-    let queue = Arc::new(DueAlready::default());
-    let stop = Arc::new(Stop::default());
-    let worker = {
-        let (queue, stop) = (queue.clone(), stop.clone());
-        std::thread::spawn(move || run_forever(&*queue, &stop))
-    };
-    until(|| queue.drained.load(Ordering::SeqCst) == 1);
-    stop.stop();
-    worker.join().unwrap();
-    assert_eq!(queue.drained.load(Ordering::SeqCst), 1);
+fn a_row_due_when_the_worker_starts_is_taken_at_once_not_at_its_first_poll() {
+    let (rows, stop) = (Rows::default(), Stop::default());
+    rows.due.lock().unwrap().push((1, "ada".to_owned()));
+    std::thread::scope(|scope| {
+        scope.spawn(|| run_forever(&rows, &stop));
+        until(|| rows.taken() == [1]);
+        stop.stop();
+    });
+}
+
+#[test]
+fn a_lane_that_waits_holds_up_no_other_and_what_comes_for_it_meanwhile_goes_once_it_has_ended() {
+    let (rows, stop) = (Rows::default(), Stop::default());
+    rows.held.store(true, Ordering::SeqCst);
+    std::thread::scope(|scope| {
+        scope.spawn(|| run_forever(&rows, &stop));
+        rows.queue(1, "ada");
+        until(|| rows.taking.lock().unwrap().contains(&1));
+        rows.queue(2, "bea");
+        rows.queue(3, "ada");
+        until(|| rows.taken() == [2]);
+        rows.held.store(false, Ordering::SeqCst);
+        until(|| rows.taken() == [2, 1, 3]);
+        stop.stop();
+    });
+}
+
+#[test]
+fn a_stop_ends_a_lane_after_the_row_it_is_at() {
+    let (rows, stop) = (Rows::default(), Stop::default());
+    rows.held.store(true, Ordering::SeqCst);
+    rows.queue(1, "ada");
+    rows.queue(2, "ada");
+    std::thread::scope(|scope| {
+        scope.spawn(|| run_forever(&rows, &stop));
+        until(|| rows.taking.lock().unwrap().contains(&1));
+        stop.stop();
+        rows.held.store(false, Ordering::SeqCst);
+    });
+    assert_eq!(rows.taken(), [1]);
+}
+
+#[test]
+fn a_pass_takes_every_lane_to_its_end_whatever_one_row_comes_to() {
+    let rows = Rows::default();
+    for (id, lane) in [(90, "ada"), (91, "ada"), (1, "ada"), (2, "bea")] {
+        rows.queue(id, lane);
+    }
+    drain(&rows).unwrap();
+    let mut taken = rows.taken();
+    taken.sort_unstable();
+    assert_eq!(taken, [1, 2, 90, 91]);
 }

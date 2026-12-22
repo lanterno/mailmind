@@ -20,6 +20,7 @@ use mm_mailbox::destination::Provider;
 use mm_mailbox::filing::{Filing, FilingParts};
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait};
 use mm_mailbox::ports::{FolderSyncs, Opened};
+use mm_mailbox::read_back::ReadsBack;
 use mm_mailbox::server_ops::ServerOps;
 use mm_mailbox::sync_ports::{Events, MailboxEvent};
 use mm_server::gates::GateTime;
@@ -311,8 +312,7 @@ fn filing_counting_yields(w: &World) -> (Filing, Arc<Yields>) {
     }));
     let filing = Filing::new(FilingParts {
         commands,
-        ingest: w.app.ingest.clone(),
-        syncs: Arc::new(NoSyncs),
+        reads_back: Arc::new(ReadsBack::new(w.app.ingest.clone(), Arc::new(NoSyncs))),
         folders: w.app.folders.clone(),
         gates: gates.clone(),
         clock: w.app.clock.clone(),

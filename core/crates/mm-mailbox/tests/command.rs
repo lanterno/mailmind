@@ -1,10 +1,14 @@
-//! What a command's row says, what reverses it and what the tray shows, which message a try acts on, and where a filing
-//! verb sends a message and which way. Values in and values out: nothing here reaches a server.
+//! What a command's row says, which copy of a message it is of, what reverses it and what the tray shows, and where a
+//! filing verb sends a message and which way. Values in and values out: nothing here reaches a server.
+
+#![allow(clippy::unwrap_used)]
 
 use std::collections::BTreeMap;
 
-use mm_mailbox::command::{self, Command, Message, Outcome, Target, idempotency_key, of_try, same_epoch, takes_a_move};
-use mm_mailbox::destination::{Destination, MoveStrategy, Provider, Way, choose, known_without_server, resolve};
+use mm_mailbox::command::{
+    self, Command, LANDING, Landing, Message, Outcome, RETURNING, ServerCopy, idempotency_key, takes_a_move,
+};
+use mm_mailbox::destination::{Destination, MoveStrategy, Provider, Way, choose, resolve};
 use serde_json::{Value, json};
 
 fn message() -> Message {
@@ -45,32 +49,45 @@ fn row() -> Command {
     }
 }
 
-// -- which message a try acts on --
+// -- which copy it is of --
 
-fn target(uid: Option<i64>, uidvalidity: Option<u32>, first_try: bool, has_message_id: bool) -> Target {
-    of_try(uid, Some(7), uidvalidity, first_try, has_message_id)
+/// A change of the copy at `uid` in the Inbox, as that was numbered in `epoch`.
+fn of(uid: Value, epoch: Value) -> Command {
+    Command { params: json!({"uid": uid, "epoch": epoch}), ..row() }
 }
 
 #[test]
-fn a_first_try_acts_on_the_uid_seen_and_a_later_one_asks_by_message_id() {
-    assert_eq!(target(Some(5), Some(7), true, true), Target { by_message_id: false, uid: Some(5) });
-    assert_eq!(target(Some(5), Some(7), false, true), Target { by_message_id: true, uid: Some(5) });
+fn a_uid_names_its_copy_only_while_its_folder_is_numbered_as_it_was() {
+    let seven = of(json!(5), json!(7));
+    assert_eq!((seven.uid_in(Some(7)), seven.uid_in(Some(9))), (Some(5), None));
+    // One either side doesn't say counts as the same.
+    assert_eq!((seven.uid_in(None), seven.uid_in(Some(0))), (Some(5), Some(5)));
+    assert_eq!(of(json!(5), json!(null)).uid_in(Some(9)), Some(5));
+    assert_eq!(of(json!(null), json!(7)).uid_in(Some(7)), None);
 }
 
 #[test]
-fn a_uid_from_another_epoch_is_never_believed() {
-    assert_eq!(target(Some(5), Some(9), true, true), Target { by_message_id: true, uid: None });
-    assert_eq!(target(Some(5), Some(9), true, false), Target { by_message_id: false, uid: None });
-    assert_eq!(target(None, Some(7), true, true), Target { by_message_id: true, uid: None });
+fn a_change_is_of_one_copy_of_a_folder_that_may_hold_the_message_twice() {
+    let five = of(json!(5), json!(7));
+    assert!(five.is_of("INBOX", Some(5)));
+    assert!(!five.is_of("INBOX", Some(6)) && !five.is_of("Archive", Some(5)));
+    // As far as either UID is known.
+    assert!(five.is_of("INBOX", None) && of(json!(null), json!(7)).is_of("INBOX", Some(6)));
 }
 
 #[test]
-fn an_epoch_either_side_doesnt_say_counts_as_the_same() {
-    for (epoch, uidvalidity) in [(Some(7), Some(7)), (None, Some(7)), (Some(7), None), (None, None), (Some(0), Some(9))]
-    {
-        assert!(same_epoch(epoch, uidvalidity), "{epoch:?} {uidvalidity:?}");
-    }
-    assert!(!same_epoch(Some(7), Some(9)));
+fn where_a_copy_landed_and_was_going_to_is_read_back_as_it_was_written() {
+    let copy = ServerCopy { folder: "Archive".into(), uidvalidity: Some(9), uid: 41 };
+    let (there, back) = (Landing { uidvalidity: 9, next: 41 }, Landing { uidvalidity: 7, next: 6 });
+    let held = Command {
+        params: json!({(LANDING): there.stored(), (RETURNING): back.stored()}),
+        outcome: json!({"copy": copy.stored()}),
+        ..row()
+    };
+    assert_eq!((held.landing(LANDING), held.landing(RETURNING)), (Some(there), Some(back)));
+    assert_eq!(held.landed(), Some(copy.clone()));
+    assert_eq!((copy.uid_in("Archive", Some(9)), copy.uid_in("Archive", Some(8))), (Some(41), None));
+    assert_eq!((copy.uid_in("Trash", Some(9)), row().landed(), row().landing(LANDING)), (None, None, None));
 }
 
 // -- accepting a move --
@@ -85,20 +102,18 @@ fn a_key_goes_by_the_message_id_and_else_the_row() {
 }
 
 #[test]
-fn a_message_gone_going_or_there_already_is_not_taken() {
+fn a_message_going_or_there_already_is_not_taken() {
     let going = Message { pending_removal: Some(4), ..message() };
-    assert!(takes_a_move(Some(&message()), None) && takes_a_move(Some(&message()), Some("Receipts")));
-    assert!(!takes_a_move(None, None));
-    assert!(!takes_a_move(Some(&going), None));
-    assert!(!takes_a_move(Some(&message()), Some("INBOX")));
+    assert!(takes_a_move(&message(), None) && takes_a_move(&message(), Some("Receipts")));
+    assert!(!takes_a_move(&going, None) && !takes_a_move(&message(), Some("INBOX")));
 }
 
 #[test]
 fn what_a_move_keeps_of_its_message() {
     let unread = Message { flags: [0; 5], ..message() };
     assert_eq!(
-        command::move_params(3, &unread, Some(7)),
-        json!({"pk": 3, "uid": 5, "epoch": 7, "seen": false, "subject": "Lunch", "thread_id": "rf:1"})
+        command::move_params(&unread, Some(7)),
+        json!({"uid": 5, "epoch": 7, "seen": false, "subject": "Lunch", "thread_id": "rf:1"})
     );
 }
 
@@ -110,44 +125,22 @@ fn a_flag_change_keeps_the_flags_it_replaces() {
     assert_eq!(command::flags_of(params.get("was")), vec![("seen".to_owned(), true), ("flagged".to_owned(), false)]);
 }
 
-#[test]
-fn an_undo_entry_says_where_it_went_and_how_to_show_it() {
-    let entry =
-        command::undo_entry("junk", 9, &message(), "<m@example.test>", &Destination::folder(Some("Spam".into())));
-    assert_eq!(
-        entry,
-        json!({"kind": "move", "command": 9, "account": "ada@example.test", "src_folder": "INBOX", "dest_folder": "Spam",
-               "message_id": "<m@example.test>", "label": "Marked junk", "subject": "Lunch", "who": "Ada",
-               "thread_id": "rf:1"})
-    );
-    let gmail = Destination { folder: None, drop_inbox_label: true };
-    let archived = command::undo_entry("archive", 9, &message(), "<m@example.test>", &gmail);
-    assert_eq!((archived["kind"].as_str(), archived["dest_folder"].as_str()), (Some("gmail_archive"), Some("")));
-    assert_eq!(archived["label"], "Archived");
-    let nameless = Message { from_name: Some(String::new()), ..message() };
-    let entry = command::undo_entry("move", 9, &nameless, "<m@example.test>", &Destination::folder(Some("X".into())));
-    assert_eq!(entry["who"], "ada@example.test");
-}
-
 // -- what reverses it, and the tray --
 
 #[test]
-fn only_the_entry_of_this_move_reverses_it() {
-    let base = json!({"account": "a@example.test", "message_id": "<m@example.test>", "src_folder": "INBOX"});
-    let with = |name: &str, value: &str| {
-        let mut entry = base.clone();
-        entry["kind"] = json!("move");
-        entry[name] = json!(value);
-        entry
-    };
-    for kind in ["move", "gmail_archive"] {
-        assert!(command::reverses(&with("kind", kind), &row()));
-    }
-    for (name, value) in
-        [("kind", "snooze"), ("account", "b@example.test"), ("message_id", "<n@example.test>"), ("src_folder", "Sent")]
-    {
-        assert!(!command::reverses(&with(name, value), &row()), "{name}");
-    }
+fn an_undo_entry_names_its_command_and_says_how_to_show_it() {
+    let entry = command::undo_entry("junk", 9, &message()).unwrap();
+    assert_eq!(
+        entry,
+        json!({"kind": "move", "command": 9, "account": "ada@example.test", "label": "Marked junk",
+               "subject": "Lunch", "who": "Ada"})
+    );
+    assert_eq!(command::reversed_by(&entry), Some(9));
+    assert_eq!(command::reversed_by(&json!({"kind": "snooze"})), None);
+    let nameless = Message { from_name: Some(String::new()), ..message() };
+    assert_eq!(command::undo_entry("move", 9, &nameless).unwrap()["who"], "ada@example.test");
+    // Nothing would find it again on a server that doesn't say where it puts a copy.
+    assert_eq!(command::undo_entry("trash", 9, &Message { message_id: None, ..message() }), None);
 }
 
 #[test]
@@ -235,15 +228,6 @@ fn trash_and_junk_go_where_the_account_and_its_provider_say() {
     assert_eq!(resolve("junk", None, &Provider::default(), None, playing(&[])), Ok(Destination::default()));
 }
 
-#[test]
-fn as_a_command_is_accepted_only_what_needs_no_server_is_known() {
-    // Trash is found among the server's folders, as a try lists them.
-    assert_eq!(known_without_server("trash", false), Destination::default());
-    assert!(known_without_server("archive", true).drop_inbox_label);
-    assert_eq!(known_without_server("archive", false), Destination::default());
-    assert_eq!(known_without_server("junk", false), Destination::default());
-}
-
 // -- which way --
 
 fn way(kind: &str, provider: &Provider, capabilities: &[&str], named: Option<&str>) -> MoveStrategy {
@@ -289,7 +273,7 @@ fn a_trash_reads_seen_first_only_where_the_server_will_mark_it_read() {
 
 #[test]
 fn a_param_that_is_null_is_none() {
-    let held = Command { params: json!({"pk": null, "uid": 5}), ..row() };
-    assert_eq!(held.param("pk"), None);
+    let held = Command { params: json!({"epoch": null, "uid": 5}), ..row() };
+    assert_eq!(held.param("epoch"), None);
     assert_eq!(held.param("uid"), Some(&Value::from(5)));
 }

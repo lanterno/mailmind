@@ -9,6 +9,7 @@ use std::net::{TcpListener, TcpStream};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use mm_mailbox::command::ServerCopy;
 use mm_mailbox::session::{Landed, MailServer, NO_SUCH_FOLDER, Search, ServerError};
 
 use crate::session::{Connection, Session};
@@ -305,9 +306,10 @@ fn a_move_and_a_copy_say_where_each_copy_landed_as_copyuid_says() {
         peer.say("MM3 OK done");
     });
     let moved = s.uid_move(&[3, 5], "Archive").unwrap();
-    assert_eq!(moved, Landed(vec![(3, 9), (5, 10)]));
-    assert_eq!((moved.of(5), moved.of(4)), (Some(10), None));
-    assert_eq!(s.copy(&[4], "Trash").unwrap().of(4), Some(21));
+    assert_eq!(moved, Landed { uidvalidity: Some(7), uids: vec![(3, 9), (5, 10)] });
+    let archived = ServerCopy { folder: "Archive".to_owned(), uidvalidity: Some(7), uid: 10 };
+    assert_eq!((moved.copy_of(5, "Archive"), moved.copy_of(4, "Archive")), (Some(archived), None));
+    assert_eq!(s.copy(&[4], "Trash"), Ok(Landed { uidvalidity: Some(8), uids: vec![(4, 21)] }));
     assert_eq!(s.uid_move(&[6], "Archive"), Ok(Landed::default()));
     server.join().unwrap();
 }

@@ -4,7 +4,6 @@
 #![allow(clippy::unwrap_used)]
 
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
-use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -601,12 +600,11 @@ impl Sending {
         Sending { delivery, outbox, wire, sent_folder, lists, said, clock }
     }
 
-    /// One pass of the outbox, which must come back: a lane a pass never freed would keep it waiting for good.
+    /// One pass of the outbox, as its worker makes it: what is due, a send at a time.
     fn pass(&self) {
-        let (delivery, (done, finished)) = (self.delivery.clone(), mpsc::channel());
-        std::thread::spawn(move || done.send(delivery.deliver()).unwrap());
-        let delivered = finished.recv_timeout(Duration::from_secs(10)).expect("the pass never came back");
-        assert_eq!(delivered, Ok(()));
+        for (id, lane) in self.delivery.due().unwrap() {
+            assert_eq!((lane.as_str(), self.delivery.send_one(id)), (ADA, Ok(())));
+        }
     }
 
     fn later(&self, seconds: i64) {

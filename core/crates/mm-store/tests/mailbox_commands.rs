@@ -64,16 +64,21 @@ fn new<'a>(key: &'a str, params: &'a serde_json::Value) -> NewCommand<'a> {
     }
 }
 
+/// The changes due at `now`, where a server that said nothing is left alone for a minute.
+fn due(store: &Database, now: i64) -> Vec<i64> {
+    command_ports::read(store, |tx| tx.due(now, 60)).unwrap().into_iter().map(|(id, _)| id).collect()
+}
+
 #[test]
-fn a_request_seen_again_finds_its_row_and_writes_nothing() {
+fn a_request_seen_before_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let store = database(dir.path());
-    let params = json!({"pk": 1, "uid": 5});
+    let params = json!({"uid": 5});
     let first = command_ports::write(&store, |tx| tx.insert_command(&new("trash:a:m:r1", &params))).unwrap();
-    let again = command_ports::write(&store, |tx| tx.insert_command(&new("trash:a:m:r1", &params))).unwrap();
-    assert_eq!((first.1, again), (true, (first.0, false)));
-    let row = command_ports::read(&store, |tx| tx.command(first.0.unwrap())).unwrap().unwrap();
+    assert_eq!(command_ports::write(&store, |tx| tx.insert_command(&new("trash:a:m:r1", &params))).unwrap(), None);
+    let row = command_ports::read(&store, |tx| tx.command(first.unwrap())).unwrap().unwrap();
     assert_eq!((row.state.as_str(), row.params, row.dest.as_deref()), ("queued", params, Some("Trash")));
+    assert_eq!(due(&store, 0).len(), 1);
 }
 
 #[test]
@@ -85,23 +90,23 @@ fn a_claim_is_had_once_and_a_put_back_is_due_when_it_says() {
         .iter()
         .map(|r| {
             let of_its_own = NewCommand { message_id: r, ..new(r, &params) };
-            command_ports::write(&store, |tx| tx.insert_command(&of_its_own)).unwrap().0.unwrap()
+            command_ports::write(&store, |tx| tx.insert_command(&of_its_own)).unwrap().unwrap()
         })
         .collect();
-    assert_eq!(command_ports::read(&store, |tx| tx.due(0)).unwrap(), ids);
+    assert_eq!(due(&store, 0), ids);
     let claimed = command_ports::write(&store, |tx| tx.claim(ids[0])).unwrap();
     assert_eq!(claimed.map(|c| c.state), Some("running".to_owned()));
     assert_eq!(command_ports::write(&store, |tx| tx.claim(ids[0])).unwrap(), None);
-    assert_eq!(command_ports::read(&store, |tx| tx.due(0)).unwrap(), [ids[1]]);
+    assert_eq!(due(&store, 0), [ids[1]]);
 
     command_ports::write(&store, |tx| tx.put_back(ids[0], 100)).unwrap();
-    assert_eq!(command_ports::read(&store, |tx| tx.due(99)).unwrap(), [ids[1]]);
-    assert_eq!(command_ports::read(&store, |tx| tx.due(100)).unwrap(), ids);
+    assert_eq!(due(&store, 99), [ids[1]]);
+    assert_eq!(due(&store, 100), ids);
     assert_eq!(command_ports::read(&store, |tx| tx.next_due(0)).unwrap(), Some(100));
 
     command_ports::write(&store, |tx| tx.claim(ids[1]).map(|_| ())).unwrap();
     command_ports::write(&store, |tx| tx.reset_running()).unwrap();
-    assert_eq!(command_ports::read(&store, |tx| tx.due(100)).unwrap(), ids);
+    assert_eq!(due(&store, 100), ids);
 }
 
 #[test]
@@ -109,7 +114,7 @@ fn a_row_given_up_on_is_asked_again_and_only_one_not_applied_is_cancelled() {
     let dir = tempfile::tempdir().unwrap();
     let store = database(dir.path());
     let params = json!({});
-    let id = command_ports::write(&store, |tx| tx.insert_command(&new("r1", &params))).unwrap().0.unwrap();
+    let id = command_ports::write(&store, |tx| tx.insert_command(&new("r1", &params))).unwrap().unwrap();
     command_ports::write(&store, |tx| tx.attempt_failed(id, true, 101, 0, "refused")).unwrap();
     let given_up = command_ports::read(&store, |tx| tx.command(id)).unwrap().unwrap();
     assert_eq!(
@@ -128,7 +133,7 @@ fn a_row_given_up_on_is_asked_again_and_only_one_not_applied_is_cancelled() {
     command_ports::write(&store, |tx| tx.finish(id, "2026-11-02T12:01:00+00:00")).unwrap();
     assert_eq!(command_ports::read(&store, |tx| tx.command(id)).unwrap().unwrap().state, "done");
 
-    let other = command_ports::write(&store, |tx| tx.insert_command(&new("r2", &params))).unwrap().0.unwrap();
+    let other = command_ports::write(&store, |tx| tx.insert_command(&new("r2", &params))).unwrap().unwrap();
     assert!(command_ports::write(&store, |tx| tx.cancel_unapplied(other)).unwrap());
     assert_eq!(command_ports::read(&store, |tx| tx.command(other)).unwrap(), None);
 }
@@ -143,7 +148,7 @@ fn a_block_that_fails_leaves_nothing_behind() {
         Err(Fault::new("Boom"))
     });
     assert_eq!(failed, Err(Fault::new("Boom")));
-    assert_eq!(command_ports::read(&store, |tx| tx.due(0)).unwrap(), Vec::<i64>::new());
+    assert_eq!(due(&store, 0), Vec::<i64>::new());
 }
 
 #[test]
@@ -153,9 +158,9 @@ fn an_accounts_changes_backing_off_come_due_at_once_and_no_others() {
     let params = json!({});
     let insert = |key: &str, account: &'static str| {
         let row = NewCommand { account, ..new(key, &params) };
-        command_ports::write(&store, |tx| tx.insert_command(&row)).unwrap().0.unwrap()
+        command_ports::write(&store, |tx| tx.insert_command(&row)).unwrap().unwrap()
     };
-    let (waiting, given_up, running, due, bea) = (
+    let (waiting, given_up, running, ready, bea) = (
         insert("r1", "ada@example.test"),
         insert("r2", "ada@example.test"),
         insert("r3", "ada@example.test"),
@@ -166,14 +171,14 @@ fn an_accounts_changes_backing_off_come_due_at_once_and_no_others() {
         tx.attempt_failed(waiting, false, 3, 500, "ConnectionRefused")?;
         tx.attempt_failed(given_up, true, 101, 0, "refused")?;
         tx.claim(running)?;
-        tx.attempt_failed(due, false, 1, 90, "ConnectionRefused")?;
+        tx.attempt_failed(ready, false, 1, 90, "ConnectionRefused")?;
         tx.attempt_failed(bea, false, 2, 500, "ConnectionRefused")
     })
     .unwrap();
 
     let released = command_ports::write(&store, |tx| tx.release("ada@example.test", 100)).unwrap();
     assert_eq!(released, 1, "only the one still waiting");
-    assert_eq!(command_ports::read(&store, |tx| tx.due(100)).unwrap(), [waiting, due]);
+    assert_eq!(due(&store, 100), [waiting, ready]);
     let row = command_ports::read(&store, |tx| tx.command(waiting)).unwrap().unwrap();
     assert_eq!((row.attempts, row.next_attempt_at), (3, 100), "its attempts stand");
     let state = |id| command_ports::read(&store, |tx| tx.command(id)).unwrap().unwrap().state;
@@ -181,49 +186,54 @@ fn an_accounts_changes_backing_off_come_due_at_once_and_no_others() {
     assert_eq!(command_ports::read(&store, |tx| tx.next_due(100)).unwrap(), Some(500), "Bea's still waits");
 }
 
-/// A message's changes go in the order they were asked: the worker takes up none while one before it waits, whether for
-/// its next attempt or for a server that may still be at it.
+/// Each change is due when it says, whatever becomes of the others: but for a mark of a copy whose move has begun,
+/// which waits until that move is over, as no one knows where the copy is meanwhile.
 #[test]
-fn a_change_comes_due_no_sooner_than_those_asked_of_its_message_before() {
+fn a_mark_waits_for_a_move_of_its_copy_that_has_begun_and_no_change_for_any_other() {
     let dir = tempfile::tempdir().unwrap();
     let store = database(dir.path());
-    let (ten, eleven) = (json!({"pk": 10}), json!({"pk": 11}));
-    let insert = |key: &str, message_id: &'static str, params| {
-        let row = NewCommand { message_id, ..new(key, params) };
-        command_ports::write(&store, |tx| tx.insert_command(&row)).unwrap().0.unwrap()
+    let (five, six) = (json!({"uid": 5}), json!({"uid": 6}));
+    let insert = |key: &str, kind: &'static str, params| {
+        let row = NewCommand { kind, ..new(key, params) };
+        command_ports::write(&store, |tx| tx.insert_command(&row)).unwrap().unwrap()
     };
-    let due = |now: i64| command_ports::read(&store, |tx| tx.due(now)).unwrap();
-    for (message_id, first, other) in [("<m@example.test>", "a", "b"), ("", "c", "d")] {
-        // With no Message-ID, a message is told by the row it was asked on.
-        let elsewhere = if message_id.is_empty() { "" } else { "<n@example.test>" };
-        let before = insert(&format!("{first}1"), message_id, &ten);
-        let after = insert(&format!("{first}2"), message_id, &ten);
-        let another = insert(&format!("{other}1"), elsewhere, &eleven);
-        command_ports::write(&store, |tx| tx.attempt_failed(before, false, 1, 500, "ConnectionLost")).unwrap();
-        assert_eq!(due(499), [another], "{message_id}");
-        assert_eq!(command_ports::read(&store, |tx| tx.next_due(0)).unwrap(), Some(500));
-        assert_eq!(due(500), [before, after, another], "{message_id}");
-
-        // A silence counts only where a try may have reached the server, and a server that answers again leaves it be.
-        command_ports::write(&store, |tx| tx.set_silent(before, 900)).unwrap();
-        assert_eq!(due(500), [before, after, another], "{message_id}: no try had reached it");
-        command_ports::write(&store, |tx| {
-            tx.set_begun(before)?;
-            tx.set_silent(before, 900)?;
-            tx.release("ada@example.test", 600)
-        })
-        .unwrap();
-        assert_eq!(due(899), [another], "{message_id}");
-        assert_eq!(command_ports::read(&store, |tx| tx.next_due(600)).unwrap(), Some(900));
-        assert_eq!(due(900), [before, after, another], "{message_id}");
-
-        // Taken back, it holds nothing up.
-        command_ports::write(&store, |tx| tx.cancel_unapplied(before)).unwrap();
-        assert_eq!(due(600), [after, another], "{message_id}");
-        for id in [after, another] {
-            command_ports::write(&store, |tx| tx.cancel_unapplied(id)).unwrap();
+    let moved = insert("a", "trash", &five);
+    let (its_mark, anothers) = (insert("b", "flag", &five), insert("c", "flag", &six));
+    command_ports::write(&store, |tx| tx.attempt_failed(moved, false, 1, 500, "ConnectionRefused")).unwrap();
+    assert_eq!(due(&store, 499), [its_mark, anothers], "no try has reached the server: it is where it was");
+    command_ports::write(&store, |tx| tx.set_begun(moved)).unwrap();
+    assert_eq!(due(&store, 499), [anothers]);
+    assert_eq!(due(&store, 500), [moved, anothers]);
+    for over in [true, false] {
+        if over {
+            command_ports::write(&store, |tx| tx.attempt_failed(moved, true, 101, 0, "refused")).unwrap();
+        } else {
+            command_ports::write(&store, |tx| tx.requeue(moved)).unwrap();
+            command_ports::write(&store, |tx| tx.mark_applied(moved).and_then(|()| tx.finish(moved, ""))).unwrap();
         }
+        assert_eq!(due(&store, 500), [its_mark, anothers], "{over}");
     }
+}
+
+/// A silence counts only where a try may have reached the server, and only for as long as one lasts, though the clock
+/// was set back since. A server that answers again leaves it be.
+#[test]
+fn a_change_its_server_may_be_at_still_is_not_due_until_it_cant_be() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = database(dir.path());
+    let params = json!({});
+    let id = command_ports::write(&store, |tx| tx.insert_command(&new("r1", &params))).unwrap().unwrap();
+    command_ports::write(&store, |tx| tx.set_silent(id, 900)).unwrap();
+    assert_eq!(due(&store, 850), [id], "no try had reached it");
+    command_ports::write(&store, |tx| {
+        tx.set_begun(id)?;
+        tx.set_silent(id, 900)?;
+        tx.release("ada@example.test", 850)
+    })
+    .unwrap();
+    assert_eq!((due(&store, 840), due(&store, 899)), (vec![], vec![]));
+    assert_eq!(command_ports::read(&store, |tx| tx.next_due(850)).unwrap(), Some(900));
+    assert_eq!((due(&store, 900), due(&store, 839)), (vec![id], vec![id]));
 }
 
 #[test]
@@ -232,25 +242,34 @@ fn the_undo_stack_keeps_its_newest_and_finds_a_group() {
     let store = database(dir.path());
     let at = |hour: u32| format!("2026-11-02T{hour:02}:00:00+00:00");
     command_ports::write(&store, |tx| {
-        tx.undo_insert(None, &json!({"kind": "move", "n": 1}), &at(1))?;
-        tx.undo_insert(Some("bulk:1"), &json!({"kind": "bulk", "group": "bulk:1", "children": []}), &at(2))?;
-        tx.undo_insert(None, &json!({"kind": "move", "n": 3}), &at(3))
+        for (n, group) in ["a", "b", "c"].iter().enumerate() {
+            tx.undo_insert(group, &json!({"n": n}), &at(u32::try_from(n).unwrap()))?;
+        }
+        Ok(())
     })
     .unwrap();
-    let rows = command_ports::read(&store, |tx| tx.undo_rows()).unwrap();
-    assert_eq!(rows.iter().map(|r| r.entry["kind"].as_str().unwrap()).collect::<Vec<_>>(), ["move", "bulk", "move"]);
-    let group = command_ports::read(&store, |tx| tx.undo_group_row("bulk:1")).unwrap().unwrap();
-    assert_eq!(group.group.as_deref(), Some("bulk:1"));
+    let groups = || -> Vec<String> {
+        let rows = command_ports::read(&store, |tx| tx.undo_rows()).unwrap();
+        rows.into_iter().map(|row| row.group.unwrap()).collect()
+    };
+    assert_eq!(groups(), ["c", "b", "a"]);
+    assert_eq!(command_ports::read(&store, |tx| tx.undo_top()).unwrap().unwrap().entry, json!({"n": 2}));
+    let b = command_ports::read(&store, |tx| tx.undo_group_row("b")).unwrap().unwrap();
+    assert_eq!((b.group.as_deref(), &b.entry, b.at.as_str()), (Some("b"), &json!({"n": 1}), at(1).as_str()));
 
-    command_ports::write(&store, |tx| tx.undo_update(group.id, &json!({"kind": "bulk", "children": [1]}))).unwrap();
-    let entries = command_ports::read(&store, |tx| tx.undo_entries(&at(2))).unwrap();
-    assert_eq!(entries, [json!({"kind": "bulk", "children": [1]}), json!({"kind": "move", "n": 3})]);
+    // One taken off goes back where it stood.
+    command_ports::write(&store, |tx| tx.undo_delete(b.id)).unwrap();
+    assert_eq!(groups(), ["c", "a"]);
+    command_ports::write(&store, |tx| tx.undo_restore(&b)).unwrap();
+    assert_eq!(command_ports::read(&store, |tx| tx.undo_group_row("b")).unwrap(), Some(b.clone()));
+    assert_eq!(groups(), ["c", "b", "a"]);
+
+    command_ports::write(&store, |tx| tx.undo_update(b.id, &json!({"children": [1]}))).unwrap();
+    let entries = command_ports::read(&store, |tx| tx.undo_entries(&at(1))).unwrap();
+    assert_eq!(entries, [json!({"children": [1]}), json!({"n": 2})]);
 
     command_ports::write(&store, |tx| tx.undo_keep(2)).unwrap();
-    assert_eq!(command_ports::read(&store, |tx| tx.undo_rows()).unwrap().len(), 2);
-    command_ports::write(&store, |tx| tx.undo_expire(&at(3))).unwrap();
-    let left = command_ports::read(&store, |tx| tx.undo_rows()).unwrap();
-    assert_eq!(left.iter().map(|r| r.entry.clone()).collect::<Vec<_>>(), [json!({"kind": "move", "n": 3})]);
-    command_ports::write(&store, |tx| tx.undo_delete(left[0].id)).unwrap();
-    assert!(command_ports::read(&store, |tx| tx.undo_rows()).unwrap().is_empty());
+    assert_eq!(groups(), ["c", "b"]);
+    command_ports::write(&store, |tx| tx.undo_expire(&at(2))).unwrap();
+    assert_eq!(groups(), ["c"]);
 }

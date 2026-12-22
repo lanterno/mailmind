@@ -9,9 +9,9 @@ use std::sync::Arc;
 
 use mm_content::mime;
 use mm_discovery::query::QuerySpec;
-use mm_kernel::seams::{Outside, Tripped};
+use mm_kernel::seams::{Clock, Moment, Outside, Tripped};
 use mm_mailbox::sync_ports::{Incoming, SyncAccount, SyncStore, Verdict};
-use mm_store::{Database, DbKey, Store};
+use mm_store::{Database, DbKey};
 
 #[derive(Debug)]
 struct Open;
@@ -30,33 +30,25 @@ impl Outside for Open {
     }
 }
 
-/// The tables storing a copy and queueing its flags touch beyond the list's, as the newest schema golden has them.
-const TABLES: &str = "
-CREATE TABLE mail_commands(id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL,
-  idempotency_key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, message_id TEXT, src_folder TEXT NOT NULL, dest TEXT,
-  params TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
-  next_attempt_at INTEGER NOT NULL DEFAULT 0, applied INTEGER NOT NULL DEFAULT 0, begun INTEGER NOT NULL DEFAULT 0,
-  outcome TEXT, last_error TEXT, created_at TEXT NOT NULL, done_at TEXT);
-CREATE TABLE sync_state (account TEXT NOT NULL, folder TEXT NOT NULL DEFAULT 'INBOX', uidvalidity INTEGER,
-  PRIMARY KEY(account, folder));
-CREATE TABLE message_recipients( message_pk INTEGER NOT NULL REFERENCES messages(pk) ON DELETE CASCADE,
-  addr TEXT NOT NULL, PRIMARY KEY(message_pk, addr));
-CREATE VIRTUAL TABLE msg_fts USING fts5(subject, from_name, from_addr, recipients, snippet, body_text,
-  tokenize='unicode61 remove_diacritics 2', content='', contentless_delete=1);
-INSERT INTO sync_state VALUES ('ada@example.test', 'INBOX', 7);
-";
-
 const LUNCH: &[u8] = b"From: Lin <lin@example.test>\r\nTo: Ada <ada@example.test>\r\nSubject: Lunch on Thursday\r\n\
 Date: Mon, 02 Nov 2026 09:00:00 +0000\r\nMessage-ID: <lunch-1@example.test>\r\n\r\n";
 
 const WHEN: &str = "2026-11-02T12:00:00+00:00";
 
+#[derive(Debug)]
+struct Noon;
+
+impl Clock for Noon {
+    fn now(&self) -> Moment {
+        Moment::from_micros(1_793_620_800_000_000)
+    }
+}
+
 fn database(dir: &Path) -> Database {
-    let key = DbKey::from_bytes([0x5e; 32]);
-    let path = dir.join("mailmind.db");
-    Store::open(&path, &key).unwrap().create_list_tables().unwrap();
-    let database = Database::new(path, key, Arc::new(Open));
-    database.read(|c| c.execute_batch(TABLES)).unwrap();
+    let database = Database::new(dir.join("mailmind.db"), DbKey::from_bytes([0x5e; 32]), Arc::new(Open));
+    database.ready(&Noon).unwrap();
+    let read = "INSERT INTO sync_state(account, folder, uidvalidity) VALUES ('ada@example.test', 'INBOX', 7)";
+    database.write(|c| c.execute_batch(read)).unwrap();
     database
 }
 

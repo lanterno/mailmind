@@ -150,9 +150,9 @@ fn the_tagged_line_says_an_appended_messages_uid() {
 fn copyuid_pairs_each_uid_copied_with_its_copy() {
     assert_eq!(
         said(&["MM4 OK [COPYUID 9 3,7:8 20:22] done"]),
-        Said::Code(Code::CopyUid(vec![(3, 20), (7, 21), (8, 22)]))
+        Said::Code(Code::CopyUid(9, vec![(3, 20), (7, 21), (8, 22)]))
     );
-    assert_eq!(said(&["* OK [COPYUID 9 5 30] moved"]), Said::Code(Code::CopyUid(vec![(5, 30)])));
+    assert_eq!(said(&["* OK [COPYUID 9 5 30] moved"]), Said::Code(Code::CopyUid(9, vec![(5, 30)])));
     // Sets that don't pair, or a range past any MOVE asked, say nothing of where copies went.
     assert_eq!(said(&["MM5 OK [COPYUID 9 3,4 20] done"]), Said::Other);
     assert_eq!(said(&["MM6 OK [COPYUID 9 1:4000000 1:4000000] done"]), Said::Other);

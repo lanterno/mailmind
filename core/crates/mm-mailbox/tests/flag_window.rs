@@ -37,7 +37,7 @@ struct Mail {
     /// The Message-IDs with a flag change still on its way to the server.
     waiting: HashSet<String>,
     /// A UID a person marks read just before the window of older mail is read: its row and its queued change, in
-    /// one transaction, as `flag_command` writes them.
+    /// one transaction, as `marks::queue` writes them.
     marked_meanwhile: Option<u32>,
     /// Each flag read's UIDs, in turn.
     asked: Vec<Vec<u32>>,

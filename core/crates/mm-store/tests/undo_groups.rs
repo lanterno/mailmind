@@ -16,6 +16,8 @@ use mm_mailbox::undo::{self, Reverser, Undo};
 use mm_store::{Database, DbKey, Store};
 use serde_json::{Value, json};
 
+const ADA: &str = "ada@example.test";
+
 #[derive(Debug)]
 struct Open;
 
@@ -95,7 +97,7 @@ impl Gates for Watched {
 }
 
 /// Reverses `swept` entries together and `move` ones alone. One whose `mid` is `missing` doesn't go back; a run
-/// holding a `lost` one fails whole, and one `refused` is a read-only process's refusal.
+/// holding a `lost` one fails whole, one `refused` is a read-only process's refusal, and one that `panics` does.
 #[derive(Debug)]
 struct Swept(Arc<Asked>);
 
@@ -114,6 +116,7 @@ impl Reverser for Swept {
 
     fn reverse(&self, entry: &Value) -> Result<bool, Fault> {
         self.0.note(format!("one {}", mid(entry)));
+        assert_ne!(mid(entry), "panics", "whose words could quote mail");
         if mid(entry) == "refused" {
             return Err(READ_ONLY);
         }
@@ -266,4 +269,46 @@ fn an_entry_that_names_no_account_goes_back_on_no_gate() {
     let (undo, asked) = stack(dir.path(), &[alone, child("move", ada, "m2")]);
     undo.undo_group("ug-1").unwrap();
     assert_eq!(asked.all(), ["gate ada@example.test", "one m2", "one m1"]);
+}
+
+#[test]
+fn one_that_panics_is_on_the_stack_again_and_stops_no_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let (undo, _) = stack(dir.path(), &[child("move", ADA, "m1"), child("move", ADA, "panics")]);
+    let undone = undo.undo_last().unwrap();
+    assert_eq!((undone.reversed, undone.failed), (1, 1));
+    assert_eq!(undo.entries().unwrap().iter().map(mids).collect::<Vec<_>>(), [["panics"]]);
+}
+
+/// Puts one more of its group on the stack as it reverses one, which doesn't go back.
+#[derive(Debug)]
+struct Meanwhile(Arc<Database>);
+
+impl Reverser for Meanwhile {
+    fn reverses(&self, _kind: &str) -> bool {
+        true
+    }
+
+    fn reverse(&self, _entry: &Value) -> Result<bool, Fault> {
+        command_ports::write(&*self.0, |tx| undo::push(tx, &[child("move", ADA, "since")], "swept", Frozen.now()))?;
+        Ok(false)
+    }
+}
+
+/// A sweep's ways back go on the stack an account at a time, and a person may file something in between, or press Undo:
+/// they are one entry all the same, which one Undo takes back whole.
+#[test]
+fn what_is_pushed_under_a_group_joins_it_wherever_it_stands() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(database(dir.path()));
+    for (group, mid) in [("swept", "m1"), ("filed", "m2"), ("swept", "m3")] {
+        command_ports::write(&*store, |tx| undo::push(tx, &[child("move", ADA, mid)], group, Frozen.now())).unwrap();
+    }
+    let gates = Arc::new(Watched(Arc::new(Asked::default())));
+    let undo =
+        Undo::new(store.clone(), gates, Arc::new(Frozen), Arc::new(Quiet), vec![Arc::new(Meanwhile(store.clone()))]);
+    let stands = || undo.entries().unwrap().iter().map(|entry| mids(entry).join(" ")).collect::<Vec<_>>();
+    assert_eq!(stands(), ["m1 m3", "m2"], "oldest first");
+    assert!(undo.undo_group("swept").is_err());
+    assert_eq!(stands(), ["m2", "m1 m3 since since"], "with what came as they were tried, one for each");
 }
