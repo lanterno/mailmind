@@ -15,7 +15,8 @@
 #   6. the provisioning Stalwart and the recovery admin's file removed, and checked gone from every container;
 #   7. everything started as compose.yaml runs it, Stalwart on the host's network with its listeners as provisioned;
 #   8. a wait for Let's Encrypt's certificate on the mail server's IMAP (unless STALWART_ACME=off, or Let's Encrypt
-#      refused Stalwart's account in step 4, which stops nothing: the install goes on, and ends with 3);
+#      refused Stalwart's account in step 4, which stops nothing: the install goes on, and ends with 3), and for
+#      Caddy's on the webmail's name;
 #   9. the admin's password shown, once.
 # Once done it leaves its mark in Stalwart's own volume (/etc/stalwart/mailmind-provisioned) and deploy/.provisioned,
 # and a run after that updates. The mark in the volume is the server's record, so a run from a new clone of the repo
@@ -34,7 +35,10 @@
 #   5. if it doesn't, goes back: MAILMIND_IMAGE as deploy/.env.previous has it (.env as the last install or update
 #      that came up left it), started again, and if that doesn't come up either, or can't open someone's mail the
 #      version before had open (a database the new version migrated already), says how to restore the backup of
-#      step 1.
+#      step 1;
+#   6. once it came up, asks Caddy for its certificate for the webmail's name, without which nobody reaches it, and says
+#      where to look when there is none. It never goes back for that: the version before would stand behind the same
+#      Caddy.
 # A restart signs everyone out of the webmail, as their sessions are in memory: they sign in again.
 # Whichever it does, once deploy/backup.env is there (backup.env.example), it switches the nightly backup on: backup.sh,
 # by systemd's mailmind-backup.timer; and once deploy/monitor.env is there (monitor.env.example), the watch: watch.sh,
@@ -42,9 +46,10 @@
 #
 # Exit codes: 0 done; 1 something it needs is missing, or a step failed (whatever the step's own exit code was), an
 # update among them; 2 refused: a Stalwart from before this install, or one it stopped setting up half-way (no mark),
-# or an install whose install key isn't at deploy/install-key; 3 installed, but the mail server's certificate isn't
-# issued yet, or wasn't asked for as Let's Encrypt refused Stalwart's account (what it says then is how to ask again);
-# 4 the update didn't come up, and the version before runs again.
+# or an install whose install key isn't at deploy/install-key; 3 installed or updated, but a certificate is missing: the
+# mail server's isn't issued yet, or wasn't asked for as Let's Encrypt refused Stalwart's account (what it says then is
+# how to ask again), or Caddy shows none for the webmail; 4 the update didn't come up, and the version before runs
+# again.
 set -Eeuo pipefail
 cd "$(dirname "$0")"
 umask 077
@@ -62,7 +67,7 @@ fail() { local code=$1; shift; printf 'install: %s\n' "$*" >&2; exit "$code"; }
 # shellcheck source=install-common.sh source-path=SCRIPTDIR
 . ./install-common.sh
 
-for program in docker openssl curl; do
+for program in docker openssl curl timeout; do
   command -v "$program" > /dev/null || fail "$EXIT_FAILED" "$program isn't installed"
 done
 docker compose version > /dev/null 2>&1 || fail "$EXIT_FAILED" "Docker's compose plugin isn't installed"
@@ -318,10 +323,11 @@ check-upgrade said $checked): the version before still runs, and nothing was res
     backups_on
     watch_on
     key_note
-    say "Updated: Stalwart, MailMind and Caddy run as compose.yaml says."
+    say "Updated: MailMind runs as compose.yaml says, and answers its health check."
     if [ "$after" != "$before" ]; then
       say "MailMind was restarted: everyone signs in to the webmail again, as their sessions were in memory."
     fi
+    caddy_answers || exit "$EXIT_NO_CERTIFICATE"
     exit 0
   fi
 
@@ -469,16 +475,18 @@ The webmail is at https://$WEBMAIL_NAME: people sign in there through Stalwart, 
 its admin gives them.
 SAID
 
+missing=no
 if [ "$certificate" = refused ]; then
+  missing=yes
   say "" "Let's Encrypt refused Stalwart's account (it may be down or limiting, or refuse ACME_EMAIL), so no certificate" \
     "was asked for $MAIL_NAME: IMAP and SMTP present Stalwart's own. Once it answers, ask again in Stalwart's admin" \
     "(https://$MAIL_NAME/admin): an ACME provider for Let's Encrypt (HTTP-01, contact $ACME_EMAIL), and the domain" \
     "$MAIL_DOMAIN's certificate managed by it for $MAIL_NAME."
-  exit "$EXIT_NO_CERTIFICATE"
-fi
-if [ "$certificate" != issued ]; then
+elif [ "$certificate" != issued ]; then
+  missing=yes
   say "" "The certificate for $MAIL_NAME is not yet issued: IMAP and SMTP present Stalwart's own until it is." \
     "Check that $MAIL_NAME points at this server and port 80 is open, then: docker compose logs stalwart | grep -i acme"
-  exit "$EXIT_NO_CERTIFICATE"
 fi
+caddy_answers || missing=yes
+[ "$missing" = no ] || exit "$EXIT_NO_CERTIFICATE"
 say "" "Installed."

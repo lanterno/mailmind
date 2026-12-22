@@ -1,13 +1,15 @@
 # shellcheck shell=bash
-# What install.sh and restore.sh share, sourced by both from this folder (deploy/): .env's settings, the addresses the
-# webmail reaches Stalwart from, the provisioning Stalwart and its recovery admin, and the watch's timer. Never run on
-# its own. The script that sources it gives it `say`, `fail`, EXIT_FAILED and PROJECT.
+# What install.sh, restore.sh and watch.sh share, sourced by each from this folder (deploy/): .env's settings, the
+# addresses the webmail reaches Stalwart from, the provisioning Stalwart and its recovery admin, whether Caddy answers,
+# and the watch's timer. Never run on its own. The script that sources it gives it `say`, `fail`, EXIT_FAILED and
+# PROJECT.
 
-# A setting's value in .env, or in the file $2 (the last line that sets it), without quotes around it. .env is read,
-# never run.
+# A setting's value in .env, or in the file $2 (the last line that sets it), without quotes around it; empty if the file
+# isn't there. The file is read, never run.
 setting() {
-  local value
-  value=$(sed -n "s/^$1=//p" "${2:-.env}" | tail -1)
+  local file=${2:-.env} value
+  [ -f "$file" ] || return 0
+  value=$(sed -n "s/^$1=//p" "$file" | tail -1)
   value=${value#[\"\']}
   value=${value%[\"\']}
   printf '%s' "$value"
@@ -43,14 +45,44 @@ drop_provisioning() {
   /bin/rm -f stalwart-recovery.env
 }
 
-# Stops unless the recovery admin is gone: its file, and from every container's environment.
-recovery_admin_gone() {
+# Where the recovery admin is still to be found, a line each: its file, and the containers whose environment names it.
+recovery_admin_left() {
   local id
-  [ ! -e stalwart-recovery.env ] || fail "$EXIT_FAILED" "deploy/stalwart-recovery.env is still there"
+  [ ! -e stalwart-recovery.env ] || echo "deploy/stalwart-recovery.env"
   for id in $(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT"); do
     if docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -q '^STALWART_RECOVERY_ADMIN='; then
-      fail "$EXIT_FAILED" "a container still holds STALWART_RECOVERY_ADMIN: $id"
+      echo "container $id"
     fi
+  done
+}
+
+# Stops unless the recovery admin is gone.
+recovery_admin_gone() {
+  local left
+  left=$(recovery_admin_left)
+  [ -z "$left" ] || fail "$EXIT_FAILED" "Stalwart's recovery admin is still here: $left"
+}
+
+# The certificate 127.0.0.1:$1 shows for the name $2, as PEM; nothing when no TLS answers.
+certificate_on() {
+  timeout 15 openssl s_client -connect "127.0.0.1:$1" -servername "$2" < /dev/null 2> /dev/null \
+    | openssl x509 2> /dev/null || true
+}
+
+# Whether Caddy shows a certificate for the webmail's name on 443, asked for a minute; where it doesn't, says so, with
+# where to look. MailMind's own health check answers beside a Caddy that is down.
+caddy_answers() {
+  local name tries=0
+  name=$(setting WEBMAIL_NAME)
+  until [ -n "$(certificate_on 443 "$name")" ]; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 30 ]; then
+      say "" "Caddy shows no certificate for $name on 443, so nobody reaches the webmail or Stalwart's web pages." \
+        "Check that the install's names point at this server and ports 80 and 443 are open, then:" \
+        "docker compose logs caddy"
+      return 1
+    fi
+    sleep 2
   done
 }
 

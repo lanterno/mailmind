@@ -64,7 +64,8 @@ The script asks for a name `.env` lacks and writes it there. The mail host and i
 one takes its default, written to `.env` so what the webmail reaches is there to read. With `INSTALL_NONINTERACTIVE=1`
 it asks nothing: the two names with a default take it, and any other missing one stops it, as any missing name does when there is no terminal.
 It ends with 0 when the install is ready, 1 when something it needs is missing or failed, 2 when it refuses (below),
-and 3 when everything runs but the mail server's certificate isn't issued yet: it says how to look into it.
+and 3 when everything runs but a certificate is missing, the mail server's from Let's Encrypt or Caddy's for the
+webmail's name: it says how to look into it.
 
 A first install sets Stalwart up without its setup wizard:
 
@@ -84,8 +85,8 @@ A first install sets Stalwart up without its setup wizard:
    with too many failed logins must never fall on them.
    The API key and the OAuth client's secret go straight into MailMind's sealed store (`mailmind-server seal`), never
    into a file.
-3. Everything starts as `compose.yaml` runs it, and the script waits, ten minutes at most, for Let's Encrypt's
-   certificate on the mail server's IMAP.
+3. Everything starts as `compose.yaml` runs it, and the script waits for Let's Encrypt's certificate on the mail
+   server's IMAP, ten minutes at most, then for Caddy's on the webmail's name, a minute at most.
 4. It shows the customer's admin's address (`admin@<domain>`) and password, **once**: give them to the customer's admin,
    with the install key and [admin-guide.md](admin-guide.md).
 
@@ -188,7 +189,10 @@ anything without it. In order, it:
    couldn't open than the version before had;
 5. if it doesn't, goes back to the version `deploy/.env.previous` names (`.env` as the last install or update that
    came up left it) and ends with 4. If that one doesn't come up either, or can't open mail it opened before, it ends
-   with 1 and says how to restore step 1's backup with `restore.sh`.
+   with 1 and says how to restore step 1's backup with `restore.sh`;
+6. once it came up, asks Caddy for its certificate for the webmail's name, for a minute at most. With none, nobody
+   reaches the webmail, so it says where to look and ends with 3, the new version kept: the one before would stand
+   behind the same Caddy.
 
 An update that restarts MailMind, going back among them, signs everyone out: they sign in again.
 
@@ -251,7 +255,8 @@ recovery mode, which answers on its loopback port alone, with a recovery admin m
 Then it starts everything, waits for Stalwart and MailMind to answer, keeps `.env` as `deploy/.env.previous` (the
 version the next update goes back to), and switches the nightly backup on, and the watch once `monitor.env` is there.
 Mail that came after the backup is not in it. Everyone signs in again. It ends with 0 when restored, 1 when something
-it needs is missing or a step failed, and 2 when it refuses because the install's volumes are there.
+it needs is missing or a step failed, 2 when it refuses because the install's volumes are there, and 3 when it is
+restored but Caddy shows no certificate for the webmail's name, as on a new server the names in DNS don't point at yet.
 
 ### The quarterly restore drill
 

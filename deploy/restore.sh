@@ -18,17 +18,19 @@
 #   7. starts everything as compose.yaml runs it, and waits for Stalwart and MailMind to answer;
 #   8. keeps .env as deploy/.env.previous, the version the next update goes back to if its own doesn't come up, as
 #      install.sh does once an install or update came up;
-#   9. switches the nightly backup on, and the watch once deploy/monitor.env is there, as install.sh does.
+#   9. switches the nightly backup on, and the watch once deploy/monitor.env is there, as install.sh does;
+#   10. asks whether Caddy shows a certificate for the webmail's name, which on a new server it takes anew.
 # The volumes keep install.sh's mark, so install.sh afterwards updates this install, and never sets it up again. People
 # sign in again: their sessions were in memory.
 #
-# Exit codes: 0 restored; 1 something it needs is missing, or a step failed; 2 refused: the install's volumes are here.
+# Exit codes: 0 restored; 1 something it needs is missing, or a step failed; 2 refused: the install's volumes are here;
+# 3 restored, but Caddy shows no certificate for the webmail (what it says then is where to look).
 set -Eeuo pipefail
 cd "$(dirname "$0")"
 umask 077
 
 readonly PROJECT=mailmind
-readonly EXIT_FAILED=1 EXIT_REFUSED=2
+readonly EXIT_FAILED=1 EXIT_REFUSED=2 EXIT_NO_CERTIFICATE=3
 trap 'printf "restore: a step failed (line %s): what it said above says why\n" "$LINENO" >&2; exit "$EXIT_FAILED"' ERR
 
 # shellcheck source=backup-common.sh source-path=SCRIPTDIR
@@ -42,7 +44,7 @@ fail() { local code=$1; shift; printf 'restore: %s\n' "$*" >&2; exit "$code"; }
 snapshot=${1:-latest}
 [ "$#" -le 1 ] && [[ $snapshot =~ ^(latest|[0-9a-f]{8,64})$ ]] || fail "$EXIT_FAILED" "usage: restore.sh [snapshot id]"
 
-for program in docker openssl curl; do
+for program in docker openssl curl timeout; do
   command -v "$program" > /dev/null || fail "$EXIT_FAILED" "$program isn't installed"
 done
 docker compose version > /dev/null 2>&1 || fail "$EXIT_FAILED" "Docker's compose plugin isn't installed"
@@ -160,4 +162,5 @@ cp .env .env.previous
 # The nightly backup and the watch on again: a restore onto a new server has no timer yet.
 backup_timer_on
 watch_on
-say "Restored: Stalwart, MailMind and Caddy run as compose.yaml says, on the backup's data. People sign in again."
+say "Restored: Stalwart and MailMind answer, on the backup's data. People sign in again."
+caddy_answers || exit "$EXIT_NO_CERTIFICATE"

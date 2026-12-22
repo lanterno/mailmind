@@ -24,6 +24,7 @@ set -Eeuo pipefail
 cd "$(dirname "$0")"
 umask 077
 
+readonly PROJECT=mailmind
 readonly EXIT_FAILED=1 EXIT_CODES=2
 # When the watch last ran, which the next counts panics from; and the lock that keeps two runs that ping apart.
 readonly WATCHED=.watched LOCK=.watch.lock
@@ -32,6 +33,9 @@ readonly MAILMIND=http://127.0.0.1:8721 BACKUP_STALE_MINUTES=$((26 * 60))
 
 say() { printf 'watch: %s\n' "$*" >&2; }
 fail() { say "$*"; exit "$EXIT_FAILED"; }
+
+# shellcheck source=install-common.sh source-path=SCRIPTDIR
+. ./install-common.sh
 
 ping=yes
 case ${1:-} in
@@ -47,21 +51,10 @@ docker compose version > /dev/null 2>&1 || fail "Docker's compose plugin isn't i
 [ "$(id -u)" -eq 0 ] || fail "run it as root (sudo): Docker and the install's files are root's"
 [ -e .provisioned ] || fail "this server holds no finished install (deploy/install.sh makes one)"
 
-# A setting's value in the file $1 (the last line that sets $2), without quotes around it; empty if the file isn't
-# there. The file is read, never run.
-setting() {
-  local value
-  [ -f "$1" ] || return 0
-  value=$(sed -n "s/^$2=//p" "$1" | tail -1)
-  value=${value#[\"\']}
-  value=${value%[\"\']}
-  printf '%s' "$value"
-}
-
 # A whole number from monitor.env's $1, or $2 when it sets none.
 number() {
   local value
-  value=$(setting monitor.env "$1")
+  value=$(setting "$1" monitor.env)
   value=${value:-$2}
   [[ $value =~ ^[0-9]+$ ]] || fail "$1 isn't a whole number: $value"
   printf '%s' "$value"
@@ -69,13 +62,13 @@ number() {
 
 disk_percent=$(number WATCH_DISK_PERCENT 90)
 cert_days=$(number WATCH_CERT_DAYS 14)
-hc_url=$(setting monitor.env HC_WATCH_URL)
+hc_url=$(setting HC_WATCH_URL monitor.env)
 if [ -n "$hc_url" ] && [[ ! $hc_url =~ ^https://[A-Za-z0-9.:/_-]+$ ]]; then
   hc_url=
   say "HC_WATCH_URL isn't an https URL: no ping is sent"
 fi
-mail_name=$(setting .env MAIL_NAME)
-webmail_name=$(setting .env WEBMAIL_NAME)
+mail_name=$(setting MAIL_NAME)
+webmail_name=$(setting WEBMAIL_NAME)
 [ -n "$mail_name" ] && [ -n "$webmail_name" ] || fail "deploy/.env names no MAIL_NAME or WEBMAIL_NAME"
 
 # Only a run that pings writes .watched, so only one keeps another apart: a look with --no-ping (status.sh's) neither
@@ -103,12 +96,6 @@ if [ "$full" = yes ]; then raise disk_low; fi
 
 # --- The certificates ------------------------------------------------------------------------------------------------
 
-# The certificate 127.0.0.1:$1 shows for the name $2, as PEM; nothing when no TLS answers.
-certificate() {
-  timeout 15 openssl s_client -connect "127.0.0.1:$1" -servername "$2" < /dev/null 2> /dev/null \
-    | openssl x509 2> /dev/null || true
-}
-
 # Whether the certificate $1 (PEM) is still good $2 seconds from now.
 good_for() { printf '%s\n' "$1" | openssl x509 -noout -checkend "$2" > /dev/null 2>&1; }
 
@@ -120,9 +107,9 @@ expiry() {
   raise "cert_${which}_${days}d"
 }
 
-mail_certificate=$(certificate 993 "$mail_name")
+mail_certificate=$(certificate_on 993 "$mail_name")
 if [ -n "$mail_certificate" ]; then expiry mail "$mail_certificate"; fi
-web_certificate=$(certificate 443 "$webmail_name")
+web_certificate=$(certificate_on 443 "$webmail_name")
 if [ -n "$web_certificate" ]; then expiry web "$web_certificate"; else raise caddy_down; fi
 
 # --- Stalwart --------------------------------------------------------------------------------------------------------
@@ -195,15 +182,7 @@ if [[ $panics =~ ^[0-9]+$ ]] && [ "$panics" -gt 0 ]; then raise "panics=$panics"
 
 # --- Stalwart's recovery admin -----------------------------------------------------------------------------------------
 
-recovery=no
-[ ! -e stalwart-recovery.env ] || recovery=yes
-for id in $(docker ps -aq --filter label=com.docker.compose.project=mailmind 2> /dev/null || true); do
-  if docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" 2> /dev/null \
-      | grep -q '^STALWART_RECOVERY_ADMIN='; then
-    recovery=yes
-  fi
-done
-if [ "$recovery" = yes ]; then raise recovery_env_present; fi
+if [ -n "$(recovery_admin_left 2> /dev/null)" ]; then raise recovery_env_present; fi
 
 # --- What it found -------------------------------------------------------------------------------------------------
 
