@@ -30,7 +30,7 @@ final class Composing: ComposeHost {
     static let liveTries = 2
     static let liveWait = Duration.seconds(10)
 
-    @ObservationIgnored private(set) var core: (any Routes)?
+    @ObservationIgnored private(set) var core: (any CoreCalls)?
     /// The window's alert once the app's core is attached; a test's own answer, or none.
     @ObservationIgnored private(set) var asksOverLimit: AskOverLimit?
     private(set) var digest: API.Digest?
@@ -158,7 +158,7 @@ final class Composing: ComposeHost {
     }
 
     /// Routes of a test's own, and who the digest says you are, with no event stream.
-    func use(_ routes: any Routes, digest: API.Digest?, preferences: API.Preferences? = nil,
+    func use(_ routes: any CoreCalls, digest: API.Digest?, preferences: API.Preferences? = nil,
              asking: AskOverLimit? = nil)
     {
         core = routes
@@ -169,7 +169,7 @@ final class Composing: ComposeHost {
     }
 
     /// The outbox's tray over `routes`, read now.
-    private func readOutbox(_ routes: any Routes) {
+    private func readOutbox(_ routes: any CoreCalls) {
         let tray = OutboxTray(routes: routes, say: { [weak self] in self?.say($0) },
                               sendsChanged: { [weak self] in Task { await self?.readScheduled() } })
         outbox = tray
@@ -227,7 +227,7 @@ final class Composing: ComposeHost {
 
     // MARK: ComposeHost
 
-    var routes: (any Routes)? { core }
+    var routes: (any CoreCalls)? { core }
 
     var senders: [String] {
         guard let digest else { return [] }

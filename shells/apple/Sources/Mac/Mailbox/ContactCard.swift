@@ -133,7 +133,7 @@ struct ContactCard: View {
             ForEach(card.recent, id: \.self) { mail in
                 ContactMailRow(mail: mail) {
                     close()
-                    mailbox.open(MailCopy(key: mail.key, folder: mail.folder, uid: mail.uid, account: mail.account))
+                    mailbox.open(MailCopy(mail))
                 }
             }
         }
@@ -298,7 +298,7 @@ private struct SenderSummary: View {
             defer { asking = false }
             do {
                 said = try await calls.post(API.Post.ContactSummary.self, API.SenderSummaryBody(addr: address),
-                                            asking: calls.asksOverLimit)
+                                            asking: mailbox.asksOverLimit)
             } catch let problem as Problem {
                 off = problem.more["ai_off"] == .bool(true)
                 refused = problem.isRefusal ? problem.detail ?? problem.title

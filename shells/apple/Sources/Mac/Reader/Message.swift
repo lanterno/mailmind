@@ -363,7 +363,7 @@ struct EarlierMessage: View {
     let core: Core
     let model: ConversationModel
     let member: API.ThreadMessage
-    let row: API.FolderRow?
+    let row: MessageRow?
     let prefs: ReadingPrefs
     let mine: Set<String>
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

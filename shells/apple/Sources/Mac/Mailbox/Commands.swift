@@ -154,7 +154,7 @@ struct MessageMenuItems: View {
             .disabled(mailbox == nil)
         Divider()
         let shown = mailbox?.shownRows ?? []
-        let sender = shown.count == 1 ? shown[0].fromAddr : nil
+        let sender = shown.count == 1 ? shown[0].senderAddress : nil
         Button("About This Sender") { if let sender { mailbox?.contact = sender } }
             .disabled(sender?.isEmpty ?? true)
         Button("Search Mail from This Sender") {
@@ -243,8 +243,8 @@ struct MessageMenuVerbs {
     /// A field is being typed in, where ⌘⌫ deletes text.
     let typing: Bool
     /// What they act on, as the window knows it now: what Mark as Read and Star say they will do.
-    let shown: [API.FolderRow]
-    let file: @MainActor (API.FilingVerb) -> Void
+    let shown: [MessageRow]
+    let file: @MainActor (FilingVerb) -> Void
     let askMove: @MainActor () -> Void
     let setSeen: @MainActor (Bool) -> Void
     let star: @MainActor (_ on: Bool) -> Void
@@ -276,8 +276,8 @@ struct Marks: Equatable {
     let unread: Bool
     let unstars: Bool
 
-    init(_ rows: [API.FolderRow]) {
-        unread = rows.contains { !$0.seen }
+    init(_ rows: [MessageRow]) {
+        unread = rows.contains(where: \.unread)
         unstars = rows.count == 1 && rows[0].flagged
     }
 }

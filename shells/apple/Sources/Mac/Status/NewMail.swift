@@ -28,7 +28,7 @@ final class NewMailAlerts {
     var hasAccounts: @MainActor () -> Bool = { false }
     /// The row of the one message that came, by its account, folder and UID, for its sender and subject: the
     /// status reads its folder for it once it has the core.
-    var lookUp: @MainActor (_ account: String, _ folder: String, _ uid: Int) async -> API.FolderRow? = { _, _, _ in nil }
+    var lookUp: @MainActor (_ account: String, _ folder: String, _ uid: Int) async -> MessageRow? = { _, _, _ in nil }
 
     private let notifier: any Notifier
     private let isActive: @MainActor () -> Bool
@@ -78,7 +78,7 @@ final class NewMailAlerts {
         let notifier = notifier, lookUp = lookUp
         let one = count == 1 && !account.isEmpty ? said.uid : nil
         Task {
-            let row: API.FolderRow? = if let one { await lookUp(account, said.folder ?? "INBOX", one) } else { nil }
+            let row: MessageRow? = if let one { await lookUp(account, said.folder ?? "INBOX", one) } else { nil }
             let told = Self.told(count: count, name: name, row: row)
             await notifier.post(id: "mailmind-\(account)", title: told.title, body: told.body,
                                 opens: row.map(MailCopy.init))
@@ -87,12 +87,12 @@ final class NewMailAlerts {
 
     /// What a notification of new mail says: who sent the one message and its subject, as a Mac's mail app says
     /// them; or, for several or one not found, the account and how many.
-    static func told(count: Int, name: String, row: API.FolderRow?) -> (title: String, body: String) {
+    static func told(count: Int, name: String, row: MessageRow?) -> (title: String, body: String) {
         if count == 1, let row {
-            let sender = [row.fromName, row.fromAddr].compactMap { $0?.trimmingCharacters(in: .whitespaces) }
-                .first { !$0.isEmpty } ?? String(localized: "New mail")
+            let sender = row.sender.trimmingCharacters(in: .whitespaces)
             let subject = row.subject.trimmingCharacters(in: .whitespaces)
-            return (sender, subject.isEmpty ? String(localized: "(no subject)") : subject)
+            return (sender.isEmpty ? String(localized: "New mail") : sender,
+                    subject.isEmpty ? String(localized: "(no subject)") : subject)
         }
         return (String(localized: "New mail · \(name)"), messages(count))
     }
@@ -307,7 +307,7 @@ enum Soon {
             let title = event.summary.isEmpty ? String(localized: "(no title)") : event.summary
             return Meeting(id: id, title: title, start: start, end: EventWhen.moment(event.end, calendar: calendar),
                            location: event.location, organizer: event.organizer,
-                           invite: MailCopy(key: event.key, folder: event.folder, uid: event.uid, account: event.account))
+                           invite: MailCopy(event))
         }
         return nil
     }

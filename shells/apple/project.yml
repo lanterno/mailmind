@@ -112,7 +112,7 @@ targets:
       - TestKit
       # When the driver may start, which DriverSafetyTests hold
       - Sources/Dev/Driver/DriverSafety.swift
-      - Sources/ListModel.swift
+      - Sources/ListDisplay.swift
       # Step 0's mailbox and what measure mode says of its opening
       - Sources/Demo.swift
       - Sources/OpeningWatch.swift
@@ -130,8 +130,10 @@ targets:
       # Every area's models and views: Settings and the status, the mailbox, the reader and its pane, the composer,
       # and what they share.
       - Sources/Mac
-      # What the iPhone app says at the foot of its list, which an event from the core decides
+      # The iPhone's and iPad's mailbox and what it says at the foot of its list, which draw nothing themselves
+      - Sources/Mobile/MobileMailbox.swift
       - Sources/Mobile/MobileNotice.swift
+      - Sources/RowDate.swift
       # Meadow's typefaces, which the tests register as the app does
       - path: Fonts
         includes: ["*.ttf"]

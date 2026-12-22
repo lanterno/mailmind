@@ -27,7 +27,7 @@ private struct MobileSuggestions: View {
                             do {
                                 try await cards.addTask(from: copy, title: task.title, due: task.due ?? "")
                                 saved.insert(index)
-                            } catch { problem = mobileProblem(error) }
+                            } catch { problem = said(error) }
                         }
                     }.disabled(busy || saved.contains(index))
                 }
@@ -42,7 +42,7 @@ private struct MobileSuggestions: View {
                             do {
                                 export(try await cards.event(from: copy, title: event.title, start: event.start,
                                     end: event.end ?? "", place: event.place))
-                            } catch { problem = mobileProblem(error) }
+                            } catch { problem = said(error) }
                         }
                     }.disabled(busy)
                 }
@@ -56,7 +56,8 @@ private struct MobileSuggestions: View {
 struct MobileReader: View {
     let core: Core
     let copy: MailCopy
-    let markedRead: (MailCopy) -> Void
+    /// The message was read for its moment, in either form.
+    let read: @MainActor () async -> Void
     let reply: (API.MessageOpened, API.ComposeMode) -> Void
     @State private var notices = DeskNotices()
     @State private var invitations: InviteReplies?
@@ -166,7 +167,7 @@ struct MobileReader: View {
                         }
                         if opened.hasHtml {
                             NavigationLink {
-                                MobileFormattedMail(core: core, copy: copy, opened: opened, markedRead: markedRead)
+                                MobileFormattedMail(core: core, copy: copy, opened: opened, read: read)
                             } label: {
                                 Label("View formatted message", systemImage: "doc.richtext")
                             }
@@ -197,7 +198,7 @@ struct MobileReader: View {
                     .padding(.horizontal, 22).padding(.vertical)
                     .frame(maxWidth: .infinity)
                 }
-                .modifier(MobileReadDwell(core: core, copy: copy, markedRead: markedRead))
+                .modifier(MobileReadDwell(read: read))
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         Button(opened.isDraft == true ? "Edit Draft" : "Reply",
@@ -275,7 +276,7 @@ struct MobileReader: View {
             case .messageOpened(let message): opened = message
             case .prefetched: problem = "The message is still being downloaded."
             }
-        } catch { if !Task.isCancelled { problem = mobileProblem(error) } }
+        } catch { if !Task.isCancelled { problem = said(error) } }
     }
 
     private func download(_ part: API.AttachmentPart) async {
@@ -288,34 +289,19 @@ struct MobileReader: View {
             filename = (part.filename as NSString).lastPathComponent
             attachment = MobileFile(data: file.data)
             exporting = true
-        } catch { problem = mobileProblem(error) }
+        } catch { problem = said(error) }
     }
 }
 
-/// The plain and formatted readers both count as reading the copy. SwiftUI cancels the dwell when the reader leaves.
+/// The plain and formatted readers both count as reading the message. SwiftUI cancels the dwell when the reader leaves.
 private struct MobileReadDwell: ViewModifier {
-    let core: Core
-    let copy: MailCopy
-    let markedRead: (MailCopy) -> Void
+    let read: @MainActor () async -> Void
     @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
         content.task(id: phase) {
-            guard phase == .active else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(1200))
-                let row = try await core.get(API.Get.MessageRow.self, ["account": copy.account, "folder": copy.folder,
-                    "uid": String(copy.uid), "key": String(copy.key)]).row
-                guard !row.seen, MailCopy(row) == copy else { return }
-                let profile = try await core.get(API.Get.Digest.self).profile
-                try Task.checkCancellation()
-                guard profile != "read-only" else { return }
-                let result = try await core.post(API.Post.Seen.self,
-                                                 API.SeenBody(folder: copy.folder, key: copy.key, seen: true, uid: copy.uid))
-                if result.ok && result.msg != "cancelled" { markedRead(copy) }
-            } catch {
-                // Opening mail still succeeds if its status cannot be read or updated.
-            }
+            guard phase == .active, (try? await AppSeams.clock.sleep(for: MarksOpened.dwell)) != nil else { return }
+            await read()
         }
     }
 }
@@ -336,7 +322,7 @@ private struct MobileFormattedMail: View {
     let core: Core
     let copy: MailCopy
     let opened: API.MessageOpened
-    let markedRead: (MailCopy) -> Void
+    let read: @MainActor () async -> Void
     var shownImages = ShownImages.shared
     var imageSenders = ImageSenders.shared
     @State private var answer: FrameRead?
@@ -361,7 +347,7 @@ private struct MobileFormattedMail: View {
             if let answer, let url, answer.url == url {
                 MobileWebDocument(url: url, answer: answer.answer, designed: opened.designed) { link = $0 }
                     .id(url)
-                    .modifier(MobileReadDwell(core: core, copy: copy, markedRead: markedRead))
+                    .modifier(MobileReadDwell(read: read))
             } else if let problem {
                 ContentUnavailableView("Couldn’t display this message", systemImage: "doc", description: Text(problem))
             } else { ProgressView() }
@@ -572,5 +558,4 @@ private struct MobileWebDocument: UIViewRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {}
 }
 
-func mobileProblem(_ error: Error) -> String { (error as? Problem)?.description ?? error.localizedDescription }
 #endif

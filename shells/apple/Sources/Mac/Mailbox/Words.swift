@@ -83,14 +83,53 @@ enum Words {
         String(address.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
     }
 
-    /// How filing went (`filedWords`): how many, how many stayed, and that it waits for the server when it was queued.
-    /// Read only queues nothing a person files: the server turns it down instead.
-    static func filed(_ verb: String, count: Int, failed: Int, queued: Bool, to: String? = nil) -> String {
-        let n = max(count, 1)
-        let later = queued ? " · once the server is back" : ""
+    /// A filing verb's words: what is said when it is done, what a refusal says it couldn't do (the page's `WORDS`),
+    /// and what Edit ▸ Undo calls taking it back.
+    static func filing(_ verb: FilingVerb) -> (done: String, act: String, undo: String) {
+        switch verb {
+        case .archive: ("Archived", "archive", String(localized: "Archive"))
+        case .trash: ("Trashed", "delete", String(localized: "Delete"))
+        case .junk: ("Marked junk", "mark junk", String(localized: "Mark as Junk"))
+        }
+    }
+
+    /// How filing one row went (`filedWords`): how many of its messages, and how many stayed.
+    static func filed(_ verb: String, _ done: CommandDone, to: String? = nil) -> String {
         let where_ = to.map { " to \($0)" } ?? ""
-        if failed > 0 { return "\(verb) \(n) of \(n + failed)\(where_) — the rest stayed\(later)" }
-        return (n > 1 ? "\(verb) \(n) messages\(where_)" : "\(verb)\(where_)") + later
+        if done.failed > 0 { return "\(verb) \(done.count) of \(done.count + done.failed)\(where_) — the rest stayed" }
+        return done.count > 1 ? "\(verb) \(done.count) messages\(where_)" : "\(verb)\(where_)"
+    }
+
+    /// How a verb on `rows` rows marked went (`ofRows`): how many it took, how many there was nothing of any more, and
+    /// whether some of one's messages stayed.
+    static func rows(_ verb: String, _ rows: Int, _ done: CommandDone, to: String? = nil) -> String {
+        let where_ = to.map { " to \($0)" } ?? ""
+        if done.rowsFailed > 0 { return "\(verb) \(rows - Int(done.rowsFailed))\(where_)\(gone(done))" }
+        return "\(verb) \(rows)\(where_)" + (done.partial ? " — some messages stayed" : "")
+    }
+
+    /// How many of the rows a verb was asked of there was nothing left of, said after what it did to the rest; nothing
+    /// where it found them all.
+    static func gone(_ done: CommandDone) -> String {
+        done.rowsFailed > 0 ? ", \(done.rowsFailed) failed" : ""
+    }
+
+    /// What an Undo came to. `again` says how to ask for what stayed once more, which read only's words leave out: it
+    /// would only be refused.
+    static func undone(_ done: CommandDone, again: String) -> String {
+        if done.failed > 0, done.waitingForFullRun > 0 {
+            return ReadOnlyWords.undoWaits(failed: Int(done.failed), waiting: Int(done.waitingForFullRun))
+        }
+        if done.failed > 0 { return "\(done.failed) couldn’t be restored — \(again)" }
+        return "\(done.undone.flatMap { $0.isEmpty ? nil : $0 } ?? "Action") undone"
+    }
+
+    /// Why an Undo took nothing back: read only's own words, that there is nothing to take back, or the core's reason.
+    static func notUndone(_ error: any Error) -> String {
+        guard let problem = error as? Problem, problem.isRefusal else { return String(localized: "Couldn’t undo") }
+        if problem.isReadOnly { return ReadOnlyWords.refused }
+        if problem.more["empty"] == .bool(true) { return String(localized: "Nothing to undo") }
+        return problem.detail ?? String(localized: "Couldn’t undo")
     }
 
     /// What a list holds, as its head counts it: messages or conversations, results, newsletters or receipts.
@@ -132,18 +171,16 @@ enum Words {
 }
 
 extension Place {
-    #if os(macOS)
     /// The list's title as the page names it (`title` in useMailbox.ts), with the account's folders to name a folder by.
-    func title(folders: [API.RailFolder]) -> String {
+    func title(folders: [API.RailFolder] = []) -> String {
         switch self {
         case .allInboxes: return String(localized: "Inbox")
         case .folder(_, let folder):
-            return folders.first { $0.name == folder }.map(Words.role) ?? folder
+            return folders.first { $0.name == folder }.map(Words.role) ?? (isInbox ? String(localized: "Inbox") : folder)
         case .virtual(let virtual, _): return virtual.title
         case .search(let search): return search.lane?.title ?? String(localized: "Search")
         case .documents: return String(localized: "Documents")
         case .desk(let screen): return screen.title
         }
     }
-    #endif
 }

@@ -29,7 +29,7 @@ final class TasksModel {
         await change { try await $0.post(API.Post.TasksRemove.self, API.TaskRemoveBody(id: task.id)) }
     }
 
-    private func change(_ call: (any RouteCaller) async throws -> API.TaskGone) async {
+    private func change(_ call: (any CoreCalls) async throws -> API.TaskGone) async {
         guard let routes = link.routes else { return }
         do {
             _ = try await call(routes)
@@ -42,7 +42,7 @@ final class TasksModel {
     /// The task's message as it is now; none once no copy is left.
     static func copy(of task: API.Task) -> MailCopy? {
         guard let key = task.key, let folder = task.folder, let uid = task.uid else { return nil }
-        return .named(key: key, folder: folder, uid: uid, account: task.account)
+        return MailCopy(key: key, folder: folder, uid: uid, account: task.account)
     }
 }
 
@@ -335,7 +335,7 @@ private struct CommitmentRow: View {
     @Environment(\.meadow) private var meadow
 
     var body: some View {
-        let copy = BriefModel.copy(of: item)
+        let copy = MailCopy(item)
         let level = max(1, min(5, item.importance ?? 1))
         let subject = item.subject.isEmpty ? String(localized: "(no subject)") : item.subject
         DeskSheetRow {
@@ -535,7 +535,7 @@ struct ReviewBody: View {
     /// An item names its message's copy as it is now; one that names no message names none.
     static func copy(_ key: Int?, _ folder: String, _ uid: Int?, _ account: String) -> MailCopy? {
         guard let key, let uid, !folder.isEmpty else { return nil }
-        return .named(key: key, folder: folder, uid: uid, account: account)
+        return MailCopy(key: key, folder: folder, uid: uid, account: account)
     }
 
     private func section(_ title: String, icon: MeadowIcon) -> some View {

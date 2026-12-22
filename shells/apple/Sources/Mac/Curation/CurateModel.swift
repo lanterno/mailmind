@@ -157,7 +157,6 @@ final class CurateModel {
 
     @ObservationIgnored let link: CoreLink
     @ObservationIgnored let notices: DeskNotices
-    @ObservationIgnored var nextUndoGroup: () -> String = newUndoGroup
     @ObservationIgnored var changed: () -> Void = {}
     /// Opens a sender's unsubscribe page in the person's browser, where nothing is sent on its own.
     @ObservationIgnored var openPage: (URL) -> Void = { _ in }
@@ -187,7 +186,7 @@ final class CurateModel {
         audit = (try? await routes.get(API.Get.Audit.self, ["limit": "60"]).events) ?? audit
     }
 
-    private func readRules(_ routes: any RouteCaller) async {
+    private func readRules(_ routes: any CoreCalls) async {
         if let read = try? await routes.get(API.Get.Rules.self, [:]) { rules = read.rules }
     }
 
@@ -252,7 +251,7 @@ final class CurateModel {
         do {
             done = try await routes.post(API.Post.CleanupExecute.self, API.CleanupBody(
                 blockScope: asked.scope, confirmToken: asked.preview.confirmToken, doUnsubscribe: asked.unsubscribe,
-                fromAddr: sender, undoGroup: nextUndoGroup()))
+                fromAddr: sender))
         } catch {
             notices.say(ReadOnlyWords.said(error, else: String(localized: "Cleanup failed")), refused: true)
             return
@@ -263,7 +262,7 @@ final class CurateModel {
         }
         let extra = Self.cleaned(done.status)
         offer(String(localized: "Blocked · swept \(done.swept)") + (extra.isEmpty ? "" : " · \(extra)"),
-              undo: String(localized: "Clean Up"))
+              undo: Undoable(String(localized: "Clean Up"), done.undoGroup))
         await again()
     }
 
@@ -320,11 +319,10 @@ final class CurateModel {
         marked.removeAll()
         notices.say(String(localized: "Cleaning up \(countNoun(senders.count, "sender", "senders"))…"))
         do {
-            let done = try await routes.post(API.Post.CleanupBatch.self, API.BatchCleanupBody(
-                senders: senders, undoGroup: nextUndoGroup()))
+            let done = try await routes.post(API.Post.CleanupBatch.self, API.BatchCleanupBody(senders: senders))
             let failed = done.sweepFailed > 0 ? String(localized: " · \(done.sweepFailed) failed") : ""
             offer(String(localized: "Blocked \(done.blocked.count) · swept \(done.swept)") + failed,
-                  undo: String(localized: "Clean Up"))
+                  undo: Undoable(String(localized: "Clean Up"), done.undoGroup))
         } catch {
             notices.say(ReadOnlyWords.said(error, else: String(localized: "Cleanup failed")), refused: true)
             return
@@ -370,18 +368,16 @@ final class CurateModel {
         sweepBusy = SweepBusy(account: armed.account, step: .sweeping)
         notices.say(String(localized: "Sweeping \(armed.planned)…"))
         do {
-            let swept = try await routes.post(API.Post.Sweep.self, API.SweepBody(
-                account: armed.account, dryRun: false, undoGroup: nextUndoGroup()))
+            let swept = try await routes.post(API.Post.Sweep.self, API.SweepBody(account: armed.account, dryRun: false))
             if let result = swept.results.first {
                 let unverified = (result.stragglers ?? []).count
                 let words = result.error.map {
                     Self.sweepStopped($0, moved: result.moved ?? 0, undoable: swept.undoGroup != nil)
                 } ?? String(localized: "Swept \(result.moved ?? 0)/\(result.planned)")
                     + (unverified > 0 ? String(localized: " · \(unverified) unverified") : "")
-                // Whatever went, or may have, one Undo brings it back from the Trash: a sweep stopped where the server
-                // couldn't be asked again keeps a way back for all of it. One that moved nothing offers none.
-                let undoable = swept.undoGroup != nil && ((result.moved ?? 0) > 0 || result.error != nil)
-                offer(words, undo: undoable ? String(localized: "Sweep") : nil)
+                // Whatever went, or may have, one Undo brings it back from the Trash. The core names no group where
+                // nothing did.
+                offer(words, undo: Undoable(String(localized: "Sweep"), swept.undoGroup))
             }
         } catch {
             notices.say(Self.sweepFailed(error, planning: false), refused: true)
@@ -620,12 +616,12 @@ final class CurateModel {
     }
 
     /// Say what was done, and where it can be taken back, offer it on the sheet's Edit ▸ Undo too.
-    private func offer(_ words: String, undo name: String?) {
-        notices.say(words, undo: name)
-        guard let name, let sheetUndo else { return }
+    private func offer(_ words: String, undo: Undoable?) {
+        notices.say(words, undo: undo)
+        guard let undo, let sheetUndo else { return }
         sheetUndo.removeAllActions(withTarget: self)
-        sheetUndo.registerUndo(withTarget: self) { model in model.undoFromSheet(name) }
-        sheetUndo.setActionName(name)
+        sheetUndo.registerUndo(withTarget: self) { model in model.undoFromSheet(undo.name) }
+        sheetUndo.setActionName(undo.name)
     }
 
     /// Read the lists and everything here again, as the page does after a cleanup or sweep.

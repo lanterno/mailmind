@@ -134,7 +134,7 @@ struct DocumentHub: View {
     }
 
     private func open(_ doc: API.Document) {
-        mailbox.open(MailCopy(key: doc.key, folder: doc.folder, uid: doc.uid, account: doc.account))
+        mailbox.open(MailCopy(doc))
     }
 
     private func look(at doc: API.Document) {
@@ -151,8 +151,8 @@ struct DocumentHub: View {
     /// The file itself, written for Quick Look and marked as mail's, as the reader's cards show one: Quick Look draws an
     /// image or a PDF out of the app's process. `preview` is the page's, a document for a frame that allows nothing,
     /// and only says one is offered: the in-process core draws no PDF, so it would be a note saved under the file's name.
-    static func fileToLook(at doc: API.Document, from calls: Wire, in base: URL = FileManager.default.temporaryDirectory)
-        async throws -> URL
+    static func fileToLook(at doc: API.Document, from calls: any CoreCalls,
+                           in base: URL = FileManager.default.temporaryDirectory) async throws -> URL
     {
         let file = try await calls.bytes(at: doc.url)
         let url = try PreviewFiles.write(file.data, named: safeName(doc.filename), in: base)
@@ -288,11 +288,11 @@ struct LaneColumn: View {
             }
         } else if model.hits.isEmpty {
             VStack {
-                DeskEmpty(icon: model.search.lane == .feed ? .book : .receipt,
-                          title: Words.emptyLane(model.search.lane, emptied: model.emptied))
+                DeskEmpty(icon: model.lane == .feed ? .book : .receipt,
+                          title: Words.emptyLane(model.lane, emptied: model.emptied))
                 Spacer(minLength: 0)
             }
-        } else if model.search.lane == .feed {
+        } else if model.lane == .feed {
             FeedRiver(mailbox: mailbox, model: model)
         } else {
             PaperTrail(mailbox: mailbox, model: model)
@@ -302,9 +302,8 @@ struct LaneColumn: View {
 
 /// What a lane's row opens, and whether it is open.
 @MainActor
-private func opening(_ hit: API.SearchHit, in mailbox: Mailbox) -> (open: () -> Void, isOpen: Bool) {
-    let row = API.FolderRow(hit)
-    return ({ mailbox.chose([row]) }, mailbox.app?.selection.copy == MailCopy(row))
+private func opening(_ hit: MessageRow, in mailbox: Mailbox) -> (open: () -> Void, isOpen: Bool) {
+    ({ mailbox.chose([hit]) }, mailbox.app?.selection.copy == MailCopy(hit))
 }
 
 private struct MoreButton: View {
@@ -343,15 +342,14 @@ private struct FeedRiver: View {
 
 private struct FeedRow: View {
     let mailbox: Mailbox
-    let hit: API.SearchHit
+    let hit: MessageRow
     @Environment(\.meadow) private var meadow
     @State private var hovering = false
 
     var body: some View {
         let (open, isOpen) = opening(hit, in: mailbox)
         let subject = hit.subject.isEmpty ? String(localized: "(no subject)") : hit.subject
-        let row = API.FolderRow(hit)
-        let who = RowWords.who(row, mine: RowWords.mine(mailbox.accounts))
+        let who = RowWords.who(hit, mine: RowWords.mine(mailbox.accounts))
         let multi = mailbox.accounts.count > 1
         let account = meadow.account(of: hit.account, among: mailbox.accounts)
         HStack(alignment: .top, spacing: 11) {
@@ -359,7 +357,7 @@ private struct FeedRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(who.name)
-                        .font(.meadow(.ui, 14, hit.seen ? .semibold : .heavy))
+                        .font(.meadow(.ui, 14, hit.unread ? .heavy : .semibold))
                         .foregroundStyle(meadow.ink)
                         .lineLimit(1)
                     Spacer(minLength: 8)
@@ -370,20 +368,20 @@ private struct FeedRow: View {
                         .lineLimit(1)
                 }
                 Text(subject)
-                    .font(.meadow(.ui, 14, hit.seen ? .regular : .heavy))
+                    .font(.meadow(.ui, 14, hit.unread ? .heavy : .regular))
                     .foregroundStyle(meadow.ink)
                     .lineLimit(1)
                     .padding(.top, 2)
-                if !row.summary.isEmpty {
-                    Text(row.summary)
+                if !hit.summary.isEmpty {
+                    Text(hit.summary)
                         .font(.meadow(.ui, 13.5, .medium))
                         .foregroundStyle(meadow.moss)
                         .lineSpacing(MeadowFace.ui.lineSpacing(size: 13.5, lineHeight: 1.45, weight: .medium))
                         .lineLimit(2)
                         .padding(.top, 4)
-                        .accessibilityLabel(Text("MailMind summary: \(row.summary)"))
-                } else if !row.snippet.isEmpty {
-                    Text(row.snippet)
+                        .accessibilityLabel(Text("MailMind summary: \(hit.summary)"))
+                } else if !hit.snippet.isEmpty {
+                    Text(hit.snippet)
                         .font(.meadow(.ui, 13))
                         .foregroundStyle(meadow.ink3)
                         .lineLimit(2)
@@ -403,7 +401,7 @@ private struct FeedRow: View {
             .fill(isOpen ? meadow.primaryWash : hovering ? meadow.paper2 : .clear))
         .overlay(alignment: .bottomTrailing) {
             if hovering {
-                Button { mailbox.file(.archive, rows: [row]) } label: { MeadowIconView(.archive, size: 15) }
+                Button { mailbox.file(.archive, rows: [hit]) } label: { MeadowIconView(.archive, size: 15) }
                     .meadowButton(.quiet, small: true, icon: true)
                     .help("Read & archive")
                     .accessibilityLabel("Archive “\(subject)”")
@@ -415,7 +413,7 @@ private struct FeedRow: View {
         .onTapGesture(perform: open)
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Open", open)
-        .accessibilityAction(named: "Archive") { mailbox.file(.archive, rows: [row]) }
+        .accessibilityAction(named: "Archive") { mailbox.file(.archive, rows: [hit]) }
     }
 }
 
@@ -688,7 +686,6 @@ private struct LedgerRow: View {
 
     var body: some View {
         let (open, isOpen) = opening(line.hit, in: mailbox)
-        let row = API.FolderRow(line.hit)
         Button(action: open) {
             LedgerColumns {
                 Text(LedgerDay.short(line.hit.date) ?? line.hit.when)
@@ -697,8 +694,8 @@ private struct LedgerRow: View {
                     .foregroundStyle(meadow.ink)
             } from: {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(RowWords.who(row, mine: RowWords.mine(mailbox.accounts)).name)
-                        .font(.meadow(.ui, 14, line.hit.seen ? .bold : .heavy))
+                    Text(RowWords.who(line.hit, mine: RowWords.mine(mailbox.accounts)).name)
+                        .font(.meadow(.ui, 14, line.hit.unread ? .heavy : .bold))
                         .foregroundStyle(meadow.ink)
                     Text(line.hit.subject.isEmpty ? String(localized: "(no subject)") : line.hit.subject)
                         .font(.meadow(.ui, 12.5))
@@ -737,12 +734,11 @@ private struct LedgerLine: View {
 
     var body: some View {
         let (open, isOpen) = opening(line.hit, in: mailbox)
-        let row = API.FolderRow(line.hit)
         Button(action: open) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(RowWords.who(row, mine: RowWords.mine(mailbox.accounts)).name)
-                        .font(.meadow(.ui, 14, line.hit.seen ? .bold : .heavy))
+                    Text(RowWords.who(line.hit, mine: RowWords.mine(mailbox.accounts)).name)
+                        .font(.meadow(.ui, 14, line.hit.unread ? .heavy : .bold))
                         .foregroundStyle(meadow.ink)
                     Text(line.hit.subject.isEmpty ? String(localized: "(no subject)") : line.hit.subject)
                         .font(.meadow(.ui, 12.5))
@@ -794,10 +790,10 @@ private struct LedgerAmount: View {
 
 /// A receipt's day in the ledger: "Fri 30".
 enum LedgerDay {
-    static func short(_ date: String, calendar: Calendar = .current, locale: Locale = .current) -> String? {
-        guard !date.isEmpty, let day = EventWhen.moment(date, calendar: calendar) else { return nil }
-        return day.formatted(Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
-            .weekday(.abbreviated).day())
+    static func short(_ date: Int64, calendar: Calendar = .current, locale: Locale = .current) -> String? {
+        guard date != 0 else { return nil }
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        return Date(timeIntervalSince1970: TimeInterval(date)).formatted(style.weekday(.abbreviated).day())
     }
 }
 #endif

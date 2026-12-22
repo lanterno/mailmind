@@ -17,9 +17,8 @@ final class Demo {
     nonisolated static let messages: UInt32 = 100_000
 
     private(set) var stage = Stage.starting
-    let list = ListModel()
-    @ObservationIgnored private var session: Session?
-    @ObservationIgnored private var view: ListView?
+    /// The mailbox's one list, every account's Inbox, from its first reading on.
+    private(set) var list: MailListModel?
 
     func start() async {
         guard stage == .starting else { return }
@@ -29,16 +28,13 @@ final class Demo {
                 stage = .makingMailbox
                 try await Task.detached(priority: .userInitiated) { try Self.makeMailbox(at: path) }.value
             }
-            // Opening reads the disk and orders the whole inbox: never on the main thread.
-            let relay = Relay(list)
-            let (session, view) = try await Task.detached(priority: .userInitiated) {
-                let session = try Session.open(database: path.path, key: fixtureKey(), workers: 1)
-                return (session, try session.openList(query: fixtureInbox(), observer: relay))
-            }.value
-            self.session = session
-            self.view = view
-            list.attach(view)
-            stage = .open
+            // Opening reads the disk, and may wait on it: never on the main thread.
+            let session = try await Core.onQueue { try Session.open(database: path.path, key: fixtureKey()) }
+            let list = MailListModel(.inboxes(grouped: false, only: nil), calls: DemoCore(session: session))
+            self.list = list
+            // The mailbox is open once its first rows have been read, and a list that couldn't be read says why.
+            list.onceRead = { [weak self, weak list] in self?.stage = list?.problem.map(Stage.failed) ?? .open }
+            list.start()
         } catch {
             stage = .failed(String(describing: error))
         }
@@ -64,4 +60,36 @@ final class Demo {
         try buildFixture(path: partial.path, count: messages)
         try FileManager.default.moveItem(at: partial, to: path)
     }
+}
+
+/// Step 0's mailbox as the core a list asks: a store with no mail server behind it, so its lists are all it answers,
+/// and nothing changes them.
+struct DemoCore: CoreCalls {
+    let session: Session
+
+    func openList(_ list: MailList, keep: RowName?, shown: RowsShown) async throws -> OpenedList {
+        try await Core.onQueue { try session.openList(list: list, shown: shown) }
+    }
+
+    func showRows(_ view: UInt32, _ shown: RowsShown) async throws -> ViewAnswer {
+        try await Core.onQueue { try session.showRows(view: view, shown: shown) }
+    }
+
+    func hearChange(_ view: UInt32, keep: RowName?) async throws -> ViewAnswer {
+        ViewAnswer(batch: nil, counts: nil)
+    }
+
+    func closeView(_ view: UInt32) async {
+        try? await Core.onQueue { try session.closeView(view: view) }
+    }
+
+    func findRow(account: String, folder: String, uid: Int?, key: Int?) async throws -> MessageRow {
+        throw Problem(Self.notHere)
+    }
+
+    func run(_ command: Command) async throws -> CommandDone { throw Problem(Self.notHere) }
+
+    func send(_ method: String, _ target: String, _ body: Data, overLimit: Bool) async -> CoreAnswer { Self.notHere }
+
+    private static let notHere = CoreAnswer(status: 404, contentType: "", headers: [], body: Data())
 }

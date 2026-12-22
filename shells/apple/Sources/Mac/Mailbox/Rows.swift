@@ -1,119 +1,85 @@
 import Foundation
 
-/// Every list the mailbox shows reads as the window's list rows (`API.FolderRow`), as the page reads every list as its
-/// `Row` (`fromFolder`, `fromSearch`): a virtual folder's rows and a search's carry the same facts under other types.
-extension API.FolderRow {
-    /// A search's hit. It has no time to sort by and no summary; the server's `when` says when.
-    init(_ hit: API.SearchHit) {
-        self.init(account: hit.account, action: (hit.action ?? "").trimmingCharacters(in: .whitespaces),
-                  bucket: hit.bucket, commitmentWorthy: hit.commitmentWorthy, flagged: hit.flagged, folder: hit.folder,
-                  fromAddr: hit.fromAddr, fromName: hit.fromName, hasAttach: hit.hasAttach, importance: hit.importance,
-                  isJunk: hit.isJunk, key: hit.key, needsYou: hit.needsYou, replyWorthy: hit.replyWorthy,
-                  safeToFile: hit.safeToFile, seen: hit.seen, sentTo: hit.sentTo, sentToMore: hit.sentToMore,
-                  snippet: hit.snippet, subject: hit.subject, summary: "",
-                  threadId: hit.threadId, ts: nil, uid: hit.uid, when: hit.when)
-    }
-
-    /// A row of a list held as the core's view: the contract's `MessageRow`, as the page reads it (`fromView`). Its
-    /// `sender` is the name, else the address, so a sender that is only an address has no name. A list in an order of
-    /// its own (a search's), whose rows say no day, is read `dated: false`, with no time.
-    init(_ row: API.ViewRow, dated: Bool = true) {
-        let sentTo = row.sentTo.map { API.Addressee(addr: $0.address, name: $0.name) }
-        self.init(account: row.account, action: row.action, bucket: row.bucket, commitmentWorthy: false,
-                  count: row.count, flagged: row.flagged, folder: row.folder,
-                  fromAddr: row.senderAddress.isEmpty ? nil : row.senderAddress,
-                  fromName: row.sender.isEmpty || row.sender == row.senderAddress ? nil : row.sender,
-                  hasAttach: row.attachment, isJunk: row.junk, key: row.key, needsYou: row.needsYou,
-                  replyWorthy: row.replyWorthy, safeToFile: false, seen: !row.unread, sentTo: sentTo,
-                  sentToMore: row.sentToMore, snippet: row.snippet, subject: row.subject, summary: row.summary,
-                  threadCount: row.threadCount, threadId: row.thread.isEmpty ? nil : row.thread,
-                  ts: dated && row.date != 0 ? row.date : nil, uid: row.uid, when: row.when)
-    }
-
-    /// A snoozed message: `when` says when it wakes.
-    init(_ row: API.SnoozedRow) {
-        self.init(account: row.account, action: "", bucket: row.bucket, commitmentWorthy: row.commitmentWorthy,
-                  flagged: row.flagged, folder: row.folder, fromAddr: row.fromAddr, fromName: row.fromName,
-                  hasAttach: row.hasAttach, importance: row.importance, isJunk: row.isJunk, key: row.key,
-                  needsYou: row.needsYou, replyWorthy: row.replyWorthy, safeToFile: row.safeToFile, seen: row.seen,
-                  sentTo: row.sentTo, sentToMore: row.sentToMore, snippet: row.snippet, subject: row.subject,
-                  summary: "", threadId: row.threadId, ts: nil, uid: row.uid, when: row.when)
-    }
-
-    /// A muted conversation's latest message.
-    init(_ row: API.MutedRow) {
-        self.init(account: row.account, action: "", bucket: row.bucket, commitmentWorthy: false, count: row.count,
-                  flagged: row.flagged, folder: row.folder, fromAddr: row.fromAddr, fromName: row.fromName,
-                  hasAttach: row.hasAttach, isJunk: row.isJunk, key: row.key, needsYou: false, replyWorthy: false,
-                  safeToFile: false, seen: row.seen, sentTo: row.sentTo, sentToMore: row.sentToMore,
-                  snippet: row.snippet, subject: row.subject, summary: "",
-                  threadId: row.threadId, ts: row.ts, uid: row.uid, when: row.when)
-    }
-
-    /// A message waiting on someone else: its label says how long (`waiting_label || when`).
-    init(_ row: API.WaitingRow) {
-        self.init(account: row.account, action: "", bucket: row.bucket, commitmentWorthy: false, count: row.count,
-                  flagged: row.flagged, folder: row.folder, fromAddr: row.fromAddr, fromName: row.fromName,
-                  hasAttach: row.hasAttach, isJunk: row.isJunk, key: row.key, needsYou: false, replyWorthy: false,
-                  safeToFile: false, seen: row.seen, sentTo: row.sentTo, sentToMore: row.sentToMore,
-                  snippet: row.snippet, subject: row.subject, summary: "",
-                  threadId: row.threadId, ts: row.ts, uid: row.uid,
-                  when: row.waitingLabel.isEmpty ? row.when : row.waitingLabel)
-    }
-
-    /// A message kept to reply to later.
-    init(_ row: API.ReplyLaterRow) {
-        self.init(account: row.account, action: "", bucket: row.bucket, commitmentWorthy: false, count: row.count,
-                  flagged: row.flagged, folder: row.folder, fromAddr: row.fromAddr, fromName: row.fromName,
-                  hasAttach: row.hasAttach, isJunk: row.isJunk, key: row.key, needsYou: false, replyWorthy: false,
-                  safeToFile: false, seen: row.seen, sentTo: row.sentTo, sentToMore: row.sentToMore,
-                  snippet: row.snippet, subject: row.subject, summary: "",
-                  threadId: row.threadId, ts: row.ts, uid: row.uid,
-                  when: row.waitingLabel.isEmpty ? row.when : row.waitingLabel)
-    }
-
+/// A list's row (`mm_app::MessageRow`) as the window reads it: the core says who sent it, when and what it asks of the
+/// person, and the window only lays that out.
+extension MessageRow {
     /// A message no list holds, by its copy, with what its head (`/api/message/body`) and its conversation's member
     /// (`/api/thread`) say of it. It stands for itself, never a whole conversation. Where neither says, it reads as
     /// read and not starred, as the page's reader takes a message it has no row for.
     init(_ copy: MailCopy, head: API.MessageOpened?, member: API.ThreadMessage?) {
-        self.init(account: copy.account, action: "", commitmentWorthy: false, flagged: member?.flagged ?? false,
-                  folder: copy.folder, fromAddr: member?.fromAddr ?? head?.fromAddr,
-                  fromName: member?.fromName ?? head?.fromName,
-                  hasAttach: member?.hasAttach ?? !(head?.attachments.isEmpty ?? true), isJunk: member?.isJunk ?? false,
-                  key: copy.key, needsYou: false, replyWorthy: false, safeToFile: false, seen: member?.seen ?? true,
-                  sentTo: member?.sentTo ?? [], sentToMore: member?.sentToMore ?? 0,
-                  snippet: member?.snippet ?? "", subject: member?.subject ?? head?.subject ?? "", summary: "",
-                  threadId: head?.threadId, uid: copy.uid, when: member?.when ?? "")
+        let name = member?.fromName ?? head?.fromName ?? "", address = member?.fromAddr ?? head?.fromAddr ?? ""
+        self.init(key: MessageKey(copy.key), account: copy.account, folder: copy.folder, uid: Int64(copy.uid),
+                  sender: name.isEmpty ? address : name, senderAddress: address,
+                  sentTo: (member?.sentTo ?? []).map { Addressee(name: $0.name, address: $0.addr) },
+                  sentToMore: UInt32(clamping: member?.sentToMore ?? 0), subject: member?.subject ?? head?.subject ?? "",
+                  snippet: member?.snippet ?? "", date: 0, when: member?.when ?? "", unread: !(member?.seen ?? true),
+                  flagged: member?.flagged ?? false,
+                  attachment: member?.hasAttach ?? !(head?.attachments.isEmpty ?? true), junk: member?.isJunk ?? false,
+                  thread: head?.threadId ?? "", count: 1, threadCount: 1, whole: false, needsYou: false,
+                  replyWorthy: false, action: "", summary: "", bucket: nil)
     }
 
-    /// The copy the server names the row by, as an action's body takes it.
-    var copy: API.Copy { API.Copy(folder: folder, key: key, uid: uid) }
-
-    /// Whether the row stands for a whole conversation: it files whole (`isConversation`). A draft never does.
-    func isConversation(grouped: Bool) -> Bool {
-        grouped && (count ?? 1) > 1 && !(threadId ?? "").isEmpty && folder.range(of: "draft", options: .caseInsensitive) == nil
-    }
+    /// The sender's name, where they wrote one: `sender` is their address where they didn't.
+    var senderName: String? { sender.isEmpty || sender == senderAddress ? nil : sender }
 
     /// The number the row shows beside its sender: how many its conversation holds, where it stands for more than one.
-    var conversationCount: Int? {
-        let count = count ?? 1, whole = threadCount ?? count
-        return count > 1 && whole > 1 ? whole : nil
-    }
+    var conversationCount: Int? { count > 1 && threadCount > 1 ? Int(threadCount) : nil }
 
     /// The junk tag's word: the bucket's first part, or "junk".
     var junkTag: String? {
-        guard isJunk else { return nil }
+        guard junk else { return nil }
         let bucket = bucket.flatMap { $0.isEmpty ? nil : $0 } ?? "junk"
         return String(bucket.split(separator: "/").first ?? "junk")
     }
 
-    /// Who sent it, as the row names them: the name, else the address.
-    var sender: String {
-        [fromName, fromAddr].compactMap { $0 }.first { !$0.isEmpty } ?? ""
-    }
-
     /// The line under the subject: the AI's summary when there is one, else the snippet.
     var gist: String { summary.isEmpty ? snippet : summary }
+}
+
+/// A row's words and marks from its fields, as the page's row says them.
+@MainActor
+enum RowWords {
+    /// Whom a row names, and whose avatar stands beside it.
+    struct Who: Equatable {
+        let name: String
+        let avatarName: String?
+        let avatarAddress: String?
+
+        /// What the avatar's colour goes by: the name, else the address, as a sender's does (`MessageRow.sender`).
+        var avatarKey: String { [avatarName, avatarAddress].compactMap { $0 }.first { !$0.isEmpty } ?? "" }
+    }
+
+    /// For mail from one of your own addresses, the people it went to ("To Ada", "To Ada, Lin +2"), each by first
+    /// name or an organisation whole (`Words.calling`), else by address, and the first of them in the avatar; else
+    /// who sent it. Your own that went to no one else is named by who wrote it, as the reader names it
+    /// (`MessageWords.otherSide`), as the page's `whoOf` does.
+    static func who(fromName: String?, fromAddr: String?, sentTo: [Addressee], sentToMore: Int, mine: Set<String>) -> Who {
+        let sender = Who(name: [fromName, fromAddr].compactMap { $0 }.first { !$0.isEmpty } ?? "",
+                         avatarName: fromName, avatarAddress: fromAddr)
+        guard let from = fromAddr, SendGuard.isMine(from.lowercased(), mine) else { return sender }
+        let others = sentTo.filter { !SendGuard.isMine($0.address.lowercased(), mine) }
+        guard let first = others.first else { return sender }
+        let names = others.map { Words.calling($0.name, address: $0.address) ?? $0.address }.joined(separator: ", ")
+        let more = sentToMore > 0 ? " +\(sentToMore)" : ""
+        return Who(name: String(localized: "To \(names)\(more)"), avatarName: first.name, avatarAddress: first.address)
+    }
+
+    static func who(_ row: MessageRow, mine: Set<String>) -> Who {
+        who(fromName: row.senderName, fromAddr: row.senderAddress.isEmpty ? nil : row.senderAddress, sentTo: row.sentTo,
+            sentToMore: Int(row.sentToMore), mine: mine)
+    }
+
+    static func who(_ item: API.DigestItem, mine: Set<String>) -> Who {
+        who(fromName: item.fromName, fromAddr: item.fromAddr,
+            sentTo: item.sentTo.map { Addressee(name: $0.name, address: $0.addr) }, sentToMore: item.sentToMore,
+            mine: mine)
+    }
+
+    /// The name a brief's card gives `item`: whom it names, or a dash where it names no one.
+    static func named(_ item: API.DigestItem, mine: Set<String>) -> String {
+        let name = who(item, mine: mine).name
+        return name.isEmpty ? "—" : name
+    }
 }
 
 /// A sender's monogram as the page draws it (lib/text.ts): two initials and a hue the address always gets.
@@ -137,15 +103,5 @@ enum Monogram {
         }
         let source = address.flatMap { $0.isEmpty ? nil : $0 } ?? name
         return source.first { $0.isLetter || $0.isNumber }.map { String($0).uppercased() } ?? "?"
-    }
-}
-
-extension MailCopy {
-    /// A copy named outside a list: a file in the Document Hub, a sender's recent mail.
-    init(key: Int, folder: String, uid: Int, account: String) {
-        self.init(API.FolderRow(account: account, action: "", commitmentWorthy: false, flagged: false, folder: folder,
-                                hasAttach: false, isJunk: false, key: key, needsYou: false, replyWorthy: false,
-                                safeToFile: false, seen: true, sentTo: [], sentToMore: 0, snippet: "", subject: "",
-                                summary: "", uid: uid, when: ""))
     }
 }

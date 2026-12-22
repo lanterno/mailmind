@@ -151,14 +151,11 @@ final class MailApp {
     }
 
     /// What a failure the core didn't word says.
-    static let unexpected = String(localized: """
-        MailMind ran into something it didn’t expect as it opened. Open MailMind again; if this keeps happening, copy \
-        the details and send them to whoever gave you MailMind.
-        """)
+    static let unexpected = String(localized: "MailMind ran into something it didn’t expect as it opened. Try again.")
 
     /// Choose the message at `position` in the list, or none.
     func choose(_ position: Int?) {
-        let row = position.flatMap { list?.copy(at: $0) }
+        let row = position.flatMap { list?.row(at: $0) }
         let copy = row.map(MailCopy.init)
         guard copy != selection.copy else { return }
         selection.copy = copy
@@ -201,7 +198,7 @@ final class MailApp {
             } else if let lane = mailbox.lane {
                 lane.onceLoaded = { [weak self, weak lane] in
                     guard let lane, self?.mailbox.lane === lane else { return }
-                    stays(lane.hits.contains { MailCopy(API.FolderRow($0)) == open })
+                    stays(lane.hits.contains { MailCopy($0) == open })
                 }
             } else {
                 closeMessage()
@@ -223,21 +220,13 @@ final class MailApp {
     /// its tab or grouping changes.
     func openList() {
         list?.close()
+        list = nil
         #if os(macOS)
-        let held = listed.flatMap { mailbox.held($0) }
-        #else
-        let held: (link: ListViewLink, dated: Bool, holdsOpen: Bool)? = nil
+        guard let listed, let held = mailbox.held(listed, selection: selection) else { return }
+        held.openName = { [weak self] copy in self?.mailbox.attended(copy) }
+        list = held
+        held.start()
         #endif
-        guard let held else {
-            list = nil
-            return
-        }
-        let list = MailListModel(selection: selection, dated: held.dated, holdsOpen: held.holdsOpen, link: held.link)
-        #if os(macOS)
-        list.openThread = { [weak self] copy in self?.mailbox.conversation(of: [copy])?.thread }
-        #endif
-        self.list = list
-        list.start()
     }
 
     /// An account was added or removed (Settings, or the first run): the rail and the list read again now, rather than
@@ -289,7 +278,7 @@ final class MailApp {
         #if os(macOS)
         mailbox.heard(event)
         #endif
-        if Self.refreshesTheList(event) { list?.refresh() }
+        list?.heard(event)
     }
 
     private func listen(to events: AsyncStream<CoreEvent>) {

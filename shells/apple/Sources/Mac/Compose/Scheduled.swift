@@ -25,7 +25,7 @@ extension Composing {
     }
 
     /// What a draft's row says in its time's place, when it waits to go later.
-    func scheduledWhen(_ row: API.FolderRow) -> String? {
+    func scheduledWhen(_ row: MessageRow) -> String? {
         scheduledSend(account: row.account, subject: row.subject).map { ScheduledWords.row($0.nextAttemptAt) }
     }
 

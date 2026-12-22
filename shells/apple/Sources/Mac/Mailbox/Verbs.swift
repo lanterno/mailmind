@@ -2,30 +2,20 @@
 import Foundation
 
 /// What a person can do to mail from the list, the pane's bar, the menus and the keys, as the page's
-/// features/mailbox/actions.ts does it: one message or conversation by its own route, several under one undo group as
-/// many requests as the server's limit asks, each told in the page's words, a refusal with the server's reason, and an
-/// Undo offered where the server says one is possible. Read only's refusal says so, and nothing more is asked once it
-/// has said no.
+/// features/mailbox/actions.ts does it: each verb is one of the core's commands, whatever it is about (a message, a
+/// conversation, or every row marked), told in the page's words, a refusal with the core's reason, and an Undo offered
+/// where the core says one is possible.
 extension Mailbox {
-    /// A filing verb's words: what is said when it is done, and what a refusal says it couldn't do (`WORDS`).
-    static func words(_ verb: API.FilingVerb) -> (done: String, act: String, undo: String) {
-        switch verb {
-        case .archive: ("Archived", "archive", String(localized: "Archive"))
-        case .trash: ("Trashed", "delete", String(localized: "Delete"))
-        case .junk: ("Marked junk", "mark junk", String(localized: "Mark as Junk"))
-        }
-    }
-
     // MARK: Filing
 
     /// Archive, delete or mark junk what is chosen, else what is open.
-    func file(_ verb: API.FilingVerb, rows given: [API.FolderRow]? = nil) {
+    func file(_ verb: FilingVerb, rows given: [MessageRow]? = nil) {
         Task { await fileNow(verb, rows: given) }
     }
 
     /// The pane's bar and the reader's own buttons: archive, delete or mark junk the message in the pane, never the
     /// rows marked beside it (`fileOpen`).
-    func fileOpen(_ verb: API.FilingVerb) {
+    func fileOpen(_ verb: FilingVerb) {
         Task { await fileNow(verb, rows: await paneTargets(standing: false)) }
     }
 
@@ -34,60 +24,14 @@ extension Mailbox {
         Task { restore(await paneTargets()) }
     }
 
-    /// The rows leave the window at once and the reader moves on (`depart`), then the server is asked: its mail
-    /// server's answer can take seconds, and nothing here waits for it. Whether the server took them; a no puts
-    /// them back (`comeBack`).
+    /// Whether the core took them. The core takes only the message for junk, never its conversation.
     @discardableResult
-    func fileNow(_ verb: API.FilingVerb, rows given: [API.FolderRow]? = nil) async -> Bool {
+    func fileNow(_ verb: FilingVerb, rows given: [MessageRow]? = nil) async -> Bool {
         let rows = if let given { given } else { await targets(standing: false) }
-        guard let calls else { return false }
-        guard !rows.isEmpty else {
-            saysNothingChosen()
-            return false
+        let words = Words.filing(verb)
+        return await takeAway(rows, .file(verb: verb, rows: rows.map(name)), done: words.done, undo: words.undo) {
+            ("Couldn’t \(words.act)", ($0 as? Problem)?.detail)
         }
-        let words = Self.words(verb)
-        let gone = depart(rows)
-        if rows.count > 1 {
-            let group = Self.undoGroup()
-            let said = await inChunks(rows) { chunk in
-                try await calls.post(API.Post.BulkFile.self, API.BulkFileBody(
-                    rows: chunk.map { API.BulkRow(folder: $0.folder, key: $0.key, uid: $0.uid, whole: $0.isConversation(grouped: self.grouped)) },
-                    undoGroup: group, verb: verb))
-            }
-            return finish(said, gone: gone, said: { "\(words.done) \($0)" }, undoName: words.undo)
-        }
-        let row = rows[0]
-        let body = API.MoveBody(folder: row.folder, key: row.key, uid: row.uid)
-        var took = false
-        do {
-            let filed: Filing
-            if row.isConversation(grouped: grouped) && verb != .junk {
-                let answer = verb == .archive ? try await calls.post(API.Post.ThreadArchive.self, body)
-                                              : try await calls.post(API.Post.ThreadTrash.self, body)
-                filed = Filing(count: answer.count, failed: answer.failed, queued: answer.queued > 0, undoable: answer.undoable)
-            } else {
-                let answer: API.Filed = switch verb {
-                case .archive: try await calls.post(API.Post.Archive.self, body)
-                case .trash: try await calls.post(API.Post.Trash.self, body)
-                case .junk: try await calls.post(API.Post.Junk.self, body)
-                }
-                filed = Filing(count: 1, failed: 0, queued: answer.status == "queued", undoable: answer.undoable)
-            }
-            let n = max(filed.count, 1)
-            say(Words.filed(words.done, count: filed.count, failed: filed.failed, queued: filed.queued),
-                undo: filed.undoable ? (n > 1 ? "\(words.done) \(n)" : words.done) : nil)
-            if filed.undoable { offerUndo(words.undo) }
-            went(gone, undoable: filed.undoable)
-            took = true
-        } catch let refusal as Problem where refusal.isReadOnly {
-            say(ReadOnlyWords.refused, refused: true)
-            comeBack(gone)
-        } catch {
-            say("Couldn’t \(words.act)", detail: (error as? Problem)?.detail)
-            comeBack(gone)
-        }
-        readAgain()
-        return took
     }
 
     // MARK: Moving
@@ -97,13 +41,17 @@ extension Mailbox {
         Task {
             let rows = await targets(standing: false)
             guard let first = rows.first else { return saysNothingChosen() }
-            if Set(rows.map(\.account)).count > 1 {
-                say(String(localized: "Those are in different accounts — mark one account’s mail to move it"), refused: true)
-                return
-            }
+            guard areOfOneAccount(rows) else { return }
             let from = Set(rows.map(\.folder))
             moving = MoveAsk(account: first.account, from: from.count == 1 ? first.folder : nil)
         }
+    }
+
+    /// Whether `rows` are all in one account, as what moves stays in its account; said where they aren't.
+    private func areOfOneAccount(_ rows: [MessageRow]) -> Bool {
+        guard Set(rows.map(\.account)).count > 1 else { return true }
+        say(String(localized: "Those are in different accounts — mark one account’s mail to move it"), refused: true)
+        return false
     }
 
     /// The folders a move may go to: the account's own that take filing, but the one the rows are in.
@@ -128,210 +76,139 @@ extension Mailbox {
     /// Whether the folder took them.
     func drop(on folder: API.RailFolder, of account: String) -> Bool {
         guard takesDrop(folder, of: account) else { return false }
-        let rows = dragging
+        let rows = given(dragging)
         dragging = []
         Task { await moveNow(to: folder.name, label: Words.role(folder), rows: rows) }
         return true
     }
 
-    /// Move `given`, else what is chosen or open, to `folder`; whether the server took them.
+    /// Move `given`, else what is chosen or open, to `folder`; whether the core took them.
     @discardableResult
-    func moveNow(to folder: String, label: String, rows given: [API.FolderRow]? = nil) async -> Bool {
+    func moveNow(to folder: String, label: String, rows given: [MessageRow]? = nil) async -> Bool {
         let chosen = if let given { given } else { await targets(standing: false) }
+        guard areOfOneAccount(chosen) else { return false }
         let rows = chosen.filter { $0.folder != folder }
-        guard let calls else { return false }
-        guard !chosen.isEmpty else {
-            saysNothingChosen()
-            return false
-        }
-        guard !rows.isEmpty else {
+        guard chosen.isEmpty || !rows.isEmpty else {
             say(String(localized: "Already in \(label)"), refused: true)
             return false
         }
+        return await takeAway(rows, .move(to: folder, rows: rows.map(name)), done: "Moved", to: label,
+                              undo: String(localized: "Move")) { error in
+            ("Couldn’t move" + ((error as? Problem).map { ": \($0.description)" } ?? ""), nil)
+        }
+    }
+
+    /// `rows` leave the window at once and the reader moves on (`depart`), then the core is asked for the `command`
+    /// that takes them away, and nothing here waits for it: said as `done`, or in the words `couldnt` has for a
+    /// refusal. Whether the core took any of them; a no puts them back (`comeBack`).
+    private func takeAway(_ rows: [MessageRow], _ command: Command, done: String, to label: String? = nil, undo: String,
+                          couldnt: (any Error) -> (text: String, detail: String?)) async -> Bool {
+        guard let calls else { return false }
+        guard !rows.isEmpty else {
+            saysNothingChosen()
+            return false
+        }
         let gone = depart(rows)
-        if rows.count > 1 {
-            let group = Self.undoGroup()
-            let said = await inChunks(rows) { chunk in
-                try await calls.post(API.Post.BulkMove.self, API.BulkMoveBody(
-                    rows: chunk.map { API.BulkRow(folder: $0.folder, key: $0.key, uid: $0.uid, whole: $0.isConversation(grouped: self.grouped)) },
-                    to: folder, undoGroup: group))
-            }
-            return finish(said, gone: gone, said: { "Moved \($0) to \(label)" },
-                          undoName: String(localized: "Move"), undoSaid: { "Moved \($0)" }, couldnt: "Couldn’t move")
-        }
-        let row = rows[0]
-        let body = API.MoveToBody(folder: row.folder, key: row.key, to: folder, uid: row.uid)
-        var took = false
+        defer { readAgain() }
         do {
-            let filed: Filing
-            if row.isConversation(grouped: grouped) {
-                let answer = try await calls.post(API.Post.ThreadMove.self, body)
-                filed = Filing(count: answer.count, failed: answer.failed, queued: answer.queued > 0, undoable: answer.undoable)
-            } else {
-                let answer = try await calls.post(API.Post.Move.self, body)
-                filed = Filing(count: 1, failed: 0, queued: answer.status == "queued", undoable: answer.undoable)
-            }
-            let n = max(filed.count, 1)
-            say(Words.filed("Moved", count: filed.count, failed: filed.failed, queued: filed.queued, to: label),
-                undo: filed.undoable ? (n > 1 ? "Moved \(n)" : "Moved") : nil)
-            if filed.undoable { offerUndo(String(localized: "Move")) }
-            went(gone, undoable: filed.undoable)
-            took = true
-        } catch let refusal as Problem where refusal.isReadOnly {
-            say(ReadOnlyWords.refused, refused: true)
-            comeBack(gone)
+            let took = try await calls.run(command)
+            say(rows.count > 1 ? Words.rows(done, rows.count, took, to: label) : Words.filed(done, took, to: label),
+                undo: Undoable(undo, took.undoGroup))
+            went(gone, undoable: took.undoGroup != nil)
+            return true
         } catch {
-            let why = (error as? Problem)?.description
-            say("Couldn’t move" + (why.map { ": \($0)" } ?? ""))
+            let (text, detail) = couldnt(error)
+            sayRefused(error, else: text, detail: detail)
             comeBack(gone)
+            return false
         }
-        readAgain()
-        return took
     }
 
     // MARK: Read, unread and starred
 
     /// Mark what is chosen read or unread, else toggle the open row's (`seenRow`, `bulk`).
-    func setSeen(_ seen: Bool? = nil, rows given: [API.FolderRow]? = nil) {
+    func setSeen(_ seen: Bool? = nil, rows given: [MessageRow]? = nil) {
         Task { await setSeenNow(seen, rows: given) }
     }
 
-    func setSeenNow(_ wanted: Bool?, rows given: [API.FolderRow]? = nil) async {
+    func setSeenNow(_ wanted: Bool?, rows given: [MessageRow]? = nil) async {
         let rows = if let given { given } else { await targets() }
-        guard let calls else { return }
-        guard let first = rows.first else { return saysNothingChosen() }
-        if rows.count > 1 {
-            let seen = wanted ?? true
-            await eachOne(rows) { row in
-                _ = try await calls.post(API.Post.Seen.self, API.SeenBody(folder: row.folder, key: row.key, seen: seen, uid: row.uid))
-            }
-            return
-        }
-        let seen = wanted ?? !first.seen
-        do {
-            // A conversation reads as read when none is unread: marking it read takes each member that isn't.
-            let copies = first.isConversation(grouped: grouped) && seen
-                ? try await members(of: first).filter { !$0.seen }.map { API.Copy(folder: $0.folder, key: $0.key, uid: $0.uid) }
-                : [first.copy]
-            for copy in copies {
-                _ = try await calls.post(API.Post.Seen.self, API.SeenBody(folder: copy.folder, key: copy.key, seen: seen, uid: copy.uid))
-            }
-            say(seen ? String(localized: "Marked read") : String(localized: "Marked unread"))
-        } catch let refusal as Problem where refusal.isReadOnly {
-            say(ReadOnlyWords.refused, refused: true)
-        } catch {
-            say(String(localized: "Couldn’t update"), detail: (error as? Problem)?.detail)
-        }
-        readAgain()
+        let seen = wanted ?? (rows.count > 1 || rows.first?.unread == true)
+        await mark(rows, .seen, on: seen,
+                   said: seen ? String(localized: "Marked read") : String(localized: "Marked unread"),
+                   couldnt: String(localized: "Couldn’t update"))
     }
 
-    /// Star what is chosen, else star or unstar the open row (`setStar`, `starRow`, `bulk`); `on` when the words
-    /// pressed said which.
-    func star(on: Bool? = nil, rows given: [API.FolderRow]? = nil) {
+    /// Star what is chosen, else star or unstar the open row (`star`, `bulk`); `on` when the words pressed said which.
+    func star(on: Bool? = nil, rows given: [MessageRow]? = nil) {
         Task { await starNow(on: on, rows: given) }
     }
 
-    func starNow(on wanted: Bool? = nil, rows given: [API.FolderRow]? = nil) async {
+    func starNow(on wanted: Bool? = nil, rows given: [MessageRow]? = nil) async {
         let rows = if let given { given } else { await targets() }
+        let on = wanted ?? (rows.count > 1 || rows.first?.flagged == false)
+        await mark(rows, .flagged, on: on, said: on ? String(localized: "Starred") : String(localized: "Unstarred"),
+                   couldnt: String(localized: "Couldn’t star"))
+    }
+
+    /// A mark on `rows`, said as `said` for one of them. A conversation's row reads as read when none of it is unread,
+    /// and as starred when any of it is: the core marks what makes it so.
+    private func mark(_ rows: [MessageRow], _ flag: MailFlag, on: Bool, said: String, couldnt: String) async {
         guard let calls else { return }
-        guard let first = rows.first else { return saysNothingChosen() }
-        if rows.count > 1 {
-            await eachOne(rows) { row in
-                _ = try await calls.post(API.Post.Flag.self, API.FlagBody(flag: .flagged, folder: row.folder, key: row.key, on: true, uid: row.uid))
-            }
-            return
-        }
-        let on = wanted ?? !first.flagged
+        guard !rows.isEmpty else { return saysNothingChosen() }
         do {
-            // A conversation reads as starred when any member is: unstarring it takes each one that is.
-            let copies = first.isConversation(grouped: grouped) && !on
-                ? try await members(of: first).filter(\.flagged).map { API.Copy(folder: $0.folder, key: $0.key, uid: $0.uid) }
-                : [first.copy]
-            for copy in copies {
-                _ = try await calls.post(API.Post.Flag.self, API.FlagBody(flag: .flagged, folder: copy.folder, key: copy.key, on: on, uid: copy.uid))
-            }
-            say(on ? String(localized: "Starred") : String(localized: "Unstarred"))
-        } catch let refusal as Problem where refusal.isReadOnly {
-            say(ReadOnlyWords.refused, refused: true)
+            let marked = try await calls.run(.flag(flag: flag, on: on, rows: rows.map(name)))
+            say(rows.count > 1 ? Words.rows("Updated", rows.count, marked) : said)
         } catch {
-            say(String(localized: "Couldn’t star"), detail: (error as? Problem)?.detail)
+            sayRefused(error, else: couldnt, detail: (error as? Problem)?.detail)
         }
-        readAgain()
-    }
-
-    private func members(of row: API.FolderRow) async throws -> [API.ThreadMessage] {
-        guard let calls, let thread = row.threadId else { return [] }
-        return try await calls.get(API.Get.Thread.self, ["account": row.account, "thread_id": thread]).items
-    }
-
-    /// A mark on each row, one request each: how many took, and how many didn't. Read only turns every one down, so
-    /// its no ends the rest unasked.
-    private func eachOne(_ rows: [API.FolderRow], _ send: (API.FolderRow) async throws -> Void) async {
-        var failed = 0
-        for row in rows {
-            do {
-                try await send(row)
-            } catch let refusal as Problem where refusal.isReadOnly {
-                say(ReadOnlyWords.refused, refused: true)
-                readAgain()
-                return
-            } catch {
-                failed += 1
-            }
-        }
-        say(failed > 0 ? "Updated \(rows.count - failed), \(failed) failed" : "Updated \(rows.count)")
         readAgain()
     }
 
     // MARK: Undo
 
-    /// Undo the last thing done (`undo`): through Edit ▸ Undo when the window holds it there, so the two stay one.
+    /// Undo the last thing done (`undo`): through Edit ▸ Undo when the window holds it there, so the two stay one; else
+    /// what the toast offers, or with none standing the last thing done, whichever of a person's apps did it. What is
+    /// still being answered is taken back once it has been, and nothing before it where it was refused.
     func undo() {
-        if let undoManager, undoManager.canUndo, undoManager.undoActionName == offered {
+        if isAnswering {
+            Task { if await !allAnswered() { undo() } }
+        } else if let undoManager, undoManager.canUndo, undoManager.undoActionName == offered.last?.name {
             undoManager.undo()
         } else {
-            Task { await undoNow() }
+            let standing = toast?.undo
+            Task { await undoNow(standing) }
         }
     }
 
-    /// The server's undo: its last action reversed, said as the page says it. What it brings back that the pane had
-    /// open before the action moved it on opens again (`reopen`).
-    func undoNow() async {
+    /// What `undo` names taken back, or with none the last thing done, said as the page says it. What it brings back
+    /// that the pane had open before the action moved it on opens again (`reopen`). What stays to be tried again is
+    /// offered again, so ⌘Z asks for that once more rather than take back what was done before it. Something done since
+    /// is the last thing done: its own Undo stays, and the pane where it moved on to.
+    func undoNow(_ undo: Undoable? = nil) async {
         guard let calls else { return }
         dismissToast()
-        let back = reopens, window = reopensWindow
+        let back = reopens, window = reopensWindow, before = offers
         reopens = nil
         reopensWindow = nil
-        var undone = false
-        do {
-            let done = try await calls.post(API.Post.Undo.self, .init())
-            afterUndo?()
-            if let failed = done.failed, failed > 0, let waiting = done.waitingForFullRun, waiting > 0 {
-                // Read only kept them for a full run: ⌘Z again would only be refused.
-                say(ReadOnlyWords.undoWaits(failed: failed, waiting: waiting))
-                undone = (done.reversed ?? 0) > 0
-            } else if let failed = done.failed, failed > 0 {
-                say("\(failed) couldn’t be restored — press ⌘Z to try again")
-                undone = (done.reversed ?? 0) > 0
-            } else {
-                say("\(done.label.flatMap { $0.isEmpty ? nil : $0 } ?? "Action") undone")
-                undone = true
-            }
-        } catch let problem as Problem where problem.isReadOnly {
-            say(ReadOnlyWords.refused, refused: true)
-            // Taking it back would reach a server: it stays to be undone, and so does what it reopens.
-            reopens = back
-            reopensWindow = window
-        } catch let problem as Problem where problem.isRefusal {
-            say(problem.more["empty"] == .bool(true) ? String(localized: "Nothing to undo")
-                                                     : problem.detail ?? String(localized: "Couldn’t undo"),
-                refused: true)
-        } catch {
-            say(String(localized: "Couldn’t undo"))
+        let answer = await calls.takeBack(undo, again: "press ⌘Z to try again"), isLast = offers == before
+        // What was said meanwhile stands: a mail server's refusal, as nothing else says why its message is back, and an
+        // Undo of what was done since.
+        let stands = toast?.givenBack == true || (toast?.undo != nil && answer.undone)
+        if answer.stays || !stands {
+            say(answer.words, undo: answer.stays && isLast ? undo : nil, refused: answer.refused)
         }
         readAgain()
-        if undone, let back { reopen(back) }
-        if undone, let window { reopenWindow(window) }
+        if answer.undone { afterUndo?() }
+        guard isLast else { return }
+        if answer.undone {
+            if let back { reopen(back) }
+            if let window { reopenWindow(window) }
+        } else if answer.stays {
+            // Nothing of it went back, so nor has what it opens again.
+            reopens = back
+            reopensWindow = window
+        }
     }
 
     /// Open again, in a window of its own, the message whose window closed as the undone verb sent it away: as it is
@@ -391,78 +268,13 @@ extension Mailbox {
 
     /// The row the window holds for `copy` back from an Undo: the same copy, else the copy its key has now in the
     /// folder it left.
-    private func returned(_ copy: MailCopy) -> API.FolderRow? {
+    private func returned(_ copy: MailCopy) -> MessageRow? {
         if let held = heldRow(of: copy) { return held }
-        let back: (API.FolderRow) -> Bool = {
+        let back: (MessageRow) -> Bool = {
             $0.account == copy.account && $0.folder == copy.folder && $0.key == copy.key
         }
-        if let list = app?.list, let at = list.position(where: back) { return list.copy(at: at) }
-        return lane?.hits.lazy.map(API.FolderRow.init).first(where: back)
-    }
-
-    /// Put the server's undo on the window's Edit ▸ Undo, named for what it reverses.
-    /// Put what was just done on Edit ▸ Undo, as "Undo `name`": ⌘Z there and the toast's Undo (`undo`) take it back
-    /// once between them.
-    func offerUndo(_ name: String) {
-        guard let undoManager else { return }
-        undoManager.registerUndo(withTarget: self) { mailbox in
-            Task { await mailbox.undoNow() }
-        }
-        undoManager.setActionName(name)
-        offered = name
-    }
-
-    // MARK: Helpers
-
-    /// One id per bulk action, so one Undo reverses all of it.
-    static func undoGroup() -> String {
-        "ug-\(UUID().uuidString.lowercased())"
-    }
-
-    /// Rows in as many requests as the server's limit on one asks, each saying how its rows went. A request that fails
-    /// counts all of its rows (`inChunks`). Read only turns every request down, so its no counts the rest as failed
-    /// unasked.
-    func inChunks(_ rows: [API.FolderRow], _ send: ([API.FolderRow]) async throws -> API.RowsFiled) async -> Chunked {
-        var said = Chunked(total: rows.count)
-        var at = 0
-        while at < rows.count {
-            let chunk = Array(rows[at..<min(rows.count, at + API.Limits.bulkRows)])
-            do {
-                let answer = try await send(chunk)
-                said.failed += answer.rowsFailed
-                said.partial = said.partial || answer.partial
-                said.undoable = said.undoable || answer.undoable
-            } catch let refusal as Problem where refusal.isReadOnly {
-                said.failed += rows.count - at
-                said.readOnly = true
-                break
-            } catch {
-                said.failed += chunk.count
-            }
-            at += API.Limits.bulkRows
-        }
-        return said
-    }
-
-    /// Whether any of them went.
-    private func finish(_ chunked: Chunked, gone: Departure, said: (Int) -> String,
-                        undoName: String, undoSaid: ((Int) -> String)? = nil, couldnt: String? = nil) -> Bool
-    {
-        let n = chunked.total, done = n - chunked.failed
-        if chunked.readOnly && done == 0 {
-            say(ReadOnlyWords.refused, refused: true)
-            comeBack(gone)
-            readAgain()
-            return false
-        }
-        let text = chunked.failed > 0 ? "\(said(done)), \(chunked.failed) failed"
-            : chunked.partial ? "\(said(n)) — some messages stayed" : said(n)
-        say(text, undo: chunked.undoable ? undoSaid.map { $0(done) } ?? said(done) : nil)
-        if chunked.undoable { offerUndo(undoName) }
-        // With some taken the reader stays where it went, and the list read again brings back the rest.
-        if done > 0 { went(gone, undoable: chunked.undoable) } else { comeBack(gone) }
-        readAgain()
-        return done > 0
+        if let list = app?.list, let at = list.position(where: back) { return list.row(at: at) }
+        return lane?.hits.first(where: back)
     }
 
     // MARK: Leaving at once
@@ -470,7 +282,7 @@ extension Mailbox {
     /// `rows` leave the window now, at a person's click, before the server has answered: off the list and the lane,
     /// their own windows closed, and the reader on to what comes next. What is kept says how to settle it once the
     /// server answers: `went` when it took them, `comeBack` when it didn't.
-    func depart(_ rows: [API.FolderRow]) -> Departure {
+    func depart(_ rows: [MessageRow]) -> Departure {
         depart(rows.map(MailCopy.init))
     }
 
@@ -485,6 +297,7 @@ extension Mailbox {
                              windows: windowsShowing(shown), list: app?.list, lane: lane)
         // Whether it can be undone isn't known yet: what its Undo opens again is kept once the server says (`went`).
         reopenable = false
+        verbAsked()
         gone.list?.leave(leaving)
         gone.lane?.leave(leaving)
         moveOn(after, leaving: copies, shown: shown)
@@ -492,9 +305,11 @@ extension Mailbox {
     }
 
     /// The server took what left: an Undo opens again the message the pane moved on from, and the last window that
-    /// closed. The list read again after this is the server's own.
+    /// closed. The list read again after this is the server's own, and so is the gate that showed one of them.
     func went(_ gone: Departure, undoable: Bool) {
+        verbAnswered(refused: false)
         settle(gone)
+        taken?(gone.copies)
         guard undoable else { return }
         if let left = gone.left { reopens = left }
         if let window = gone.windows.last { reopensWindow = window }
@@ -503,6 +318,7 @@ extension Mailbox {
     /// The server took none of what left: the list read again after this brings the rows back, the pane opens the
     /// message it had moved on from, unless a person has gone elsewhere since, and the windows that closed open again.
     func comeBack(_ gone: Departure) {
+        verbAnswered(refused: true)
         settle(gone)
         if let left = gone.left, app?.selection.copy == gone.to { reopen(left) }
         gone.windows.forEach(reopenWindow)
@@ -518,7 +334,7 @@ extension Mailbox {
     /// or the one before, in the list the window is at or the lane; and a message opened from outside them (the brief,
     /// an answer, the gate, the Document Hub) closes, so the place it was opened from shows again. Nil when what is
     /// open stays; .some(nil) when nothing is left to open.
-    func nextOpen(leaving rows: [API.FolderRow]) -> MailCopy?? {
+    func nextOpen(leaving rows: [MessageRow]) -> MailCopy?? {
         nextOpen(leaving: Set(rows.map(MailCopy.init)))
     }
 
@@ -526,9 +342,9 @@ extension Mailbox {
         guard let open = app?.selection.copy else { return nil }
         guard leaving.contains(open) else { return nil }
         if let app, app.place == app.listed, let list = app.list, let at = list.position(of: open) {
-            return Self.next(after: at, leaving: leaving, list.copy(at:))
+            return Self.next(after: at, leaving: leaving, list.row(at:))
         }
-        if let hits = lane?.hits.map(API.FolderRow.init), let at = hits.firstIndex(where: { MailCopy($0) == open }) {
+        if let hits = lane?.hits, let at = hits.firstIndex(where: { MailCopy($0) == open }) {
             return Self.next(after: at, leaving: leaving) { hits.indices.contains($0) ? hits[$0] : nil }
         }
         return .some(nil)
@@ -536,7 +352,7 @@ extension Mailbox {
 
     /// The first row after `at` that isn't leaving, else the first before it, else none.
     private static func next(after at: Int, leaving: Set<MailCopy>,
-                             _ row: (Int) -> API.FolderRow?) -> MailCopy?? {
+                             _ row: (Int) -> MessageRow?) -> MailCopy?? {
         var position = at + 1
         while let next = row(position) {
             if !leaving.contains(MailCopy(next)) { return .some(MailCopy(next)) }
@@ -559,21 +375,17 @@ extension Mailbox {
         return subject
     }
 
-    /// The conversation another area's verb acts on, when `copies` is one row that stands for a whole conversation
-    /// here, as filing reads one: a snooze then names its thread, as the page's names the thread it has open or a
-    /// conversation's row, so none of its messages stays behind as a row of its own. Nil for a message, or several.
-    func conversation(of copies: [MailCopy]) -> Conversation? {
-        guard copies.count == 1, let copy = copies.first.map(goesBy), let row = heldRow(of: copy),
-              row.isConversation(grouped: grouped) || openConversation?.now == copy, let thread = row.threadId, !thread.isEmpty
-        else { return nil }
-        return Conversation(account: row.account, thread: thread)
-    }
-
     /// `copies` leave the place shown at another area's verb (a snooze, a mute, Reply Later's Done), at the click and
     /// before the server is asked, as File's leave (`depart`): off the list and the lane, and the reader on to what
     /// comes next. What it hands back settles it once the server answers: kept gone when it took them, back when it
-    /// refused (`comeBack`).
-    func leaving(_ copies: [MailCopy]) -> @MainActor (ServerSaid) -> Void {
+    /// refused (`comeBack`). Mail put `aside` stays where the list shown has it and goes on holding it, as a search
+    /// does what is muted: its row stays, and the reader.
+    func leaving(_ copies: [MailCopy], _ aside: PutAside? = nil) -> @MainActor (ServerSaid) -> Void {
+        if let aside, let leavesOut = app?.list?.leavesOut ?? lane?.leavesOut, !leavesOut.includes(aside),
+           lists(Set(copies.map(goesBy))) {
+            verbAsked()
+            return { [weak self] said in self?.verbAnswered(refused: said == .refused) }
+        }
         let gone = depart(copies)
         return { [weak self] said in
             switch said {
@@ -581,6 +393,11 @@ extension Mailbox {
             case .refused: self?.comeBack(gone)
             }
         }
+    }
+
+    /// Whether the list or the lane shown holds one of `copies`.
+    private func lists(_ copies: Set<MailCopy>) -> Bool {
+        app?.list?.positions(of: copies).isEmpty == false || lane?.hits.contains { copies.contains(MailCopy($0)) } == true
     }
 
     /// Open what comes next, chosen as a click on its row chooses it, or close the message. Where what moved it on
@@ -605,14 +422,19 @@ extension Mailbox {
 
     /// Rows that left the list keep no mark: the others stay marked, and with none left the row open is chosen alone.
     private func unmark(_ leaving: Set<MailCopy>) {
-        guard marking, !leaving.isEmpty else { return }
         let left = chosenRows.filter { !leaving.contains(MailCopy($0)) }
-        guard left.count != chosenRows.count else { return }
-        if left.isEmpty, unheld.isEmpty {
-            clearMarks()
+        guard marking, left.count != chosenRows.count else { return }
+        if left.isEmpty, unheld.isEmpty { return clearMarks() }
+        chosenRows = left
+        markedAlone = true
+    }
+
+    /// A refusal said: read only's in its own words, any other as `text` with the core's reason.
+    private func sayRefused(_ error: any Error, else text: String, detail: String?) {
+        if (error as? Problem)?.isReadOnly == true {
+            say(ReadOnlyWords.refused, refused: true)
         } else {
-            chosenRows = left
-            markedAlone = true
+            say(text, detail: detail)
         }
     }
 
@@ -621,11 +443,11 @@ extension Mailbox {
         say(String(localized: "Choose a message first"), refused: true)
     }
 
-    /// Read again what a verb changed: the list in place, the lane, the message open from outside them, the conversation
-    /// open, the sidebar's counts, and the brief's tallies (the rail's Needs you and the Inbox's brief row), which count
-    /// the same mail as the list. The server has taken the change by now, so the tallies leave out all it filed: a
-    /// conversation's every message, where only the row's own left them at once (`sentAway`), and with no event to
-    /// follow when its moves reached the server inside the request.
+    /// Read again what a verb changed: the list in place, the lane, the message open from outside them, the
+    /// conversation open, the sidebar's counts, and the brief's tallies (the rail's Needs you and the Inbox's brief
+    /// row), which count the same mail as the list. The core has taken the change by now, though the mail server may
+    /// not have heard of it, so the tallies leave out all it filed: a conversation's every message, where only the
+    /// row's own left them at once (`sentAway`).
     func readAgain() {
         app?.list?.refresh()
         lane?.refresh()
@@ -641,7 +463,7 @@ extension Mailbox {
     /// A list whose folder couldn't be read opens again instead, which tries it once more.
     func mailWritten() {
         if let list = app?.list {
-            if list.facts.syncFailed { list.reopen() } else { list.refresh() }
+            if list.facts.sync == .failed { list.reopen() } else { list.refresh() }
         }
         readConversationsAgain()
         Task { await readCounts() }
@@ -660,23 +482,5 @@ struct Departure {
     let windows: [MailCopy]
     weak var list: MailListModel?
     weak var lane: LaneModel?
-}
-
-/// How one filing went, from whichever route took it.
-struct Filing {
-    var count: Int
-    var failed: Int
-    var queued: Bool
-    var undoable: Bool
-}
-
-/// How filing in chunks went: how many rows, how many stayed, whether any request left some, whether it can be
-/// undone, and whether read only turned it down.
-struct Chunked: Equatable {
-    var total: Int
-    var failed = 0
-    var partial = false
-    var undoable = false
-    var readOnly = false
 }
 #endif

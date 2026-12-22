@@ -15,7 +15,7 @@ struct ReaderPane: View {
 
     /// The open message's row: as the list or a lane holds it, else, opened from outside them, as the server says it
     /// stands, so its time, its chips and its summary show wherever it was opened from.
-    private var row: API.FolderRow? {
+    private var row: MessageRow? {
         app.selection.copy.flatMap(app.mailbox.shownRow(of:))
     }
 
@@ -62,13 +62,12 @@ struct ReaderPane: View {
         return nil
     }
 
-    /// The conversation the chosen row opens whole, as the page decides: conversations on, more than one message,
-    /// and not in a drafts folder. One open stays so when its row is left with one message, the rest filed elsewhere.
+    /// The conversation the chosen row opens whole, as the page decides: conversations on, and a row the core says
+    /// stands for one. One open stays so when its row is left with one message, the rest filed elsewhere.
     private var thread: Thread? {
-        guard prefs.conversations, let row, let id = row.threadId, !id.isEmpty,
-              (row.count ?? 0) > 1 || app.mailbox.openConversation?.now == MailCopy(row),
-              row.folder.range(of: "draft", options: .caseInsensitive) == nil else { return nil }
-        return Thread(account: row.account, id: id)
+        guard prefs.conversations, let row, !row.thread.isEmpty,
+              row.whole || app.mailbox.openConversation?.now == MailCopy(row) else { return nil }
+        return Thread(account: row.account, id: row.thread)
     }
 
     private struct Thread: Hashable {
@@ -215,8 +214,8 @@ struct ReaderPane: View {
         }
         composing.viewing(replyTo ?? copy, wanted: thread == nil && (row?.replyWorthy ?? false),
                           skip: openMessage?.isDraft == true)
-        guard thread == nil, row?.seen != true else { return }
-        try? await AppSeams.clock.sleep(for: .milliseconds(1200))
+        guard thread == nil, row?.unread != false else { return }
+        try? await AppSeams.clock.sleep(for: MarksOpened.dwell)
         guard !Task.isCancelled else { return }
         // A message no list on screen holds (opened from the brief, an answer, the gate) is asked after, once the
         // reader has opened it and so knows its conversation.

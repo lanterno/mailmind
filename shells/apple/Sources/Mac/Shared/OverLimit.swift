@@ -43,16 +43,7 @@ extension OverLimit {
 /// Asks the person whether one AI call they started may go over today's limit: true sends it again with their leave.
 typealias AskOverLimit = @MainActor @Sendable (OverLimit) async -> Bool
 
-/// Routes an AI call a person started goes on: a POST, and the same POST with their leave to go over today's AI limit.
-/// `Core` is one, and so is each area's stand-in for it.
-protocol OverLimitRoutes: Sendable {
-    func post<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer where R.Answer: Decodable
-    /// `post`, with `X-MailMind-AI-Over-Limit: allow`: the person said this one may go over the limit.
-    func postOverLimit<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer
-        where R.Answer: Decodable
-}
-
-extension OverLimitRoutes {
+extension CoreCalls {
     /// An AI call a person started, as the page's `request` sends one with `askOverLimit`: at today's limit `ask` asks
     /// them, and on yes the same POST goes again with their leave, once. With nothing to ask (a call the app makes on
     /// its own), or on no, the refusal is thrown as it came, so the caller says the limit is reached.

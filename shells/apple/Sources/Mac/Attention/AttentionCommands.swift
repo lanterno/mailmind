@@ -16,7 +16,7 @@ struct DeskCommand: Identifiable {
 /// follow-up. What each shows follows the stack the list is.
 @MainActor
 enum AttentionCommands {
-    static func list(copies: [MailCopy], stack: AttentionStack?, model: AttentionModel,
+    static func list(copies: [MailCopy], stack: VirtualFolder?, model: AttentionModel,
                      askWhen: @escaping ([MailCopy]) -> Void) -> [DeskCommand] {
         guard !copies.isEmpty else { return [] }
         let muted = stack == .muted

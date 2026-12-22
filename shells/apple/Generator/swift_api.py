@@ -5,7 +5,8 @@ Swift: a Codable struct for each object schema, an enum for each closed set, an 
 and under `API.Get` and `API.Post` each route under /api/ with what it answers and, for a POST, what it takes. The support
 these lean on (`JSONValue`, `Route`, `Union`) is hand-written beside them, in APISupport.swift. `API.Limits` holds the limits
 the page holds a person to (`mailmind-server page-limits --json`, the server's own, as the page's limits.gen.ts holds them), so
-the app keeps no copy of one.
+the app keeps no copy of one. A call of the core's contract (`mm-app`) is no route here: the document leaves its body to the
+contract, whose Swift types are UniFFI's, and the apps make it through `CoreHost`.
 
 A union is decoded as the page reads one: the first member whose keys the answer's keys fit (every key it requires there, and
 no key it doesn't name), else the first that decodes. The schemas name every field an answer has (the schema contract holds
@@ -247,6 +248,9 @@ class Writer:
             for method, op in sorted(self.doc["paths"][path].items()):
                 if method not in found:
                     continue
+                asked = op["requestBody"]["content"]["application/json"]["schema"] if "requestBody" in op else None
+                if asked is not None and "$ref" not in asked:
+                    continue            # the contract's
                 route = type_name(path[len("/api/"):])
                 schema = op["responses"].get("200", {}).get("content", {}).get("application/json", {}).get("schema")
                 answer = "NotJSON"
@@ -260,9 +264,7 @@ class Writer:
                         members = [m for m in schema.get("anyOf", [schema]) if not self.is_null(m)]
                         self.note_unions(members)
                         found[method].append(("union", answer, members, op))
-                body = None
-                if "requestBody" in op:
-                    body = type_name(self.ref(op["requestBody"]["content"]["application/json"]["schema"]))
+                body = type_name(self.ref(asked)) if asked is not None else None
                 found[method].append(("route", route, (path, answer, body), op))
         return found
 

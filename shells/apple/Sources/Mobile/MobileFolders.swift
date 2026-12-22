@@ -1,26 +1,12 @@
 #if os(iOS)
 import SwiftUI
 
-struct MobileFolder: Hashable {
-    let account: String
-    let name: String
-    var title: String {
-        switch AttentionStack(folder: name) {
-        case .snoozed: "Snoozed"
-        case .muted: "Muted"
-        case .waiting: "Waiting"
-        case .replyLater: "Reply Later"
-        case nil: name.uppercased() == "INBOX" ? "Inbox" : name
-        }
-    }
-}
-
 struct MobileFolders: View {
     let core: Core
     let accounts: [API.AccountRow]
-    let current: MobileFolder?
+    let current: Place
     let open: (MailCopy) -> Void
-    let choose: (MobileFolder?) -> Void
+    let choose: (Place) -> Void
     @State private var folders: [String: [API.RailFolder]] = [:]
     @State private var problems: [String: String] = [:]
     @Environment(\.dismiss) private var dismiss
@@ -28,11 +14,11 @@ struct MobileFolders: View {
     var body: some View {
         NavigationStack {
             List {
-                Button { select(nil) } label: {
+                Button { select(.allInboxes) } label: {
                     HStack {
                         Label("All Inboxes", systemImage: "tray.2")
                         Spacer()
-                        if current == nil { Image(systemName: "checkmark") }
+                        if current == .allInboxes { Image(systemName: "checkmark") }
                     }
                 }
                 NavigationLink { MobileRules(core: core) } label: { Label("Rules and filters", systemImage: "line.3.horizontal.decrease") }
@@ -41,16 +27,15 @@ struct MobileFolders: View {
                 ForEach(accounts.compactMap(\.email), id: \.self) { email in
                     Section(email) {
                         NavigationLink("Screen new senders") { MobileGate(core: core, account: email) }
-                        ForEach(AttentionStack.allCases, id: \.self) { stack in
-                            let choice = MobileFolder(account: email, name: stack.rawValue)
-                            Button(choice.title) { select(choice) }
+                        ForEach(VirtualFolder.allCases, id: \.self) { stack in
+                            Button(stack.title) { select(.virtual(stack, account: email)) }
                         }
                         if let items = folders[email] {
                             ForEach(items, id: \.name) { folder in
-                                let choice = MobileFolder(account: email, name: folder.name)
+                                let choice = Place.folder(account: email, folder: folder.name)
                                 Button { select(choice) } label: {
                                     HStack {
-                                        Label(choice.title, systemImage: icon(folder.role))
+                                        Label(choice.title(), systemImage: icon(folder.role))
                                         Spacer()
                                         if choice == current { Image(systemName: "checkmark") }
                                         if folder.unseen > 0 { Text(folder.unseen, format: .number).foregroundStyle(.secondary) }
@@ -74,10 +59,10 @@ struct MobileFolders: View {
         do {
             folders[email] = try await core.get(API.Get.Folders.self, ["account": email]).folders
             problems[email] = nil
-        } catch { problems[email] = mobileProblem(error) }
+        } catch { problems[email] = said(error) }
     }
 
-    private func select(_ value: MobileFolder?) { choose(value); dismiss() }
+    private func select(_ place: Place) { choose(place); dismiss() }
     private func icon(_ role: String) -> String {
         switch role.lowercased() {
         case "inbox": "tray"
@@ -121,7 +106,7 @@ private struct MobileGate: View {
 
 struct MobileMove: View {
     let core: Core
-    let row: API.FolderRow
+    let row: MessageRow
     let move: (String) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var folders: [API.RailFolder] = []
@@ -149,7 +134,7 @@ struct MobileMove: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) } }
             .task {
                 do { folders = try await core.get(API.Get.Folders.self, ["account": row.account]).folders }
-                catch { problem = mobileProblem(error) }
+                catch { problem = said(error) }
             }
         }
     }
@@ -169,7 +154,7 @@ struct MobileMove: View {
                 }
                 try await move(target)
                 dismiss()
-            } catch { problem = mobileProblem(error) }
+            } catch { problem = said(error) }
         }
     }
 }
@@ -177,7 +162,6 @@ struct MobileMove: View {
 private struct MobileRules: View {
     let core: Core
     @Environment(\.openURL) private var openURL
-    @State private var group: String?
     @State private var model: CurateModel
     @State private var token = ""
     @State private var rule = API.RuleChange.keep
@@ -195,16 +179,8 @@ private struct MobileRules: View {
         List {
             if let notice = model.notices.shown {
                 Text(notice.text)
-                if notice.undoable, let group {
-                    Button("Undo " + (notice.undo ?? "change")) {
-                        Task {
-                            do {
-                                _ = try await core.post(API.Post.Undo.self, .init(group: group))
-                                model.notices.say("Change undone")
-                                await model.load()
-                            } catch { model.notices.say(mobileProblem(error), refused: true) }
-                        }
-                    }
+                if let undo = notice.undo {
+                    Button("Undo " + undo.name) { Task { await takeBack(undo) } }
                 }
             }
             Section {
@@ -265,11 +241,6 @@ private struct MobileRules: View {
         }
         .navigationTitle("Rules and filters").task {
             model.openPage = { url in openURL(url) }
-            model.nextUndoGroup = {
-                let id = newUndoGroup()
-                group = id
-                return id
-            }
             await model.load()
         }
         .sheet(item: $model.shelfForm) { form in
@@ -292,13 +263,20 @@ private struct MobileRules: View {
                                 saving = true
                                 defer { saving = false }
                                 do { try await model.save(filter); editing = false }
-                                catch { problem = mobileProblem(error) }
+                                catch { problem = said(error) }
                             }
                         }.disabled(saving || filter.query.isEmpty || !(filter.star || filter.read))
                     }
                 }
             }
         }
+    }
+
+    /// Take back what `undo` names, and say what came of it, offering again what stayed.
+    private func takeBack(_ undo: Undoable) async {
+        let answer = await core.takeBack(undo, again: "try Undo again")
+        model.notices.say(answer.words, undo: answer.stays ? undo : nil, refused: answer.stays || answer.refused)
+        await model.load()
     }
 
     private var cleanup: some View {
@@ -441,7 +419,7 @@ private struct MobileDocuments: View {
     let open: (MailCopy) -> Void
 
     init(core: Core, open: @escaping (MailCopy) -> Void) {
-        _model = State(initialValue: DocumentsModel(wire: Wire(core)))
+        _model = State(initialValue: DocumentsModel(calls: core))
         self.open = open
     }
 
@@ -468,7 +446,7 @@ private struct MobileDocuments: View {
                     Text(model.heading(of: doc)).font(.headline).accessibilityAddTraits(.isHeader)
                 }
                 Button {
-                    open(.named(key: doc.key, folder: doc.folder, uid: doc.uid, account: doc.account))
+                    open(MailCopy(doc))
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(doc.filename).font(.body)
@@ -519,7 +497,7 @@ private struct MobileOutbox: View {
                     Text(OutboxTray.whatItDoes(change)).font(.headline)
                     Text(change.subject ?? change.account)
                     if change.state == "error" {
-                        Button("Retry") { Task { await tray.act("retry", change.id) } }
+                        Button("Retry") { Task { await tray.retryChange(change.id) } }
                     }
                 }
             }

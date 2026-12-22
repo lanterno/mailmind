@@ -74,7 +74,7 @@ enum DriverShown {
         return [
             "sender": row.sender, "subject": row.subject, "when": row.when,
             "tags": RowWords.chips(row).map(\.text).joined(separator: " "),
-            "unread": !row.seen, "chosen": cell.state.chosen, "marked": cell.state.checked,
+            "unread": row.unread, "chosen": cell.state.chosen, "marked": cell.state.checked,
             "visible": DriverFind.visible(found, in: window),
         ]
     }

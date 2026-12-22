@@ -8,7 +8,7 @@ import SwiftUI
 /// What the aside's cards say.
 enum AsideWords {
     /// A receipt's amount, as Paper Trail reads one out of its subject and snippet; nil for any other mail.
-    static func receipt(_ row: API.FolderRow?, lane: Lane?) -> String? {
+    static func receipt(_ row: MessageRow?, lane: Lane?) -> String? {
         guard let row, row.bucket == "receipts/transactional" || lane == .papertrail,
               let amount = Ledger.amount(subject: row.subject, snippet: row.snippet) else { return nil }
         return Ledger.money(amount.currency, Ledger.isRefund(row.subject) ? -amount.value : amount.value)
@@ -69,8 +69,7 @@ struct DocumentAside: View {
         if wide, let amount = AsideWords.receipt(context.row, lane: lane) {
             SideCard(title: String(localized: "Paper trail"), icon: .receipt) {
                 MeadowFact(String(localized: "Amount"), value: amount)
-                let from = context.row?.fromName.flatMap { $0.isEmpty ? nil : $0 } ?? context.row?.fromAddr
-                MeadowFact(String(localized: "From"), value: from ?? "")
+                MeadowFact(String(localized: "From"), value: context.row?.sender ?? "")
                 MeadowFact(String(localized: "Filed under"), value: filed, last: true)
             }
         }

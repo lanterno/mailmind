@@ -1,7 +1,7 @@
 import Foundation
 
 /// The mailbox's places beyond a folder and All Inboxes, as the page's routes name them (app/route.ts). Plain values,
-/// so `Place` can hold them on every platform; only the Mac shows them.
+/// so `Place` can hold them on every platform; the iPhone and iPad show the lists among them.
 
 /// A list that isn't a folder on the server: the page's virtual folders (`VIRTUAL_FOLDERS`), each over one account or
 /// over every account. What acts on them (snooze, mute, Reply later, follow-ups) is the attention area's.
@@ -21,13 +21,13 @@ enum VirtualFolder: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    /// The list a view of it names (`OpenViewBody`'s `list`).
-    var list: String {
+    /// Its list, of one account or of every one.
+    func list(of account: String?) -> MailList {
         switch self {
-        case .replyLater: "replylater"
-        case .waiting: "waiting"
-        case .snoozed: "snoozed"
-        case .muted: "muted"
+        case .replyLater: .replyLater(account: account)
+        case .waiting: .waiting(account: account)
+        case .snoozed: .snoozed(account: account)
+        case .muted: .muted(account: account)
         }
     }
 
@@ -104,9 +104,9 @@ enum InboxTab: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    /// The tab a view of an Inbox is held to (`only`), which holds the copy open in the reader where it stands, so a
+    /// The tab an Inbox's list is held to (`only`), which holds the row open in the reader where it stands, so a
     /// message just opened stays put until you move on.
-    var only: API.ViewTab {
+    var only: MailTab {
         switch self {
         case .all: .everything
         case .needs: .needsYou

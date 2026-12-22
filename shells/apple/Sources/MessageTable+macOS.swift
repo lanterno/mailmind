@@ -6,12 +6,10 @@ import SwiftUI
 /// SwiftUI's `List` kept state for every row it had shown and spent up to 300 ms a frame deep in a long list;
 /// a table with fixed rows knows where every row is without asking, and reuses a screenful of cells.
 struct MessageTable: NSViewRepresentable {
-    let model: any MessageRows
-    /// What a row chosen (or none) does. Without it, as in step 0's list, rows aren't selected.
-    var choose: (@MainActor (Int?) -> Void)?
+    let model: MailListModel
 
     func makeCoordinator() -> MessageTableController {
-        MessageTableController(model, choose: choose)
+        MessageTableController(model)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -31,13 +29,11 @@ struct MessageTable: NSViewRepresentable {
 final class MessageTableController: NSObject, NSTableViewDataSource, NSTableViewDelegate, ListDisplay {
     let scrollView = NSScrollView()
     private let table = NSTableView()
-    private let model: any MessageRows
-    private let choose: (@MainActor (Int?) -> Void)?
+    private let model: MailListModel
     private lazy var report = OncePerFrame { [weak self] in self?.reportVisible() }
 
-    init(_ model: any MessageRows, choose: (@MainActor (Int?) -> Void)? = nil) {
+    init(_ model: MailListModel) {
         self.model = model
-        self.choose = choose
         super.init()
         table.style = .plain
         table.headerView = nil
@@ -47,8 +43,8 @@ final class MessageTableController: NSObject, NSTableViewDataSource, NSTableView
         // Rows touch, so row n starts at n times the row height.
         table.intercellSpacing = .zero
         table.gridStyleMask = []
-        // Step 0 opens nothing, so its rows are not selected; the window's open the one chosen.
-        table.selectionHighlightStyle = choose == nil ? .none : .regular
+        // Step 0 opens nothing, so its rows are not selected.
+        table.selectionHighlightStyle = .none
         table.allowsColumnReordering = false
         table.allowsColumnResizing = false
         table.focusRingType = .none
@@ -104,20 +100,6 @@ final class MessageTableController: NSObject, NSTableViewDataSource, NSTableView
             guard positions.contains(row), let cell = rowView.view(atColumn: 0) as? MessageCell else { return }
             cell.show(model.row(at: row))
         }
-        // New mail above the chosen row moves it: keep the message chosen, not the position.
-        if let chosen = model.chosenPosition {
-            select(chosen)
-        }
-    }
-
-    /// Choose the row at a position as a person would, or none: what a list keeps chosen when its rows move.
-    func select(_ position: Int?) {
-        guard choose != nil, position != (table.selectedRow >= 0 ? table.selectedRow : nil) else { return }
-        if let position, position < model.total {
-            table.selectRowIndexes(IndexSet(integer: position), byExtendingSelection: false)
-        } else {
-            table.deselectAll(nil)
-        }
     }
 
     // MARK: NSTableViewDataSource, NSTableViewDelegate
@@ -133,11 +115,7 @@ final class MessageTableController: NSObject, NSTableViewDataSource, NSTableView
     }
 
     func selectionShouldChange(in tableView: NSTableView) -> Bool {
-        choose != nil
-    }
-
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        choose?(table.selectedRow >= 0 ? table.selectedRow : nil)
+        false
     }
 }
 

@@ -6,6 +6,17 @@ enum Snoozing: Hashable, Sendable {
     case preset(API.SnoozePreset)
     case until(Date)
 
+    /// When, as the core is asked: a time in whole seconds, never before the moment chosen.
+    var asked: SnoozeWhen {
+        switch self {
+        case .preset(.laterToday): .preset(.laterToday)
+        case .preset(.tomorrow): .preset(.tomorrow)
+        case .preset(.weekend): .preset(.weekend)
+        case .preset(.nextWeek): .preset(.nextWeek)
+        case .until(let date): .until(.seconds(Int64(date.timeIntervalSince1970.rounded(.up))))
+        }
+    }
+
     /// The page's words for each preset at `now`, in the menu's order, with the digit that picks it there: all in the
     /// page's sentence case (`SnoozeMenu.tsx`), so no preset reads as a title beside another that doesn't. Later today
     /// says what it does once it snoozes to the next morning.
@@ -49,24 +60,17 @@ enum Snoozing: Hashable, Sendable {
     }
 }
 
-/// A whole conversation, as a verb on it names it to the server: its account and thread.
-struct Conversation: Hashable, Sendable {
-    let account: String
-    let thread: String
+/// How mail is put aside for later or for good, which a list may leave out (`LeftOut`).
+enum PutAside: Equatable, Sendable {
+    case snoozed, muted
 }
 
-/// The places attention keeps mail in, by the names of their lists (`/api/messages` reads each as a folder): what a
-/// verb on a message there does differs, as the page's reader decides by `m.folder`.
-enum AttentionStack: String, Hashable, Sendable, CaseIterable {
-    case snoozed = "__snoozed__"
-    case muted = "__muted__"
-    case waiting = "__waiting__"
-    case replyLater = "__replylater__"
-
-    /// The stack a list's folder name is, if it is one.
-    init?(folder: String?) {
-        guard let folder, let stack = Self(rawValue: folder) else { return nil }
-        self = stack
+extension LeftOut {
+    func includes(_ aside: PutAside) -> Bool {
+        switch aside {
+        case .snoozed: snoozed
+        case .muted: muted
+        }
     }
 }
 
@@ -78,8 +82,8 @@ enum ServerSaid: Equatable, Sendable {
 }
 
 /// What a person asks of attention for the messages chosen: snooze and its undoing, mute, Reply Later, a follow-up
-/// dismissed. Each goes to the route the page sends it to and says how it went in the page's words; what can be taken
-/// back offers Undo. The lists are read again after each, as the page's `readAgain` does.
+/// dismissed. Each is one of the core's commands, however many it is about, and says how it went in the page's words;
+/// what can be taken back offers Undo. The lists are read again after each, as the page's `readAgain` does.
 @MainActor
 @Observable
 final class AttentionModel {
@@ -93,44 +97,33 @@ final class AttentionModel {
     @ObservationIgnored var changed: () -> Void = {}
     /// A verb that takes mail off the place the window shows (a snooze, a mute, Reply Later's Done) takes it off at
     /// the click, before the server is asked, and the reader moves on as File's does; what it hands back is told how
-    /// the server answered, and a refusal brings the mail back (`Mailbox.leaving`).
-    @ObservationIgnored var leaving: @MainActor ([MailCopy]) -> @MainActor (ServerSaid) -> Void = { _ in { _ in } }
+    /// the server answered, and a refusal brings the mail back (`Mailbox.leaving`, which is told what is put aside).
+    @ObservationIgnored var leaving: @MainActor ([MailCopy], PutAside?) -> @MainActor (ServerSaid) -> Void = { _, _ in
+        { _ in }
+    }
     /// The subject of the one message a verb acts on when it isn't the one on screen, for words that say which
     /// (`Mailbox.subjectAway`); nil when it is, or for several.
     @ObservationIgnored var naming: @MainActor ([MailCopy]) -> String? = { _ in nil }
-    /// The conversation `copies` stand for, when they are one row of the list that stands for a whole one
-    /// (`Mailbox.conversation(of:)`): a snooze names its thread, so every message of it goes. Mute, Reply Later and a
-    /// follow-up's dismissal need none: the server takes any message of a thread as the thread.
-    @ObservationIgnored var conversation: @MainActor ([MailCopy]) -> Conversation? = { _ in nil }
+    /// What a verb asked of `copies` is about, and how a command names each: by its row, which may stand for its whole
+    /// conversation, so every message of it goes, and where they are the rows marked every one of those
+    /// (`Mailbox.about`); as its message alone where there is no list.
+    @ObservationIgnored var about: @MainActor ([MailCopy]) async -> (copies: [MailCopy], names: [RowName]) = {
+        ($0, $0.map(\.alone))
+    }
 
     init(link: CoreLink, notices: DeskNotices) {
         self.link = link
         self.notices = notices
     }
 
-    /// Snooze `copies` until `when`: one message as one, several as one request naming each, under one undo group.
+    /// Snooze `copies` until `when`. Snoozed, they leave the list until they wake, where it holds nothing snoozed, and
+    /// the words say until when, and which (`SnoozeWords`).
     func snooze(_ copies: [MailCopy], _ when: Snoozing) async {
-        var body = API.SnoozeBody()
-        switch when {
-        case .preset(let preset): body.preset = preset
-        case .until(let date): body.until = .int(Int(date.timeIntervalSince1970.rounded(.up)))
-        }
-        if let whole = conversation(copies) {
-            (body.account, body.threadId) = (whole.account, whole.thread)
-        } else if let one = copies.first, copies.count == 1 {
-            (body.folder, body.key, body.uid) = (one.folder, one.key, one.uid)
-        } else {
-            body.copies = copies.map(\.aCopy)
-            body.undoGroup = newUndoGroup()
-        }
-        // Snoozed, it leaves the list until it wakes, and the words say until when, and which (`SnoozeWords`).
         let subject = naming(copies)
-        await act(copies, leaves: true,
-                  fail: { Self.couldnt(String(localized: "Couldn’t snooze"), $0) }) { routes in
-            let snoozed = try await routes.post(API.Post.Snooze.self, body)
-            return (SnoozeWords.said(until: snoozed.until, count: copies.count, subject: subject),
-                    String(localized: "Snooze"))
-        }
+        await act(copies, leaves: true, aside: .snoozed, undo: String(localized: "Snooze"),
+                  { .snooze(rows: $0, when: when.asked) }) {
+            SnoozeWords.said(until: Int($0.until ?? 0), count: $1 - Int($0.rowsFailed), subject: subject)
+        } fail: { Self.couldnt(String(localized: "Couldn’t snooze"), $0) }
     }
 
     /// When each preset would wake if chosen now, as the server works it out (`/api/snooze/presets`), asked each time
@@ -144,122 +137,66 @@ final class AttentionModel {
 
     /// Brought back now: off the Snoozed stack, the one place it is offered, so it leaves the list shown.
     func unsnooze(_ copies: [MailCopy]) async {
-        let body = if let whole = conversation(copies) {
-            API.NamesThreadOrMessages(account: whole.account, threadId: whole.thread)
-        } else if copies.count == 1 {
-            API.NamesThreadOrMessages(folder: copies[0].folder, key: copies[0].key, uid: copies[0].uid)
-        } else {
-            API.NamesThreadOrMessages(copies: copies.map(\.aCopy))
-        }
-        await act(copies, leaves: true, fail: { _ in String(localized: "Couldn’t unsnooze") }) { routes in
-            _ = try await routes.post(API.Post.Unsnooze.self, body)
-            return (String(localized: "Unsnoozed"), nil)
-        }
+        await act(copies, leaves: true, { .unsnooze(rows: $0) }) { _, _ in String(localized: "Unsnoozed") }
+            fail: { _ in String(localized: "Couldn’t unsnooze") }
     }
 
-    /// Mute the thread of each copy. Several go one request each under one undo group, as the page's bulk mute does.
-    /// Read only turns every one down, so its no ends the rest unasked and is said as itself. Muted, a thread leaves
-    /// the list shown, so the reader moves on as the page's mute does.
+    /// Mute the conversation each copy is in. Muted, it leaves the list shown, where that holds nothing muted, and the
+    /// reader moves on as the page's does.
     func mute(_ copies: [MailCopy]) async {
-        if copies.count == 1 {
-            await act(copies, leaves: true,
-                      fail: { Self.couldnt(String(localized: "Couldn’t mute"), $0) }) { routes in
-                _ = try await routes.post(API.Post.Mute.self, API.MuteBody(folder: copies[0].folder, key: copies[0].key,
-                                                                           uid: copies[0].uid))
-                return (String(localized: "Muted"), String(localized: "Mute"))
-            }
-            return
-        }
-        let group = newUndoGroup()
-        await act(copies, leaves: true, fail: { _ in String(localized: "Couldn’t mute") }) { routes in
-            var done = 0
-            for copy in copies {
-                do {
-                    _ = try await routes.post(API.Post.Mute.self, API.MuteBody(
-                        folder: copy.folder, key: copy.key, uid: copy.uid, undoGroup: group))
-                    done += 1
-                } catch let refusal as Problem where refusal.isReadOnly {
-                    throw refusal
-                } catch {}
-            }
-            // None muted is none taken: they all come back.
-            guard done > 0 else { throw NoneTaken() }
-            return ("Muted " + countNoun(done, "thread", "threads"), String(localized: "Mute"))
-        }
+        await act(copies, leaves: true, aside: .muted, undo: String(localized: "Mute"), { .mute(rows: $0) }) {
+            $1 == 1 ? String(localized: "Muted") : "Muted " + countNoun(Int($0.count), "thread", "threads")
+        } fail: { Self.couldnt(String(localized: "Couldn’t mute"), $0) }
     }
 
     /// Off the Muted stack, the one place it is offered, so it leaves the list shown.
     func unmute(_ copies: [MailCopy]) async {
-        await each(copies, said: String(localized: "Unmuted"), leaves: true,
-                   fail: { _ in String(localized: "Couldn’t unmute") }) {
-            _ = try await $0.post(API.Post.Unmute.self, API.NamesAThread(folder: $1.folder, key: $1.key, uid: $1.uid))
-        }
+        await act(copies, leaves: true, { .unmute(rows: $0) }) { _, _ in String(localized: "Unmuted") }
+            fail: { _ in String(localized: "Couldn’t unmute") }
     }
 
-    /// Reply Later pins the thread in a stack of its own, and doesn't take it off the Inbox as snooze does.
+    /// Reply Later pins the conversation in a stack of its own, and doesn't take it off the Inbox as snooze does.
     func replyLater(_ copies: [MailCopy]) async {
-        await each(copies, said: String(localized: "Saved to Reply later"),
-                   fail: { Self.couldnt(String(localized: "Couldn’t save"), $0) }) {
-            _ = try await $0.post(API.Post.Replylater.self,
-                                  API.ReplyLaterBody(folder: $1.folder, key: $1.key, on: true, uid: $1.uid))
-        }
+        await act(copies, { .replyLater(on: true, rows: $0) }) { _, _ in String(localized: "Saved to Reply later") }
+            fail: { Self.couldnt(String(localized: "Couldn’t save"), $0) }
     }
 
     /// Done with it: off the Reply Later stack, the one place it is offered, so it leaves the list shown.
     func replyLaterDone(_ copies: [MailCopy]) async {
-        await each(copies, said: String(localized: "Done"), leaves: true,
-                   fail: { _ in String(localized: "Couldn’t update") }) {
-            _ = try await $0.post(API.Post.Replylater.self,
-                                  API.ReplyLaterBody(folder: $1.folder, key: $1.key, on: false, uid: $1.uid))
-        }
+        await act(copies, leaves: true, { .replyLater(on: false, rows: $0) }) { _, _ in String(localized: "Done") }
+            fail: { _ in String(localized: "Couldn’t update") }
     }
 
     /// No longer waiting on a reply to it: off the Waiting stack, the one place it is offered, so it leaves the list
     /// shown.
     func dismissFollowup(_ copies: [MailCopy]) async {
-        await each(copies, said: String(localized: "Dismissed"), leaves: true,
-                   fail: { _ in String(localized: "Couldn’t dismiss") }) {
-            _ = try await $0.post(API.Post.FollowupsDismiss.self,
-                                  API.NamesAThread(folder: $1.folder, key: $1.key, uid: $1.uid))
-        }
+        await act(copies, leaves: true, { .dismissFollowUp(rows: $0) }) { _, _ in String(localized: "Dismissed") }
+            fail: { _ in String(localized: "Couldn’t dismiss") }
     }
 
-    // MARK: Asking
-
-    /// One request for each copy, in turn.
-    private func each(_ copies: [MailCopy], said: String, leaves: Bool = false,
-                      fail: (String) -> String, _ send: (any RouteCaller, MailCopy) async throws -> Void) async {
-        await act(copies, leaves: leaves, fail: fail) { routes in
-            for copy in copies {
-                try await send(routes, copy)
-            }
-            return (said, nil)
-        }
-    }
-
-    /// Ask, then say how it went: the words and what Undo takes back, if it can (Edit ▸ Undo's name for it), or the
-    /// failure in the page's words. A verb that `leaves` the place shown takes the mail off it at the click, as File
-    /// does, before the server has answered; a refusal brings it back.
-    private func act(_ copies: [MailCopy], leaves: Bool = false, fail: (String) -> String,
-                     _ call: (any RouteCaller) async throws -> (String, String?)) async {
+    /// Ask the core for the command made of the names of what `copies` are (`about`), then say how it went: what it
+    /// did, to how many, and how many had gone, with the Undo Edit ▸ Undo calls `undo` where it can be taken back, or
+    /// the failure in the page's words. A verb that `leaves` the place shown takes the mail off it at the click, as
+    /// File does, before the core has answered; a refusal brings it back. Mail put `aside` leaves only where the list
+    /// leaves it out.
+    private func act(_ copies: [MailCopy], leaves: Bool = false, aside: PutAside? = nil, undo: String = "",
+                     _ command: ([RowName]) -> Command, said: (CommandDone, Int) -> String,
+                     fail: (String) -> String) async {
         guard let routes = link.routes, !copies.isEmpty, !acting else { return }
         acting = true
         defer { acting = false }
-        let settle = leaves ? leaving(copies) : nil
+        let (copies, names) = await about(copies)
+        let settle = leaves ? leaving(copies, aside) : nil
         do {
-            let (said, undo) = try await call(routes)
-            notices.say(said, undo: undo)
-            settle?(.took(undoable: undo != nil))
+            let done = try await routes.run(command(names))
+            notices.say(said(done, copies.count) + Words.gone(done), undo: Undoable(undo, done.undoGroup))
+            settle?(.took(undoable: done.undoGroup != nil))
         } catch {
-            let why = error is NoneTaken ? fail("") : fail(DeskRefusal.message(error))
-            notices.say(ReadOnlyWords.said(error, else: why), refused: true)
+            notices.say(ReadOnlyWords.said(error, else: fail(DeskRefusal.message(error))), refused: true)
             settle?(.refused)
         }
         changed()
     }
-
-    /// Several asked one at a time, and the server took none of them.
-    private struct NoneTaken: Error {}
 
     /// "Couldn't snooze: why", or only "Couldn't snooze" when there are no words for why.
     static func couldnt(_ what: String, _ why: String) -> String {

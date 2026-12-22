@@ -14,7 +14,7 @@ struct NeedCard: View {
     @State private var hovering = false
 
     var body: some View {
-        let copy = BriefModel.copy(of: item)
+        let copy = MailCopy(item)
         let subject = item.subject.isEmpty ? String(localized: "(no subject)") : item.subject
         let accounts = model.digest?.accounts ?? []
         // Your own mail is named by whom it went to (`RowWords.who`), as the list's row names it.

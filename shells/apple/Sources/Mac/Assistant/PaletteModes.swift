@@ -125,8 +125,7 @@ struct AskCard: View {
             VStack(spacing: 6) {
                 ForEach(Array(answer.sources.enumerated()), id: \.offset) { index, source in
                     AskCite(number: index + 1, source: source) {
-                        open(MailCopy.named(key: source.key, folder: source.folder, uid: source.uid,
-                                            account: source.account))
+                        open(MailCopy(source))
                     }
                 }
             }

@@ -2,7 +2,7 @@
 import Foundation
 
 /// What the core's callers have in hand, for MailMind Dev's driver to settle on (docs/test-architecture.md section 7):
-/// the route calls out now, and for each event stream the events it was given and those its reader has dealt with. It
+/// the calls out now, and for each event stream the events it was given and those its reader has dealt with. It
 /// counts only once the driver turns it `on`; a Debug build's other runs and every test leave it off, and a Release
 /// build has none of it.
 final class CoreWatch: @unchecked Sendable {
@@ -33,7 +33,7 @@ final class CoreWatch: @unchecked Sendable {
         set { lock.withLock { counting = newValue } }
     }
 
-    // MARK: Route calls
+    // MARK: Calls
 
     /// A call going out: its ticket, or nil when nothing counts.
     func begin(_ what: String) -> Int? {
@@ -50,7 +50,7 @@ final class CoreWatch: @unchecked Sendable {
         lock.withLock { _ = calls.removeValue(forKey: ticket) }
     }
 
-    /// The calls out now, as "POST /api/archive".
+    /// The calls out now, a route's as "GET /api/digest" and one of the contract's by its name, as "run".
     var inFlight: [String] { lock.withLock { calls.keys.sorted().compactMap { calls[$0] } } }
 
     // MARK: Event streams

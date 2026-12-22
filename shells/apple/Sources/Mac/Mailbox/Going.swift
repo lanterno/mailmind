@@ -93,18 +93,18 @@ extension Mailbox {
                        refused: true)
         }
         let target = at.map { $0 + by } ?? 0
-        if let row = list.copy(at: target) { go(to: row) }
+        if let row = list.row(at: target) { go(to: row) }
     }
 
     /// Open `row` as j, k, n and p go to it: chosen alone, or beside the rows marked, which stay marked.
-    private func go(to row: API.FolderRow) {
+    private func go(to row: MessageRow) {
         if marking { openBeside(row) } else { chose([row]) }
     }
 
     /// Where j and k start while rows are marked and none is open: from the last mark going down, the first going up.
     private func markedEnd(_ by: Int, in list: MailListModel) -> Int? {
         guard marking else { return nil }
-        let positions = chosenRows.compactMap { list.position(of: MailCopy($0)) }
+        let positions = list.positions(of: marks).values
         return by > 0 ? positions.max() : positions.min()
     }
 
@@ -120,8 +120,8 @@ extension Mailbox {
         let at = app?.selection.copy.flatMap { list.position(of: $0) } ?? markedEnd(by, in: list)
             ?? (by > 0 ? -1 : list.total)
         var position = at + by
-        while position >= 0, position < list.total, let row = list.copy(at: position) {
-            if !row.seen {
+        while position >= 0, position < list.total, let row = list.row(at: position) {
+            if row.unread {
                 go(to: row)
                 return true
             }

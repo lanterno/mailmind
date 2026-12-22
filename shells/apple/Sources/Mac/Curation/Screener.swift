@@ -39,7 +39,7 @@ final class ScreenerModel {
     /// What was decided here this session, the latest first.
     private(set) var recent: [Decided] = []
     /// Each sender's latest message, once read, for the visitor's card; none where the search found none.
-    private(set) var letters: [String: API.SearchHit?] = [:]
+    private(set) var letters: [String: MessageRow?] = [:]
     @ObservationIgnored let link: CoreLink
     @ObservationIgnored let notices: DeskNotices
     @ObservationIgnored var changed: () -> Void = {}
@@ -85,22 +85,19 @@ final class ScreenerModel {
 
     /// Whether the gate's card shows `copies`' message, or one of the letters held does.
     func shows(any copies: Set<MailCopy>) -> Bool {
-        letters.values.contains { letter in letter.map { copies.contains(MailCopy(API.FolderRow($0))) } ?? false }
+        letters.values.contains { letter in letter.map { copies.contains(MailCopy($0)) } ?? false }
     }
 
     /// Read a sender's latest message for their card: a local search, which spends nothing. Once read it stands,
     /// unless read `again`.
     func readLetter(_ sender: String, again: Bool = false) async {
         guard let routes = link.routes, again || letters[sender] == nil else { return }
-        let read = try? await routes.get(API.Get.Search.self, [
-            "q": "from:" + Self.quoted(sender), "scope": API.SearchScope.account.rawValue, "account": account,
-            "limit": "1", "offset": "0",
-        ])
-        switch read {
-        case .searchPage(let page)?: letters[sender] = .some(page.items.first)
-        case .nothingAsked(let none)?: letters[sender] = .some(none.items.first)
-        // Not read: none, the first time; read again, the one shown stands.
-        case nil: if letters[sender] == nil { letters[sender] = .some(nil) }
+        let theirs = MailList.search(q: "from:" + Self.quoted(sender), account: account, thread: nil, lane: false)
+        if let read = try? await Lists.read(routes, theirs, first: 1) {
+            letters[sender] = .some(read.rows.first)
+        } else if letters[sender] == nil {
+            // Not read: none, the first time; read again, the one shown stands.
+            letters[sender] = .some(nil)
         }
     }
 
@@ -374,7 +371,7 @@ private struct GateVisitor: View {
     let sender: API.ScreenerItem
     let model: ScreenerModel
     /// Their latest message, once read.
-    let letter: API.SearchHit?
+    let letter: MessageRow?
     let account: Color
     let accountName: String?
     /// Whether who the AI thinks this is, and the way to ask it, are offered.
@@ -481,7 +478,7 @@ private struct GateVisitor: View {
             Spacer(minLength: 8)
             if let letter {
                 Button("Read it whole") {
-                    open(.named(key: letter.key, folder: letter.folder, uid: letter.uid, account: letter.account))
+                    open(MailCopy(letter))
                 }
                 .deskLink()
             }

@@ -11,7 +11,7 @@ struct MailboxTable: View {
     let list: MailListModel
     let mailbox: Mailbox
     /// The rows chosen as the mailbox holds them.
-    let chosen: [MailCopy]
+    let chosen: Set<MailCopy>
     /// Whether each row says its account: everywhere but one account's own folder.
     let showsAccount: Bool
     var status = AppStatus.shared
@@ -246,9 +246,9 @@ struct EmptyList: View {
                         Text(".")
                     }
                 }
-            } else if facts.syncing {
+            } else if facts.sync == .syncing {
                 said("Reading this folder for the first time…") { ProgressView().controlSize(.small) }
-            } else if facts.syncFailed {
+            } else if facts.sync == .failed {
                 said("Couldn’t sync this folder.") {
                     Button("Retry") { list.retry() }.buttonStyle(MeadowLinkStyle())
                 }

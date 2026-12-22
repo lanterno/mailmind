@@ -11,7 +11,7 @@ final class OutboxTray {
     private(set) var held: [API.PendingChange] = []
     private(set) var waiting = 0
     private(set) var stuck = 0
-    @ObservationIgnored private let routes: any Routes
+    @ObservationIgnored private let routes: any CoreCalls
     @ObservationIgnored private let say: (String) -> Void
     /// A send the tray cancelled, sent now or retried: what else shows what waits for later (a draft's row in
     /// Drafts, the reader's line over it) reads it again.
@@ -19,7 +19,7 @@ final class OutboxTray {
     /// How many reads were begun: only the newest one's answers are shown, whichever comes back last.
     @ObservationIgnored private var reads = 0
 
-    init(routes: any Routes, say: @escaping (String) -> Void, sendsChanged: @escaping () -> Void = {}) {
+    init(routes: any CoreCalls, say: @escaping (String) -> Void, sendsChanged: @escaping () -> Void = {}) {
         self.routes = routes
         self.say = say
         self.sendsChanged = sendsChanged
@@ -140,14 +140,18 @@ final class OutboxTray {
         return "to \(to)\(when)\(item.error.map { " · \($0)" } ?? "")"
     }
 
-    func act(_ what: String, _ id: Int) async {
+    /// A change given up on asked again.
+    func retryChange(_ id: Int) async { await settle(.retryChange(id: Int64(id)), said: "Trying again…") }
+
+    /// A change its server hasn't taken dropped.
+    func discardChange(_ id: Int) async {
+        await settle(.discardChange(id: Int64(id)), said: "Discarded: it stays as it was")
+    }
+
+    private func settle(_ command: Command, said: String) async {
         do {
-            if what == "retry" {
-                _ = try await routes.post(API.Post.PendingRetry.self, API.NamesAPending(id: id))
-            } else {
-                _ = try await routes.post(API.Post.PendingDiscard.self, API.NamesAPending(id: id))
-            }
-            say(what == "retry" ? "Trying again…" : "Discarded: it stays as it was")
+            _ = try await routes.run(command)
+            say(said)
         } catch {
             say(ReadOnlyWords.said(error, else: (error as? Problem)?.status == 409
                 ? "It’s being tried now. Try again in a moment" : "It has already settled"))
@@ -260,8 +264,8 @@ struct OutboxList: View {
                     OutboxRow(state: stuck ? "stuck" : change.state == "running" ? "trying" : "waiting", failed: stuck,
                               title: "\(OutboxTray.whatItDoes(change)): \(subject(change.subject))",
                               detail: "\(OutboxTray.why(change, readOnly: readOnly)) · \(change.account)") {
-                        if stuck { act("Retry") { await tray.act("retry", change.id) } }
-                        act("Discard") { await tray.act("discard", change.id) }
+                        if stuck { act("Retry") { await tray.retryChange(change.id) } }
+                        act("Discard") { await tray.discardChange(change.id) }
                     }
                 }
                 if !tray.drafts.isEmpty { MeadowPaletteSection(String(localized: "Drafts waiting"), pop: true) }

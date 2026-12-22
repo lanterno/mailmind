@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// it saves, sends or closes. `Composing` is the app's; the tests give their own.
 @MainActor
 protocol ComposeHost: AnyObject {
-    var routes: (any Routes)? { get }
+    var routes: (any CoreCalls)? { get }
     /// The accounts mail can go from.
     var senders: [String] { get }
     /// Your addresses, tags and all.

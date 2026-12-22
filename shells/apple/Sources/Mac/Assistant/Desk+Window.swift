@@ -92,12 +92,14 @@ final class Desk {
         attention.changed = readAgain
         // Snoozed, or done with in Reply Later, the message open moves on as File moves on; and filed from a card, as
         // a commitment's Done files it.
-        attention.leaving = { [weak self] copies in self?.app?.mailbox.leaving(copies) ?? { _ in } }
+        attention.leaving = { [weak self] copies, aside in self?.app?.mailbox.leaving(copies, aside) ?? { _ in } }
         brief.leaving = { [weak self] copies in self?.app?.mailbox.leaving(copies) ?? { _ in } }
         // A snooze from a row's clock or the brief says which message it was.
         attention.naming = { [weak self] copies in self?.app?.mailbox.subjectAway(copies) }
-        // A conversation's row snoozes the whole conversation, as the page's does.
-        attention.conversation = { [weak self] copies in self?.app?.mailbox.conversation(of: copies) }
+        // A conversation's row is all of its conversation, as the page's is, and the rows marked are every one of them.
+        attention.about = { [weak self] copies in
+            await self?.app?.mailbox.about(copies) ?? (copies: copies, names: copies.map(\.alone))
+        }
         curate.changed = readAgain
         curate.openPage = { AppSeams.links.open($0) }
         // Edit ▸ Undo on Curate's sheet takes back what the mailbox's still holds, as its toast's Undo does: once
@@ -136,7 +138,7 @@ final class Desk {
 
     /// A test's window and routes, with no core: the desk reads the window it is given, speaks those routes, and hangs
     /// its hooks on the window's mailbox, as `attach` does once a core is open.
-    func use(_ app: MailApp, routes: any RouteCaller) {
+    func use(_ app: MailApp, routes: any CoreCalls) {
         self.app = app
         connect(routes)
         join(app.mailbox)
@@ -154,15 +156,15 @@ final class Desk {
     }
 
     /// Reach the core's routes, and read what was asked for before they were there.
-    func connect(_ routes: any RouteCaller) {
+    func connect(_ routes: any CoreCalls) {
         link.routes = routes
         // The rail asks for the brief's tallies as it first shows, which can be before the window's core is open.
         brief.reread()
     }
 
     /// The desk in the mailbox: `?` and `!` in the search field, a sentence searched for, the list's h, w, l and i, the
-    /// palette's and a row's menu's commands, and the notices said where the mailbox says its own. The brief's Reply
-    /// opens the composer, and the status menu's Curate the curate sheet.
+    /// palette's and a row's menu's commands, once for the process's one mailbox; and the notices said where the
+    /// mailbox says its own. The brief's Reply opens the composer, and the status menu's Curate the curate sheet.
     private func join(_ mailbox: Mailbox) {
         mailbox.join("desk") { [weak self] mailbox in
             mailbox.asks = { words in Task { await self?.ask(words) } }
@@ -189,10 +191,11 @@ final class Desk {
                 }
             }
             // A row's snooze button asks when, as the row's menu does.
-            mailbox.snoozes = { rows in self?.askWhen(rows.map(MailCopy.init)) }
+            mailbox.snoozes = { rows in self?.chooseWhen(rows.map(MailCopy.init)) }
             mailbox.opensBrief = { self?.openBrief(deliberately: $0) }
             mailbox.afterUndo = { self?.undoAnswered() }
-            mailbox.wentAway = { self?.wentAway($0) }
+            mailbox.wentAway = { self?.brief.left($0) }
+            mailbox.taken = { self?.taken($0) }
             mailbox.rereadsTallies = { self?.brief.reread() }
             mailbox.inDesk = { view in self.map { AnyView(view.environment($0)) } ?? view }
             mailbox.doesAsked = { self?.doAsked() }
@@ -202,12 +205,12 @@ final class Desk {
                     Item(command.label, command.symbol, run: command.run)
                 }
             }
-            // What can be taken back is on Edit ▸ Undo too, as the mailbox's own verbs are, so ⌘Z, z and the toast's
-            // Undo are one undo.
-            self?.notices.relay = { [weak mailbox] text, undo, refused in
-                mailbox?.say(text, undo: undo, refused: refused)
-                if let undo { mailbox?.offerUndo(undo) }
-            }
+        }
+        // Each window's desk says what it did where the process's one mailbox says its own, whose toast every window
+        // draws. What can be taken back is on Edit ▸ Undo too, as the mailbox's own verbs are, so ⌘Z, z and the toast's
+        // Undo are one undo.
+        notices.relay = { [weak mailbox] text, undo, refused in
+            mailbox?.say(text, undo: undo, refused: refused)
         }
         showSearch = { [weak app] q in app?.place = .search(Search(q: q)) }
         reply = { to in Task { await Composing.shared.answer(to) } }
@@ -245,13 +248,10 @@ final class Desk {
         return marked.isEmpty ? chosen.map { [$0] } ?? [] : marked
     }
 
-    /// The attention stack the window's list is, if it is one.
-    var stack: AttentionStack? {
-        switch app?.place {
-        case .virtual(let folder, _)?: AttentionStack(rawValue: folder.rawValue)
-        case .folder(_, let folder)?: AttentionStack(folder: folder)
-        default: nil
-        }
+    /// The stack the window's list is (Snoozed, Muted, Waiting, Reply later), if it is one: what a verb does there
+    /// differs.
+    var stack: VirtualFolder? {
+        if case .virtual(let stack, _)? = app?.place { stack } else { nil }
     }
 
     var accounts: [String] { app?.mailbox.accounts ?? [] }
@@ -295,9 +295,8 @@ final class Desk {
     }
 
     /// A stack as the brief's tallies open it: the account the window is in, else every account's.
-    func goToStack(_ stack: AttentionStack) {
-        guard let folder = VirtualFolder(rawValue: stack.rawValue) else { return }
-        go(.virtual(folder, account: stacksAccount))
+    func goToStack(_ stack: VirtualFolder) {
+        go(.virtual(stack, account: stacksAccount))
     }
 
     /// The account the window is in, for the brief's stacks: the brief is a place of no account, so it is the one
@@ -347,8 +346,14 @@ final class Desk {
         sheet = .filter(.new(query))
     }
 
-    /// Ask when to bring `copies` back; in Snoozed, bringing them back now is offered too.
+    /// Ask when to bring `copies` back, the rows marked once every one of them has been read.
     func askWhen(_ copies: [MailCopy]) {
+        guard copies.count > 1 else { return chooseWhen(copies) }
+        Task { chooseWhen(await attention.about(copies).copies) }
+    }
+
+    /// The chooser of when `copies` come back; in Snoozed, bringing them back now is offered too.
+    private func chooseWhen(_ copies: [MailCopy]) {
         sheet = .snoozeUntil(copies, canUnsnooze: stack == .snoozed)
     }
 
@@ -370,9 +375,9 @@ final class Desk {
 
     /// The commands on the messages chosen, for the mailbox's single keys, its palette and a row's menu: attention's
     /// verbs in the list `stack` is, and on one message, the AI's summary (i) and its events and tasks.
-    func commands(for copies: [MailCopy], stack: AttentionStack?) -> [DeskCommand] {
+    func commands(for copies: [MailCopy], stack: VirtualFolder?) -> [DeskCommand] {
         var all = AttentionCommands.list(copies: copies, stack: stack, model: attention) { [weak self] in
-            self?.sheet = .snoozeUntil($0, canUnsnooze: stack == .snoozed)
+            self?.askWhen($0)
         }
         if copies.count == 1, let copy = copies.first {
             all.append(DeskCommand(id: "summarize", label: String(localized: "AI summarize"), key: "i", symbol: "sparkles") {
@@ -415,31 +420,8 @@ final class Desk {
         ]
     }
 
-    /// The last action taken back, as the page's Undo does it (`/api/undo`).
-    func undo() async {
-        guard let routes = link.routes else { return }
-        do {
-            let undone = try await routes.post(API.Post.Undo.self, .init())
-            self.undoAnswered()
-            if let failed = undone.failed, failed > 0, let waiting = undone.waitingForFullRun, waiting > 0 {
-                notices.say(ReadOnlyWords.undoWaits(failed: failed, waiting: waiting))
-            } else if let failed = undone.failed, failed > 0 {
-                notices.say(String(localized: "\(failed) couldn’t be restored — Undo again to try again"))
-            } else {
-                notices.say(String(localized: "\(undone.label.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Action")) undone"))
-            }
-        } catch let problem as Problem {
-            notices.say(problem.isReadOnly ? ReadOnlyWords.refused
-                : problem.more["empty"] != nil ? String(localized: "Nothing to undo")
-                : problem.detail ?? String(localized: "Couldn’t undo"), refused: true)
-        } catch {
-            notices.say(String(localized: "Couldn’t undo"), refused: true)
-        }
-        readAgain()
-    }
-
-    /// An Undo was answered, asked from the mailbox's toast or the desk's notice: Curate, open, reads its senders and
-    /// rules again, as a cleanup undone floods the Inbox again.
+    /// An Undo was answered: Curate, open, reads its senders and rules again, as a cleanup undone floods the Inbox
+    /// again.
     func undoAnswered() {
         if case .curate? = sheet { Task { await curate.load() } }
     }
@@ -461,11 +443,10 @@ final class Desk {
         }
     }
 
-    /// Mail a verb sent away from where it was (the gate's "Read it whole", then Delete): the brief leaves it out at
-    /// once, and a gate whose card shows one of them reads its queue and its card's letter again, so the card goes
-    /// with its sender's last message, or shows the next.
-    func wentAway(_ copies: [MailCopy]) {
-        brief.left(copies)
+    /// Mail the core took from where it was (the gate's "Read it whole", then Delete): a gate whose card shows one of
+    /// them reads its queue and its card's letter again, so the card goes with its sender's last message, or shows the
+    /// next.
+    func taken(_ copies: [MailCopy]) {
         let gone = Set(copies)
         for screener in screeners.values where screener.shows(any: gone) {
             Task { await screener.reload() }
@@ -488,7 +469,7 @@ struct DeskSurfaces: ViewModifier {
         content
             .environment(desk)
             .focusedSceneValue(\.mailDesk, desk)
-            // Ask, a bulk action and the snooze chooser float over the window (`WindowOverlays`), as its notice does.
+            // Ask, a bulk action and the snooze chooser float over the window (`WindowOverlays`).
             .sheet(item: Binding(get: { desk.sheet?.floats == false ? desk.sheet : nil },
                                  set: { desk.sheet = $0 })) { sheet in
                 DeskSheetView(sheet: sheet, desk: desk)
@@ -551,8 +532,8 @@ struct DeskTopCards: View {
             let stored = context.row.flatMap { MailCopy($0) == copy ? (summary: $0.summary, action: $0.action) : nil }
             VStack(spacing: 14) {
                 SummaryCard(copy: copy, stored: stored, cards: desk.summaries,
-                            author: context.opened?.fromName ?? context.row?.fromName,
-                            authorAddress: context.opened?.fromAddr ?? context.row?.fromAddr)
+                            author: context.opened?.fromName ?? context.row?.senderName,
+                            authorAddress: context.opened?.fromAddr ?? context.row?.senderAddress)
                 SuggestionCard(copy: copy, cards: desk.suggestions, notices: desk.notices)
             }
         }
@@ -577,7 +558,7 @@ struct DeskInviteCard: View {
     /// minute): the core works out when a series falls next, and lists the soonest few. A single event's is its own.
     static func next(of invite: API.Invite, in copy: MailCopy, upcoming: [API.UpcomingEvent]) -> API.UpcomingEvent? {
         guard !invite.rrule.isEmpty || !(invite.rdates ?? []).isEmpty else { return nil }
-        return upcoming.first { MailCopy(key: $0.key, folder: $0.folder, uid: $0.uid, account: $0.account) == copy }
+        return upcoming.first { MailCopy($0) == copy }
     }
 }
 
@@ -641,7 +622,7 @@ struct DeskMessageItems: View {
     /// What attention's items act on in the window in front, and through which model: a message window's message,
     /// in no stack, through its own; else the mail window's choice, in the stack its list is, through its desk's.
     static func attending(window: MessageWindowVerbs?, desk: Desk?)
-        -> (copies: [MailCopy], stack: AttentionStack?, model: AttentionModel)?
+        -> (copies: [MailCopy], stack: VirtualFolder?, model: AttentionModel)?
     {
         if let window { return window.acting ? ([window.copy], nil, window.attention) : nil }
         guard let desk, !desk.chosenCopies.isEmpty else { return nil }

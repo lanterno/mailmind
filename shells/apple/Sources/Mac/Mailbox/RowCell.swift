@@ -213,7 +213,7 @@ struct RowLook {
 final class MailRowCell: NSTableCellView {
     static let identifier = NSUserInterfaceItemIdentifier("mail")
 
-    private(set) var row: API.FolderRow?
+    private(set) var row: MessageRow?
     /// The day's head it draws over the row, which its height makes room for.
     private(set) var head: String?
     /// The account's name, said to VoiceOver where the list holds several accounts' mail: drawn, it is only a dot.
@@ -263,7 +263,7 @@ final class MailRowCell: NSTableCellView {
 
     /// Show `row` (nil while its page comes) under `head`, with `acts` for its buttons; `account` is its account's
     /// name where the list says each row's.
-    func show(_ row: API.FolderRow?, head: String?, account: String? = nil, acts: [RowAct], look: RowLook) {
+    func show(_ row: MessageRow?, head: String?, account: String? = nil, acts: [RowAct], look: RowLook) {
         // The accounts' order colours the dot, and comes after the first rows at launch.
         guard row != self.row || head != self.head || account != self.account || acts != self.acts
             || look.inks !== self.look?.inks || look.measure != self.look?.measure
@@ -276,7 +276,7 @@ final class MailRowCell: NSTableCellView {
         self.look = look
         gistCut = nil
         lines = row.map { row in
-            let unread = !row.seen
+            let unread = row.unread
             let named = RowWords.who(row, mine: look.mine)
             let third = RowWords.third(row)
             var gist: NSAttributedString?, gistWidth: Float?, amount: TextLine?, preview: TextLine?
@@ -420,7 +420,7 @@ final class MailRowCell: NSTableCellView {
             ring.lineWidth = 2
             ring.stroke()
         }
-        if !row.seen {
+        if row.unread {
             inks.primary.setFill()
             NSBezierPath(ovalIn: mirrored(NSRect(x: box.minX + 2, y: avatar.midY - 3, width: 6, height: 6))).fill()
         }
@@ -437,12 +437,12 @@ final class MailRowCell: NSTableCellView {
                         color: timeColor, mirrored: mirrored)
         var flags: [(MeadowIcon, NSColor)] = []
         if row.flagged { flags.append((.star, inks.sun)) }
-        if row.hasAttach { flags.append((.clip, inks.ink3)) }
+        if row.attachment { flags.append((.clip, inks.ink3)) }
         let countRoom = lines.count.map { $0.width + 6 } ?? 0
         let flagsRoom = flags.isEmpty ? 0 : 6 + CGFloat(flags.count) * 14 + CGFloat(flags.count - 1) * 4
         let whoRoom = max(0, right - lines.time.width - 8 - textX - countRoom - flagsRoom)
-        lines.who.draw(in: context, x: textX, baseline: whoBaseline, width: whoRoom, color: row.seen ? inks.ink2 : inks.ink,
-                       mirrored: mirrored)
+        lines.who.draw(in: context, x: textX, baseline: whoBaseline, width: whoRoom,
+                       color: row.unread ? inks.ink : inks.ink2, mirrored: mirrored)
         var x = textX + min(lines.who.width, whoRoom)
         if let count = lines.count {
             count.draw(in: context, x: x + 6, baseline: whoBaseline, width: count.width, color: inks.ink3,
@@ -500,7 +500,7 @@ final class MailRowCell: NSTableCellView {
         return nil
     }
 
-    private func drawAvatar(_ row: API.FolderRow, _ initials: TextLine, of name: String, look: RowLook, ring: NSColor,
+    private func drawAvatar(_ row: MessageRow, _ initials: TextLine, of name: String, look: RowLook, ring: NSColor,
                             in context: CGContext) {
         let inks = look.inks
         let disc = mirrored(avatar)
@@ -615,13 +615,13 @@ final class MailRowCell: NSTableCellView {
         guard let row else { return String(localized: "Loading") }
         var said: [String] = []
         if let head { said.append(head) }
-        if !row.seen { said.append(String(localized: "Unread")) }
+        if row.unread { said.append(String(localized: "Unread")) }
         said.append(lines?.named.name ?? row.sender)
         if let count = row.conversationCount { said.append(String(localized: "\(count) messages")) }
         said.append(row.subject)
         said.append(row.when)
         if row.flagged { said.append(String(localized: "Starred")) }
-        if row.hasAttach { said.append(String(localized: "Has attachments")) }
+        if row.attachment { said.append(String(localized: "Has attachments")) }
         if let account { said.append(String(localized: "Account: \(account)")) }
         switch RowWords.third(row) {
         case .gist(let text): said.append(String(localized: "MailMind summary: \(text)"))

@@ -6,7 +6,7 @@ import SwiftUI
 /// Unsnooze in Snoozed, Unmute in Muted, Done in Reply Later, Dismiss in Waiting.
 struct AttentionMenuItems: View {
     let copies: [MailCopy]
-    let stack: AttentionStack?
+    let stack: VirtualFolder?
     let model: AttentionModel
     /// The menu bar's items carry their keyboard shortcuts; a context menu's don't repeat them.
     var shortcuts = false
@@ -41,7 +41,7 @@ struct AttentionMenuItems: View {
 /// Snoozed, bringing it back now.
 struct SnoozeMenu: View {
     let copies: [MailCopy]
-    let stack: AttentionStack?
+    let stack: VirtualFolder?
     let model: AttentionModel
     var shortcuts = false
 
@@ -54,8 +54,12 @@ struct SnoozeMenu: View {
                 }
             }
             Divider()
-            Button("Custom…") { model.choosingTime = copies }
-                .keyboardShortcut(shortcuts ? KeyboardShortcut("h", modifiers: [.shift, .command]) : nil)
+            // Every row marked is counted, those still being read too.
+            Button("Custom…") {
+                let (model, copies) = (model, copies)
+                Task { model.choosingTime = await model.about(copies).copies }
+            }
+            .keyboardShortcut(shortcuts ? KeyboardShortcut("h", modifiers: [.shift, .command]) : nil)
             if stack == .snoozed {
                 Divider()
                 Button("Unsnooze") {

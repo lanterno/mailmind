@@ -5,7 +5,7 @@ import SwiftUI
 struct BriefActions {
     var open: (MailCopy) -> Void = { _ in }
     /// The Waiting or Reply Later stack, as the brief's tallies open it.
-    var goToStack: (AttentionStack) -> Void = { _ in }
+    var goToStack: (VirtualFolder) -> Void = { _ in }
     var commitments: () -> Void = {}
     var week: () -> Void = {}
     /// A reply to a message, where the window has a composer: the reply written ahead when there is one.
@@ -339,7 +339,7 @@ struct BriefScreen: View {
                         .transition(.opacity)
                 }
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: shown.map(BriefModel.copy(of:)))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: shown.map { MailCopy($0) })
             if needs.count > shown.count {
                 let all = BriefWords.Tally(words: String(localized: "Show all \(needs.count)"), goes: .needs)
                 BriefTallyButton(tally: all) { showAll = true }
@@ -358,7 +358,7 @@ struct BriefScreen: View {
                 sectionHead(String(localized: "Worth a read"))
                 VStack(spacing: 2) {
                     ForEach(shown, id: \.self) { item in
-                        ReadRow(item: item, mine: model.mine) { actions.open(BriefModel.copy(of: item)) }
+                        ReadRow(item: item, mine: model.mine) { actions.open(MailCopy(item)) }
                     }
                 }
                 if reads.count > shown.count {
@@ -406,7 +406,7 @@ struct BriefScreen: View {
                     if reviewingTidy {
                         ForEach(tidy, id: \.self) { item in
                             let subject = item.subject.isEmpty ? String(localized: "(no subject)") : item.subject
-                            Button { actions.open(BriefModel.copy(of: item)) } label: {
+                            Button { actions.open(MailCopy(item)) } label: {
                                 TidyLine(who: RowWords.named(item, mine: model.mine), subject: subject)
                             }
                             .deskTitle()
@@ -532,7 +532,7 @@ struct BriefText: View {
                 guard let at = Self.index(url), runs.indices.contains(at), let item = runs[at].names else {
                     return .discarded
                 }
-                open(BriefModel.copy(of: item))
+                open(MailCopy(item))
                 return .handled
             })
     }

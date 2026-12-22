@@ -44,7 +44,7 @@ struct BriefSide: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(waiting.prefix(3), id: \.self) { row in
                         WaitingLine(row: row, model: model, now: now) {
-                            actions.open(.named(key: row.key, folder: row.folder, uid: row.uid, account: row.account))
+                            actions.open(MailCopy(row))
                         }
                     }
                 }
@@ -251,7 +251,7 @@ private struct CommitmentLine: View {
     private var copy: MailCopy? {
         switch line {
         case .task(let task): TasksModel.copy(of: task)
-        case .mail(let item): BriefModel.copy(of: item)
+        case .mail(let item): MailCopy(item)
         }
     }
 

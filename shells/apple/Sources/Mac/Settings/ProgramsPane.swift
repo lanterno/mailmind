@@ -70,7 +70,7 @@ final class LetInPrograms {
     /// Whether the port is another program's for now: the core goes on trying it.
     var waiting: Bool { state.map { $0.on && !$0.open } ?? false }
 
-    func read(routes: any RouteCaller) async {
+    func read(routes: any CoreCalls) async {
         do {
             state = try await routes.get(API.Get.Programs.self, [:])
             unread = false
@@ -80,13 +80,13 @@ final class LetInPrograms {
     }
 
     /// What programs changed: what was read last stays where it can't be read.
-    func readChanges(routes: any RouteCaller) async {
+    func readChanges(routes: any CoreCalls) async {
         guard let read = try? await routes.get(API.Get.ProgramsChanges.self, [:]) else { return }
         changes = read.changes
     }
 
     /// Answer programs or stop, at `port` where one is named. The words a refusal gave, or nil.
-    func door(on: Bool? = nil, port: Int? = nil, routes: any RouteCaller) async -> String? {
+    func door(on: Bool? = nil, port: Int? = nil, routes: any CoreCalls) async -> String? {
         await changing {
             self.state = try await routes.post(API.Post.ProgramsDoor.self, API.ProgramsDoor(on: on, port: port))
         }
@@ -94,7 +94,7 @@ final class LetInPrograms {
 
     /// Let a program in: its token, or the words of a refusal.
     func add(_ draft: ProgramDraft, among accounts: [String],
-             routes: any RouteCaller) async -> Result<ProgramToken, Refusal>
+             routes: any CoreCalls) async -> Result<ProgramToken, Refusal>
     {
         var token: ProgramToken?
         let refused = await changing {
@@ -107,7 +107,7 @@ final class LetInPrograms {
     }
 
     /// Let one in no longer. The words a refusal gave, or nil.
-    func revoke(_ name: String, routes: any RouteCaller) async -> String? {
+    func revoke(_ name: String, routes: any CoreCalls) async -> String? {
         await changing {
             self.state = try await routes.post(API.Post.ProgramsRevoke.self, API.ProgramNamed(name: name))
         }
@@ -116,7 +116,7 @@ final class LetInPrograms {
     /// Let one write drafts, mark messages or move them, or no longer: what isn't named stays. The words a refusal
     /// gave, or nil.
     func allow(_ name: String, drafts: Bool? = nil, marks: Bool? = nil, moves: Bool? = nil,
-               routes: any RouteCaller) async -> String?
+               routes: any CoreCalls) async -> String?
     {
         await changing {
             let asked = API.ProgramAllowed(drafts: drafts, marks: marks, moves: moves, name: name)
@@ -126,7 +126,7 @@ final class LetInPrograms {
 
     /// Undo a change: the draft it wrote goes, or the messages it marked or moved are as they were. The words a
     /// refusal gave, or nil; refused, how it stands now is read.
-    func undo(_ change: API.AProgramChange, routes: any RouteCaller) async -> String? {
+    func undo(_ change: API.AProgramChange, routes: any CoreCalls) async -> String? {
         let refused = await changing {
             let left = try await routes.post(API.Post.ProgramsChangesUndo.self, API.ProgramChange(id: change.id))
             self.changes = left.changes
@@ -468,7 +468,7 @@ struct ProgramsPane: View {
 struct ProgramForm: View {
     let programs: LetInPrograms
     let accounts: [String]
-    let routes: (any RouteCaller)?
+    let routes: (any CoreCalls)?
     let done: () -> Void
     @State private var draft: ProgramDraft
     @State private var token: ProgramToken?
@@ -477,7 +477,7 @@ struct ProgramForm: View {
     @Environment(\.meadow) private var meadow
 
     /// `token`: the one it shows, as a test opens it.
-    init(programs: LetInPrograms, accounts: [String], routes: (any RouteCaller)?, token: ProgramToken? = nil,
+    init(programs: LetInPrograms, accounts: [String], routes: (any CoreCalls)?, token: ProgramToken? = nil,
          done: @escaping () -> Void)
     {
         self.programs = programs

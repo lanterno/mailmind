@@ -70,8 +70,8 @@ final class AppStatus {
     /// What opens Curate from the status menu, when the window offers it.
     @ObservationIgnored var curate: (@MainActor () -> Void)?
 
-    /// What reads the digest when no core is open: a test's routes, which answer as the core would.
-    @ObservationIgnored var wire: Wire?
+    /// What answers when no core is open: a test's.
+    @ObservationIgnored var standIn: (any CoreCalls)?
     @ObservationIgnored private var listening: Task<Void, Never>?
     @ObservationIgnored private var ticking: Task<Void, Never>?
     @ObservationIgnored private var digestSoon: Task<Void, Never>?
@@ -115,9 +115,9 @@ final class AppStatus {
 
     /// The row of a message just come, by its UID, as its folder lists it (`Lists.row`), however far down its folder:
     /// a sync can bring mail dated earlier than the newest already there.
-    func row(account: String, folder: String, uid: Int) async -> API.FolderRow? {
+    func row(account: String, folder: String, uid: Int) async -> MessageRow? {
         guard let core else { return nil }
-        return await Lists.row(Wire(core), account: account, folder: folder, uid: uid)
+        return await Lists.row(core, account: account, folder: folder, uid: uid)
     }
 
     /// What a test or a rendering shows with no core: the answers the routes would give.
@@ -163,8 +163,8 @@ final class AppStatus {
     // MARK: Reading
 
     func readDigest() async {
-        guard let wire = wire ?? core.map(Wire.init) else { return }
-        if let read = try? await wire.get(API.Get.Digest.self) { digest = read }
+        guard let calls: any CoreCalls = standIn ?? core else { return }
+        if let read = try? await calls.get(API.Get.Digest.self) { digest = read }
     }
 
     /// The accounts, then how each stands. Once there is an account to hear from, macOS is asked whether MailMind may

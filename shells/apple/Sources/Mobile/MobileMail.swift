@@ -1,20 +1,21 @@
 #if os(iOS)
 import SwiftUI
 
-/// All scenes share the encrypted store and its one set of mail workers.
+/// The process's core, which every window shares, with the accounts it reads mail from.
 @MainActor @Observable
 final class MobileMailStore {
     static let shared = MobileMailStore()
-    typealias Notice = MobileNotice
 
-    var notice: Notice?
-    var filing = false
     private(set) var core: Core?
     private(set) var accounts: [API.AccountRow] = []
-    private(set) var mailRevision = 0
     private(set) var launchIssue: String?
     private var opening = false
     private var accountRead = 0
+    /// The windows' mailboxes, each told of every event.
+    @ObservationIgnored private let mailboxes = NSHashTable<MobileMailbox>.weakObjects()
+
+    /// Tell `mailbox` of each event from now on, while its window has it.
+    func tell(_ mailbox: MobileMailbox) { mailboxes.add(mailbox) }
 
     func start() async {
         guard core == nil, !opening else { return }
@@ -25,11 +26,11 @@ final class MobileMailStore {
             let opened = try await Core.open(.ofThisProcess())
             core = opened
             Task { await listen(opened) }
-        } catch HostProblem.NotOpened(let why, _) {
-            launchIssue = why.localizedCaseInsensitiveContains("keychain")
-                ? "MailMind couldn’t open its encrypted mailbox with the device Keychain. Unlock your device and try again."
-                : why
-        } catch { launchIssue = mobileProblem(error) }
+        } catch HostProblem.NotOpened(let why, _) where why.localizedCaseInsensitiveContains("keychain") {
+            launchIssue = """
+                MailMind couldn’t open its encrypted mailbox with the device Keychain. Unlock your device and try again.
+                """
+        } catch { launchIssue = MailApp.words(error) }
     }
 
     func reloadAccounts(_ core: Core) async throws {
@@ -39,127 +40,19 @@ final class MobileMailStore {
         if request == accountRead { accounts = updated }
     }
 
-    /// One subscription serves every window for the lifetime of the core. Reconnecting refreshes any missed changes.
+    /// One subscription serves every window for the lifetime of the core, taken again where it ends.
     private func listen(_ core: Core) async {
         while !Task.isCancelled {
             do {
                 for await event in try await core.events() {
-                    // A move answered at the tap that its server refused after: said now, as the page says it, while
-                    // the list read again brings its message back.
-                    if let refused = MobileNotice.heard(event) { notice = refused }
-                    if event.name == "hello" || MailApp.refreshesTheList(event) { mailRevision += 1 }
+                    for mailbox in mailboxes.allObjects { mailbox.heard(event) }
                 }
             } catch {
                 // The core may temporarily have all of its event listeners in use.
             }
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            do { try await AppSeams.clock.sleep(for: .seconds(3), ticking: true) } catch { return }
         }
     }
-}
-
-/// A window's mail list, including its current folder, search, pages, and any error on that window's requests.
-@MainActor @Observable
-final class MobileMailbox {
-    /// The rows read, and of them the ones a verb is taking away, which the list leaves out from the click until the
-    /// server has answered and a read since says how they stand (`LeavingRows`).
-    private var held: [API.FolderRow] = []
-    private var leaving = LeavingRows()
-    private var listed = 0
-    var rows: [API.FolderRow] { leaving.showing(held) }
-    var total: Int { max(0, listed - (held.count - rows.count)) }
-    var folder: MobileFolder? {
-        didSet { if oldValue != folder { resetListing() } }
-    }
-    struct Listing: Equatable {
-        let folder: MobileFolder?
-        let query: String
-        var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-    }
-    var listing: Listing { Listing(folder: folder, query: query) }
-    private var nextOffset = 0
-    private(set) var hasMore = false
-    private(set) var loading = false
-    var query = "" {
-        didSet { if oldValue != query { resetListing() } }
-    }
-    var issue: String?
-    private var revision = 0
-    private let pageSize = 75
-
-    private func resetListing() {
-        revision += 1
-        held = []
-        listed = 0
-        nextOffset = 0
-        hasMore = false
-        loading = true
-    }
-
-    func load(_ core: Core, more: Bool = false) async {
-        guard !more || (!loading && hasMore) else { return }
-        revision += 1
-        let request = revision
-        let context = listing
-        let target = more ? nextOffset + pageSize : max(nextOffset, pageSize)
-        var offset = more ? nextOffset : 0
-        var updated = more ? held : []
-        let began = leaving.begin()
-        var copies = Set(updated.map(MailCopy.init))
-        loading = true
-        defer { if request == revision { loading = false } }
-        do {
-            repeat {
-                let page = try await readPage(core, context, offset: offset, limit: target - offset)
-                guard request == revision, !Task.isCancelled else { return }
-                updated.append(contentsOf: page.rows.filter { copies.insert(MailCopy($0)).inserted })
-                offset += page.rows.count
-                let canContinue = page.more && !page.rows.isEmpty
-                if offset >= target || !canContinue {
-                    held = updated
-                    leaving.read(began: began)
-                    nextOffset = offset
-                    hasMore = canContinue
-                    listed = page.total
-                    return
-                }
-            } while true
-        } catch {
-            if request == revision && !Task.isCancelled { issue = mobileProblem(error) }
-        }
-    }
-
-    private func readPage(_ core: Core, _ context: Listing, offset: Int, limit: Int) async throws
-        -> (rows: [API.FolderRow], more: Bool, total: Int) {
-        if !context.term.isEmpty {
-            switch try await core.get(API.Get.Search.self, ["q": context.term, "scope": "all",
-                                                       "offset": String(offset), "limit": String(limit)]) {
-            case .searchPage(let page):
-                return (page.items.map(API.FolderRow.init), page.hasMore, offset + page.items.count)
-            case .nothingAsked: return ([], false, 0)
-            }
-        }
-        if let folder = context.folder {
-            let result = try await core.get(API.Get.Messages.self, ["account": folder.account, "folder": folder.name,
-                                                                    "offset": String(offset), "limit": String(limit)])
-            guard case .folderListing(let page) = result else { return ([], false, 0) }
-            return (page.items, page.hasMore, page.total)
-        }
-        let page = try await core.get(API.Get.Inboxes.self, ["offset": String(offset), "limit": String(limit)])
-        return (page.items, page.hasMore, page.total)
-    }
-
-    func markedRead(_ copy: MailCopy) {
-        if let index = held.firstIndex(where: { MailCopy($0) == copy }) {
-            held[index].seen = true
-        }
-    }
-
-    /// `copies` leave the list at a person's click, before the server has answered.
-    func leave(_ copies: [MailCopy]) { leaving.leave(copies) }
-
-    /// The server answered: taken, they stay off until the list is read again; refused, they are back now.
-    func settle(_ copies: [MailCopy], took: Bool) { leaving.settle(copies, took: took) }
-
 }
 
 private enum MobileTab: Hashable { case inbox, brief, accounts }
@@ -168,8 +61,6 @@ struct MobileMail: View {
     private let store = MobileMailStore.shared
     @State private var mailbox = MobileMailbox()
     @State private var tab = MobileTab.inbox
-    @State private var selected: MailCopy?
-    @State private var path: [MailCopy] = []
     @FocusState private var searchFocused: Bool
     @Environment(\.horizontalSizeClass) private var sizeClass
     private struct ComposeDestination: Identifiable {
@@ -179,8 +70,8 @@ struct MobileMail: View {
     }
     @State private var composing: ComposeDestination?
     @State private var choosingMailbox = false
-    @State private var moving: API.FolderRow?
-    @State private var deleting: API.FolderRow?
+    @State private var moving: MessageRow?
+    @State private var deleting: MessageRow?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
@@ -191,8 +82,7 @@ struct MobileMail: View {
                     Tab("Inbox", systemImage: "tray", value: MobileTab.inbox) { inbox(core) }
                     Tab("Brief", systemImage: "sun.horizon", value: MobileTab.brief) {
                         MobileBrief(core: core) { source in
-                            selected = source
-                            path = [source]
+                            mailbox.selection.copy = source
                             tab = .inbox
                         }
                     }
@@ -201,17 +91,14 @@ struct MobileMail: View {
                     }
                 }
                 .sheet(item: $composing) { destination in
-                    MobileCompose(core: core, accounts: store.accounts, reply: destination.original, mode: destination.mode) {
-                        store.notice = .init("Message queued")
-                    }
+                    MobileCompose(core: core, accounts: store.accounts, reply: destination.original,
+                                  mode: destination.mode) { mailbox.notice = MobileNotice("Message queued") }
                 }
-                .task { await refreshAccounts(core) }
-                .onChange(of: store.mailRevision) { Task { await mailbox.load(core) } }
-                .onChange(of: store.accounts.map(\.email)) { _, addresses in
-                    if let folder = mailbox.folder, !addresses.contains(folder.account) { mailbox.folder = nil }
-                    if let selected, !addresses.contains(selected.account) { self.selected = nil }
-                    path.removeAll { !addresses.contains($0.account) }
+                .task {
+                    store.tell(mailbox)
+                    await refreshAccounts(core)
                 }
+                .onChange(of: store.accounts.compactMap(\.email)) { _, addresses in mailbox.keep(to: addresses) }
                 .onChange(of: phase) { _, next in
                     if next == .active { core.woke(); Task { await refresh(core) } }
                 }
@@ -233,7 +120,7 @@ struct MobileMail: View {
     private func inbox(_ core: Core) -> some View {
         Group {
             if sizeClass != .regular {
-                NavigationStack(path: $path) {
+                NavigationStack(path: $mailbox.path) {
                     messageList(core)
                         .navigationDestination(for: MailCopy.self) { copy in reader(core, copy) }
                 }
@@ -243,7 +130,7 @@ struct MobileMail: View {
                 } detail: {
                     // A stack of its own for each message: what was opened from one (its formatted view) goes with
                     // it when another is chosen, and has a back button to the message it came from.
-                    if let selected { NavigationStack { reader(core, selected) }.id(selected) }
+                    if let open = mailbox.selection.copy { NavigationStack { reader(core, open) }.id(open) }
                     else {
                         ContentUnavailableView("Select a message", systemImage: "envelope.open",
                                                description: Text("Choose an email from your inbox to read it here."))
@@ -253,36 +140,24 @@ struct MobileMail: View {
             }
         }
         .sheet(isPresented: $choosingMailbox) {
-            MobileFolders(core: core, accounts: store.accounts, current: mailbox.folder, open: { source in
+            MobileFolders(core: core, accounts: store.accounts, current: mailbox.place, open: { source in
                 choosingMailbox = false
-                selected = source
-                path = [source]
-            }) { folder in
-                mailbox.folder = folder
-                mailbox.query = ""
-                selected = nil
-                path = []
-            }
+                mailbox.selection.copy = source
+            }) { mailbox.go(to: $0) }
         }
         .sheet(isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } })) {
             if let row = moving {
-                MobileMove(core: core, row: row) { folder in
-                    let id = UUID()
-                    let moved = try await core.post(API.Post.Move.self, API.MoveToBody(folder: row.folder, key: row.key,
-                        mutationId: id.uuidString, to: folder, uid: row.uid, undoGroup: id.uuidString))
-                    if selected == MailCopy(row) { selected = nil }
-                    store.notice = .init("Moved to " + folder, id: id, subject: row.subject, undoable: moved.undoable)
-                    await mailbox.load(core)
-                }
+                MobileMove(core: core, row: row) { folder in try await mailbox.move(row, to: folder) }
             }
         }
-        .confirmationDialog("Move this message to Trash?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+        .confirmationDialog("Move this message to Trash?",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { row in
-            Button("Move to Trash", role: .destructive) { Task { await file(row, core: core, trash: true) } }
+            Button("Move to Trash", role: .destructive) { Task { await mailbox.file(.trash, row) } }
             Button("Cancel", role: .cancel) {}
         } message: { Text($0.subject) }
         .safeAreaInset(edge: .bottom) {
-            if let notice = store.notice {
+            if let notice = mailbox.notice {
                 HStack {
                     Image(systemName: notice.refused ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .foregroundStyle(notice.refused ? .orange : .green)
@@ -293,86 +168,60 @@ struct MobileMail: View {
                         }
                     }
                     Spacer()
-                    if notice.undoable {
-                        Button("Undo") { Task { await undoFiling(notice, core: core) } }
-                            .disabled(store.filing)
+                    if notice.undo != nil {
+                        Button("Undo") { Task { await mailbox.undo(notice) } }
                     }
                     Button("Dismiss", systemImage: "xmark") {
-                        if store.notice?.id == notice.id { store.notice = nil }
+                        if mailbox.notice == notice { mailbox.notice = nil }
                     }.labelStyle(.iconOnly)
                 }
                 .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
                 .padding(.horizontal).padding(.bottom, 4)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: store.notice)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: mailbox.notice)
     }
 
     private func reader(_ core: Core, _ copy: MailCopy) -> some View {
-        MobileReader(core: core, copy: copy, markedRead: mailbox.markedRead) { message, mode in composing = ComposeDestination(original: message, mode: mode) }
-            .id(copy)
+        MobileReader(core: core, copy: copy, read: { await mailbox.markOpenedRead(copy) }) { message, mode in
+            composing = ComposeDestination(original: message, mode: mode)
+        }
+        .id(copy)
     }
 
     private func messageList(_ core: Core) -> some View {
-        List {
-            if !mailbox.rows.isEmpty {
+        let mine = SendGuard.mineSet(store.accounts.compactMap(\.email))
+        return List {
+            if let list = mailbox.list, list.watchedTotal > 0 {
                 Section {
-                    ForEach(mailbox.rows, id: \.copy) { row in
-                        let copy = MailCopy(row)
-                        Button {
-                            searchFocused = false
-                            if sizeClass == .regular { selected = copy }
-                            else { path = [copy] }
-                        } label: {
-                            HStack(spacing: 8) {
-                                MobileMailRow(row: row)
-                                if sizeClass != .regular {
-                                    Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
-                                        .foregroundStyle(.tertiary).accessibilityHidden(true)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected == copy && sizeClass == .regular ? .isSelected : [])
-                        .listRowBackground(selected == copy && sizeClass == .regular ? Color.accentColor.opacity(0.10) : nil)
-                            .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                                Button(row.seen ? "Mark unread" : "Mark read", systemImage: row.seen ? "envelope.badge" : "envelope.open") {
-                                    Task { await flag(row, .seen, on: !row.seen, core: core) }
-                                }.tint(.blue)
-                                Button(row.flagged ? "Unstar" : "Star", systemImage: row.flagged ? "star.slash" : "star") {
-                                    Task { await flag(row, .flagged, on: !row.flagged, core: core) }
-                                }.tint(.orange)
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button("Archive", systemImage: "archivebox") { Task { await file(row, core: core, trash: false) } }
-                                    .tint(.indigo).disabled(store.filing)
-                                Button("Move", systemImage: "folder") { moving = row }.tint(.teal)
-                                Button("Trash", systemImage: "trash", role: .destructive) { deleting = row }
-                                    .disabled(store.filing)
-                            }
-                    }
-                    if mailbox.hasMore {
-                        Button("Load More Messages") { Task { await mailbox.load(core, more: true) } }
-                            .disabled(mailbox.loading)
+                    if let problem = list.problem { MobileListProblem(problem: problem, list: list) }
+                    // A row's number in the list is all that names it: one the window doesn't hold has nothing else
+                    // yet.
+                    ForEach(0..<list.watchedTotal, id: \.self) { position in
+                        MobileMailLine(mailbox: mailbox, list: list, position: position, mine: mine,
+                                       beside: sizeClass == .regular, chosen: { searchFocused = false },
+                                       move: { moving = $0 }, delete: { deleting = $0 })
                     }
                 } header: {
                     if mailbox.query.isEmpty {
-                        MobileMailboxHeading(account: mailbox.folder?.account, accounts: store.accounts.count, messages: mailbox.total)
+                        MobileMailboxHeading(account: mailbox.place.account, accounts: store.accounts.count,
+                                             messages: list.watchedTotal)
                             .textCase(nil).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
                     }
                 }
             }
         }
+        // Another list begins at its top.
+        .id(mailbox.list?.list)
         .listStyle(.plain)
-        .overlay { emptyInbox }
-        .navigationTitle(mailbox.folder?.title ?? "Inbox")
+        .overlay { emptyList }
+        .navigationTitle(mailbox.place.title())
         .navigationSplitViewColumnWidth(min: 310, ideal: 380, max: 500)
         .searchable(text: $mailbox.query, prompt: "Search mail")
         .searchFocused($searchFocused)
-        .task(id: mailbox.listing) {
-            if !mailbox.query.isEmpty { try? await Task.sleep(for: .milliseconds(220)) }
-            if !Task.isCancelled { await mailbox.load(core) }
+        .task(id: mailbox.wanted) {
+            if !mailbox.query.isEmpty { try? await AppSeams.clock.sleep(for: .milliseconds(220)) }
+            if !Task.isCancelled { mailbox.show(core) }
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -386,85 +235,140 @@ struct MobileMail: View {
         .refreshable { core.woke(); await refresh(core) }
     }
 
-    @ViewBuilder private var emptyInbox: some View {
-        if mailbox.rows.isEmpty {
-            if mailbox.loading { ProgressView() }
-            else if !mailbox.query.isEmpty { ContentUnavailableView.search(text: mailbox.query) }
-            else if store.accounts.isEmpty {
+    /// What stands where the rows would, with none to show.
+    @ViewBuilder private var emptyList: some View {
+        if let list = mailbox.list, list.watchedTotal == 0 {
+            if mailbox.isBehind {
+                ProgressView()
+            } else if let problem = list.problem {
+                ContentUnavailableView {
+                    Label("Couldn’t load messages", systemImage: "tray")
+                } description: { Text(problem) } actions: { MobileRetry(list: list) }
+            } else if list.firstRowsAt == nil {
+                ProgressView()
+            } else if case .search(let words, _, _, _) = list.list {
+                ContentUnavailableView.search(text: words)
+            } else if store.accounts.isEmpty {
                 ContentUnavailableView {
                     Label("Your inbox starts here", systemImage: "tray")
                 } description: { Text("Connect a mail account to read and reply from MailMind.") } actions: {
                     Button("View Accounts") { tab = .accounts }.buttonStyle(.glassProminent)
                 }
+            } else if list.facts.sync == .syncing {
+                ProgressView("Reading this folder for the first time")
+            } else if list.facts.sync == .failed {
+                ContentUnavailableView {
+                    Label("Couldn’t sync this folder", systemImage: "tray")
+                } actions: { MobileRetry(list: list) }
             } else {
-                ContentUnavailableView("No messages here", systemImage: "tray", description: Text("Pull down to check for mail."))
+                ContentUnavailableView("No messages here", systemImage: "tray",
+                                       description: Text("Pull down to check for mail."))
             }
         }
     }
 
     private func refreshAccounts(_ core: Core) async {
         do { try await store.reloadAccounts(core) }
-        catch { if !Task.isCancelled { mailbox.issue = mobileProblem(error) } }
+        catch { if !Task.isCancelled { mailbox.issue = said(error) } }
     }
 
+    /// Read the accounts and the list on screen again, its folder with it, until both have been.
     private func refresh(_ core: Core) async {
         await refreshAccounts(core)
-        await mailbox.load(core)
+        await mailbox.list?.reread()
     }
 
     private func compose() { composing = ComposeDestination(original: nil) }
+}
 
-    private func flag(_ row: API.FolderRow, _ flag: API.FlagName, on: Bool, core: Core) async {
-        do {
-            _ = try await core.post(API.Post.Flag.self, .init(flag: flag, folder: row.folder, key: row.key,
-                                                            mutationId: UUID().uuidString, on: on, uid: row.uid))
-            await mailbox.load(core)
-        } catch { mailbox.issue = mobileProblem(error) }
-    }
+/// One line of the list: the message there, or its shape until the core has sent it. It reads its own row, so a batch
+/// draws the lines on screen again and never the list around them.
+private struct MobileMailLine: View {
+    let mailbox: MobileMailbox
+    let list: MailListModel
+    let position: Int
+    /// Your addresses: your own mail is named by whom it went to.
+    let mine: Set<String>
+    /// The message open stands beside the list, as on an iPad.
+    let beside: Bool
+    let chosen: () -> Void
+    let move: (MessageRow) -> Void
+    let delete: (MessageRow) -> Void
 
-    /// The row leaves the list, and the message the reader beside it, at the click, as the Mac's File does: the
-    /// server's answer can take seconds. A refusal brings both back.
-    private func file(_ row: API.FolderRow, core: Core, trash: Bool) async {
-        guard !store.filing else { return }
-        store.filing = true
-        store.notice = nil
-        defer { store.filing = false }
-        let id = UUID()
-        let copy = MailCopy(row)
-        let wasOpen = selected == copy
-        mailbox.leave([copy])
-        if wasOpen { selected = nil }
-        do {
-            let body = API.MoveBody(folder: row.folder, key: row.key, mutationId: id.uuidString,
-                                    uid: row.uid, undoGroup: id.uuidString)
-            let done = trash ? try await core.post(API.Post.Trash.self, body) : try await core.post(API.Post.Archive.self, body)
-            mailbox.settle([copy], took: true)
-            let subject = row.subject.isEmpty ? String(localized: "No subject") : row.subject
-            store.notice = .init(done.msg.localizedCapitalized, id: id, subject: subject, undoable: done.undoable)
-        } catch {
-            mailbox.settle([copy], took: false)
-            // Back where it was, unless another message was opened meanwhile.
-            if wasOpen, selected == nil { selected = copy }
-            mailbox.issue = mobileProblem(error)
+    var body: some View {
+        let row = list.watchedRow(at: position), copy = row.map(MailCopy.init)
+        let open = beside && copy != nil && copy == mailbox.selection.copy
+        Button {
+            chosen()
+            mailbox.selection.copy = copy
+        } label: {
+            HStack(spacing: 8) {
+                MobileMailRow(row: row, named: row.map { RowWords.who($0, mine: mine) },
+                              when: row.map { mailbox.when($0) } ?? "", saysWhy: mailbox.saysWhy)
+                if !beside {
+                    Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary).accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
         }
-        await mailbox.load(core)
+        .buttonStyle(.plain)
+        .disabled(row == nil)
+        .accessibilityHidden(row == nil)
+        .accessibilityAddTraits(open ? .isSelected : [])
+        .listRowBackground(open ? Color.accentColor.opacity(0.10) : nil)
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            if let row {
+                Button(row.unread ? "Mark read" : "Mark unread",
+                       systemImage: row.unread ? "envelope.open" : "envelope.badge") {
+                    Task { await mailbox.flag(row, .seen, on: row.unread) }
+                }.tint(.blue)
+                Button(row.flagged ? "Unstar" : "Star", systemImage: row.flagged ? "star.slash" : "star") {
+                    Task { await mailbox.flag(row, .flagged, on: !row.flagged) }
+                }.tint(.orange)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if let row {
+                Button("Archive", systemImage: "archivebox") { Task { await mailbox.file(.archive, row) } }.tint(.indigo)
+                Button("Move", systemImage: "folder") { move(row) }.tint(.teal)
+                Button("Trash", systemImage: "trash", role: .destructive) { delete(row) }
+            }
+        }
+        .onAppear { list.appeared(position) }
     }
+}
 
-    private func undoFiling(_ notice: MobileMailStore.Notice, core: Core) async {
-        guard notice.undoable, store.notice?.id == notice.id, !store.filing else { return }
-        store.filing = true
-        store.notice = nil
-        defer { store.filing = false }
-        do {
-            _ = try await core.post(API.Post.Undo.self, .init(group: notice.id.uuidString))
-            store.notice = .init("Move undone")
-            await mailbox.load(core)
-        } catch let problem as Problem where problem.more["empty"] == .bool(true) {
-            mailbox.issue = "This move is no longer available to undo."
-        } catch {
-            // The core keeps failed reversals for another try under the same ID.
-            if store.notice == nil { store.notice = notice }
-            mailbox.issue = mobileProblem(error)
+/// Try Again, under a list that couldn't be read: it turns in place until the list has been read again.
+private struct MobileRetry: View {
+    let list: MailListModel
+    @State private var trying = false
+
+    var body: some View {
+        if trying {
+            ProgressView()
+        } else {
+            Button("Try Again") {
+                trying = true
+                Task {
+                    await list.reread()
+                    trying = false
+                }
+            }
+        }
+    }
+}
+
+/// Said over a list whose rows are shown as they last came, where it couldn't be read since.
+private struct MobileListProblem: View {
+    let problem: String
+    let list: MailListModel
+
+    var body: some View {
+        HStack {
+            Text(problem).font(.footnote).foregroundStyle(.secondary)
+            Spacer()
+            MobileRetry(list: list).font(.footnote)
         }
     }
 }
@@ -509,33 +413,54 @@ struct MobileAvatar: View {
     }
 }
 
+/// A message as a line of the list shows it, or with none come yet its shape, in the height most lines take.
 private struct MobileMailRow: View {
-    let row: API.FolderRow
+    let row: MessageRow?
+    /// Whom it names: who sent it, or whom your own went to.
+    let named: RowWords.Who?
+    let when: String
+    /// `when` says why the message is in the list, on a line of its own.
+    let saysWhy: Bool
     @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         HStack(alignment: .top, spacing: 11) {
-            if !type.isAccessibilitySize { MobileAvatar(name: row.fromName, address: row.fromAddr) }
+            if !type.isAccessibilitySize { MobileAvatar(name: named?.avatarName, address: named?.avatarAddress) }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
-                    if !row.seen { Circle().fill(.tint).frame(width: 7, height: 7).accessibilityLabel("Unread") }
-                    Text(row.sender).font(.headline).foregroundStyle(.primary).lineLimit(1)
+                    if row?.unread == true {
+                        Circle().fill(.tint).frame(width: 7, height: 7).accessibilityLabel("Unread")
+                    }
+                    Text(named?.name ?? "Sender’s name").font(.headline).foregroundStyle(.primary).lineLimit(1)
                     Spacer(minLength: 4)
-                    if row.flagged { Image(systemName: "flag.fill").foregroundStyle(.orange).accessibilityLabel("Flagged") }
-                    if row.hasAttach { Image(systemName: "paperclip").accessibilityLabel("Attachment") }
-                    Text(row.ts.map { RowDate.text(Int64($0)) } ?? row.when).lineLimit(1)
-                        .layoutPriority(1)
+                    if row?.flagged == true {
+                        Image(systemName: "flag.fill").foregroundStyle(.orange).accessibilityLabel("Flagged")
+                    }
+                    if row?.attachment == true { Image(systemName: "paperclip").accessibilityLabel("Attachment") }
+                    if !saysWhy { Text(when).lineLimit(1).layoutPriority(1) }
                 }
                 .font(.caption).foregroundStyle(.secondary)
-                Text(row.subject.isEmpty ? "No subject" : row.subject)
-                    .font(.subheadline.weight(row.seen ? .regular : .semibold)).lineLimit(type.isAccessibilitySize ? nil : 2)
-                if !row.snippet.isEmpty {
-                    Text(row.snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? 3 : 2)
+                if saysWhy {
+                    Text(row == nil ? "Why it is here" : when)
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? nil : 1)
+                }
+                Text(subject).font(.subheadline.weight(row?.unread == true ? .semibold : .regular))
+                    .lineLimit(type.isAccessibilitySize ? nil : 2)
+                if !snippet.isEmpty {
+                    Text(snippet).font(.subheadline).foregroundStyle(.secondary)
+                        .lineLimit(type.isAccessibilitySize ? 3 : 2)
                 }
             }
         }
+        .redacted(reason: row == nil ? .placeholder : [])
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
     }
+
+    private var subject: String {
+        guard let row else { return "What the message is about" }
+        return row.subject.isEmpty ? "No subject" : row.subject
+    }
+    private var snippet: String { row?.snippet ?? "The first words of the message, which run over to a second line" }
 }
 #endif

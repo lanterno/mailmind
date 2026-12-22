@@ -50,7 +50,7 @@ struct MobileBrief: View {
                                 Text("Upcoming").font(.title3.weight(.semibold))
                                 ForEach(Array(upcoming.enumerated()), id: \.offset) { _, event in
                                     Button {
-                                        open(.named(key: event.key, folder: event.folder, uid: event.uid, account: event.account))
+                                        open(MailCopy(event))
                                     } label: {
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text(event.summary).font(.headline)
@@ -167,6 +167,8 @@ struct MobileBrief: View {
     private func messages(_ items: [API.DigestItem]) -> some View {
         let needs = items.filter(\.needsYou)
         let shown = needs.isEmpty ? items : needs
+        // Your own mail is named by whom it went to, as the list's rows name it.
+        let mine = SendGuard.mineSet((digest?.sendAccounts ?? []) + (digest?.accounts ?? []))
         return VStack(alignment: .leading, spacing: 10) {
             Text(needs.isEmpty ? "Recent mail" : "Needs your attention")
                 .font(.title3.weight(.semibold))
@@ -179,11 +181,11 @@ struct MobileBrief: View {
                     ForEach(Array(shown.prefix(12).enumerated()), id: \.element) { index, item in
                         if index > 0 { Divider().padding(.leading, 16) }
                         Button {
-                            open(MailCopy(key: item.key, folder: item.folder, uid: item.uid, account: item.account))
+                            open(MailCopy(item))
                         } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text(item.fromName ?? item.fromAddr ?? item.account)
+                                    Text(RowWords.named(item, mine: mine))
                                         .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                                     Text(item.subject.isEmpty ? String(localized: "(no subject)") : item.subject)
                                         .font(.headline).foregroundStyle(.primary).lineLimit(2)
@@ -262,7 +264,7 @@ private struct MobileAsk: View {
                 Section("Answer") { Text(answer.answer).textSelection(.enabled) }
                 Section("Sources") {
                     ForEach(Array(answer.sources.enumerated()), id: \.offset) { _, source in
-                        Button(source.subject) { open(.named(key: source.key, folder: source.folder, uid: source.uid, account: source.account)) }
+                        Button(source.subject) { open(MailCopy(source)) }
                     }
                 }
             case nil: EmptyView()
@@ -369,7 +371,7 @@ private struct MobileDesk: View {
     }
     @ViewBuilder private func reviewSource(_ name: String, account: String, folder: String?, key: Int?, uid: Int?) -> some View {
         if let key, let folder, let uid {
-            Button(name) { open(.named(key: key, folder: folder, uid: uid, account: account)) }
+            Button(name) { open(MailCopy(key: key, folder: folder, uid: uid, account: account)) }
         } else {
             Text(name)
         }

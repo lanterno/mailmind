@@ -37,7 +37,7 @@ struct MailboxColumn: View {
         } else if let lane = mailbox.lane {
             LaneColumn(mailbox: mailbox, model: lane)
         } else if let list = app.list {
-            MailboxTable(list: list, mailbox: mailbox, chosen: mailbox.marked,
+            MailboxTable(list: list, mailbox: mailbox, chosen: mailbox.marks,
                          showsAccount: app.listed?.showsAccount ?? true)
                 .id(ObjectIdentifier(list))
         } else {

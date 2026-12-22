@@ -11,7 +11,7 @@ struct MailboxRowsTable: NSViewRepresentable {
     let mailbox: Mailbox
     /// The rows chosen as the mailbox holds them: the table follows a choice made elsewhere (a key, the palette, a verb
     /// moving on to the next row).
-    let chosen: [MailCopy]
+    let chosen: Set<MailCopy>
     /// The row the keyboard is on while rows are marked: the message open beside them. Nil while none are marked.
     var cursor: MailCopy?
     /// Whether each row says its account to VoiceOver: everywhere but one account's own folder.
@@ -89,6 +89,8 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
     private var day: Date?
     /// The clock the heads are worked out by; a test sets its own.
     var clock: () -> Date = { AppSeams.clock.now }
+    /// The keys held as rows are chosen; a test says its own.
+    var held: @MainActor () -> NSEvent.ModifierFlags = { NSApp?.currentEvent?.modifierFlags ?? [] }
     /// Whether the list stood at its top as it last settled, its height then, whether its height has changed since,
     /// and whether it settles at the end of this turn (`keepAtTop`).
     private var stoodAtTop = true
@@ -105,7 +107,7 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
     /// chooser it opens hangs from it and not from the pane's Snooze, which is the open message's. A row's clock
     /// is where h hangs it too for rows the pane doesn't show (`MeadowAnchors.snooze(for:open:)`).
     weak var anchors: MeadowAnchors? {
-        didSet { anchors?.rowClock = { [weak self] copy in self?.clockFrame(of: copy) } }
+        didSet { anchors?.rowClock = { [weak self] copies in self?.clockFrame(ofFirst: copies) } }
     }
     /// The name a row's clock is remembered under while its chooser is open.
     static let rowSnooze = "snooze-row"
@@ -244,7 +246,7 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
         briefChosen = chosen
         if had != (line != nil) {
             table.reloadData()
-            follow(mailbox?.marked ?? [], scroll: false)
+            follow(mailbox?.marks ?? [], scroll: false)
         } else if changed, line != nil {
             // Who needs you may now take one line, or two.
             if briefHeight != height { keepingPlace { table.noteHeightOfRows(withIndexesChanged: [0]) } }
@@ -343,7 +345,7 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
         redraw(rows: IndexSet(reshown.map { row(at: $0) }))
         // New mail above the rows chosen moves them: keep the rows, not the positions.
         mailbox?.goOnWithConversation()
-        let chosen = mailbox?.marked ?? []
+        let chosen = mailbox?.marks ?? []
         follow(chosen, scroll: false)
         if !firstRowsShown { showChosen(chosen) }
         table.rowsShown()
@@ -355,9 +357,9 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
     /// A list opened with a row chosen in its first rows (Esc out of a search, back to its Inbox with the message still
     /// open) scrolls to that row, once, as they come: a row further down, chosen later, never pulls the list away
     /// from where a person scrolled it.
-    private func showChosen(_ chosen: [MailCopy]) {
+    private func showChosen(_ chosen: Set<MailCopy>) {
         firstRowsShown = true
-        guard chosen.count == 1, let position = list.position(of: chosen[0]) else { return }
+        guard chosen.count == 1, let position = list.positions(of: chosen).values.first else { return }
         table.scrollRowToVisible(row(at: position))
     }
 
@@ -383,7 +385,7 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
             gistWidths = Array(repeating: 0, count: list.total)
         }
         if position < shapes.count, let known = RowShape(packed: shapes[position]) { return known }
-        guard let row = list.copy(at: position) else { return .waiting }
+        guard let row = list.row(at: position) else { return .waiting }
         let (shape, gistWidth) = RowShape.of(row, head: head(at: position, row) != nil, rowWidth: rowWidth)
         if position < shapes.count {
             shapes[position] = shape.packed
@@ -420,9 +422,9 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
         keepingPlace { table.noteHeightOfRows(withIndexesChanged: changed) }
     }
 
-    private func head(at position: Int, _ row: API.FolderRow) -> String? {
+    private func head(at position: Int, _ row: MessageRow) -> String? {
         guard sections else { return nil }
-        return DayGroup.head(row, after: position == 0 ? .none : .some(list.copy(at: position - 1)), now: now)
+        return DayGroup.head(row, after: position == 0 ? .none : .some(list.row(at: position - 1)), now: now)
     }
 
     func redrawShown() {
@@ -438,7 +440,7 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
 
     private func show(_ view: Any?, row: Int) {
         if let cell = view as? MailRowCell, let position = position(row) {
-            var mail = list.copy(at: position)
+            var mail = list.row(at: position)
             let role = mail.flatMap { mail in
                 mailbox?.folders(of: mail.account).first { $0.name == mail.folder }?.role
             }
@@ -452,24 +454,20 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
         }
     }
 
-    /// Show `copies` chosen, where their rows are held, and scroll the first into view.
-    func follow(_ copies: [MailCopy], scroll: Bool = true) {
-        var rows = IndexSet()
-        for copy in copies {
-            if let position = list.position(of: copy) { rows.insert(row(at: position)) }
-        }
-        let current = table.selectedRowIndexes
-        // Rows chosen that aren't held stay chosen while the list hasn't moved.
-        let keep = current.filter { row in
-            position(row).map { list.copy(at: $0) == nil } ?? false && !(mailbox?.unheld.isEmpty ?? true)
-        }
-        rows.formUnion(IndexSet(keep))
-        guard rows != current else { return refreshStates() }
+    /// Show `chosen` as chosen where their rows are held, with the rows still being read to be among them, and scroll
+    /// one alone into view.
+    func follow(_ chosen: Set<MailCopy>, scroll: Bool = true) {
+        var rows = mailbox?.unheld ?? []
+        rows.formUnion(IndexSet(list.positions(of: chosen).values))
+        rows.shift(startingAt: 0, by: lead)
+        // A list that shrank meanwhile has none at the places past its end.
+        if let last = rows.last, last >= table.numberOfRows { rows.remove(integersIn: table.numberOfRows...last) }
+        guard rows != table.selectedRowIndexes else { return refreshStates() }
         following = true
         table.selectRowIndexes(rows, byExtendingSelection: false)
         following = false
         refreshStates()
-        if scroll, let first = rows.first, copies.count == 1 { table.scrollRowToVisible(first) }
+        if scroll, let first = rows.first, rows.count == 1 { table.scrollRowToVisible(first) }
     }
 
     /// Show `copy` as the row the keyboard is on while rows are marked, and scroll it into view as j and k move it.
@@ -529,12 +527,12 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
 
     /// A row's own button or its check box, pressed.
     func press(_ target: RowTarget, row: Int) {
-        guard let mailbox, let position = position(row), let mail = list.copy(at: position) else { return }
+        guard let mailbox, let position = position(row), let mail = list.row(at: position) else { return }
         switch target {
         case .check:
             // As x marks the row open, and the table shows the marks the mailbox now holds.
             mailbox.toggleMark(mail)
-            follow(mailbox.marked, scroll: false)
+            follow(mailbox.marks, scroll: false)
         case .act(.file): mailbox.file(.archive, rows: [mail])
         case .act(.delete): mailbox.file(.trash, rows: [mail])
         case .act(.snooze):
@@ -544,10 +542,10 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
         }
     }
 
-    /// Where the clock of `copy`'s row stands in the window, while the list shows that row.
-    func clockFrame(of copy: MailCopy) -> CGRect? {
-        guard let position = list.position(of: copy) else { return nil }
-        return clockFrame(row: row(at: position))
+    /// Where the clock of the first of `copies`' rows that the list shows stands in the window.
+    private func clockFrame(ofFirst copies: [MailCopy]) -> CGRect? {
+        let positions = list.positions(of: Set(copies)).values.sorted()
+        return positions.lazy.compactMap { self.clockFrame(row: self.row(at: $0)) }.first
     }
 
     /// Where a row's clock stands in the window, top left first, as SwiftUI's global space has it.
@@ -560,10 +558,12 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
     }
 
     /// Esc with several rows chosen: only the one chosen last stays chosen, and opens, so j and k go on from it. One
-    /// row marked alone is chosen alone the same way.
+    /// row marked alone is chosen alone the same way. The table shows only the marks whose rows are held: with others,
+    /// which was the last isn't known, and the marks go.
     func keepLastChosen() {
         let last = table.selectedRow
-        guard last >= 0, let position = position(last), let mail = list.copy(at: position) else {
+        guard last >= 0, table.selectedRowIndexes.count == mailbox?.marks.count, let position = position(last),
+              let mail = list.row(at: position) else {
             mailbox?.clearMarks()
             return
         }
@@ -627,11 +627,17 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
         // Once the mailbox holds the choice, which says whether the rows are marks.
         defer { refreshStates() }
         guard !following, let mailbox else { return }
-        var rows: [API.FolderRow] = []
+        var rows: [MessageRow] = []
         var unheld = IndexSet()
         for row in table.selectedRowIndexes {
             guard let position = position(row) else { continue }
-            if let mail = list.copy(at: position) { rows.append(mail) } else { unheld.insert(position) }
+            if let mail = list.row(at: position) { rows.append(mail) } else { unheld.insert(position) }
+        }
+        // The table knows a choice only among the rows held: ⌘ adds a row to the marks or takes one off, and those
+        // scrolled away stay.
+        if mailbox.marking, held().contains(.command) {
+            let shown = list.positions(of: mailbox.marks)
+            rows += mailbox.chosenRows.filter { shown[MailCopy($0)] == nil }
         }
         mailbox.chose(rows, unheld: unheld)
     }
@@ -640,11 +646,11 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
     /// delete from the right.
     func tableView(_ tableView: NSTableView, rowActionsForRow row: Int,
                    edge: NSTableView.RowActionEdge) -> [NSTableViewRowAction] {
-        guard let mailbox, let position = position(row), let mail = list.copy(at: position) else { return [] }
+        guard let mailbox, let position = position(row), let mail = list.row(at: position) else { return [] }
         if edge == .leading {
-            let title = mail.seen ? String(localized: "Unread") : String(localized: "Read")
+            let title = mail.unread ? String(localized: "Read") : String(localized: "Unread")
             let read = NSTableViewRowAction(style: .regular, title: title) { _, _ in
-                mailbox.setSeen(!mail.seen, rows: [mail])
+                mailbox.setSeen(mail.unread, rows: [mail])
             }
             read.backgroundColor = look.inks.primary
             return [read]
@@ -666,7 +672,7 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
     }
 
     func openWindow(row: Int) {
-        guard row >= 0, let position = position(row), let mail = list.copy(at: position) else { return }
+        guard row >= 0, let position = position(row), let mail = list.row(at: position) else { return }
         mailbox?.opensWindow?(MailCopy(mail))
     }
 
@@ -675,7 +681,7 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
     /// A row dragged: the rows chosen when it is one of them, else it alone. The pasteboard holds each one's subject,
     /// for another app; the mailbox holds the rows themselves, which the rail's folders move (`Mailbox.drop`).
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
-        guard let position = position(row), let mail = list.copy(at: position) else { return nil }
+        guard let position = position(row), let mail = list.row(at: position) else { return nil }
         let item = NSPasteboardItem()
         item.setString(mail.subject, forType: .string)
         return item
@@ -684,7 +690,15 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession,
                    willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet)
     {
-        mailbox?.dragging = rowIndexes.compactMap { position($0).flatMap { list.copy(at: $0) } }
+        mailbox?.dragging = dragged(rowIndexes)
+    }
+
+    /// The rows a drag of these takes: every one marked where the row dragged is one of them, those scrolled away too,
+    /// as its menu acts on them.
+    func dragged(_ rowIndexes: IndexSet) -> [MessageRow] {
+        let first = rowIndexes.lazy.compactMap { self.position($0).flatMap { self.list.row(at: $0) } }.first
+        guard let mailbox, let first else { return [] }
+        return RowMenu.rows(for: mailbox, clicked: first)
     }
 
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint,
@@ -701,14 +715,14 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
         guard clicked >= 0, let position = position(clicked), let mailbox else { return }
         // A row's menu acts on it (`RowMenu.rows`) and chooses nothing: the marks, the rows chosen and the message
         // open stay as they were, as a right-click leaves them in Mail.
-        for item in RowMenu.items(for: mailbox, clicked: list.copy(at: position)) { menu.addItem(item) }
+        for item in RowMenu.items(for: mailbox, clicked: list.row(at: position)) { menu.addItem(item) }
     }
 }
 
 extension Mailbox {
     /// Put rows back in their account's Inbox: out of Trash, or out of Archive (`.row-acts`' restore). `given` are a
     /// row's own; with none, every row chosen, those whose pages aren't held too, as many as the bulk bar counts.
-    func restore(_ given: [API.FolderRow]? = nil) {
+    func restore(_ given: [MessageRow]? = nil) {
         Task {
             let rows = if let given { given } else { await targets(standing: false) }
             guard let first = rows.first else { return saysNothingChosen() }
@@ -938,7 +952,7 @@ final class MailboxTableView: NSTableView {
         // Any other key does nothing: no row is chosen by its letter, and the place stays.
         _ = RowKeys.run(lower, on: mailbox, chord: { chordAt = AppSeams.clock.now })
         // x marks here and now: the table shows the marks without waiting for the window to draw again.
-        if lower == "x" { controller?.follow(mailbox.marked, scroll: false) }
+        if lower == "x" { controller?.follow(mailbox.marks, scroll: false) }
     }
 
     /// Esc in the list, once nothing over it wants it: rows marked lose their marks, the message open beside them
@@ -948,7 +962,7 @@ final class MailboxTableView: NSTableView {
         if mailbox.marking {
             if mailbox.app?.selection.copy != nil || controller == nil {
                 mailbox.clearMarks()
-                controller?.follow(mailbox.marked, scroll: false)
+                controller?.follow(mailbox.marks, scroll: false)
             } else {
                 controller?.keepLastChosen()
             }
@@ -1177,35 +1191,33 @@ enum RowMenu {
     /// The rows a row's menu acts on: every row marked when the row clicked is one of them, else the row clicked
     /// alone, whatever is chosen or open. As the list holds them now: a mark since they were chosen changed their
     /// flags, and the words follow it.
-    static func rows(for mailbox: Mailbox, clicked: API.FolderRow?) -> [API.FolderRow] {
-        let marks = mailbox.marking ? mailbox.chosenRows : []
-        guard let clicked else { return mailbox.current(marks) }
-        let copy = MailCopy(clicked)
-        if marks.contains(where: { MailCopy($0) == copy }) { return mailbox.current(marks) }
-        return mailbox.current([clicked])
+    static func rows(for mailbox: Mailbox, clicked: MessageRow?) -> [MessageRow] {
+        let isMarked = clicked.map { mailbox.isMarked(MailCopy($0)) } ?? mailbox.marking
+        return mailbox.current(isMarked ? mailbox.chosenRows : clicked.map { [$0] } ?? [])
     }
 
-    static func items(for mailbox: Mailbox, clicked: API.FolderRow?) -> [NSMenuItem] {
+    static func items(for mailbox: Mailbox, clicked: MessageRow?) -> [NSMenuItem] {
         let rows = rows(for: mailbox, clicked: clicked)
         guard let first = rows.first else { return [] }
+        let given = mailbox.given(rows)
         var items: [NSMenuItem] = []
         if rows.count == 1, let open = mailbox.opensWindow {
             items += [Item(String(localized: "Open in New Window"), "macwindow") { open(MailCopy(first)) }, .separator()]
         }
         items += [
-            Item(String(localized: "Archive"), "archivebox") { mailbox.file(.archive, rows: rows) },
-            Item(String(localized: "Delete"), "trash") { mailbox.file(.trash, rows: rows) },
-            Item(String(localized: "Mark as Junk"), "xmark.bin") { mailbox.file(.junk, rows: rows) },
+            Item(String(localized: "Archive"), "archivebox") { mailbox.file(.archive, rows: given) },
+            Item(String(localized: "Delete"), "trash") { mailbox.file(.trash, rows: given) },
+            Item(String(localized: "Mark as Junk"), "xmark.bin") { mailbox.file(.junk, rows: given) },
         ]
         if Set(rows.map(\.account)).count == 1 {
             let from = Set(rows.map(\.folder))
-            let ask = MoveAsk(account: first.account, from: from.count == 1 ? first.folder : nil, rows: rows)
+            let ask = MoveAsk(account: first.account, from: from.count == 1 ? first.folder : nil, rows: given)
             let move = NSMenuItem(title: String(localized: "Move To"), action: nil, keyEquivalent: "")
             move.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
             let folders = NSMenu()
             for folder in mailbox.destinations(ask) {
                 folders.addItem(Item(Words.role(folder), nil) {
-                    Task { await mailbox.moveNow(to: folder.name, label: Words.role(folder), rows: rows) }
+                    Task { await mailbox.moveNow(to: folder.name, label: Words.role(folder), rows: given) }
                 })
             }
             // No separator before it: in this short menu it read as an empty item that can’t be chosen.
@@ -1214,19 +1226,20 @@ enum RowMenu {
             items.append(move)
         }
         items.append(.separator())
-        let anyUnread = rows.contains { !$0.seen }
+        let anyUnread = rows.contains(where: \.unread)
         items.append(Item(anyUnread ? String(localized: "Mark as Read") : String(localized: "Mark as Unread"),
-                          anyUnread ? "envelope.open" : "envelope.badge") { mailbox.setSeen(anyUnread, rows: rows) })
+                          anyUnread ? "envelope.open" : "envelope.badge") { mailbox.setSeen(anyUnread, rows: given) })
         let unstars = rows.count == 1 && first.flagged
         items.append(Item(unstars ? String(localized: "Unstar") : String(localized: "Star"), "star") {
-            mailbox.star(on: !unstars, rows: rows)
+            mailbox.star(on: !unstars, rows: given)
         })
         let others = mailbox.rowMenu.flatMap { $0(rows) }
         if !others.isEmpty {
             items.append(.separator())
             items += others
         }
-        if rows.count == 1, let address = first.fromAddr, !address.isEmpty {
+        let address = first.senderAddress
+        if rows.count == 1, !address.isEmpty {
             items.append(.separator())
             items.append(Item(String(localized: "About This Sender"), "person.crop.circle") { mailbox.contact = address })
             items.append(Item(String(localized: "Search Mail from This Sender"), "magnifyingglass") {

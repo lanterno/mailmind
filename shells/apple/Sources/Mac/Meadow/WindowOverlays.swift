@@ -431,8 +431,8 @@ struct PlacedToasts<Toasts: View>: View {
     }
 }
 
-/// The toasts at the window's foot (`.toasts`): a send's float and what writing says, what the mailbox, the status and
-/// the desk say for a moment, each with its Undo where it has one.
+/// The toasts at the window's foot (`.toasts`): a send's float and what writing says, and what the mailbox (the desk's
+/// words among its own) and the status say for a moment, each with its Undo where it has one.
 struct WindowToasts: View {
     @Environment(\.accessibilityReduceMotion) private var still
     let mailbox: Mailbox
@@ -454,14 +454,9 @@ struct WindowToasts: View {
                     .id(notice.id)
                     .transition(rise)
             }
-            if let desk {
-                DeskNoticeBanner(notices: desk.notices) { Task { await desk.undo() } }
-                    .transition(rise)
-            }
         }
         .animation(still ? nil : .easeOut(duration: 0.18), value: mailbox.toast)
         .animation(still ? nil : .easeOut(duration: 0.18), value: status.notice)
-        .animation(still ? nil : .easeOut(duration: 0.18), value: desk?.notices.shown)
         .animation(still ? nil : .easeOut(duration: 0.18), value: Composing.shared.float)
         .animation(still ? nil : .easeOut(duration: 0.18), value: Composing.shared.notice)
     }

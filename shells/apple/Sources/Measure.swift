@@ -22,7 +22,7 @@ final class Measure {
     /// about halves its speed; a person scrolling has it in front, where it is never napped.
     private var awake: (any NSObjectProtocol)?
 
-    func firstRowsShown(_ model: ListModel) async {
+    func firstRowsShown(_ model: MailListModel) async {
         guard let mode, !started, let shown = model.firstRowsAt else { return }
         started = true
         awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "measuring")
@@ -76,7 +76,7 @@ final class Measure {
         jumps.report("jumps")
         try? await Task.sleep(for: .seconds(1))
         emit("after_jumps_footprint_mb", Self.footprintMB())
-        emit("held_rows", Double(model.held.range.count))
+        emit("held_rows", Double(model.holding))
         await pause("done")
         exit(0)
     }
@@ -105,7 +105,7 @@ final class Measure {
 
     /// The smoke check: one jump far down, as dragging the scroll bar makes, then wait for the rows on screen to show
     /// what the core sent for them. Its exit code is the result: 0 once they do, 3 after a minute without.
-    private func scrollFar(_ model: ListModel) async -> Never {
+    private func scrollFar(_ model: MailListModel) async -> Never {
         let target = model.total * 9 / 10
         let deadline = ContinuousClock.now + .seconds(60)
         // The first rows can reach the model before the table is in its window: wait for the table, then jump.

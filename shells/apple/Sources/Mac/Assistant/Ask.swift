@@ -113,8 +113,7 @@ struct AskScreen: View {
                 VStack(alignment: .leading, spacing: 6) {
                     MeadowSectionLabel(String(localized: "Sources"))
                     ForEach(Array(answer.sources.enumerated()), id: \.offset) { at, source in
-                        let copy = MailCopy.named(key: source.key, folder: source.folder, uid: source.uid,
-                                                  account: source.account)
+                        let copy = MailCopy(source)
                         SourceRow(number: at + 1, source: source, reading: reading == copy) { open(copy) }
                     }
                 }

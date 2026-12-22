@@ -1,12 +1,12 @@
 import Foundation
 
-/// The app's core running in this process, as SwiftUI meets it: the routes the page calls, answered without a port,
-/// their answers decoded into the generated API types, a refusal thrown as its `Problem`, and the event stream as an
+/// The app's core running in this process, as SwiftUI meets it (`CoreCalls`): the routes the page calls, answered
+/// without a port, the contract's own calls, a refusal of either thrown as its `Problem`, and the event stream as an
 /// `AsyncStream`.
 ///
 /// Every call crosses on a queue of the core's own, never the main thread: a request blocks until its answer is
 /// whole, and opening a home reads the disk and may wait on the Keychain.
-public final class Core: Sendable {
+public final class Core: CoreCalls, Sendable {
     private let host: CoreHost
     private static let queue = DispatchQueue(label: "mailmind.core", qos: .userInitiated, attributes: .concurrent)
 
@@ -20,40 +20,8 @@ public final class Core: Sendable {
         return Core(host: host)
     }
 
-    /// What `route` answers to a GET with `query`.
-    public func get<R: GetRoute>(_ route: R.Type, _ query: KeyValuePairs<String, String?> = [:]) async throws
-        -> R.Answer where R.Answer: Decodable
-    {
-        try Self.decoded(R.Answer.self, from: await send("GET", R.path + Self.query(query), Data()))
-    }
+    // MARK: What it is asked (`CoreCalls`)
 
-    /// What `route` answers to a POST of `body`.
-    public func post<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer where R.Answer: Decodable {
-        let sent = try JSONEncoder().encode(body)
-        return try Self.decoded(R.Answer.self, from: await send("POST", R.path, sent))
-    }
-
-    /// What `route` answers to a POST of `body` with the person's leave to go over today's AI limit, as the page sends
-    /// one again once they say yes to its question.
-    public func postOverLimit<R: PostRoute>(_ route: R.Type, _ body: R.Body) async throws -> R.Answer
-        where R.Answer: Decodable
-    {
-        let sent = try JSONEncoder().encode(body)
-        return try Self.decoded(R.Answer.self, from: await send("POST", R.path, sent, overLimit: true))
-    }
-
-    /// A route that answers no JSON (a mail body's frame, an attachment): its bytes and their type, or its problem.
-    public func document<R: GetRoute>(_ route: R.Type, _ query: KeyValuePairs<String, String?> = [:]) async throws
-        -> NotJSON where R.Answer == NotJSON
-    {
-        let answer = await send("GET", R.path + Self.query(query), Data())
-        guard (200..<300).contains(answer.status) else { throw Problem(answer) }
-        return NotJSON(data: answer.body, contentType: answer.contentType)
-    }
-
-    /// Any request as the page would send it, answered as it would read it, a refusal included: for what loads a
-    /// document by its URL (the reader's frame). `overLimit` carries the person's leave to go over today's AI limit
-    /// (`X-MailMind-AI-Over-Limit: allow`), the one header the core lets a shell add.
     public func send(_ method: String, _ target: String, _ body: Data, overLimit: Bool = false) async -> CoreAnswer {
         #if DEBUG
         // Counted while it is out, for MailMind Dev's driver to settle on (Sources/Dev); nothing when no driver runs.
@@ -64,6 +32,48 @@ public final class Core: Sendable {
         return await Self.onQueue {
             overLimit ? host.requestOverLimit(method: method, target: target, body: body)
                 : host.request(method: method, target: target, body: body)
+        }
+    }
+
+    func openList(_ list: MailList, keep: RowName?, shown: RowsShown) async throws -> OpenedList {
+        try await call("openList") { try $0.openList(list: list, keep: keep, shown: shown) }
+    }
+
+    func showRows(_ view: UInt32, _ shown: RowsShown) async throws -> ViewAnswer {
+        try await call("showRows") { try $0.showRows(view: view, shown: shown) }
+    }
+
+    func hearChange(_ view: UInt32, keep: RowName?) async throws -> ViewAnswer {
+        try await call("hearChange") { try $0.hearChange(view: view, keep: keep) }
+    }
+
+    func closeView(_ view: UInt32) async {
+        // One the core has let go already is as let go as it can be.
+        try? await call("closeView") { try $0.closeView(view: view) }
+    }
+
+    func findRow(account: String, folder: String, uid: Int?, key: Int?) async throws -> MessageRow {
+        try await call("findRow") {
+            try $0.findRow(account: account, folder: folder, uid: uid.map { Int64($0) }, key: key.map { MessageKey($0) })
+        }
+    }
+
+    func run(_ command: Command) async throws -> CommandDone {
+        try await call("run") { try $0.run(command: command) }
+    }
+
+    /// One of the contract's calls, on the core's queue as a request is: its refusal is the route's, thrown as the
+    /// `Problem` that route answers.
+    private func call<T: Sendable>(_ name: String, _ work: @escaping @Sendable (CoreHost) throws -> T) async throws -> T {
+        #if DEBUG
+        let ticket = CoreWatch.shared.begin(name)
+        defer { CoreWatch.shared.end(ticket) }
+        #endif
+        let host = host
+        do {
+            return try await Self.onQueue { try work(host) }
+        } catch HostProblem.Refused(let answer) {
+            throw Problem(answer)
         }
     }
 
@@ -121,13 +131,14 @@ public final class Core: Sendable {
 
     // MARK: Crossing
 
-    private static func onQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+    /// `work` on the core's queue: a call into the core blocks until it is answered.
+    static func onQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { done in
             queue.async { done.resume(with: Result { try work() }) }
         }
     }
 
-    private static func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    static func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
         await withCheckedContinuation { done in
             queue.async { done.resume(returning: work()) }
         }

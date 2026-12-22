@@ -6,7 +6,7 @@ import UIKit
 /// Its layout places rows by arithmetic and answers only for the rows in a rect, so a list of 100,000 costs what a
 /// screenful does, with nothing measured or cached per row.
 struct MessageTable: UIViewRepresentable {
-    let model: ListModel
+    let model: MailListModel
 
     func makeCoordinator() -> MessageTableController {
         MessageTableController(model)
@@ -29,10 +29,10 @@ struct MessageTable: UIViewRepresentable {
 final class MessageTableController: NSObject, UICollectionViewDataSource, UICollectionViewDelegate, ListDisplay {
     let collectionView: UICollectionView
     private let layout = FixedRows(height: MessageCell.height)
-    private let model: ListModel
+    private let model: MailListModel
     private lazy var report = OncePerFrame { [weak self] in self?.reportVisible() }
 
-    init(_ model: ListModel) {
+    init(_ model: MailListModel) {
         self.model = model
         collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
         super.init()
@@ -73,7 +73,7 @@ final class MessageTableController: NSObject, UICollectionViewDataSource, UIColl
             return
         }
         for path in collectionView.indexPathsForVisibleItems where positions.contains(path.item) {
-            (collectionView.cellForItem(at: path) as? MessageCell)?.show(model.held[path.item])
+            (collectionView.cellForItem(at: path) as? MessageCell)?.show(model.row(at: path.item))
         }
     }
 
@@ -85,14 +85,14 @@ final class MessageTableController: NSObject, UICollectionViewDataSource, UIColl
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: MessageCell.identifier, for: indexPath)
-        (cell as? MessageCell)?.show(model.held[indexPath.item])
+        (cell as? MessageCell)?.show(model.row(at: indexPath.item))
         return cell
     }
 
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell,
                         forItemAt indexPath: IndexPath) {
         // A prefetched cell was made before its batch may have arrived, and a row coming on screen moves the window.
-        (cell as? MessageCell)?.show(model.held[indexPath.item])
+        (cell as? MessageCell)?.show(model.row(at: indexPath.item))
         moved()
     }
 }

@@ -811,8 +811,8 @@ final class MeadowAnchors {
         by[name] = nil
     }
 
-    /// The list's: where the clock of a message's row stands, while the list shows it.
-    var rowClock: (@MainActor (MailCopy) -> CGRect?)?
+    /// The list's: where the clock of the first of these messages' rows that it shows stands.
+    var rowClock: (@MainActor ([MailCopy]) -> CGRect?)?
 
     /// Where the snooze chooser for `copies` hangs, as a click on what offers it hangs it: under the pane's Snooze for
     /// the message in the pane, else under the Snooze of the brief's card for the one message, else under the clock of
@@ -821,7 +821,7 @@ final class MeadowAnchors {
     func snooze(for copies: [MailCopy], open: MailCopy?) -> CGRect? {
         if let open, copies == [open], let pane = frames["snooze"] { return pane }
         if copies.count == 1, let card = frames[Self.cardSnooze(copies[0])] { return card }
-        if let clock = copies.lazy.compactMap({ self.rowClock?($0) }).first { return clock }
+        if let clock = rowClock?(copies) { return clock }
         return frames["snooze"]
     }
 

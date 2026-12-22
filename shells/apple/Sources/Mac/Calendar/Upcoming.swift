@@ -138,7 +138,7 @@ struct UpcomingList: View {
             .frame(width: 62, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Button(Self.title(event)) {
-                    open(.named(key: event.key, folder: event.folder, uid: event.uid, account: event.account))
+                    open(MailCopy(event))
                 }
                 .deskTitle()
                 .font(.meadow(.ui, 13.5, .bold))
@@ -160,7 +160,7 @@ struct UpcomingList: View {
         .accessibilityLabel(Self.spoken(event, when: when))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction {
-            open(.named(key: event.key, folder: event.folder, uid: event.uid, account: event.account))
+            open(MailCopy(event))
         }
     }
 
@@ -168,7 +168,7 @@ struct UpcomingList: View {
     /// an invite already answered, but the same answer asked again finds the reply the outbox holds for it rather
     /// than sending another. Each names the event it answers, as VoiceOver reads a button alone.
     private func answers(_ event: API.UpcomingEvent, _ replies: InviteReplies) -> some View {
-        let copy = MailCopy.named(key: event.key, folder: event.folder, uid: event.uid, account: event.account)
+        let copy = MailCopy(event)
         return HStack(spacing: 6) {
             InviteAnswers(copy: copy, replies: replies, brief: true, naming: Self.title(event))
             Button("Open") { open(copy) }

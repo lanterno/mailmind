@@ -10,7 +10,7 @@ enum Ledger {
     }
 
     struct Line: Identifiable {
-        var hit: API.SearchHit
+        var hit: MessageRow
         var amount: Amount?
         var refund: Bool
         /// What the line adds to its month: a refund takes away.
@@ -105,11 +105,21 @@ enum Ledger {
         return "\(months[month - 1]) \(parts[0])"
     }
 
+    /// The month a message came in, "2026-03", by the clock here, or "" for one with no date. The months the trail
+    /// names are the Gregorian calendar's, whichever one the Mac shows its dates in.
+    private static func yearMonth(_ hit: MessageRow, _ zone: TimeZone) -> String {
+        guard hit.date != 0 else { return "" }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let on = calendar.dateComponents([.year, .month], from: Date(timeIntervalSince1970: TimeInterval(hit.date)))
+        return String(format: "%04d-%02d", on.year ?? 0, on.month ?? 0)
+    }
+
     /// The hits by month as they come, newest first, with a subtotal for each currency (`ledger`).
-    static func months(_ hits: [API.SearchHit]) -> [Month] {
+    static func months(_ hits: [MessageRow], in zone: TimeZone = .current) -> [Month] {
         var months: [Month] = []
         for hit in hits {
-            let yearMonth = String(hit.date.prefix(7))
+            let yearMonth = yearMonth(hit, zone)
             if months.last?.yearMonth != yearMonth { months.append(Month(yearMonth: yearMonth, lines: [], totals: [])) }
             let amount = Self.amount(subject: hit.subject, snippet: hit.snippet)
             let refund = amount != nil && isRefund(hit.subject)

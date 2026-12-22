@@ -8,7 +8,7 @@ struct MessageReader: View {
     let core: Core
     let copy: MailCopy
     let opened: API.MessageOpened
-    let row: API.FolderRow?
+    let row: MessageRow?
     let prefs: ReadingPrefs
     let mine: Set<String>
     /// The window, for the account's name and colour, the folder's chips and what is up next: none in a test that
@@ -31,7 +31,7 @@ struct MessageReader: View {
                 ReplyBox(copy: copy,
                          words: ReplyBoxWords(answering: opened, mine: mine, following: place.role == "sent"),
                          me: place.me,
-                         quick: QuickReply.offered(to: opened.fromAddr, mine: mine, isJunk: row?.isJunk ?? false,
+                         quick: QuickReply.offered(to: opened.fromAddr, mine: mine, isJunk: row?.junk ?? false,
                                                    bucket: row?.bucket),
                          keyed: Self.showsReplyKey(app: app, mailbox: mailbox))
             }
@@ -81,13 +81,13 @@ final class ConversationModel {
     /// read was too early for.
     @ObservationIgnored private var asking = false
     @ObservationIgnored private var wanted = false
-    @ObservationIgnored private let routes: any Routes
+    @ObservationIgnored private let routes: any CoreCalls
     /// The profile the digest says MailMind runs with, asked as a member opens: nil until it has said.
     @ObservationIgnored private let profile: @MainActor () -> String?
     /// A member was marked read as it opened: the window's list and counts say so.
     @ObservationIgnored private let marked: @MainActor (MailCopy) -> Void
 
-    init(routes: any Routes, account: String, id: String, key: Int? = nil,
+    init(routes: any CoreCalls, account: String, id: String, key: Int? = nil,
          profile: @escaping @MainActor () -> String?, marked: @escaping @MainActor (MailCopy) -> Void = { _ in })
     {
         self.routes = routes
@@ -179,11 +179,9 @@ final class ConversationModel {
         if await MarksOpened.mark(copy, routes: routes, profile: profile()) { marked(copy) }
     }
 
-    /// Each copy once, as the page's `eachCopyOnce` keeps them.
+    /// The conversation's messages, oldest first, each once.
     var members: [API.ThreadMessage] {
-        guard case .open(let thread) = stage else { return [] }
-        var seen: Set<String> = []
-        return thread.items.filter { seen.insert("\($0.key)\n\($0.folder)\n\($0.uid)").inserted }
+        if case .open(let thread) = stage { thread.items } else { [] }
     }
 
     /// The member that stands open: the one it opened on.
@@ -203,26 +201,6 @@ final class ConversationModel {
     }
 }
 
-/// Opening a message marks it read on its own, as the page's `markOpenedRead` does, only once the digest has said
-/// MailMind runs with its writes on. Read only would turn each one down with its 409, so nothing is asked, and the
-/// row stays as the server has it; nor is anything asked before the profile is known.
-@MainActor
-enum MarksOpened {
-    /// Whether opening a message marks it read under `profile`, the digest's: nil until the digest has said.
-    static func marks(_ profile: String?) -> Bool {
-        guard let profile else { return false }
-        return profile != "read-only"
-    }
-
-    /// Mark `copy` read as it opens, where `profile` lets it: whether the server took it, so what shows it can say so.
-    @discardableResult
-    static func mark(_ copy: MailCopy, routes: any OverLimitRoutes, profile: String?) async -> Bool {
-        guard marks(profile) else { return false }
-        return (try? await routes.post(API.Post.Seen.self, API.SeenBody(folder: copy.folder, key: copy.key, seen: true,
-                                                                        uid: copy.uid))) != nil
-    }
-}
-
 extension MailCopy {
     /// A conversation's member, as a copy.
     init(_ member: API.ThreadMessage, account: String) {
@@ -238,7 +216,7 @@ extension MailCopy {
 struct ConversationReader: View {
     let core: Core
     let model: ConversationModel
-    let row: API.FolderRow?
+    let row: MessageRow?
     let prefs: ReadingPrefs
     let mine: Set<String>
     var app: MailApp?
@@ -325,7 +303,7 @@ private struct LatestMessage: View {
     let core: Core
     let model: ConversationModel
     let member: API.ThreadMessage
-    let row: API.FolderRow?
+    let row: MessageRow?
     let prefs: ReadingPrefs
     let mine: Set<String>
     let colour: Color?

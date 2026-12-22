@@ -6,7 +6,7 @@ import Foundation
 ///
 /// 1. Every event stream of the app's callers (the window, the desk, the composers, the status) has been handed every
 ///    event up to the core's high-water id, and its reader has dealt with each (`CoreWatch`).
-/// 2. No route call from the app is out (`CoreWatch.inFlight`: every call goes through `Core.send`).
+/// 2. No call from the app is out (`CoreWatch.inFlight`: `Core.send` and `Core.call`, which make them all, count each).
 /// 3. No short delay is pending on the app's clock: each is run at once (`TestClock.runShortDelays`), while no call is
 ///    out, as the page's settle runs its own.
 /// 4. Then the core's `test_settle` (its requests answered and the work they set going) and a pass of each job the app
@@ -29,7 +29,7 @@ enum DriverSettle {
         while true {
             var busy: [String] = []
             let calls = CoreWatch.shared.inFlight
-            if !calls.isEmpty { busy.append("route calls out: \(calls.joined(separator: ", "))") }
+            if !calls.isEmpty { busy.append("calls out: \(calls.joined(separator: ", "))") }
             let short = DevDriver.clock.pendingShortDelays
             if !short.isEmpty, calls.isEmpty {
                 if ranShort > .seconds(30) {

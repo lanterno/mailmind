@@ -74,8 +74,8 @@ struct MeadowListHead: View {
     }
 
     /// What a tab says it holds, as the view counts it.
-    static func count(_ tab: InboxTab, _ counts: API.ViewTabCounts?) -> String? {
-        let n: Int? = switch tab {
+    static func count(_ tab: InboxTab, _ counts: TabCounts?) -> String? {
+        let n = switch tab {
         case .needs: counts?.needsYou
         case .all: counts?.everything
         case .unread: counts?.unread
@@ -123,7 +123,7 @@ struct MeadowListHead: View {
         if let documents = mailbox.documents { return documents.countText }
         if let lane = mailbox.lane {
             guard lane.loaded else { return nil }
-            let noun = lane.search.lane == .feed ? "newsletter" : "receipt"
+            let noun = lane.lane == .feed ? "newsletter" : "receipt"
             return Words.count(lane.hits.count, more: lane.hasMore, noun: noun)
         }
         guard let list = app.list, list.firstRowsAt != nil else { return nil }
@@ -132,7 +132,7 @@ struct MeadowListHead: View {
         if app.place?.search != nil { return Words.count(n, more: false, noun: "result") }
         let noun = mailbox.grouped ? "conversation" : "message"
         return Words.count(n, more: false, noun: noun)
-            + (facts.syncing || facts.catchingUp ? " · reading the rest…" : "")
+            + (facts.sync == .syncing || facts.sync == .catchingUp ? " · reading the rest…" : "")
     }
 }
 
@@ -227,7 +227,7 @@ private struct MeadowSearchHead: View {
                 MeadowScopeMenu(mailbox: mailbox, account: search.account)
                 if let open = conversation {
                     Button("This conversation only") {
-                        app.place = .search(Search(q: search.q, account: open.account, thread: open.threadId))
+                        app.place = .search(Search(q: search.q, account: open.account, thread: open.thread))
                     }
                     .meadowButton(.quiet, small: true)
                 }
@@ -272,9 +272,9 @@ private struct MeadowSearchHead: View {
     }
 
     /// The conversation open in the reader, which a search can be held to (`m.conversation`).
-    private var conversation: API.FolderRow? {
+    private var conversation: MessageRow? {
         guard !mailbox.marking, mailbox.chosenRows.count == 1, let row = mailbox.chosenRows.first,
-              row.isConversation(grouped: mailbox.grouped) else { return nil }
+              mailbox.standsForAll(row) else { return nil }
         return row
     }
 }

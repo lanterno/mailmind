@@ -21,7 +21,7 @@ struct UpNextPlace: Equatable {
 
     /// The line under the next message's subject: the AI's summary, or the message's own first words where it has
     /// none, or while AI is turned off, when the reader shows no summary either.
-    static func gist(of row: API.FolderRow, aiTurnedOff: Bool) -> String {
+    static func gist(of row: MessageRow, aiTurnedOff: Bool) -> String {
         aiTurnedOff || row.summary.isEmpty ? row.snippet : row.summary
     }
 }
@@ -71,7 +71,7 @@ struct UpNext: View {
                             .foregroundStyle(meadow.ink3)
                     }
                     .padding(.bottom, 8)
-                    if let next = list.copy(at: position + 1) {
+                    if let next = list.row(at: position + 1) {
                         NextRow(row: next, account: mailbox.colourPlace(of: next.account),
                                 mine: RowWords.mine(mailbox.accounts),
                                 gist: UpNextPlace.gist(of: next, aiTurnedOff: mailbox.aiTurnedOff)) {
@@ -116,7 +116,7 @@ struct UpNext: View {
 
 /// The next message's row (`.un-row`): who, what, and its gist.
 private struct NextRow: View {
-    let row: API.FolderRow
+    let row: MessageRow
     let account: Int?
     /// Your addresses: your own mail is named by whom it went to, as its row in the list is (`RowWords.who`).
     let mine: Set<String>

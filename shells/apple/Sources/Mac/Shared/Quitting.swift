@@ -115,7 +115,7 @@ enum Quitting {
     /// but in a read-only run,
     /// after asking about what waits for later (no means stay, its Undo windows as they were), what is in its Undo
     /// window is sent now and waited for, up to `wait`; what still hadn't gone is asked about too.
-    static func settle(_ routes: any Routes, writing: [Composer] = [], readOnly: Bool = false,
+    static func settle(_ routes: any CoreCalls, writing: [Composer] = [], readOnly: Bool = false,
                        ask: (Question) async -> Bool, say: (String) -> Void, wait: Duration = Quitting.wait,
                        saveWait: Duration = Quitting.saveWait, poll: Duration = .milliseconds(400)) async -> Bool
     {

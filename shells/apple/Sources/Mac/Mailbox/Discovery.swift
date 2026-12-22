@@ -2,90 +2,76 @@ import Foundation
 import Observation
 
 #if os(macOS)
-/// A lane's search (discovery/Lanes.tsx): Feed's newsletters and Paper Trail's receipts, read 200 at a time and 200
-/// more when asked, as the page's list reads a search. A lane shows its hits as cards or a ledger, not as rows, so it
-/// keeps them as the server sent them: a ledger reads their dates.
+/// A lane's list (discovery/Lanes.tsx): Feed's newsletters and Paper Trail's receipts, read 200 at a time and 200 more
+/// when asked (`Lists.read`). A lane shows its hits as cards or a ledger, which sums whole months, so it keeps all it
+/// has read rather than only those near the screen.
 @MainActor
 @Observable
 final class LaneModel {
-    let search: Search
-    private(set) var hits: [API.SearchHit] = []
+    let lane: Lane
+    private(set) var hits: [MessageRow] = []
     private(set) var hasMore = false
     /// Set once the first read has come.
     private(set) var loaded = false
     /// It held hits and holds none now: what was there was filed or deleted, so it isn't empty "yet".
     private(set) var emptied = false
     private(set) var problem: String?
+    /// What the lane holds none of, of what a person puts aside, as `MailListModel.leavesOut`.
+    @ObservationIgnored private(set) var leavesOut: LeftOut?
     /// Run once, as the first read is done or refused: what waits on knowing which hits the lane holds.
     @ObservationIgnored var onceLoaded: (@MainActor () -> Void)?
 
-    @ObservationIgnored private let wire: Wire
-    @ObservationIgnored private let scope: API.SearchScope
+    @ObservationIgnored private let list: MailList
+    @ObservationIgnored private let calls: any CoreCalls
     @ObservationIgnored private var reach = Lists.pageSize
     @ObservationIgnored private var reading = 0
-    /// Hits a verb is taking away, from a person's click until the server has answered, as `MailListModel.leaving`.
+    /// Hits a verb is taking away, from a person's click until the core has answered, as `MailListModel.leaving`.
     @ObservationIgnored private var leaving: Set<MailCopy> = []
 
-    /// Take `copies` off the lane now, before the server has answered (`MailListModel.leave`).
+    init(_ lane: Lane, list: MailList, calls: any CoreCalls) {
+        self.lane = lane
+        self.list = list
+        self.calls = calls
+    }
+
+    /// Take `copies` off the lane now, before the core has answered (`MailListModel.leave`).
     func leave(_ copies: Set<MailCopy>) {
         guard !copies.isEmpty else { return }
         leaving.formUnion(copies)
-        let kept = hits.filter { !copies.contains(MailCopy(API.FolderRow($0))) }
+        let kept = hits.filter { !copies.contains(MailCopy($0)) }
         guard kept.count != hits.count else { return }
         emptied = kept.isEmpty
         hits = kept
     }
 
-    /// The server has answered for `copies`: the lane read again says how it stands.
+    /// The core has answered for `copies`: the lane read again says how it stands.
     func stay(_ copies: Set<MailCopy>) {
         leaving.subtract(copies)
-    }
-
-    init(search: Search, scope: API.SearchScope, wire: Wire) {
-        self.search = search
-        self.scope = scope
-        self.wire = wire
     }
 
     /// Read the lane again from its top, as far as it has been read.
     func refresh() {
         reading += 1
-        let number = reading, wire = wire, search = search, scope = scope, reach = reach
+        let (number, calls, list, reach) = (reading, calls, list, reach)
         Task {
-            var hits: [API.SearchHit] = []
-            var seen = Set<String>()
-            var more = false
-            var at = 0
             do {
-                repeat {
-                    let page = try await Lists.hits(wire, search, scope: scope, offset: at, limit: Lists.pageSize)
-                    for hit in page.hits where seen.insert("\(hit.key):\(hit.uid):\(hit.folder)").inserted {
-                        hits.append(hit)
-                    }
-                    more = page.hasMore && !page.hits.isEmpty
-                    at += Lists.pageSize
-                } while more && at < reach
+                let read = try await Lists.read(calls, list, first: reach)
+                guard number == reading else { return }
+                let hits = read.rows.filter { !leaving.contains(MailCopy($0)) }
+                emptied = hits.isEmpty && (emptied || !self.hits.isEmpty)
+                self.hits = hits
+                hasMore = read.total > read.rows.count
+                leavesOut = read.leavesOut
+                problem = nil
             } catch {
                 guard number == reading else { return }
                 problem = (error as? Problem)?.description ?? String(localized: "Search failed.")
-                read()
-                return
             }
-            guard number == reading else { return }
-            if !leaving.isEmpty { hits.removeAll { leaving.contains(MailCopy(API.FolderRow($0))) } }
-            emptied = hits.isEmpty && (emptied || !self.hits.isEmpty)
-            self.hits = hits
-            hasMore = more
-            problem = nil
-            read()
-        }
-    }
-
-    private func read() {
-        loaded = true
-        if let once = onceLoaded {
-            onceLoaded = nil
-            once()
+            loaded = true
+            if let once = onceLoaded {
+                onceLoaded = nil
+                once()
+            }
         }
     }
 
@@ -95,9 +81,9 @@ final class LaneModel {
         refresh()
     }
 
-    /// Change the hit for `copy` now, as the server has just changed it, until the lane is read again.
-    func patch(_ copy: MailCopy, _ change: (inout API.SearchHit) -> Void) {
-        guard let at = hits.firstIndex(where: { MailCopy(API.FolderRow($0)) == copy }) else { return }
+    /// Change the hit for `copy` now, as the core has just changed it, until the lane is read again.
+    func patch(_ copy: MailCopy, _ change: (inout MessageRow) -> Void) {
+        guard let at = hits.firstIndex(where: { MailCopy($0) == copy }) else { return }
         change(&hits[at])
     }
 }
@@ -152,13 +138,13 @@ final class DocumentsModel {
     private(set) var failed = false
     private(set) var readingMore = false
 
-    @ObservationIgnored private let wire: Wire
+    @ObservationIgnored private let calls: any CoreCalls
     @ObservationIgnored private var read = 0
     @ObservationIgnored private var reading = 0
     @ObservationIgnored private var typing: Task<Void, Never>?
 
-    init(wire: Wire) {
-        self.wire = wire
+    init(calls: any CoreCalls) {
+        self.calls = calls
     }
 
     /// How many more match than have been read.
@@ -233,7 +219,7 @@ final class DocumentsModel {
 
     private func page(offset: Int) async throws -> API.Documents {
         let q = typed.trimmingCharacters(in: .whitespaces)
-        return try await wire.get(API.Get.Documents.self, [
+        return try await calls.get(API.Get.Documents.self, [
             "limit": String(200), "offset": String(offset), "kind": kind?.rawValue,
             "q": q.isEmpty ? nil : q, "group": showing.grouping?.rawValue,
         ])

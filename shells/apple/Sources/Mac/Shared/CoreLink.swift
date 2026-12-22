@@ -1,27 +1,14 @@
 import Foundation
 
-/// What the assistant's, curation's, attention's and the calendar's models ask of the core: a route's GET or POST as
-/// its generated types (a POST a person started may go over today's AI limit with their leave), or a document's
-/// bytes. `Core` is one; a test's stand-in is another, so each turn a model takes can be held without a mail server or
-/// an AI service.
-protocol RouteCaller: OverLimitRoutes {
-    func get<R: GetRoute>(_ route: R.Type, _ query: KeyValuePairs<String, String?>) async throws -> R.Answer
-        where R.Answer: Decodable
-    func document<R: GetRoute>(_ route: R.Type, _ query: KeyValuePairs<String, String?>) async throws -> NotJSON
-        where R.Answer == NotJSON
-}
-
-extension Core: RouteCaller {}
-
 /// The core the window opened, once it has, and the window's question for an AI call a person started at today's
 /// limit. The models are made with the window, before the core is open, and each asks this for it when a person acts.
 @MainActor
 final class CoreLink {
-    var routes: (any RouteCaller)?
+    var routes: (any CoreCalls)?
     /// The window's alert in the app, a test's own answer in a test. With none, a call at the limit only says so.
     var asksOverLimit: AskOverLimit?
 
-    init(_ routes: (any RouteCaller)? = nil, asking: AskOverLimit? = nil) {
+    init(_ routes: (any CoreCalls)? = nil, asking: AskOverLimit? = nil) {
         self.routes = routes
         asksOverLimit = asking
     }
@@ -61,35 +48,18 @@ enum DeskRefusal {
     }
 }
 
+/// What a person is told when the core said no: its words, else a word of our own.
+func said(_ error: any Error) -> String {
+    (error as? Problem)?.description ?? String(localized: "Something went wrong.")
+}
+
+/// Whether a refusal says the thing it names isn't there or has moved on.
+func gone(_ error: any Error) -> Bool {
+    guard let problem = error as? Problem else { return false }
+    return problem.status == 404 || problem.status == 409
+}
+
 /// A count and its noun, as the page words one: "1 thread", "3 threads". The page speaks English only.
 func countNoun(_ count: Int, _ one: String, _ many: String) -> String {
     "\(count) \(count == 1 ? one : many)"
-}
-
-/// One id for a bulk action, so one Undo reverses all of it, as the page's `undoGroup` makes one.
-func newUndoGroup() -> String {
-    "ug-\(UUID().uuidString.lowercased())"
-}
-
-extension MailCopy {
-    /// A copy a route named by its parts: a cited source, a brief's card, a task's message.
-    static func named(key: Int, folder: String, uid: Int, account: String) -> MailCopy {
-        MailCopy(deskKey: key, folder: folder, uid: uid, account: account)
-    }
-
-    private init(deskKey key: Int, folder: String, uid: Int, account: String) {
-        self.key = key
-        self.folder = folder
-        self.uid = uid
-        self.account = account
-    }
-
-    /// The copy as a request names one message.
-    var namesAMessage: API.NamesAMessage {
-        API.NamesAMessage(folder: folder, key: key, uid: uid)
-    }
-
-    var aCopy: API.ACopy {
-        API.ACopy(folder: folder, key: key, uid: uid)
-    }
 }

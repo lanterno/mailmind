@@ -10,7 +10,7 @@ struct ReaderContext {
     /// The message as `/api/message/body` opened it, when it has.
     let opened: API.MessageOpened?
     /// Its row in the list, when the list holds it.
-    let row: API.FolderRow?
+    let row: MessageRow?
     /// The conversation shown whole, by its id and account; nil for one message.
     let conversation: (id: String, account: String)?
 }

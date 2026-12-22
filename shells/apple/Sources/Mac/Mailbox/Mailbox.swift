@@ -4,15 +4,15 @@ import Observation
 import SwiftUI
 
 /// The mailbox as the window sees it, as the page's useMailbox.ts holds it: the sidebar's accounts, folders, views,
-/// labels and counts, the preferences the list reads, the Inbox's tab, the rows chosen, and what a person was last told.
-/// Its verbs (Verbs.swift) and its ways about (Going.swift) go through the routes the page uses. It decides nothing
-/// about mail: which rows a list holds and in what order are the server's.
+/// labels and counts, the preferences the list reads, the Inbox's tab, the rows chosen, and what a person was last
+/// told. Its verbs (Verbs.swift) are the core's commands, and its lists the core's views. It decides nothing about
+/// mail: which rows a list holds and in what order are the core's.
 @MainActor
 @Observable
 final class Mailbox {
     @ObservationIgnored weak var app: MailApp?
-    /// The routes, when they aren't the app's core's: a test's.
-    @ObservationIgnored var wire: Wire?
+    /// What answers in the app's core's place: a test's.
+    @ObservationIgnored var standIn: (any CoreCalls)?
     /// The window's, where Edit ▸ Undo reaches what the mailbox did.
     @ObservationIgnored weak var undoManager: UndoManager?
 
@@ -57,10 +57,15 @@ final class Mailbox {
     /// A lane's search, or the Document Hub, while the window shows one in place of rows.
     private(set) var lane: LaneModel?
     private(set) var documents: DocumentsModel?
-    /// The rows a person chose, as they were when chosen, in the list's order: one is open in the reader, several are
-    /// marked. Kept whole, so a verb reaches rows scrolled far from the screen, whose pages the list has let go.
-    var chosenRows: [API.FolderRow] = []
+    /// The rows a person chose, as they were when chosen: one is open in the reader, several are marked. Kept whole, so
+    /// a verb reaches rows scrolled far from the screen, which the list has let go, and each stays the message it was
+    /// as the list changes. In the list's order, but for those that had to be read (`unheld`), which come last.
+    var chosenRows: [MessageRow] = [] {
+        didSet { marks = Set(marked) }
+    }
     var marked: [MailCopy] { chosenRows.map(MailCopy.init) }
+    /// `marked`, to ask of each row on screen whether it is one: there may be as many marks as a folder has mail.
+    private(set) var marks: Set<MailCopy> = []
     /// One row marked on its own (x, or its check box): the row chosen is a mark, as several are, not the one open.
     var markedAlone = false
     /// Rows are marked: several chosen, or one marked on its own. The verbs and the bulk bar act on the marks, and the
@@ -70,17 +75,23 @@ final class Mailbox {
     }
     /// Whether a verb has anything to act on.
     var hasTarget: Bool { !chosenRows.isEmpty || !unheld.isEmpty || app?.selection.copy != nil }
-    /// Positions chosen whose rows weren't held when chosen (Select All in a long list): read before a verb acts.
+    /// Positions chosen whose rows weren't held when chosen (Select All in a long list), while those are being read
+    /// (`readMarks`): a place shows another message as soon as the list changes.
     @ObservationIgnored private(set) var unheld = IndexSet()
+    /// What reads them, which comes to every row of the choice it was made for, whatever is chosen since: a verb asked
+    /// meanwhile takes that (`targets`).
+    @ObservationIgnored private var readingMarks: Task<[MessageRow], Never>?
+    /// Counted up each time something else is chosen, so rows read for a choice that has gone are none of the next.
+    @ObservationIgnored private var choices = 0
     /// The row of the message open when neither the list nor a lane holds it (one opened from the brief, an answer,
     /// the gate, the Document Hub, a sender's card or a notification), as the server last said it stands, and as its
     /// folder lists it once that has been read (`shown`).
-    private(set) var outside: API.FolderRow?
+    private(set) var outside: MessageRow?
     /// Each read of how the message open from outside stands, counted, so one answered late never overwrites a later.
     @ObservationIgnored private var outsideReads = 0
     /// The message open from outside as its folder lists it, and the message whose listing was last asked for: read
     /// once as it opens (`readListing`).
-    @ObservationIgnored private var outsideListed: API.FolderRow?
+    @ObservationIgnored private var outsideListed: MessageRow?
     @ObservationIgnored private var listing: MailCopy?
     /// The conversations the readers show, which are read again as mail changes: one in each mail window open, held
     /// weakly.
@@ -101,7 +112,7 @@ final class Mailbox {
     private(set) var openConversation: OpenConversation?
     /// The row opened beside rows marked (`openBeside`), as it was then: it is among neither the rows chosen nor, once
     /// its place is another message's, the list's.
-    @ObservationIgnored private var beside: API.FolderRow?
+    @ObservationIgnored private var beside: MessageRow?
 
     /// What a person was last told, with the Undo it offers.
     private(set) var toast: Toast?
@@ -130,12 +141,20 @@ final class Mailbox {
     /// and not mail, or a dialog is up.
     var typing: Bool { editingText || dialogUp }
     /// The rows being dragged from the list, which the rail's folders take (`drop(on:of:)`); none between drags.
-    var dragging: [API.FolderRow] = []
+    var dragging: [MessageRow] = []
 
     @ObservationIgnored private var toastNumber = 0
+    /// How many times an Undo has been offered, so one that comes to nothing knows whether something was done since.
+    @ObservationIgnored private(set) var offers = 0
+    /// How many verbs that take mail away are still to be answered, what waits for the last of them (`undo`), and
+    /// whether the one answered last was refused.
+    @ObservationIgnored private var unanswered = 0
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
+    @ObservationIgnored private var refusedLast = false
     @ObservationIgnored private var digestSoon: Task<Void, Never>?
-    /// What the mailbox last put on Edit ▸ Undo: while it is the next thing undone there, Undo goes through it.
-    @ObservationIgnored var offered: String?
+    /// What the mailbox has put on Edit ▸ Undo and hasn't taken back there, the latest last: while that is the next
+    /// thing undone there, Undo goes through it.
+    @ObservationIgnored private(set) var offered: [Undoable] = []
     /// The message the last thing that can be undone moved the pane on from, which its Undo opens again
     /// (`undoNow`), and whether what was said last offered an Undo, so a verb that can't be undone never sets it.
     @ObservationIgnored var reopens: MailCopy?
@@ -157,14 +176,14 @@ final class Mailbox {
     /// The reader's: a message in a window of its own, which a double-click on its row opens.
     @ObservationIgnored var opensWindow: ((MailCopy) -> Void)?
     /// The composer's: what a draft's row says in its time's place, when it waits to go later ("Scheduled · …").
-    @ObservationIgnored var draftWhen: (@MainActor (API.FolderRow) -> String?)?
+    @ObservationIgnored var draftWhen: (@MainActor (MessageRow) -> String?)?
     /// The other areas' items in a row's context menu, for the rows it acts on.
-    @ObservationIgnored var rowMenu: [@MainActor ([API.FolderRow]) -> [NSMenuItem]] = []
+    @ObservationIgnored var rowMenu: [@MainActor ([MessageRow]) -> [NSMenuItem]] = []
     /// The desk's: today's brief in the pane, opened on purpose (a click, Return) or only arrived at (the arrow
     /// keys onto its row), which writes none.
     @ObservationIgnored var opensBrief: (@MainActor (_ deliberately: Bool) -> Void)?
     /// The desk's: ask when to bring these rows back, for a row's snooze button and the bulk bar's.
-    @ObservationIgnored var snoozes: (@MainActor ([API.FolderRow]) -> Void)?
+    @ObservationIgnored var snoozes: (@MainActor ([MessageRow]) -> Void)?
     /// The assistant's: the search a sentence typed in the field means, or nil to leave it as typed; and a sentence
     /// to leave as typed from now on (the translated chip's ×).
     @ObservationIgnored var translates: (@MainActor (String) async -> String?)?
@@ -172,10 +191,14 @@ final class Mailbox {
     /// The sentence being turned into a search now, if one is; and the search left before its translation came.
     @ObservationIgnored var translating: (@MainActor () -> String?)?
     @ObservationIgnored var stopsTranslating: (() -> Void)?
-    /// The desk's: what it reads again once an Undo is answered.
+    /// The desk's: what it reads again once an Undo took something back.
     @ObservationIgnored var afterUndo: (@MainActor () -> Void)?
-    /// The desk's: mail a verb sent away from where it was, so the gate whose card shows it reads its queue again.
+    /// The desk's: mail a verb is sending away from where it is, at a person's click, which the brief leaves out at
+    /// once.
     @ObservationIgnored var wentAway: (@MainActor ([MailCopy]) -> Void)?
+    /// The desk's: mail the core has taken away from where it was, so the gate whose card shows it reads its queue
+    /// again.
+    @ObservationIgnored var taken: (@MainActor ([MailCopy]) -> Void)?
     /// The desk's: read the brief's tallies again, which the rail and the brief's line over the Inbox count.
     @ObservationIgnored var rereadsTallies: (@MainActor () -> Void)?
     /// The desk's: a message's own window inside the mail window's desk, so its reader shows the cards the pane's
@@ -221,15 +244,23 @@ final class Mailbox {
         stopsTranslating = nil
         afterUndo = nil
         wentAway = nil
+        taken = nil
         rereadsTallies = nil
         inDesk = nil
         doesAsked = nil
         joinRound += 1
     }
 
-    /// The routes: the test's, else the app's core's once it is open.
-    var calls: Wire? {
-        wire ?? app?.core.map(Wire.init)
+    /// The core the mailbox asks: a test's stand-in, else the app's once it is open.
+    var calls: (any CoreCalls)? {
+        standIn ?? app?.core
+    }
+
+    /// What asks the person before an AI call they started goes over today's limit: the window's alert, and nothing
+    /// where a test answers for the core.
+    var asksOverLimit: AskOverLimit? {
+        guard standIn == nil else { return nil }
+        return { await OverLimitQuestion.onScreen.ask($0) }
     }
 
     /// An account's name as the rail shows it: its alias, else its address's local part.
@@ -337,9 +368,7 @@ final class Mailbox {
     func heard(_ event: CoreEvent) {
         // A move answered at the click that its server refused after: said now, as the page's toast says it, while
         // the list read again below brings its message back.
-        if let refused = OutboxTray.givenBack(event) {
-            say(refused, refused: true)
-        }
+        if let refused = OutboxTray.givenBack(event) { say(refused, refused: true, givenBack: true) }
         if event.name == MailApp.summarized {
             lane?.refresh()
             rereadOutside()
@@ -394,28 +423,28 @@ final class Mailbox {
 
     // MARK: The list
 
-    /// The view the window holds the list at `place` as, and whether its rows say their day and it holds the copy
-    /// open in the reader, or nil for a place that isn't a list of mail: the Document Hub and a lane show their own,
-    /// read here, and the desk's screens read theirs themselves.
-    func held(_ place: Place) -> (link: ListViewLink, dated: Bool, holdsOpen: Bool)? {
+    /// The list the window holds at `place`, not opened yet, or nil for a place it shows no list at: the Document Hub
+    /// and a lane show their own, read here, and the desk's screens read theirs themselves.
+    func held(_ place: Place, selection: Selection) -> MailListModel? {
+        // Rows marked are of the list this takes the place of. The message open beside them stays chosen.
+        if marking || readingMarks != nil { choose(app?.selection.copy.flatMap(heldRow(of:)).map { [$0] } ?? []) }
         lane = nil
         documents = nil
         guard let calls else { return nil }
-        switch place {
-        case .search(let search) where search.lane != nil:
-            let lane = LaneModel(search: search, scope: scope, wire: calls)
-            self.lane = lane
-            lane.refresh()
-            return nil
-        case .documents:
-            let documents = DocumentsModel(wire: calls)
+        if case .documents = place {
+            let documents = DocumentsModel(calls: calls)
             self.documents = documents
             documents.reload()
             return nil
-        default:
-            guard let body = Lists.held(place, grouped: grouped, scope: scope, tab: tab) else { return nil }
-            return (Lists.view(calls, body), body.list != "search", Lists.holdsOpen(body))
         }
+        guard let list = Lists.held(place, grouped: grouped, scope: scope, tab: tab) else { return nil }
+        if let shown = place.search?.lane {
+            let lane = LaneModel(shown, list: list, calls: calls)
+            self.lane = lane
+            lane.refresh()
+            return nil
+        }
+        return MailListModel(list, calls: calls, selection: selection)
     }
 
     /// Group the lists into conversations, or not, as the server keeps the preference.
@@ -445,18 +474,41 @@ final class Mailbox {
     // MARK: The rows chosen
 
     /// The table's choice changed: one row opens in the reader, several are marked and none is open.
-    func chose(_ rows: [API.FolderRow], unheld: IndexSet = []) {
+    func chose(_ rows: [MessageRow], unheld: IndexSet = []) {
         // A row chosen beside the brief goes back to the Inbox, whose list it is in.
         if !rows.isEmpty || !unheld.isEmpty, let app, let listed = app.listed, app.place != listed {
             app.place = listed
         }
-        chosenRows = rows
-        self.unheld = unheld
-        markedAlone = false
+        choose(rows, unheld: unheld)
         beside = nil
         let one = rows.count == 1 && unheld.isEmpty ? MailCopy(rows[0]) : nil
         app?.open(one)
         if let one { warmNext(after: one) }
+    }
+
+    /// `rows` are what is chosen from now on, and those at `unheld` once they have been read.
+    private func choose(_ rows: [MessageRow], unheld: IndexSet = []) {
+        choices += 1
+        (chosenRows, self.unheld, markedAlone, readingMarks) = (rows, unheld, false, nil)
+        if !unheld.isEmpty { readMarks() }
+    }
+
+    /// Read the rows chosen that the window doesn't hold, so each mark is a row. Where the list changes before they are
+    /// read, their places are let go, as the bulk bar's count then says. One row alone, clicked before it had come,
+    /// opens as it does.
+    private func readMarks() {
+        guard let list = app?.list else { return unheld = [] }
+        let (choice, held, clicked) = (choices, chosenRows, chosenRows.isEmpty && unheld.count == 1)
+        let reading = list.reading(unheld)
+        readingMarks = Task {
+            var known = Set(held.map(MailCopy.init))
+            let read = await reading.value.filter { known.insert(MailCopy($0)).inserted }
+            if choices == choice {
+                (unheld, readingMarks) = ([], nil)
+                if clicked { chose(read) } else { chosenRows += read }
+            }
+            return held + read
+        }
     }
 
     /// The conversation open is one row of the list, by its latest message there: mail that arrives in it, or its latest
@@ -468,13 +520,13 @@ final class Mailbox {
     func goOnWithConversation() {
         guard let app, let list = app.list, list.onceRead == nil, listsConversations, let open = app.selection.copy,
               let was = marking ? beside : chosenRows.first, MailCopy(was) == open,
-              was.isConversation(grouped: grouped) || openConversation?.now == open, list.position(of: open) == nil
+              standsForAll(was) || openConversation?.now == open, list.position(of: open) == nil
         else { return }
-        let ids = Set([was.threadId].compactMap { $0 }
-            + shownConversations.compactMap(\.model).filter { $0.account == open.account }.map(\.id))
+        let read = shownConversations.compactMap(\.model).filter { $0.account == open.account }
+        let ids = Set([was.thread] + read.map(\.id)).subtracting([""])
         guard let at = list.position(where: {
-            $0.account == open.account && $0.folder == open.folder && ids.contains($0.threadId ?? "")
-        }), let row = list.copy(at: at) else { return }
+            $0.account == open.account && $0.folder == open.folder && ids.contains($0.thread)
+        }), let row = list.row(at: at) else { return }
         let now = MailCopy(row)
         let before = openConversation.flatMap { $0.now == open ? $0.before : nil } ?? []
         openConversation = OpenConversation(now: now, before: before.union([open]))
@@ -515,7 +567,7 @@ final class Mailbox {
     }
 
     /// Open `row` beside the rows marked, which stay marked: the row the keyboard is on, as j and k move it.
-    func openBeside(_ row: API.FolderRow) {
+    func openBeside(_ row: MessageRow) {
         let copy = MailCopy(row)
         app?.open(copy)
         beside = row
@@ -525,7 +577,15 @@ final class Mailbox {
     /// x, or a row's check box: mark `row`, or take its mark off (`toggleMark`). The message open stays open: x on its
     /// row marks it alone, a check box beside it marks both, and once only the open message's row is left, or none,
     /// that row is chosen alone again.
-    func toggleMark(_ row: API.FolderRow) {
+    func toggleMark(_ row: MessageRow) {
+        if let readingMarks {
+            // It may be one of those still being read.
+            Task {
+                _ = await readingMarks.value
+                toggleMark(row)
+            }
+            return
+        }
         let copy = MailCopy(row)
         var rows = chosenRows
         if marking {
@@ -537,14 +597,14 @@ final class Mailbox {
         }
         let open = app?.selection.copy
         let removed = rows.count < chosenRows.count
-        if unheld.isEmpty, rows.isEmpty || (removed && rows.map(MailCopy.init) == [open]) {
+        if rows.isEmpty || (removed && rows.map(MailCopy.init) == [open]) {
             markedAlone = false
             chosenRows = open.flatMap(self.row(of:)).map { [$0] } ?? []
             return
         }
         // In the list's order, as rows chosen together are.
-        if let list = app?.list {
-            let at = rows.map { list.position(of: MailCopy($0)) ?? Int.max }
+        if let held = app?.list?.positions(of: marks.union([copy])) {
+            let at = rows.map { held[MailCopy($0)] ?? Int.max }
             rows = rows.indices.sorted { (at[$0], $0) < (at[$1], $1) }.map { rows[$0] }
         }
         chosenRows = rows
@@ -577,9 +637,7 @@ final class Mailbox {
             chose([row])
             return
         }
-        chosenRows = []
-        unheld = []
-        markedAlone = false
+        choose([])
         app?.open(copy)
         // How it stands is read as the reader opens it, so the menus' Star and Mark as Read say what they will do.
         Task { _ = await readOutside(copy) }
@@ -605,8 +663,8 @@ final class Mailbox {
 
     /// `copies` were sent away from where they were (filed, deleted, junked, moved, snoozed, done with), by a verb
     /// from any window: the windows of their own that show one close, and the last that can be undone opens again
-    /// on its Undo, as the pane's message does. The gate showing one reads its queue again. `shown` is what those
-    /// windows may show them by, where that is more: a conversation that has gone on by another of its messages.
+    /// on its Undo, as the pane's message does. `shown` is what those windows may show them by, where that is more: a
+    /// conversation that has gone on by another of its messages.
     func sentAway(_ copies: [MailCopy], shown: Set<MailCopy> = []) {
         wentAway?(copies)
         let gone = shown.union(copies)
@@ -635,74 +693,78 @@ final class Mailbox {
     }
 
     /// The rows a verb acts on: those marked, else the message open, as the list, a lane or the server has its row now.
-    /// Rows marked that weren't held are read first. A verb that names the message by its copy alone (File, Move,
-    /// Snooze) passes `standing: false`, and never waits on the reader or the server to say how it stands.
-    func targets(standing: Bool = true) async -> [API.FolderRow] {
-        guard marking || !unheld.isEmpty else {
-            if let open = app?.selection.copy { return [standing ? await openRow(open) : knownRow(open)] }
-            return chosenRows
-        }
-        var rows = chosenRows
-        guard let list = app?.list else { return rows }
-        let read = await list.read(unheld)
-        let known = Set(rows.map(MailCopy.init))
-        for position in unheld {
-            if let row = read[position] ?? list.copy(at: position), !known.contains(MailCopy(row)) { rows.append(row) }
-        }
-        return rows
+    /// Marks still being read are waited for, and are those there were as the verb was asked. A verb that names the
+    /// message by its copy alone (File, Move, Snooze) passes `standing: false`, and never waits on the reader or the
+    /// server to say how it stands.
+    func targets(standing: Bool = true) async -> [MessageRow] {
+        if let readingMarks { return await readingMarks.value }
+        guard !marking, let open = app?.selection.copy else { return chosenRows }
+        return [standing ? await openRow(open) : knownRow(open)]
+    }
+
+    /// Whether `copy` is one of the rows marked, by its row or by a place still being read.
+    func isMarked(_ copy: MailCopy) -> Bool {
+        guard marking else { return false }
+        return marks.contains(copy) || app?.list?.position(of: copy).map(unheld.contains) == true
+    }
+
+    /// `rows`, which a row's menu or a drag is about, as a verb is given them: none where they are the marks, as it
+    /// takes every one of those, still being read too (`targets`).
+    func given(_ rows: [MessageRow]) -> [MessageRow]? {
+        rows.count > 1 && rows.allSatisfy { marks.contains(MailCopy($0)) } ? nil : rows
     }
 
     /// What the pane's bar and the reader's own buttons act on: the message in the pane alone, whatever rows are
     /// marked, as the page's reader files the message open (`fileOpen`). The list's keys, the bulk bar and the
     /// Message menu act on the marks (`targets`).
-    func paneTargets(standing: Bool = true) async -> [API.FolderRow] {
+    func paneTargets(standing: Bool = true) async -> [MessageRow] {
         guard let open = app?.selection.copy else { return [] }
         return [standing ? await openRow(open) : knownRow(open)]
     }
 
     /// The row the list holds for a copy.
-    func row(of copy: MailCopy) -> API.FolderRow? {
+    func row(of copy: MailCopy) -> MessageRow? {
         guard let list = app?.list, let position = list.position(of: copy) else { return nil }
-        return list.copy(at: position)
+        return list.row(at: position)
     }
 
     /// The row the window holds for a copy as it stands now: the list's, a lane's, else the one chosen as it was when
     /// chosen. A verb's mark and the list read again since change the list's row, never the one kept when chosen.
-    func heldRow(of copy: MailCopy) -> API.FolderRow? {
+    func heldRow(of copy: MailCopy) -> MessageRow? {
         if let row = row(of: copy) { return row }
-        if let hit = lane?.hits.first(where: { MailCopy(API.FolderRow($0)) == copy }) { return API.FolderRow(hit) }
+        if let hit = lane?.hits.first(where: { MailCopy($0) == copy }) { return hit }
         if let beside, MailCopy(beside) == copy, app?.selection.copy == copy { return beside }
         return chosenRows.first { MailCopy($0) == copy }
     }
 
     /// `rows` as the window holds them now, for one row; several marked are acted on as they were chosen, by verbs
     /// that say what they do whatever each row's flags.
-    func current(_ rows: [API.FolderRow]) -> [API.FolderRow] {
+    func current(_ rows: [MessageRow]) -> [MessageRow] {
         guard rows.count == 1 else { return rows }
         return [heldRow(of: MailCopy(rows[0])) ?? rows[0]]
     }
 
     /// What a verb would act on, as the window knows it without asking, for a menu's words: the rows marked, else the
     /// message open.
-    var shownRows: [API.FolderRow] {
+    var shownRows: [MessageRow] {
         guard !marking, unheld.isEmpty, let open = app?.selection.copy else { return chosenRows }
         return [knownRow(open)]
     }
 
     /// The open message's row as the window knows it without asking: the one it holds, else as the server last said
     /// it stands, else its copy and what the reader says of it.
-    private func knownRow(_ open: MailCopy) -> API.FolderRow {
-        shownRow(of: open) ?? API.FolderRow(open, head: app?.reader.opened(open), member: nil)
+    private func knownRow(_ open: MailCopy) -> MessageRow {
+        shownRow(of: open) ?? MessageRow(open, head: app?.reader.opened(open), member: nil)
     }
 
     /// The row the reader shows `copy` by, for its time, its chips and its summary: the one the window holds, else, for
     /// a message opened from outside the list, as the server last said it stands. None while that is still being read.
-    func shownRow(of copy: MailCopy) -> API.FolderRow? {
+    func shownRow(of copy: MailCopy) -> MessageRow? {
         heldRow(of: copy) ?? outside.flatMap { MailCopy($0) == copy ? $0 : nil }
     }
 
     /// The open message's row: the one the window holds, else what the server says of it.
-    func openRow(_ open: MailCopy) async -> API.FolderRow {
+    func openRow(_ open: MailCopy) async -> MessageRow {
         if let held = heldRow(of: open) { return held }
         return await readOutside(open)
     }
@@ -711,7 +773,7 @@ final class Mailbox {
     /// One opened from the brief, an answer or the gate is marked read as it is read, as one opened from the list is.
     func opensUnread(_ copy: MailCopy) async -> Bool {
         guard app?.selection.copy == copy else { return false }
-        return await !openRow(copy).seen
+        return await openRow(copy).unread
     }
 
     /// The message open was read for its moment (the reader's dwell): marked read at the server where the profile lets
@@ -727,21 +789,54 @@ final class Mailbox {
     /// then the lists and the counts are read again, as after a verb's mark. A row that stands for a whole
     /// conversation is left to the server, which says whether any of it is still unread.
     func markedRead(_ copy: MailCopy) {
-        let grouped = grouped
-        app?.list?.patch(copy) { if !$0.isConversation(grouped: grouped) { $0.seen = true } }
-        lane?.patch(copy) { $0.seen = true }
-        for at in chosenRows.indices
-        where MailCopy(chosenRows[at]) == copy && !chosenRows[at].isConversation(grouped: grouped) {
-            chosenRows[at].seen = true
+        app?.list?.patch(copy) { if !standsForAll($0) { $0.unread = false } }
+        lane?.patch(copy) { $0.unread = false }
+        for at in chosenRows.indices where MailCopy(chosenRows[at]) == copy && !standsForAll(chosenRows[at]) {
+            chosenRows[at].unread = false
         }
-        if let open = outside, MailCopy(open) == copy { outside?.seen = true }
+        if let open = outside, MailCopy(open) == copy { outside?.unread = false }
         readAgain()
+    }
+
+    /// Whether `row` stands for its whole conversation here: the core says which rows may, and a person who lists
+    /// messages has each for itself alone.
+    func standsForAll(_ row: MessageRow) -> Bool { grouped && row.whole }
+
+    /// `row` as a command names it: its conversation where it stands for a whole one, so none of its messages stays
+    /// behind as a row of its own, else its message alone.
+    func name(_ row: MessageRow) -> RowName {
+        let copy = MailCopy(row)
+        return standsForAll(row) ? copy.whole(row.thread) : copy.alone
+    }
+
+    /// What another area's verb asked of `copies` is about, and how a command names each: a row's own message by its
+    /// row (`attended`), or where they are among the marks every one of those, still being read too. Only the marks are
+    /// ever several.
+    func about(_ copies: [MailCopy]) async -> (copies: [MailCopy], names: [RowName]) {
+        guard copies.count > 1, copies.allSatisfy(marks.contains) else { return (copies, copies.map(attended)) }
+        let rows = await targets(standing: false), marked = rows.map(MailCopy.init), now = marked.map(goesBy)
+        let held = app?.list?.positions(of: Set(now)) ?? [:]
+        return (marked, zip(rows, now).map { row, now in
+            attended(now, by: held[now].flatMap { app?.list?.row(at: $0) } ?? row)
+        })
+    }
+
+    /// The message `copy` as another area's verb names it: by its row, as the window holds it, else alone.
+    func attended(_ copy: MailCopy) -> RowName {
+        let copy = goesBy(copy)
+        return heldRow(of: copy).map { attended(copy, by: $0) } ?? copy.alone
+    }
+
+    /// `copy` by the row that shows it. The conversation open whole is all of it, though its row is left with one
+    /// message, the rest filed elsewhere.
+    private func attended(_ copy: MailCopy, by row: MessageRow) -> RowName {
+        openConversation?.now == copy && !row.thread.isEmpty ? copy.whole(row.thread) : name(row)
     }
 
     /// A message neither the list nor a lane holds, as the server says it stands (`standing`), its head as the reader
     /// opened it: once the reader has, when it is still opening it. It stands for itself alone, as the pane shows it.
     /// The last read asked is the one kept, with what its folder's listing said of it (`readListing`).
-    private func readOutside(_ copy: MailCopy) async -> API.FolderRow {
+    private func readOutside(_ copy: MailCopy) async -> MessageRow {
         outsideReads += 1
         let read = outsideReads
         let (row, listed) = await standingRead(of: copy, head: await app?.reader.head(of: copy))
@@ -754,9 +849,9 @@ final class Mailbox {
 
     /// The row the reader shows for a message opened from outside the list: its listing's, for its summary, its next
     /// step, whether it needs you and when it came, with its read and starred marks as the server last said them.
-    static func shown(_ standing: API.FolderRow, listed: API.FolderRow?) -> API.FolderRow {
+    static func shown(_ standing: MessageRow, listed: MessageRow?) -> MessageRow {
         guard var listed, MailCopy(listed) == MailCopy(standing) else { return standing }
-        listed.seen = standing.seen
+        listed.unread = standing.unread
         listed.flagged = standing.flagged
         return listed
     }
@@ -781,13 +876,13 @@ final class Mailbox {
     /// A message as the server says it stands, for itself alone: read and starred as its conversation's member says,
     /// the conversation named by its head; else, its conversation not known or the message not in it, as its folder
     /// lists it. Neither found, it is named by its copy and its head alone, read and not starred.
-    func standing(of copy: MailCopy, head: API.MessageOpened?) async -> API.FolderRow {
+    func standing(of copy: MailCopy, head: API.MessageOpened?) async -> MessageRow {
         await standingRead(of: copy, head: head).row
     }
 
     /// `standing`, and whether it is the folder's listing that said so.
-    private func standingRead(of copy: MailCopy, head: API.MessageOpened?) async -> (row: API.FolderRow, listed: Bool) {
-        guard let calls else { return (API.FolderRow(copy, head: head, member: nil), false) }
+    private func standingRead(of copy: MailCopy, head: API.MessageOpened?) async -> (row: MessageRow, listed: Bool) {
+        guard let calls else { return (MessageRow(copy, head: head, member: nil), false) }
         if let thread = head?.threadId, !thread.isEmpty,
            let items = try? await calls.get(API.Get.Thread.self, ["account": copy.account, "thread_id": thread]).items,
            // A Gmail message shows once among them, as whichever of its copies came first: the same message all the
@@ -795,13 +890,13 @@ final class Mailbox {
            let member = items.first(where: { MailCopy($0, account: copy.account) == copy })
                ?? items.first(where: { $0.key == copy.key })
         {
-            return (API.FolderRow(copy, head: head, member: member), false)
+            return (MessageRow(copy, head: head, member: member), false)
         }
         if let listed = await Lists.row(calls, account: copy.account, folder: copy.folder, uid: copy.uid,
                                         key: copy.key) {
             return (listed, true)
         }
-        return (API.FolderRow(copy, head: head, member: nil), false)
+        return (MessageRow(copy, head: head, member: nil), false)
     }
 
     /// Read again how the message open from outside the list stands, after mail changed.
@@ -813,31 +908,33 @@ final class Mailbox {
     /// The next two rows' bodies made ready, so moving down shows them at once. The server skips one it would wait on.
     private func warmNext(after copy: MailCopy) {
         guard let list = app?.list, let calls, let at = list.position(of: copy) else { return }
-        let next = (at + 1...at + 2).compactMap { list.copy(at: $0) }
+        let next = (at + 1...at + 2).compactMap { list.row(at: $0) }
         Task {
             for row in next {
                 _ = await calls.send("GET", API.Get.MessageBody.path + Core.query([
                     "key": String(row.key), "folder": row.folder, "uid": String(row.uid), "prefetch": "1",
-                ]), Data())
+                ]), Data(), overLimit: false)
             }
         }
     }
 
     // MARK: Telling a person
 
-    /// Tell a person what happened, with an Undo when `undo` names one: said for a moment, or longer with an Undo.
-    /// Say `text` in the window's toast for a moment. A refusal (`refused`: read only, nothing chosen, a server's
-    /// no) shows the alert, never the tick that says something was done.
-    func say(_ text: String, detail: String? = nil, undo: String? = nil, refused: Bool = false) {
-        // Something new to undo opens nothing again on its Undo, unless it moves the pane on next (`moveOn`).
-        if undo != nil {
+    /// Say `text` in the window's toast: for a moment, or longer with an Undo of what was just done, which goes on Edit
+    /// ▸ Undo too. A refusal (`refused`: read only, nothing chosen, a server's no) shows the alert, never the tick that
+    /// says something was done; `givenBack` is a mail server's, of a change answered before.
+    func say(_ text: String, detail: String? = nil, undo: Undoable? = nil, refused: Bool = false,
+             givenBack: Bool = false) {
+        if let undo {
+            offer(undo)
+            // Its Undo opens nothing again, unless it moves the pane on next (`moveOn`).
             reopens = nil
             reopensWindow = nil
         }
         reopenable = undo != nil
         toastNumber += 1
         let number = toastNumber
-        toast = Toast(text: text, detail: detail, undo: undo, refused: refused)
+        toast = Toast(text: text, detail: detail, undo: undo, refused: refused, givenBack: givenBack)
         Task {
             try? await AppSeams.clock.sleep(for: .milliseconds(undo == nil ? Toast.saysMs : Toast.offersMs))
             if toastNumber == number { toast = nil }
@@ -847,6 +944,44 @@ final class Mailbox {
     func dismissToast() {
         toast = nil
     }
+
+    /// Put what was just done on Edit ▸ Undo, as "Undo Archive": ⌘Z there and the toast's Undo (`undo`) take it back
+    /// once between them. A verb asked since and not answered yet is what they take back first.
+    private func offer(_ undo: Undoable) {
+        offers += 1
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { mailbox in
+            if let at = mailbox.offered.lastIndex(of: undo) { mailbox.offered.remove(at: at) }
+            Task {
+                guard mailbox.isAnswering else { return await mailbox.undoNow(undo) }
+                mailbox.offer(undo)
+                mailbox.undo()
+            }
+        }
+        undoManager.setActionName(undo.name)
+        offered.append(undo)
+    }
+
+    /// A verb that takes mail away is asked of the core.
+    func verbAsked() { unanswered += 1 }
+
+    /// The core has answered one, or `refused` it.
+    func verbAnswered(refused: Bool) {
+        unanswered -= 1
+        refusedLast = refused
+        guard unanswered == 0 else { return }
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+
+    /// Whether what was done last is still being answered.
+    var isAnswering: Bool { unanswered > 0 }
+
+    /// Wait for every verb asked to have been answered. Whether the last one was refused.
+    func allAnswered() async -> Bool {
+        if isAnswering { await withCheckedContinuation { waiting.append($0) } }
+        return refusedLast
+    }
 }
 
 /// What a person is told after a verb (lib/toast.tsx): its words, the server's reason when it refused, and the Undo
@@ -855,9 +990,11 @@ struct Toast: Identifiable, Equatable {
     let id = UUID()
     var text: String
     var detail: String?
-    var undo: String?
+    var undo: Undoable?
     /// Something asked was turned down, or nothing was done.
     var refused = false
+    /// A mail server's no to a change answered before, whose message is back: nothing else says why.
+    var givenBack = false
 
     /// How long words stay, and an Undo offer.
     static let saysMs = 2600
@@ -870,7 +1007,7 @@ struct MoveAsk: Identifiable, Equatable {
     let from: String?
     /// The rows to move, when a row's menu asked for them: the row clicked, which needn't be the one chosen. Nil
     /// moves what is chosen, else what is open.
-    var rows: [API.FolderRow]? = nil
+    var rows: [MessageRow]? = nil
     var id: String { account + "\u{0}" + (from ?? "") }
 }
 

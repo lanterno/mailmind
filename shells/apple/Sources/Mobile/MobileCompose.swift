@@ -279,7 +279,7 @@ struct MobileCompose: View {
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             previousWording = envelope.body
             envelope.body = text
-        } catch { problem = mobileProblem(error) }
+        } catch { problem = said(error) }
     }
 
     private func checkSend() {

@@ -40,8 +40,8 @@ final class BriefModel {
     private(set) var filing: Set<MailCopy> = []
     /// The Tidy run a person dismissed, kept as the page keeps it in its storage.
     private(set) var dismissedTidy: String?
-    /// The paper trail's receipts, newest first, for its card beside the brief: as far as one page of the search goes.
-    private(set) var receipts: [API.SearchHit] = []
+    /// The paper trail's receipts, newest first, for its card beside the brief: as many as the lane first shows.
+    private(set) var receipts: [MessageRow] = []
     /// The paper trail's query, as the server's views name it, where the window has one.
     @ObservationIgnored var paperTrailQuery: () -> String? = { nil }
 
@@ -77,7 +77,7 @@ final class BriefModel {
 
     /// The digest's rows still here.
     var items: [API.DigestItem] {
-        (digest?.items ?? []).filter { !filing.contains(Self.copy(of: $0)) }
+        (digest?.items ?? []).filter { !filing.contains(MailCopy($0)) }
     }
 
     var needs: [API.DigestItem] { BriefWords.needsYou(items) }
@@ -114,10 +114,6 @@ final class BriefModel {
     var tidyShown: API.TidyRun? {
         guard let run = tidyRun, let group = run.group, group != dismissedTidy else { return nil }
         return run
-    }
-
-    static func copy(of item: API.DigestItem) -> MailCopy {
-        .named(key: item.key, folder: item.folder, uid: item.uid, account: item.account)
     }
 
     /// Whether the brief is on screen, so mail changing reads all it shows again.
@@ -225,7 +221,7 @@ final class BriefModel {
         await readDigest(routes)
     }
 
-    private func readDigest(_ routes: any RouteCaller) async {
+    private func readDigest(_ routes: any CoreCalls) async {
         if let read = try? await routes.get(API.Get.Digest.self, [:]) {
             digest = read
             filing.removeAll()
@@ -233,7 +229,7 @@ final class BriefModel {
         }
     }
 
-    private func readBrief(_ routes: any RouteCaller, writes: Bool) async {
+    private func readBrief(_ routes: any CoreCalls, writes: Bool) async {
         do {
             switch try await routes.get(API.Get.Briefing.self, [:]) {
             case .brief(let stored):
@@ -251,30 +247,24 @@ final class BriefModel {
     }
 
     /// Today and next, and who you're waiting on. Either may be missing: the brief stands without it.
-    func readSide(_ routes: any RouteCaller) async {
+    func readSide(_ routes: any CoreCalls) async {
         upcoming = (try? await routes.get(API.Get.Upcoming.self, [:]).items) ?? []
         waiting = (try? await routes.get(API.Get.WaitingOnOthers.self, [:]).items) ?? []
         await readReceipts(routes)
     }
 
-    /// The paper trail's first page, a local search that spends nothing; none where the window has no paper trail.
-    private func readReceipts(_ routes: any RouteCaller) async {
+    /// The paper trail's newest, over every account, a local search that spends nothing; none where the window has no
+    /// paper trail.
+    private func readReceipts(_ routes: any CoreCalls) async {
         guard let q = paperTrailQuery(), !q.isEmpty else {
             receipts = []
             return
         }
-        let read = try? await routes.get(API.Get.Search.self, [
-            "q": q, "scope": API.SearchScope.all.rawValue, "account": "", "limit": String(Lists.pageSize),
-            "offset": "0",
-        ])
-        switch read {
-        case .searchPage(let page)?: receipts = page.items
-        case .nothingAsked(let none)?: receipts = none.items
-        case nil: break
-        }
+        let trail = MailList.search(q: q, account: nil, thread: nil, lane: true)
+        if let read = try? await Lists.read(routes, trail, first: Lists.pageSize) { receipts = read.rows }
     }
 
-    private func readStacks(_ routes: any RouteCaller) async {
+    private func readStacks(_ routes: any CoreCalls) async {
         let whose = stacksAccount()
         var (waiting, later) = (0, 0)
         for account in whose.map({ [$0] }) ?? digest?.accounts ?? [] {
@@ -325,18 +315,15 @@ final class BriefModel {
 
     /// File one card's message to Archive or Trash, and say where it went: a card has no list behind it to see the
     /// row leave.
-    func file(_ item: API.DigestItem, _ verb: API.FilingVerb) async {
+    func file(_ item: API.DigestItem, _ verb: FilingVerb) async {
         guard let routes = link.routes else { return }
-        let copy = Self.copy(of: item)
+        let copy = MailCopy(item)
         filing.insert(copy)
         let left = leaving([copy])
-        let body = API.MoveBody(folder: copy.folder, key: copy.key, uid: copy.uid)
         do {
-            let filed = verb == .trash
-                ? try await routes.post(API.Post.Trash.self, body)
-                : try await routes.post(API.Post.Archive.self, body)
-            notices.say(Self.filedWords(verb, filed), undo: filed.undoable ? Mailbox.words(verb).undo : nil)
-            left(.took(undoable: filed.undoable))
+            let filed = try await routes.run(.file(verb: verb, rows: [copy.alone]))
+            notices.say(Self.filedWords(verb), undo: Undoable(Words.filing(verb).undo, filed.undoGroup))
+            left(.took(undoable: filed.undoGroup != nil))
         } catch {
             filing.remove(copy)
             left(.refused)
@@ -347,14 +334,11 @@ final class BriefModel {
     }
 
     /// Where a card's mail went, as the page says it from a card.
-    static func filedWords(_ verb: API.FilingVerb, _ filed: API.Filed) -> String {
-        let queued = filed.status == "queued"
+    static func filedWords(_ verb: FilingVerb) -> String {
         switch verb {
-        case .trash: return queued ? String(localized: "Trashed · once the server is back")
-            : String(localized: "Deleted · in the mailbox's Trash")
-        case .archive: return queued ? String(localized: "Archived · once the server is back")
-            : String(localized: "Archived · in the mailbox's Archive")
-        case .junk: return queued ? String(localized: "Marked junk · once the server is back") : String(localized: "Marked junk")
+        case .trash: String(localized: "Deleted · in the mailbox's Trash")
+        case .archive: String(localized: "Archived · in the mailbox's Archive")
+        case .junk: String(localized: "Marked junk")
         }
     }
 
@@ -363,16 +347,12 @@ final class BriefModel {
         guard let routes = link.routes else { return }
         let rows = tidy
         guard !rows.isEmpty else { return }
-        let copies = rows.map(Self.copy)
+        let copies = rows.map { MailCopy($0) }
         filing.formUnion(copies)
         do {
-            let filed = try await routes.post(API.Post.BulkFile.self, API.BulkFileBody(
-                rows: copies.map { API.BulkRow(folder: $0.folder, key: $0.key, uid: $0.uid, whole: false) },
-                undoGroup: newUndoGroup(), verb: .archive))
-            notices.say(filed.rowsFailed > 0
-                ? String(localized: "Archived \(copies.count - filed.rowsFailed), \(filed.rowsFailed) failed")
-                : String(localized: "Archived \(copies.count)"),
-                undo: filed.undoable ? Mailbox.words(.archive).undo : nil)
+            let filed = try await routes.run(.file(verb: .archive, rows: copies.map(\.alone)))
+            let words = Words.filing(.archive)
+            notices.say(Words.rows(words.done, copies.count, filed), undo: Undoable(words.undo, filed.undoGroup))
         } catch {
             filing.subtract(copies)
             notices.say(ReadOnlyWords.said(error, else: String(localized: "Couldn’t archive")), refused: true)
@@ -382,14 +362,12 @@ final class BriefModel {
 
     /// Take back everything Tidy filed in its latest run.
     func undoTidy() async {
-        guard let routes = link.routes, let group = tidyRun?.group else { return }
-        do {
-            _ = try await routes.post(API.Post.TidyUndo.self, API.TidyUndoBody(group: group))
-            tidyRun = try? await routes.get(API.Get.Tidy.self, [:])
-            changed()
-        } catch {
-            notices.say(ReadOnlyWords.said(error, else: String(localized: "Couldn’t take that back.")), refused: true)
-        }
+        guard let routes = link.routes, let run = Undoable(String(localized: "Tidy"), tidyRun?.group) else { return }
+        let answer = await routes.takeBack(run, again: String(localized: "press Undo to try again"))
+        // The run itself says what is left of it, which is nothing once it has all gone back.
+        if answer.stays || answer.refused { notices.say(answer.words, refused: true) }
+        tidyRun = try? await routes.get(API.Get.Tidy.self, [:])
+        changed()
     }
 
     func dismissTidy() {

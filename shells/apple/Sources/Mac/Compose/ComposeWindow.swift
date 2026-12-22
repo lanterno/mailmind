@@ -700,7 +700,7 @@ struct ChipField: View {
     let composer: Composer
     let field: ComposeField
     let label: String
-    let routes: (any Routes)?
+    let routes: (any CoreCalls)?
     @State private var completion = RecipientCompletion()
     @State private var lookup: Task<Void, Never>?
     @State private var editing = false

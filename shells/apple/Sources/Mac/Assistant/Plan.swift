@@ -152,12 +152,10 @@ final class PlanModel {
         let verb = preview.verb
         notices.say("\(Self.label(verb)) \(preview.capped ? preview.cap : preview.count)…")
         do {
-            let done = try await routes.post(API.Post.AiDoConfirm.self,
-                                             API.ConfirmBody(plan: preview.plan, undoGroup: newUndoGroup()))
+            let done = try await routes.post(API.Post.AiDoConfirm.self, API.ConfirmBody(plan: preview.plan))
             var said = ["\(Self.done(verb)) \(done.count)"]
-            if done.failed > 0 { said.append(String(localized: "\(done.failed) failed")) }
             if done.gone > 0 { said.append(String(localized: "\(done.gone) had moved")) }
-            notices.say(said.joined(separator: ", "), undo: done.undoable ? Self.label(verb) : nil)
+            notices.say(said.joined(separator: ", "), undo: Undoable(Self.label(verb), done.undoGroup))
         } catch {
             notices.say(ReadOnlyWords.said(error, else: (error as? Problem)?.status == 410
                 ? String(localized: "That preview has expired. Run the command again.")

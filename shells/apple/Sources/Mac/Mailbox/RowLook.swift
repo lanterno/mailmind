@@ -131,7 +131,7 @@ struct RowShape: Hashable {
     /// A row's shape: a summary takes its lines, a receipt's amount or a snippet one, an empty snippet none, and
     /// the next step or a junk tag a row of chips.
     @MainActor
-    init(_ row: API.FolderRow, head: Bool) {
+    init(_ row: MessageRow, head: Bool) {
         let third = RowWords.third(row)
         self.init(head: head, gist: third.isGist, chips: !RowWords.chips(row).isEmpty, bare: third.isBare)
     }
@@ -144,7 +144,7 @@ struct RowShape: Hashable {
     /// A row's shape `rowWidth` wide, and its summary's width on one line where it has a summary: the one line of
     /// text the table sets for a row, once, as its page comes, so that a new width sets none.
     @MainActor
-    static func of(_ row: API.FolderRow, head: Bool, rowWidth: CGFloat) -> (shape: RowShape, gistWidth: Float?) {
+    static func of(_ row: MessageRow, head: Bool, rowWidth: CGFloat) -> (shape: RowShape, gistWidth: Float?) {
         let third = RowWords.third(row)
         let shape = RowShape(row, head: head)
         guard case .gist(let text) = third else { return (shape, nil) }
@@ -153,9 +153,8 @@ struct RowShape: Hashable {
     }
 }
 
-/// A row's words and marks from its fields, as the page's row says them.
-@MainActor
-enum RowWords {
+/// The words and marks the Mac's rows draw beside whom they name.
+extension RowWords {
     /// The line under the subject.
     enum Third: Equatable {
         /// The AI's summary (`.gist`), in moss.
@@ -177,7 +176,7 @@ enum RowWords {
         }
     }
 
-    static func third(_ row: API.FolderRow) -> Third {
+    static func third(_ row: MessageRow) -> Third {
         if isReceipt(row), let amount = Ledger.amount(subject: row.subject, snippet: row.snippet) {
             return .amount(Ledger.money(amount.currency, amount.value), row.snippet)
         }
@@ -186,7 +185,7 @@ enum RowWords {
     }
 
     /// Mail the classifier filed as a receipt, whose amount the row shows (the paper trail's).
-    static func isReceipt(_ row: API.FolderRow) -> Bool {
+    static func isReceipt(_ row: MessageRow) -> Bool {
         let bucket = (row.bucket ?? "").lowercased()
         return bucket.hasPrefix("receipt") || bucket.contains("/receipt")
     }
@@ -204,7 +203,7 @@ enum RowWords {
     }
 
     /// The row's chips: the next step the AI wrote, in sunlight, and a junk tag.
-    static func chips(_ row: API.FolderRow) -> [Chip] {
+    static func chips(_ row: MessageRow) -> [Chip] {
         var chips: [Chip] = []
         let step = row.action.trimmingCharacters(in: .whitespaces)
         if !step.isEmpty { chips.append(Chip(text: step, tone: .sun)) }
@@ -213,15 +212,11 @@ enum RowWords {
     }
 
     /// Whether the row asks something of you (`.needs`): it has a next step, so its time is in sunlight.
-    static func needs(_ row: API.FolderRow) -> Bool {
+    static func needs(_ row: MessageRow) -> Bool {
         !row.action.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     /// The avatar's initials: the mockup's from the name, else the page's from the address.
-    static func initials(_ row: API.FolderRow) -> String {
-        initials(name: row.fromName, address: row.fromAddr)
-    }
-
     static func initials(name: String?, address: String?) -> String {
         let named = MeadowAvatar.initials(name ?? "")
         return named.isEmpty ? Monogram.initials(name: name, address: address) : named
@@ -233,54 +228,13 @@ enum RowWords {
     static func mine(_ accounts: [String], status: AppStatus = .shared) -> Set<String> {
         SendGuard.mineSet((status.digest?.sendAccounts ?? []) + accounts)
     }
-
-    /// Whom a row names, and whose avatar stands beside it.
-    struct Who: Equatable {
-        let name: String
-        let avatarName: String?
-        let avatarAddress: String?
-
-        /// What the avatar's colour goes by: the name, else the address, as a sender's does (`FolderRow.sender`).
-        var avatarKey: String { [avatarName, avatarAddress].compactMap { $0 }.first { !$0.isEmpty } ?? "" }
-    }
-
-    /// For mail from one of your own addresses, the people it went to ("To Ada", "To Ada, Lin +2"), each by first
-    /// name or an organisation whole (`Words.calling`), else by address, and the first of them in the avatar; else
-    /// who sent it. Your own that went to no one else is named by who wrote it, as the reader names it
-    /// (`MessageWords.otherSide`), as the page's `whoOf` does.
-    static func who(fromName: String?, fromAddr: String?, sentTo: [API.Addressee], sentToMore: Int,
-                    mine: Set<String>) -> Who {
-        let sender = Who(name: [fromName, fromAddr].compactMap { $0 }.first { !$0.isEmpty } ?? "",
-                         avatarName: fromName, avatarAddress: fromAddr)
-        guard let from = fromAddr, SendGuard.isMine(from.lowercased(), mine) else { return sender }
-        let others = sentTo.filter { !SendGuard.isMine($0.addr.lowercased(), mine) }
-        guard let first = others.first else { return sender }
-        let names = others.map { Words.calling($0.name, address: $0.addr) ?? $0.addr }.joined(separator: ", ")
-        let more = sentToMore > 0 ? " +\(sentToMore)" : ""
-        return Who(name: String(localized: "To \(names)\(more)"), avatarName: first.name, avatarAddress: first.addr)
-    }
-
-    static func who(_ row: API.FolderRow, mine: Set<String>) -> Who {
-        who(fromName: row.fromName, fromAddr: row.fromAddr, sentTo: row.sentTo, sentToMore: row.sentToMore, mine: mine)
-    }
-
-    static func who(_ item: API.DigestItem, mine: Set<String>) -> Who {
-        who(fromName: item.fromName, fromAddr: item.fromAddr, sentTo: item.sentTo, sentToMore: item.sentToMore,
-            mine: mine)
-    }
-
-    /// The name a brief's card gives `item`: whom it names, or a dash where it names no one.
-    static func named(_ item: API.DigestItem, mine: Set<String>) -> String {
-        let name = who(item, mine: mine).name
-        return name.isEmpty ? "—" : name
-    }
 }
 
 /// The day a row came on, as the list's heads say it (`dayGroup`): Today, Yesterday, Past week, Earlier.
 enum DayGroup {
-    static func of(_ ts: Int, now: Date, calendar: Calendar = .current) -> String {
+    static func of(_ date: Int64, now: Date, calendar: Calendar = .current) -> String {
         let today = calendar.startOfDay(for: now)
-        let day = calendar.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(ts)))
+        let day = calendar.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(date)))
         let days = calendar.dateComponents([.day], from: day, to: today).day ?? 0
         return days <= 0 ? String(localized: "Today") : days == 1 ? String(localized: "Yesterday")
             : days < 7 ? String(localized: "Past week") : String(localized: "Earlier")
@@ -288,18 +242,18 @@ enum DayGroup {
 
     /// The head over `row`, where it starts a day: only in a folder's list or every Inbox's, which come newest first
     /// (`inDaySections`), and only once the row before it is read.
-    static func head(_ row: API.FolderRow, after previous: API.FolderRow??, now: Date,
+    static func head(_ row: MessageRow, after previous: MessageRow??, now: Date,
                      calendar: Calendar = .current) -> String? {
-        guard let ts = row.ts else { return nil }
-        let here = of(ts, now: now, calendar: calendar)
+        guard row.date != 0 else { return nil }
+        let here = of(row.date, now: now, calendar: calendar)
         switch previous {
         case .none:
             return here
         case .some(.none):
             return nil
         case .some(.some(let before)):
-            guard let was = before.ts, was >= ts else { return nil }
-            return of(was, now: now, calendar: calendar) == here ? nil : here
+            guard before.date >= row.date else { return nil }
+            return of(before.date, now: now, calendar: calendar) == here ? nil : here
         }
     }
 

@@ -75,7 +75,7 @@ final class MessageWindowVerbs {
     /// says it.
     let attention: AttentionModel
     /// How it stands, as the server last said: what the menus' Star and Mark as Read say they will do.
-    private(set) var standing: API.FolderRow?
+    private(set) var standing: MessageRow?
     /// Move To's folders, while the window asks where.
     var moving: MoveAsk?
     /// Text is being typed in the window (the reply box, Find's field, a dialog's), where ⌘⌫ deletes text and not
@@ -85,7 +85,7 @@ final class MessageWindowVerbs {
     /// closes, and Undo opens it again (`Mailbox.sentAway`).
     private(set) var left = false
 
-    init(copy: MailCopy, mailbox: Mailbox, reader: ReaderModel, routes: (any RouteCaller)?) {
+    init(copy: MailCopy, mailbox: Mailbox, reader: ReaderModel, routes: (any CoreCalls)?) {
         self.copy = copy
         self.mailbox = mailbox
         self.reader = reader
@@ -94,16 +94,11 @@ final class MessageWindowVerbs {
         // On Edit ▸ Undo too, as the mail window's are: z and the toast's Undo take it back once between them.
         notices.relay = { [weak mailbox] text, undo, refused in
             mailbox?.say(text, undo: undo, refused: refused)
-            if let undo { mailbox?.offerUndo(undo) }
         }
         attention.changed = { [weak mailbox] in mailbox?.readAgain() }
-        // Snoozed, it leaves at the click: the mail window moves on if it had it open, and this window closes; a
-        // refusal opens it again (`Mailbox.comeBack`).
-        attention.leaving = { [weak self, weak mailbox] copies in
-            let there = mailbox?.leaving(copies)
-            self?.left = true
-            return { said in there?(said) }
-        }
+        // Snoozed, it leaves at the click: the mail window moves on if it had it open, and this window closes as any
+        // that shows it does (`sentAway`); a refusal opens it again (`Mailbox.comeBack`).
+        attention.leaving = { [weak mailbox] copies, aside in mailbox?.leaving(copies, aside) ?? { _ in } }
         mailbox.opened(window: self)
     }
 
@@ -119,8 +114,8 @@ final class MessageWindowVerbs {
 
     /// The message as a verb names it and the menus' words read it: as the server last said it stands, else its copy
     /// and its head.
-    var shown: [API.FolderRow] {
-        [standing ?? API.FolderRow(copy, head: reader.opened(copy), member: nil)]
+    var shown: [MessageRow] {
+        [standing ?? MessageRow(copy, head: reader.opened(copy), member: nil)]
     }
 
     /// Read how it stands: once the reader has opened it, and again after a mark.
@@ -128,7 +123,7 @@ final class MessageWindowVerbs {
         standing = await mailbox.standing(of: copy, head: await reader.head(of: copy))
     }
 
-    func file(_ verb: API.FilingVerb) {
+    func file(_ verb: FilingVerb) {
         let rows = shown
         Task { if await mailbox.fileNow(verb, rows: rows) { left = true } }
     }
