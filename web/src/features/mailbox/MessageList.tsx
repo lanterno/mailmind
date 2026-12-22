@@ -53,7 +53,7 @@ function RowItem({ row, mine, whole, selected, isMarked, showAccount, onOpen, on
       onPointerEnter={(e) => { if (e.pointerType === "mouse" && !selected) resting.current = setTimeout(() => void warmBody(row), HOVER_MS); }}
       onPointerLeave={stopResting}>
       <div className="avwrap"><span className="av" style={{ "--h": avatarHue(who.avatarAddr || who.avatarName) } as React.CSSProperties} aria-hidden="true">{initialsOf(who.avatarName, who.avatarAddr)}</span>
-        <span className={isMarked ? "cbx on" : "cbx"} aria-hidden="true" title="Select (x)" onClick={(e) => { e.stopPropagation(); toggleMark(row.id, row); }}>{isMarked ? "✓" : ""}</span>
+        <span className={isMarked ? "cbx on" : "cbx"} aria-hidden="true" title="Select (x)" onClick={(e) => { e.stopPropagation(); toggleMark(row); }}>{isMarked ? "✓" : ""}</span>
       </div>
       <div className="cmsg-body">
         <div className="r1">

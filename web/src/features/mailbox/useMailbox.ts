@@ -13,7 +13,7 @@ import { openSettings } from "../../lib/settingsOpen";
 import * as actions from "./actions";
 import { useDigest, useEveryAccountsFolders, useFolders, useMessages, useViews, warmBody } from "./data";
 import { endOf } from "./listView";
-import { folderTitle, inTab, type InboxTab, type Row } from "./rows";
+import { folderTitle, inTab, sameRow, type InboxTab, type Row } from "./rows";
 
 function initialTab(): InboxTab {
   const saved = stored("mm_inbox_tab");
@@ -44,7 +44,7 @@ export function useMailbox() {
   const aliases = digest.data?.aliases ?? {};
   const grouped = grouping.useValue();
   const tab = inboxTab.useValue();
-  const marks = actions.marked.useValue();
+  const marked = actions.marked.useValue();
 
   const searching = source?.kind === "search";
   const allInboxes = source?.kind === "allInboxes";
@@ -72,10 +72,15 @@ export function useMailbox() {
   const letGo = (r: Row) => list.held !== null && r.at !== undefined && (r.at < list.held.first || r.at >= endOf(list.held));
   const away = lastOpen && lastOpen.id === openId && !list.gone.has(lastOpen.id) && letGo(lastOpen) ? lastOpen : undefined;
   const openRow = heldOpen ?? away;
-  // What is marked, in the list's order, then any marked a held list let go of as it scrolled on, as they were when marked.
-  // One missing from where the page still holds the list has left it.
-  const markedRows = [...all.filter((r) => marks.has(r.id)),
-    ...[...marks].filter((id) => !list.gone.has(id) && !all.some((r) => r.id === id)).flatMap((id) => actions.markedRow(id) ?? []).filter(letGo)];
+  // The row what is open has here, or the last it had: a message read alone has none once more of its conversation comes.
+  const rowRead = openRow ?? (lastOpen?.id === openId ? lastOpen : undefined);
+  // What is marked, as the list has it now and in its order, then any marked a held list let go of as it scrolled on, as they
+  // were when marked. One missing from where the page still holds the list has left it, unless it is a conversation and the
+  // page doesn't hold the list's top, where the mail that came in it takes it.
+  const goneUp = (was: Row) => was.whole && (list.held?.first ?? 0) > 0;
+  const markedRows = [...all.filter((r) => marked.some((was) => sameRow(was, r))),
+    ...marked.filter((was) => !list.gone.has(was.id) && !all.some((r) => sameRow(was, r)) && (letGo(was) || goneUp(was)))];
+  const marks = new Set(markedRows.map((r) => r.id));
   const views = useViews().data?.views ?? [];
 
   // The next two rows' bodies, so moving down shows them at once. The server skips one it would have to wait for.
@@ -198,6 +203,12 @@ export function useMailbox() {
     return { source, opened: next ? opening(next) : null };
   };
 
+  // The same once the marked rows `going` leave: what you were reading may be among them by another message of its conversation.
+  const afterMarked = (going: Row[]) => {
+    const ids = going.map((r) => r.id);
+    return afterLeaving(rowRead && going.some((r) => sameRow(r, rowRead)) ? [...ids, rowRead.id] : ids);
+  };
+
   const showBrief = () => go({ source, opened: null, brief: true });
   // Where j and k start with nothing of the list open: its first row, or of a held list the first it shows.
   const shownFirst = () => (list.held ? Math.max(0, rows.findIndex((r) => (r.at ?? 0) >= list.held!.asked.first)) : 0);
@@ -252,7 +263,7 @@ export function useMailbox() {
   const keeps = (aside: "snoozed" | "muted") => list.held?.leavesOut[aside] === false;
   const bulk = (verb: actions.BulkVerb) => {
     const stay = verb === "mute" && keeps("muted");
-    void actions.bulk(qc, verb, markedRows, nameOf, stay ? null : afterLeaving(markedRows.map((r) => r.id)), stay);
+    void actions.bulk(qc, verb, markedRows, nameOf, stay ? null : afterMarked(markedRows), stay);
   };
 
   // Whose folders a move may go to: what is marked, all of one account, or what is open, whichever list it came from.
@@ -270,7 +281,7 @@ export function useMailbox() {
   const moveTo = (to: string, label: string) => {
     if (markedRows.length) {
       const going = markedRows.filter((r) => r.folder !== to);
-      void actions.moveMarked(qc, to, label, going, nameOf, afterLeaving(going.map((r) => r.id)));
+      void actions.moveMarked(qc, to, label, going, nameOf, afterMarked(going));
     } else if (openName) void actions.moveRow(qc, to, label, openName, afterLeaving([copyId(openName.copy)]));
   };
 
@@ -338,6 +349,9 @@ export function useMailbox() {
     moveTo,
     replyTo,
     undo: () => void actions.undo(qc),
+    mark: () => {
+      if (rowRead) actions.toggleMark(rowRead);
+    },
     star: () => {
       if (openRow && openName) void actions.star(qc, openName, !openRow.flagged);
     },
@@ -359,7 +373,7 @@ export function useMailbox() {
       const ids = keeps("snoozed") && from !== "card" ? [] : about.map(({ copy, conversation }) =>
         (opened?.kind === "thread" && conversation?.thread_id === opened.id && openId !== null ? openId : copyId(copy)));
       void actions.snooze(qc, about, when, ids, afterLeaving(ids));
-      actions.unmark(about.map(({ copy }) => copyId(copy)));
+      actions.unmark(about);
     },
     unsnooze: () => onOpen((it, r, a) => void actions.unsnooze(qc, [it], r, a)),
     goToFolder: (name: string) => {

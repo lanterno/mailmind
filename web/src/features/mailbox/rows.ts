@@ -42,6 +42,12 @@ export interface Row {
   at?: number;          // its place in its list, where the list is held as the core's view (listView.ts)
 }
 
+// Whether the row `now` is the one that was `was`: the same message's, or the same conversation's. A conversation's row is its
+// latest message in the list, so mail that comes in it makes the row another message's, as filing that one does, and mail that
+// comes after a message alone makes a conversation of it. In a list of messages no row is whole, and each stays its own.
+export const sameRow = (was: Row, now: Row) =>
+  was.id === now.id || ((was.whole || now.whole) && was.account === now.account && was.threadId === now.threadId);
+
 // The day a moment in seconds falls on here, as YYYY-MM-DD.
 function dayOf(seconds: number): string {
   const d = new Date(seconds * 1000), two = (n: number) => String(n).padStart(2, "0");

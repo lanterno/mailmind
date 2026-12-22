@@ -14,7 +14,7 @@ import { toast } from "../../lib/toast";
 import { showAhead } from "./ahead";
 import { again, listsChanged } from "./data";
 import { isAnswering, lastRefused, offerAgain, takeOffer, verbAsked, withdrawOffer } from "./offers";
-import { filedWords, type Row } from "./rows";
+import { filedWords, sameRow, type Row } from "./rows";
 
 export type Filing = FilingVerb;
 
@@ -30,34 +30,21 @@ const FROM_A_CARD: Partial<Record<Filing, { said: string; undo: string }>> = {
   trash: { said: "Deleted · in the mailbox's Trash", undo: "Deleted" },
 };
 
-// The rows x has marked, by copy. With any marked, the verb keys act on the whole set.
-export const marked = createStore<ReadonlySet<string>>(new Set());
-// Each marked row as it was when marked: a held list keeps only the rows near what it shows, and a row marked and scrolled
-// far past is still among what the verbs act on.
-const markedAs = new Map<string, Row>();
-export function toggleMark(id: string, row?: Row) {
-  const next = new Set(marked.get());
-  if (next.delete(id)) markedAs.delete(id);
-  else {
-    next.add(id);
-    if (row) markedAs.set(id, row);
-  }
-  marked.set(next);
+// The rows x has marked, each as it was when marked (`sameRow` says which it is now): a held list keeps only the rows near what
+// it shows, and a row marked and scrolled far past is still among what the verbs act on. With any marked, the verb keys act on
+// the whole set.
+export const marked = createStore<readonly Row[]>([]);
+export function toggleMark(row: Row) {
+  const others = marked.get().filter((was) => !sameRow(was, row));
+  marked.set(others.length < marked.get().length ? others : [...others, row]);
 }
-export const markedRow = (id: string): Row | undefined => markedAs.get(id);
-export const clearMarks = () => {
-  markedAs.clear();
-  marked.set(new Set());
-};
-// Copies that left the list are no longer marked: a verb on what is marked must not reach one that has gone.
-export function unmark(ids: Iterable<string>) {
-  const next = new Set(marked.get());
-  let changed = false;
-  for (const id of ids) {
-    markedAs.delete(id);
-    changed = next.delete(id) || changed;
-  }
-  if (changed) marked.set(next);
+export const clearMarks = () => marked.set([]);
+// What left the list is no longer marked: a verb on what is marked must not reach one that has gone. A conversation goes by its
+// name, whichever of its messages it was marked by.
+export function unmark(left: RowName[]) {
+  const stay = marked.get().filter((was) => !left.some(({ copy, conversation }) => copyId(copy) === was.id
+    || (conversation && conversation.account === was.account && conversation.thread_id === was.threadId)));
+  if (stay.length < marked.get().length) marked.set(stay);
 }
 
 // Whether MailMind runs read only, as the digest says: null until the digest has said.
@@ -129,7 +116,7 @@ async function ask(qc: QueryClient, asked: Command, done: (came: CommandDone) =>
 export function act(qc: QueryClient, { rows, after, asked, say, undoLabel, fail }: {
   rows: string[];
   after?: Route | null | undefined;
-  asked: Command;
+  asked: Extract<Command, { rows: RowName[] }>;
   say: (done: CommandDone) => string;
   undoLabel?: (done: CommandDone) => string;
   fail: (reason: string) => string;
@@ -141,7 +128,8 @@ export function act(qc: QueryClient, { rows, after, asked, say, undoLabel, fail 
   return ask(qc, asked, (done) => {
     const gone = [...rows, ...done.filed.map(copyId)];
     leaving.taken(gone);
-    unmark(gone);
+    if (rows.length) unmark(asked.rows);
+    unmark(done.filed.map(alone));
     qc.setQueryData<GetAnswers["/api/digest"]>(["digest"], (d) => d && { ...d, items: d.items.filter((x) => !gone.includes(copyId(x))) });
     if (qc.isFetching({ queryKey: ["digest"] })) again(qc, "digest");     // read before this, it would bring them back
     toast(say(done));

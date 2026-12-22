@@ -255,7 +255,8 @@ Every list of mail and every change to mail goes through the contract, in the pa
   list, eight at most. Its verbs are `features/mailbox/actions.ts`, and what a command does to its rows is shown ahead
   of the lists (`ahead.ts`), never written into what a view sent, which would leave the page and the view apart: from
   the click a filed row is left out and a marked one marked, until its list has been read by a reading begun after the
-  answer, which says how the row stands.
+  answer, which says how the row stands. A row selected with `x` goes on with its conversation, whose row is another
+  message's once mail comes in it (`rows.ts`'s `sameRow`): it stays selected, and a verb takes it as it stands then.
 - **The Mac, the iPhone and the iPad** hold every list in one model (`shells/apple`'s `MailListModel`), over one seam to
   the core (`CoreCalls`), which a test answers in its place. The table says which rows show (`setVisible`), the model
   asks the view for them, and rows a person files are left out from the click until the list read after the core's

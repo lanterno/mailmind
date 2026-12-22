@@ -5,7 +5,6 @@ import { doing } from "../features/assistant/ask";
 import { composing } from "../features/compose/compose";
 import { curateOpen, filterForm, newFilter } from "../features/curation/open";
 import { answer } from "../features/compose/draftAhead";
-import * as actions from "../features/mailbox/actions";
 import { summarize } from "../features/reader/AiCard";
 import { findSuggestions } from "../features/assistant/Suggestions";
 import { viewQuery } from "./FolderRail";
@@ -123,7 +122,7 @@ export function buildCommands(m: Mailbox, ui: Ui, whatever = false): Command[] {
       add({ id: "summarize", group: "Actions", label: "AI summarize", keys: ["i"], hint: "i", run: () => { if (m.openName) void summarize(m.openName); } });
       add({ id: "extract", group: "Actions", label: "Find events and tasks in this message", run: () => { const to = m.replyTo(); if (to) void findSuggestions(to); } });
     }
-    add({ id: "mark", group: "Actions", label: "Select", keys: ["x"], hint: "x", run: () => actions.toggleMark(m.openId!, m.openRow) });
+    add({ id: "mark", group: "Actions", label: "Select", keys: ["x"], hint: "x", run: m.mark });
     add({ id: "read-settings", group: "Commands", label: "Reading settings — width, text, mail colors", run: () => void setTimeout(() => document.querySelector<HTMLElement>("#reader [data-readset]")?.click()) });
     add({
       id: "focus", group: "Commands", label: readFocus.get() ? "Leave focus reading" : "Focus reading — hide folders and list", keys: ["Enter"], hint: "↵",
