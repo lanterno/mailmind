@@ -7296,7 +7296,7 @@ extension API {
     }
 
     /// A view whose list may have changed, and the copy open in the reader now (`keep`), which a view of one of the
-    /// Inbox's tabs holds where it stands whatever it is now. With no `keep`, no copy is open.
+    /// Inbox's tabs, or of a search, holds where it stands whatever it is now. With no `keep`, no copy is open.
     public struct ViewChangedBody: Codable, Hashable, Sendable {
         public var keep: Copy?
         public var view: Int
