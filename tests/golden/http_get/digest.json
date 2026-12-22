@@ -46,10 +46,8 @@
    },
    "stats": {
     "kept": 21,
-    "needs": 21,
     "summarized": 0,
-    "total": 25,
-    "verified": 0
+    "total": 25
    },
    "status": {},
    "sync": {

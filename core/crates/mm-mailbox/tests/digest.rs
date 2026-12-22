@@ -9,7 +9,7 @@ use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::zone::Utc;
 use mm_mailbox::digest::{Brief, Digest, NotSyncing};
-use mm_mailbox::ports::{AccountBook, AiStatus, DigestReads, Faces, StoredDigest};
+use mm_mailbox::ports::{AccountBook, AiStatus, DigestReads, Faces, Row};
 use serde_json::{Value, json};
 
 const ADA: &str = "ada@example.test";
@@ -35,8 +35,12 @@ impl AccountBook for Configured {
 struct NoMail;
 
 impl DigestReads for NoMail {
-    fn digest(&self, _limit: i64) -> Result<StoredDigest, Fault> {
-        Ok(StoredDigest::default())
+    fn digest(&self, _limit: i64) -> Result<Vec<Row>, Fault> {
+        Ok(Vec::new())
+    }
+
+    fn stored_counts(&self) -> Result<Vec<(&'static str, i64)>, Fault> {
+        Ok(Vec::new())
     }
 }
 
@@ -90,11 +94,15 @@ fn with_no_account_configured_none_is_named() {
 
 /// The digest's rows as the store reads them: Ada's Inbox, the most important first, then the newest.
 #[derive(Debug)]
-struct Kept(Vec<mm_mailbox::ports::Row>);
+struct Kept(Vec<Row>);
 
 impl DigestReads for Kept {
-    fn digest(&self, _limit: i64) -> Result<StoredDigest, Fault> {
-        Ok(StoredDigest { rows: self.0.clone(), ..StoredDigest::default() })
+    fn digest(&self, _limit: i64) -> Result<Vec<Row>, Fault> {
+        Ok(self.0.clone())
+    }
+
+    fn stored_counts(&self) -> Result<Vec<(&'static str, i64)>, Fault> {
+        Ok(Vec::new())
     }
 }
 

@@ -1,4 +1,4 @@
-//! A sweep's stored plan: how an inbox falls into buckets, who sent most of each, and the rules it reads again.
+//! A sweep's stored plan: how an inbox falls into buckets, and the rules it reads again.
 
 #![allow(clippy::unwrap_used)]
 
@@ -16,38 +16,13 @@ fn from(addr: &str) -> Stored {
     Stored { from_addr: Some(addr.into()), subject: Some("Lunch on Friday?".into()), ..Stored::default() }
 }
 
-fn mail(pairs: &[(Bucket, &str)]) -> Vec<(Bucket, String)> {
-    pairs.iter().map(|(b, s)| (*b, (*s).to_owned())).collect()
-}
-
 #[test]
 fn a_tally_counts_each_bucket_and_what_is_junk() {
-    let tally = sweep_plan::tally(mail(&[
-        (Bucket::Personal, "lin@example.test"),
-        (Bucket::Spam, "winner@prizes.example.test"),
-        (Bucket::Personal, "noor@example.test"),
-        (Bucket::Marketing, "news@loom.example.test"),
-    ]));
+    let tally = sweep_plan::tally([Bucket::Personal, Bucket::Spam, Bucket::Personal, Bucket::Marketing]);
     assert_eq!(tally["in_inbox"], json!(4));
     assert_eq!(tally["by_bucket"], json!({"other/personal-ish": 2, "spam/scam": 1, "newsletters/marketing": 1}));
     assert_eq!(tally["junk"], json!(2));
     assert_eq!(tally["keep"], json!(2));
-}
-
-#[test]
-fn every_junk_bucket_names_its_senders_even_when_it_holds_none() {
-    let tally = sweep_plan::tally(mail(&[(Bucket::Receipts, "orders@thimble.example.test")]));
-    assert_eq!(
-        tally["top_senders"],
-        json!({
-            "receipts/transactional": ["orders@thimble.example.test"],
-            "spam/scam": [],
-            "blocked": [],
-            "newsletters/marketing": [],
-            "automated-notifications": [],
-        })
-    );
-    assert_eq!(tally["by_bucket"], json!({"receipts/transactional": 1}));
 }
 
 #[test]
@@ -58,48 +33,28 @@ fn an_empty_inbox_tallies_to_nothing() {
 }
 
 #[test]
-fn the_top_senders_are_four_at_most_most_first_and_on_a_tie_the_first_to_come() {
-    let p = Bucket::Personal;
-    let tally = sweep_plan::tally(mail(&[
-        (p, "a@example.test"),
-        (p, "b@example.test"),
-        (p, "c@example.test"),
-        (p, "b@example.test"),
-        (p, "d@example.test"),
-        (p, "e@example.test"),
-        (p, "e@example.test"),
-    ]));
-    assert_eq!(
-        tally["top_senders"]["other/personal-ish"],
-        json!(["b@example.test", "e@example.test", "a@example.test", "c@example.test"])
-    );
-}
-
-#[test]
-fn a_stored_message_is_judged_by_its_sender_lower_cased() {
-    let (bucket, sender) = sweep_plan::stored_bucket(&from("Lin@Example.TEST"), &RuleSets::default());
-    assert_eq!((bucket, sender.as_str()), (Bucket::Personal, "lin@example.test"));
+fn a_stored_message_is_judged_by_its_sender_whatever_its_case() {
+    let kept = RuleSets::new(vec!["news@loom.example.test".to_owned()], vec![], vec![], vec![]);
+    assert_eq!(sweep_plan::stored_bucket(&from("News@Loom.Example.TEST"), &kept), Bucket::Protected);
 }
 
 #[test]
 fn a_stored_message_ingest_found_listed_counts_as_a_list_s() {
     let rules = RuleSets::default();
-    let plain = sweep_plan::stored_bucket(&from("hello@cafe.example.test"), &rules).0;
+    let plain = sweep_plan::stored_bucket(&from("hello@cafe.example.test"), &rules);
     let unsubscribable =
         Stored { list_unsub_raw: Some("<https://cafe.example.test/u>".into()), ..from("hello@cafe.example.test") };
     let marketed = Stored { bucket: Some("newsletters/marketing".into()), ..from("hello@cafe.example.test") };
     let blank = Stored { list_unsub_raw: Some(String::new()), ..from("hello@cafe.example.test") };
     assert_eq!(plain, Bucket::Personal);
-    assert_eq!(sweep_plan::stored_bucket(&unsubscribable, &rules).0, Bucket::Marketing);
-    assert_eq!(sweep_plan::stored_bucket(&marketed, &rules).0, Bucket::Marketing);
-    assert_eq!(sweep_plan::stored_bucket(&blank, &rules).0, Bucket::Personal);
+    assert_eq!(sweep_plan::stored_bucket(&unsubscribable, &rules), Bucket::Marketing);
+    assert_eq!(sweep_plan::stored_bucket(&marketed, &rules), Bucket::Marketing);
+    assert_eq!(sweep_plan::stored_bucket(&blank, &rules), Bucket::Personal);
 }
 
 #[test]
 fn a_stored_message_with_nothing_said_is_judged_all_the_same() {
-    let (bucket, sender) = sweep_plan::stored_bucket(&Stored::default(), &RuleSets::default());
-    assert_eq!(sender, "");
-    assert!(Bucket::ALL.contains(&bucket));
+    assert!(!sweep_plan::stored_bucket(&Stored::default(), &RuleSets::default()).is_junk());
 }
 
 #[test]
@@ -153,7 +108,7 @@ fn each_plan_names_its_account_its_kind_and_no_error_in_the_order_asked() {
     let found = plans(None).plans_stored(&[("bea@example.test", "proton"), ADA]).unwrap();
     assert_eq!(found.len(), 2);
     let (bea, ada) = (&found[0], &found[1]);
-    assert_eq!(ada.len(), 9);
+    assert_eq!(ada.len(), 8);
     assert_eq!(
         (&ada["account"], &ada["kind"], &ada["error"]),
         (&json!("ada@example.test"), &json!("imap"), &Value::Null)

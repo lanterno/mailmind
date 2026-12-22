@@ -1,7 +1,18 @@
-//! A number as a file or a request gives it, read as a whole one (`parsed::as_int`).
+//! JSON as it parsed: whether it holds anything, and a number as a file or a request gives it, read as a whole one
+//! (`parsed::as_int`).
 
-use mm_kernel::parsed::{as_int, text_as_int};
+use mm_kernel::parsed::{as_int, text_as_int, truthy};
 use serde_json::json;
+
+#[test]
+fn a_value_holds_something_unless_it_is_null_false_zero_or_empty() {
+    for nothing in [json!(null), json!(false), json!(0), json!(0.0), json!(""), json!([]), json!({})] {
+        assert!(!truthy(&nothing), "{nothing}");
+    }
+    for something in [json!(true), json!(1), json!("x"), json!([0]), json!({"a": 0})] {
+        assert!(truthy(&something), "{something}");
+    }
+}
 
 #[test]
 fn a_number_reads_as_int_reads_it() {

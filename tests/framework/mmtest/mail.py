@@ -78,9 +78,6 @@ class Mail:
     def at(self, when):
         return replace(self, date=when)
 
-    def replying_to(self, message_id):
-        return replace(self, in_reply_to=message_id)
-
     def header(self, name, value):
         return replace(self, extra={**self.extra, name: value})
 

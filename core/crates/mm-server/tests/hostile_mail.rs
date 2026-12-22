@@ -207,8 +207,7 @@ fn broken_and_hostile_mail_syncs_lists_and_opens_and_its_frame_holds_nothing_tha
         let name = &corpus[usize::try_from(uid - 1).unwrap()].0;
         let opened = w.app.reading.bodies.message_body(pk, false).unwrap();
         assert_eq!(opened["ok"], true, "{name} ({message_id}) opens");
-        let (status, document) =
-            w.app.reading.bodies.copy_document(&key.to_string(), "INBOX", &uid.to_string(), false).unwrap();
+        let (status, document) = w.app.reading.bodies.copy_document(&key.to_string(), "INBOX", &uid.to_string(), false);
         assert_eq!(status, 200, "{name}'s frame is drawn");
         let lower = document.to_lowercase();
         for never in [

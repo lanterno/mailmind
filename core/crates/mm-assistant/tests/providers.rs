@@ -275,9 +275,6 @@ impl UsageLedger for Ledger {
 struct NoLimit;
 
 impl AiSettings for NoLimit {
-    fn key_named(&self) -> Result<bool, Fault> {
-        Ok(true)
-    }
     fn daily_limit(&self) -> Result<Option<Value>, Fault> {
         Ok(Some(json!(1000)))
     }

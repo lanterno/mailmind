@@ -43,7 +43,7 @@ impl InboxPlans for Plans {
         let plan = |account: &Listed| {
             let (in_inbox, junk) = if account.email.starts_with("ada") { (12, 3) } else { (2, 0) };
             let plan = json!({"account": account.email, "kind": account.kind, "in_inbox": in_inbox, "by_bucket": {},
-                              "junk": junk, "keep": in_inbox - junk, "top_senders": {}, "error": null});
+                              "junk": junk, "keep": in_inbox - junk, "error": null});
             plan.as_object().unwrap().clone()
         };
         Ok(accounts.iter().map(plan).collect())
@@ -63,7 +63,7 @@ fn the_counts_name_each_account_s_plan_with_its_alias_and_the_totals() {
     let accounts = stats["accounts"].as_array().unwrap();
     assert_eq!((&accounts[0]["alias"], &accounts[1]["alias"]), (&json!("Ada"), &Value::Null));
     assert_eq!((&accounts[1]["kind"], &accounts[1]["in_inbox"]), (&json!("proton"), &json!(2)));
-    assert_eq!(accounts[0].as_object().unwrap().len(), 9);
+    assert_eq!(accounts[0].as_object().unwrap().len(), 8);
 }
 
 /// A clock a test moves on, from the frozen moment.

@@ -76,9 +76,8 @@ fn database(dir: &Path) -> Arc<Database> {
         .write(|c| {
             for (pk, from, subject, bucket, reason, junk, method) in ROWS {
                 c.execute(
-                    "INSERT INTO messages (pk, account, kind, folder, uid, from_addr, subject, bucket, confidence, \
-                     reason, is_junk, list_unsub_method) VALUES (?, 'ada@example.test', 'imap', 'INBOX', ?, ?, ?, ?, \
-                     'high', ?, ?, ?)",
+                    "INSERT INTO messages (pk, account, kind, folder, uid, from_addr, subject, bucket, reason, \
+                     is_junk, list_unsub_method) VALUES (?, 'ada@example.test', 'imap', 'INBOX', ?, ?, ?, ?, ?, ?, ?)",
                     rusqlite::params![pk, pk, from, subject, bucket, reason, junk, method],
                 )?;
             }
@@ -88,11 +87,11 @@ fn database(dir: &Path) -> Arc<Database> {
     Arc::new(database)
 }
 
-fn sorted(database: &Database) -> Vec<(i64, String, String, String, i64)> {
+fn sorted(database: &Database) -> Vec<(i64, String, String, i64)> {
     database
         .read(|c| {
-            c.prepare("SELECT pk, bucket, confidence, reason, is_junk FROM messages ORDER BY pk")?
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+            c.prepare("SELECT pk, bucket, reason, is_junk FROM messages ORDER BY pk")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
                 .collect()
         })
         .unwrap()
@@ -109,10 +108,10 @@ fn mail_sorted_under_an_older_classifier_is_sorted_again_once() {
     assert_eq!(
         sorted(&database),
         [
-            (1, "other/personal-ish".into(), "low".into(), "unclassified \u{2014} review".into(), 0),
-            (2, "other/personal-ish".into(), "med".into(), "person on a personal mailbox".into(), 0),
-            (3, "personal/protected".into(), "high".into(), "kept by rule (sender)".into(), 0),
-            (4, "personal/protected".into(), "high".into(), protected, 0),
+            (1, "other/personal-ish".into(), "unclassified \u{2014} review".into(), 0),
+            (2, "other/personal-ish".into(), "person on a personal mailbox".into(), 0),
+            (3, "personal/protected".into(), "kept by rule (sender)".into(), 0),
+            (4, "personal/protected".into(), protected, 0),
         ]
     );
     assert_eq!(store.sorted_under().unwrap(), VERSION);

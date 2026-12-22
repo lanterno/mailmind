@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use mm_accounts::ports::MailHosts;
-use mm_accounts::presets::{Presets, domain_of, names_google, provider_of_host};
+use mm_accounts::presets::{PROVIDERS, Presets, domain_of, names_provider, provider_of_host};
 use mm_kernel::errors::{Failure, Problem};
 use serde_json::{Value, json};
 
@@ -45,6 +45,7 @@ fn an_address_names_a_domain_a_lookup_could_ask_about_or_none() {
 
 #[test]
 fn an_mx_host_is_googles_when_it_is_one_of_googles_mail_servers() {
+    let google_itself = PROVIDERS.iter().find(|p| p.preset == "gmail").unwrap();
     for (host, google) in [
         ("aspmx.l.google.com", true),
         ("ALT1.ASPMX.L.GOOGLE.COM.", true),
@@ -58,7 +59,7 @@ fn an_mx_host_is_googles_when_it_is_one_of_googles_mail_servers() {
         ("mx.example.test", false),
         ("", false),
     ] {
-        assert_eq!(names_google(host), google, "{host:?}");
+        assert_eq!(names_provider(host, google_itself), google, "{host:?}");
     }
 }
 

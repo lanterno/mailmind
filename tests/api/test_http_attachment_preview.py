@@ -31,9 +31,8 @@ POLYGLOT = PNG + HTML
 # mm-server, routes/message.rs: PREVIEW_POLICY.
 THE_POLICY = ("sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; "
               "frame-ancestors 'self'")
-# mm-mailbox, bodies.rs: NO_PREVIEW and PREVIEW_FAILED, what a preview says of a part it can't show and of a failure.
+# mm-mailbox, bodies.rs: NO_PREVIEW, what a preview says of a part it can't show.
 NO_PREVIEW = "This file can’t be previewed. Download it to see it."
-PREVIEW_FAILED = "Couldn’t load this file."
 # mm-mailbox, bodies.rs: PREVIEW_NOT_REACHED, when the file's mail server didn't answer.
 PREVIEW_NOT_REACHED = "Couldn’t load this file: its mail server didn’t answer in time. Try again in a moment."
 # mm-mailbox, bodies.rs: PREVIEW_MAX_BYTES, the most a preview holds of one image, and the largest PDF it draws.

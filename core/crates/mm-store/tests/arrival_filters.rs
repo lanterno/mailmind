@@ -64,12 +64,7 @@ fn stored(database: &Database, uid: u32, flags: [i64; 5]) -> i64 {
         fields: mime::fields(LUNCH),
         gmail_thread: None,
         gmail_labels: None,
-        verdict: Verdict {
-            bucket: "personal".to_owned(),
-            confidence: "high".to_owned(),
-            reason: String::new(),
-            is_junk: false,
-        },
+        verdict: Verdict { bucket: "personal".to_owned(), reason: String::new(), is_junk: false },
         snippet: "Shall we say noon?".to_owned(),
         body: None,
     };

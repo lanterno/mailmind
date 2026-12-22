@@ -591,8 +591,7 @@ struct AllKept;
 
 impl Classifier for AllKept {
     fn classify(&self, messages: &[Envelope<'_>]) -> Result<Vec<Verdict>, Fault> {
-        let (bucket, confidence) = ("PEOPLE".to_owned(), "high".to_owned());
-        let kept = Verdict { bucket, confidence, reason: String::new(), is_junk: false };
+        let kept = Verdict { bucket: "PEOPLE".to_owned(), reason: String::new(), is_junk: false };
         Ok(messages.iter().map(|_| kept.clone()).collect())
     }
 }
@@ -775,7 +774,7 @@ impl World {
             .collect();
         command_ports::write(&*self.database, |tx| {
             let stored = tx.stored_uids(account, folder)?;
-            tx.prune(account, folder, &live, &stored, "", NOW)
+            tx.prune(account, folder, &live, &stored, NOW)
         })
         .unwrap();
     }

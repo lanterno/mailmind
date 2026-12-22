@@ -8,26 +8,19 @@ use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::zone::Zone;
 use mm_kernel::{MessageCopy, RowName};
-use mm_mailbox::ports::{DigestReads, Row, StoredDigest};
-use mm_mailbox::tidy::{Entry, Filed, RunFiling, TakenBack, TidyLog, UndoEntries, group_of, is_run, latest, takes};
+use mm_mailbox::ports::{DigestReads, Row};
+use mm_mailbox::tidy::{RunFiling, TakenBack, TidyLog, group_of, is_run, latest, takes};
 use mm_mailbox::tidying::{Tidying, TidyingParts};
 use serde_json::{Value, json};
 
-#[derive(Debug)]
-struct Stack(Vec<Entry>);
-
-impl UndoEntries for Stack {
-    fn entries(&self) -> Result<Vec<Entry>, Fault> {
-        Ok(self.0.clone())
-    }
+fn filed(subject: &str) -> Value {
+    json!({"subject": subject, "who": "Lin"})
 }
 
-fn filed(subject: &str) -> Filed {
-    Filed { subject: Some(subject.to_owned()), who: Some("Lin".to_owned()) }
-}
-
-fn entry(group: Option<&str>, subjects: &[&str]) -> Entry {
-    Entry { group: group.map(str::to_owned), children: subjects.iter().map(|s| filed(s)).collect() }
+/// An entry of the undo stack, as the store holds one.
+fn entry(group: Option<&str>, subjects: &[&str]) -> Value {
+    let children: Vec<Value> = subjects.iter().map(|subject| filed(subject)).collect();
+    json!({"kind": "bulk", "group": group, "label": "Archived", "children": children})
 }
 
 #[test]
@@ -38,20 +31,20 @@ fn a_run_is_a_group_named_for_its_day() {
 
 #[test]
 fn the_newest_run_with_what_it_filed_the_last_first() {
-    let stack = Stack(vec![
+    let stack = [
         entry(Some("tidy-2026-11-01"), &["old"]),
         entry(Some("tidy-2026-11-02"), &["first", "second"]),
         entry(Some("bulk-1"), &["a person's"]),
-        entry(None, &[]),
-    ]);
-    let run = latest(&stack).expect("read").expect("a run");
-    assert_eq!(run.group, "tidy-2026-11-02");
-    assert_eq!(run.filed, [filed("second"), filed("first")]);
+        json!({"kind": "snooze", "label": "Snoozed"}),
+    ];
+    let run = json!({"ok": true, "group": "tidy-2026-11-02", "filed": 2, "items": [filed("second"), filed("first")]});
+    assert_eq!(latest(&stack), run);
 }
 
 #[test]
 fn with_no_run_on_the_stack_there_is_none() {
-    assert_eq!(latest(&Stack(vec![entry(Some("bulk-1"), &["x"])])).expect("read"), None);
+    let none = json!({"ok": true, "group": null, "filed": 0, "items": []});
+    assert_eq!(latest(&[entry(Some("bulk-1"), &["x"])]), none);
 }
 
 // ── a run by itself ─────────────────────────────────────────────────────────────────────────────────
@@ -105,9 +98,13 @@ struct Brief {
 }
 
 impl DigestReads for Brief {
-    fn digest(&self, limit: i64) -> Result<StoredDigest, Fault> {
+    fn digest(&self, limit: i64) -> Result<Vec<Row>, Fault> {
         self.read.lock().expect("read").push(limit);
-        Ok(StoredDigest { rows: self.rows.clone(), ..StoredDigest::default() })
+        Ok(self.rows.clone())
+    }
+
+    fn stored_counts(&self) -> Result<Vec<(&'static str, i64)>, Fault> {
+        Ok(Vec::new())
     }
 }
 

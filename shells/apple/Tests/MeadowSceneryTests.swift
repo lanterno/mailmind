@@ -3,9 +3,9 @@ import QuartzCore
 import SwiftUI
 import XCTest
 
-/// Meadow's sky, scene and grain draw what the mockup's `scene()`, `skyClouds()` and `--grain` draw: the same seeded
-/// numbers, each caller's crop, the scene right side up, and no motion under Reduce Motion. With
-/// `TEST_RUNNER_SCREENS=1` given to `xcodebuild test`, each light's sky, scenes and grain go to build/screens/.
+/// Meadow's scene and grain draw what the mockup's `scene()` and `--grain` draw: the same seeded numbers, each caller's
+/// crop, the scene right side up, and no motion under Reduce Motion. With `TEST_RUNNER_SCREENS=1` given to
+/// `xcodebuild test`, each light's sky, scenes and grain go to build/screens/.
 @MainActor
 final class MeadowSceneryTests: XCTestCase {
     private static let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -72,14 +72,6 @@ final class MeadowSceneryTests: XCTestCase {
         XCTAssertEqual(MeadowSceneSeeds(seed: 0), MeadowSceneSeeds(seed: 11))
     }
 
-    func testTheSkysStarsAreTheMockups() {
-        let stars = MeadowSceneSeeds.skyStars
-        XCTAssertEqual(stars.count, 110)
-        XCTAssertEqual(stars.first, MeadowStar(x: 0, y: 263, r: 1.16, opacity: 0.43))
-        XCTAssertEqual(stars.last, MeadowStar(x: 281, y: 59, r: 1.28, opacity: 0.52))
-        XCTAssertEqual(stars.reduce(0) { $0 + $1.x + $1.y + $1.r + $1.opacity }, 72412.87, accuracy: 1e-6)
-    }
-
     // MARK: Crops and shapes
 
     func testEachCallersCropIsTheMockups() {
@@ -101,12 +93,6 @@ final class MeadowSceneryTests: XCTestCase {
         check(CGSize(width: 600, height: 210), .bottom, scale: 0.65625, origin: CGPoint(x: -93.75, y: 0))
         // Nothing to fill draws nothing.
         check(.zero, .bottom, scale: 0, origin: .zero)
-    }
-
-    func testTheSkysBandSpansTwoWindows() {
-        let (x, y) = MeadowSkyLayer.bandScale(1440)
-        XCTAssertEqual(x * 3600, 2880, accuracy: 1e-9)
-        XCTAssertEqual(y * 240, 200, accuracy: 1e-9)
     }
 
     func testPathDataReadsAsTheMockupsShapes() {
@@ -212,12 +198,6 @@ final class MeadowSceneryTests: XCTestCase {
         XCTAssertEqual(animations(scene), 0)
         scene.apply(day, moving: true)
         XCTAssertEqual(animations(scene), 5)
-
-        let sky = MeadowSkyLayer()
-        sky.apply(MeadowSceneColors(.night), size: CGSize(width: 1440, height: 900), displayScale: 2, moving: true)
-        XCTAssertEqual(animations(sky), 1)
-        sky.apply(MeadowSceneColors(.night), size: CGSize(width: 1440, height: 900), displayScale: 2, moving: false)
-        XCTAssertEqual(animations(sky), 0)
     }
 
     // MARK: Drawn as a view

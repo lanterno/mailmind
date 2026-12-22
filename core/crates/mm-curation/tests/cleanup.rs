@@ -20,7 +20,7 @@ use mm_curation::unsubscribe::{
     repeat_of, said, without_sending,
 };
 use mm_kernel::MessageCopy;
-use mm_kernel::errors::{Failure, Fault, NOT_YET, READ_ONLY};
+use mm_kernel::errors::{Failure, Fault, READ_ONLY};
 use mm_kernel::seams::{Clock, Moment};
 use serde_json::{Value, json};
 
@@ -321,7 +321,6 @@ struct World {
     left: Vec<i64>,
     refused: Vec<i64>,
     rules: Mutex<Rules>,
-    can_send: bool,
     said: Mutex<Vec<String>>,
 }
 
@@ -389,9 +388,6 @@ impl ListHeaders for World {
 }
 
 impl SafeHttp for World {
-    fn ready(&self) -> bool {
-        self.can_send
-    }
     fn one_click_post(&self, url: &str) -> (bool, Option<i64>) {
         self.note(format!("post {url}"));
         (true, Some(200))
@@ -399,9 +395,6 @@ impl SafeHttp for World {
 }
 
 impl SystemSend for World {
-    fn ready(&self) -> bool {
-        self.can_send
-    }
     fn send(&self, account: &str, _: &[u8], _: &str, to: &str, _: &str, _: &str) -> Result<(), Fault> {
         self.note(format!("send {account} {to}"));
         Ok(())
@@ -582,26 +575,11 @@ fn confirmed(world: &Arc<World>) -> Asked {
 }
 
 #[test]
-fn a_way_this_server_cant_send_yet_changes_nothing() {
-    let world = Arc::new(World {
-        rows: newest_and_older(),
-        stored: Some(one_click()),
-        targets: vec![target(9)],
-        ..World::default()
-    });
-    let asked = confirmed(&world);
-    assert_eq!(cleaning(&world).execute(&asked), Err(Failure::Fault(NOT_YET)));
-    assert!(world.said().iter().all(|s| s.starts_with("keep ")), "{:?}", world.said());
-    assert!(world.rules.lock().expect("lock").list("block_senders").is_empty());
-}
-
-#[test]
 fn a_cleanup_blocks_sweeps_then_unsubscribes_and_a_repeat_fires_nothing() {
     let world = Arc::new(World {
         rows: newest_and_older(),
         stored: Some(one_click()),
         targets: vec![target(9), target(4)],
-        can_send: true,
         ..World::default()
     });
     let asked = confirmed(&world);

@@ -347,9 +347,6 @@ impl UsageLedger for Ledger {
 struct Limit(Option<Value>);
 
 impl AiSettings for Limit {
-    fn key_named(&self) -> Result<bool, Fault> {
-        Ok(true)
-    }
     fn daily_limit(&self) -> Result<Option<Value>, Fault> {
         Ok(self.0.clone())
     }

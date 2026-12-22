@@ -68,12 +68,7 @@ fn message(uid: u32) -> Incoming {
         fields: mime::fields(raw.as_bytes()),
         gmail_thread: None,
         gmail_labels: None,
-        verdict: Verdict {
-            bucket: "personal".to_owned(),
-            confidence: "high".to_owned(),
-            reason: String::new(),
-            is_junk: false,
-        },
+        verdict: Verdict { bucket: "personal".to_owned(), reason: String::new(), is_junk: false },
         snippet: format!("Note {uid}"),
         body: None,
     }

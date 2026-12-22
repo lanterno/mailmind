@@ -67,28 +67,7 @@
      "junk": 3,
      "keep": 9,
      "kind": "imap",
-     "sweepable": 1,
-     "top_senders": {
-      "automated-notifications": [
-       "noreply@ci.example.test"
-      ],
-      "blocked": [],
-      "newsletters/marketing": [
-       "news@loom.example.test"
-      ],
-      "other/personal-ish": [
-       "lin@example.test",
-       "noor@studio.example.test",
-       "hello@cafe.example.test",
-       "legacy@mailer.example.test"
-      ],
-      "receipts/transactional": [
-       "orders@thimble.example.test"
-      ],
-      "spam/scam": [
-       "winner@prizes.example.test"
-      ]
-     }
+     "sweepable": 1
     },
     {
      "account": "bea@example.test",
@@ -102,19 +81,7 @@
      "junk": 0,
      "keep": 2,
      "kind": "proton",
-     "sweepable": 0,
-     "top_senders": {
-      "automated-notifications": [],
-      "blocked": [],
-      "newsletters/marketing": [],
-      "other/personal-ish": [
-       "ivo@harbor.example.test"
-      ],
-      "personal/protected": [
-       "alerts@bank.example.test"
-      ],
-      "spam/scam": []
-     }
+     "sweepable": 0
     },
     {
      "account": "cy@example.test",
@@ -128,19 +95,7 @@
      "junk": 0,
      "keep": 3,
      "kind": "gmail",
-     "sweepable": 0,
-     "top_senders": {
-      "automated-notifications": [],
-      "blocked": [],
-      "newsletters/marketing": [],
-      "other/personal-ish": [
-       "mae@guild.example.test"
-      ],
-      "receipts/transactional": [
-       "tracking@parcels.example.test"
-      ],
-      "spam/scam": []
-     }
+     "sweepable": 0
     }
    ],
    "buckets": [

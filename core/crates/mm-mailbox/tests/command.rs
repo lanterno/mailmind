@@ -166,16 +166,6 @@ fn the_tray_shows_a_change_as_the_page_reads_it() {
     );
 }
 
-#[test]
-fn a_json_value_holds_something_unless_it_is_null_false_zero_or_empty() {
-    for falsy in [json!(null), json!(false), json!(0), json!(0.0), json!(""), json!([]), json!({})] {
-        assert!(!command::truthy(&falsy), "{falsy}");
-    }
-    for truthy in [json!(true), json!(1), json!("x"), json!([0]), json!({"a": 0})] {
-        assert!(command::truthy(&truthy), "{truthy}");
-    }
-}
-
 // -- where it goes --
 
 fn playing<'a>(folders: &'a [(&'a str, &'a str)]) -> impl FnOnce(&[&str]) -> Result<Option<String>, ()> + 'a {
