@@ -47,7 +47,6 @@ pub struct Classified {
 pub struct Reclassified {
     pub pk: i64,
     pub bucket: &'static str,
-    pub confidence: &'static str,
     pub reason: String,
     pub is_junk: bool,
 }

@@ -95,7 +95,6 @@ impl Classifier for RuleBookClassifier {
                 let said = classifier::classify(m.from_addr, m.subject, m.from_name, m.has_list_unsub, &sets);
                 Verdict {
                     bucket: said.bucket.name().to_owned(),
-                    confidence: said.confidence.name().to_owned(),
                     reason: said.reason.into_owned(),
                     is_junk: classifier::is_junk(Some(said.bucket.name())),
                 }

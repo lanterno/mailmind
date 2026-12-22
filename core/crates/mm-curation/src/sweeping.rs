@@ -204,7 +204,7 @@ fn fetch_headers(s: &mut dyn LiveSession) -> Result<Vec<Read>, LiveError> {
 /// read and no one starred (starred or unread junk stays, whatever it is, and `held_back` counts it), the newest
 /// `SWEEP_MAX` of it.
 fn planned<'a>(account: &str, rows: &'a [Classified]) -> (Map<String, Value>, Vec<&'a Classified>) {
-    let plan = tally(rows.iter().map(|r| (r.bucket, r.read.from.clone())));
+    let plan = tally(rows.iter().map(|r| r.bucket));
     let (held, junk): (Vec<&Classified>, Vec<&Classified>) =
         rows.iter().filter(|r| r.bucket.is_junk()).partition(|r| r.read.held());
     let (junk, capped) = within_cap(junk);

@@ -67,7 +67,6 @@ pub fn resorted(row: &Classified, rules: &RuleSets) -> Option<Reclassified> {
     Some(Reclassified {
         pk: row.pk,
         bucket: said.bucket.name(),
-        confidence: said.confidence.name(),
         reason: said.reason.into_owned(),
         is_junk: said.bucket.is_junk(),
     })

@@ -31,7 +31,6 @@ pub trait SyncAccounts: Send + Sync + fmt::Debug {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verdict {
     pub bucket: String,
-    pub confidence: String,
     pub reason: String,
     pub is_junk: bool,
 }

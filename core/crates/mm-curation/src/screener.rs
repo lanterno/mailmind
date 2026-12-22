@@ -150,7 +150,6 @@ pub fn reclassify(rules: &dyn RuleBook, mail: &dyn SenderMail, token: &str) -> R
             changes.push(Reclassified {
                 pk: r.pk,
                 bucket: said.bucket.name(),
-                confidence: said.confidence.name(),
                 reason: said.reason.into_owned(),
                 is_junk: said.bucket.is_junk(),
             });

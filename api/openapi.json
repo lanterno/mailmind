@@ -734,16 +734,6 @@
      "sweepable": {
       "title": "Sweepable",
       "type": "integer"
-     },
-     "top_senders": {
-      "additionalProperties": {
-       "items": {
-        "type": "string"
-       },
-       "type": "array"
-      },
-      "title": "Top Senders",
-      "type": "object"
      }
     },
     "required": [
@@ -755,7 +745,6 @@
      "junk",
      "keep",
      "sweepable",
-     "top_senders",
      "error"
     ],
     "title": "AccountStats",

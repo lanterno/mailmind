@@ -93,9 +93,9 @@ fn classified(r: &Row) -> rusqlite::Result<Classified> {
 }
 
 fn set_classifications(c: &Connection, changes: &[Reclassified]) -> rusqlite::Result<()> {
-    let mut update = c.prepare_cached("UPDATE messages SET bucket=?, confidence=?, reason=?, is_junk=? WHERE pk=?")?;
+    let mut update = c.prepare_cached("UPDATE messages SET bucket=?, reason=?, is_junk=? WHERE pk=?")?;
     for ch in changes {
-        update.execute(rusqlite::params![ch.bucket, ch.confidence, ch.reason, i64::from(ch.is_junk), ch.pk])?;
+        update.execute(rusqlite::params![ch.bucket, ch.reason, i64::from(ch.is_junk), ch.pk])?;
     }
     Ok(())
 }

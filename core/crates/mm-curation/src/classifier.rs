@@ -76,35 +76,15 @@ impl Bucket {
     }
 }
 
-/// How sure the classifier is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Confidence {
-    High,
-    Med,
-    Low,
-}
-
-impl Confidence {
-    /// The name the database stores.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Confidence::High => "high",
-            Confidence::Med => "med",
-            Confidence::Low => "low",
-        }
-    }
-}
-
-/// What the classifier makes of a message: its bucket, how sure, and a short reason a person can read.
+/// What the classifier makes of a message: its bucket, and a short reason a person can read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verdict {
     pub bucket: Bucket,
-    pub confidence: Confidence,
     pub reason: Cow<'static, str>,
 }
 
-fn verdict(bucket: Bucket, confidence: Confidence, reason: impl Into<Cow<'static, str>>) -> Verdict {
-    Verdict { bucket, confidence, reason: reason.into() }
+fn verdict(bucket: Bucket, reason: impl Into<Cow<'static, str>>) -> Verdict {
+    Verdict { bucket, reason: reason.into() }
 }
 
 // -- what a sender says ---------------------------------------------------------------------------------------------
@@ -501,68 +481,68 @@ pub fn classify(from_addr: &str, subject: &str, from_name: &str, has_list_unsub:
     // The person's own verdicts win over every heuristic. A sender's rule beats a domain's, so a blocked noreply@
     // overrides a kept domain, and within each keep beats block.
     if rules.keeps_sender(&full) {
-        return verdict(Bucket::Protected, Confidence::High, "kept by rule (sender)");
+        return verdict(Bucket::Protected, "kept by rule (sender)");
     }
     if rules.blocks_sender(&full) {
-        return verdict(Bucket::Blocked, Confidence::High, "blocked by rule (sender)");
+        return verdict(Bucket::Blocked, "blocked by rule (sender)");
     }
     if rules.keeps_domain(domain) {
-        return verdict(Bucket::Protected, Confidence::High, "kept by rule (domain)");
+        return verdict(Bucket::Protected, "kept by rule (domain)");
     }
     if rules.blocks_domain(domain) {
-        return verdict(Bucket::Blocked, Confidence::High, "blocked by rule (domain)");
+        return verdict(Bucket::Blocked, "blocked by rule (domain)");
     }
 
     // Fraud wins over the rest, a free mailbox's included.
     let subject_i = text::i_folded(subject);
     let domain_i = text::i_folded(domain);
     if is_scam(domain, subject, &subject_i, from_name) {
-        return verdict(Bucket::Spam, Confidence::High, "fraud/MLM pattern");
+        return verdict(Bucket::Spam, "fraud/MLM pattern");
     }
     if is_protected_domain(&domain_i, local) {
-        return verdict(Bucket::Protected, Confidence::High, "government/education/medical/financial domain");
+        return verdict(Bucket::Protected, "government/education/medical/financial domain");
     }
     if TRANSACTIONAL.is_match(&subject_i) || ROLE_TXN.contains(&local) || TXN_WORDS.iter().any(|w| local.contains(w)) {
-        return verdict(Bucket::Receipts, Confidence::Med, "transactional/receipt signal");
+        return verdict(Bucket::Receipts, "transactional/receipt signal");
     }
 
     // A person's reply or forward in a list's thread (a group's, a club's, a school's) is a conversation, though the
     // list put its headers on it: read before the list check, or every reply in a group counts as marketing.
     if has_list_unsub && RE_FWD.is_match(&subject_i) && looks_human(Some(local)) {
-        return verdict(Bucket::Personal, Confidence::Med, "a person's reply in a list thread");
+        return verdict(Bucket::Personal, "a person's reply in a list thread");
     }
 
     // Newsletters and marketing, the leak this closes.
     if has_list_unsub {
-        return verdict(Bucket::Marketing, Confidence::High, "List-Unsubscribe header");
+        return verdict(Bucket::Marketing, "List-Unsubscribe header");
     }
     if ESP_MARKERS.iter().any(|m| domain.contains(m))
         || ESP_DOMAINS.iter().any(|d| holds_labels(domain, d))
         || domain.rsplit('.').skip(1).any(|l| ESP_LABELS.contains(&l))
     {
-        return verdict(Bucket::Marketing, Confidence::High, "bulk email-service-provider domain");
+        return verdict(Bucket::Marketing, "bulk email-service-provider domain");
     }
     let first_label = domain.split('.').next().unwrap_or("");
     if domain.matches('.').count() >= 2 && BULK_SUBDOMAINS.contains(&first_label) {
-        return verdict(Bucket::Marketing, Confidence::Med, format!("bulk sub-domain ({first_label}.)"));
+        return verdict(Bucket::Marketing, format!("bulk sub-domain ({first_label}.)"));
     }
 
     // A reply or forward that got past the bulk checks is a real thread: a role address doesn't make it less so.
     if RE_FWD.is_match(&subject_i) && !ROLE_NOTIF.contains(&local) {
-        return verdict(Bucket::Personal, Confidence::High, "reply/forward in an active thread");
+        return verdict(Bucket::Personal, "reply/forward in an active thread");
     }
 
     let free_mail = FREE_MAIL.contains(&domain);
     if !free_mail && ROLE_MKT.contains(&local) {
-        return verdict(Bucket::Marketing, Confidence::Med, format!("marketing role address ({local}@)"));
+        return verdict(Bucket::Marketing, format!("marketing role address ({local}@)"));
     }
     if !free_mail && (ROLE_NOTIF.contains(&local) || NOTIF.is_match(&text::i_folded(local))) {
-        return verdict(Bucket::Notifications, Confidence::Med, "no-reply / notification address");
+        return verdict(Bucket::Notifications, "no-reply / notification address");
     }
     if free_mail && looks_human(Some(local)) {
-        return verdict(Bucket::Personal, Confidence::Med, "person on a personal mailbox");
+        return verdict(Bucket::Personal, "person on a personal mailbox");
     }
-    verdict(Bucket::Personal, Confidence::Low, "unclassified \u{2014} review")
+    verdict(Bucket::Personal, "unclassified \u{2014} review")
 }
 
 /// Fraud: a strong pattern from anyone, or a weak one, or money shouted, from a sketchy sender.
