@@ -392,7 +392,7 @@ final class Mailbox {
             return nil
         default:
             guard let body = Lists.held(place, grouped: grouped, scope: scope, tab: tab) else { return nil }
-            return (Lists.view(calls, body), body.list != "search", body.only != nil)
+            return (Lists.view(calls, body), body.list != "search", Lists.holdsOpen(body))
         }
     }
 

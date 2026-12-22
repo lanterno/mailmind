@@ -8,7 +8,7 @@ import { isVirtual, sourceKey, type ListSource } from "../../app/route";
 import { pref } from "../../lib/prefs";
 import { copyId, copyQuery, type Copy } from "../../lib/copy";
 import { isHeld, type ListData, type Sync } from "./listData";
-import { GONE, changesOf, openHeld, taken, windowOf, type Held, type HeldList, type Shown } from "./listView";
+import { GONE, changesOf, holdsOpen, openHeld, taken, windowOf, type Held, type HeldList, type Shown } from "./listView";
 import type { Row } from "./rows";
 
 const q = encodeURIComponent;
@@ -93,8 +93,8 @@ function forgetScrolled(qc: QueryClient, list: readonly unknown[]) {
 const QUIET: Sync = { syncing: false, syncFailed: false, catchingUp: false };
 
 // The held lists whose view is to hear that its list may have changed, by their query's key, and the list and the copy open
-// in the reader each is shown with now, which a tab's view holds where it stands as it hears a change, and which it opens
-// again with where its view is gone.
+// in the reader each is shown with now, which a tab's view, or a search's, holds where it stands as it hears a change, and
+// which a tab opens again with where its view is gone.
 const heard = new Set<string>();
 const openers = new Map<string, { list: HeldList; kept: Copy | null }>();
 
@@ -152,7 +152,7 @@ function ask(qc: QueryClient, key: readonly unknown[], k: string): Promise<void>
 // or what moved no longer lines up with what the page holds, the list is read again: opened afresh at the window it shows.
 async function hear(qc: QueryClient, key: readonly unknown[], k: string, held: Held) {
   const opener = openers.get(k);
-  const said = await changesOf(held.view, opener?.list.only ? opener.kept : null);
+  const said = await changesOf(held.view, opener && holdsOpen(opener.list) ? opener.kept : null);
   const now = qc.getQueryData<ListData>(key);
   if (!isHeld(now) || now.view !== held.view) return;
   const next = said === GONE ? null : taken(now, said.batch, now.asked);
@@ -219,8 +219,8 @@ export interface Listing {
   rowAt: (at: number) => Promise<Row | undefined>;  // the row at place `at` of a held list, its window shown to have it
 }
 
-// A list, as the route says: `only` the Inbox tab it is held to, and `kept` the copy open in the reader, which a tab holds in
-// its place whatever it is now.
+// A list, as the route says: `only` the Inbox tab it is held to, and `kept` the copy open in the reader, which a tab, or a
+// search, holds in its place whatever it is now.
 export function useMessages(source: ListSource | null, grouped: boolean, only: ViewTab | null = null, kept: Copy | null = null): Listing {
   const qc = useQueryClient();
   const scope = searchScope.useValue();

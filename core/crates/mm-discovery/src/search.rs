@@ -1,10 +1,10 @@
 //! Finding mail by what a person types: what a request asks, one result a message, and a page of them as the list
 //! shows each.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use mm_kernel::errors::{Failure, Problem};
+use mm_kernel::errors::{Failure, Fault, Problem};
 use mm_kernel::isoformat::Wall;
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::zone::{self, Zone};
@@ -134,18 +134,34 @@ impl Search {
             .ok_or_else(|| Problem::refused("bad query"))?)
     }
 
+    /// The stored copies of the message whose copy at `uid` in `folder` is open in the reader, that one first: none where
+    /// it has gone, is snoozed or is on its way out.
+    pub fn copies_open(&self, key: i64, folder: &str, uid: i64) -> Result<Vec<i64>, Fault> {
+        let mut copies = self.index.copies(key)?;
+        let Some(at) = copies.iter().position(|(_, f, u)| f == folder && *u == uid) else { return Ok(Vec::new()) };
+        copies.swap(0, at);
+        Ok(copies.into_iter().map(|(pk, _, _)| pk).collect())
+    }
+
     /// The results of `want` at `pks`, a part of its `order`, each the copy as it stands now and how long ago it came,
     /// as its page says it. Not found where `want` no longer finds one of them (filed off where it looks, no longer what
-    /// it asks for, or on its way out): the search has changed since its order was taken, and is taken again.
-    pub fn placed(&self, want: &Asked, pks: &[i64]) -> Result<Vec<Listed>, Failure> {
+    /// it asks for, or on its way out): the search has changed since its order was taken, and is taken again. `open`, the
+    /// copy open in the reader where the order holds it though `want` no longer finds it (`holding`), is read as it is.
+    pub fn placed(&self, want: &Asked, pks: &[i64], open: Option<i64>) -> Result<Vec<Listed>, Failure> {
         let spec = QuerySpec::parse(&want.q, |wall| placed(&*self.zone, wall));
         let apart: &[&str] = if want.lane { &LANE_LEAVES_OUT } else { &[] };
         let at =
             Searched { account: want.account.as_deref(), thread: want.thread.as_deref(), apart, roles: &*self.roles };
         let now = self.clock.now();
-        self.index
-            .found(&spec, &at, pks)?
-            .ok_or_else(|| Problem::refused("bad query"))?
+        let mut found = self.index.found(&spec, &at, pks)?.ok_or_else(|| Problem::refused("bad query"))?;
+        if let Some(open) = open
+            && let Some(place) = pks.iter().position(|pk| *pk == open)
+            && let Some(row @ None) = found.get_mut(place)
+        {
+            let anywhere = Searched { account: None, thread: None, apart: &[], roles: &*self.roles };
+            *row = self.index.found(&QuerySpec::default(), &anywhere, &[open])?.and_then(|mut rows| rows.pop()?);
+        }
+        found
             .into_iter()
             .map(|row| match row {
                 Some(found) => {
@@ -155,6 +171,23 @@ impl Search {
             })
             .collect()
     }
+}
+
+/// The order `now` with the copy open in the reader held where it stood, and that copy where the search itself no longer
+/// finds it: `was` is the order as it was last taken, and `copies` the stored copies of the open message, the one open
+/// first. It stands after what stood before it and is still found, and in place of another copy of its message the
+/// search shows now, as a message is one result. Where it wasn't among the results, or is found, `now` stands.
+pub fn holding(mut now: Vec<i64>, was: &[i64], copies: &[i64]) -> (Vec<i64>, Option<i64>) {
+    let Some((open, others)) = copies.split_first() else { return (now, None) };
+    let Some(stood) = was.iter().position(|pk| pk == open) else { return (now, None) };
+    if now.contains(open) {
+        return (now, None);
+    }
+    now.retain(|pk| !others.contains(pk));
+    let places: HashMap<i64, usize> = now.iter().enumerate().map(|(at, pk)| (*pk, at)).collect();
+    let after = was.iter().take(stood).rev().find_map(|pk| places.get(pk));
+    now.insert(after.map_or(0, |at| at + 1), *open);
+    (now, Some(*open))
 }
 
 /// A search's result as a list shows it: the copy found, and how long ago it came as its page says it, in the person's

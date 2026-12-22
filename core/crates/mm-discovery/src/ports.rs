@@ -74,6 +74,9 @@ pub trait SearchIndex: Send + Sync + fmt::Debug {
     /// longer finds (filed off where it looks, no longer what it asks for, or on its way out). None for a query the
     /// index rejects.
     fn found(&self, spec: &QuerySpec, at: &Searched<'_>, pks: &[i64]) -> Result<Option<Vec<Option<Found>>>, Fault>;
+    /// Each stored copy of the message `key`, by its row number, its folder and its UID there: those snoozed or on their
+    /// way out left out.
+    fn copies(&self, key: i64) -> Result<Vec<(i64, String, i64)>, Fault>;
 }
 
 /// Where a search looks: the one account, the one conversation, the parts whose folders it leaves out, and which

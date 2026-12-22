@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use mm_app::{ListView, MessageRow, Refusal, RowSource, ViewBatch, ViewObserver};
 use mm_assistant::refusals::AiFailure;
-use mm_discovery::search::{Asked, Listed};
+use mm_discovery::search::{self, Asked, Listed};
 use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 use mm_mailbox::digest::{Brief, Copy};
 use mm_mailbox::lists::{self, Held, HeldOrder, HeldRow, Marked, Only, Tab, TabCounts};
@@ -89,6 +89,8 @@ struct Kept {
     heard: Arc<Heard>,
     turn: Mutex<()>,
     of: Of,
+    /// A search's results as the view last took them, by their row numbers: where the copy open in the reader stood.
+    found: Mutex<Vec<i64>>,
 }
 
 /// What a view said while one window was served: its batch, or why it had none.
@@ -111,12 +113,12 @@ impl ViewObserver<MessageRow> for Heard {
 }
 
 /// A list as it was taken, which its windows are read from until it is taken again: a held list's order, a search's
-/// results by their row numbers, or a list read whole, its rows as they stood. Every row is the contract's
-/// (`MessageRow`), as every shell's list shows one.
+/// results by their row numbers (`open` the copy open in the reader, where it is held though no longer found), or a list
+/// read whole, its rows as they stood. Every row is the contract's (`MessageRow`), as every shell's list shows one.
 #[derive(Debug)]
 enum Taken {
     Held { list: Held, order: Order },
-    Found { asked: Asked, pks: Vec<i64> },
+    Found { asked: Asked, pks: Vec<i64>, open: Option<i64> },
     Whole(Vec<MessageRow>),
 }
 
@@ -128,6 +130,28 @@ impl Taken {
             Taken::Whole(rows) => rows.len(),
         };
         u32::try_from(n).unwrap_or(u32::MAX)
+    }
+
+    /// A search's results, by their row numbers; none of any other list.
+    fn found(&self) -> Vec<i64> {
+        match self {
+            Taken::Found { pks, .. } => pks.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// A search's results with `keep`, the copy open in the reader, held where it stood among the results `was`, though
+    /// the search no longer finds it: read, a message opened from `is:unread` stays until the reader moves on, as it does
+    /// in the Inbox's tabs. Any other list as it is.
+    fn holding(self, app: &App, was: &[i64], keep: Option<&lists::Kept>) -> Result<Taken, Failure> {
+        match (self, keep) {
+            (Taken::Found { asked, pks, .. }, Some(keep)) => {
+                let copies = app.discovery.search.copies_open(keep.key, &keep.folder, keep.uid)?;
+                let (pks, open) = search::holding(pks, was, &copies);
+                Ok(Taken::Found { asked, pks, open })
+            }
+            (taken, _) => Ok(taken),
+        }
     }
 }
 
@@ -158,8 +182,8 @@ impl RowSource<MessageRow> for Rows {
                 let held = app.reading.lists.held_rows(list, order, start, end).map_err(unread)?;
                 listed(held, order.grouped())
             }
-            Taken::Found { asked, pks } => {
-                let found = app.discovery.search.placed(asked, cut(pks, start, end)).map_err(unread)?;
+            Taken::Found { asked, pks, open } => {
+                let found = app.discovery.search.placed(asked, cut(pks, start, end), *open).map_err(unread)?;
                 found.into_iter().map(|Listed { found, when }| MessageRow::found(&found, when)).collect()
             }
             Taken::Whole(rows) => Ok(cut(rows, start, end).to_vec()),
@@ -203,7 +227,7 @@ fn take(app: &App, of: &Of, tab: Option<&Tab>, opening: bool) -> Result<Taking, 
         Of::Search(asked) if asked.q.is_empty() => whole(Vec::new(), false)?,
         Of::Search(asked) => {
             let pks = app.discovery.search.order(asked)?;
-            Taking { taken: Taken::Found { asked: asked.clone(), pks }, counts: None, scan: Opened::Done }
+            Taking { taken: Taken::Found { asked: asked.clone(), pks, open: None }, counts: None, scan: Opened::Done }
         }
         Of::Brief(list) => whole(app.reading.digest.list(&briefed(app, list)?)?, false)?,
     })
@@ -262,11 +286,12 @@ impl Views {
         let (kept, total, counts, batch) = first_served(
             opening,
             |Taking { taken, counts, .. }| {
-                let total = taken.len();
+                let (total, found) = (taken.len(), taken.found());
                 let heard = Arc::new(Heard::default());
                 let rows = Rows { app: Arc::downgrade(app), taken, heard: heard.clone() };
                 let view = ListView::serving(total, Box::new(rows), heard.clone());
-                let kept = Arc::new(Kept { view, heard, turn: Mutex::new(()), of: of.clone() });
+                let kept =
+                    Arc::new(Kept { view, heard, turn: Mutex::new(()), of: of.clone(), found: Mutex::new(found) });
                 let batch = shown.map(|(first, count)| serve(&kept, first, count)).transpose()?;
                 Ok((kept, total, counts, batch))
             },
@@ -309,13 +334,17 @@ impl Views {
     }
 
     /// The list the view is of may have changed: it takes the list again and answers what moved of the rows the page
-    /// holds (null when nothing did), and with a tab how many rows each tab holds now, holding `keep`, the copy open in
-    /// the reader now, where it stands (the reader may have moved on since the view opened). Not found where the view
-    /// is gone, or where the list keeps changing between taking its order and reading it.
+    /// holds (null when nothing did), and with a tab how many rows each tab holds now. A tab, and a search, holds `keep`,
+    /// the copy open in the reader now, where it stands (the reader may have moved on since the view opened). Not found
+    /// where the view is gone, or where the list keeps changing between taking its order and reading it.
     pub fn changed(&self, app: &Arc<App>, id: u32, keep: Option<lists::Kept>) -> Result<Value, Failure> {
         let kept = self.find(id)?;
-        let tab = tab_of(&kept.of, keep);
-        let retake = || take(app, &kept.of, tab.as_ref(), false);
+        let tab = tab_of(&kept.of, keep.clone());
+        let was = lock(&kept.found).clone();
+        let retake = || {
+            let taking = take(app, &kept.of, tab.as_ref(), false)?;
+            Ok(Taking { taken: taking.taken.holding(app, &was, keep.as_ref())?, ..taking })
+        };
         let (batch, counts) =
             first_served(retake()?, |Taking { taken, counts, .. }| Ok((hear(&kept, app, taken)?, counts)), retake)?;
         let mut answer = Map::new();
@@ -387,9 +416,11 @@ fn serve(kept: &Kept, first: u32, count: u32) -> Result<Value, Failure> {
 /// The list `kept` is of read again as `taken` now: what moved of what the page holds, or null when nothing did.
 /// Where its rows can't be read the view stays as it was.
 fn hear(kept: &Kept, app: &Arc<App>, taken: Taken) -> Result<Value, Failure> {
-    let total = taken.len();
+    let (total, found) = (taken.len(), taken.found());
     let rows = Rows { app: Arc::downgrade(app), taken, heard: kept.heard.clone() };
-    said(kept, |view| view.changed(total, Box::new(rows)))
+    let said = said(kept, |view| view.changed(total, Box::new(rows)))?;
+    *lock(&kept.found) = found;
+    Ok(said)
 }
 
 /// What the view said as `ask` was put to it, on this thread: its batch, or null when it sent none.

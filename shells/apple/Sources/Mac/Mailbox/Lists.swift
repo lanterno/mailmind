@@ -29,6 +29,12 @@ enum Lists {
         }
     }
 
+    /// Whether the list `body` names holds the copy open in the reader where it stands as it hears a change, though it no
+    /// longer fits: the Inbox's tabs, and a search, whose `is:unread` would else let go of each message as it is read.
+    static func holdsOpen(_ body: API.OpenViewBody) -> Bool {
+        body.only != nil || body.list == "search"
+    }
+
     /// The view `body` names, over `wire`: opened with the rows the list shows first and the copy a tab holds.
     static func view(_ wire: Wire, _ body: API.OpenViewBody) -> ListViewLink {
         ListViewLink(
@@ -43,7 +49,7 @@ enum Lists {
             },
             changed: { view, keep in
                 try await wire.post(API.Post.ViewChanged.self,
-                                    API.ViewChangedBody(keep: body.only != nil ? keep?.named : nil, view: view))
+                                    API.ViewChangedBody(keep: holdsOpen(body) ? keep?.named : nil, view: view))
             },
             close: { view in _ = try? await wire.post(API.Post.ViewClose.self, API.ViewBody(view: view)) })
     }

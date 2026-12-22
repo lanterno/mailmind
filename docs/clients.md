@@ -230,7 +230,8 @@ What is built:
 - **An Inbox tab is a view of its own.** `/api/view/open` takes `only` (`everything`, `needs_you` or `unread`), and the
   view holds just the rows that tab shows, in the list's order, with `counts` of what each tab holds as it opens. `keep`
   names the copy open in the reader: a tab holds it where it stands in the list though it no longer fits (read, or
-  answered), so reading a mail in Unread doesn't pull it out from under you.
+  answered), so reading a mail in Unread doesn't pull it out from under you. A search holds it too as it hears a change
+  (`search::holding`), where it stood among the results the view last had, so `is:unread` doesn't either.
 - **The page holds only what its view holds** (`features/mailbox/listView.ts`, `data.ts`), every list alike: no list
   is read a page at a time through its route any more. `MessageList`, and the Feed and
   the Paper Trail (`features/discovery/Lanes.tsx`), draw the rows the view holds, with spacers for the rest at the rows'

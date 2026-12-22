@@ -478,6 +478,14 @@ impl SearchIndex for DiscoveryStore {
         }
         self.db.read(|c| Ok(found_in(c, spec, at, pks).ok()))
     }
+
+    fn copies(&self, key: i64) -> Result<Vec<(i64, String, i64)>, Fault> {
+        let sql = format!(
+            "SELECT m.pk, m.folder, m.uid FROM messages m WHERE m.message_key=? AND m.pending_removal IS NULL AND {}",
+            not_snoozed_sql("m")
+        );
+        self.db.read(|c| c.prepare_cached(&sql)?.query_map([key], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect())
+    }
 }
 
 /// `MAX(from_name)` and the rest, a message counted once however many folders hold it.

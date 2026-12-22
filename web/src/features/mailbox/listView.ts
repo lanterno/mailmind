@@ -10,7 +10,7 @@
 // So the page's rows line up with the view only while it has kept every batch the view sent: a window that fails on its
 // way, a batch that leaves the page lacking a row it is to hold, and a view the server has let go (it holds a few per
 // person) all open the list again at that window, at its places now. An Inbox tab is a view of its own (`only`), which
-// holds the copy open in the reader where it stands (`keep`).
+// holds the copy open in the reader where it stands (`keep`), as a search does (`holdsOpen`).
 //
 // A batch and its rows are the contract's (`ViewBatch`, `MessageRow`, from lib/core.ts), as every shell's list takes them.
 import { post, refusalOf } from "../../lib/api/client";
@@ -164,6 +164,10 @@ export async function windowOf(view: number, first: number, count: number): Prom
   const a = await orGone(view, () => post("/api/view/visible", { view, first, count }));
   return a === GONE ? GONE : a.batch ?? null;
 }
+
+// Whether a list holds the copy open in the reader where it stands as it hears a change, though it no longer fits: the
+// Inbox's tabs, and a search, whose `is:unread` would else let go of each message as it is read.
+export const holdsOpen = (list: HeldList) => Boolean(list.only) || list.list === "search";
 
 // What moved of the rows the page holds once `view` heard its list change (null where nothing did), and how many rows each
 // tab holds now where it is one. `kept` is the copy open in the reader now, which a tab holds where it stands.
