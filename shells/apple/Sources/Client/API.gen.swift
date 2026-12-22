@@ -3010,8 +3010,8 @@ extension API {
         }
     }
 
-    /// What a browser kept under its old keys, once, in the block's words. Any value: one no preference can be is left out, since
-    /// nobody asked for it to be refused.
+    /// What a browser kept under its old keys, once, in the block's words: each preference by its name. Any value: one no
+    /// preference can be is left out, since nobody asked for it to be refused.
     public struct HeldPreferences: Codable, Hashable, Sendable {
         public var held: [String: JSONValue]
 
