@@ -31,6 +31,9 @@ In **Accounts**, enter your address to detect a provider, or choose Gmail, Gentl
 You can test the connection before saving it. Proton Bridge requires the desktop app.
 Mail is encrypted on the device and account passwords are stored in its Keychain.
 
+Every list scrolls whole and keeps up as mail comes and goes: a folder’s, All inboxes, **Snoozed**, **Muted**,
+**Waiting**, **Reply Later** and a search’s. Your own mail in one says whom it went to.
+
 **View formatted message** shows a mail a sender laid out, a receipt or a newsletter, on a white sheet in its own
 colours and type. One laid out wider than the screen is drawn smaller as a whole, its type with it, so it shows
 whole on iPhone and on iPad held either way, and at its own size where the screen is wide enough. A letter keeps a
@@ -167,9 +170,10 @@ and the AI provider you chose (Claude by default).
   **Unread**, each with its count of the whole folder; `j`/`k` walk the tab you're on, and the choice is
   remembered. A mail you're reading stays where it stood in its tab though it no longer fits it (read in Unread,
   say) until you move on.
-- **A long list scrolls whole.** Every list scrolls through every row it holds, with no "Load more": a folder's,
-  All inboxes, Snoozed, Muted, Waiting and Reply later, a search's results and the brief's lists. The page holds only
-  the rows near the screen, and the server sends the rest as you scroll to them. Marks outlive their rows scrolling
+- **A long list scrolls whole.** Every list scrolls through every row it holds, with no "Load more": a folder's, All
+  inboxes, Snoozed, Muted, Waiting and Reply later, a search's results and the brief's lists. The page and the apps hold
+  only the rows near the screen, and the core sends the rest as you scroll to them (the Mac's Feed and Paper trail read
+  200 at a time, and more when asked). Marks outlive their rows scrolling
   out of sight, and the reader's "12 of 4,000" and a search's count of results count the whole list.
 - **A big folder opens at once.** The first time you open a folder, MailMind reads it in
   the background. The list waits a few seconds for it, then says "Reading this folder for
@@ -354,8 +358,9 @@ and the AI provider you chose (Claude by default).
   mail stays out of sight until it wakes, unless you ask for `is:snoozed`. The grammar
   is advertised in the search placeholder and documented in the `?` legend.
 - **Search that persists.** Opening a result keeps the results as your working list —
-  archive, snooze, mute, star, bulk and swipe all heal the results in place and
-  auto-advance to the next hit.
+  archive, snooze, mute, star, bulk and swipe all heal the results in place, and one
+  that takes the message you are reading off them opens the next hit. A mute leaves it,
+  since a search goes on finding what is muted.
 
 ### AI intelligence
 
@@ -647,13 +652,14 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   login) and logged out within half a minute of that rather than held until next used, dropped when the Mac wakes from
   sleep, and logged out when you change or remove the account, or rename or delete the folder it has open. Quitting logs them all
   out at once and waits four seconds at most, so a Mac whose network has gone still quits promptly.
-- **A move never waits for the mail server.** Archive, delete, junk and move, of a message, a conversation or the
-  rows you marked, are answered as soon as MailMind accepts them, with Undo offered at once; the server is asked after,
-  a moment later, so the next message you open is fetched before the move goes. A move it refuses then says so, in the page and
-  the Mac and iPhone apps alike ("Couldn’t archive — the server refused it"), and is listed where it was again, with
-  the outbox panel saying why. Archive on an account with no Archive folder says so once, however many you marked.
-- **A hung server costs a click about twelve seconds, not two minutes,** for a read mark, a star or a folder change;
-  the worker keeps trying. Two processes changing your rules can't lose each other's change, and every part of
+- **A move or a mark never waits for the mail server.** Archive, delete, junk, move, a star and read or unread, of a
+  message, a conversation or the rows you marked, are answered as soon as MailMind accepts them, a move with Undo
+  offered at once; the server is asked after, a moment later, so the next message you open is fetched before the move
+  goes. One it refuses then says so, in the page and the Mac and iPhone apps alike ("Couldn’t archive — the server
+  refused it"), and is listed where it was again, with the outbox panel saying why. Archive on an account with no
+  Archive folder says so once, however many you marked.
+- **A hung server costs a folder change about twelve seconds, not two minutes,** and a move or a mark nothing, as the
+  worker keeps trying it. Two processes changing your rules can't lose each other's change, and every part of
   MailMind reads them one way: a rule book that won't read as rules is reported by the rules screens and stops no
   sync, new mail still sorted as if no rule had been made. One account's server
   that never answers holds up only that account: each account's queued changes go on their own, and a body whose
@@ -1228,13 +1234,14 @@ just test-browser -k mail_frame                        # a mail body in its fram
 
 The crates' tests need only Rust, and `just core-verify` runs them all with the format check and clippy. The rest is the
 pytest suite in `tests/`, which needs [uv](https://docs.astral.sh/uv/) and [`just`](https://just.systems): `just test`
-builds the server as the tests start it (`core/crates/mm-served`) and runs every test but the browser's and the scenarios'.
-Most are in `tests/api`, which drives that program over HTTP against fake IMAP, SMTP, Claude and OpenAI-compatible servers
-and a made-up mailbox, and compares the answers with recorded ones in `tests/golden/`. `just test-full` also runs the browser tests in `tests/e2e/browser` (`just test-browser` runs only
-those), which click through the page in Chromium, and `just e2e` runs the end-to-end scenarios in `tests/scenarios`.
-`just check-web` holds the page's API types and limits against the server's (which `just gen-api` writes from the schema
-document `api/openapi.json` and `mailmind-server page-limits`), then runs the TypeScript's types, lint and Vitest suites,
-which need Node. `just apple test` runs the Mac app's.
+builds the server as the tests start it (`core/crates/mm-served`) and runs every test but the browser's and the
+scenarios'. Most are in `tests/api`, which drives that program over HTTP against fake IMAP, SMTP, Claude and
+OpenAI-compatible servers and a made-up mailbox, and compares the answers with recorded ones in `tests/golden/`. `just
+test-full` also runs the browser tests in `tests/e2e/browser` (`just test-browser` runs only those), which click through
+the page in Chromium, and `just e2e` runs the end-to-end scenarios in `tests/scenarios`. `just check-web` holds the
+page's API types, its limits and the contract's types against the core's (which `just gen-api` writes from the schema
+document `api/openapi.json`, `mailmind-server page-limits` and `mm-app`), then runs the TypeScript's types, lint and
+Vitest suites, which need Node. `just apple test` runs the Mac app's.
 
 `just verify` is what to run before a commit: lint (ruff, over the tests and scripts), `just test-full`, the page's source
 checks, `just check-web`, `just core-verify`, a look for known vulnerabilities in what the lockfiles pin, and the Mac

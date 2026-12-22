@@ -28,36 +28,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   password into the Keychain at once, says whether each credential resolves without a sync, or shows AI spending by
   day as a table. Decide which are wanted, as subcommands of `mailmind-server` (as `db compact` and `db rethread`
   are) or in Settings.
-- **Step 5: the page on the core's views** · high value · effort L ·
-  [#90](https://github.com/lanterno/mailmind/issues/90) — Every list the page shows is the core's view now: a real
-  folder and All inboxes, the views that aren't folders, a search and the brief's lists (`mm_server::views::Of`;
-  `mm_app::ListView` over a `RowSource`, held by the server's `views` behind `/api/view/open`, `visible`, `changed` and
-  `close`, read by the page's `features/mailbox/listView.ts`;
-  [docs/clients.md](docs/clients.md#step-5-the-page-on-the-cores-views)). The windowing and the hearing of a change are
-  the contract's (`ListView::changed` sends only what moved, `ViewBatch::moved`), and so are the rows: `mm_app`'s
-  `MessageRow` (`ListView<MessageRow>`, made by `MessageRow::listed` from `Lists::held_rows`, `Lists::marked` and
-  `Digest::list`, and by `MessageRow::found` from `Search::placed`, as a session's own lists make theirs), typed in the
-  page by the contract's own TypeScript (`web/src/lib/core.ts`), so a field added to it reaches the page and the shells
-  alike. They still reach the page over HTTP (`/api/view/*`), not through one of the contract's carriers
-  (`mm_app::wire`). The page holds only the rows near the screen and says what shows as it scrolls (`useHeldScroll`,
-  for `MessageList` and the lanes alike), each Inbox tab is a view of its own (`HeldList.only`, keeping the copy open
-  in the reader, with every tab's count), and a list on screen hears a change from its view (`data.ts`'s
-  `listsChanged`) rather than opening again, a draft saved and a message sent among them, whose copies the server
-  stores as it files them. The page changes mail through the contract's commands (`mm_app::Command`: filing, moving,
-  marks, snoozes, mute, Reply later, a follow-up dismissed, Undo and the tray's Retry and Discard, which the server
-  runs at `/api/command/*`), over HTTP too: neither `mm_app::wire` nor `mm-ffi` carries a command, since a `Session`
-  over a store alone reaches no mail server. Left, in order: carry the views to the page through `wire`'s requests
-  (opening a held list with its tab and kept copy, hearing a change) rather than `/api/view/*`; then carrying the
-  commands through the contract's carriers too (a `wire` request taking a `Command`, and `Command` with its parts
-  through `mm-ffi`, once a session there reaches a mail server, so the Mac and Android apps send the contract's own
-  type), and the other screens. The Mac app's window holds its lists as the core's views too (`MailListModel` over a
-  `ListViewLink`, made by `Lists.held` and `Lists.view`: a folder, All inboxes with each tab a view of its own and the
-  copy open kept, the views that aren't folders and a search), hearing a change rather than reading again; left there:
-  the lanes and the brief's lists (`LaneModel`, still read whole through `Lists.hits`), and its filing, flags and
-  snoozes (`Mailbox`'s `Verbs`, `Attention`), which still ask the routes (`/api/archive`, `/api/bulk/*`, `/api/flag`
-  and the rest) rather than `/api/command/*`. The iPhone and iPad app's lists (`Sources/Mobile/MobileMail.swift`:
-  `/api/messages`, `/api/inboxes` and `/api/search` by offset and limit) and the Android app's lists and filing
-  (`MailClient.kt`) still ask the routes too, which stay until nothing does.
 
 ## The clients
 
@@ -106,15 +76,15 @@ page, with no step by us. The first customer pilots it. The phases run in order,
 - **Proton Mail is the Mac app's, through Bridge** — decided on 2026-11-08. Proton offers IMAP only through its Bridge,
   which has to run on the same computer as the app, so only a desktop app can count on it: the Mac app reaches Proton
   through Bridge, with the `proton` account type, the `proton_bridge` credential and the loopback handling.
-- **A native Mac app now; the web shell on Windows and Linux** — decided on 2026-11-14 ([#26](https://github.com/lanterno/mailmind/issues/26)),
-  and that day the owner chose to build the native Mac app now, in place of shipping the Tauri build first. On the Mac
-  the native list opens in 218 ms and idles at 28 MB, against 724 ms and 83.9 MB for the same page in Tauri. It runs
-  the core in its own process and reaches it through the routes the page calls, answered in-process, so every use case
-  is the one the served suites hold; step 5's views and commands can replace them screen by screen later. Its
-  identifier is `io.github.lanterno.mailmind`; it is signed ad hoc until there is a Developer ID (#42), and updates
-  through Sparkle from the repo's GitHub Releases. Windows and Linux keep the web shell: CI's first
-  measurements met the limits the owner set on 2026-12-10 (`budgets.toml`'s `[desktop]`, #12), so Linux's fallback, a
-  GTK4 shell in Rust, is not needed while they hold.
+- **A native Mac app now; the web shell on Windows and Linux** — decided on 2026-11-14
+  ([#26](https://github.com/lanterno/mailmind/issues/26)), and that day the owner chose to build the native Mac app now,
+  in place of shipping the Tauri build first. On the Mac the native list opens in 218 ms and idles at 28 MB, against 724
+  ms and 83.9 MB for the same page in Tauri. It runs the core in its own process and reaches it through the routes the
+  page calls, answered in-process, so every use case is the one the served suites hold; its lists and its changes to
+  mail go through the core's contract, as every client's do. Its identifier is `io.github.lanterno.mailmind`; it is
+  signed ad hoc until there is a Developer ID (#42), and updates through Sparkle from the repo's GitHub Releases.
+  Windows and Linux keep the web shell: CI's first measurements met the limits the owner set on 2026-12-10
+  (`budgets.toml`'s `[desktop]`, #12), so Linux's fallback, a GTK4 shell in Rust, is not needed while they hold.
 - **Developer ID signing and notarization** · medium value · effort S · [#42](https://github.com/lanterno/mailmind/issues/42) — A developer
   with an Apple Developer account is on it. The `mac-release` environment and the update key's secret are set up;
   the Apple certificate, the notary key and the release workflow are left.
