@@ -253,11 +253,6 @@ pub mod kind {
         }
     }
 
-    /// An object: the JSON object it is.
-    pub fn object(value: &Value) -> Option<Value> {
-        value.is_object().then(|| value.clone())
-    }
-
     /// `Any`: the value as it came, for the use case to judge in its own words.
     pub fn any(value: &Value) -> Option<Value> {
         Some(value.clone())

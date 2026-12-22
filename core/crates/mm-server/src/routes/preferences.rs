@@ -61,7 +61,7 @@ async fn bring_in(
     body: Body,
 ) -> Response<Body> {
     let held = match crate::body::object(uri.path(), &headers, body).await {
-        Ok(body) => body.required("held", kind::object),
+        Ok(body) => held(&body),
         Err(refused) => return *refused,
     };
     super::run(&app, &method, &uri, move |app| match held? {
@@ -131,6 +131,12 @@ fn in_force(app: &App, mut answer: Value) -> Value {
         said.insert(preferences::AI_DAILY_LIMIT.to_owned(), preferences::dollars(app.assistant.daily_limit_usd()));
     }
     answer
+}
+
+/// `HeldPreferences`: of what a browser kept, each preference it names, as it came: `preferences::importable` judges
+/// it.
+fn held(body: &Fields) -> Result<Value, Problem> {
+    body.required("held", |held| Some(Value::Object(body.picked(held.as_object()?, &preferences::held_names()))))
 }
 
 /// `ChangedPreferences`: each preference the body names, as its schema reads it, in the schema's order.

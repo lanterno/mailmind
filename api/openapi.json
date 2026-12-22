@@ -6507,10 +6507,95 @@
     "type": "object"
    },
    "HeldPreferences": {
-    "description": "What a browser kept under its old keys, once, in the block's words. Any value: one no preference can be is left out, since\nnobody asked for it to be refused.",
+    "description": "What a browser kept under its old keys, once, in the block's words: each preference by its name. Any value: one no\npreference can be is left out, since nobody asked for it to be refused.",
     "properties": {
      "held": {
-      "additionalProperties": true,
+      "properties": {
+       "ai_base_url": {
+        "title": "Ai Base Url"
+       },
+       "gentlemail_cloud_ai": {
+        "title": "Gentlemail Cloud Ai"
+       },
+       "ai_enabled": {
+        "title": "Ai Enabled"
+       },
+       "ai_model": {
+        "title": "Ai Model"
+       },
+       "ai_provider": {
+        "title": "Ai Provider"
+       },
+       "auto_tidy": {
+        "title": "Auto Tidy"
+       },
+       "conversations": {
+        "title": "Conversations"
+       },
+       "density": {
+        "title": "Density"
+       },
+       "draft_ahead": {
+        "title": "Draft Ahead"
+       },
+       "draft_tone": {
+        "title": "Draft Tone"
+       },
+       "guide_offered": {
+        "title": "Guide Offered"
+       },
+       "high_contrast": {
+        "title": "High Contrast"
+       },
+       "mail_colors": {
+        "title": "Mail Colors"
+       },
+       "morning_brief": {
+        "title": "Morning Brief"
+       },
+       "notify_meetings": {
+        "title": "Notify Meetings"
+       },
+       "notify_new_mail": {
+        "title": "Notify New Mail"
+       },
+       "quiet_from": {
+        "title": "Quiet From"
+       },
+       "quiet_hours": {
+        "title": "Quiet Hours"
+       },
+       "quiet_until": {
+        "title": "Quiet Until"
+       },
+       "read_font": {
+        "title": "Read Font"
+       },
+       "read_size": {
+        "title": "Read Size"
+       },
+       "read_width": {
+        "title": "Read Width"
+       },
+       "search_scope": {
+        "title": "Search Scope"
+       },
+       "single_keys": {
+        "title": "Single Keys"
+       },
+       "theme": {
+        "title": "Theme"
+       },
+       "time_zone": {
+        "title": "Time Zone"
+       },
+       "undo_send_seconds": {
+        "title": "Undo Send Seconds"
+       },
+       "weekly_review": {
+        "title": "Weekly Review"
+       }
+      },
       "title": "Held",
       "type": "object"
      }

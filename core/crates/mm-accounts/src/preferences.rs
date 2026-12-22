@@ -118,6 +118,11 @@ pub fn changeable() -> impl Iterator<Item = (&'static str, Kind)> {
     DEFAULTS.iter().copied().chain([(AI_DAILY_LIMIT, Kind::Dollars)])
 }
 
+/// Each name an import may hold (`importable`): every preference, and not the AI's daily limit, which no browser kept.
+pub fn held_names() -> [&'static str; DEFAULTS.len()] {
+    DEFAULTS.map(|(name, _)| name)
+}
+
 fn default_of(name: &str) -> Option<Kind> {
     DEFAULTS.iter().find(|(n, _)| *n == name).map(|(_, d)| *d)
 }

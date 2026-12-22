@@ -12,6 +12,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, Method, Response, Uri};
 use axum::routing::{get, post};
 use mm_accounts::connections::Trusted;
+use mm_accounts::credential;
 use mm_kernel::errors::Problem;
 use mm_kernel::events::{Events as _, Topic};
 use serde_json::{Map, Value, json};
@@ -158,9 +159,9 @@ fn account_draft(body: &Fields) -> Result<Map<String, Value>, Problem> {
     for name in ["starttls", "strip_spaces", "smtp_starttls"] {
         body.optional(name, kind::flag, &mut dumped)?;
     }
-    // Whole, not picked as a composer's files are: a webmail person's edit is refused for a credential that says
-    // anything at all (`Directory::update_account`), a name no style reads included.
-    body.optional("credential", kind::any, &mut dumped)?;
+    // Of a credential, what `credential_from` reads of one (`credential::GIVEN`), judged there. One that names none of
+    // it says nothing, and an edit keeps the credential there is.
+    body.optional("credential", |given| Some(body.picked_value(given, &credential::GIVEN)), &mut dumped)?;
     Ok(dumped)
 }
 
