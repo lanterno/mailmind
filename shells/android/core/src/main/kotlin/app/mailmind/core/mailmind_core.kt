@@ -767,6 +767,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_mailmind_core_checksum_method_devicecredentials_delete(
     ): Int
+    external fun uniffi_mailmind_core_checksum_method_corehost_close(
+    ): Int
     external fun uniffi_mailmind_core_checksum_method_corehost_close_view(
     ): Int
     external fun uniffi_mailmind_core_checksum_method_corehost_find_row(
@@ -873,6 +875,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_mailmind_core_fn_constructor_corehost_open_device(`folder`: RustBuffer.ByValue,`credentials`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_mailmind_core_fn_method_corehost_close(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_mailmind_core_fn_method_corehost_close_view(`ptr`: Long,`view`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_mailmind_core_fn_method_corehost_find_row(`ptr`: Long,`account`: RustBuffer.ByValue,`folder`: RustBuffer.ByValue,`uid`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1090,6 +1094,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_mailmind_core_checksum_method_devicecredentials_delete() and 0xFFFF) != 41400) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mailmind_core_checksum_method_corehost_close() and 0xFFFF) != 33099) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_mailmind_core_checksum_method_corehost_close_view() and 0xFFFF) != 21801) {
@@ -1652,6 +1659,12 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 public interface CoreHostInterface {
     
     /**
+     * End every stream, stop the background work once each round returns, and wait for the work requests set
+     * going. A request from then on is answered 503.
+     */
+    fun `shutDown`()
+    
+    /**
      * Let a view go, which the shell no longer shows.
      */
     fun `closeView`(`view`: kotlin.UInt)
@@ -1865,6 +1878,22 @@ open class CoreHost: Disposable, AutoCloseable, CoreHostInterface
             UniffiLib.uniffi_mailmind_core_fn_clone_corehost(handle, status)
         }
     }
+
+    
+    /**
+     * End every stream, stop the background work once each round returns, and wait for the work requests set
+     * going. A request from then on is answered 503.
+     */override fun `shutDown`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_mailmind_core_fn_method_corehost_close(
+        it,
+        _status)
+}
+    }
+    
+    
 
     
     /**
