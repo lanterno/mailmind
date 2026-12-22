@@ -11,7 +11,8 @@ Everywhere: the repository's password is HMAC-SHA256 of "mailmind-backup-v1" und
 scripts say, and the three scripts pass shellcheck; and restore.sh, on stand-ins for docker, curl and provision.sh,
 puts this server's addresses on the restored Stalwart's allowed list before anything starts, through a provisioning
 Stalwart in recovery mode whose recovery admin is gone once it is done; and once the install is back, keeps .env as the
-version the next update goes back to, and switches the nightly backup and the watch on.
+version the next update goes back to, and switches the nightly backup and the watch on; and says so when Caddy shows no
+certificate for the webmail.
 """
 import hashlib
 import hmac
@@ -26,6 +27,7 @@ import time
 import pytest
 
 import stalwart as sw
+from stand_ins import caddy, program
 
 DEPLOY = pathlib.Path(__file__).resolve().parents[2] / "deploy"
 SESSION = "__Host-mm_session"
@@ -132,11 +134,6 @@ STALWART_PROVISION_PORT=18081
 """
 
 
-def _program(path, text):
-    path.write_text(text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-
-
 class StandInRestore:
     """A copy of deploy/restore.sh and install-common.sh in a new server's folder, with the install's .env, backup.env
     and install key and no .env.previous, on stand-ins for docker, curl, provision.sh, backup-common.sh, the watch's
@@ -149,23 +146,24 @@ class StandInRestore:
         shutil.copy(DEPLOY / "restore.sh", self.folder / "restore.sh")
         shutil.copy(DEPLOY / "install-common.sh", self.folder / "install-common.real.sh")
         (self.folder / "install-common.sh").write_text(STAND_IN_INSTALL_COMMON)
-        _program(self.folder / "stalwart" / "provision.sh", STAND_IN_PROVISION)
+        program(self.folder / "stalwart" / "provision.sh", STAND_IN_PROVISION)
         (self.folder / "backup-common.sh").write_text(STAND_IN_BACKUP_COMMON)
         (self.folder / ".env").write_text(RESTORE_ENV)
         (self.folder / "backup.env").write_text("RESTIC_REPOSITORY=/var/tmp/repo\n")
         (self.folder / "install-key").write_text("0" * 64 + "\n")
         self.stand_ins = tmp_path / "bin"
         self.stand_ins.mkdir()
-        _program(self.stand_ins / "docker", STAND_IN_DOCKER)
-        _program(self.stand_ins / "curl", "#!/usr/bin/env bash\nprintf 200\n")
-        _program(self.stand_ins / "id", "#!/usr/bin/env bash\necho 0\n")
-        _program(self.stand_ins / "sleep", "#!/usr/bin/env bash\nexit 0\n")
-        _program(self.stand_ins / "hostname", STAND_IN_HOSTNAME)
-        _program(self.stand_ins / "getent", STAND_IN_GETENT)
+        program(self.stand_ins / "docker", STAND_IN_DOCKER)
+        program(self.stand_ins / "curl", "#!/usr/bin/env bash\nprintf 200\n")
+        caddy(self.stand_ins)
+        program(self.stand_ins / "id", "#!/usr/bin/env bash\necho 0\n")
+        program(self.stand_ins / "sleep", "#!/usr/bin/env bash\nexit 0\n")
+        program(self.stand_ins / "hostname", STAND_IN_HOSTNAME)
+        program(self.stand_ins / "getent", STAND_IN_GETENT)
 
-    def run(self):
+    def run(self, **settings):
         environment = {"PATH": f"{self.stand_ins}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.home),
-                       "TMPDIR": str(self.home)}
+                       "TMPDIR": str(self.home), **{name: str(value) for name, value in settings.items()}}
         return subprocess.run(["bash", str(self.folder / "restore.sh")], capture_output=True, text=True, timeout=60,
                               env=environment, stdin=subprocess.DEVNULL)
 
@@ -222,6 +220,15 @@ def test_once_back_a_restore_keeps_env_as_the_version_an_update_goes_back_to_and
     assert (restore.folder / ".env.previous").read_text() == RESTORE_ENV
     order = [restore.called(step) for step in ("docker compose up -d", "backup timer on", "watch on")]
     assert None not in order and order == sorted(order), restore.calls()
+
+
+def test_a_restore_behind_a_caddy_that_shows_no_certificate_ends_with_3_and_says_where_to_look(restore):
+    done = restore.run(CADDY_DOWN=1)
+    assert done.returncode == 3, done.stderr
+    assert "Restored: Stalwart and MailMind answer" in done.stdout
+    assert "Caddy shows no certificate for webmail.example.test on 443" in done.stdout
+    # Its nightly backup and its watch, which reports Caddy from then on, are on all the same.
+    assert restore.called("backup timer on") is not None and restore.called("watch on") is not None
 
 
 # ── on the install ─────────────────────────────────────────────────────────────────────────────────────────────────

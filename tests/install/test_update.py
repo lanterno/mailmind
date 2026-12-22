@@ -4,8 +4,9 @@ Everywhere, on stand-ins for docker, curl, backup.sh and backup-common.sh: the i
 that runs before anything is pulled, the new version's migrations are tried before it starts, and a version that never
 answers its health check, or that can't open mail the version before opened, is rolled back to the one
 deploy/.env.previous names; when that one doesn't come up either, or can't open mail it opened before the update (a
-database the update's version migrated), what it says names the backup to restore. And install.sh and
-install-common.sh pass shellcheck.
+database the update's version migrated), what it says names the backup to restore. An update that came up behind a Caddy
+that shows no certificate for the webmail says so, and keeps the new version. And install.sh and install-common.sh pass
+shellcheck.
 
 On a real install (conftest.py says where it runs: CI's install job, after the backup drill and the watch, so
 backup.env names a folder on the runner): the built image, pushed to a registry of the test's own on loopback, is
@@ -16,11 +17,12 @@ import os
 import pathlib
 import re
 import shutil
-import stat
 import subprocess
 import time
 
 import pytest
+
+from stand_ins import caddy, program
 
 DEPLOY = pathlib.Path(__file__).resolve().parents[2] / "deploy"
 
@@ -125,11 +127,6 @@ MAILMIND_MAIL_SMTP_PORT=465
 """
 
 
-def _program(path, text):
-    path.write_text(text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-
-
 def _image(text):
     """MAILMIND_IMAGE as the .env `text` sets it (the last line that does), or None."""
     found = re.findall(r"^MAILMIND_IMAGE=(.*)$", text, re.M)
@@ -146,7 +143,7 @@ class StandInUpdate:
         self.folder.mkdir()
         shutil.copy(DEPLOY / "install.sh", self.folder / "install.sh")
         shutil.copy(DEPLOY / "install-common.sh", self.folder / "install-common.sh")
-        _program(self.folder / "backup.sh", STAND_IN_BACKUP)
+        program(self.folder / "backup.sh", STAND_IN_BACKUP)
         (self.folder / "backup-common.sh").write_text(STAND_IN_BACKUP_COMMON)
         (self.folder / "backup.env").write_text("RESTIC_REPOSITORY=/var/tmp/repo\n")
         (self.folder / "install-key").write_text("0" * 64 + "\n")
@@ -159,10 +156,11 @@ class StandInUpdate:
         (tmp_path / "container").write_text("c0\n")
         self.stand_ins = tmp_path / "bin"
         self.stand_ins.mkdir()
-        _program(self.stand_ins / "docker", STAND_IN_DOCKER)
-        _program(self.stand_ins / "curl", STAND_IN_CURL)
-        _program(self.stand_ins / "id", "#!/usr/bin/env bash\necho 0\n")
-        _program(self.stand_ins / "sleep", "#!/usr/bin/env bash\nexit 0\n")
+        program(self.stand_ins / "docker", STAND_IN_DOCKER)
+        program(self.stand_ins / "curl", STAND_IN_CURL)
+        caddy(self.stand_ins)
+        program(self.stand_ins / "id", "#!/usr/bin/env bash\necho 0\n")
+        program(self.stand_ins / "sleep", "#!/usr/bin/env bash\nexit 0\n")
 
     def run(self, **settings):
         environment = {
@@ -223,6 +221,17 @@ def test_an_update_to_the_image_that_runs_restarts_nothing(tmp_path):
     assert done.returncode == 0, done.stderr
     assert "Updated" in done.stdout
     assert "signs in" not in done.stdout
+
+
+def test_an_update_behind_a_caddy_that_shows_no_certificate_says_so_and_keeps_the_new_version(update):
+    done = update.run(CADDY_DOWN=1)
+    assert done.returncode == 3, done.stderr
+    assert "Caddy shows no certificate for webmail.example.test on 443" in done.stdout
+    assert "docker compose logs caddy" in done.stdout
+    # The version before would stand behind the same Caddy.
+    assert update.running == NEW
+    assert update.ups() == 1
+    assert _image(update.previous.read_text()) == NEW
 
 
 def test_an_image_named_by_its_tag_alone_is_refused_before_anything_is_done(tmp_path):

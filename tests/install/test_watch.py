@@ -12,11 +12,12 @@ import json
 import os
 import pathlib
 import shutil
-import stat
 import subprocess
 import time
 
 import pytest
+
+from stand_ins import program
 
 DEPLOY = pathlib.Path(__file__).resolve().parents[2] / "deploy"
 SCRIPTS = ["watch.sh", "status.sh"]
@@ -120,11 +121,6 @@ WEBMAIL_NAME=webmail.example.test
 """
 
 
-def _program(path, text):
-    path.write_text(text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-
-
 class StandInWatch:
     """A copy of deploy/watch.sh and status.sh in a finished install's folder, on stand-ins first on PATH."""
 
@@ -132,21 +128,21 @@ class StandInWatch:
         self.home = tmp_path
         self.folder = tmp_path / "deploy"
         self.folder.mkdir()
-        for script in SCRIPTS:
+        for script in [*SCRIPTS, "install-common.sh"]:
             shutil.copy(DEPLOY / script, self.folder / script)
         (self.folder / ".env").write_text(STAND_IN_ENV)
         (self.folder / ".provisioned").touch()
         self.monitor(f"HC_WATCH_URL={CHECK}\n")
         self.stand_ins = tmp_path / "bin"
         self.stand_ins.mkdir()
-        _program(self.stand_ins / "docker", STAND_IN_DOCKER)
-        _program(self.stand_ins / "curl", STAND_IN_CURL)
-        _program(self.stand_ins / "openssl", STAND_IN_OPENSSL)
-        _program(self.stand_ins / "df", STAND_IN_DF)
-        _program(self.stand_ins / "timeout", STAND_IN_TIMEOUT)
+        program(self.stand_ins / "docker", STAND_IN_DOCKER)
+        program(self.stand_ins / "curl", STAND_IN_CURL)
+        program(self.stand_ins / "openssl", STAND_IN_OPENSSL)
+        program(self.stand_ins / "df", STAND_IN_DF)
+        program(self.stand_ins / "timeout", STAND_IN_TIMEOUT)
         # flock: the lock is another run's when FLOCK_HELD=1.
-        _program(self.stand_ins / "flock", '#!/usr/bin/env bash\n[ "${FLOCK_HELD:-0}" != 1 ]\n')
-        _program(self.stand_ins / "id", "#!/usr/bin/env bash\necho \"${UID_IS:-0}\"\n")
+        program(self.stand_ins / "flock", '#!/usr/bin/env bash\n[ "${FLOCK_HELD:-0}" != 1 ]\n')
+        program(self.stand_ins / "id", "#!/usr/bin/env bash\necho \"${UID_IS:-0}\"\n")
 
     def monitor(self, text):
         (self.folder / "monitor.env").write_text(text)

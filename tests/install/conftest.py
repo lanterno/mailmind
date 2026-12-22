@@ -16,7 +16,6 @@ import os
 import pathlib
 import re
 import shutil
-import stat
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -25,6 +24,7 @@ import pytest
 
 import stalwart as sw
 from app_client import AppClient, Response
+from stand_ins import caddy, program
 
 DEPLOY = pathlib.Path(__file__).resolve().parents[2] / "deploy"
 # Stalwart's back channel: MailMind's, and the admin's over an SSH tunnel.
@@ -248,15 +248,10 @@ MAILMIND_IMAGE=mailmind:test
 """
 
 
-def _program(path, text):
-    path.write_text(text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-
-
 @dataclass(frozen=True)
 class StandInInstall:
     folder: pathlib.Path        # deploy/install.sh and install-common.sh, beside a stand-in provision.sh and its .env
-    stand_ins: pathlib.Path     # docker, curl, id (root) and chown, first on PATH
+    stand_ins: pathlib.Path     # docker, curl, openssl, id (root) and chown, first on PATH
     home: pathlib.Path
 
     @property
@@ -285,14 +280,16 @@ def stand_in_install(tmp_path):
     (folder / "stalwart").mkdir(parents=True)
     shutil.copy(DEPLOY / "install.sh", folder / "install.sh")
     shutil.copy(DEPLOY / "install-common.sh", folder / "install-common.sh")
-    _program(folder / "stalwart" / "provision.sh", STAND_IN_PROVISION)
+    program(folder / "stalwart" / "provision.sh", STAND_IN_PROVISION)
     (folder / ".env").write_text(STAND_IN_ENV)
     stand_ins = tmp_path / "bin"
     stand_ins.mkdir()
-    _program(stand_ins / "docker", STAND_IN_DOCKER)
-    _program(stand_ins / "curl", "#!/usr/bin/env bash\nprintf 200\n")
-    _program(stand_ins / "id", "#!/usr/bin/env bash\necho 0\n")
-    _program(stand_ins / "chown", "#!/usr/bin/env bash\nexit 0\n")
-    _program(stand_ins / "hostname", STAND_IN_HOSTNAME)
-    _program(stand_ins / "getent", STAND_IN_GETENT)
+    program(stand_ins / "docker", STAND_IN_DOCKER)
+    program(stand_ins / "curl", "#!/usr/bin/env bash\nprintf 200\n")
+    caddy(stand_ins)
+    program(stand_ins / "id", "#!/usr/bin/env bash\necho 0\n")
+    program(stand_ins / "chown", "#!/usr/bin/env bash\nexit 0\n")
+    program(stand_ins / "sleep", "#!/usr/bin/env bash\nexit 0\n")
+    program(stand_ins / "hostname", STAND_IN_HOSTNAME)
+    program(stand_ins / "getent", STAND_IN_GETENT)
     return StandInInstall(folder=folder, stand_ins=stand_ins, home=tmp_path)

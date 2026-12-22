@@ -11,6 +11,8 @@ import time
 
 import pytest
 
+from stand_ins import program
+
 MEASURE = pathlib.Path(__file__).resolve().parents[2] / "deploy" / "measure.sh"
 
 pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="measure.sh reads /proc: Linux only")
@@ -33,11 +35,6 @@ time.sleep(600)
 """
 
 
-def _program(path, text):
-    path.write_text(text)
-    path.chmod(0o755)
-
-
 def _lines(csv):
     return csv.read_text().splitlines()[1:] if csv.exists() else []
 
@@ -58,8 +55,8 @@ def stand_in(tmp_path):
     (state / "data").write_text(str(state))
     bin_ = tmp_path / "bin"
     bin_.mkdir()
-    _program(bin_ / "docker", STAND_IN_DOCKER)
-    _program(bin_ / "id", "#!/usr/bin/env bash\necho 0\n")
+    program(bin_ / "docker", STAND_IN_DOCKER)
+    program(bin_ / "id", "#!/usr/bin/env bash\necho 0\n")
     # A process named as MailMind's server is: Python, naming itself through /proc, then saying so. Not a copy of sleep
     # under that name: where coreutils is one program that runs as what it is called (uutils', Ubuntu 26.04's), that copy
     # ends at once and stays a zombie with the name and no memory, and measure.sh reads it as a server that is up.
