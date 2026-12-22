@@ -15,7 +15,6 @@ use mm_attention::ports::{
 };
 use mm_attention::snoozing::Restoration;
 use mm_kernel::errors::Fault;
-use mm_kernel::seams::Clock;
 use mm_kernel::{MailConversation, MessageCopy, RowName};
 use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
 use serde_json::Value;
@@ -582,23 +581,5 @@ impl AttentionBook for AttentionStore {
 
     fn remove_task(&self, id: i64) -> Result<bool, Fault> {
         self.db.write(|c| Ok(c.prepare_cached("DELETE FROM tasks WHERE id=?")?.execute([id])? > 0))
-    }
-}
-
-/// The undo stack, as Tidy's strip reads it (`undo`).
-pub struct UndoStack {
-    pub(crate) db: Arc<Database>,
-    pub(crate) clock: Arc<dyn Clock>,
-}
-
-impl fmt::Debug for UndoStack {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("UndoStack(..)")
-    }
-}
-
-impl UndoStack {
-    pub fn new(db: Arc<Database>, clock: Arc<dyn Clock>) -> UndoStack {
-        UndoStack { db, clock }
     }
 }

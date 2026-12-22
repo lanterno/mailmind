@@ -64,8 +64,6 @@ pub mod page;
 pub mod places;
 pub mod schema;
 mod sync_state;
-// The undo stack, as Tidy reads its groups.
-pub mod undo;
 // The person's zone, as the C library finds it.
 pub mod zone_file;
 

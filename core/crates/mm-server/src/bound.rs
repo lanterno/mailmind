@@ -26,7 +26,7 @@ use mm_kernel::errors::Fault;
 use mm_kernel::seams::Clock;
 use mm_kernel::zone::Zone;
 use mm_store::Database;
-use mm_store::attention::{AttentionStore, UndoStack};
+use mm_store::attention::AttentionStore;
 use mm_store::curation::CurationStore;
 use mm_store::discovery::DiscoveryStore;
 
@@ -242,29 +242,6 @@ impl Attention {
     /// A copy of message `key` now: the one at `uid` in `folder`, else in `folder`, else another; None where none is left.
     pub(crate) fn message_pk(&self, key: i64, folder: Option<&str>, uid: Option<i64>) -> Result<Option<i64>, Fault> {
         self.database.read(|c| mm_store::copies::message_pk(c, key, folder, uid))
-    }
-}
-
-/// Tidy's runs, as the brief's strip reads the newest (the Mailbox's `tidy::latest`).
-#[derive(Debug)]
-pub struct Tidying {
-    stack: Arc<UndoStack>,
-}
-
-impl Tidying {
-    pub(crate) fn assemble(database: &Arc<Database>, clock: &Arc<dyn Clock>) -> Tidying {
-        Tidying { stack: Arc::new(UndoStack::new(database.clone(), clock.clone())) }
-    }
-
-    /// `GET /api/tidy`: the newest run a person can still take back, and what it filed, the last first.
-    pub fn latest(&self) -> Result<serde_json::Value, Fault> {
-        Ok(match mm_mailbox::tidy::latest(&*self.stack)? {
-            Some(run) => serde_json::json!({
-                "ok": true, "group": run.group, "filed": run.filed.len(),
-                "items": run.filed.iter().map(|d| serde_json::json!({"subject": d.subject, "who": d.who})).collect::<Vec<_>>(),
-            }),
-            None => serde_json::json!({"ok": true, "group": null, "filed": 0, "items": []}),
-        })
     }
 }
 

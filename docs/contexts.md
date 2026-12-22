@@ -182,7 +182,7 @@ See [Architecture](architecture.md) for the layers around them.
   (`lists`, `bodies`, `digest`) what is read of the stored mail, `mailbox_sync.rs` what a sync writes,
   `mailbox_commands.rs` the command log's rows, the queue over them and the undo stack, and beside them
   `mailbox_folders.rs`, `mailbox_backfill.rs`, `mailbox_forget.rs`, `mailbox_tidy.rs`, `mailbox_image_senders.rs`,
-  `labels.rs`, `sync_state.rs`, `undo.rs` and `copies.rs` (the row a key, folder and uid name now). `mailbox_sync.rs`
+  `labels.rs`, `sync_state.rs` and `copies.rs` (the row a key, folder and uid name now). `mailbox_sync.rs`
   asks `threading::Threader` for thread ids. No other context crate depends on `mm-mailbox`: what one needs of the
   Mailbox is a trait in its own ports, which `mm-server` implements over the Mailbox's use cases (`CurationFiling` and
   `FilingFlags` in `filing_wiring.rs` over `Filing`, a sweep's live session in `cleanup_wiring.rs` over `MailServers`,

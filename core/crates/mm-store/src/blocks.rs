@@ -49,11 +49,3 @@ pub fn queue_flags(c: &Connection, pk: i64, flags: &[(&str, bool)], request: &st
     };
     queued.map(|id| id.is_some()).map_err(|_| rusqlite::Error::InvalidQuery)
 }
-
-/// The undo stack, oldest first, none older than a day.
-pub fn undo_entries(c: &Connection, oldest_kept_iso: &str) -> rusqlite::Result<Vec<Value>> {
-    c.prepare_cached("SELECT entry FROM undo_entries WHERE created_at >= ? ORDER BY id")?
-        .query_map([oldest_kept_iso], |r| r.get::<_, String>(0))?
-        .map(|text| text.map(|t| serde_json::from_str(&t).unwrap_or(Value::Null)))
-        .collect()
-}

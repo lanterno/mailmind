@@ -7,7 +7,7 @@ use std::fmt;
 
 use mm_kernel::RowName;
 use mm_kernel::errors::Fault;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::listing;
 use crate::ports::Row;
@@ -58,38 +58,18 @@ pub trait RunFiling: Send + Sync + fmt::Debug {
     fn archive(&self, rows: &[RowName], group: &str) -> Result<(), Fault>;
 }
 
-/// One message a run filed, as its undo entry names it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Filed {
-    pub subject: Option<String>,
-    pub who: Option<String>,
-}
-
-/// An entry of the undo stack, as far as a run goes by it: its group, and what it gathers.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry {
-    pub group: Option<String>,
-    pub children: Vec<Filed>,
-}
-
-/// The undo stack, oldest first, none older than a day.
-pub trait UndoEntries: Send + Sync + fmt::Debug {
-    fn entries(&self) -> Result<Vec<Entry>, Fault>;
-}
-
-/// A run: its group, and what it filed, the last first.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Run {
-    pub group: String,
-    pub filed: Vec<Filed>,
-}
-
-/// The newest run on the stack. With an Undo of it, or once it has aged off the stack, there is none.
-pub fn latest(stack: &dyn UndoEntries) -> Result<Option<Run>, Fault> {
-    Ok(stack
-        .entries()?
-        .into_iter()
-        .rev()
-        .find(|e| is_run(e.group.as_deref()))
-        .map(|e| Run { group: e.group.unwrap_or_default(), filed: e.children.into_iter().rev().collect() }))
+/// `GET /api/tidy`: the newest run on the undo `stack` (`Undo::entries`, the oldest first), by its group, and what it
+/// filed, the last first, as its undo entry names it. With an Undo of it, or once it has aged off the stack, there is
+/// none.
+pub fn latest(stack: &[Value]) -> Value {
+    let group = |entry: &Value| entry.get("group").and_then(Value::as_str).map(str::to_owned);
+    let Some((group, run)) =
+        stack.iter().rev().map(|entry| (group(entry), entry)).find(|(group, _)| is_run(group.as_deref()))
+    else {
+        return json!({"ok": true, "group": null, "filed": 0, "items": []});
+    };
+    let filed = run.get("children").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let items: Vec<Value> =
+        filed.iter().rev().map(|one| json!({"subject": one.get("subject"), "who": one.get("who")})).collect();
+    json!({"ok": true, "group": group, "filed": items.len(), "items": items})
 }
