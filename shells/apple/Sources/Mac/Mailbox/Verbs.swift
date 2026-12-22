@@ -27,11 +27,22 @@ extension Mailbox {
     /// Whether the core took them. The core takes only the message for junk, never its conversation.
     @discardableResult
     func fileNow(_ verb: FilingVerb, rows given: [MessageRow]? = nil) async -> Bool {
-        let rows = if let given { given } else { await targets(standing: false) }
         let words = Words.filing(verb)
-        return await takeAway(rows, .file(verb: verb, rows: rows.map(name)), done: words.done, undo: words.undo) {
-            ("Couldn’t \(words.act)", ($0 as? Problem)?.detail)
+        return await asking(given) { rows in
+            await takeAway(rows, .file(verb: verb, rows: rows.map(name)), done: words.done, undo: words.undo) {
+                ("Couldn’t \(words.act)", ($0 as? Problem)?.detail)
+            }
         }
+    }
+
+    /// Do `verb` to the rows `given`, else to what is chosen or open, once marks still being read are. It is asked from
+    /// here on, so an Undo pressed meanwhile is about it and nothing before. Whether the core took them.
+    private func asking(_ given: [MessageRow]?, _ verb: ([MessageRow]) async -> Bool) async -> Bool {
+        verbAsked()
+        let rows = if let given { given } else { await targets(standing: false) }
+        let took = await verb(rows)
+        verbAnswered(refused: !took)
+        return took
     }
 
     // MARK: Moving
@@ -85,16 +96,17 @@ extension Mailbox {
     /// Move `given`, else what is chosen or open, to `folder`; whether the core took them.
     @discardableResult
     func moveNow(to folder: String, label: String, rows given: [MessageRow]? = nil) async -> Bool {
-        let chosen = if let given { given } else { await targets(standing: false) }
-        guard areOfOneAccount(chosen) else { return false }
-        let rows = chosen.filter { $0.folder != folder }
-        guard chosen.isEmpty || !rows.isEmpty else {
-            say(String(localized: "Already in \(label)"), refused: true)
-            return false
-        }
-        return await takeAway(rows, .move(to: folder, rows: rows.map(name)), done: "Moved", to: label,
-                              undo: String(localized: "Move")) { error in
-            ("Couldn’t move" + ((error as? Problem).map { ": \($0.description)" } ?? ""), nil)
+        await asking(given) { chosen in
+            guard areOfOneAccount(chosen) else { return false }
+            let rows = chosen.filter { $0.folder != folder }
+            guard chosen.isEmpty || !rows.isEmpty else {
+                say(String(localized: "Already in \(label)"), refused: true)
+                return false
+            }
+            return await takeAway(rows, .move(to: folder, rows: rows.map(name)), done: "Moved", to: label,
+                                  undo: String(localized: "Move")) { error in
+                ("Couldn’t move" + ((error as? Problem).map { ": \($0.description)" } ?? ""), nil)
+            }
         }
     }
 

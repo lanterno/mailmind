@@ -62,9 +62,11 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         private set
     var outbox by mutableStateOf<List<JSONObject>>(emptyList())
         private set
+    /** What Undo offers: nothing while a filing is on its way, as that is the last thing done until it is answered. */
+    val undoable get() = offered.takeIf { filing == 0 }
     /** The last thing done that can be taken back, in words that name it. One done since that cannot be leaves it. */
-    var undoable by mutableStateOf<Undoable?>(null)
-        private set
+    private var offered by mutableStateOf<Undoable?>(null)
+    private var filing by mutableIntStateOf(0) // the commands taking mail off a list that are still to be answered
     /** The undo groups with nothing left to take back, whichever app saw to it. */
     private val undone = HashSet<String>() // an answer still to come may name one
 
@@ -178,7 +180,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
                 }
                 "undo-gone" -> {
                     undone += data.string("group")
-                    offer(undoable)
+                    offer(null)
                 }
                 "outbox", "draft-ready" -> trayChanged()
                 "resync" -> {
@@ -480,7 +482,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     fun cleanUp(preview: JSONObject) = withMail({ cleanup(preview) }) { result ->
         cleanupPreview = null
         val did = "Cleaned up ${preview.string("from_addr")}"
-        undoable = Undoable(did, result.string("undo_group"))
+        offer(result.undoable(did))
         notice = "$did. ${result.optInt("swept")} moved to Trash."
     }
 
@@ -515,8 +517,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
             list.hear()
             val done = "${planDid(result.string("verb"))} ${result.optInt("count")}"
             val gone = result.optInt("gone")
-            val group = result.string("undo_group")
-            if (group.isNotBlank()) offer(Undoable(done, group), undoable)
+            offer(result.undoable(done))
             notice = if (gone > 0) "$done. $gone had moved." else "$done."
         }
     }
@@ -711,17 +712,16 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
             if (reader?.first?.asCopy() in copies) clearReader()
             if (rows.any { coming?.isOf(it) == true }) coming = null
         }
-        // From the tap on this is the last thing done, so what was done before is not offered until it is answered.
-        val before = undoable
-        undoable = null
+        filing += 1
         change(command(rows.map(::named)), leaving = if (leaves) copies else emptyList(), refused = {
-            offer(undoable, before)
+            filing -= 1
             problem = words(it)
         }) { done ->
+            filing -= 1
             // A conversation's other messages went with its row, the one open or on its way perhaps among them.
             if (reader?.first?.asCopy() in done.filed) clearReader()
             coming?.gone?.addAll(done.filed)
-            offer(done.undoable(did), undoable, before)
+            offer(done.undoable(did))
             // One message that left the list says enough by that.
             notice = done.words(did) ?: "$did.".takeUnless { leaves }
         }
@@ -784,15 +784,15 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         snippets()
     }) { snippets = it }
 
-    /** The first of these that has something left to take back is what Undo offers. */
-    private fun offer(vararg latestFirst: Undoable?) {
-        undoable = latestFirst.firstOrNull { it != null && it.group !in undone }
+    /** Offer to take back `latest`, else what was offered before it, where either has something left to take back. */
+    private fun offer(latest: Undoable?) {
+        offered = listOf(latest, offered).firstOrNull { it != null && it.group !in undone }
     }
 
     /** Take back the last thing done that can be. */
     fun undo() {
         val offer = undoable ?: return
-        undoable = null
+        offered = null
         takeBack(offer)
     }
 
@@ -823,8 +823,8 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
 
     /** `offer` stands again, unless a later one does: what is said of that. */
     private fun offeredAgain(offer: Undoable): String {
-        undoable = undoable ?: offer
-        return if (undoable == offer) " Undo again to retry." else ""
+        offered = offered ?: offer
+        return if (offered == offer) " Undo again to retry." else ""
     }
 
     fun compose(mode: String = "new") {

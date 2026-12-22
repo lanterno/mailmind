@@ -79,6 +79,10 @@ internal data class Undoable(val did: String, val group: String)
 internal fun CommandDone.undoable(did: String): Undoable? =
     undoGroup?.let { Undoable(if (count > 1u) "$did $count" else did, it) }
 
+/** The same of a route's answer. */
+internal fun JSONObject.undoable(did: String): Undoable? =
+    string("undo_group").ifBlank { null }?.let { Undoable(did, it) }
+
 /** Why a change the core had accepted was given back: its mail server would not have it, and the message is back. */
 internal fun givenBackWords(change: JSONObject): String {
     val what = when (change.string("op")) {
