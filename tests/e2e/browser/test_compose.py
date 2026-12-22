@@ -769,6 +769,28 @@ def test_a_change_that_cant_reach_the_server_waits_in_the_tray_and_discard_puts_
     clean(page)
 
 
+def test_a_change_the_server_cant_be_asked_to_put_back_says_so_and_waits_still(page, app, world):
+    opened(page)
+    receipt = row(page, world, RECEIPT)
+    receipt.click()
+    expect(page.locator(".rd-subj")).to_be_visible()
+    world.server.drop_after("UID MOVE", user=w.ADA)       # moved, and the answer never comes
+    page.keyboard.press("e")
+    expect(receipt).to_have_count(0)
+    page.locator("#outboxBtn").click()
+    fly = page.locator("#outboxFly")
+    expect(fly).to_contain_text("Archive: Your receipt for order 1042")
+    world.server.drop("SELECT", user=w.ADA, times=None)
+    with page.expect_command("discard_change"):
+        fly.get_by_role("button", name="Discard").click()
+    expect(page.locator("#toast")).to_have_text(
+        "Couldn’t discard it: the change may have reached the server, which couldn’t put it back now")
+    expect(fly).to_contain_text("Archive: Your receipt for order 1042")
+    assert all("status of 502" in p for p in page.problems), page.problems     # the refusal
+    page.problems.clear()
+    clean(page)
+
+
 def test_retry_in_the_tray_sends_the_change_again(page, app, world):
     opened(page)
     receipt = row(page, world, RECEIPT)

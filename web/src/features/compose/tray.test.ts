@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { draftWhy, givenBackWords, heldWhy } from "./tray";
+import { ApiError } from "../../lib/api/client";
+import { draftWhy, givenBackWords, heldWhy, refusedWords } from "./tray";
 
 const draft = { kept: false, discarding: false, attempts: 0 };
 const held = { state: "queued", error: null, attempts: 0 };
@@ -30,6 +31,22 @@ describe("the tray's changes waiting", () => {
     expect(heldWhy({ ...held, state: "error", error: "refused" }, true)).toBe("the server refused it");
     expect(heldWhy({ ...held, state: "error", error: "folder_gone" }, false)).toBe("its folder was deleted or renamed in another app");
     expect(heldWhy({ ...held, state: "error", error: "something else" }, false)).toBe("couldn’t reach the server");
+  });
+});
+
+describe("a Retry or a Discard the core refuses", () => {
+  it("says it is being tried now, or has settled", () => {
+    const busy = new ApiError(409, { type: "/problems/busy", busy: true });
+    expect(refusedWords("discard", busy)).toBe("It’s being tried now. Try again in a moment");
+    expect(refusedWords("retry", new ApiError(404, { type: "/problems/not-found" }))).toBe("It has already settled");
+  });
+  it("says why it couldn't where the core does, and never that a change still waiting has settled", () => {
+    const why = "the change may have reached the server, which couldn’t put it back now";
+    for (const [status, type] of [[502, "/problems/unreachable"], [409, "/problems/conflict"]] as const) {
+      expect(refusedWords("discard", new ApiError(status, { type, detail: why }))).toBe(`Couldn’t discard it: ${why}`);
+    }
+    expect(refusedWords("retry", new ApiError(500, {}))).toBe("Couldn’t retry it");
+    expect(refusedWords("discard", new TypeError("Failed to fetch"))).toBe("Couldn’t discard it");
   });
 });
 
