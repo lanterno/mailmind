@@ -650,12 +650,6 @@ internal open class UniffiForeignFutureResultVoid(
 internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureResultVoid.UniffiByValue,)
 }
-internal interface UniffiCallbackInterfaceViewObserverMethod0 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`batch`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
-}
-internal interface UniffiCallbackInterfaceViewObserverMethod1 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`refusal`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
-}
 internal interface UniffiCallbackInterfaceDeviceCredentialsMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`item`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
@@ -673,28 +667,6 @@ internal interface UniffiCallbackInterfaceEventListenerMethod0 : com.sun.jna.Cal
 }
 internal interface UniffiCallbackInterfaceEventListenerMethod1 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
-}
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "onBatch", "onRefusal")
-internal open class UniffiVTableCallbackInterfaceViewObserver(
-    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
-    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
-    @JvmField internal var `onBatch`: UniffiCallbackInterfaceViewObserverMethod0? = null,
-    @JvmField internal var `onRefusal`: UniffiCallbackInterfaceViewObserverMethod1? = null,
-) : Structure() {
-    class UniffiByValue(
-        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
-        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
-        `onBatch`: UniffiCallbackInterfaceViewObserverMethod0? = null,
-        `onRefusal`: UniffiCallbackInterfaceViewObserverMethod1? = null,
-    ): UniffiVTableCallbackInterfaceViewObserver(`uniffiFree`,`uniffiClone`,`onBatch`,`onRefusal`,), Structure.ByValue
-
-   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceViewObserver) {
-        `uniffiFree` = other.`uniffiFree`
-        `uniffiClone` = other.`uniffiClone`
-        `onBatch` = other.`onBatch`
-        `onRefusal` = other.`onRefusal`
-    }
-
 }
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "find", "put", "putNew", "delete")
 internal open class UniffiVTableCallbackInterfaceDeviceCredentials(
@@ -773,25 +745,19 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_mailmind_core_checksum_func_build_fixture(
     ): Int
-    external fun uniffi_mailmind_core_checksum_func_fixture_inbox(
-    ): Int
     external fun uniffi_mailmind_core_checksum_func_fixture_key(
+    ): Int
+    external fun uniffi_mailmind_core_checksum_func_most_rows_shown(
     ): Int
     external fun uniffi_mailmind_core_checksum_func_probe_noop(
     ): Int
     external fun uniffi_mailmind_core_checksum_func_probe_rows(
     ): Int
-    external fun uniffi_mailmind_core_checksum_method_listview_set_visible(
-    ): Int
-    external fun uniffi_mailmind_core_checksum_method_listview_total(
+    external fun uniffi_mailmind_core_checksum_method_session_close_view(
     ): Int
     external fun uniffi_mailmind_core_checksum_method_session_open_list(
     ): Int
-    external fun uniffi_mailmind_core_checksum_method_session_settle(
-    ): Int
-    external fun uniffi_mailmind_core_checksum_method_viewobserver_on_batch(
-    ): Int
-    external fun uniffi_mailmind_core_checksum_method_viewobserver_on_refusal(
+    external fun uniffi_mailmind_core_checksum_method_session_show_rows(
     ): Int
     external fun uniffi_mailmind_core_checksum_method_devicecredentials_find(
     ): Int
@@ -801,11 +767,23 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_mailmind_core_checksum_method_devicecredentials_delete(
     ): Int
+    external fun uniffi_mailmind_core_checksum_method_corehost_close_view(
+    ): Int
+    external fun uniffi_mailmind_core_checksum_method_corehost_find_row(
+    ): Int
+    external fun uniffi_mailmind_core_checksum_method_corehost_hear_change(
+    ): Int
     external fun uniffi_mailmind_core_checksum_method_corehost_in_test_world(
+    ): Int
+    external fun uniffi_mailmind_core_checksum_method_corehost_open_list(
     ): Int
     external fun uniffi_mailmind_core_checksum_method_corehost_request(
     ): Int
     external fun uniffi_mailmind_core_checksum_method_corehost_request_over_limit(
+    ): Int
+    external fun uniffi_mailmind_core_checksum_method_corehost_run(
+    ): Int
+    external fun uniffi_mailmind_core_checksum_method_corehost_show_rows(
     ): Int
     external fun uniffi_mailmind_core_checksum_method_corehost_subscribe(
     ): Int
@@ -857,39 +835,22 @@ internal object UniffiLib {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "mailmind_core"))
         uniffiCallbackInterfaceDeviceCredentials.register(this)
         uniffiCallbackInterfaceEventListener.register(this)
-        uniffiCallbackInterfaceViewObserver.register(this)
         
     }
 
     internal fun ensureInitialized() = Unit
-    external fun uniffi_mailmind_core_fn_clone_listview(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Long
-    external fun uniffi_mailmind_core_fn_free_listview(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    external fun uniffi_mailmind_core_fn_method_listview_set_visible(`ptr`: Long,`first`: Int,`count`: Int,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    external fun uniffi_mailmind_core_fn_method_listview_total(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Int
     external fun uniffi_mailmind_core_fn_clone_session(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_mailmind_core_fn_free_session(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_mailmind_core_fn_constructor_session_open(`database`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`workers`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_mailmind_core_fn_constructor_session_open(`database`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    external fun uniffi_mailmind_core_fn_method_session_open_list(`ptr`: Long,`query`: RustBuffer.ByValue,`observer`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Long
-    external fun uniffi_mailmind_core_fn_method_session_settle(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_mailmind_core_fn_method_session_close_view(`ptr`: Long,`view`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_mailmind_core_fn_clone_viewobserver(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Long
-    external fun uniffi_mailmind_core_fn_free_viewobserver(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    external fun uniffi_mailmind_core_fn_init_callback_vtable_viewobserver(`vtable`: UniffiVTableCallbackInterfaceViewObserver,
-    ): Unit
-    external fun uniffi_mailmind_core_fn_method_viewobserver_on_batch(`ptr`: Long,`batch`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    external fun uniffi_mailmind_core_fn_method_viewobserver_on_refusal(`ptr`: Long,`refusal`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    external fun uniffi_mailmind_core_fn_method_session_open_list(`ptr`: Long,`list`: RustBuffer.ByValue,`shown`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_mailmind_core_fn_method_session_show_rows(`ptr`: Long,`view`: Int,`shown`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_mailmind_core_fn_clone_devicecredentials(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_mailmind_core_fn_free_devicecredentials(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -912,11 +873,23 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_mailmind_core_fn_constructor_corehost_open_device(`folder`: RustBuffer.ByValue,`credentials`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_mailmind_core_fn_method_corehost_close_view(`ptr`: Long,`view`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_mailmind_core_fn_method_corehost_find_row(`ptr`: Long,`account`: RustBuffer.ByValue,`folder`: RustBuffer.ByValue,`uid`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_mailmind_core_fn_method_corehost_hear_change(`ptr`: Long,`view`: Int,`keep`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_mailmind_core_fn_method_corehost_in_test_world(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_mailmind_core_fn_method_corehost_open_list(`ptr`: Long,`list`: RustBuffer.ByValue,`keep`: RustBuffer.ByValue,`shown`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_mailmind_core_fn_method_corehost_request(`ptr`: Long,`method`: RustBuffer.ByValue,`target`: RustBuffer.ByValue,`body`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_mailmind_core_fn_method_corehost_request_over_limit(`ptr`: Long,`method`: RustBuffer.ByValue,`target`: RustBuffer.ByValue,`body`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_mailmind_core_fn_method_corehost_run(`ptr`: Long,`command`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_mailmind_core_fn_method_corehost_show_rows(`ptr`: Long,`view`: Int,`shown`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_mailmind_core_fn_method_corehost_subscribe(`ptr`: Long,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
@@ -956,10 +929,10 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_mailmind_core_fn_func_build_fixture(`path`: RustBuffer.ByValue,`count`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_mailmind_core_fn_func_fixture_inbox(uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
     external fun uniffi_mailmind_core_fn_func_fixture_key(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_mailmind_core_fn_func_most_rows_shown(uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
     external fun uniffi_mailmind_core_fn_func_probe_noop(uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_mailmind_core_fn_func_probe_rows(`count`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -1083,37 +1056,28 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
-    if ((lib.uniffi_mailmind_core_checksum_func_build_fixture() and 0xFFFF) != 63134) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_mailmind_core_checksum_func_fixture_inbox() and 0xFFFF) != 2983) {
+    if ((lib.uniffi_mailmind_core_checksum_func_build_fixture() and 0xFFFF) != 53336) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_mailmind_core_checksum_func_fixture_key() and 0xFFFF) != 4596) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_mailmind_core_checksum_func_most_rows_shown() and 0xFFFF) != 21327) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_mailmind_core_checksum_func_probe_noop() and 0xFFFF) != 26138) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_mailmind_core_checksum_func_probe_rows() and 0xFFFF) != 11024) {
+    if ((lib.uniffi_mailmind_core_checksum_func_probe_rows() and 0xFFFF) != 43906) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_mailmind_core_checksum_method_listview_set_visible() and 0xFFFF) != 64917) {
+    if ((lib.uniffi_mailmind_core_checksum_method_session_close_view() and 0xFFFF) != 51924) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_mailmind_core_checksum_method_listview_total() and 0xFFFF) != 36963) {
+    if ((lib.uniffi_mailmind_core_checksum_method_session_open_list() and 0xFFFF) != 35252) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_mailmind_core_checksum_method_session_open_list() and 0xFFFF) != 47437) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_mailmind_core_checksum_method_session_settle() and 0xFFFF) != 7631) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_mailmind_core_checksum_method_viewobserver_on_batch() and 0xFFFF) != 6824) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_mailmind_core_checksum_method_viewobserver_on_refusal() and 0xFFFF) != 2020) {
+    if ((lib.uniffi_mailmind_core_checksum_method_session_show_rows() and 0xFFFF) != 14615) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_mailmind_core_checksum_method_devicecredentials_find() and 0xFFFF) != 37694) {
@@ -1128,13 +1092,31 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_mailmind_core_checksum_method_devicecredentials_delete() and 0xFFFF) != 41400) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_mailmind_core_checksum_method_corehost_close_view() and 0xFFFF) != 21801) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mailmind_core_checksum_method_corehost_find_row() and 0xFFFF) != 58405) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mailmind_core_checksum_method_corehost_hear_change() and 0xFFFF) != 53083) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_mailmind_core_checksum_method_corehost_in_test_world() and 0xFFFF) != 5761) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_mailmind_core_checksum_method_corehost_request() and 0xFFFF) != 34461) {
+    if ((lib.uniffi_mailmind_core_checksum_method_corehost_open_list() and 0xFFFF) != 19812) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mailmind_core_checksum_method_corehost_request() and 0xFFFF) != 34767) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_mailmind_core_checksum_method_corehost_request_over_limit() and 0xFFFF) != 25052) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mailmind_core_checksum_method_corehost_run() and 0xFFFF) != 39108) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mailmind_core_checksum_method_corehost_show_rows() and 0xFFFF) != 55421) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_mailmind_core_checksum_method_corehost_subscribe() and 0xFFFF) != 56883) {
@@ -1176,7 +1158,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_mailmind_core_checksum_method_eventsubscription_cancel() and 0xFFFF) != 31565) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_mailmind_core_checksum_constructor_session_open() and 0xFFFF) != 15016) {
+    if ((lib.uniffi_mailmind_core_checksum_constructor_session_open() and 0xFFFF) != 52620) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_mailmind_core_checksum_constructor_corehost_open() and 0xFFFF) != 43704) {
@@ -1371,33 +1353,6 @@ private class JavaLangRefCleanable(
     val cleanable: java.lang.ref.Cleaner.Cleanable
 ) : UniffiCleaner.Cleanable {
     override fun clean() = cleanable.clean()
-}
-
-/**
- * @suppress
- */
-public object FfiConverterUByte: FfiConverter<UByte, Byte> {
-    override fun lift(value: Byte): UByte {
-        return value.toUByte()
-    }
-
-    fun lift(value: Int): UByte {
-        return value.toUByte()
-    }
-
-    override fun read(buf: ByteBuffer): UByte {
-        return lift(buf.get())
-    }
-
-    override fun lower(value: UByte): Byte {
-        return value.toByte()
-    }
-
-    override fun allocationSize(value: UByte) = 1UL
-
-    override fun write(value: UByte, buf: ByteBuffer) {
-        buf.put(value.toByte())
-    }
 }
 
 /**
@@ -1697,6 +1652,21 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 public interface CoreHostInterface {
     
     /**
+     * Let a view go, which the shell no longer shows.
+     */
+    fun `closeView`(`view`: kotlin.UInt)
+    
+    /**
+     * The row an account's folder lists of one message, by its uid there, or by its key where that isn't known.
+     */
+    fun `findRow`(`account`: kotlin.String, `folder`: kotlin.String, `uid`: kotlin.Long?, `key`: MessageKey?): MessageRow
+    
+    /**
+     * Have a view hear that its list may have changed, as an event said, with the row open in the reader now.
+     */
+    fun `hearChange`(`view`: kotlin.UInt, `keep`: RowName?): ViewAnswer
+    
+    /**
      * Whether the app runs in a test world: a test's home (with a keychain stand-in) whose variables say
      * `MAILMIND_TEST_CLOCK=paused`. Its clock stands until the test moves it, and no job runs until the test pumps
      * it. A person's run never does.
@@ -1704,7 +1674,14 @@ public interface CoreHostInterface {
     fun `inTestWorld`(): kotlin.Boolean
     
     /**
-     * The answer to `method` on `target`, a path and its query (`/api/messages?folder=INBOX`), with `body` for a POST
+     * Open a list of mail as a view (`mm_app::OpenList`), with the rows shown first and the row open in the reader, if
+     * one is. It blocks until it is answered, as each call of the contract's does: call them off the main thread. A
+     * refusal is the route's, so its problem document says why.
+     */
+    fun `openList`(`list`: MailList, `keep`: RowName?, `shown`: RowsShown): OpenedList
+    
+    /**
+     * The answer to `method` on `target`, a path and its query (`/api/audit?limit=20`), with `body` for a POST
      * (JSON). It blocks until the answer is whole: call it off the main thread.
      */
     fun `request`(`method`: kotlin.String, `target`: kotlin.String, `body`: kotlin.ByteArray): CoreAnswer
@@ -1714,6 +1691,16 @@ public interface CoreHostInterface {
      * say yes to its question. It is the only header a shell can add. It blocks as `request` does.
      */
     fun `requestOverLimit`(`method`: kotlin.String, `target`: kotlin.String, `body`: kotlin.ByteArray): CoreAnswer
+    
+    /**
+     * Carry out a change to the person's mail: what it came to.
+     */
+    fun `run`(`command`: Command): CommandDone
+    
+    /**
+     * Show other rows of a view: those the shell lacks, or none.
+     */
+    fun `showRows`(`view`: kotlin.UInt, `shown`: RowsShown): ViewAnswer
     
     /**
      * Hear the event stream until the subscription is cancelled or released, or the host closes.
@@ -1881,6 +1868,63 @@ open class CoreHost: Disposable, AutoCloseable, CoreHostInterface
 
     
     /**
+     * Let a view go, which the shell no longer shows.
+     */
+    @Throws(HostProblem::class)override fun `closeView`(`view`: kotlin.UInt)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(HostProblem) { _status ->
+    UniffiLib.uniffi_mailmind_core_fn_method_corehost_close_view(
+        it,
+        
+        FfiConverterUInt.lower(`view`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The row an account's folder lists of one message, by its uid there, or by its key where that isn't known.
+     */
+    @Throws(HostProblem::class)override fun `findRow`(`account`: kotlin.String, `folder`: kotlin.String, `uid`: kotlin.Long?, `key`: MessageKey?): MessageRow {
+            return FfiConverterTypeMessageRow.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HostProblem) { _status ->
+    UniffiLib.uniffi_mailmind_core_fn_method_corehost_find_row(
+        it,
+        
+        FfiConverterString.lower(`account`),
+        FfiConverterString.lower(`folder`),
+        FfiConverterOptionalLong.lower(`uid`),
+        FfiConverterOptionalTypeMessageKey.lower(`key`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Have a view hear that its list may have changed, as an event said, with the row open in the reader now.
+     */
+    @Throws(HostProblem::class)override fun `hearChange`(`view`: kotlin.UInt, `keep`: RowName?): ViewAnswer {
+            return FfiConverterTypeViewAnswer.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HostProblem) { _status ->
+    UniffiLib.uniffi_mailmind_core_fn_method_corehost_hear_change(
+        it,
+        
+        FfiConverterUInt.lower(`view`),
+        FfiConverterOptionalTypeRowName.lower(`keep`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Whether the app runs in a test world: a test's home (with a keychain stand-in) whose variables say
      * `MAILMIND_TEST_CLOCK=paused`. Its clock stands until the test moves it, and no job runs until the test pumps
      * it. A person's run never does.
@@ -1899,7 +1943,29 @@ open class CoreHost: Disposable, AutoCloseable, CoreHostInterface
 
     
     /**
-     * The answer to `method` on `target`, a path and its query (`/api/messages?folder=INBOX`), with `body` for a POST
+     * Open a list of mail as a view (`mm_app::OpenList`), with the rows shown first and the row open in the reader, if
+     * one is. It blocks until it is answered, as each call of the contract's does: call them off the main thread. A
+     * refusal is the route's, so its problem document says why.
+     */
+    @Throws(HostProblem::class)override fun `openList`(`list`: MailList, `keep`: RowName?, `shown`: RowsShown): OpenedList {
+            return FfiConverterTypeOpenedList.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HostProblem) { _status ->
+    UniffiLib.uniffi_mailmind_core_fn_method_corehost_open_list(
+        it,
+        
+        FfiConverterTypeMailList.lower(`list`),
+        FfiConverterOptionalTypeRowName.lower(`keep`),
+        FfiConverterTypeRowsShown.lower(`shown`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The answer to `method` on `target`, a path and its query (`/api/audit?limit=20`), with `body` for a POST
      * (JSON). It blocks until the answer is whole: call it off the main thread.
      */override fun `request`(`method`: kotlin.String, `target`: kotlin.String, `body`: kotlin.ByteArray): CoreAnswer {
             return FfiConverterTypeCoreAnswer.lift(
@@ -1931,6 +1997,43 @@ open class CoreHost: Disposable, AutoCloseable, CoreHostInterface
         FfiConverterString.lower(`method`),
         FfiConverterString.lower(`target`),
         FfiConverterByteArray.lower(`body`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Carry out a change to the person's mail: what it came to.
+     */
+    @Throws(HostProblem::class)override fun `run`(`command`: Command): CommandDone {
+            return FfiConverterTypeCommandDone.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HostProblem) { _status ->
+    UniffiLib.uniffi_mailmind_core_fn_method_corehost_run(
+        it,
+        
+        FfiConverterTypeCommand.lower(`command`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Show other rows of a view: those the shell lacks, or none.
+     */
+    @Throws(HostProblem::class)override fun `showRows`(`view`: kotlin.UInt, `shown`: RowsShown): ViewAnswer {
+            return FfiConverterTypeViewAnswer.lift(
+    callWithHandle {
+    uniffiRustCallWithError(HostProblem) { _status ->
+    UniffiLib.uniffi_mailmind_core_fn_method_corehost_show_rows(
+        it,
+        
+        FfiConverterUInt.lower(`view`),
+        FfiConverterTypeRowsShown.lower(`shown`),_status)
 }
     }
     )
@@ -3322,302 +3425,34 @@ public object FfiConverterTypeEventSubscription: FfiConverter<EventSubscription,
 
 
 /**
- * An open list. Releasing the last reference cancels what it was about to do.
- */
-public interface ListViewInterface {
-    
-    fun `setVisible`(`first`: kotlin.UInt, `count`: kotlin.UInt)
-    
-    fun `total`(): kotlin.UInt
-    
-    companion object
-}
-
-/**
- * An open list. Releasing the last reference cancels what it was about to do.
- */
-open class ListView: Disposable, AutoCloseable, ListViewInterface
-{
-
-    @Suppress("UNUSED_PARAMETER")
-    /**
-     * @suppress
-     */
-    constructor(withHandle: UniffiWithHandle, handle: Long) {
-        this.handle = handle
-        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
-    }
-
-    /**
-     * @suppress
-     *
-     * This constructor can be used to instantiate a fake object. Only used for tests. Any
-     * attempt to actually use an object constructed this way will fail as there is no
-     * connected Rust object.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    constructor(noHandle: NoHandle) {
-        this.handle = 0
-        this.cleanable = null
-    }
-
-    protected val handle: Long
-    protected val cleanable: UniffiCleaner.Cleanable?
-
-    private val wasDestroyed = AtomicBoolean(false)
-    private val callCounter = AtomicLong(1)
-
-    /**
-     * Whether the current object has been destroyed and its reference is gone in the Rust side.
-     */
-    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
-
-    override fun destroy() {
-        // Only allow a single call to this method.
-        // TODO: maybe we should log a warning if called more than once?
-        if (this.wasDestroyed.compareAndSet(false, true)) {
-            // This decrement always matches the initial count of 1 given at creation time.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    @Synchronized
-    override fun close() {
-        this.destroy()
-    }
-
-    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
-        // Check and increment the call counter, to keep the object alive.
-        // This needs a compare-and-set retry loop in case of concurrent updates.
-        do {
-            val c = this.callCounter.get()
-            if (c == 0L) {
-                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
-            }
-            if (c == Long.MAX_VALUE) {
-                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
-            }
-        } while (! this.callCounter.compareAndSet(c, c + 1L))
-        // Now we can safely do the method call without the handle being freed concurrently.
-        try {
-            return block(this.uniffiCloneHandle())
-        } finally {
-            // This decrement always matches the increment we performed above.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    // Use a static inner class instead of a closure so as not to accidentally
-    // capture `this` as part of the cleanable's action.
-    private class UniffiCleanAction(private val handle: Long) : Runnable {
-        override fun run() {
-            if (handle == 0.toLong()) {
-                // Fake object created with `NoHandle`, don't try to free.
-                return;
-            }
-            uniffiRustCall { status ->
-                UniffiLib.uniffi_mailmind_core_fn_free_listview(handle, status)
-            }
-        }
-    }
-
-    /**
-     * @suppress
-     */
-    fun uniffiCloneHandle(): Long {
-        if (handle == 0.toLong()) {
-            throw InternalException("uniffiCloneHandle() called on NoHandle object");
-        }
-        return uniffiRustCall() { status ->
-            UniffiLib.uniffi_mailmind_core_fn_clone_listview(handle, status)
-        }
-    }
-
-    override fun `setVisible`(`first`: kotlin.UInt, `count`: kotlin.UInt)
-        = 
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_mailmind_core_fn_method_listview_set_visible(
-        it,
-        
-        FfiConverterUInt.lower(`first`),
-        FfiConverterUInt.lower(`count`),_status)
-}
-    }
-    
-    
-
-    override fun `total`(): kotlin.UInt {
-            return FfiConverterUInt.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_mailmind_core_fn_method_listview_total(
-        it,
-        _status)
-}
-    }
-    )
-    }
-    
-
-    
-
-    
-
-
-    
-    
-    /**
-     * @suppress
-     */
-    companion object
-    
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeListView: FfiConverter<ListView, Long> {
-    override fun lower(value: ListView): Long {
-        return value.uniffiCloneHandle()
-    }
-
-    override fun lift(value: Long): ListView {
-        return ListView(UniffiWithHandle, value)
-    }
-
-    override fun read(buf: ByteBuffer): ListView {
-        return lift(buf.getLong())
-    }
-
-    override fun allocationSize(value: ListView) = 8UL
-
-    override fun write(value: ListView, buf: ByteBuffer) {
-        buf.putLong(lower(value))
-    }
-}
-
-
-// This template implements a class for working with a Rust struct via a handle
-// to the live Rust struct on the other side of the FFI.
-//
-// There's some subtlety here, because we have to be careful not to operate on a Rust
-// struct after it has been dropped, and because we must expose a public API for freeing
-// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
-//
-//   * Each instance holds an opaque handle to the underlying Rust struct.
-//     Method calls need to read this handle from the object's state and pass it in to
-//     the Rust FFI.
-//
-//   * When an instance is no longer needed, its handle should be passed to a
-//     special destructor function provided by the Rust FFI, which will drop the
-//     underlying Rust struct.
-//
-//   * Given an instance, calling code is expected to call the special
-//     `destroy` method in order to free it after use, either by calling it explicitly
-//     or by using a higher-level helper like the `use` method. Failing to do so risks
-//     leaking the underlying Rust struct.
-//
-//   * We can't assume that calling code will do the right thing, and must be prepared
-//     to handle Kotlin method calls executing concurrently with or even after a call to
-//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
-//
-//   * We must never allow Rust code to operate on the underlying Rust struct after
-//     the destructor has been called, and must never call the destructor more than once.
-//     Doing so may trigger memory unsafety.
-//
-//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
-//     is implemented to call the destructor when the Kotlin object becomes unreachable.
-//     This is done in a background thread. This is not a panacea, and client code should be aware that
-//      1. the thread may starve if some there are objects that have poorly performing
-//     `drop` methods or do significant work in their `drop` methods.
-//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
-//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
-//
-// If we try to implement this with mutual exclusion on access to the handle, there is the
-// possibility of a race between a method call and a concurrent call to `destroy`:
-//
-//    * Thread A starts a method call, reads the value of the handle, but is interrupted
-//      before it can pass the handle over the FFI to Rust.
-//    * Thread B calls `destroy` and frees the underlying Rust struct.
-//    * Thread A resumes, passing the already-read handle value to Rust and triggering
-//      a use-after-free.
-//
-// One possible solution would be to use a `ReadWriteLock`, with each method call taking
-// a read lock (and thus allowed to run concurrently) and the special `destroy` method
-// taking a write lock (and thus blocking on live method calls). However, we aim not to
-// generate methods with any hidden blocking semantics, and a `destroy` method that might
-// block if called incorrectly seems to meet that bar.
-//
-// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
-// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
-// has been called. These are updated according to the following rules:
-//
-//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
-//      The initial value for the flag is false.
-//
-//    * At the start of each method call, we atomically check the counter.
-//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
-//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
-//
-//    * At the end of each method call, we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-//    * When `destroy` is called, we atomically flip the flag from false to true.
-//      If the flag was already true we silently fail.
-//      Otherwise we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
-// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
-//
-// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
-// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
-// of the underlying Rust code.
-//
-// This makes a cleaner a better alternative to _not_ calling `destroy()` as
-// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
-// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
-// thread may be starved, and the app will leak memory.
-//
-// In this case, `destroy`ing manually may be a better solution.
-//
-// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
-// with Rust peers are reclaimed:
-//
-// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
-// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
-// 3. The memory is reclaimed when the process terminates.
-//
-// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
-//
-
-
-/**
- * One open profile.
+ * A mailbox that is only a store, with no mail server behind it: a demo's. It answers the calls `CoreHost` does for
+ * its folders' lists, and nothing that changes mail. Each call reads the database and blocks until it is answered:
+ * call them off the main thread.
  */
 public interface SessionInterface {
     
     /**
-     * Open a list. Nothing loads until `set_visible`.
+     * Let a view go, which the shell no longer shows.
      */
-    fun `openList`(`query`: ListQuery, `observer`: ViewObserver): ListView
+    fun `closeView`(`view`: kotlin.UInt)
     
     /**
-     * Wait until every window asked for so far has been served.
+     * Open a list as a view, with the rows shown first.
      */
-    fun `settle`()
+    fun `openList`(`list`: MailList, `shown`: RowsShown): OpenedList
+    
+    /**
+     * Show other rows of a view: those the shell lacks, or none.
+     */
+    fun `showRows`(`view`: kotlin.UInt, `shown`: RowsShown): ViewAnswer
     
     companion object
 }
 
 /**
- * One open profile.
+ * A mailbox that is only a store, with no mail server behind it: a demo's. It answers the calls `CoreHost` does for
+ * its folders' lists, and nothing that changes mail. Each call reads the database and blocks until it is answered:
+ * call them off the main thread.
  */
 open class Session: Disposable, AutoCloseable, SessionInterface
 {
@@ -3722,17 +3557,34 @@ open class Session: Disposable, AutoCloseable, SessionInterface
 
     
     /**
-     * Open a list. Nothing loads until `set_visible`.
+     * Let a view go, which the shell no longer shows.
      */
-    @Throws(CoreRefusal::class)override fun `openList`(`query`: ListQuery, `observer`: ViewObserver): ListView {
-            return FfiConverterTypeListView.lift(
+    @Throws(CoreRefusal::class)override fun `closeView`(`view`: kotlin.UInt)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreRefusal) { _status ->
+    UniffiLib.uniffi_mailmind_core_fn_method_session_close_view(
+        it,
+        
+        FfiConverterUInt.lower(`view`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Open a list as a view, with the rows shown first.
+     */
+    @Throws(CoreRefusal::class)override fun `openList`(`list`: MailList, `shown`: RowsShown): OpenedList {
+            return FfiConverterTypeOpenedList.lift(
     callWithHandle {
     uniffiRustCallWithError(CoreRefusal) { _status ->
     UniffiLib.uniffi_mailmind_core_fn_method_session_open_list(
         it,
         
-        FfiConverterTypeListQuery.lower(`query`),
-        FfiConverterTypeViewObserver.lower(`observer`),_status)
+        FfiConverterTypeMailList.lower(`list`),
+        FfiConverterTypeRowsShown.lower(`shown`),_status)
 }
     }
     )
@@ -3741,17 +3593,21 @@ open class Session: Disposable, AutoCloseable, SessionInterface
 
     
     /**
-     * Wait until every window asked for so far has been served.
-     */override fun `settle`()
-        = 
+     * Show other rows of a view: those the shell lacks, or none.
+     */
+    @Throws(CoreRefusal::class)override fun `showRows`(`view`: kotlin.UInt, `shown`: RowsShown): ViewAnswer {
+            return FfiConverterTypeViewAnswer.lift(
     callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_mailmind_core_fn_method_session_settle(
+    uniffiRustCallWithError(CoreRefusal) { _status ->
+    UniffiLib.uniffi_mailmind_core_fn_method_session_show_rows(
         it,
-        _status)
+        
+        FfiConverterUInt.lower(`view`),
+        FfiConverterTypeRowsShown.lower(`shown`),_status)
 }
     }
-    
+    )
+    }
     
 
     
@@ -3766,15 +3622,14 @@ open class Session: Disposable, AutoCloseable, SessionInterface
      * Open the database at `database` with `key`, 32 bytes from the platform's key store. The bytes are wiped
      * here once the core holds them.
      */
-    @Throws(CoreRefusal::class) fun `open`(`database`: kotlin.String, `key`: kotlin.ByteArray, `workers`: kotlin.UByte): Session {
+    @Throws(CoreRefusal::class) fun `open`(`database`: kotlin.String, `key`: kotlin.ByteArray): Session {
             return FfiConverterTypeSession.lift(
     uniffiRustCallWithError(CoreRefusal) { _status ->
     UniffiLib.uniffi_mailmind_core_fn_constructor_session_open(
     
         
         FfiConverterString.lower(`database`),
-        FfiConverterByteArray.lower(`key`),
-        FfiConverterUByte.lower(`workers`),_status)
+        FfiConverterByteArray.lower(`key`),_status)
 }
     )
     }
@@ -3805,351 +3660,6 @@ public object FfiConverterTypeSession: FfiConverter<Session, Long> {
     override fun allocationSize(value: Session) = 8UL
 
     override fun write(value: Session, buf: ByteBuffer) {
-        buf.putLong(lower(value))
-    }
-}
-
-
-// This template implements a class for working with a Rust struct via a handle
-// to the live Rust struct on the other side of the FFI.
-//
-// There's some subtlety here, because we have to be careful not to operate on a Rust
-// struct after it has been dropped, and because we must expose a public API for freeing
-// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
-//
-//   * Each instance holds an opaque handle to the underlying Rust struct.
-//     Method calls need to read this handle from the object's state and pass it in to
-//     the Rust FFI.
-//
-//   * When an instance is no longer needed, its handle should be passed to a
-//     special destructor function provided by the Rust FFI, which will drop the
-//     underlying Rust struct.
-//
-//   * Given an instance, calling code is expected to call the special
-//     `destroy` method in order to free it after use, either by calling it explicitly
-//     or by using a higher-level helper like the `use` method. Failing to do so risks
-//     leaking the underlying Rust struct.
-//
-//   * We can't assume that calling code will do the right thing, and must be prepared
-//     to handle Kotlin method calls executing concurrently with or even after a call to
-//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
-//
-//   * We must never allow Rust code to operate on the underlying Rust struct after
-//     the destructor has been called, and must never call the destructor more than once.
-//     Doing so may trigger memory unsafety.
-//
-//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
-//     is implemented to call the destructor when the Kotlin object becomes unreachable.
-//     This is done in a background thread. This is not a panacea, and client code should be aware that
-//      1. the thread may starve if some there are objects that have poorly performing
-//     `drop` methods or do significant work in their `drop` methods.
-//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
-//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
-//
-// If we try to implement this with mutual exclusion on access to the handle, there is the
-// possibility of a race between a method call and a concurrent call to `destroy`:
-//
-//    * Thread A starts a method call, reads the value of the handle, but is interrupted
-//      before it can pass the handle over the FFI to Rust.
-//    * Thread B calls `destroy` and frees the underlying Rust struct.
-//    * Thread A resumes, passing the already-read handle value to Rust and triggering
-//      a use-after-free.
-//
-// One possible solution would be to use a `ReadWriteLock`, with each method call taking
-// a read lock (and thus allowed to run concurrently) and the special `destroy` method
-// taking a write lock (and thus blocking on live method calls). However, we aim not to
-// generate methods with any hidden blocking semantics, and a `destroy` method that might
-// block if called incorrectly seems to meet that bar.
-//
-// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
-// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
-// has been called. These are updated according to the following rules:
-//
-//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
-//      The initial value for the flag is false.
-//
-//    * At the start of each method call, we atomically check the counter.
-//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
-//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
-//
-//    * At the end of each method call, we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-//    * When `destroy` is called, we atomically flip the flag from false to true.
-//      If the flag was already true we silently fail.
-//      Otherwise we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
-// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
-//
-// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
-// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
-// of the underlying Rust code.
-//
-// This makes a cleaner a better alternative to _not_ calling `destroy()` as
-// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
-// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
-// thread may be starved, and the app will leak memory.
-//
-// In this case, `destroy`ing manually may be a better solution.
-//
-// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
-// with Rust peers are reclaimed:
-//
-// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
-// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
-// 3. The memory is reclaimed when the process terminates.
-//
-// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
-//
-
-
-/**
- * What a shell gives a view to hear from it. Calls come on the core's thread.
- */
-public interface ViewObserver {
-    
-    fun `onBatch`(`batch`: ViewBatch)
-    
-    fun `onRefusal`(`refusal`: CoreRefusal)
-    
-    companion object
-}
-
-/**
- * What a shell gives a view to hear from it. Calls come on the core's thread.
- */
-open class ViewObserverImpl: Disposable, AutoCloseable, ViewObserver
-{
-
-    @Suppress("UNUSED_PARAMETER")
-    /**
-     * @suppress
-     */
-    constructor(withHandle: UniffiWithHandle, handle: Long) {
-        this.handle = handle
-        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
-    }
-
-    /**
-     * @suppress
-     *
-     * This constructor can be used to instantiate a fake object. Only used for tests. Any
-     * attempt to actually use an object constructed this way will fail as there is no
-     * connected Rust object.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    constructor(noHandle: NoHandle) {
-        this.handle = 0
-        this.cleanable = null
-    }
-
-    protected val handle: Long
-    protected val cleanable: UniffiCleaner.Cleanable?
-
-    private val wasDestroyed = AtomicBoolean(false)
-    private val callCounter = AtomicLong(1)
-
-    /**
-     * Whether the current object has been destroyed and its reference is gone in the Rust side.
-     */
-    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
-
-    override fun destroy() {
-        // Only allow a single call to this method.
-        // TODO: maybe we should log a warning if called more than once?
-        if (this.wasDestroyed.compareAndSet(false, true)) {
-            // This decrement always matches the initial count of 1 given at creation time.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    @Synchronized
-    override fun close() {
-        this.destroy()
-    }
-
-    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
-        // Check and increment the call counter, to keep the object alive.
-        // This needs a compare-and-set retry loop in case of concurrent updates.
-        do {
-            val c = this.callCounter.get()
-            if (c == 0L) {
-                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
-            }
-            if (c == Long.MAX_VALUE) {
-                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
-            }
-        } while (! this.callCounter.compareAndSet(c, c + 1L))
-        // Now we can safely do the method call without the handle being freed concurrently.
-        try {
-            return block(this.uniffiCloneHandle())
-        } finally {
-            // This decrement always matches the increment we performed above.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    // Use a static inner class instead of a closure so as not to accidentally
-    // capture `this` as part of the cleanable's action.
-    private class UniffiCleanAction(private val handle: Long) : Runnable {
-        override fun run() {
-            if (handle == 0.toLong()) {
-                // Fake object created with `NoHandle`, don't try to free.
-                return;
-            }
-            uniffiRustCall { status ->
-                UniffiLib.uniffi_mailmind_core_fn_free_viewobserver(handle, status)
-            }
-        }
-    }
-
-    /**
-     * @suppress
-     */
-    fun uniffiCloneHandle(): Long {
-        if (handle == 0.toLong()) {
-            throw InternalException("uniffiCloneHandle() called on NoHandle object");
-        }
-        return uniffiRustCall() { status ->
-            UniffiLib.uniffi_mailmind_core_fn_clone_viewobserver(handle, status)
-        }
-    }
-
-    override fun `onBatch`(`batch`: ViewBatch)
-        = 
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_mailmind_core_fn_method_viewobserver_on_batch(
-        it,
-        
-        FfiConverterTypeViewBatch.lower(`batch`),_status)
-}
-    }
-    
-    
-
-    override fun `onRefusal`(`refusal`: CoreRefusal)
-        = 
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_mailmind_core_fn_method_viewobserver_on_refusal(
-        it,
-        
-        FfiConverterTypeCoreRefusal.lower(`refusal`),_status)
-}
-    }
-    
-    
-
-    
-
-    
-
-
-    
-    
-    /**
-     * @suppress
-     */
-    companion object
-    
-}
-
-
-
-// Put the implementation in an object so we don't pollute the top-level namespace
-internal object uniffiCallbackInterfaceViewObserver {
-    internal object `onBatch`: UniffiCallbackInterfaceViewObserverMethod0 {
-        override fun callback(`uniffiHandle`: Long,`batch`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
-            val uniffiObj = FfiConverterTypeViewObserver.handleMap.get(uniffiHandle)
-            val makeCall = { ->
-                uniffiObj.`onBatch`(
-                    FfiConverterTypeViewBatch.lift(`batch`),
-                )
-            }
-            val writeReturn = { _: Unit -> Unit }
-            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
-        }
-    }
-    internal object `onRefusal`: UniffiCallbackInterfaceViewObserverMethod1 {
-        override fun callback(`uniffiHandle`: Long,`refusal`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
-            val uniffiObj = FfiConverterTypeViewObserver.handleMap.get(uniffiHandle)
-            val makeCall = { ->
-                uniffiObj.`onRefusal`(
-                    FfiConverterTypeCoreRefusal.lift(`refusal`),
-                )
-            }
-            val writeReturn = { _: Unit -> Unit }
-            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
-        }
-    }
-
-    internal object uniffiFree: UniffiCallbackInterfaceFree {
-        override fun callback(handle: Long) {
-            FfiConverterTypeViewObserver.handleMap.remove(handle)
-        }
-    }
-
-    internal object uniffiClone: UniffiCallbackInterfaceClone {
-        override fun callback(handle: Long): Long {
-            return FfiConverterTypeViewObserver.handleMap.clone(handle)
-        }
-    }
-
-    internal var vtable = UniffiVTableCallbackInterfaceViewObserver.UniffiByValue(
-        uniffiFree,
-        uniffiClone,
-        `onBatch`,
-        `onRefusal`,
-    )
-
-    // Registers the foreign callback with the Rust side.
-    // This method is generated for each callback interface.
-    internal fun register(lib: UniffiLib) {
-        lib.uniffi_mailmind_core_fn_init_callback_vtable_viewobserver(vtable)
-    }
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeViewObserver: FfiConverter<ViewObserver, Long> {
-    internal val handleMap = UniffiHandleMap<ViewObserver>()
-
-    override fun lower(value: ViewObserver): Long {
-        if (value is ViewObserverImpl) {
-             // Rust-implemented object.  Clone the handle and return it
-            return value.uniffiCloneHandle()
-         } else {
-            // Kotlin object, generate a new vtable handle and return that.
-            return handleMap.insert(value)
-         }
-    }
-
-    override fun lift(value: Long): ViewObserver {
-        if ((value and 1.toLong()) == 0.toLong()) {
-            // Rust-generated handle, construct a new class that uses the handle to implement the
-            // interface
-            return ViewObserverImpl(UniffiWithHandle, value)
-        } else {
-            // Kotlin-generated handle, get the object from the handle map
-            return handleMap.remove(value)
-        }
-    }
-
-    override fun read(buf: ByteBuffer): ViewObserver {
-        return lift(buf.getLong())
-    }
-
-    override fun allocationSize(value: ViewObserver) = 8UL
-
-    override fun write(value: ViewObserver, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -4192,6 +3702,82 @@ public object FfiConverterTypeAddressee: FfiConverterRustBuffer<Addressee> {
     override fun write(value: Addressee, buf: ByteBuffer) {
             FfiConverterOptionalString.write(value.`name`, buf)
             FfiConverterString.write(value.`address`, buf)
+    }
+}
+
+
+
+/**
+ * What a command came to.
+ */
+data class CommandDone (
+    var `count`: kotlin.UInt
+    , 
+    var `failed`: kotlin.UInt
+    , 
+    var `rowsFailed`: kotlin.UInt
+    , 
+    var `partial`: kotlin.Boolean
+    , 
+    var `filed`: List<MessageCopy>
+    , 
+    var `undoGroup`: kotlin.String?
+    , 
+    var `until`: kotlin.Long?
+    , 
+    var `undone`: kotlin.String?
+    , 
+    var `waitingForFullRun`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCommandDone: FfiConverterRustBuffer<CommandDone> {
+    override fun read(buf: ByteBuffer): CommandDone {
+        return CommandDone(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeMessageCopy.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CommandDone) = (
+            FfiConverterUInt.allocationSize(value.`count`) +
+            FfiConverterUInt.allocationSize(value.`failed`) +
+            FfiConverterUInt.allocationSize(value.`rowsFailed`) +
+            FfiConverterBoolean.allocationSize(value.`partial`) +
+            FfiConverterSequenceTypeMessageCopy.allocationSize(value.`filed`) +
+            FfiConverterOptionalString.allocationSize(value.`undoGroup`) +
+            FfiConverterOptionalLong.allocationSize(value.`until`) +
+            FfiConverterOptionalString.allocationSize(value.`undone`) +
+            FfiConverterUInt.allocationSize(value.`waitingForFullRun`)
+    )
+
+    override fun write(value: CommandDone, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`count`, buf)
+            FfiConverterUInt.write(value.`failed`, buf)
+            FfiConverterUInt.write(value.`rowsFailed`, buf)
+            FfiConverterBoolean.write(value.`partial`, buf)
+            FfiConverterSequenceTypeMessageCopy.write(value.`filed`, buf)
+            FfiConverterOptionalString.write(value.`undoGroup`, buf)
+            FfiConverterOptionalLong.write(value.`until`, buf)
+            FfiConverterOptionalString.write(value.`undone`, buf)
+            FfiConverterUInt.write(value.`waitingForFullRun`, buf)
     }
 }
 
@@ -4396,12 +3982,12 @@ public object FfiConverterTypeCoreHome: FfiConverterRustBuffer<CoreHome> {
 
 
 /**
- * Which messages a list shows.
+ * Whether a list holds none of what is snoozed, and of what is muted.
  */
-data class ListQuery (
-    var `accounts`: List<kotlin.String>
+data class LeftOut (
+    var `snoozed`: kotlin.Boolean
     , 
-    var `folder`: kotlin.String
+    var `muted`: kotlin.Boolean
     
 ){
     
@@ -4415,32 +4001,119 @@ data class ListQuery (
 /**
  * @suppress
  */
-public object FfiConverterTypeListQuery: FfiConverterRustBuffer<ListQuery> {
-    override fun read(buf: ByteBuffer): ListQuery {
-        return ListQuery(
-            FfiConverterSequenceString.read(buf),
-            FfiConverterString.read(buf),
+public object FfiConverterTypeLeftOut: FfiConverterRustBuffer<LeftOut> {
+    override fun read(buf: ByteBuffer): LeftOut {
+        return LeftOut(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
-    override fun allocationSize(value: ListQuery) = (
-            FfiConverterSequenceString.allocationSize(value.`accounts`) +
-            FfiConverterString.allocationSize(value.`folder`)
+    override fun allocationSize(value: LeftOut) = (
+            FfiConverterBoolean.allocationSize(value.`snoozed`) +
+            FfiConverterBoolean.allocationSize(value.`muted`)
     )
 
-    override fun write(value: ListQuery, buf: ByteBuffer) {
-            FfiConverterSequenceString.write(value.`accounts`, buf)
-            FfiConverterString.write(value.`folder`, buf)
+    override fun write(value: LeftOut, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`snoozed`, buf)
+            FfiConverterBoolean.write(value.`muted`, buf)
     }
 }
 
 
 
 /**
- * One row as a list shows it (`mm_app::MessageRow`, which says what each field holds).
+ * A conversation, by its account and its thread there.
+ */
+data class MailConversation (
+    var `account`: kotlin.String
+    , 
+    var `threadId`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMailConversation: FfiConverterRustBuffer<MailConversation> {
+    override fun read(buf: ByteBuffer): MailConversation {
+        return MailConversation(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MailConversation) = (
+            FfiConverterString.allocationSize(value.`account`) +
+            FfiConverterString.allocationSize(value.`threadId`)
+    )
+
+    override fun write(value: MailConversation, buf: ByteBuffer) {
+            FfiConverterString.write(value.`account`, buf)
+            FfiConverterString.write(value.`threadId`, buf)
+    }
+}
+
+
+
+/**
+ * A copy of a message: the message's key, the folder the copy is in and its uid there.
+ */
+data class MessageCopy (
+    var `key`: MessageKey
+    , 
+    var `folder`: kotlin.String
+    , 
+    var `uid`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMessageCopy: FfiConverterRustBuffer<MessageCopy> {
+    override fun read(buf: ByteBuffer): MessageCopy {
+        return MessageCopy(
+            FfiConverterTypeMessageKey.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MessageCopy) = (
+            FfiConverterTypeMessageKey.allocationSize(value.`key`) +
+            FfiConverterString.allocationSize(value.`folder`) +
+            FfiConverterLong.allocationSize(value.`uid`)
+    )
+
+    override fun write(value: MessageCopy, buf: ByteBuffer) {
+            FfiConverterTypeMessageKey.write(value.`key`, buf)
+            FfiConverterString.write(value.`folder`, buf)
+            FfiConverterLong.write(value.`uid`, buf)
+    }
+}
+
+
+
+/**
+ * One row as a list shows it.
  */
 data class MessageRow (
-    var `key`: kotlin.Long
+    var `key`: MessageKey
     , 
     var `account`: kotlin.String
     , 
@@ -4484,6 +4157,11 @@ data class MessageRow (
     , 
     var `threadCount`: kotlin.UInt
     , 
+    /**
+     * Whether the row stands for its whole conversation, which a command then names with it.
+     */
+    var `whole`: kotlin.Boolean
+    , 
     var `needsYou`: kotlin.Boolean
     , 
     var `replyWorthy`: kotlin.Boolean
@@ -4509,7 +4187,7 @@ data class MessageRow (
 public object FfiConverterTypeMessageRow: FfiConverterRustBuffer<MessageRow> {
     override fun read(buf: ByteBuffer): MessageRow {
         return MessageRow(
-            FfiConverterLong.read(buf),
+            FfiConverterTypeMessageKey.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterLong.read(buf),
@@ -4530,6 +4208,7 @@ public object FfiConverterTypeMessageRow: FfiConverterRustBuffer<MessageRow> {
             FfiConverterUInt.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalString.read(buf),
@@ -4537,7 +4216,7 @@ public object FfiConverterTypeMessageRow: FfiConverterRustBuffer<MessageRow> {
     }
 
     override fun allocationSize(value: MessageRow) = (
-            FfiConverterLong.allocationSize(value.`key`) +
+            FfiConverterTypeMessageKey.allocationSize(value.`key`) +
             FfiConverterString.allocationSize(value.`account`) +
             FfiConverterString.allocationSize(value.`folder`) +
             FfiConverterLong.allocationSize(value.`uid`) +
@@ -4556,6 +4235,7 @@ public object FfiConverterTypeMessageRow: FfiConverterRustBuffer<MessageRow> {
             FfiConverterString.allocationSize(value.`thread`) +
             FfiConverterUInt.allocationSize(value.`count`) +
             FfiConverterUInt.allocationSize(value.`threadCount`) +
+            FfiConverterBoolean.allocationSize(value.`whole`) +
             FfiConverterBoolean.allocationSize(value.`needsYou`) +
             FfiConverterBoolean.allocationSize(value.`replyWorthy`) +
             FfiConverterString.allocationSize(value.`action`) +
@@ -4564,7 +4244,7 @@ public object FfiConverterTypeMessageRow: FfiConverterRustBuffer<MessageRow> {
     )
 
     override fun write(value: MessageRow, buf: ByteBuffer) {
-            FfiConverterLong.write(value.`key`, buf)
+            FfiConverterTypeMessageKey.write(value.`key`, buf)
             FfiConverterString.write(value.`account`, buf)
             FfiConverterString.write(value.`folder`, buf)
             FfiConverterLong.write(value.`uid`, buf)
@@ -4583,11 +4263,155 @@ public object FfiConverterTypeMessageRow: FfiConverterRustBuffer<MessageRow> {
             FfiConverterString.write(value.`thread`, buf)
             FfiConverterUInt.write(value.`count`, buf)
             FfiConverterUInt.write(value.`threadCount`, buf)
+            FfiConverterBoolean.write(value.`whole`, buf)
             FfiConverterBoolean.write(value.`needsYou`, buf)
             FfiConverterBoolean.write(value.`replyWorthy`, buf)
             FfiConverterString.write(value.`action`, buf)
             FfiConverterString.write(value.`summary`, buf)
             FfiConverterOptionalString.write(value.`bucket`, buf)
+    }
+}
+
+
+
+/**
+ * Rows a shell holds that a changed list still holds as they were: `count` of them, from place `from` to place `to`.
+ */
+data class Moved (
+    var `from`: kotlin.UInt
+    , 
+    var `to`: kotlin.UInt
+    , 
+    var `count`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMoved: FfiConverterRustBuffer<Moved> {
+    override fun read(buf: ByteBuffer): Moved {
+        return Moved(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Moved) = (
+            FfiConverterUInt.allocationSize(value.`from`) +
+            FfiConverterUInt.allocationSize(value.`to`) +
+            FfiConverterUInt.allocationSize(value.`count`)
+    )
+
+    override fun write(value: Moved, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`from`, buf)
+            FfiConverterUInt.write(value.`to`, buf)
+            FfiConverterUInt.write(value.`count`, buf)
+    }
+}
+
+
+
+/**
+ * A view opened: the number it is asked by from then on, and its first window.
+ */
+data class OpenedList (
+    var `view`: kotlin.UInt
+    , 
+    var `batch`: ViewBatch
+    , 
+    var `sync`: FolderSync
+    , 
+    var `counts`: TabCounts?
+    , 
+    var `leavesOut`: LeftOut
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOpenedList: FfiConverterRustBuffer<OpenedList> {
+    override fun read(buf: ByteBuffer): OpenedList {
+        return OpenedList(
+            FfiConverterUInt.read(buf),
+            FfiConverterTypeViewBatch.read(buf),
+            FfiConverterTypeFolderSync.read(buf),
+            FfiConverterOptionalTypeTabCounts.read(buf),
+            FfiConverterTypeLeftOut.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: OpenedList) = (
+            FfiConverterUInt.allocationSize(value.`view`) +
+            FfiConverterTypeViewBatch.allocationSize(value.`batch`) +
+            FfiConverterTypeFolderSync.allocationSize(value.`sync`) +
+            FfiConverterOptionalTypeTabCounts.allocationSize(value.`counts`) +
+            FfiConverterTypeLeftOut.allocationSize(value.`leavesOut`)
+    )
+
+    override fun write(value: OpenedList, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`view`, buf)
+            FfiConverterTypeViewBatch.write(value.`batch`, buf)
+            FfiConverterTypeFolderSync.write(value.`sync`, buf)
+            FfiConverterOptionalTypeTabCounts.write(value.`counts`, buf)
+            FfiConverterTypeLeftOut.write(value.`leavesOut`, buf)
+    }
+}
+
+
+
+/**
+ * A row of a list: its copy, and the conversation it stands for where it stands for a whole one (`MessageRow.whole`).
+ */
+data class RowName (
+    var `copy`: MessageCopy
+    , 
+    var `conversation`: MailConversation?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRowName: FfiConverterRustBuffer<RowName> {
+    override fun read(buf: ByteBuffer): RowName {
+        return RowName(
+            FfiConverterTypeMessageCopy.read(buf),
+            FfiConverterOptionalTypeMailConversation.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RowName) = (
+            FfiConverterTypeMessageCopy.allocationSize(value.`copy`) +
+            FfiConverterOptionalTypeMailConversation.allocationSize(value.`conversation`)
+    )
+
+    override fun write(value: RowName, buf: ByteBuffer) {
+            FfiConverterTypeMessageCopy.write(value.`copy`, buf)
+            FfiConverterOptionalTypeMailConversation.write(value.`conversation`, buf)
     }
 }
 
@@ -4635,7 +4459,135 @@ public object FfiConverterTypeRowRange: FfiConverterRustBuffer<RowRange> {
 
 
 /**
- * The rows a shell lacks, and which rows to keep.
+ * The rows a shell shows of a list: `count` of them, from `first`.
+ */
+data class RowsShown (
+    var `first`: kotlin.UInt
+    , 
+    var `count`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRowsShown: FfiConverterRustBuffer<RowsShown> {
+    override fun read(buf: ByteBuffer): RowsShown {
+        return RowsShown(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RowsShown) = (
+            FfiConverterUInt.allocationSize(value.`first`) +
+            FfiConverterUInt.allocationSize(value.`count`)
+    )
+
+    override fun write(value: RowsShown, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`first`, buf)
+            FfiConverterUInt.write(value.`count`, buf)
+    }
+}
+
+
+
+/**
+ * How many rows each of an Inbox's tabs holds.
+ */
+data class TabCounts (
+    var `everything`: kotlin.UInt
+    , 
+    var `needsYou`: kotlin.UInt
+    , 
+    var `unread`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTabCounts: FfiConverterRustBuffer<TabCounts> {
+    override fun read(buf: ByteBuffer): TabCounts {
+        return TabCounts(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TabCounts) = (
+            FfiConverterUInt.allocationSize(value.`everything`) +
+            FfiConverterUInt.allocationSize(value.`needsYou`) +
+            FfiConverterUInt.allocationSize(value.`unread`)
+    )
+
+    override fun write(value: TabCounts, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`everything`, buf)
+            FfiConverterUInt.write(value.`needsYou`, buf)
+            FfiConverterUInt.write(value.`unread`, buf)
+    }
+}
+
+
+
+/**
+ * What a view sends as another window is shown, or as it hears its list change: none where the shell lacks nothing.
+ */
+data class ViewAnswer (
+    var `batch`: ViewBatch?
+    , 
+    var `counts`: TabCounts?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeViewAnswer: FfiConverterRustBuffer<ViewAnswer> {
+    override fun read(buf: ByteBuffer): ViewAnswer {
+        return ViewAnswer(
+            FfiConverterOptionalTypeViewBatch.read(buf),
+            FfiConverterOptionalTypeTabCounts.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ViewAnswer) = (
+            FfiConverterOptionalTypeViewBatch.allocationSize(value.`batch`) +
+            FfiConverterOptionalTypeTabCounts.allocationSize(value.`counts`)
+    )
+
+    override fun write(value: ViewAnswer, buf: ByteBuffer) {
+            FfiConverterOptionalTypeViewBatch.write(value.`batch`, buf)
+            FfiConverterOptionalTypeTabCounts.write(value.`counts`, buf)
+    }
+}
+
+
+
+/**
+ * The rows a shell lacks, and which to keep.
  */
 data class ViewBatch (
     var `total`: kotlin.UInt
@@ -4645,6 +4597,8 @@ data class ViewBatch (
     var `heldCount`: kotlin.UInt
     , 
     var `ranges`: List<RowRange>
+    , 
+    var `moved`: List<Moved>?
     
 ){
     
@@ -4665,6 +4619,7 @@ public object FfiConverterTypeViewBatch: FfiConverterRustBuffer<ViewBatch> {
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterSequenceTypeRowRange.read(buf),
+            FfiConverterOptionalSequenceTypeMoved.read(buf),
         )
     }
 
@@ -4672,7 +4627,8 @@ public object FfiConverterTypeViewBatch: FfiConverterRustBuffer<ViewBatch> {
             FfiConverterUInt.allocationSize(value.`total`) +
             FfiConverterUInt.allocationSize(value.`heldFirst`) +
             FfiConverterUInt.allocationSize(value.`heldCount`) +
-            FfiConverterSequenceTypeRowRange.allocationSize(value.`ranges`)
+            FfiConverterSequenceTypeRowRange.allocationSize(value.`ranges`) +
+            FfiConverterOptionalSequenceTypeMoved.allocationSize(value.`moved`)
     )
 
     override fun write(value: ViewBatch, buf: ByteBuffer) {
@@ -4680,6 +4636,358 @@ public object FfiConverterTypeViewBatch: FfiConverterRustBuffer<ViewBatch> {
             FfiConverterUInt.write(value.`heldFirst`, buf)
             FfiConverterUInt.write(value.`heldCount`, buf)
             FfiConverterSequenceTypeRowRange.write(value.`ranges`, buf)
+            FfiConverterOptionalSequenceTypeMoved.write(value.`moved`, buf)
+    }
+}
+
+
+
+/**
+ * A change a shell asks of a person's mail.
+ */
+sealed class Command {
+    
+    data class File(
+        val `verb`: app.mailmind.core.FilingVerb, 
+        val `rows`: List<app.mailmind.core.RowName>) : Command()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Move(
+        val `to`: kotlin.String, 
+        val `rows`: List<app.mailmind.core.RowName>) : Command()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Flag(
+        val `flag`: app.mailmind.core.MailFlag, 
+        val `on`: kotlin.Boolean, 
+        val `rows`: List<app.mailmind.core.RowName>) : Command()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Snooze(
+        val `rows`: List<app.mailmind.core.RowName>, 
+        val `when`: app.mailmind.core.SnoozeWhen) : Command()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Unsnooze(
+        val `rows`: List<app.mailmind.core.RowName>) : Command()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Mute(
+        val `rows`: List<app.mailmind.core.RowName>) : Command()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Unmute(
+        val `rows`: List<app.mailmind.core.RowName>) : Command()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class ReplyLater(
+        val `on`: kotlin.Boolean, 
+        val `rows`: List<app.mailmind.core.RowName>) : Command()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class DismissFollowUp(
+        val `rows`: List<app.mailmind.core.RowName>) : Command()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Take back what a command did, by the group its answer named, or with none the last thing done that can be.
+     */
+    data class Undo(
+        val `group`: kotlin.String?) : Command()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class RetryChange(
+        val `id`: kotlin.Long) : Command()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class DiscardChange(
+        val `id`: kotlin.Long) : Command()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCommand : FfiConverterRustBuffer<Command>{
+    override fun read(buf: ByteBuffer): Command {
+        return when(buf.getInt()) {
+            1 -> Command.File(
+                FfiConverterTypeFilingVerb.read(buf),
+                FfiConverterSequenceTypeRowName.read(buf),
+                )
+            2 -> Command.Move(
+                FfiConverterString.read(buf),
+                FfiConverterSequenceTypeRowName.read(buf),
+                )
+            3 -> Command.Flag(
+                FfiConverterTypeMailFlag.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterSequenceTypeRowName.read(buf),
+                )
+            4 -> Command.Snooze(
+                FfiConverterSequenceTypeRowName.read(buf),
+                FfiConverterTypeSnoozeWhen.read(buf),
+                )
+            5 -> Command.Unsnooze(
+                FfiConverterSequenceTypeRowName.read(buf),
+                )
+            6 -> Command.Mute(
+                FfiConverterSequenceTypeRowName.read(buf),
+                )
+            7 -> Command.Unmute(
+                FfiConverterSequenceTypeRowName.read(buf),
+                )
+            8 -> Command.ReplyLater(
+                FfiConverterBoolean.read(buf),
+                FfiConverterSequenceTypeRowName.read(buf),
+                )
+            9 -> Command.DismissFollowUp(
+                FfiConverterSequenceTypeRowName.read(buf),
+                )
+            10 -> Command.Undo(
+                FfiConverterOptionalString.read(buf),
+                )
+            11 -> Command.RetryChange(
+                FfiConverterLong.read(buf),
+                )
+            12 -> Command.DiscardChange(
+                FfiConverterLong.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: Command): ULong = when(value) {
+        is Command.File -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeFilingVerb.allocationSize(value.`verb`)
+                + FfiConverterSequenceTypeRowName.allocationSize(value.`rows`)
+            )
+        }
+        is Command.Move -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`to`)
+                + FfiConverterSequenceTypeRowName.allocationSize(value.`rows`)
+            )
+        }
+        is Command.Flag -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeMailFlag.allocationSize(value.`flag`)
+                + FfiConverterBoolean.allocationSize(value.`on`)
+                + FfiConverterSequenceTypeRowName.allocationSize(value.`rows`)
+            )
+        }
+        is Command.Snooze -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterSequenceTypeRowName.allocationSize(value.`rows`)
+                + FfiConverterTypeSnoozeWhen.allocationSize(value.`when`)
+            )
+        }
+        is Command.Unsnooze -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterSequenceTypeRowName.allocationSize(value.`rows`)
+            )
+        }
+        is Command.Mute -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterSequenceTypeRowName.allocationSize(value.`rows`)
+            )
+        }
+        is Command.Unmute -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterSequenceTypeRowName.allocationSize(value.`rows`)
+            )
+        }
+        is Command.ReplyLater -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterBoolean.allocationSize(value.`on`)
+                + FfiConverterSequenceTypeRowName.allocationSize(value.`rows`)
+            )
+        }
+        is Command.DismissFollowUp -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterSequenceTypeRowName.allocationSize(value.`rows`)
+            )
+        }
+        is Command.Undo -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`group`)
+            )
+        }
+        is Command.RetryChange -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`id`)
+            )
+        }
+        is Command.DiscardChange -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`id`)
+            )
+        }
+    }
+
+    override fun write(value: Command, buf: ByteBuffer) {
+        when(value) {
+            is Command.File -> {
+                buf.putInt(1)
+                FfiConverterTypeFilingVerb.write(value.`verb`, buf)
+                FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
+                Unit
+            }
+            is Command.Move -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`to`, buf)
+                FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
+                Unit
+            }
+            is Command.Flag -> {
+                buf.putInt(3)
+                FfiConverterTypeMailFlag.write(value.`flag`, buf)
+                FfiConverterBoolean.write(value.`on`, buf)
+                FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
+                Unit
+            }
+            is Command.Snooze -> {
+                buf.putInt(4)
+                FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
+                FfiConverterTypeSnoozeWhen.write(value.`when`, buf)
+                Unit
+            }
+            is Command.Unsnooze -> {
+                buf.putInt(5)
+                FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
+                Unit
+            }
+            is Command.Mute -> {
+                buf.putInt(6)
+                FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
+                Unit
+            }
+            is Command.Unmute -> {
+                buf.putInt(7)
+                FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
+                Unit
+            }
+            is Command.ReplyLater -> {
+                buf.putInt(8)
+                FfiConverterBoolean.write(value.`on`, buf)
+                FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
+                Unit
+            }
+            is Command.DismissFollowUp -> {
+                buf.putInt(9)
+                FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
+                Unit
+            }
+            is Command.Undo -> {
+                buf.putInt(10)
+                FfiConverterOptionalString.write(value.`group`, buf)
+                Unit
+            }
+            is Command.RetryChange -> {
+                buf.putInt(11)
+                FfiConverterLong.write(value.`id`, buf)
+                Unit
+            }
+            is Command.DiscardChange -> {
+                buf.putInt(12)
+                FfiConverterLong.write(value.`id`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 }
 
@@ -4687,8 +4995,10 @@ public object FfiConverterTypeViewBatch: FfiConverterRustBuffer<ViewBatch> {
 
 
 
+
+
 /**
- * Why the core did not do what it was asked.
+ * Why a session did not do what it was asked.
  */
 sealed class CoreRefusal: kotlin.Exception() {
     
@@ -4867,6 +5177,80 @@ public object FfiConverterTypeDeviceCredentialProblem : FfiConverterRustBuffer<D
 
 
 
+enum class FilingVerb {
+    
+    ARCHIVE,
+    TRASH,
+    JUNK;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFilingVerb: FfiConverterRustBuffer<FilingVerb> {
+    override fun read(buf: ByteBuffer) = try {
+        FilingVerb.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FilingVerb) = 4UL
+
+    override fun write(value: FilingVerb, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * How far the reading of a list's folder from its server had come as the list opened.
+ */
+
+enum class FolderSync {
+    
+    DONE,
+    SYNCING,
+    FAILED,
+    CATCHING_UP;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFolderSync: FfiConverterRustBuffer<FolderSync> {
+    override fun read(buf: ByteBuffer) = try {
+        FolderSync.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FolderSync) = 4UL
+
+    override fun write(value: FolderSync, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 
 /**
  * Why the host did not do what it was asked.
@@ -4963,6 +5347,379 @@ public object FfiConverterTypeHostProblem : FfiConverterRustBuffer<HostProblem> 
 
 
 
+
+enum class MailFlag {
+    
+    FLAGGED,
+    SEEN;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMailFlag: FfiConverterRustBuffer<MailFlag> {
+    override fun read(buf: ByteBuffer) = try {
+        MailFlag.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: MailFlag) = 4UL
+
+    override fun write(value: MailFlag, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * A list of mail a shell may show, which the core holds as a view.
+ */
+sealed class MailList {
+    
+    /**
+     * One account's folder, as one row a conversation when `grouped`, held to a tab's rows where it is an Inbox's.
+     */
+    data class Folder(
+        val `account`: kotlin.String, 
+        val `folder`: kotlin.String, 
+        val `grouped`: kotlin.Boolean, 
+        val `only`: app.mailmind.core.MailTab?) : MailList()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Every account's Inbox as one.
+     */
+    data class Inboxes(
+        val `grouped`: kotlin.Boolean, 
+        val `only`: app.mailmind.core.MailTab?) : MailList()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * What is hidden until it wakes, of the account named or of every one, as the three after it are.
+     */
+    data class Snoozed(
+        val `account`: kotlin.String?) : MailList()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Muted(
+        val `account`: kotlin.String?) : MailList()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Waiting(
+        val `account`: kotlin.String?) : MailList()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class ReplyLater(
+        val `account`: kotlin.String?) : MailList()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * What a search finds, in the account named or in every one. A `lane`'s leaves out the Trash and Junk.
+     */
+    data class Search(
+        val `q`: kotlin.String, 
+        val `account`: kotlin.String?, 
+        val `thread`: kotlin.String?, 
+        val `lane`: kotlin.Boolean) : MailList()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * The brief's: what needs you, what is safe to file, and a topic by its label.
+     */
+    object NeedsYou : MailList()
+    
+    
+    object SafeToFile : MailList()
+    
+    
+    data class Topic(
+        val `label`: kotlin.String) : MailList()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMailList : FfiConverterRustBuffer<MailList>{
+    override fun read(buf: ByteBuffer): MailList {
+        return when(buf.getInt()) {
+            1 -> MailList.Folder(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterOptionalTypeMailTab.read(buf),
+                )
+            2 -> MailList.Inboxes(
+                FfiConverterBoolean.read(buf),
+                FfiConverterOptionalTypeMailTab.read(buf),
+                )
+            3 -> MailList.Snoozed(
+                FfiConverterOptionalString.read(buf),
+                )
+            4 -> MailList.Muted(
+                FfiConverterOptionalString.read(buf),
+                )
+            5 -> MailList.Waiting(
+                FfiConverterOptionalString.read(buf),
+                )
+            6 -> MailList.ReplyLater(
+                FfiConverterOptionalString.read(buf),
+                )
+            7 -> MailList.Search(
+                FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterBoolean.read(buf),
+                )
+            8 -> MailList.NeedsYou
+            9 -> MailList.SafeToFile
+            10 -> MailList.Topic(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: MailList): ULong = when(value) {
+        is MailList.Folder -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`account`)
+                + FfiConverterString.allocationSize(value.`folder`)
+                + FfiConverterBoolean.allocationSize(value.`grouped`)
+                + FfiConverterOptionalTypeMailTab.allocationSize(value.`only`)
+            )
+        }
+        is MailList.Inboxes -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterBoolean.allocationSize(value.`grouped`)
+                + FfiConverterOptionalTypeMailTab.allocationSize(value.`only`)
+            )
+        }
+        is MailList.Snoozed -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`account`)
+            )
+        }
+        is MailList.Muted -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`account`)
+            )
+        }
+        is MailList.Waiting -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`account`)
+            )
+        }
+        is MailList.ReplyLater -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`account`)
+            )
+        }
+        is MailList.Search -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`q`)
+                + FfiConverterOptionalString.allocationSize(value.`account`)
+                + FfiConverterOptionalString.allocationSize(value.`thread`)
+                + FfiConverterBoolean.allocationSize(value.`lane`)
+            )
+        }
+        is MailList.NeedsYou -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is MailList.SafeToFile -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is MailList.Topic -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`label`)
+            )
+        }
+    }
+
+    override fun write(value: MailList, buf: ByteBuffer) {
+        when(value) {
+            is MailList.Folder -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`account`, buf)
+                FfiConverterString.write(value.`folder`, buf)
+                FfiConverterBoolean.write(value.`grouped`, buf)
+                FfiConverterOptionalTypeMailTab.write(value.`only`, buf)
+                Unit
+            }
+            is MailList.Inboxes -> {
+                buf.putInt(2)
+                FfiConverterBoolean.write(value.`grouped`, buf)
+                FfiConverterOptionalTypeMailTab.write(value.`only`, buf)
+                Unit
+            }
+            is MailList.Snoozed -> {
+                buf.putInt(3)
+                FfiConverterOptionalString.write(value.`account`, buf)
+                Unit
+            }
+            is MailList.Muted -> {
+                buf.putInt(4)
+                FfiConverterOptionalString.write(value.`account`, buf)
+                Unit
+            }
+            is MailList.Waiting -> {
+                buf.putInt(5)
+                FfiConverterOptionalString.write(value.`account`, buf)
+                Unit
+            }
+            is MailList.ReplyLater -> {
+                buf.putInt(6)
+                FfiConverterOptionalString.write(value.`account`, buf)
+                Unit
+            }
+            is MailList.Search -> {
+                buf.putInt(7)
+                FfiConverterString.write(value.`q`, buf)
+                FfiConverterOptionalString.write(value.`account`, buf)
+                FfiConverterOptionalString.write(value.`thread`, buf)
+                FfiConverterBoolean.write(value.`lane`, buf)
+                Unit
+            }
+            is MailList.NeedsYou -> {
+                buf.putInt(8)
+                Unit
+            }
+            is MailList.SafeToFile -> {
+                buf.putInt(9)
+                Unit
+            }
+            is MailList.Topic -> {
+                buf.putInt(10)
+                FfiConverterString.write(value.`label`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * The rows of an Inbox a tab shows.
+ */
+
+enum class MailTab {
+    
+    EVERYTHING,
+    NEEDS_YOU,
+    UNREAD;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMailTab: FfiConverterRustBuffer<MailTab> {
+    override fun read(buf: ByteBuffer) = try {
+        MailTab.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: MailTab) = 4UL
+
+    override fun write(value: MailTab, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 /**
  * What way on a home that didn't open has, which a shell offers its buttons by: its words may change, this doesn't.
  */
@@ -5003,6 +5760,214 @@ public object FfiConverterTypeNotOpenedKind: FfiConverterRustBuffer<NotOpenedKin
 
     override fun write(value: NotOpenedKind, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * When snoozed mail wakes, in the person's own zone.
+ */
+
+enum class SnoozePreset {
+    
+    LATER_TODAY,
+    TOMORROW,
+    WEEKEND,
+    NEXT_WEEK;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSnoozePreset: FfiConverterRustBuffer<SnoozePreset> {
+    override fun read(buf: ByteBuffer) = try {
+        SnoozePreset.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SnoozePreset) = 4UL
+
+    override fun write(value: SnoozePreset, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * A time snoozed mail wakes at: seconds since 1970 UTC, or a time as text (ISO 8601, read in the person's zone).
+ */
+sealed class SnoozeUntil {
+    
+    data class Seconds(
+        val v1: kotlin.Long) : SnoozeUntil()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Text(
+        val v1: kotlin.String) : SnoozeUntil()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSnoozeUntil : FfiConverterRustBuffer<SnoozeUntil>{
+    override fun read(buf: ByteBuffer): SnoozeUntil {
+        return when(buf.getInt()) {
+            1 -> SnoozeUntil.Seconds(
+                FfiConverterLong.read(buf),
+                )
+            2 -> SnoozeUntil.Text(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: SnoozeUntil): ULong = when(value) {
+        is SnoozeUntil.Seconds -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.v1)
+            )
+        }
+        is SnoozeUntil.Text -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.v1)
+            )
+        }
+    }
+
+    override fun write(value: SnoozeUntil, buf: ByteBuffer) {
+        when(value) {
+            is SnoozeUntil.Seconds -> {
+                buf.putInt(1)
+                FfiConverterLong.write(value.v1, buf)
+                Unit
+            }
+            is SnoozeUntil.Text -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.v1, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+sealed class SnoozeWhen {
+    
+    data class Preset(
+        val v1: app.mailmind.core.SnoozePreset) : SnoozeWhen()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Until(
+        val v1: app.mailmind.core.SnoozeUntil) : SnoozeWhen()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSnoozeWhen : FfiConverterRustBuffer<SnoozeWhen>{
+    override fun read(buf: ByteBuffer): SnoozeWhen {
+        return when(buf.getInt()) {
+            1 -> SnoozeWhen.Preset(
+                FfiConverterTypeSnoozePreset.read(buf),
+                )
+            2 -> SnoozeWhen.Until(
+                FfiConverterTypeSnoozeUntil.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: SnoozeWhen): ULong = when(value) {
+        is SnoozeWhen.Preset -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeSnoozePreset.allocationSize(value.v1)
+            )
+        }
+        is SnoozeWhen.Until -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeSnoozeUntil.allocationSize(value.v1)
+            )
+        }
+    }
+
+    override fun write(value: SnoozeWhen, buf: ByteBuffer) {
+        when(value) {
+            is SnoozeWhen.Preset -> {
+                buf.putInt(1)
+                FfiConverterTypeSnoozePreset.write(value.v1, buf)
+                Unit
+            }
+            is SnoozeWhen.Until -> {
+                buf.putInt(2)
+                FfiConverterTypeSnoozeUntil.write(value.v1, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 }
 
@@ -5102,6 +6067,38 @@ public object FfiConverterTypeTestWorldProblem : FfiConverterRustBuffer<TestWorl
 /**
  * @suppress
  */
+public object FfiConverterOptionalLong: FfiConverterRustBuffer<kotlin.Long?> {
+    override fun read(buf: ByteBuffer): kotlin.Long? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterLong.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Long?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterLong.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Long?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterLong.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
     override fun read(buf: ByteBuffer): kotlin.String? {
         if (buf.get().toInt() == 0) {
@@ -5124,6 +6121,230 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
         } else {
             buf.put(1)
             FfiConverterString.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeMailConversation: FfiConverterRustBuffer<MailConversation?> {
+    override fun read(buf: ByteBuffer): MailConversation? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeMailConversation.read(buf)
+    }
+
+    override fun allocationSize(value: MailConversation?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeMailConversation.allocationSize(value)
+        }
+    }
+
+    override fun write(value: MailConversation?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeMailConversation.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeRowName: FfiConverterRustBuffer<RowName?> {
+    override fun read(buf: ByteBuffer): RowName? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeRowName.read(buf)
+    }
+
+    override fun allocationSize(value: RowName?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeRowName.allocationSize(value)
+        }
+    }
+
+    override fun write(value: RowName?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeRowName.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeTabCounts: FfiConverterRustBuffer<TabCounts?> {
+    override fun read(buf: ByteBuffer): TabCounts? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTabCounts.read(buf)
+    }
+
+    override fun allocationSize(value: TabCounts?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTabCounts.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TabCounts?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTabCounts.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeViewBatch: FfiConverterRustBuffer<ViewBatch?> {
+    override fun read(buf: ByteBuffer): ViewBatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeViewBatch.read(buf)
+    }
+
+    override fun allocationSize(value: ViewBatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeViewBatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: ViewBatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeViewBatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeMailTab: FfiConverterRustBuffer<MailTab?> {
+    override fun read(buf: ByteBuffer): MailTab? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeMailTab.read(buf)
+    }
+
+    override fun allocationSize(value: MailTab?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeMailTab.allocationSize(value)
+        }
+    }
+
+    override fun write(value: MailTab?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeMailTab.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalSequenceTypeMoved: FfiConverterRustBuffer<List<Moved>?> {
+    override fun read(buf: ByteBuffer): List<Moved>? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterSequenceTypeMoved.read(buf)
+    }
+
+    override fun allocationSize(value: List<Moved>?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterSequenceTypeMoved.allocationSize(value)
+        }
+    }
+
+    override fun write(value: List<Moved>?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterSequenceTypeMoved.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeMessageKey: FfiConverterRustBuffer<MessageKey?> {
+    override fun read(buf: ByteBuffer): MessageKey? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeMessageKey.read(buf)
+    }
+
+    override fun allocationSize(value: MessageKey?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeMessageKey.allocationSize(value)
+        }
+    }
+
+    override fun write(value: MessageKey?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeMessageKey.write(value, buf)
         }
     }
 }
@@ -5218,6 +6439,34 @@ public object FfiConverterSequenceTypeCoreHeader: FfiConverterRustBuffer<List<Co
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeMessageCopy: FfiConverterRustBuffer<List<MessageCopy>> {
+    override fun read(buf: ByteBuffer): List<MessageCopy> {
+        val len = buf.getInt()
+        return List<MessageCopy>(len) {
+            FfiConverterTypeMessageCopy.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<MessageCopy>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMessageCopy.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<MessageCopy>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMessageCopy.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeMessageRow: FfiConverterRustBuffer<List<MessageRow>> {
     override fun read(buf: ByteBuffer): List<MessageRow> {
         val len = buf.getInt()
@@ -5236,6 +6485,62 @@ public object FfiConverterSequenceTypeMessageRow: FfiConverterRustBuffer<List<Me
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeMessageRow.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeMoved: FfiConverterRustBuffer<List<Moved>> {
+    override fun read(buf: ByteBuffer): List<Moved> {
+        val len = buf.getInt()
+        return List<Moved>(len) {
+            FfiConverterTypeMoved.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Moved>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMoved.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Moved>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMoved.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeRowName: FfiConverterRustBuffer<List<RowName>> {
+    override fun read(buf: ByteBuffer): List<RowName> {
+        val len = buf.getInt()
+        return List<RowName>(len) {
+            FfiConverterTypeRowName.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RowName>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRowName.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RowName>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRowName.write(it, buf)
         }
     }
 }
@@ -5306,6 +6611,11 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         }
     }
 }
+
+
+
+public typealias MessageKey = kotlin.Long
+public typealias FfiConverterTypeMessageKey = FfiConverterLong
         /**
          * Make a fictional mailbox of `count` messages at `path`, for a shell's demo mode. Every address is at
          * example.test. It refuses a path where something already is.
@@ -5323,11 +6633,11 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
-         * The accounts and folder a fixture's mail is in, as the list query a demo opens.
-         */ fun `fixtureInbox`(): ListQuery {
-            return FfiConverterTypeListQuery.lift(
+         * The key a fixture is made with. It guards only fictional mail.
+         */ fun `fixtureKey`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
     uniffiRustCall() { _status ->
-    UniffiLib.uniffi_mailmind_core_fn_func_fixture_inbox(
+    UniffiLib.uniffi_mailmind_core_fn_func_fixture_key(
     
         _status)
 }
@@ -5336,11 +6646,11 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
-         * The key a fixture is made with. It guards only fictional mail.
-         */ fun `fixtureKey`(): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
+         * The most rows a shell may show of a list at once: a call that asks for more is refused.
+         */ fun `mostRowsShown`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
     uniffiRustCall() { _status ->
-    UniffiLib.uniffi_mailmind_core_fn_func_fixture_key(
+    UniffiLib.uniffi_mailmind_core_fn_func_most_rows_shown(
     
         _status)
 }

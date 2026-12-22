@@ -471,22 +471,6 @@ private let UNIFFI_CALLBACK_UNEXPECTED_ERROR: Int32 = 2
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterUInt8: FfiConverterPrimitive {
-    typealias FfiType = UInt8
-    typealias SwiftType = UInt8
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt8 {
-        return try lift(readInt(&buf))
-    }
-
-    public static func write(_ value: UInt8, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterUInt16: FfiConverterPrimitive {
     typealias FfiType = UInt16
     typealias SwiftType = UInt16
@@ -651,6 +635,21 @@ public protocol CoreHostProtocol: AnyObject, Sendable {
     func close() 
     
     /**
+     * Let a view go, which the shell no longer shows.
+     */
+    func closeView(view: UInt32) throws 
+    
+    /**
+     * The row an account's folder lists of one message, by its uid there, or by its key where that isn't known.
+     */
+    func findRow(account: String, folder: String, uid: Int64?, key: MessageKey?) throws  -> MessageRow
+    
+    /**
+     * Have a view hear that its list may have changed, as an event said, with the row open in the reader now.
+     */
+    func hearChange(view: UInt32, keep: RowName?) throws  -> ViewAnswer
+    
+    /**
      * Whether the app runs in a test world: a test's home (with a keychain stand-in) whose variables say
      * `MAILMIND_TEST_CLOCK=paused`. Its clock stands until the test moves it, and no job runs until the test pumps
      * it. A person's run never does.
@@ -658,7 +657,14 @@ public protocol CoreHostProtocol: AnyObject, Sendable {
     func inTestWorld()  -> Bool
     
     /**
-     * The answer to `method` on `target`, a path and its query (`/api/messages?folder=INBOX`), with `body` for a POST
+     * Open a list of mail as a view (`mm_app::OpenList`), with the rows shown first and the row open in the reader, if
+     * one is. It blocks until it is answered, as each call of the contract's does: call them off the main thread. A
+     * refusal is the route's, so its problem document says why.
+     */
+    func openList(list: MailList, keep: RowName?, shown: RowsShown) throws  -> OpenedList
+    
+    /**
+     * The answer to `method` on `target`, a path and its query (`/api/audit?limit=20`), with `body` for a POST
      * (JSON). It blocks until the answer is whole: call it off the main thread.
      */
     func request(method: String, target: String, body: Data)  -> CoreAnswer
@@ -668,6 +674,16 @@ public protocol CoreHostProtocol: AnyObject, Sendable {
      * say yes to its question. It is the only header a shell can add. It blocks as `request` does.
      */
     func requestOverLimit(method: String, target: String, body: Data)  -> CoreAnswer
+    
+    /**
+     * Carry out a change to the person's mail: what it came to.
+     */
+    func run(command: Command) throws  -> CommandDone
+    
+    /**
+     * Show other rows of a view: those the shell lacks, or none.
+     */
+    func showRows(view: UInt32, shown: RowsShown) throws  -> ViewAnswer
     
     /**
      * Hear the event stream until the subscription is cancelled or released, or the host closes.
@@ -809,6 +825,48 @@ open func close()  {try! rustCall() {
 }
     
     /**
+     * Let a view go, which the shell no longer shows.
+     */
+open func closeView(view: UInt32)throws   {try rustCallWithError(FfiConverterTypeHostProblem_lift) {
+        uniffiCallStatus in
+    uniffi_mailmind_core_fn_method_corehost_close_view(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(view),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The row an account's folder lists of one message, by its uid there, or by its key where that isn't known.
+     */
+open func findRow(account: String, folder: String, uid: Int64?, key: MessageKey?)throws  -> MessageRow  {
+    return try  FfiConverterTypeMessageRow_lift(try rustCallWithError(FfiConverterTypeHostProblem_lift) {
+        uniffiCallStatus in
+    uniffi_mailmind_core_fn_method_corehost_find_row(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(account),
+        FfiConverterString.lower(folder),
+        FfiConverterOptionInt64.lower(uid),
+        FfiConverterOptionTypeMessageKey.lower(key),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Have a view hear that its list may have changed, as an event said, with the row open in the reader now.
+     */
+open func hearChange(view: UInt32, keep: RowName?)throws  -> ViewAnswer  {
+    return try  FfiConverterTypeViewAnswer_lift(try rustCallWithError(FfiConverterTypeHostProblem_lift) {
+        uniffiCallStatus in
+    uniffi_mailmind_core_fn_method_corehost_hear_change(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(view),
+        FfiConverterOptionTypeRowName.lower(keep),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Whether the app runs in a test world: a test's home (with a keychain stand-in) whose variables say
      * `MAILMIND_TEST_CLOCK=paused`. Its clock stands until the test moves it, and no job runs until the test pumps
      * it. A person's run never does.
@@ -823,7 +881,24 @@ open func inTestWorld() -> Bool  {
 }
     
     /**
-     * The answer to `method` on `target`, a path and its query (`/api/messages?folder=INBOX`), with `body` for a POST
+     * Open a list of mail as a view (`mm_app::OpenList`), with the rows shown first and the row open in the reader, if
+     * one is. It blocks until it is answered, as each call of the contract's does: call them off the main thread. A
+     * refusal is the route's, so its problem document says why.
+     */
+open func openList(list: MailList, keep: RowName?, shown: RowsShown)throws  -> OpenedList  {
+    return try  FfiConverterTypeOpenedList_lift(try rustCallWithError(FfiConverterTypeHostProblem_lift) {
+        uniffiCallStatus in
+    uniffi_mailmind_core_fn_method_corehost_open_list(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMailList_lower(list),
+        FfiConverterOptionTypeRowName.lower(keep),
+        FfiConverterTypeRowsShown_lower(shown),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The answer to `method` on `target`, a path and its query (`/api/audit?limit=20`), with `body` for a POST
      * (JSON). It blocks until the answer is whole: call it off the main thread.
      */
 open func request(method: String, target: String, body: Data) -> CoreAnswer  {
@@ -850,6 +925,33 @@ open func requestOverLimit(method: String, target: String, body: Data) -> CoreAn
         FfiConverterString.lower(method),
         FfiConverterString.lower(target),
         FfiConverterData.lower(body),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Carry out a change to the person's mail: what it came to.
+     */
+open func run(command: Command)throws  -> CommandDone  {
+    return try  FfiConverterTypeCommandDone_lift(try rustCallWithError(FfiConverterTypeHostProblem_lift) {
+        uniffiCallStatus in
+    uniffi_mailmind_core_fn_method_corehost_run(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeCommand_lower(command),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Show other rows of a view: those the shell lacks, or none.
+     */
+open func showRows(view: UInt32, shown: RowsShown)throws  -> ViewAnswer  {
+    return try  FfiConverterTypeViewAnswer_lift(try rustCallWithError(FfiConverterTypeHostProblem_lift) {
+        uniffiCallStatus in
+    uniffi_mailmind_core_fn_method_corehost_show_rows(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(view),
+        FfiConverterTypeRowsShown_lower(shown),uniffiCallStatus
     )
 })
 }
@@ -1404,158 +1506,32 @@ public func FfiConverterTypeEventSubscription_lower(_ value: EventSubscription) 
 
 
 /**
- * An open list. Releasing the last reference cancels what it was about to do.
- */
-public protocol ListViewProtocol: AnyObject, Sendable {
-    
-    func setVisible(first: UInt32, count: UInt32) 
-    
-    func total()  -> UInt32
-    
-}
-/**
- * An open list. Releasing the last reference cancels what it was about to do.
- */
-open class ListView: ListViewProtocol, @unchecked Sendable {
-    fileprivate let handle: UInt64
-
-    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoHandle {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    required public init(unsafeFromHandle handle: UInt64) {
-        self.handle = handle
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noHandle: NoHandle) {
-        self.handle = 0
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiCloneHandle() -> UInt64 {
-        return try! rustCall { uniffi_mailmind_core_fn_clone_listview(self.handle, $0) }
-    }
-    // No primary constructor declared for this class.
-
-    deinit {
-        if handle == 0 {
-            // Mock objects have handle=0 don't try to free them
-            return
-        }
-
-        try! rustCall { uniffi_mailmind_core_fn_free_listview(handle, $0) }
-    }
-
-    
-
-    
-open func setVisible(first: UInt32, count: UInt32)  {try! rustCall() {
-        uniffiCallStatus in
-    uniffi_mailmind_core_fn_method_listview_set_visible(
-            self.uniffiCloneHandle(),
-        FfiConverterUInt32.lower(first),
-        FfiConverterUInt32.lower(count),uniffiCallStatus
-    )
-}
-}
-    
-open func total() -> UInt32  {
-    return try!  FfiConverterUInt32.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_mailmind_core_fn_method_listview_total(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-    
-
-    
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeListView: FfiConverter {
-    typealias FfiType = UInt64
-    typealias SwiftType = ListView
-
-    public static func lift(_ handle: UInt64) throws -> ListView {
-        return ListView(unsafeFromHandle: handle)
-    }
-
-    public static func lower(_ value: ListView) -> UInt64 {
-        return value.uniffiCloneHandle()
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ListView {
-        let handle: UInt64 = try readInt(&buf)
-        return try lift(handle)
-    }
-
-    public static func write(_ value: ListView, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeListView_lift(_ handle: UInt64) throws -> ListView {
-    return try FfiConverterTypeListView.lift(handle)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeListView_lower(_ value: ListView) -> UInt64 {
-    return FfiConverterTypeListView.lower(value)
-}
-
-
-
-
-
-
-/**
- * One open profile.
+ * A mailbox that is only a store, with no mail server behind it: a demo's. It answers the calls `CoreHost` does for
+ * its folders' lists, and nothing that changes mail. Each call reads the database and blocks until it is answered:
+ * call them off the main thread.
  */
 public protocol SessionProtocol: AnyObject, Sendable {
     
     /**
-     * Open a list. Nothing loads until `set_visible`.
+     * Let a view go, which the shell no longer shows.
      */
-    func openList(query: ListQuery, observer: ViewObserver) throws  -> ListView
+    func closeView(view: UInt32) throws 
     
     /**
-     * Wait until every window asked for so far has been served.
+     * Open a list as a view, with the rows shown first.
      */
-    func settle() 
+    func openList(list: MailList, shown: RowsShown) throws  -> OpenedList
+    
+    /**
+     * Show other rows of a view: those the shell lacks, or none.
+     */
+    func showRows(view: UInt32, shown: RowsShown) throws  -> ViewAnswer
     
 }
 /**
- * One open profile.
+ * A mailbox that is only a store, with no mail server behind it: a demo's. It answers the calls `CoreHost` does for
+ * its folders' lists, and nothing that changes mail. Each call reads the database and blocks until it is answered:
+ * call them off the main thread.
  */
 open class Session: SessionProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -1612,13 +1588,12 @@ open class Session: SessionProtocol, @unchecked Sendable {
      * Open the database at `database` with `key`, 32 bytes from the platform's key store. The bytes are wiped
      * here once the core holds them.
      */
-public static func `open`(database: String, key: Data, workers: UInt8)throws  -> Session  {
+public static func `open`(database: String, key: Data)throws  -> Session  {
     return try  FfiConverterTypeSession_lift(try rustCallWithError(FfiConverterTypeCoreRefusal_lift) {
         uniffiCallStatus in
     uniffi_mailmind_core_fn_constructor_session_open(
         FfiConverterString.lower(database),
-        FfiConverterData.lower(key),
-        FfiConverterUInt8.lower(workers),uniffiCallStatus
+        FfiConverterData.lower(key),uniffiCallStatus
     )
 })
 }
@@ -1626,28 +1601,43 @@ public static func `open`(database: String, key: Data, workers: UInt8)throws  ->
 
     
     /**
-     * Open a list. Nothing loads until `set_visible`.
+     * Let a view go, which the shell no longer shows.
      */
-open func openList(query: ListQuery, observer: ViewObserver)throws  -> ListView  {
-    return try  FfiConverterTypeListView_lift(try rustCallWithError(FfiConverterTypeCoreRefusal_lift) {
+open func closeView(view: UInt32)throws   {try rustCallWithError(FfiConverterTypeCoreRefusal_lift) {
+        uniffiCallStatus in
+    uniffi_mailmind_core_fn_method_session_close_view(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(view),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Open a list as a view, with the rows shown first.
+     */
+open func openList(list: MailList, shown: RowsShown)throws  -> OpenedList  {
+    return try  FfiConverterTypeOpenedList_lift(try rustCallWithError(FfiConverterTypeCoreRefusal_lift) {
         uniffiCallStatus in
     uniffi_mailmind_core_fn_method_session_open_list(
             self.uniffiCloneHandle(),
-        FfiConverterTypeListQuery_lower(query),
-        FfiConverterTypeViewObserver_lower(observer),uniffiCallStatus
+        FfiConverterTypeMailList_lower(list),
+        FfiConverterTypeRowsShown_lower(shown),uniffiCallStatus
     )
 })
 }
     
     /**
-     * Wait until every window asked for so far has been served.
+     * Show other rows of a view: those the shell lacks, or none.
      */
-open func settle()  {try! rustCall() {
+open func showRows(view: UInt32, shown: RowsShown)throws  -> ViewAnswer  {
+    return try  FfiConverterTypeViewAnswer_lift(try rustCallWithError(FfiConverterTypeCoreRefusal_lift) {
         uniffiCallStatus in
-    uniffi_mailmind_core_fn_method_session_settle(
-            self.uniffiCloneHandle(),uniffiCallStatus
+    uniffi_mailmind_core_fn_method_session_show_rows(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(view),
+        FfiConverterTypeRowsShown_lower(shown),uniffiCallStatus
     )
-}
+})
 }
     
 
@@ -1693,245 +1683,6 @@ public func FfiConverterTypeSession_lift(_ handle: UInt64) throws -> Session {
 #endif
 public func FfiConverterTypeSession_lower(_ value: Session) -> UInt64 {
     return FfiConverterTypeSession.lower(value)
-}
-
-
-
-
-
-
-/**
- * What a shell gives a view to hear from it. Calls come on the core's thread.
- */
-public protocol ViewObserver: AnyObject, Sendable {
-    
-    func onBatch(batch: ViewBatch) 
-    
-    func onRefusal(refusal: CoreRefusal) 
-    
-}
-/**
- * What a shell gives a view to hear from it. Calls come on the core's thread.
- */
-open class ViewObserverImpl: ViewObserver, @unchecked Sendable {
-    fileprivate let handle: UInt64
-
-    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoHandle {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    required public init(unsafeFromHandle handle: UInt64) {
-        self.handle = handle
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noHandle: NoHandle) {
-        self.handle = 0
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiCloneHandle() -> UInt64 {
-        return try! rustCall { uniffi_mailmind_core_fn_clone_viewobserver(self.handle, $0) }
-    }
-    // No primary constructor declared for this class.
-
-    deinit {
-        if handle == 0 {
-            // Mock objects have handle=0 don't try to free them
-            return
-        }
-
-        try! rustCall { uniffi_mailmind_core_fn_free_viewobserver(handle, $0) }
-    }
-
-    
-
-    
-open func onBatch(batch: ViewBatch)  {try! rustCall() {
-        uniffiCallStatus in
-    uniffi_mailmind_core_fn_method_viewobserver_on_batch(
-            self.uniffiCloneHandle(),
-        FfiConverterTypeViewBatch_lower(batch),uniffiCallStatus
-    )
-}
-}
-    
-open func onRefusal(refusal: CoreRefusal)  {try! rustCall() {
-        uniffiCallStatus in
-    uniffi_mailmind_core_fn_method_viewobserver_on_refusal(
-            self.uniffiCloneHandle(),
-        FfiConverterTypeCoreRefusal_lower(refusal),uniffiCallStatus
-    )
-}
-}
-    
-
-    
-}
-
-
-
-// Put the implementation in a struct so we don't pollute the top-level namespace
-fileprivate struct UniffiCallbackInterfaceViewObserver {
-
-    // Create the VTable using a series of closures.
-    // Swift automatically converts these into C callback functions.
-    //
-    // Store the vtable directly.
-    static let vtable: UniffiVTableCallbackInterfaceViewObserver = UniffiVTableCallbackInterfaceViewObserver(
-        uniffiFree: { (uniffiHandle: UInt64) -> () in
-            do {
-                try FfiConverterTypeViewObserver.handleMap.remove(handle: uniffiHandle)
-            } catch {
-                print("Uniffi callback interface ViewObserver: handle missing in uniffiFree")
-            }
-        },
-        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
-            do {
-                return try FfiConverterTypeViewObserver.handleMap.clone(handle: uniffiHandle)
-            } catch {
-                fatalError("Uniffi callback interface ViewObserver: handle missing in uniffiClone")
-            }
-        },
-        onBatch: { (
-            uniffiHandle: UInt64,
-            batch: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeViewObserver.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.onBatch(
-                     batch: try FfiConverterTypeViewBatch_lift(batch)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        onRefusal: { (
-            uniffiHandle: UInt64,
-            refusal: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeViewObserver.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.onRefusal(
-                     refusal: try FfiConverterTypeCoreRefusal_lift(refusal)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        }
-    )
-
-    // Rust stores this pointer for future callback invocations, so it must live
-    // for the process lifetime (not just for the init function call).
-    //
-    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
-    // This is safe because the pointee is initialized once during static init
-    // and never mutated by either side of the FFI.  Its fields are C function pointers.
-    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceViewObserver> = {
-        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceViewObserver>.allocate(capacity: 1)
-        ptr.initialize(to: vtable)
-        return UnsafePointer(ptr)
-    }()
-}
-
-private func uniffiCallbackInitViewObserver() {
-    uniffi_mailmind_core_fn_init_callback_vtable_viewobserver(UniffiCallbackInterfaceViewObserver.vtablePtr)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeViewObserver: FfiConverter {
-    fileprivate static let handleMap = UniffiHandleMap<ViewObserver>()
-
-    typealias FfiType = UInt64
-    typealias SwiftType = ViewObserver
-
-    public static func lift(_ handle: UInt64) throws -> ViewObserver {
-        if ((handle & 1) == 0) {
-            // Rust-generated handle, construct a new class that uses the handle to implement the
-            // interface
-            return ViewObserverImpl(unsafeFromHandle: handle)
-        } else {
-            // Swift-generated handle, get the object from the handle map
-            return try handleMap.remove(handle: handle)
-        }
-    }
-
-    public static func lower(_ value: ViewObserver) -> UInt64 {
-         if let rustImpl = value as? ViewObserverImpl {
-             // Rust-implemented object.  Clone the handle and return it
-            return rustImpl.uniffiCloneHandle()
-         } else {
-            // Swift object, generate a new vtable handle and return that.
-            return handleMap.insert(obj: value)
-         }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ViewObserver {
-        let handle: UInt64 = try readInt(&buf)
-        return try lift(handle)
-    }
-
-    public static func write(_ value: ViewObserver, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeViewObserver_lift(_ handle: UInt64) throws -> ViewObserver {
-    return try FfiConverterTypeViewObserver.lift(handle)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeViewObserver_lower(_ value: ViewObserver) -> UInt64 {
-    return FfiConverterTypeViewObserver.lower(value)
 }
 
 
@@ -1991,6 +1742,91 @@ public func FfiConverterTypeAddressee_lift(_ buf: RustBuffer) throws -> Addresse
 #endif
 public func FfiConverterTypeAddressee_lower(_ value: Addressee) -> RustBuffer {
     return FfiConverterTypeAddressee.lower(value)
+}
+
+
+/**
+ * What a command came to.
+ */
+public struct CommandDone: Equatable, Hashable {
+    public var count: UInt32
+    public var failed: UInt32
+    public var rowsFailed: UInt32
+    public var partial: Bool
+    public var filed: [MessageCopy]
+    public var undoGroup: String?
+    public var until: Int64?
+    public var undone: String?
+    public var waitingForFullRun: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(count: UInt32, failed: UInt32, rowsFailed: UInt32, partial: Bool, filed: [MessageCopy], undoGroup: String?, until: Int64?, undone: String?, waitingForFullRun: UInt32) {
+        self.count = count
+        self.failed = failed
+        self.rowsFailed = rowsFailed
+        self.partial = partial
+        self.filed = filed
+        self.undoGroup = undoGroup
+        self.until = until
+        self.undone = undone
+        self.waitingForFullRun = waitingForFullRun
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CommandDone: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCommandDone: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CommandDone {
+        return
+            try CommandDone(
+                count: FfiConverterUInt32.read(from: &buf), 
+                failed: FfiConverterUInt32.read(from: &buf), 
+                rowsFailed: FfiConverterUInt32.read(from: &buf), 
+                partial: FfiConverterBool.read(from: &buf), 
+                filed: FfiConverterSequenceTypeMessageCopy.read(from: &buf), 
+                undoGroup: FfiConverterOptionString.read(from: &buf), 
+                until: FfiConverterOptionInt64.read(from: &buf), 
+                undone: FfiConverterOptionString.read(from: &buf), 
+                waitingForFullRun: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CommandDone, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.count, into: &buf)
+        FfiConverterUInt32.write(value.failed, into: &buf)
+        FfiConverterUInt32.write(value.rowsFailed, into: &buf)
+        FfiConverterBool.write(value.partial, into: &buf)
+        FfiConverterSequenceTypeMessageCopy.write(value.filed, into: &buf)
+        FfiConverterOptionString.write(value.undoGroup, into: &buf)
+        FfiConverterOptionInt64.write(value.until, into: &buf)
+        FfiConverterOptionString.write(value.undone, into: &buf)
+        FfiConverterUInt32.write(value.waitingForFullRun, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCommandDone_lift(_ buf: RustBuffer) throws -> CommandDone {
+    return try FfiConverterTypeCommandDone.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCommandDone_lower(_ value: CommandDone) -> RustBuffer {
+    return FfiConverterTypeCommandDone.lower(value)
 }
 
 
@@ -2267,17 +2103,17 @@ public func FfiConverterTypeCoreHome_lower(_ value: CoreHome) -> RustBuffer {
 
 
 /**
- * Which messages a list shows.
+ * Whether a list holds none of what is snoozed, and of what is muted.
  */
-public struct ListQuery: Equatable, Hashable {
-    public var accounts: [String]
-    public var folder: String
+public struct LeftOut: Equatable, Hashable {
+    public var snoozed: Bool
+    public var muted: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(accounts: [String], folder: String) {
-        self.accounts = accounts
-        self.folder = folder
+    public init(snoozed: Bool, muted: Bool) {
+        self.snoozed = snoozed
+        self.muted = muted
     }
 
     
@@ -2286,24 +2122,24 @@ public struct ListQuery: Equatable, Hashable {
 }
 
 #if compiler(>=6)
-extension ListQuery: Sendable {}
+extension LeftOut: Sendable {}
 #endif
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeListQuery: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ListQuery {
+public struct FfiConverterTypeLeftOut: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LeftOut {
         return
-            try ListQuery(
-                accounts: FfiConverterSequenceString.read(from: &buf), 
-                folder: FfiConverterString.read(from: &buf)
+            try LeftOut(
+                snoozed: FfiConverterBool.read(from: &buf), 
+                muted: FfiConverterBool.read(from: &buf)
         )
     }
 
-    public static func write(_ value: ListQuery, into buf: inout [UInt8]) {
-        FfiConverterSequenceString.write(value.accounts, into: &buf)
-        FfiConverterString.write(value.folder, into: &buf)
+    public static func write(_ value: LeftOut, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.snoozed, into: &buf)
+        FfiConverterBool.write(value.muted, into: &buf)
     }
 }
 
@@ -2311,23 +2147,141 @@ public struct FfiConverterTypeListQuery: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeListQuery_lift(_ buf: RustBuffer) throws -> ListQuery {
-    return try FfiConverterTypeListQuery.lift(buf)
+public func FfiConverterTypeLeftOut_lift(_ buf: RustBuffer) throws -> LeftOut {
+    return try FfiConverterTypeLeftOut.lift(buf)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeListQuery_lower(_ value: ListQuery) -> RustBuffer {
-    return FfiConverterTypeListQuery.lower(value)
+public func FfiConverterTypeLeftOut_lower(_ value: LeftOut) -> RustBuffer {
+    return FfiConverterTypeLeftOut.lower(value)
 }
 
 
 /**
- * One row as a list shows it (`mm_app::MessageRow`, which says what each field holds).
+ * A conversation, by its account and its thread there.
+ */
+public struct MailConversation: Equatable, Hashable {
+    public var account: String
+    public var threadId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(account: String, threadId: String) {
+        self.account = account
+        self.threadId = threadId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MailConversation: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMailConversation: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MailConversation {
+        return
+            try MailConversation(
+                account: FfiConverterString.read(from: &buf), 
+                threadId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MailConversation, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.account, into: &buf)
+        FfiConverterString.write(value.threadId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMailConversation_lift(_ buf: RustBuffer) throws -> MailConversation {
+    return try FfiConverterTypeMailConversation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMailConversation_lower(_ value: MailConversation) -> RustBuffer {
+    return FfiConverterTypeMailConversation.lower(value)
+}
+
+
+/**
+ * A copy of a message: the message's key, the folder the copy is in and its uid there.
+ */
+public struct MessageCopy: Equatable, Hashable {
+    public var key: MessageKey
+    public var folder: String
+    public var uid: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(key: MessageKey, folder: String, uid: Int64) {
+        self.key = key
+        self.folder = folder
+        self.uid = uid
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MessageCopy: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMessageCopy: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MessageCopy {
+        return
+            try MessageCopy(
+                key: FfiConverterTypeMessageKey.read(from: &buf), 
+                folder: FfiConverterString.read(from: &buf), 
+                uid: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MessageCopy, into buf: inout [UInt8]) {
+        FfiConverterTypeMessageKey.write(value.key, into: &buf)
+        FfiConverterString.write(value.folder, into: &buf)
+        FfiConverterInt64.write(value.uid, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMessageCopy_lift(_ buf: RustBuffer) throws -> MessageCopy {
+    return try FfiConverterTypeMessageCopy.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMessageCopy_lower(_ value: MessageCopy) -> RustBuffer {
+    return FfiConverterTypeMessageCopy.lower(value)
+}
+
+
+/**
+ * One row as a list shows it.
  */
 public struct MessageRow: Equatable, Hashable {
-    public var key: Int64
+    public var key: MessageKey
     public var account: String
     public var folder: String
     public var uid: Int64
@@ -2352,6 +2306,10 @@ public struct MessageRow: Equatable, Hashable {
     public var thread: String
     public var count: UInt32
     public var threadCount: UInt32
+    /**
+     * Whether the row stands for its whole conversation, which a command then names with it.
+     */
+    public var whole: Bool
     public var needsYou: Bool
     public var replyWorthy: Bool
     public var action: String
@@ -2360,13 +2318,16 @@ public struct MessageRow: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(key: Int64, account: String, folder: String, uid: Int64, sender: String, senderAddress: String, sentTo: [Addressee], sentToMore: UInt32, subject: String, snippet: String, 
+    public init(key: MessageKey, account: String, folder: String, uid: Int64, sender: String, senderAddress: String, sentTo: [Addressee], sentToMore: UInt32, subject: String, snippet: String, 
         /**
          * Seconds since 1970 UTC; 0 when the message has no date.
          */date: Int64, 
         /**
          * How long ago it came, as the list says it; empty in a session's own list, whose shell formats `date`.
-         */when: String, unread: Bool, flagged: Bool, attachment: Bool, junk: Bool, thread: String, count: UInt32, threadCount: UInt32, needsYou: Bool, replyWorthy: Bool, action: String, summary: String, bucket: String?) {
+         */when: String, unread: Bool, flagged: Bool, attachment: Bool, junk: Bool, thread: String, count: UInt32, threadCount: UInt32, 
+        /**
+         * Whether the row stands for its whole conversation, which a command then names with it.
+         */whole: Bool, needsYou: Bool, replyWorthy: Bool, action: String, summary: String, bucket: String?) {
         self.key = key
         self.account = account
         self.folder = folder
@@ -2386,6 +2347,7 @@ public struct MessageRow: Equatable, Hashable {
         self.thread = thread
         self.count = count
         self.threadCount = threadCount
+        self.whole = whole
         self.needsYou = needsYou
         self.replyWorthy = replyWorthy
         self.action = action
@@ -2409,7 +2371,7 @@ public struct FfiConverterTypeMessageRow: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MessageRow {
         return
             try MessageRow(
-                key: FfiConverterInt64.read(from: &buf), 
+                key: FfiConverterTypeMessageKey.read(from: &buf), 
                 account: FfiConverterString.read(from: &buf), 
                 folder: FfiConverterString.read(from: &buf), 
                 uid: FfiConverterInt64.read(from: &buf), 
@@ -2428,6 +2390,7 @@ public struct FfiConverterTypeMessageRow: FfiConverterRustBuffer {
                 thread: FfiConverterString.read(from: &buf), 
                 count: FfiConverterUInt32.read(from: &buf), 
                 threadCount: FfiConverterUInt32.read(from: &buf), 
+                whole: FfiConverterBool.read(from: &buf), 
                 needsYou: FfiConverterBool.read(from: &buf), 
                 replyWorthy: FfiConverterBool.read(from: &buf), 
                 action: FfiConverterString.read(from: &buf), 
@@ -2437,7 +2400,7 @@ public struct FfiConverterTypeMessageRow: FfiConverterRustBuffer {
     }
 
     public static func write(_ value: MessageRow, into buf: inout [UInt8]) {
-        FfiConverterInt64.write(value.key, into: &buf)
+        FfiConverterTypeMessageKey.write(value.key, into: &buf)
         FfiConverterString.write(value.account, into: &buf)
         FfiConverterString.write(value.folder, into: &buf)
         FfiConverterInt64.write(value.uid, into: &buf)
@@ -2456,6 +2419,7 @@ public struct FfiConverterTypeMessageRow: FfiConverterRustBuffer {
         FfiConverterString.write(value.thread, into: &buf)
         FfiConverterUInt32.write(value.count, into: &buf)
         FfiConverterUInt32.write(value.threadCount, into: &buf)
+        FfiConverterBool.write(value.whole, into: &buf)
         FfiConverterBool.write(value.needsYou, into: &buf)
         FfiConverterBool.write(value.replyWorthy, into: &buf)
         FfiConverterString.write(value.action, into: &buf)
@@ -2477,6 +2441,193 @@ public func FfiConverterTypeMessageRow_lift(_ buf: RustBuffer) throws -> Message
 #endif
 public func FfiConverterTypeMessageRow_lower(_ value: MessageRow) -> RustBuffer {
     return FfiConverterTypeMessageRow.lower(value)
+}
+
+
+/**
+ * Rows a shell holds that a changed list still holds as they were: `count` of them, from place `from` to place `to`.
+ */
+public struct Moved: Equatable, Hashable {
+    public var from: UInt32
+    public var to: UInt32
+    public var count: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(from: UInt32, to: UInt32, count: UInt32) {
+        self.from = from
+        self.to = to
+        self.count = count
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Moved: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMoved: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Moved {
+        return
+            try Moved(
+                from: FfiConverterUInt32.read(from: &buf), 
+                to: FfiConverterUInt32.read(from: &buf), 
+                count: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Moved, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.from, into: &buf)
+        FfiConverterUInt32.write(value.to, into: &buf)
+        FfiConverterUInt32.write(value.count, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMoved_lift(_ buf: RustBuffer) throws -> Moved {
+    return try FfiConverterTypeMoved.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMoved_lower(_ value: Moved) -> RustBuffer {
+    return FfiConverterTypeMoved.lower(value)
+}
+
+
+/**
+ * A view opened: the number it is asked by from then on, and its first window.
+ */
+public struct OpenedList: Equatable, Hashable {
+    public var view: UInt32
+    public var batch: ViewBatch
+    public var sync: FolderSync
+    public var counts: TabCounts?
+    public var leavesOut: LeftOut
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(view: UInt32, batch: ViewBatch, sync: FolderSync, counts: TabCounts?, leavesOut: LeftOut) {
+        self.view = view
+        self.batch = batch
+        self.sync = sync
+        self.counts = counts
+        self.leavesOut = leavesOut
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OpenedList: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpenedList: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpenedList {
+        return
+            try OpenedList(
+                view: FfiConverterUInt32.read(from: &buf), 
+                batch: FfiConverterTypeViewBatch.read(from: &buf), 
+                sync: FfiConverterTypeFolderSync.read(from: &buf), 
+                counts: FfiConverterOptionTypeTabCounts.read(from: &buf), 
+                leavesOut: FfiConverterTypeLeftOut.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OpenedList, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.view, into: &buf)
+        FfiConverterTypeViewBatch.write(value.batch, into: &buf)
+        FfiConverterTypeFolderSync.write(value.sync, into: &buf)
+        FfiConverterOptionTypeTabCounts.write(value.counts, into: &buf)
+        FfiConverterTypeLeftOut.write(value.leavesOut, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenedList_lift(_ buf: RustBuffer) throws -> OpenedList {
+    return try FfiConverterTypeOpenedList.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenedList_lower(_ value: OpenedList) -> RustBuffer {
+    return FfiConverterTypeOpenedList.lower(value)
+}
+
+
+/**
+ * A row of a list: its copy, and the conversation it stands for where it stands for a whole one (`MessageRow.whole`).
+ */
+public struct RowName: Equatable, Hashable {
+    public var copy: MessageCopy
+    public var conversation: MailConversation?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(copy: MessageCopy, conversation: MailConversation?) {
+        self.copy = copy
+        self.conversation = conversation
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RowName: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRowName: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RowName {
+        return
+            try RowName(
+                copy: FfiConverterTypeMessageCopy.read(from: &buf), 
+                conversation: FfiConverterOptionTypeMailConversation.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RowName, into buf: inout [UInt8]) {
+        FfiConverterTypeMessageCopy.write(value.copy, into: &buf)
+        FfiConverterOptionTypeMailConversation.write(value.conversation, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRowName_lift(_ buf: RustBuffer) throws -> RowName {
+    return try FfiConverterTypeRowName.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRowName_lower(_ value: RowName) -> RustBuffer {
+    return FfiConverterTypeRowName.lower(value)
 }
 
 
@@ -2538,21 +2689,198 @@ public func FfiConverterTypeRowRange_lower(_ value: RowRange) -> RustBuffer {
 
 
 /**
- * The rows a shell lacks, and which rows to keep.
+ * The rows a shell shows of a list: `count` of them, from `first`.
+ */
+public struct RowsShown: Equatable, Hashable {
+    public var first: UInt32
+    public var count: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(first: UInt32, count: UInt32) {
+        self.first = first
+        self.count = count
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RowsShown: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRowsShown: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RowsShown {
+        return
+            try RowsShown(
+                first: FfiConverterUInt32.read(from: &buf), 
+                count: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RowsShown, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.first, into: &buf)
+        FfiConverterUInt32.write(value.count, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRowsShown_lift(_ buf: RustBuffer) throws -> RowsShown {
+    return try FfiConverterTypeRowsShown.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRowsShown_lower(_ value: RowsShown) -> RustBuffer {
+    return FfiConverterTypeRowsShown.lower(value)
+}
+
+
+/**
+ * How many rows each of an Inbox's tabs holds.
+ */
+public struct TabCounts: Equatable, Hashable {
+    public var everything: UInt32
+    public var needsYou: UInt32
+    public var unread: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(everything: UInt32, needsYou: UInt32, unread: UInt32) {
+        self.everything = everything
+        self.needsYou = needsYou
+        self.unread = unread
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TabCounts: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTabCounts: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TabCounts {
+        return
+            try TabCounts(
+                everything: FfiConverterUInt32.read(from: &buf), 
+                needsYou: FfiConverterUInt32.read(from: &buf), 
+                unread: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TabCounts, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.everything, into: &buf)
+        FfiConverterUInt32.write(value.needsYou, into: &buf)
+        FfiConverterUInt32.write(value.unread, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTabCounts_lift(_ buf: RustBuffer) throws -> TabCounts {
+    return try FfiConverterTypeTabCounts.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTabCounts_lower(_ value: TabCounts) -> RustBuffer {
+    return FfiConverterTypeTabCounts.lower(value)
+}
+
+
+/**
+ * What a view sends as another window is shown, or as it hears its list change: none where the shell lacks nothing.
+ */
+public struct ViewAnswer: Equatable, Hashable {
+    public var batch: ViewBatch?
+    public var counts: TabCounts?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(batch: ViewBatch?, counts: TabCounts?) {
+        self.batch = batch
+        self.counts = counts
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ViewAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeViewAnswer: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ViewAnswer {
+        return
+            try ViewAnswer(
+                batch: FfiConverterOptionTypeViewBatch.read(from: &buf), 
+                counts: FfiConverterOptionTypeTabCounts.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ViewAnswer, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeViewBatch.write(value.batch, into: &buf)
+        FfiConverterOptionTypeTabCounts.write(value.counts, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeViewAnswer_lift(_ buf: RustBuffer) throws -> ViewAnswer {
+    return try FfiConverterTypeViewAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeViewAnswer_lower(_ value: ViewAnswer) -> RustBuffer {
+    return FfiConverterTypeViewAnswer.lower(value)
+}
+
+
+/**
+ * The rows a shell lacks, and which to keep.
  */
 public struct ViewBatch: Equatable, Hashable {
     public var total: UInt32
     public var heldFirst: UInt32
     public var heldCount: UInt32
     public var ranges: [RowRange]
+    public var moved: [Moved]?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(total: UInt32, heldFirst: UInt32, heldCount: UInt32, ranges: [RowRange]) {
+    public init(total: UInt32, heldFirst: UInt32, heldCount: UInt32, ranges: [RowRange], moved: [Moved]?) {
         self.total = total
         self.heldFirst = heldFirst
         self.heldCount = heldCount
         self.ranges = ranges
+        self.moved = moved
     }
 
     
@@ -2574,7 +2902,8 @@ public struct FfiConverterTypeViewBatch: FfiConverterRustBuffer {
                 total: FfiConverterUInt32.read(from: &buf), 
                 heldFirst: FfiConverterUInt32.read(from: &buf), 
                 heldCount: FfiConverterUInt32.read(from: &buf), 
-                ranges: FfiConverterSequenceTypeRowRange.read(from: &buf)
+                ranges: FfiConverterSequenceTypeRowRange.read(from: &buf), 
+                moved: FfiConverterOptionSequenceTypeMoved.read(from: &buf)
         )
     }
 
@@ -2583,6 +2912,7 @@ public struct FfiConverterTypeViewBatch: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.heldFirst, into: &buf)
         FfiConverterUInt32.write(value.heldCount, into: &buf)
         FfiConverterSequenceTypeRowRange.write(value.ranges, into: &buf)
+        FfiConverterOptionSequenceTypeMoved.write(value.moved, into: &buf)
     }
 }
 
@@ -2603,7 +2933,191 @@ public func FfiConverterTypeViewBatch_lower(_ value: ViewBatch) -> RustBuffer {
 
 
 /**
- * Why the core did not do what it was asked.
+ * A change a shell asks of a person's mail.
+ */
+
+public enum Command: Equatable, Hashable {
+    
+    case file(verb: FilingVerb, rows: [RowName]
+    )
+    case move(to: String, rows: [RowName]
+    )
+    case flag(flag: MailFlag, on: Bool, rows: [RowName]
+    )
+    case snooze(rows: [RowName], when: SnoozeWhen
+    )
+    case unsnooze(rows: [RowName]
+    )
+    case mute(rows: [RowName]
+    )
+    case unmute(rows: [RowName]
+    )
+    case replyLater(on: Bool, rows: [RowName]
+    )
+    case dismissFollowUp(rows: [RowName]
+    )
+    /**
+     * Take back what a command did, by the group its answer named, or with none the last thing done that can be.
+     */
+    case undo(group: String?
+    )
+    case retryChange(id: Int64
+    )
+    case discardChange(id: Int64
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension Command: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
+    typealias SwiftType = Command
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Command {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .file(verb: try FfiConverterTypeFilingVerb.read(from: &buf), rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
+        )
+        
+        case 2: return .move(to: try FfiConverterString.read(from: &buf), rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
+        )
+        
+        case 3: return .flag(flag: try FfiConverterTypeMailFlag.read(from: &buf), on: try FfiConverterBool.read(from: &buf), rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
+        )
+        
+        case 4: return .snooze(rows: try FfiConverterSequenceTypeRowName.read(from: &buf), when: try FfiConverterTypeSnoozeWhen.read(from: &buf)
+        )
+        
+        case 5: return .unsnooze(rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
+        )
+        
+        case 6: return .mute(rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
+        )
+        
+        case 7: return .unmute(rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
+        )
+        
+        case 8: return .replyLater(on: try FfiConverterBool.read(from: &buf), rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
+        )
+        
+        case 9: return .dismissFollowUp(rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
+        )
+        
+        case 10: return .undo(group: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 11: return .retryChange(id: try FfiConverterInt64.read(from: &buf)
+        )
+        
+        case 12: return .discardChange(id: try FfiConverterInt64.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: Command, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .file(verb,rows):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeFilingVerb.write(verb, into: &buf)
+            FfiConverterSequenceTypeRowName.write(rows, into: &buf)
+            
+        
+        case let .move(to,rows):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(to, into: &buf)
+            FfiConverterSequenceTypeRowName.write(rows, into: &buf)
+            
+        
+        case let .flag(flag,on,rows):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeMailFlag.write(flag, into: &buf)
+            FfiConverterBool.write(on, into: &buf)
+            FfiConverterSequenceTypeRowName.write(rows, into: &buf)
+            
+        
+        case let .snooze(rows,when):
+            writeInt(&buf, Int32(4))
+            FfiConverterSequenceTypeRowName.write(rows, into: &buf)
+            FfiConverterTypeSnoozeWhen.write(when, into: &buf)
+            
+        
+        case let .unsnooze(rows):
+            writeInt(&buf, Int32(5))
+            FfiConverterSequenceTypeRowName.write(rows, into: &buf)
+            
+        
+        case let .mute(rows):
+            writeInt(&buf, Int32(6))
+            FfiConverterSequenceTypeRowName.write(rows, into: &buf)
+            
+        
+        case let .unmute(rows):
+            writeInt(&buf, Int32(7))
+            FfiConverterSequenceTypeRowName.write(rows, into: &buf)
+            
+        
+        case let .replyLater(on,rows):
+            writeInt(&buf, Int32(8))
+            FfiConverterBool.write(on, into: &buf)
+            FfiConverterSequenceTypeRowName.write(rows, into: &buf)
+            
+        
+        case let .dismissFollowUp(rows):
+            writeInt(&buf, Int32(9))
+            FfiConverterSequenceTypeRowName.write(rows, into: &buf)
+            
+        
+        case let .undo(group):
+            writeInt(&buf, Int32(10))
+            FfiConverterOptionString.write(group, into: &buf)
+            
+        
+        case let .retryChange(id):
+            writeInt(&buf, Int32(11))
+            FfiConverterInt64.write(id, into: &buf)
+            
+        
+        case let .discardChange(id):
+            writeInt(&buf, Int32(12))
+            FfiConverterInt64.write(id, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCommand_lift(_ buf: RustBuffer) throws -> Command {
+    return try FfiConverterTypeCommand.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCommand_lower(_ value: Command) -> RustBuffer {
+    return FfiConverterTypeCommand.lower(value)
+}
+
+
+
+/**
+ * Why a session did not do what it was asked.
  */
 public 
 enum CoreRefusal: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
@@ -2706,6 +3220,162 @@ public func FfiConverterTypeCoreRefusal_lower(_ value: CoreRefusal) -> RustBuffe
 }
 
 
+
+public enum FilingVerb: Equatable, Hashable {
+    
+    case archive
+    case trash
+    case junk
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension FilingVerb: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFilingVerb: FfiConverterRustBuffer {
+    typealias SwiftType = FilingVerb
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FilingVerb {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .archive
+        
+        case 2: return .trash
+        
+        case 3: return .junk
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FilingVerb, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .archive:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .trash:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .junk:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFilingVerb_lift(_ buf: RustBuffer) throws -> FilingVerb {
+    return try FfiConverterTypeFilingVerb.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFilingVerb_lower(_ value: FilingVerb) -> RustBuffer {
+    return FfiConverterTypeFilingVerb.lower(value)
+}
+
+
+
+/**
+ * How far the reading of a list's folder from its server had come as the list opened.
+ */
+
+public enum FolderSync: Equatable, Hashable {
+    
+    case done
+    case syncing
+    case failed
+    case catchingUp
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension FolderSync: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFolderSync: FfiConverterRustBuffer {
+    typealias SwiftType = FolderSync
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FolderSync {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .done
+        
+        case 2: return .syncing
+        
+        case 3: return .failed
+        
+        case 4: return .catchingUp
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FolderSync, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .done:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .syncing:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .catchingUp:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderSync_lift(_ buf: RustBuffer) throws -> FolderSync {
+    return try FfiConverterTypeFolderSync.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderSync_lower(_ value: FolderSync) -> RustBuffer {
+    return FfiConverterTypeFolderSync.lower(value)
+}
+
+
+
 /**
  * Why the host did not do what it was asked.
  */
@@ -2802,6 +3472,319 @@ public func FfiConverterTypeHostProblem_lower(_ value: HostProblem) -> RustBuffe
 }
 
 
+
+public enum MailFlag: Equatable, Hashable {
+    
+    case flagged
+    case seen
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MailFlag: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMailFlag: FfiConverterRustBuffer {
+    typealias SwiftType = MailFlag
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MailFlag {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .flagged
+        
+        case 2: return .seen
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MailFlag, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .flagged:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .seen:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMailFlag_lift(_ buf: RustBuffer) throws -> MailFlag {
+    return try FfiConverterTypeMailFlag.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMailFlag_lower(_ value: MailFlag) -> RustBuffer {
+    return FfiConverterTypeMailFlag.lower(value)
+}
+
+
+
+/**
+ * A list of mail a shell may show, which the core holds as a view.
+ */
+
+public enum MailList: Equatable, Hashable {
+    
+    /**
+     * One account's folder, as one row a conversation when `grouped`, held to a tab's rows where it is an Inbox's.
+     */
+    case folder(account: String, folder: String, grouped: Bool, only: MailTab?
+    )
+    /**
+     * Every account's Inbox as one.
+     */
+    case inboxes(grouped: Bool, only: MailTab?
+    )
+    /**
+     * What is hidden until it wakes, of the account named or of every one, as the three after it are.
+     */
+    case snoozed(account: String?
+    )
+    case muted(account: String?
+    )
+    case waiting(account: String?
+    )
+    case replyLater(account: String?
+    )
+    /**
+     * What a search finds, in the account named or in every one. A `lane`'s leaves out the Trash and Junk.
+     */
+    case search(q: String, account: String?, thread: String?, lane: Bool
+    )
+    /**
+     * The brief's: what needs you, what is safe to file, and a topic by its label.
+     */
+    case needsYou
+    case safeToFile
+    case topic(label: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MailList: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMailList: FfiConverterRustBuffer {
+    typealias SwiftType = MailList
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MailList {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .folder(account: try FfiConverterString.read(from: &buf), folder: try FfiConverterString.read(from: &buf), grouped: try FfiConverterBool.read(from: &buf), only: try FfiConverterOptionTypeMailTab.read(from: &buf)
+        )
+        
+        case 2: return .inboxes(grouped: try FfiConverterBool.read(from: &buf), only: try FfiConverterOptionTypeMailTab.read(from: &buf)
+        )
+        
+        case 3: return .snoozed(account: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 4: return .muted(account: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 5: return .waiting(account: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 6: return .replyLater(account: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 7: return .search(q: try FfiConverterString.read(from: &buf), account: try FfiConverterOptionString.read(from: &buf), thread: try FfiConverterOptionString.read(from: &buf), lane: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 8: return .needsYou
+        
+        case 9: return .safeToFile
+        
+        case 10: return .topic(label: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MailList, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .folder(account,folder,grouped,only):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(account, into: &buf)
+            FfiConverterString.write(folder, into: &buf)
+            FfiConverterBool.write(grouped, into: &buf)
+            FfiConverterOptionTypeMailTab.write(only, into: &buf)
+            
+        
+        case let .inboxes(grouped,only):
+            writeInt(&buf, Int32(2))
+            FfiConverterBool.write(grouped, into: &buf)
+            FfiConverterOptionTypeMailTab.write(only, into: &buf)
+            
+        
+        case let .snoozed(account):
+            writeInt(&buf, Int32(3))
+            FfiConverterOptionString.write(account, into: &buf)
+            
+        
+        case let .muted(account):
+            writeInt(&buf, Int32(4))
+            FfiConverterOptionString.write(account, into: &buf)
+            
+        
+        case let .waiting(account):
+            writeInt(&buf, Int32(5))
+            FfiConverterOptionString.write(account, into: &buf)
+            
+        
+        case let .replyLater(account):
+            writeInt(&buf, Int32(6))
+            FfiConverterOptionString.write(account, into: &buf)
+            
+        
+        case let .search(q,account,thread,lane):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(q, into: &buf)
+            FfiConverterOptionString.write(account, into: &buf)
+            FfiConverterOptionString.write(thread, into: &buf)
+            FfiConverterBool.write(lane, into: &buf)
+            
+        
+        case .needsYou:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .safeToFile:
+            writeInt(&buf, Int32(9))
+        
+        
+        case let .topic(label):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(label, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMailList_lift(_ buf: RustBuffer) throws -> MailList {
+    return try FfiConverterTypeMailList.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMailList_lower(_ value: MailList) -> RustBuffer {
+    return FfiConverterTypeMailList.lower(value)
+}
+
+
+
+/**
+ * The rows of an Inbox a tab shows.
+ */
+
+public enum MailTab: Equatable, Hashable {
+    
+    case everything
+    case needsYou
+    case unread
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MailTab: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMailTab: FfiConverterRustBuffer {
+    typealias SwiftType = MailTab
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MailTab {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .everything
+        
+        case 2: return .needsYou
+        
+        case 3: return .unread
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MailTab, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .everything:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .needsYou:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .unread:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMailTab_lift(_ buf: RustBuffer) throws -> MailTab {
+    return try FfiConverterTypeMailTab.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMailTab_lower(_ value: MailTab) -> RustBuffer {
+    return FfiConverterTypeMailTab.lower(value)
+}
+
+
+
 /**
  * What way on a home that didn't open has, which a shell offers its buttons by: its words may change, this doesn't.
  */
@@ -2883,6 +3866,236 @@ public func FfiConverterTypeNotOpenedKind_lift(_ buf: RustBuffer) throws -> NotO
 #endif
 public func FfiConverterTypeNotOpenedKind_lower(_ value: NotOpenedKind) -> RustBuffer {
     return FfiConverterTypeNotOpenedKind.lower(value)
+}
+
+
+
+/**
+ * When snoozed mail wakes, in the person's own zone.
+ */
+
+public enum SnoozePreset: Equatable, Hashable {
+    
+    case laterToday
+    case tomorrow
+    case weekend
+    case nextWeek
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SnoozePreset: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSnoozePreset: FfiConverterRustBuffer {
+    typealias SwiftType = SnoozePreset
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SnoozePreset {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .laterToday
+        
+        case 2: return .tomorrow
+        
+        case 3: return .weekend
+        
+        case 4: return .nextWeek
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SnoozePreset, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .laterToday:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .tomorrow:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .weekend:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .nextWeek:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSnoozePreset_lift(_ buf: RustBuffer) throws -> SnoozePreset {
+    return try FfiConverterTypeSnoozePreset.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSnoozePreset_lower(_ value: SnoozePreset) -> RustBuffer {
+    return FfiConverterTypeSnoozePreset.lower(value)
+}
+
+
+
+/**
+ * A time snoozed mail wakes at: seconds since 1970 UTC, or a time as text (ISO 8601, read in the person's zone).
+ */
+
+public enum SnoozeUntil: Equatable, Hashable {
+    
+    case seconds(Int64
+    )
+    case text(String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SnoozeUntil: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSnoozeUntil: FfiConverterRustBuffer {
+    typealias SwiftType = SnoozeUntil
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SnoozeUntil {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .seconds(try FfiConverterInt64.read(from: &buf)
+        )
+        
+        case 2: return .text(try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SnoozeUntil, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .seconds(v1):
+            writeInt(&buf, Int32(1))
+            FfiConverterInt64.write(v1, into: &buf)
+            
+        
+        case let .text(v1):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(v1, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSnoozeUntil_lift(_ buf: RustBuffer) throws -> SnoozeUntil {
+    return try FfiConverterTypeSnoozeUntil.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSnoozeUntil_lower(_ value: SnoozeUntil) -> RustBuffer {
+    return FfiConverterTypeSnoozeUntil.lower(value)
+}
+
+
+
+
+public enum SnoozeWhen: Equatable, Hashable {
+    
+    case preset(SnoozePreset
+    )
+    case until(SnoozeUntil
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SnoozeWhen: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSnoozeWhen: FfiConverterRustBuffer {
+    typealias SwiftType = SnoozeWhen
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SnoozeWhen {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .preset(try FfiConverterTypeSnoozePreset.read(from: &buf)
+        )
+        
+        case 2: return .until(try FfiConverterTypeSnoozeUntil.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SnoozeWhen, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .preset(v1):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeSnoozePreset.write(v1, into: &buf)
+            
+        
+        case let .until(v1):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeSnoozeUntil.write(v1, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSnoozeWhen_lift(_ buf: RustBuffer) throws -> SnoozeWhen {
+    return try FfiConverterTypeSnoozeWhen.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSnoozeWhen_lower(_ value: SnoozeWhen) -> RustBuffer {
+    return FfiConverterTypeSnoozeWhen.lower(value)
 }
 
 
@@ -2981,6 +4194,30 @@ public func FfiConverterTypeTestWorldProblem_lower(_ value: TestWorldProblem) ->
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
+    typealias SwiftType = Int64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
     typealias SwiftType = String?
 
@@ -2997,6 +4234,174 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeMailConversation: FfiConverterRustBuffer {
+    typealias SwiftType = MailConversation?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMailConversation.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMailConversation.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeRowName: FfiConverterRustBuffer {
+    typealias SwiftType = RowName?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeRowName.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeRowName.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeTabCounts: FfiConverterRustBuffer {
+    typealias SwiftType = TabCounts?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeTabCounts.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeTabCounts.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeViewBatch: FfiConverterRustBuffer {
+    typealias SwiftType = ViewBatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeViewBatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeViewBatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeMailTab: FfiConverterRustBuffer {
+    typealias SwiftType = MailTab?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMailTab.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMailTab.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionSequenceTypeMoved: FfiConverterRustBuffer {
+    typealias SwiftType = [Moved]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceTypeMoved.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceTypeMoved.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeMessageKey: FfiConverterRustBuffer {
+    typealias SwiftType = MessageKey?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMessageKey.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMessageKey.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -3080,6 +4485,31 @@ fileprivate struct FfiConverterSequenceTypeCoreHeader: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeMessageCopy: FfiConverterRustBuffer {
+    typealias SwiftType = [MessageCopy]
+
+    public static func write(_ value: [MessageCopy], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMessageCopy.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MessageCopy] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MessageCopy]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMessageCopy.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeMessageRow: FfiConverterRustBuffer {
     typealias SwiftType = [MessageRow]
 
@@ -3097,6 +4527,56 @@ fileprivate struct FfiConverterSequenceTypeMessageRow: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeMessageRow.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMoved: FfiConverterRustBuffer {
+    typealias SwiftType = [Moved]
+
+    public static func write(_ value: [Moved], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMoved.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Moved] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Moved]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMoved.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeRowName: FfiConverterRustBuffer {
+    typealias SwiftType = [RowName]
+
+    public static func write(_ value: [RowName], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeRowName.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [RowName] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [RowName]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeRowName.read(from: &buf))
         }
         return seq
     }
@@ -3152,6 +4632,46 @@ fileprivate struct FfiConverterDictionaryStringString: FfiConverterRustBuffer {
         return dict
     }
 }
+
+
+public typealias MessageKey = Int64
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMessageKey: FfiConverter {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MessageKey {
+        return try FfiConverterInt64.read(from: &buf)
+    }
+
+    public static func write(_ value: MessageKey, into buf: inout [UInt8]) {
+        return FfiConverterInt64.write(value, into: &buf)
+    }
+
+    public static func lift(_ value: Int64) throws -> MessageKey {
+        return try FfiConverterInt64.lift(value)
+    }
+
+    public static func lower(_ value: MessageKey) -> Int64 {
+        return FfiConverterInt64.lower(value)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMessageKey_lift(_ value: Int64) throws -> MessageKey {
+    return try FfiConverterTypeMessageKey.lift(value)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMessageKey_lower(_ value: MessageKey) -> Int64 {
+    return FfiConverterTypeMessageKey.lower(value)
+}
+
 /**
  * Make a fictional mailbox of `count` messages at `path`, for a shell's demo mode. Every address is at
  * example.test. It refuses a path where something already is.
@@ -3165,22 +4685,22 @@ public func buildFixture(path: String, count: UInt32)throws   {try rustCallWithE
 }
 }
 /**
- * The accounts and folder a fixture's mail is in, as the list query a demo opens.
- */
-public func fixtureInbox() -> ListQuery  {
-    return try!  FfiConverterTypeListQuery_lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_mailmind_core_fn_func_fixture_inbox(uniffiCallStatus
-    )
-})
-}
-/**
  * The key a fixture is made with. It guards only fictional mail.
  */
 public func fixtureKey() -> Data  {
     return try!  FfiConverterData.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_mailmind_core_fn_func_fixture_key(uniffiCallStatus
+    )
+})
+}
+/**
+ * The most rows a shell may show of a list at once: a call that asks for more is refused.
+ */
+public func mostRowsShown() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mailmind_core_fn_func_most_rows_shown(uniffiCallStatus
     )
 })
 }
@@ -3220,49 +4740,58 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_mailmind_core_checksum_func_build_fixture() != 63134) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mailmind_core_checksum_func_fixture_inbox() != 2983) {
+    if (uniffi_mailmind_core_checksum_func_build_fixture() != 53336) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mailmind_core_checksum_func_fixture_key() != 4596) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mailmind_core_checksum_func_most_rows_shown() != 21327) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mailmind_core_checksum_func_probe_noop() != 26138) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mailmind_core_checksum_func_probe_rows() != 11024) {
+    if (uniffi_mailmind_core_checksum_func_probe_rows() != 43906) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mailmind_core_checksum_method_listview_set_visible() != 64917) {
+    if (uniffi_mailmind_core_checksum_method_session_close_view() != 51924) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mailmind_core_checksum_method_listview_total() != 36963) {
+    if (uniffi_mailmind_core_checksum_method_session_open_list() != 35252) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mailmind_core_checksum_method_session_open_list() != 47437) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mailmind_core_checksum_method_session_settle() != 7631) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mailmind_core_checksum_method_viewobserver_on_batch() != 6824) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mailmind_core_checksum_method_viewobserver_on_refusal() != 2020) {
+    if (uniffi_mailmind_core_checksum_method_session_show_rows() != 14615) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mailmind_core_checksum_method_corehost_close() != 33099) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mailmind_core_checksum_method_corehost_close_view() != 21801) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mailmind_core_checksum_method_corehost_find_row() != 58405) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mailmind_core_checksum_method_corehost_hear_change() != 53083) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mailmind_core_checksum_method_corehost_in_test_world() != 5761) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mailmind_core_checksum_method_corehost_request() != 34461) {
+    if (uniffi_mailmind_core_checksum_method_corehost_open_list() != 19812) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mailmind_core_checksum_method_corehost_request() != 34767) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mailmind_core_checksum_method_corehost_request_over_limit() != 25052) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mailmind_core_checksum_method_corehost_run() != 39108) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mailmind_core_checksum_method_corehost_show_rows() != 55421) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mailmind_core_checksum_method_corehost_subscribe() != 56883) {
@@ -3304,7 +4833,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mailmind_core_checksum_method_eventsubscription_cancel() != 31565) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mailmind_core_checksum_constructor_session_open() != 15016) {
+    if (uniffi_mailmind_core_checksum_constructor_session_open() != 52620) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mailmind_core_checksum_constructor_corehost_open() != 43704) {
@@ -3312,7 +4841,6 @@ private let initializationResult: InitializationResult = {
     }
 
     uniffiCallbackInitEventListener()
-    uniffiCallbackInitViewObserver()
     return InitializationResult.ok
 }()
 

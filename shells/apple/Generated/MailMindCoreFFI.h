@@ -243,20 +243,6 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureRes
     );
 
 #endif
-#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIEW_OBSERVER_METHOD0
-#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIEW_OBSERVER_METHOD0
-typedef void (*UniffiCallbackInterfaceViewObserverMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
-        RustCallStatus *_Nonnull uniffiCallStatus
-    );
-
-#endif
-#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIEW_OBSERVER_METHOD1
-#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIEW_OBSERVER_METHOD1
-typedef void (*UniffiCallbackInterfaceViewObserverMethod1)(uint64_t, RustBuffer, void* _Nonnull, 
-        RustCallStatus *_Nonnull uniffiCallStatus
-    );
-
-#endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD0
 typedef void (*UniffiCallbackInterfaceEventListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
@@ -271,16 +257,6 @@ typedef void (*UniffiCallbackInterfaceEventListenerMethod1)(uint64_t, void* _Non
     );
 
 #endif
-#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_VIEW_OBSERVER
-#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_VIEW_OBSERVER
-typedef struct UniffiVTableCallbackInterfaceViewObserver {
-    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
-    UniffiCallbackInterfaceClone _Nonnull uniffiClone;
-    UniffiCallbackInterfaceViewObserverMethod0 _Nonnull onBatch;
-    UniffiCallbackInterfaceViewObserverMethod1 _Nonnull onRefusal;
-} UniffiVTableCallbackInterfaceViewObserver;
-
-#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_EVENT_LISTENER
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_EVENT_LISTENER
 typedef struct UniffiVTableCallbackInterfaceEventListener {
@@ -290,26 +266,6 @@ typedef struct UniffiVTableCallbackInterfaceEventListener {
     UniffiCallbackInterfaceEventListenerMethod1 _Nonnull onEnd;
 } UniffiVTableCallbackInterfaceEventListener;
 
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_CLONE_LISTVIEW
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_CLONE_LISTVIEW
-uint64_t uniffi_mailmind_core_fn_clone_listview(uint64_t handle, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_FREE_LISTVIEW
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_FREE_LISTVIEW
-void uniffi_mailmind_core_fn_free_listview(uint64_t handle, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_LISTVIEW_SET_VISIBLE
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_LISTVIEW_SET_VISIBLE
-void uniffi_mailmind_core_fn_method_listview_set_visible(uint64_t ptr, uint32_t first, uint32_t count, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_LISTVIEW_TOTAL
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_LISTVIEW_TOTAL
-uint32_t uniffi_mailmind_core_fn_method_listview_total(uint64_t ptr, RustCallStatus *_Nonnull out_status
-);
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_CLONE_SESSION
 #define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_CLONE_SESSION
@@ -323,42 +279,22 @@ void uniffi_mailmind_core_fn_free_session(uint64_t handle, RustCallStatus *_Nonn
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_CONSTRUCTOR_SESSION_OPEN
 #define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_CONSTRUCTOR_SESSION_OPEN
-uint64_t uniffi_mailmind_core_fn_constructor_session_open(RustBuffer database, RustBuffer key, uint8_t workers, RustCallStatus *_Nonnull out_status
+uint64_t uniffi_mailmind_core_fn_constructor_session_open(RustBuffer database, RustBuffer key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_SESSION_CLOSE_VIEW
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_SESSION_CLOSE_VIEW
+void uniffi_mailmind_core_fn_method_session_close_view(uint64_t ptr, uint32_t view, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_SESSION_OPEN_LIST
 #define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_SESSION_OPEN_LIST
-uint64_t uniffi_mailmind_core_fn_method_session_open_list(uint64_t ptr, RustBuffer query, uint64_t observer, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_mailmind_core_fn_method_session_open_list(uint64_t ptr, RustBuffer list, RustBuffer shown, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_SESSION_SETTLE
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_SESSION_SETTLE
-void uniffi_mailmind_core_fn_method_session_settle(uint64_t ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_CLONE_VIEWOBSERVER
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_CLONE_VIEWOBSERVER
-uint64_t uniffi_mailmind_core_fn_clone_viewobserver(uint64_t handle, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_FREE_VIEWOBSERVER
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_FREE_VIEWOBSERVER
-void uniffi_mailmind_core_fn_free_viewobserver(uint64_t handle, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_INIT_CALLBACK_VTABLE_VIEWOBSERVER
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_INIT_CALLBACK_VTABLE_VIEWOBSERVER
-void uniffi_mailmind_core_fn_init_callback_vtable_viewobserver(const UniffiVTableCallbackInterfaceViewObserver* _Nonnull vtable
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_VIEWOBSERVER_ON_BATCH
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_VIEWOBSERVER_ON_BATCH
-void uniffi_mailmind_core_fn_method_viewobserver_on_batch(uint64_t ptr, RustBuffer batch, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_VIEWOBSERVER_ON_REFUSAL
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_VIEWOBSERVER_ON_REFUSAL
-void uniffi_mailmind_core_fn_method_viewobserver_on_refusal(uint64_t ptr, RustBuffer refusal, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_SESSION_SHOW_ROWS
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_SESSION_SHOW_ROWS
+RustBuffer uniffi_mailmind_core_fn_method_session_show_rows(uint64_t ptr, uint32_t view, RustBuffer shown, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_CLONE_COREHOST
@@ -381,9 +317,29 @@ uint64_t uniffi_mailmind_core_fn_constructor_corehost_open(RustBuffer home, Rust
 void uniffi_mailmind_core_fn_method_corehost_close(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_CLOSE_VIEW
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_CLOSE_VIEW
+void uniffi_mailmind_core_fn_method_corehost_close_view(uint64_t ptr, uint32_t view, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_FIND_ROW
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_FIND_ROW
+RustBuffer uniffi_mailmind_core_fn_method_corehost_find_row(uint64_t ptr, RustBuffer account, RustBuffer folder, RustBuffer uid, RustBuffer key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_HEAR_CHANGE
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_HEAR_CHANGE
+RustBuffer uniffi_mailmind_core_fn_method_corehost_hear_change(uint64_t ptr, uint32_t view, RustBuffer keep, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_IN_TEST_WORLD
 #define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_IN_TEST_WORLD
 int8_t uniffi_mailmind_core_fn_method_corehost_in_test_world(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_OPEN_LIST
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_OPEN_LIST
+RustBuffer uniffi_mailmind_core_fn_method_corehost_open_list(uint64_t ptr, RustBuffer list, RustBuffer keep, RustBuffer shown, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_REQUEST
@@ -394,6 +350,16 @@ RustBuffer uniffi_mailmind_core_fn_method_corehost_request(uint64_t ptr, RustBuf
 #ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_REQUEST_OVER_LIMIT
 #define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_REQUEST_OVER_LIMIT
 RustBuffer uniffi_mailmind_core_fn_method_corehost_request_over_limit(uint64_t ptr, RustBuffer method, RustBuffer target, RustBuffer body, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_RUN
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_RUN
+RustBuffer uniffi_mailmind_core_fn_method_corehost_run(uint64_t ptr, RustBuffer command, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_SHOW_ROWS
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_SHOW_ROWS
+RustBuffer uniffi_mailmind_core_fn_method_corehost_show_rows(uint64_t ptr, uint32_t view, RustBuffer shown, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_METHOD_COREHOST_SUBSCRIBE
@@ -491,15 +457,15 @@ void uniffi_mailmind_core_fn_method_eventsubscription_cancel(uint64_t ptr, RustC
 void uniffi_mailmind_core_fn_func_build_fixture(RustBuffer path, uint32_t count, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_FUNC_FIXTURE_INBOX
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_FUNC_FIXTURE_INBOX
-RustBuffer uniffi_mailmind_core_fn_func_fixture_inbox(RustCallStatus *_Nonnull out_status
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_FUNC_FIXTURE_KEY
 #define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_FUNC_FIXTURE_KEY
 RustBuffer uniffi_mailmind_core_fn_func_fixture_key(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_FUNC_MOST_ROWS_SHOWN
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_FN_FUNC_MOST_ROWS_SHOWN
+uint32_t uniffi_mailmind_core_fn_func_most_rows_shown(RustCallStatus *_Nonnull out_status
     
 );
 #endif
@@ -780,15 +746,15 @@ uint16_t uniffi_mailmind_core_checksum_func_build_fixture(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_FUNC_FIXTURE_INBOX
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_FUNC_FIXTURE_INBOX
-uint16_t uniffi_mailmind_core_checksum_func_fixture_inbox(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_FUNC_FIXTURE_KEY
 #define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_FUNC_FIXTURE_KEY
 uint16_t uniffi_mailmind_core_checksum_func_fixture_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_FUNC_MOST_ROWS_SHOWN
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_FUNC_MOST_ROWS_SHOWN
+uint16_t uniffi_mailmind_core_checksum_func_most_rows_shown(void
     
 );
 #endif
@@ -804,15 +770,9 @@ uint16_t uniffi_mailmind_core_checksum_func_probe_rows(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_LISTVIEW_SET_VISIBLE
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_LISTVIEW_SET_VISIBLE
-uint16_t uniffi_mailmind_core_checksum_method_listview_set_visible(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_LISTVIEW_TOTAL
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_LISTVIEW_TOTAL
-uint16_t uniffi_mailmind_core_checksum_method_listview_total(void
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_SESSION_CLOSE_VIEW
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_SESSION_CLOSE_VIEW
+uint16_t uniffi_mailmind_core_checksum_method_session_close_view(void
     
 );
 #endif
@@ -822,21 +782,9 @@ uint16_t uniffi_mailmind_core_checksum_method_session_open_list(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_SESSION_SETTLE
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_SESSION_SETTLE
-uint16_t uniffi_mailmind_core_checksum_method_session_settle(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_VIEWOBSERVER_ON_BATCH
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_VIEWOBSERVER_ON_BATCH
-uint16_t uniffi_mailmind_core_checksum_method_viewobserver_on_batch(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_VIEWOBSERVER_ON_REFUSAL
-#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_VIEWOBSERVER_ON_REFUSAL
-uint16_t uniffi_mailmind_core_checksum_method_viewobserver_on_refusal(void
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_SESSION_SHOW_ROWS
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_SESSION_SHOW_ROWS
+uint16_t uniffi_mailmind_core_checksum_method_session_show_rows(void
     
 );
 #endif
@@ -846,9 +794,33 @@ uint16_t uniffi_mailmind_core_checksum_method_corehost_close(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_CLOSE_VIEW
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_CLOSE_VIEW
+uint16_t uniffi_mailmind_core_checksum_method_corehost_close_view(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_FIND_ROW
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_FIND_ROW
+uint16_t uniffi_mailmind_core_checksum_method_corehost_find_row(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_HEAR_CHANGE
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_HEAR_CHANGE
+uint16_t uniffi_mailmind_core_checksum_method_corehost_hear_change(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_IN_TEST_WORLD
 #define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_IN_TEST_WORLD
 uint16_t uniffi_mailmind_core_checksum_method_corehost_in_test_world(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_OPEN_LIST
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_OPEN_LIST
+uint16_t uniffi_mailmind_core_checksum_method_corehost_open_list(void
     
 );
 #endif
@@ -861,6 +833,18 @@ uint16_t uniffi_mailmind_core_checksum_method_corehost_request(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_REQUEST_OVER_LIMIT
 #define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_REQUEST_OVER_LIMIT
 uint16_t uniffi_mailmind_core_checksum_method_corehost_request_over_limit(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_RUN
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_RUN
+uint16_t uniffi_mailmind_core_checksum_method_corehost_run(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_SHOW_ROWS
+#define UNIFFI_FFIDEF_UNIFFI_MAILMIND_CORE_CHECKSUM_METHOD_COREHOST_SHOW_ROWS
+uint16_t uniffi_mailmind_core_checksum_method_corehost_show_rows(void
     
 );
 #endif
