@@ -209,7 +209,7 @@ def test_a_message_read_in_the_unread_tab_stays_where_it_stands_as_the_list_hear
     expect(unread).to_have_attribute("aria-selected", "true")
     row = page.locator('#rows .row[data-at="1"]')
     subject = row.locator(".sj").text_content()
-    with page.expect_command("flag", flag="seen", on=True) as seen:   # read once the reader dwells on it
+    with page.expect_command("opened") as seen:   # read once the reader dwells on it
         row.click()
     assert seen.value.status == 200, seen.value.text()
     total = int(re.match(r"\d+ of (\d+)$", page.locator(".rd-pos").text_content()).group(1))
@@ -386,7 +386,7 @@ def test_a_first_row_that_leaves_its_tab_leaves_no_gap(page, world):
     page.get_by_role("tab", name=re.compile("^Unread")).click()
     first = page.locator('#rows .row[data-at="0"]')
     stood = first.bounding_box()["y"]
-    with page.expect_command("flag", flag="seen", on=True):            # read once the reader dwells on it
+    with page.expect_command("opened"):            # read once the reader dwells on it
         first.click()
     page.keyboard.press("Escape")
     expect(first).to_have_count(0)
@@ -559,7 +559,7 @@ def test_a_message_read_from_a_search_for_unread_mail_stays_in_it_until_the_read
     notes = held(page).filter(has=page.locator(".sj", has_text=re.compile(r"^Note \d$")))
     expect(notes).to_have_count(5)
     name = notes.nth(1).locator(".sj").text_content()
-    with page.expect_command("flag", flag="seen", on=True):   # read once the reader dwells on it
+    with page.expect_command("opened"):   # read once the reader dwells on it
         notes.nth(1).click()
     lands(app, world, 1)                                  # and the search hears of a change
     late = held(page).filter(has=page.locator(".sj", has_text=re.compile("^Late 0$")))
@@ -567,7 +567,7 @@ def test_a_message_read_from_a_search_for_unread_mail_stays_in_it_until_the_read
     expect(notes).to_have_count(5)
     expect(notes.nth(1).locator(".sj")).to_have_text(name)
     expect(notes.nth(1)).to_have_attribute("aria-selected", "true")
-    with page.expect_command("flag", flag="seen", on=True):
+    with page.expect_command("opened"):
         page.keyboard.press("j")
     lands(app, world, 1, tag="later")
     expect(late).to_have_count(2)

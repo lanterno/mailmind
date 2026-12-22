@@ -167,7 +167,7 @@ final class DeskModelTests: XCTestCase {
         XCTAssertTrue(settled.isEmpty, "the core hasn't answered")
         gate.open()
         await snoozing.value
-        XCTAssertEqual(settled, [.took(undoable: true)])
+        XCTAssertEqual(settled, [.took(undoGroup: "command:1")])
 
         routes.runs { _ in throw FakeCore.problem(502, "The mail server said no") }
         await model.mute([DeskFixture.grace])
@@ -179,13 +179,13 @@ final class DeskModelTests: XCTestCase {
         routes.runs { _ in throw FakeCore.problem(502, "The server is away") }
         await model.mute([DeskFixture.ada, DeskFixture.grace])
         XCTAssertEqual(left.last, [DeskFixture.ada, DeskFixture.grace])
-        XCTAssertEqual(settled, [.took(undoable: true), .refused, .refused])
+        XCTAssertEqual(settled, [.took(undoGroup: "command:1"), .refused, .refused])
         XCTAssertEqual(said, "Couldn’t mute: The server is away", "one command, so its one reason")
         XCTAssertNil(undo)
 
         routes.runs { FakeCore.wentWell($0) }
         await model.replyLaterDone([DeskFixture.ada])
-        XCTAssertEqual(settled.last, .took(undoable: false), "Done can't be undone, so nothing opens again")
+        XCTAssertEqual(settled.last, .took(undoGroup: nil), "Done can't be undone, so nothing opens again")
         XCTAssertEqual(aside, [.snoozed, .muted, .muted, nil], "a list that holds what is put aside keeps it")
         let before = left.count
         await model.replyLater([DeskFixture.ada])

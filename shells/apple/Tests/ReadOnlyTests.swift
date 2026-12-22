@@ -134,7 +134,7 @@ final class ReadOnlyTests: XCTestCase {
             let conversation = ConversationModel(routes: core, account: Fixture.ada, id: "t1", profile: { profile })
             await conversation.markRead(member)
             await MarksOpened.mark(copy, routes: core, profile: profile)
-            let read = Command.flag(flag: .seen, on: true, rows: [copy.alone])
+            let read = Command.opened(rows: [copy.alone])
             XCTAssertEqual(core.commands, marks ? [read, read] : [], "\(profile ?? "not known yet")")
         }
     }

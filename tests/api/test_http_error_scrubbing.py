@@ -237,7 +237,7 @@ MAILBOX_COMMANDS = ("LIST", "SELECT", "EXAMINE", "STATUS", "UID SEARCH", "UID FE
 # The contract's calls that ask a mail server: the commands that move mail there, those that mark it, and a folder's
 # list opened.
 MOVES = {"file", "move", "undo", "retry_change", "discard_change"}
-MARKS = {"flag", "mute"}
+MARKS = {"flag", "opened", "mute"}
 ASKS = MOVES | MARKS | {"open folder"}
 # What the server refuses, how it says so, and which of the contract's calls it refuses.
 IMAP_REFUSES = {

@@ -78,6 +78,7 @@ fn a_mark_and_a_snooze_are_said_beside_the_rows_they_are_about() {
 fn what_a_conversation_is_to_a_person_is_said_of_the_rows_it_is_in() {
     let whole = || vec![whole(7, 70)];
     let rows = json!([whole_json(7, 70)]);
+    both_ways(Command::Opened { rows: whole() }, json!({"command": "opened", "rows": rows}));
     both_ways(Command::Mute { rows: whole() }, json!({"command": "mute", "rows": rows}));
     both_ways(Command::Unmute { rows: whole() }, json!({"command": "unmute", "rows": rows}));
     both_ways(

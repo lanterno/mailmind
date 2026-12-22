@@ -293,12 +293,12 @@ def test_star_and_unread_reach_the_server(page, world, dwelt):
         page.clock.run_for(1_300)                                # a moment on it has marked it read
         expect(r).not_to_have_class(re.compile(r"\bunread\b"))
     page.heard_all_asked()
-    marked = page.commands("flag", flag="seen")
+    asked = page.commands()
     page.keyboard.press("u")
     page.clock.run_for(1500)        # past the dwell, which doesn't take it back; the list draws what it's told on this clock too
     expect(r).to_have_class(re.compile(r"\bunread\b"))
     page.heard_all_asked()
-    assert [mark["on"] for mark in marked] == [False]
+    assert [(mark["command"], mark.get("on")) for mark in asked] == [("flag", False)]
     until(page, lambda: "\\Seen" not in world.where(RECEIPT)["server"][0][3], "the unread mark never reached the server")
     clean(page)
 

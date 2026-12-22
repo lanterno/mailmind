@@ -211,10 +211,10 @@ RELOADED = pytest.mark.parametrize("name, conversation", [(RECEIPT, False), (CON
 
 def reloaded_with_the_digest_held(page, world, name, conversation):
     """`name` opened from its link, as a reload opens it, with the digest's answer held: until it comes, the page can't know
-    whether read only is on. Returns the read marks the page asks for from here (the `flag` command, `seen`), and what lets
-    the digest come."""
+    whether read only is on. Returns what the page says was opened from here, which marks it read (`opened`), and what
+    lets the digest come."""
     opened(page)                                          # on Everything, where the row shows
-    held, seen = [], page.commands("flag", flag="seen")
+    held, seen = [], page.commands("opened")
     page.pw.route(DIGEST, lambda route: held.append(route))
     account, at = w.ADA.replace("@", "%40"), f"key={world.key(name)}&folder=INBOX&uid={world.uid(name)}"
     page.goto(f"/m/{account}/INBOX?c={world.row(name)['thread_id']}&ca={account}&{at}" if conversation else f"/m/{account}/INBOX?{at}")
@@ -245,7 +245,7 @@ def test_reloaded_open_mail_is_marked_read_once_the_digest_says_read_only_is_off
     page.clock.run_for(1500)
     until(page, lambda: "\\Seen" in world.where(name)["server"][0][3], "the open message was never marked read")
     page.heard_all_asked()
-    assert [(mark["on"], mark["rows"]) for mark in seen] == [(True, [{"copy": world.copy(name)}])]   # the message, alone
+    assert [told["rows"] for told in seen] == [[{"copy": world.copy(name)}]]     # the message, alone
     clean(page)
 
 

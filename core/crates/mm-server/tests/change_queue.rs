@@ -11,14 +11,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use mm_kernel::errors::{Failure, Kind, PANIC, READ_ONLY};
-use mm_mailbox::command::Outcome;
-use mm_mailbox::command_ports;
+use mm_kernel::events::Topic;
+use mm_mailbox::command::{Accepted, Outcome};
+use mm_mailbox::command_ports::{self, Tx};
 use mm_mailbox::commands::MailCommands;
 use mm_mailbox::gates::Priority;
-use mm_mailbox::sync_ports::MailboxEvent;
+use mm_mailbox::marks::By;
+use mm_mailbox::sync_ports::{GivenBack, MailboxEvent};
 use mm_mailbox::undo::Undone;
 use mm_mailbox::workers::{Queue, Stop, run_forever};
 use queue_world::{ADA, BEA, Doing, FOLDERS, GONE, NOW, PROTON, Trouble, World, number};
+use serde_json::json;
 
 const A: &str = "<a@example.test>";
 const B: &str = "<b@example.test>";
@@ -48,6 +51,16 @@ fn there(w: &World, words: &str) -> (String, u32, Vec<String>) {
 
 fn folder_of(w: &World, words: &str) -> String {
     there(w, words).0
+}
+
+fn another_client_moves(w: &World, from: &str, uid: u32, to: &str) {
+    let (from, to) = (from.to_owned(), to.to_owned());
+    w.server.another_client(&Doing::Move { account: ADA.to_owned(), from, uids: vec![uid], to });
+}
+
+fn another_client_flags(w: &World, folder: &str, uid: u32, flag: &str) {
+    let (folder, flags) = (folder.to_owned(), vec![flag.to_owned()]);
+    w.server.another_client(&Doing::Store { account: ADA.to_owned(), folder, uids: vec![uid], add: true, flags });
 }
 
 /// Whether it is starred on its server, and here.
@@ -110,21 +123,48 @@ fn neither_of_two_copies_moved_at_once_is_taken_for_the_other() {
 /// copy, and so listed again.
 #[test]
 fn a_move_that_carried_nothing_over_brings_back_no_original_on_its_way_out() {
-    let w = holding(&[], &[A, A]);
-    let to_clients = |words: &str, group: &str| {
-        let accepted = w.files("move", w.row(ADA, words).pk, Some("Clients"), group).unwrap();
-        assert_eq!(w.tries(&accepted), Outcome::Applied);
-    };
-    to_clients("INBOX 2", "g");
-    assert_eq!(w.tries(&w.file("archive", "INBOX 2", "h")), Outcome::Applied);
-    w.server.another_client(&Doing::Move {
-        account: ADA.into(),
-        from: "INBOX".into(),
-        uids: vec![1],
-        to: "Trash".into(),
-    });
-    to_clients("INBOX 1", "i");
-    assert_eq!((folder_of(&w, "INBOX 2").as_str(), folder_of(&w, "INBOX 1").as_str()), ("Archive", "Trash"));
+    for cut_short in [false, true] {
+        let w = holding(&[], &[A, A]);
+        let to_clients = |words: &str, g: &str| w.files("move", w.row(ADA, words).pk, Some("Clients"), g).unwrap();
+        assert_eq!(w.tries(&to_clients("INBOX 2", "g")), Outcome::Applied);
+        assert_eq!(w.tries(&w.file("archive", "INBOX 2", "h")), Outcome::Applied);
+        another_client_moves(&w, "INBOX", 1, "Trash");
+        if cut_short {
+            // Its first try asked for no copy.
+            w.server.meets(ADA, "SELECT", Trouble::Lost);
+        }
+        w.tries(&to_clients("INBOX 1", "i"));
+        w.passes();
+        assert_eq!((folder_of(&w, "INBOX 2").as_str(), folder_of(&w, "INBOX 1").as_str()), ("Archive", "Trash"));
+    }
+}
+
+/// A plain server carries \Deleted over with the message: another client's, on a message filed all the same, comes off
+/// where it landed, or that folder's next expunge would take it. So it does where the answer was lost, or the server
+/// wouldn't say what flags it had.
+#[test]
+fn what_was_flagged_deleted_as_it_was_filed_is_kept_where_it_went() {
+    let unheard = |verb| Some((verb, Trouble::DoneUnheard));
+    let unsaid = Some(("FETCH", Trouble::No));
+    for (offers, met) in [
+        (WAYS[0], None),
+        (WAYS[1], None),
+        (WAYS[2], None),
+        (WAYS[0], unsaid),
+        (WAYS[0], unheard("MOVE")),
+        (WAYS[1], unheard("MOVE")),
+        (WAYS[2], unheard("EXPUNGE")),
+    ] {
+        let w = holding(offers, &[A, B]);
+        another_client_flags(&w, "INBOX", 1, "\\Deleted");
+        if let Some((verb, trouble)) = met {
+            w.server.meets(ADA, verb, trouble);
+        }
+        w.tries(&w.file("archive", "INBOX 1", "g"));
+        w.later(61);
+        w.passes();
+        assert_eq!(there(&w, "INBOX 1"), ("Archive".to_owned(), 2, vec![]), "{offers:?} {met:?}");
+    }
 }
 
 /// An Undo cut off as it took away the copy a move had left: that copy is on its way out, so the move, tried again,
@@ -190,6 +230,7 @@ fn a_row_follows_its_message_out_and_back() {
         let back = w.row(ADA, "INBOX 1");
         assert_eq!((back.pk, back.folder.as_str(), back.hidden), (pk, "INBOX", None), "{offers:?}");
         assert_eq!(i64::from(there(&w, "INBOX 1").1), back.uid, "{offers:?}");
+        assert_eq!(w.command(1).unwrap().param("undone"), Some(&json!(1)), "and what counts a person's week knows");
     }
 }
 
@@ -219,12 +260,7 @@ fn an_undo_that_failed_stands_where_it_stood_until_its_day_is_over() {
     w.tries(&w.file("archive", "INBOX 1", "g"));
     w.later(3600);
     w.tries(&w.file("trash", "INBOX 2", "h"));
-    w.server.another_client(&Doing::Move {
-        account: ADA.into(),
-        from: "Archive".into(),
-        uids: vec![2],
-        to: "Clients".into(),
-    });
+    another_client_moves(&w, "Archive", 2, "Clients");
     let gone = w.undone("g").unwrap_err();
     assert!(matches!(gone, Failure::Problem(problem) if problem.kind == Kind::Conflict), "no one knows where it is");
     assert_eq!(w.undo.undo_last().unwrap().label.as_deref(), Some("Trashed"), "the last thing done is still the last");
@@ -248,14 +284,26 @@ fn a_discard_of_one_copy_leaves_the_others_undo() {
     assert_eq!((folder_of(&w, "INBOX 1").as_str(), folder_of(&w, "INBOX 2").as_str()), ("INBOX", "INBOX"));
 }
 
-/// Proton marks what lands in Trash read. An Undo takes that off, whether or not the trash's answer was heard.
+/// Proton marks what lands in Trash read. An Undo takes that off, whether or not the trash's answer was heard, and
+/// leaves read what was read before.
 #[test]
-fn an_unread_message_comes_back_from_protons_trash_unread() {
-    for how in ["heard", "undone unheard", "tried again, then undone"] {
+fn a_message_comes_back_from_protons_trash_as_read_as_it_was() {
+    for (how, read) in [
+        ("heard", false),
+        ("undone unheard", false),
+        ("tried again, then undone", false),
+        ("heard", true),
+        ("undone unheard", true),
+        ("tried again, then undone", true),
+    ] {
         let w = World::new(&["MOVE", "UIDPLUS"]);
         w.server.holds(PROTON, "INBOX", &[A, B]);
         w.server.holds(PROTON, "Trash", &[]);
         w.sync(PROTON, &["INBOX", "Trash"]);
+        if read {
+            let accepted = w.marks(w.row(PROTON, "INBOX 1").pk, "seen", true).unwrap();
+            assert_eq!(w.tries(&accepted), Outcome::Applied);
+        }
         if how != "heard" {
             w.server.meets(PROTON, "MOVE", Trouble::DoneUnheard);
         }
@@ -266,9 +314,36 @@ fn an_unread_message_comes_back_from_protons_trash_unread() {
             w.passes();
         }
         assert_eq!(reversed(&w.undone("g")), 1, "{how}");
-        assert_eq!(w.server.at(PROTON, "INBOX 1"), [("INBOX".to_owned(), 3, vec![])], "{how}");
-        assert!(!w.row(PROTON, "INBOX 1").seen, "{how}");
+        let flags = if read { vec!["\\Seen".to_owned()] } else { vec![] };
+        assert_eq!(w.server.at(PROTON, "INBOX 1"), [("INBOX".to_owned(), 3, flags)], "{how}, read: {read}");
+        assert_eq!(w.row(PROTON, "INBOX 1").seen, read, "{how}");
     }
+}
+
+/// Filed again since on a server that can't expunge, so what is left where it first went is on its way out: an Undo of
+/// that first filing finds nothing to bring back.
+#[test]
+fn an_undo_brings_back_no_copy_on_its_way_out() {
+    let w = holding(&[], &[A, B]);
+    assert_eq!(w.tries(&w.file("trash", "INBOX 1", "g")), Outcome::Applied);
+    assert_eq!(w.tries(&w.file("archive", "INBOX 1", "h")), Outcome::Applied);
+    assert!(matches!(w.undone("g"), Err(Failure::Problem(problem)) if problem.kind == Kind::Conflict));
+    assert_eq!(folder_of(&w, "INBOX 1"), "Archive");
+}
+
+/// Its answer lost, and its message taken elsewhere since by another client: a Discard is done with it, as its next try
+/// would have been, and leaves no row that stands for nothing.
+#[test]
+fn a_discard_of_a_move_whose_message_is_nowhere_leaves_nothing_hidden() {
+    let w = holding(&["MOVE", "UIDPLUS"], &[A, B]);
+    w.server.meets(ADA, "MOVE", Trouble::DoneUnheard);
+    let trashed = w.file("trash", "INBOX 1", "g");
+    assert_eq!(w.tries(&trashed), Outcome::Queued);
+    another_client_moves(&w, "Trash", 2, "Clients");
+    assert!(w.discards(ADA, number(&trashed)).is_err(), "not while its server may be at it");
+    w.later(61);
+    assert!(w.discards(ADA, number(&trashed)).unwrap().is_some());
+    assert_eq!((w.shown(ADA, "INBOX 1"), w.queue()), (vec![], vec![(1, "trash".to_owned(), "done".to_owned())]));
 }
 
 // ── a server that says nothing ──
@@ -456,18 +531,39 @@ fn a_mark_waits_for_a_move_whose_end_isnt_known() {
     assert_eq!((folder_of(&w, "INBOX 1").as_str(), is_starred(&w, "INBOX 1")), ("Archive", (true, true)));
 }
 
+/// The worker has it at once, not at its next poll.
+#[test]
+fn what_waited_for_a_move_goes_as_soon_as_that_is_taken_back() {
+    let w = holding(&["MOVE", "UIDPLUS"], &[A, B]);
+    w.server.meets(ADA, "MOVE", Trouble::DoneUnheard);
+    assert_eq!(w.tries(&w.file("archive", "INBOX 1", "g")), Outcome::Queued);
+    let starred = w.mark("INBOX 1", "flagged", true);
+    assert_eq!(w.tries(&starred), Outcome::Queued, "no one knows where its message is");
+    let stop = Stop::default();
+    std::thread::scope(|scope| {
+        scope.spawn(|| run_forever(&*w.commands, &stop));
+        // Its first look has found nothing to do.
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(reversed(&w.undone("g")), 1);
+        let began = Instant::now();
+        let state = || w.command(number(&starred)).unwrap().state;
+        while state() != "done" && began.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let went = state();
+        stop.stop();
+        assert_eq!(went, "done");
+    });
+    assert_eq!((folder_of(&w, "INBOX 1").as_str(), is_starred(&w, "INBOX 1")), ("INBOX", (true, true)));
+}
+
 /// Another client filed the message meanwhile: the star met nothing where it was, so nothing here shows it.
 #[test]
 fn a_mark_whose_message_has_left_shows_on_no_copy_elsewhere() {
     let w = holding(&["MOVE", "UIDPLUS", "CONDSTORE"], &[A, B]);
     w.server.meets(ADA, "LOGIN", Trouble::Lost);
     assert_eq!(w.tries(&w.mark("INBOX 1", "flagged", true)), Outcome::Queued);
-    w.server.another_client(&Doing::Move {
-        account: ADA.into(),
-        from: "INBOX".into(),
-        uids: vec![1],
-        to: "Archive".into(),
-    });
+    another_client_moves(&w, "INBOX", 1, "Archive");
     w.sync(ADA, &["Archive"]);
     w.reconcile(ADA, "INBOX");
     w.passes();
@@ -494,14 +590,7 @@ fn dropping_a_mark_given_up_on_leaves_what_was_marked_since() {
     let refused = w.mark("INBOX 1", "seen", true);
     assert_eq!((w.tries(&refused), w.row(ADA, "INBOX 1").seen), (Outcome::Refused, false));
     // Read on another client, and here with the next sync.
-    let store = Doing::Store {
-        account: ADA.into(),
-        folder: "INBOX".into(),
-        uids: vec![1],
-        add: true,
-        flags: vec!["\\Seen".into()],
-    };
-    w.server.another_client(&store);
+    another_client_flags(&w, "INBOX", 1, "\\Seen");
     w.sync(ADA, &["INBOX"]);
     w.server.heard();
     assert!(w.discards(ADA, number(&refused)).unwrap().is_some());
@@ -511,6 +600,19 @@ fn dropping_a_mark_given_up_on_leaves_what_was_marked_since() {
     w.tries(&w.mark("INBOX 1", "flagged", true));
     assert_eq!(w.tries(&w.mark("INBOX 1", "flagged", true)), Outcome::Applied);
     assert!(w.queue().iter().all(|(_, _, state)| state == "done"), "{:?}", w.queue());
+}
+
+/// One given up on is over: what a newer mark replaces, and a refusal of that puts back, is what stands now.
+#[test]
+fn a_mark_refused_puts_back_what_stood_as_it_was_asked() {
+    let w = holding(&["MOVE", "UIDPLUS", "CONDSTORE"], &[A, B]);
+    w.server.meets(ADA, "STORE", Trouble::No);
+    assert_eq!(w.tries(&w.mark("INBOX 1", "flagged", true)), Outcome::Refused);
+    another_client_flags(&w, "INBOX", 1, "\\Flagged");
+    w.sync(ADA, &["INBOX"]);
+    w.server.meets(ADA, "STORE", Trouble::No);
+    assert_eq!(w.tries(&w.mark("INBOX 1", "flagged", false)), Outcome::Refused);
+    assert_eq!(is_starred(&w, "INBOX 1"), (true, true));
 }
 
 /// Its answer lost, a star may be on its server: dropped from the tray, it comes off there too.
@@ -605,14 +707,21 @@ fn a_click_whose_try_panics_leaves_the_change_to_the_worker_at_once() {
     assert_eq!(folder_of(&w, "INBOX 1"), "Trash");
 }
 
+/// The event of the change `id` given back, and what a client says of it.
+fn given_back(id: i64, said: Option<(&str, &str)>) -> MailboxEvent {
+    let given_back = said.map(|(kind, why)| GivenBack { kind: kind.to_owned(), why: why.to_owned() });
+    MailboxEvent::Restored { id, account: ADA.to_owned(), given_back }
+}
+
+/// The event of an undo group with nothing left to take back.
+fn undo_gone(group: &str) -> MailboxEvent {
+    MailboxEvent::Page { topic: Topic::UndoGone, data: json!({"group": group}) }
+}
+
 /// Given up on, by the worker as by a try after the answer: its message is listed again, the clients are told why, the
-/// tray holds it, and there is nothing to undo.
+/// tray holds it, and there is nothing to undo, which they are told too.
 #[test]
 fn a_change_given_up_on_is_given_back_told_and_nothing_to_undo() {
-    let given_back = |why: &str| {
-        let (kind, why) = ("trash".to_owned(), why.to_owned());
-        vec![MailboxEvent::Restored { id: 1, account: ADA.to_owned(), kind, why }]
-    };
     for by in ["its try", "the worker", "the last attempt"] {
         let w = holding(&["MOVE", "UIDPLUS"], &[A, B]);
         let trashed = w.file("trash", "INBOX 1", "g");
@@ -634,8 +743,71 @@ fn a_change_given_up_on_is_given_back_told_and_nothing_to_undo() {
             if by == "its try" { assert_eq!(w.tries(&trashed), Outcome::Refused) } else { w.passes() }
         }
         assert_eq!(w.row(ADA, "INBOX 1").hidden, None, "{by}");
-        assert_eq!((w.command(1).unwrap().state.as_str(), w.said()), ("error", given_back(why)), "{by}");
+        let told = vec![given_back(1, Some(("trash", why))), undo_gone("g")];
+        assert_eq!((w.command(1).unwrap().state.as_str(), w.said()), ("error", told), "{by}");
         assert!(matches!(w.undone("g"), Err(Failure::Problem(problem)) if problem.kind == Kind::NotFound), "{by}");
+    }
+}
+
+/// Several filed as one: the clients hear their Undo has nothing left once that is so, whatever took the last of them.
+#[test]
+fn an_undo_group_is_told_gone_as_its_last_change_goes() {
+    for by in ["a refusal", "a discard", "an undo"] {
+        let w = holding(&["MOVE", "UIDPLUS"], &[A, B]);
+        let (first, second) = (w.file("trash", "INBOX 1", "g"), w.file("trash", "INBOX 2", "g"));
+        let refused = |filed: &Accepted| {
+            w.server.meets(ADA, "MOVE", Trouble::No);
+            w.server.meets(ADA, "COPY", Trouble::No);
+            assert_eq!(w.tries(filed), Outcome::Refused);
+        };
+        let gone = |said: Vec<MailboxEvent>| said.into_iter().filter(|event| *event == undo_gone("g")).count();
+        refused(&first);
+        assert_eq!(gone(w.said()), 0, "{by}: the other is still to take back");
+        match by {
+            "a refusal" => refused(&second),
+            "a discard" => drop(w.discards(ADA, number(&second)).unwrap()),
+            _ => assert_eq!(reversed(&w.undone("g")), 1),
+        }
+        assert_eq!(gone(w.said()), 1, "{by}");
+    }
+}
+
+/// A message opened is marked read by itself, and nobody asked: where its server won't have it, it is unread again,
+/// with nothing said but that mail changed, and nothing for the tray.
+#[test]
+fn a_mark_nobody_asked_for_is_given_back_with_nothing_said() {
+    for by in ["its try", "the worker"] {
+        let w = holding(&["MOVE", "UIDPLUS"], &[A, B]);
+        let opened = w.marks_by(By::Itself, w.row(ADA, "INBOX 1").pk, "seen", true).unwrap();
+        assert!(w.row(ADA, "INBOX 1").seen);
+        w.said();
+        w.server.meets(ADA, "STORE", Trouble::No);
+        if by == "its try" {
+            assert_eq!(w.tries(&opened), Outcome::Refused);
+        } else {
+            w.commands.leave_to_worker(&[&opened]).unwrap();
+            w.passes();
+        }
+        assert_eq!((w.row(ADA, "INBOX 1").seen, w.queue()), (false, vec![]), "{by}");
+        assert_eq!(w.said(), [given_back(1, None)], "{by}");
+    }
+}
+
+/// Asked again by a Retry its message leaves the lists again, and filed again instead, the tray has one change of it.
+#[test]
+fn a_move_given_up_on_and_asked_again_is_one_change() {
+    for by in ["a Retry", "filing it again"] {
+        let w = holding(&["MOVE", "UIDPLUS"], &[A, B]);
+        w.server.meets(ADA, "MOVE", Trouble::No);
+        w.server.meets(ADA, "COPY", Trouble::No);
+        assert_eq!(w.tries(&w.file("trash", "INBOX 1", "g")), Outcome::Refused);
+        if by == "a Retry" {
+            assert!(w.commands.retry(1).unwrap());
+        } else {
+            w.file("archive", "INBOX 1", "h");
+        }
+        let [(id, _, _)] = &w.queue()[..] else { panic!("{by}: {:?}", w.queue()) };
+        assert_eq!(w.row(ADA, "INBOX 1").hidden, Some(*id), "{by}");
     }
 }
 
@@ -675,7 +847,8 @@ fn a_read_only_process_refuses_a_change_before_anything_is_written_and_tries_non
     w.server.heard();
     let pk = w.row(ADA, "INBOX 1").pk;
     assert_eq!(w.commands.accept_move("archive", pk).err(), Some(READ_ONLY));
-    let marked = command_ports::write(&*w.database, |tx| w.commands.accept_flags_within(tx, pk, &[("seen", true)]));
+    let marks = |tx: &dyn Tx| w.commands.accept_flags_within(tx, pk, &[("seen", true)], By::Request);
+    let marked = command_ports::write(&*w.database, marks);
     assert_eq!(marked.err(), Some(READ_ONLY));
     assert_eq!(w.commands.queue_flags(&[(pk, vec![("seen", true)])]).err(), Some(READ_ONLY));
     assert_eq!(w.commands.queue_moves("archive", &[(1, "INBOX", "a")], None).err(), Some(READ_ONLY));

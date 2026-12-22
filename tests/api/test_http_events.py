@@ -302,3 +302,25 @@ def test_a_round_of_summaries_tells_the_open_tabs_how_many_landed(app, world, ai
     app.command("mute", world.copy(READ_THREAD))       # what is told next: nothing came between
     assert s.event().split("\n")[1] == "event: mute"
     s.close()
+
+
+def test_an_undo_with_nothing_left_to_take_back_is_told_to_every_client(app, world):
+    """Whichever client took it back, or dropped it from the tray, the rest offer it no more (`undo-gone`)."""
+    copies = [world.copy(name) for name in ("ada-inbox-05-receipt.eml", "ada-inbox-04-ci.eml")]
+    groups = [app.file("archive", copies[0]).json["undo_group"]]
+    app.settle()
+    world.server.drop("SELECT", user=w.ADA)
+    groups.append(app.file("archive", copies[1]).json["undo_group"])
+    app.settle()                                                               # its try, which finds no server
+    s = Stream(app)
+    s.frame()
+    [waiting] = app.get("/api/pending").json["items"]
+    assert app.command("discard_change", id=waiting["id"]).status == 200
+    assert app.undo().status == 200
+    gone = []
+    while len(gone) < 2:
+        topic, data = s.event().split("\n")[1:]
+        if topic == "event: undo-gone":
+            gone.append(json.loads(data.removeprefix("data: "))["group"])
+    s.close()
+    assert gone == [groups[1], groups[0]]

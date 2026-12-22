@@ -78,6 +78,26 @@ def test_a_refused_flag_change_leaves_the_local_row_alone_and_is_told(app, world
         ("flag", "error", "refused")]
 
 
+def test_a_message_opened_is_read_and_where_its_server_wont_have_it_nothing_is_said(app, world):
+    """Nobody asked for the mark a reader makes by itself: refused, as in a folder a person may only read, it is unread
+    again, and the clients hear only that mail changed. No toast, and nothing in the tray a message opened."""
+    name = "ada-inbox-02-lunch-confirm.eml"
+    assert app.command("opened", world.whole(name)).json["count"] == 1
+    app.settle()
+    assert r"\Seen" in world.where(name)["server"][0][3] and world.row(name)["seen"] == 1
+    assert app.flag("seen", world.copy(name), on=False).status == 200
+    app.settle()
+    s = Stream(app)
+    s.frame()
+    world.server.fail("UID STORE")
+    assert app.command("opened", world.copy(name)).status == 200
+    app.settle()
+    assert s.event().split("\n")[1:] == ["event: commands-changed", "data: {}"]
+    s.close()
+    assert world.row(name)["seen"] == 0
+    assert app.get("/api/pending").json["items"] == []
+
+
 # ── archive, junk, trash, and their undo ─────────────────────────────
 
 def test_archive_on_each_provider_and_undo(app, world, act, undo):

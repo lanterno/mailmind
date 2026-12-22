@@ -348,7 +348,7 @@ class FakeCore: CoreCalls, @unchecked Sendable {
         case .mute: done.undoGroup = group
         case .undo: (done.count, done.undone) = (1, "Archived")
         case .retryChange, .discardChange: done.count = 1
-        case .flag, .unsnooze, .unmute, .replyLater, .dismissFollowUp: break
+        case .flag, .opened, .unsnooze, .unmute, .replyLater, .dismissFollowUp: break
         }
         return done
     }
@@ -358,8 +358,9 @@ extension Command {
     /// The rows it is about, none for one that names no mail.
     var rows: [RowName] {
         switch self {
-        case .file(_, let rows), .move(_, let rows), .flag(_, _, let rows), .snooze(let rows, _), .unsnooze(let rows),
-             .mute(let rows), .unmute(let rows), .replyLater(_, let rows), .dismissFollowUp(let rows): rows
+        case .file(_, let rows), .move(_, let rows), .flag(_, _, let rows), .opened(let rows), .snooze(let rows, _),
+             .unsnooze(let rows), .mute(let rows), .unmute(let rows), .replyLater(_, let rows),
+             .dismissFollowUp(let rows): rows
         case .undo, .retryChange, .discardChange: []
         }
     }

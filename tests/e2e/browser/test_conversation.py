@@ -65,7 +65,7 @@ def test_mail_that_arrives_in_the_conversation_open_waits_under_what_is_read_and
     expect(frame).to_be_visible()
     frame.evaluate("(el) => { el.dataset.held = 'yes'; }")
     app.settle()
-    asked = page.commands("flag")
+    asked = page.commands("opened")
     lands(app, world, "Re: Lunch on Thursday?", "moved", "<lunch-3@lin.example.test>")
     came = turns(page).nth(3)
     expect(came).to_be_visible()
@@ -81,7 +81,7 @@ def test_mail_that_arrives_in_the_conversation_open_waits_under_what_is_read_and
     expect(page.locator(".rd-pos")).to_have_text(re.compile("^1 of "))
     page.heard_all_asked()
     assert asked == [], "marked read, though nobody opened it"
-    with page.expect_command("flag"):
+    with page.expect_command("opened"):
         came.locator(".tmsg-hd").click()
     expect(came).to_have_class(OPEN)
     expect(came.locator(".tnew")).to_have_count(0)
@@ -96,7 +96,7 @@ def test_a_conversation_opened_again_after_mail_came_in_it_opens_on_what_came(pa
     page.keyboard.press("k")
     expect(turns(page)).to_have_count(0)
     lands(app, world, "Re: Lunch on Thursday?", "moved", "<lunch-3@lin.example.test>")
-    with page.expect_command("flag"):
+    with page.expect_command("opened"):
         lunch(page, 4)
     expect(turns(page).nth(3)).to_have_class(OPEN)
     expect(turns(page).nth(3).locator("iframe.rd-iframe")).to_be_visible()
@@ -124,7 +124,7 @@ def test_the_conversation_read_in_unread_stays_there_as_mail_that_came_in_it_is_
     lunch(page, 4)
     lands(app, world, "Re: Lunch on Thursday?", "second", "<lunch-3@lin.example.test>", minute=1)
     came = turns(page).nth(4)
-    with page.expect_command("flag"):
+    with page.expect_command("opened"):
         came.locator(".tmsg-hd").click()
     lands(app, world, "Something else", "else", minute=2)
     expect(page.locator("#rows .row[data-key]").filter(has_text="Something else")).to_have_count(1)
@@ -146,7 +146,7 @@ def test_a_conversation_joined_to_another_while_it_is_read_goes_on_with_all_of_i
     expect(here.locator("iframe.rd-iframe")).to_be_visible()
     key = here.get_attribute("data-key")
     app.settle()
-    asked = page.commands("flag")
+    asked = page.commands("opened")
     lands(app, world, "Re: Cloth", "both", "<cloth-1@example.test>", "<thread-1@example.test>", minute=9)
     expect(turns(page)).to_have_count(5)
     expect(page.locator("#thread .tmsg.open")).to_have_count(1)           # what was being read, and nothing else
@@ -270,7 +270,7 @@ def test_a_conversation_marked_unread_and_opened_again_is_read_again(page, app, 
     expect(turns(page)).to_have_count(0)
     assert app.flag("seen", world.copy(CONFIRM), on=False).status == 200     # on the phone, say
     app.settle()
-    with page.expect_command("flag"):
+    with page.expect_command("opened"):
         lunch(page)
     clean(page)
 
@@ -317,7 +317,7 @@ def test_a_conversations_message_marked_unread_from_its_row_stays_so_while_it_is
     r.hover()
     with page.expect_command("flag"):
         r.locator('.ract[data-racts="seen"]').click()
-    asked = page.commands("flag")
+    asked = page.commands("opened")
     app.work("sync", w.ADA, "INBOX")
     app.settle()
     page.heard_all_asked()

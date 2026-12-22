@@ -7,7 +7,8 @@ import { alone, conversationOf, type Copy } from "../../lib/copy";
 import { OFFERS_MS, toast } from "../../lib/toast";
 import {
   armDwell, bulk, clearMarks, dismissFollowup, fileRow, givenBack, marked, markedRow, markOpenedRead, moveMarked,
-  moveRow, mute, readOnly, replyLater, replyLaterDone, setSeen, snooze, star, toggleMark, undo, unmute, unsnooze,
+  moveRow, mute, readOnly, replyLater, replyLaterDone, setSeen, snooze, star, toggleMark, undo, undoGone, unmute,
+  unsnooze,
 } from "./actions";
 import { cleanup, renderHook } from "../../lib/testing/renderHook";
 import { asShown, moment, useGoing } from "./ahead";
@@ -452,6 +453,38 @@ describe("a change its server refuses after its answer", () => {
   });
 });
 
+describe("an Undo with nothing left to take back", () => {
+  // What the float offers to undo, by its words.
+  const offered = () => undoFloat.shown.get()?.words ?? null;
+
+  it("is offered no more, and any other still is", async () => {
+    await fileRow(qc, "archive", alone(one), null);
+    givenBack("Couldn’t archive — the server refused it");      // of some of what was filed: the rest went
+    undoGone("command:0");                                      // filed before it
+    expect(offered()).toBe("Archived");
+    undoGone("command:1");
+    expect(offered()).toBeNull();
+    expect(takeOffer()).toBeNull();
+  });
+
+  it("isn't offered where that was heard before the filing was answered", async () => {
+    const answer = inFlight(), filing = fileRow(qc, "archive", alone(one), null);
+    undoGone("command:1");
+    answer();
+    await filing;
+    expect(offered()).toBeNull();
+  });
+
+  it("isn't offered again as a verb asked since is refused", async () => {
+    await fileRow(qc, "archive", alone(one), null);
+    const no = inFlight(), filing = fileRow(qc, "trash", alone(one), null);
+    undoGone("command:1");
+    no(new Error("no"));
+    await filing;
+    expect(offered()).toBeNull();
+  });
+});
+
 describe("a change read only refuses", () => {
   const WORDS = "Read only is on, so nothing was changed.";
 
@@ -486,7 +519,7 @@ describe("a change read only refuses", () => {
 });
 
 describe("opening a message", () => {
-  const read: Command = { command: "flag", flag: "seen", on: true, rows: [alone(one)] };
+  const read: Command = { command: "opened", rows: [alone(one)] };
 
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
@@ -501,7 +534,16 @@ describe("opening a message", () => {
     armDwell(qc, one);
     await setSeen(qc, alone(one), false, true);
     await vi.advanceTimersByTimeAsync(5000);
-    expect(asked()).toEqual([{ ...read, on: false }]);
+    expect(asked()).toEqual([{ command: "flag", flag: "seen", on: false, rows: [alone(one)] }]);
+  });
+
+  it("says nothing where the core won't, as nobody asked for it, and shows the row as it was", async () => {
+    vi.mocked(post).mockRejectedValue(new ApiError(502, { detail: "no" }));
+    const shown = listed(itself);
+    markOpenedRead(qc, one);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown()).toEqual([itself]);
+    expect(toast).not.toHaveBeenCalled();
   });
 
   it("asks no server to mark it read while read only is on, which would refuse it, and leaves its row as it was", async () => {

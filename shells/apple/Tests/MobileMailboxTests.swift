@@ -229,6 +229,37 @@ final class MobileMailboxTests: XCTestCase {
         XCTAssertNil(mailbox.issue, "said where the Undo was offered, not in an alert")
     }
 
+    /// The notice of what the core says has nothing left to take back keeps its words and loses its Undo, whichever app
+    /// saw to it; and so does one whose answer is read after.
+    func testAnUndoWithNothingLeftToTakeBackIsOfferedNoMore() async {
+        let core = Fixture.server(rows: Self.rows), gate = Gate(shut: false)
+        let mailbox = await window(core)
+        core.runs { command in
+            await gate.passes()
+            return FakeCore.wentWell(command)
+        }
+        await mailbox.file(.archive, Self.rows[0])
+        XCTAssertEqual(mailbox.notice?.undo?.group, "command:1")
+        mailbox.heard(CoreEvent(id: "1", name: "undo-gone", data: #"{"group": "command:0"}"#))
+        XCTAssertNotNil(mailbox.notice?.undo, "another's")
+        mailbox.heard(CoreEvent(id: "2", name: "undo-gone", data: #"{"group": "command:1"}"#))
+        XCTAssertEqual(mailbox.notice?.text, "Archived")
+        XCTAssertNil(mailbox.notice?.undo)
+
+        core.runs { command in
+            await gate.passes()
+            return FakeCore.wentWell(command, group: "command:2")
+        }
+        gate.shut()
+        let filing = Task { await mailbox.file(.archive, Self.rows[1]) }
+        await until { core.commands.count == 2 }
+        mailbox.heard(CoreEvent(id: "3", name: "undo-gone", data: #"{"group": "command:2"}"#))
+        gate.open()
+        await filing.value
+        XCTAssertEqual(mailbox.notice?.text, "Archived")
+        XCTAssertNil(mailbox.notice?.undo)
+    }
+
     /// An Undo answered once something else was filed leaves that filing's notice, whose own Undo is the only way back:
     /// that it went is seen in the list, and that it didn't is said in the alert.
     func testAnUndoAnsweredAfterAnotherFilingLeavesThatOnesNotice() async throws {
@@ -306,7 +337,7 @@ final class MobileMailboxTests: XCTestCase {
         let mailbox = await window(core)
         await mailbox.markOpenedRead(MailCopy(Self.rows[0]))
         await mailbox.markOpenedRead(MailCopy(Self.rows[1]))
-        XCTAssertEqual(core.commands, [.flag(flag: .seen, on: true, rows: [MailCopy(Self.rows[0]).alone])])
+        XCTAssertEqual(core.commands, [.opened(rows: [MailCopy(Self.rows[0]).alone])])
         XCTAssertEqual(core.sought, [], "the list knew")
 
         let away = Fixture.row(9, folder: "Archive", unread: true)

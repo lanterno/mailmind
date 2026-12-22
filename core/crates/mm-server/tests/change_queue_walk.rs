@@ -215,7 +215,7 @@ impl Walk {
 
     fn trouble(&self) {
         let mut way = self.way();
-        let verb = way.rng.pick(&["LOGIN", "SELECT", "MOVE", "MOVE", "STORE", "COPY", "EXPUNGE"]);
+        let verb = way.rng.pick(&["LOGIN", "SELECT", "FETCH", "MOVE", "MOVE", "STORE", "COPY", "EXPUNGE"]);
         let mut kinds = vec![Trouble::Lost, Trouble::DoneUnheard, Trouble::StillAt];
         if self.refusals {
             kinds.push(Trouble::No);

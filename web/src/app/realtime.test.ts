@@ -184,6 +184,14 @@ describe("what the stream says changed", () => {
     expect(readKeys()).toContain("messages");
     expect(reads().every(([, how]) => how === "none")).toBe(true);
   });
+  it("an Undo with nothing left to take back is offered no more, and nothing is read for it", async () => {
+    await open();
+    const { offerUndo, undoFloat } = await import("../features/mailbox/offers");
+    offerUndo("Archived", "command:1");
+    await send("undo-gone", { group: "command:1" });
+    expect(undoFloat.shown.get()).toBeNull();
+    expect(reads()).toEqual([]);
+  });
   it("the outbox and to-dos each read their own again", async () => {
     await open();
     await send("outbox");

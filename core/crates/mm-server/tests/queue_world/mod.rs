@@ -19,6 +19,7 @@ use mm_mailbox::commands::{CommandParts, MailCommands, TakenBack};
 use mm_mailbox::destination::Provider;
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait, on_gate};
 use mm_mailbox::ingest::Ingest;
+use mm_mailbox::marks::By;
 use mm_mailbox::ports::{FolderSyncs, MailSession, Opened, SessionError};
 use mm_mailbox::read_back::ReadsBack;
 use mm_mailbox::reversal::Reversals;
@@ -102,6 +103,11 @@ pub enum Doing {
         add: bool,
         flags: Vec<String>,
     },
+    Expunge {
+        account: String,
+        folder: String,
+        uids: Vec<u32>,
+    },
     /// A COPY under way: what it had read as it began, put where it goes as it ends.
     Put {
         account: String,
@@ -154,6 +160,11 @@ impl Mail {
                         continue;
                     };
                     landed.push((*uid, self.land(account, to, msg)));
+                }
+            }
+            Doing::Expunge { account, folder, uids } => {
+                if let Some(held) = self.mailbox(account, folder) {
+                    held.held.retain(|uid, m| !(uids.contains(uid) && m.flags.contains("\\Deleted")));
                 }
             }
             Doing::Put { account, to, read } => {
@@ -439,6 +450,7 @@ impl MailServer for Session {
     }
 
     fn flags(&mut self, uids: &[u32]) -> Result<BTreeMap<u32, Vec<String>>, ServerError> {
+        self.answered("FETCH", format!("FETCH {uids:?} in {}", self.folder()))?;
         Ok(self.each(uids, |uid, m| (uid, m.flags.iter().cloned().collect())).into_iter().collect())
     }
 
@@ -488,16 +500,13 @@ impl MailServer for Session {
     }
 
     fn expunge(&mut self, uids: &[u32]) -> Result<(), ServerError> {
-        let folder = self.folder();
-        self.answered("EXPUNGE", format!("EXPUNGE {uids:?} in {folder}"))?;
-        let mut mail = self.server.mail();
-        if !mail.offers.contains("UIDPLUS") {
-            return Err(ServerError::Refused("error"));
+        let (account, folder) = (self.account.clone(), self.folder());
+        let said = format!("EXPUNGE {uids:?} in {folder}");
+        if !self.server.offers("UIDPLUS") {
+            // Nothing there expunges one message alone.
+            return self.answered("EXPUNGE", said).and(Err(ServerError::Refused("error")));
         }
-        if let Some(held) = mail.mailbox(&self.account, &folder) {
-            held.held.retain(|uid, m| !(uids.contains(uid) && m.flags.contains("\\Deleted")));
-        }
-        Ok(())
+        self.doing("EXPUNGE", said, &Doing::Expunge { account, folder, uids: uids.to_vec() }).map(drop)
     }
 
     fn append(&mut self, _: &str, _: &[u8], _: &[&str], _: Option<&str>) -> Result<Option<u32>, ServerError> {
@@ -844,7 +853,12 @@ impl World {
 
     /// The message at `pk` marked as a person marks it: accepted, its try to come.
     pub fn marks(&self, pk: i64, flag: &str, on: bool) -> Option<Accepted> {
-        command_ports::write(&*self.database, |tx| self.commands.accept_flags_within(tx, pk, &[(flag, on)])).unwrap()
+        self.marks_by(By::Request, pk, flag, on)
+    }
+
+    pub fn marks_by(&self, by: By, pk: i64, flag: &str, on: bool) -> Option<Accepted> {
+        command_ports::write(&*self.database, |tx| self.commands.accept_flags_within(tx, pk, &[(flag, on)], by))
+            .unwrap()
     }
 
     pub fn mark(&self, words: &str, flag: &str, on: bool) -> Accepted {

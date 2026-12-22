@@ -954,7 +954,7 @@ final class ListKeysTests: XCTestCase {
                         // server has taken it, and the list read again.
                         let then = app.mailbox.leaving([first])
                         listed.take(rows[0].key)
-                        then(.took(undoable: true))
+                        then(.took(undoGroup: "command:1"))
                         app.mailbox.readAgain()
                     }
                 }

@@ -30,6 +30,11 @@ def inbox(app):
     return [copy_of(row) for row in app.folder(w.ADA)]
 
 
+def undo_gone(filed):
+    """The event that says nothing is left to take back of what a command, by its answer, did."""
+    return ["event: undo-gone", f'data: {{"group": "{filed.json["undo_group"]}"}}']
+
+
 def in_tray(app):
     return [(i["op"], i["state"], i["error"]) for i in app.get("/api/pending").json["items"]]
 
@@ -67,11 +72,13 @@ def test_a_move_the_server_refuses_after_its_answer_is_listed_again_told_and_lef
     copy = world.copy(RECEIPT)
     world.server.fail("UID MOVE", user=w.ADA)
     world.server.fail("UID COPY", user=w.ADA)
-    assert app.file("archive", copy).status == 200
+    filed = app.file("archive", copy)
+    assert filed.status == 200
     app.settle()
-    # The clients read it all again, and say the server refused the archive.
+    # The clients read it all again, say the server refused the archive, and offer its Undo no more.
     assert s.event().split("\n")[1:] == ["event: commands-changed",
                                           'data: {"given_back": {"op": "archive", "why": "refused"}}']
+    assert s.event().split("\n")[1:] == undo_gone(filed)
     s.close()
     assert server_boxes(world, RECEIPT) == [(w.ADA, "INBOX")]
     assert copy in inbox(app), "listed where it was"
@@ -101,16 +108,17 @@ def test_marked_rows_with_no_folder_to_go_to_are_listed_again_told_once_and_leav
     s.frame()
     since = world.mark()
     rows = [world.copy(name) for name in names]
-    said = app.file("archive", *rows).json
-    assert (said["count"], said["failed"]) == (3, 0)
+    filed = app.file("archive", *rows)
+    assert (filed.json["count"], filed.json["failed"]) == (3, 0)
     app.settle()
     assert app.undo().json == problems.not_found(empty=True)
     app.command("mute", world.copy("ada-inbox-04-ci.eml"))            # an event of its own, after whatever they told
     told = []
-    while (frame := s.event().split("\n")[1:])[0] == "event: commands-changed":
+    while (frame := s.event().split("\n")[1:])[0] != "event: mute":
         told.append(frame)
     s.close()
-    assert told == [["event: commands-changed", 'data: {"given_back": {"op": "archive", "why": "no_folder"}}']]
+    assert told == [["event: commands-changed", 'data: {"given_back": {"op": "archive", "why": "no_folder"}}'],
+                    undo_gone(filed)]
     assert [c["command"] for c in world.server.commands[since:] if c["command"] == "LIST"] == ["LIST"]
     assert [server_boxes(world, name) for name in names] == [[(w.ADA, "INBOX")]] * 3
     listed = inbox(app)

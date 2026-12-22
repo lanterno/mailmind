@@ -998,6 +998,22 @@ final class OpenedMessageVerbsTests: XCTestCase {
         XCTAssertEqual(world.mailbox.marked, [again], "chosen in its row")
     }
 
+    /// Its mail server refused a verb after the answer: with its Undo goes what that would have opened again, so the
+    /// Undo of what was done before it leaves the pane where it is.
+    func testARefusedVerbLeavesNothingForTheUndoBeforeItToOpen() async throws {
+        let world = await world(Self.server())
+        await inbox(world.app)
+        world.mailbox.chose([try XCTUnwrap(world.app.list?.row(at: 0))])
+        await world.mailbox.fileNow(.archive)
+        await world.mailbox.fileNow(.trash)
+        XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[2]), "it moved on twice")
+        world.app.heard(CoreEvent(id: "1", name: "undo-gone", data: #"{"group": "command:2"}"#))
+        await world.mailbox.undoNow(Undoable(name: "Archive", group: "command:1"))
+        XCTAssertEqual(world.mailbox.toast?.text, "Archived undone")
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(world.app.selection.copy, MailCopy(Self.rows[2]))
+    }
+
     /// A row filed leaves the list and the reader moves on at the click, while the server is still asking the mail
     /// server: its answer brings the words and the Undo, which opens the message again. A no brings the row back
     /// and the reader to it, unless a person has opened something else meanwhile.
@@ -1021,7 +1037,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         XCTAssertNil(world.mailbox.toast?.undo, "nothing to undo is offered before the server says so")
         gate.open()
         await waiting(for: "the answer said") { world.mailbox.toast?.undo != nil }
-        XCTAssertEqual(world.mailbox.reopens, MailCopy(Self.rows[0]), "its Undo opens it again")
+        XCTAssertEqual(world.mailbox.reopens?.message, MailCopy(Self.rows[0]), "its Undo opens it again")
         // This test's server lists what it always did, so the row is back once the list is read again.
         await waiting(for: "the list read again") { list.total == 5 }
         XCTAssertTrue(list.leaving.isEmpty)
@@ -1073,7 +1089,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         gate.open()
         await snoozing.value
         XCTAssertNotNil(world.mailbox.toast?.undo)
-        XCTAssertEqual(world.mailbox.reopens, MailCopy(Self.rows[0]), "its Undo opens it again")
+        XCTAssertEqual(world.mailbox.reopens?.message, MailCopy(Self.rows[0]), "its Undo opens it again")
         // This test's server lists what it always did, so the row is back once the list is read again.
         await waiting(for: "the list read again") { list.total == 5 }
 
@@ -1686,7 +1702,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         await world.mailbox.markOpenedRead(MailCopy(row), profile: "full")
         XCTAssertEqual(world.app.list?.row(at: 0)?.unread, false, "its row is read in the list at once")
         XCTAssertFalse(Marks(world.mailbox.shownRows).unread, "the Message menu offers Mark as Unread")
-        XCTAssertEqual(server.commands, [.flag(flag: .seen, on: true, rows: [MailCopy(row).alone])])
+        XCTAssertEqual(server.commands, [.opened(rows: [MailCopy(row).alone])])
         await waiting(for: "the list and the counts read again") {
             server.listReads > lists && server.asked(API.Get.Folders.path).count > counts
         }
@@ -1730,7 +1746,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
                                                       sentTo: [], sentToMore: 0,
                                                       snippet: "", subject: "Re: The engine's notes", uid: 2,
                                                       when: ""))
-        XCTAssertEqual(server.commands, [.flag(flag: .seen, on: true, rows: [MailCopy(row).alone])])
+        XCTAssertEqual(server.commands, [.opened(rows: [MailCopy(row).alone])])
         await waiting(for: "the list read again") { server.listReads > lists }
     }
 

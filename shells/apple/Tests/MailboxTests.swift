@@ -912,6 +912,64 @@ final class MailboxVerbsTests: XCTestCase {
         XCTAssertFalse(undo.canUndo)
     }
 
+    /// What the core says has nothing left to take back is offered no more, whichever app saw to it: its Undo goes from
+    /// the toast and from Edit ▸ Undo, and the others stay there.
+    func testAnUndoWithNothingLeftToTakeBackIsOfferedNoMore() async throws {
+        let server = Fixture.server(grouped: false)
+        let app = await opened(server), mailbox = app.mailbox, undo = UndoManager()
+        undo.groupsByEvent = false
+        mailbox.undoManager = undo
+        for verb in [FilingVerb.archive, .trash, .junk] {
+            undo.beginUndoGrouping()
+            await mailbox.fileNow(verb, rows: [try XCTUnwrap(app.list?.row(at: 0))])
+            undo.endUndoGrouping()
+        }
+        app.heard(CoreEvent(id: "1", name: "undo-gone", data: #"{"group": "command:2"}"#))
+        XCTAssertEqual(mailbox.toast?.undo?.group, "command:3", "the last still stands")
+        app.heard(CoreEvent(id: "2", name: "undo-gone", data: #"{"group": "command:3"}"#))
+        XCTAssertNil(mailbox.toast?.undo)
+        XCTAssertEqual(undo.undoActionName, "Archive")
+        mailbox.undo()
+        await until { server.commands.count == 4 }
+        XCTAssertEqual(server.commands.last, .undo(group: "command:1"))
+        XCTAssertFalse(undo.canUndo)
+    }
+
+    /// Each window has an undo manager of its own: an Undo goes from the one it was put on, whichever window came
+    /// since.
+    func testAnUndoGoesFromTheMenuOfTheWindowItWasDoneIn() async throws {
+        let server = Fixture.server(grouped: false)
+        let app = await opened(server), mailbox = app.mailbox, undo = UndoManager()
+        undo.groupsByEvent = false
+        mailbox.undoManager = undo
+        undo.beginUndoGrouping()
+        await mailbox.fileNow(.archive, rows: [try XCTUnwrap(app.list?.row(at: 0))])
+        undo.endUndoGrouping()
+        let next = UndoManager()
+        mailbox.undoManager = next
+        app.heard(CoreEvent(id: "1", name: "undo-gone", data: #"{"group": "command:1"}"#))
+        XCTAssertFalse(undo.canUndo)
+        XCTAssertTrue(mailbox.offered.isEmpty)
+        withExtendedLifetime(next) {}
+    }
+
+    /// A mail server may refuse a filing before the core's answer to it was read: its Undo is never offered then.
+    func testAnUndoGoneBeforeItsAnswerIsReadIsNeverOffered() async throws {
+        let server = Fixture.server(grouped: false), gate = Gate()
+        let app = await opened(server), mailbox = app.mailbox
+        server.runs { command in
+            await gate.passes()
+            return FakeCore.wentWell(command)
+        }
+        mailbox.file(.archive, rows: [try XCTUnwrap(app.list?.row(at: 0))])
+        await until { !server.commands.isEmpty }
+        app.heard(CoreEvent(id: "1", name: "undo-gone", data: #"{"group": "command:1"}"#))
+        gate.open()
+        await until { !mailbox.isAnswering && mailbox.toast != nil }
+        XCTAssertEqual(mailbox.toast?.text, "Archived")
+        XCTAssertNil(mailbox.toast?.undo)
+    }
+
     /// A cleanup undone from the toast floods the Inbox again: Curate, open, reads its senders again once the Undo
     /// lands, rather than go on saying no sender is flooding you until it is opened again. Closed, it reads nothing:
     /// it reads them as it opens.

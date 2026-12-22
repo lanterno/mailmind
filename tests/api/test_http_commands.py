@@ -303,7 +303,8 @@ def test_a_command_it_doesnt_know_or_that_lacks_a_part_is_a_bad_request(app, wor
 
 @pytest.mark.parametrize("command", [
     {"command": "file", "verb": "archive"}, {"command": "move", "to": "Archive"},
-    {"command": "flag", "flag": "seen", "on": True}, {"command": "snooze", "when": {"preset": "tomorrow"}},
+    {"command": "flag", "flag": "seen", "on": True}, {"command": "opened"},
+    {"command": "snooze", "when": {"preset": "tomorrow"}},
     {"command": "unsnooze"}, {"command": "mute"}, {"command": "unmute"}, {"command": "reply_later", "on": True},
     {"command": "dismiss_follow_up"},
 ], ids=lambda command: command["command"])
@@ -326,8 +327,9 @@ def test_read_only_no_command_reaches_a_server_and_what_is_kept_here_alone_goes_
     app.env["MAILMIND_PROFILE"] = "read-only"
     answer_due(app, world, BEA)                                                     # and the server starts read-only
     since, row = world.mark(), world.whole(LUNCH[1])
-    for refused in (app.file("archive", row), app.move("Archive", row), app.flag("seen", row), app.command("mute", row),
-                    app.snooze(row, preset="tomorrow"), app.undo(), app.command("retry_change", id=1)):
+    for refused in (app.file("archive", row), app.move("Archive", row), app.flag("seen", row),
+                    app.command("opened", row), app.command("mute", row), app.snooze(row, preset="tomorrow"),
+                    app.undo(), app.command("retry_change", id=1)):
         assert (refused.status, refused.json) == (409, problems.read_only())
     for command, name, listed in (("unsnooze", SCAM, "snoozed"), ("unmute", CI, "muted"),
                                   ("dismiss_follow_up", BEA, "waiting")):

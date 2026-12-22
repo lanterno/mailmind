@@ -43,6 +43,7 @@ def calls(named=NOWHERE, account=w.ADA, said="Archive", *, view=1, group=None, r
         {"command": "file", "verb": "archive", "rows": rows},
         {"command": "move", "to": said, "rows": rows},
         {"command": "flag", "flag": "seen", "on": True, "rows": rows},
+        {"command": "opened", "rows": rows},
         {"command": "snooze", "when": {"until": said}, "rows": rows},
         {"command": "snooze", "when": {"preset": "tomorrow"}, "rows": rows},
         {"command": "unsnooze", "rows": rows},
