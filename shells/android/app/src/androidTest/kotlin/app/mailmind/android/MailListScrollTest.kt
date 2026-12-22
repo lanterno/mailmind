@@ -26,9 +26,9 @@ class MailListScrollTest {
     @Test
     fun theListOpensAndScrollsToItsFarEnd() {
         compose.onNodeWithText("Try demo").performClick()
-        // The activity's own model: the provider hands back the one the screen draws.
+        // The activity's own model: the provider hands back the one whose list the screen draws.
         val activity = compose.activity
-        val model = compose.runOnUiThread { ViewModelProvider(activity)[MailListModel::class.java] }
+        val model = compose.runOnUiThread { ViewModelProvider(activity)[DemoModel::class.java].list }
 
         // A first launch makes the mailbox before the list opens, at whatever speed the device's disk has.
         waitForRow(model, 0, FIRST_LAUNCH_MILLIS)
