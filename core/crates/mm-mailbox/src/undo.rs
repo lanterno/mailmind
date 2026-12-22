@@ -171,6 +171,13 @@ pub fn forget(tx: &dyn Tx, id: i64) -> Result<Option<String>, Fault> {
     Ok(None)
 }
 
+/// Tell the clients that this group, if any, has nothing left to take back, so that none offers its Undo any more.
+pub fn tell_gone(events: &dyn Events, group: Option<String>) {
+    if let Some(group) = group {
+        events.publish(MailboxEvent::Page { topic: Topic::UndoGone, data: json!({"group": group}) });
+    }
+}
+
 /// The use case: Undo's button, and its count.
 #[derive(Debug)]
 pub struct Undo {
@@ -300,6 +307,9 @@ impl Undo {
             });
         }
         self.events.publish(MailboxEvent::Page { topic: Topic::UndoDone, data: json!({}) });
+        if failed == 0 {
+            tell_gone(&*self.events, taken.group.clone());
+        }
         let label = taken.entry.get("label").and_then(Value::as_str).map(str::to_owned);
         Ok(Undone { label, reversed, failed, waiting_for_full_run: stopped.refused })
     }

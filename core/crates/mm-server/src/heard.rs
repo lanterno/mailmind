@@ -9,7 +9,7 @@ use mm_kernel::events::{Events as _, Topic};
 use mm_kernel::log;
 use mm_mailbox::folders::Folders;
 use mm_mailbox::stats::LiveStats;
-use mm_mailbox::sync_ports::MailboxEvent;
+use mm_mailbox::sync_ports::{GivenBack, MailboxEvent};
 use serde_json::json;
 
 use crate::events::Hub;
@@ -38,9 +38,10 @@ impl mm_mailbox::sync_ports::Events for Heard {
                 self.hub.publish(Topic::CommandsChanged, json!({}));
             }
             // A change won't happen, and its message is back: the clients say so, in the tray's words for why.
-            MailboxEvent::Restored { kind, why, .. } => {
+            MailboxEvent::Restored { given_back, .. } => {
                 self.stats.invalidate();
-                self.hub.publish(Topic::CommandsChanged, json!({"given_back": {"op": kind, "why": why}}));
+                let said = given_back.map(|GivenBack { kind, why }| json!({"given_back": {"op": kind, "why": why}}));
+                self.hub.publish(Topic::CommandsChanged, said.unwrap_or_else(|| json!({})));
             }
             MailboxEvent::Page { topic, data } => {
                 if topic == Topic::UndoDone {

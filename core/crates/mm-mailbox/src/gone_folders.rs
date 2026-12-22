@@ -18,10 +18,11 @@ use serde_json::json;
 
 use crate::command;
 use crate::command_ports::{self, CommandStore};
-use crate::commands::MailCommands;
+use crate::commands::{self, MailCommands};
 use crate::folders::ForgetsFolders;
 use crate::stats::LiveStats;
 use crate::sync_ports::{Events, MailboxEvent};
+use crate::undo;
 
 const TAG: &str = "folders";
 
@@ -52,17 +53,20 @@ impl ForgetsFolders for GoneFolders {
         let now = self.clock.now().micros().div_euclid(1_000_000);
         let why = command::FOLDER_GONE;
         let (given_back, forgotten) = command_ports::write(&*self.store, |tx| {
-            let queued = tx.queued_for_folder(account, folder)?;
-            for row in &queued {
-                MailCommands::restore(tx, row.id, why)?;
+            let mut given_back = Vec::new();
+            for row in tx.queued_for_folder(account, folder)? {
+                let undo_gone = MailCommands::restore(tx, row.id, why)?;
+                given_back.push((row, undo_gone));
             }
-            Ok((queued, tx.forget_folder(account, folder, now)?))
+            Ok((given_back, tx.forget_folder(account, folder, now)?))
         })?;
         self.stats.invalidate();
-        for row in &given_back {
-            self.events.publish(crate::commands::given_back(row, why));
+        let changed = forgotten > 0 || !given_back.is_empty();
+        for (row, undo_gone) in given_back {
+            self.events.publish(commands::given_back(&row, why));
+            undo::tell_gone(&*self.events, undo_gone);
         }
-        if forgotten > 0 || !given_back.is_empty() {
+        if changed {
             let data = json!({"account": account, "folder": folder, "pruned": forgotten});
             self.events.publish(MailboxEvent::Page { topic: Topic::Reconcile, data });
         }

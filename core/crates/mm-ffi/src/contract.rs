@@ -232,6 +232,10 @@ pub enum Command {
         on: bool,
         rows: Vec<RowName>,
     },
+    /// The rows' own messages were opened, so they are read: the shell says so by itself, and nobody asked.
+    Opened {
+        rows: Vec<RowName>,
+    },
     Snooze {
         rows: Vec<RowName>,
         when: SnoozeWhen,

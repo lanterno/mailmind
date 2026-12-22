@@ -46,12 +46,15 @@
   landed, finds nothing at its UID and is lost.
 - A connection failure is a `ServerError::Unreachable`: the worker has the command (`Outcome::Queued`). A refusal that
   someone waits for (`Outcome::wont_happen`: `refused`, `no_folder` or a removed account) leaves nothing behind: they
-  hear of it, the message is as it was, and the undo entry and the row go. Where nobody is waiting, on the worker and
-  in a try after its answer, a refusal, a give-up or a removed account puts the row in `error`, for the tray, gives the
+  hear of it, the message is as it was, and the undo entry and the row go. Where nobody is waiting, on the worker and in
+  a try after its answer, a refusal, a give-up or a removed account puts the row in `error`, for the tray, gives the
   message back (`restore`), takes the move's undo entry off, since its asker is told it never happened, and publishes
-  `MailboxEvent::Restored`, saying the change's kind and why. A `no_folder` in a try after its answer
-  leaves nothing in the tray, as no Retry would find a folder: once one of a request's moves meets it, the rest of that
-  account's are given back with no server asked (`MailCommands::forgo`), and the one event is all that is told.
+  `MailboxEvent::Restored`, saying the change's kind and why (`MailCommands::give_up`). A mark nobody asked for
+  (`marks::By::Itself`: a message opened is read, mail that comes to a muted conversation is, one woken is unread, and a
+  filter marks what it was made for) is given back with nothing said but that mail changed, and nothing kept for the
+  tray. A `no_folder` in a try after its answer leaves nothing in the tray, as no Retry would find a folder: once one of
+  a request's moves meets it, the rest of that account's are given back with no server asked (`MailCommands::forgo`),
+  and the one event is all that is told.
 - Undo of a move not yet applied gives it back too, and so does a Discard, of a mark as well. One a try may have reached
   the server with (`begun`, its answer lost) is put back there first (`commands/taking_back.rs`,
   `ServerOps::bring_back`): moved back if it moved, or its original's `\Deleted` taken off and the try's copy removed if
@@ -298,13 +301,14 @@
   stack as a smaller group, and the answer counts both (`count`, `failed`). When none went back it is a
   `Kind::Conflict`, or the 502 "couldn’t undo" where a server couldn't be asked, and with nothing to undo a
   `Kind::NotFound` (`empty`). A reversal reports a server NO as not reversed (`MailCommands::take_back`,
-  `ServerOps::move_back_many`), never as done. What goes back on the stack stands where it stood, as old as it was, with
-  what was pushed under its group meanwhile beside it (`undo::give_back`), and one that panics stops no other. A
-  read-only process refuses one that would ask a server (`READ_ONLY`, in
-  `Reversals` and `Muting::reverse`) before it is tried: an entry goes back on the stack and the answer is the read-only
-  409, and a group keeps those members on the stack and answers the 409 only when none of it went back. A group that
-  partly went back says how many of its members wait for a full run (`waiting_for_full_run`), so the clients say so
-  rather than to undo again.
+  `ServerOps::move_back_many`), never as done. A group with nothing left to take back, by an Undo of all of it, a
+  refusal or a Discard, is told to every client (`undo-gone`), and none offers its Undo any more. What goes back on the
+  stack stands where it stood, as old as it was, with what was pushed under its group meanwhile beside it
+  (`undo::give_back`), and one that panics stops no other. A read-only process refuses one that would ask a server
+  (`READ_ONLY`, in `Reversals` and `Muting::reverse`) before it is tried: an entry goes back on the stack and the answer
+  is the read-only 409, and a group keeps those members on the stack and answers the 409 only when none of it went back.
+  A group that partly went back says how many of its members wait for a full run (`waiting_for_full_run`), so the
+  clients say so rather than to undo again.
 - A sweep caps itself at 500 a run (`sweeping::SWEEP_MAX`), since a click waits on its Undo.
 - A kind of entry may go back a run at a time: `Reverser::together` names it and `reverse_together` takes them,
   and a group's children of that kind on one account, newest first, go to its reverser at

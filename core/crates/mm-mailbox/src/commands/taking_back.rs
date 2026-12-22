@@ -75,7 +75,8 @@ impl MailCommands {
             }
             return Ok(None);
         };
-        let followed = command_ports::write(&*self.store, |tx| self.came_back(tx, &row, &back))?;
+        let (followed, undo_gone) = command_ports::write(&*self.store, |tx| self.came_back(tx, &row, &back))?;
+        undo::tell_gone(&*self.events, undo_gone);
         self.kick();
         Ok(Some(TakenBack { to_read: back.had_left || !followed, row }))
     }
@@ -89,9 +90,9 @@ impl MailCommands {
 
     /// The change `row` is as if it was never asked: its message is listed again, or has the marks it had.
     fn cancel(&self, row: Command) -> Result<TakenBack, Fault> {
-        let to_read = command_ports::write(&*self.store, |tx| {
+        let (to_read, undo_gone) = command_ports::write(&*self.store, |tx| {
             // A newer mark may have taken its place meanwhile, or some of its flags.
-            let Some(now) = tx.command(row.id)? else { return Ok(false) };
+            let Some(now) = tx.command(row.id)? else { return Ok((false, None)) };
             let listed = if now.state == "error" {
                 // It was given back then, and its message may have been marked or filed again since.
                 true
@@ -101,16 +102,17 @@ impl MailCommands {
             } else {
                 tx.restore_pending(now.id)? > 0
             };
-            undo::forget(tx, now.id)?;
+            let undo_gone = undo::forget(tx, now.id)?;
             tx.cancel_unapplied(now.id)?;
-            Ok(!listed)
+            Ok((!listed, undo_gone))
         })?;
+        undo::tell_gone(&*self.events, undo_gone);
         Ok(TakenBack { row, to_read })
     }
 
     /// The message of the move `row` is where it was, and so are its rows here and its marks still to come: whether a
-    /// row of it is listed there.
-    fn came_back(&self, tx: &dyn Tx, row: &Command, back: &Back) -> Result<bool, Fault> {
+    /// row of it is listed there, and the undo group that has nothing left without it (`undo::forget`).
+    fn came_back(&self, tx: &dyn Tx, row: &Command, back: &Back) -> Result<(bool, Option<String>), Fault> {
         let mut rows = tx.pending_removal_pks(row.id)?;
         if let Some(from) = &back.from {
             rows.extend(tx.pk_at(&row.account, &from.folder, from.uid)?);
@@ -125,10 +127,10 @@ impl MailCommands {
         if row.applied {
             // What counts a person's week leaves it out from now on.
             tx.mark_reversed(row.id)?;
-        } else {
-            undo::forget(tx, row.id)?;
-            tx.cancel_unapplied(row.id)?;
+            return Ok((followed, None));
         }
-        Ok(followed)
+        let undo_gone = undo::forget(tx, row.id)?;
+        tx.cancel_unapplied(row.id)?;
+        Ok((followed, undo_gone))
     }
 }

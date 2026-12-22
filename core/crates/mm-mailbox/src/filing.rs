@@ -20,6 +20,7 @@ use crate::command_ports::{self, Tx};
 use crate::commands::{MailCommands, TakenBack, Told};
 use crate::folders::Folders;
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
+use crate::marks::By;
 use crate::read_back::ReadsBack;
 use crate::stats::LiveStats;
 use crate::sync_ports::{Events, MailboxEvent};
@@ -282,6 +283,15 @@ impl Filing {
     /// takes each message of it in its folder that stands in the way, and the other way round the row's own message
     /// alone, or where that has gone the latest the conversation has there.
     pub fn flag_rows(&self, flag: &str, on: bool, rows: &[RowName]) -> Result<(Filed, Accepting), Failure> {
+        self.mark_rows(flag, on, rows, By::Request)
+    }
+
+    /// The rows were opened, so they read as read, as `flag_rows` marks them: by itself, as nobody asked for it.
+    pub fn opened_rows(&self, rows: &[RowName]) -> Result<(Filed, Accepting), Failure> {
+        self.mark_rows("seen", true, rows, By::Itself)
+    }
+
+    fn mark_rows(&self, flag: &str, on: bool, rows: &[RowName], by: By) -> Result<(Filed, Accepting), Failure> {
         let every = on == (flag == "seen");
         let asks = |tx: &dyn Tx, row: &RowName| {
             let Some(pks) = Self::stands_for(tx, row)? else { return Ok(None) };
@@ -301,7 +311,7 @@ impl Filing {
             Ok(Some(asked))
         };
         let accepted = command_ports::write(self.commands.store(), |tx| {
-            Self::accept_rows(tx, rows, asks, |pk| self.commands.accept_flags_within(tx, pk, &[(flag, on)]))
+            Self::accept_rows(tx, rows, asks, |pk| self.commands.accept_flags_within(tx, pk, &[(flag, on)], by))
         })?;
         // Its lists show it from now on, and the counts with them.
         self.stats.invalidate();

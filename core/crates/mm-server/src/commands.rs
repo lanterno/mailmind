@@ -47,11 +47,8 @@ fn carried_out(app: &App, command: Command, group: &str) -> Result<CommandDone, 
             filed(app, filing.file_rows(verb.word(), &rows, group)?, group)
         }
         Command::Move { to, rows } => filed(app, filing.move_rows(&to, &rows, group)?, group),
-        Command::Flag { flag, on, rows } => {
-            let marked = filed(app, filing.flag_rows(flag.word(), on, &rows)?, group);
-            // They are where they were.
-            CommandDone { filed: Vec::new(), ..marked }
-        }
+        Command::Flag { flag, on, rows } => marked(filed(app, filing.flag_rows(flag.word(), on, &rows)?, group)),
+        Command::Opened { rows } => marked(filed(app, filing.opened_rows(&rows)?, group)),
         Command::Snooze { rows, when } => {
             let asked = match &when {
                 SnoozeWhen::Preset(preset) => Wakes::Preset(preset.word()),
@@ -104,6 +101,11 @@ fn filed(app: &App, (filed, accepting): (Filed, Accepting), group: &str) -> Comm
         undo_group: filed.undoable.then(|| group.to_owned()),
         ..CommandDone::default()
     }
+}
+
+/// What a mark came to: its messages are where they were.
+fn marked(done: CommandDone) -> CommandDone {
+    CommandDone { filed: Vec::new(), ..done }
 }
 
 /// The tries at changes accepted, once their answer has gone, as work the request set going: the clients hear what

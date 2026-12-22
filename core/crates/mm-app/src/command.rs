@@ -116,6 +116,9 @@ pub enum Command {
     /// none of it is unread, and as starred when any of it is, so marking one read, or taking its star off, takes each
     /// message of it in the row's folder that stands in the way, and the other way round the row's own message alone.
     Flag { flag: MailFlag, on: bool, rows: Vec<RowName> },
+    /// The rows' own messages were opened, so they are read. A shell says so by itself, and marks them as `flag` would,
+    /// but nobody asked: one its server won't have marked is as it was, with nothing said and nothing in the tray.
+    Opened { rows: Vec<RowName> },
     /// Hide the rows until they wake: a conversation's row takes all of it, in every folder.
     Snooze { rows: Vec<RowName>, when: SnoozeWhen },
     /// Wake snoozed rows now.
@@ -156,6 +159,7 @@ impl Command {
             Command::File { .. } => "file",
             Command::Move { .. } => "move",
             Command::Flag { .. } => "flag",
+            Command::Opened { .. } => "opened",
             Command::Snooze { .. } => "snooze",
             Command::Unsnooze { .. } => "unsnooze",
             Command::Mute { .. } => "mute",
@@ -174,6 +178,7 @@ impl Command {
             Command::File { rows, .. }
             | Command::Move { rows, .. }
             | Command::Flag { rows, .. }
+            | Command::Opened { rows }
             | Command::Snooze { rows, .. }
             | Command::Unsnooze { rows }
             | Command::Mute { rows }

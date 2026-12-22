@@ -52,20 +52,16 @@ impl MailCommands {
         let ran = on_gate_yielding(&*self.gates, &row.account, priority, wait, first, || {
             self.conclude(row, told, self.try_now(row.id, Some(Self::TRY_TIMEOUT)))
         });
-        let outcome = match ran {
-            Ok(came_to) => came_to?,
+        match ran {
+            Ok(came_to) => came_to,
             Err(refused) => {
                 command_ports::write(&*self.store, |tx| tx.put_back(row.id, 0))?;
-                return match refused {
+                match refused {
                     Refused::Busy => Ok(Outcome::Queued),
                     Refused::Nested => Err(Fault::new("NestedGate")),
-                };
+                }
             }
-        };
-        if told == Told::Later && outcome.wont_happen() {
-            self.tell_refused(row, command::why_given_up(outcome));
         }
-        Ok(outcome)
     }
 
     /// What a person's try at `row` came to, written on the gate: a change that didn't reach its server goes back to
@@ -74,14 +70,11 @@ impl MailCommands {
         let left_to_the_worker = |due: i64| command_ports::write(&*self.store, |tx| tx.put_back(row.id, due));
         match tried {
             Ok(outcome) if outcome.wont_happen() => {
-                command_ports::write(&*self.store, |tx| {
+                match told {
+                    Told::Now => drop(command_ports::write(&*self.store, |tx| Self::forget(tx, row.id))?),
                     // No Retry finds a folder the account hasn't, so that one leaves nothing in the tray either.
-                    if told == Told::Now || outcome == Outcome::NoFolder {
-                        Self::forget(tx, row.id)
-                    } else {
-                        Self::restore(tx, row.id, command::why_given_up(outcome))
-                    }
-                })?;
+                    Told::Later => self.give_up(row, command::why_given_up(outcome), outcome != Outcome::NoFolder)?,
+                }
                 Ok(outcome)
             }
             Ok(Outcome::Queued) => left_to_the_worker(0).map(|()| Outcome::Queued),
@@ -277,50 +270,67 @@ impl MailCommands {
 
     // ── a change that won't happen ──
 
-    /// A move another of the same verb on its account found had nowhere to go (`Outcome::NoFolder`), and said so:
-    /// forgotten as that one was, with no server asked and nothing more told.
-    pub fn forgo(&self, accepted: &Accepted) -> Result<(), Fault> {
-        let Some(row) = &accepted.claimed else { return Ok(()) };
-        command_ports::write(&*self.store, |tx| Self::forget(tx, row.id))
-    }
-
-    /// The change `id` won't happen, and whoever asked hears so now: as if it was never asked.
-    fn forget(tx: &dyn Tx, id: i64) -> Result<(), Fault> {
-        Self::give_back(tx, id)?;
-        tx.cancel_unapplied(id).map(drop)
-    }
-
-    /// The change `id` won't happen, and no one is waiting to hear: to error, for the tray, its message as the server
-    /// has it.
-    pub(crate) fn restore(tx: &dyn Tx, id: i64, why: &str) -> Result<(), Fault> {
-        if let Some(row) = Self::give_back(tx, id)? {
-            tx.attempt_failed(id, true, row.attempts + 1, 0, why)?;
-        }
-        Ok(())
-    }
-
-    /// The change `id` won't happen: a move's message is listed again, with nothing for an Undo to reverse, and a
-    /// mark's gets back the flags it had. Its row, as it is now, or None once it is gone.
-    fn give_back(tx: &dyn Tx, id: i64) -> Result<Option<Command>, Fault> {
-        let row = tx.command(id)?;
-        match &row {
-            Some(mark) if mark.is_mark() => Self::show(tx, mark, &mark.was())?,
-            _ => {
-                tx.restore_pending(id)?;
-                undo::forget(tx, id)?;
-            }
-        }
-        Ok(row)
-    }
-
-    /// What was given back, told to the clients and the log.
-    pub(super) fn tell_refused(&self, row: &Command, why: &str) {
+    /// The change `row` won't happen, and why, with no one waiting to hear: given back, `kept` in the tray for a Retry,
+    /// and told to the clients and the log.
+    pub(super) fn give_up(&self, row: &Command, why: &str, kept: bool) -> Result<(), Fault> {
+        let undo_gone = command_ports::write(&*self.store, |tx| {
+            if kept { Self::restore(tx, row.id, why) } else { Self::forget(tx, row.id) }
+        })?;
         self.events.publish(given_back(row, why));
+        undo::tell_gone(&*self.events, undo_gone);
         log::warning(
             TAG,
             "#%(id)s won't apply (%(why)s); its message is listed again",
             &[(Field::Id, &row.id.to_string()), (Field::Why, why)],
             None,
         );
+        Ok(())
+    }
+
+    /// A move another of the same verb on its account found had nowhere to go (`Outcome::NoFolder`), and said so:
+    /// forgotten as that one was, with no server asked and nothing more said of it.
+    pub fn forgo(&self, accepted: &Accepted) -> Result<(), Fault> {
+        let Some(row) = &accepted.claimed else { return Ok(()) };
+        let undo_gone = command_ports::write(&*self.store, |tx| Self::forget(tx, row.id))?;
+        undo::tell_gone(&*self.events, undo_gone);
+        Ok(())
+    }
+
+    /// The change `id` won't happen: its message is as the server has it, and it goes to error, for the tray, but for
+    /// one nobody asked for, which no one is to look after. The undo group that has nothing left without it
+    /// (`undo::forget`).
+    pub(crate) fn restore(tx: &dyn Tx, id: i64, why: &str) -> Result<Option<String>, Fault> {
+        let (row, undo_gone) = Self::give_back(tx, id)?;
+        match row {
+            Some(row) if row.is_by_itself() => drop(tx.cancel_unapplied(id)?),
+            Some(row) => tx.attempt_failed(id, true, row.attempts + 1, 0, why)?,
+            None => {}
+        }
+        Ok(undo_gone)
+    }
+
+    /// The change `id` won't happen, and is as if it was never asked. The undo group that has nothing left without it.
+    fn forget(tx: &dyn Tx, id: i64) -> Result<Option<String>, Fault> {
+        let (_, undo_gone) = Self::give_back(tx, id)?;
+        tx.cancel_unapplied(id)?;
+        Ok(undo_gone)
+    }
+
+    /// The change `id` won't happen: a move's message is listed again, with nothing for an Undo to reverse, and a
+    /// mark's gets back the flags it had. Its row, as it is now, or None once it is gone, and the undo group that has
+    /// nothing left without it.
+    fn give_back(tx: &dyn Tx, id: i64) -> Result<(Option<Command>, Option<String>), Fault> {
+        let row = tx.command(id)?;
+        let undo_gone = match &row {
+            Some(mark) if mark.is_mark() => {
+                Self::show(tx, mark, &mark.was())?;
+                None
+            }
+            _ => {
+                tx.restore_pending(id)?;
+                undo::forget(tx, id)?
+            }
+        };
+        Ok((row, undo_gone))
     }
 }

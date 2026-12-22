@@ -93,9 +93,13 @@ its first batch, how the reading of its folder goes (`sync`), what of the mail a
 - Filing, moving and a mark are answered once accepted, and asked of the mail server after; its later no comes as an
   event (`given_back`), and the row is listed again as it was. An Undo is answered once it was carried out, a discard
   once the change is withdrawn ([writes-and-undo.md](writes-and-undo.md)).
+- A message a person opened is read, and a shell says so by itself (`opened`). Nobody asked for the mark, so where it
+  isn't made nothing is said: not by the shell, and no `given_back` comes of it.
 - What a shell offers to take back is the last thing done. An Undo asked for before that has been answered takes back
   that one, and nothing before it where the core said no. One that didn't go, or that left some, is offered again,
-  unless something was done since, whose own Undo stays the one offered.
+  unless something was done since, whose own Undo stays the one offered. The event `undo-gone` names a group with
+  nothing left to take back, whichever client or mail server saw to it, and a shell that offers its Undo does so no
+  more.
 
 ## Step 0: the walking skeleton
 

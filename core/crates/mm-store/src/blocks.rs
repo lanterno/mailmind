@@ -3,6 +3,7 @@
 
 use mm_kernel::seams::Moment;
 use mm_mailbox::command_ports::Tx;
+use mm_mailbox::marks::{self, By};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 
@@ -37,11 +38,12 @@ pub fn push_undo(c: &Connection, entries: &[Value], group: &str, now: Moment) ->
 }
 
 /// Queue `flags` for the server of the message at `pk`, shown on it at once, as the Mailbox queues a person's
-/// (`mm_mailbox::marks::queue`). False where that request was seen before, or there is no such message.
+/// (`mm_mailbox::marks::queue`), though nobody asked for these. False where that request was seen before, or there is
+/// no such message.
 pub fn queue_flags(c: &Connection, pk: i64, flags: &[(&str, bool)], request: &str, at: &str) -> rusqlite::Result<bool> {
     let block = Block(c);
     let queued = match block.message(pk) {
-        Ok(Some(row)) => mm_mailbox::marks::queue(&block, &row, flags, request, at),
+        Ok(Some(row)) => marks::queue(&block, &row, flags, By::Itself, request, at),
         Ok(None) => Ok(None),
         Err(fault) => Err(fault),
     };

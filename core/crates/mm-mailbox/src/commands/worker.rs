@@ -8,29 +8,16 @@ use std::sync::Arc;
 use mm_kernel::errors::Fault;
 use mm_kernel::log::{self, Field};
 
-use super::{MailCommands, TAG, TryFailed, given_back};
+use super::{MailCommands, TAG, TryFailed};
 use crate::command::{self, Command, Outcome};
 use crate::command_ports;
 use crate::gates::{Priority, Refused, Wait, on_gate};
 use crate::sync_ports::MailboxEvent;
 use crate::workers::{self, Kick, Lanes, Queue};
 
-/// What the worker's try at a change came to, as its log and the clients hear it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Worked {
-    Applied,
-    /// The server, or the account, won't have it, and why: its message is listed again.
-    Refused(&'static str),
-    /// The last attempt it is allowed failed, and why: its message is listed again.
-    GaveUp(&'static str),
-    /// An attempt failed, and why: another follows in so many seconds.
-    Failed(&'static str, i64),
-    /// It waits still, or an Undo, a Discard or a newer mark got there first.
-    Nothing,
-}
-
 impl MailCommands {
-    /// One queued command, tried as the worker tries it.
+    /// One queued command, tried as the worker tries it. What became of it is told once it is written, with the gate
+    /// still held.
     pub fn apply_one(&self, id: i64) -> Result<(), Fault> {
         let Some(row) = command_ports::write(&*self.store, |tx| tx.claim(id))? else {
             // Lost the claim: cancelled, or another worker has it.
@@ -39,53 +26,27 @@ impl MailCommands {
         let ran = on_gate(&*self.gates, &row.account, Priority::AfterUser, Wait::Ever, || {
             self.conclude_worked(&row, self.try_now(id, None))
         });
-        let came_to = match ran {
-            Ok(came_to) => came_to?,
-            Err(Refused::Busy) => self.attempt_failed(&row, "Busy")?,
-            Err(Refused::Nested) => self.attempt_failed(&row, "NestedGate")?,
-        };
-        let id_text = id.to_string();
-        match came_to {
-            Worked::Applied => {
-                self.events.publish(MailboxEvent::Applied { id, account: row.account.clone() });
-                log::info(TAG, "applied #%(id)s %(what)s", &[(Field::Id, &id_text), (Field::What, &row.kind)]);
-            }
-            Worked::Refused(why) => self.tell_refused(&row, why),
-            Worked::GaveUp(why) => {
-                self.events.publish(given_back(&row, why));
-                log::warning(
-                    TAG,
-                    "#%(id)s unreachable (%(why)s); giving up",
-                    &[(Field::Id, &id_text), (Field::Why, why)],
-                    None,
-                );
-            }
-            Worked::Failed(why, delay) => log::warning(
-                TAG,
-                "#%(id)s unreachable (%(why)s); retry %(count)ss",
-                &[(Field::Id, &id_text), (Field::Why, why), (Field::Count, &delay.to_string())],
-                None,
-            ),
-            Worked::Nothing => {}
+        match ran {
+            Ok(done) => done,
+            Err(Refused::Busy) => self.attempt_failed(&row, "Busy"),
+            Err(Refused::Nested) => self.attempt_failed(&row, "NestedGate"),
         }
-        Ok(())
     }
 
     /// What the worker's try at `row` came to, written on the gate.
-    fn conclude_worked(&self, row: &Command, tried: Result<Outcome, TryFailed>) -> Result<Worked, Fault> {
+    fn conclude_worked(&self, row: &Command, tried: Result<Outcome, TryFailed>) -> Result<(), Fault> {
         match tried {
-            Ok(Outcome::Applied) => Ok(Worked::Applied),
-            Ok(outcome) if outcome.wont_happen() => {
-                let why = command::why_given_up(outcome);
-                command_ports::write(&*self.store, |tx| Self::restore(tx, row.id, why))?;
-                Ok(Worked::Refused(why))
+            Ok(Outcome::Applied) => {
+                self.events.publish(MailboxEvent::Applied { id: row.id, account: row.account.clone() });
+                let told = [(Field::Id, &*row.id.to_string()), (Field::What, &*row.kind)];
+                log::info(TAG, "applied #%(id)s %(what)s", &told);
+                Ok(())
             }
+            Ok(outcome) if outcome.wont_happen() => self.give_up(row, command::why_given_up(outcome), true),
             // No attempt at it.
-            Ok(Outcome::Queued) => {
-                command_ports::write(&*self.store, |tx| tx.put_back(row.id, 0))?;
-                Ok(Worked::Nothing)
-            }
-            Ok(_) => Ok(Worked::Nothing),
+            Ok(Outcome::Queued) => command_ports::write(&*self.store, |tx| tx.put_back(row.id, 0)),
+            // An Undo, a Discard or a newer mark got there first.
+            Ok(_) => Ok(()),
             Err(failed) => self.attempt_failed(row, failed.class()),
         }
     }
@@ -97,18 +58,22 @@ impl MailCommands {
     }
 
     /// The worker's attempt at `row` failed, and why (a lost connection, a panic or anything else): another follows
-    /// after its back-off, since a hidden message can't wait for a restart, or after the last its message is listed
-    /// again.
-    fn attempt_failed(&self, row: &Command, why: &'static str) -> Result<Worked, Fault> {
+    /// after its back-off, since a hidden message can't wait for a restart, or after the last it is given up on.
+    fn attempt_failed(&self, row: &Command, why: &str) -> Result<(), Fault> {
         let attempts = row.attempts + 1;
         if attempts >= Self::MAX_ATTEMPTS {
-            command_ports::write(&*self.store, |tx| Self::restore(tx, row.id, why))?;
-            return Ok(Worked::GaveUp(why));
+            return self.give_up(row, why, true);
         }
         let delay = Self::backoff(attempts);
         let due = self.now() + delay;
         command_ports::write(&*self.store, |tx| tx.attempt_failed(row.id, false, attempts, due, why))?;
-        Ok(Worked::Failed(why, delay))
+        log::warning(
+            TAG,
+            "#%(id)s unreachable (%(why)s); retry %(count)ss",
+            &[(Field::Id, &row.id.to_string()), (Field::Why, why), (Field::Count, &delay.to_string())],
+            None,
+        );
+        Ok(())
     }
 
     /// One pass over the changes that are due, every account's to its end (`workers::drain`).

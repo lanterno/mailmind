@@ -10,12 +10,24 @@ use serde_json::{Value, json};
 use crate::command::{self, Command, Message};
 use crate::command_ports::{NewCommand, Tx};
 
+/// Who a mark is by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    /// Someone asked for it, a person or a program: they hear where its server won't have it.
+    Request,
+    /// MailMind set it by itself: a message opened is read, and so is what comes to a muted conversation, one woken is
+    /// unread, and a filter marks what it was made for. No one waits to hear of it, so where its server won't have it,
+    /// it is given back with nothing said and nothing left in the tray (`Command::is_by_itself`).
+    Itself,
+}
+
 /// Queue `flags` for the server of the message `row` shows, and show them on it at once, in the caller's block: the
 /// command's number, or None for a request seen before. The command keeps the flags it replaces.
 pub fn queue(
     tx: &dyn Tx,
     row: &Message,
     flags: &[(&str, bool)],
+    by: By,
     request: &str,
     at: &str,
 ) -> Result<Option<i64>, Fault> {
@@ -26,6 +38,9 @@ pub fn queue(
         mark.is_mark() && mark.is_of(&row.folder, uid) && mark.flags().iter().any(|(name, _)| names(name))
     });
     let mut params = command::flag_params(row, tx.uidvalidity(&row.account, &row.folder)?, flags);
+    if by == By::Itself {
+        params[command::BY_ITSELF] = json!(true);
+    }
     // The oldest still on its way replaced what the server had. One given up on had it put back.
     let waiting = |mark: &&Command| mark.state != "error";
     for (name, stood) in older.iter().filter(waiting).rev().flat_map(Command::was) {

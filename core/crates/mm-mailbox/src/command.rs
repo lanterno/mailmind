@@ -71,6 +71,8 @@ pub struct Command {
 pub const LANDING: &str = "landing";
 /// The same of the way back, an Undo's, in the folder the message left.
 pub const RETURNING: &str = "returning";
+/// The param of a mark nobody asked for (`marks::By::Itself`).
+pub const BY_ITSELF: &str = "by_itself";
 
 impl Command {
     /// One of its params.
@@ -81,6 +83,11 @@ impl Command {
     /// Whether it changes a message's flags, and leaves it where it is.
     pub fn is_mark(&self) -> bool {
         self.kind == "flag"
+    }
+
+    /// Whether nobody asked for it, and so nobody is told where it won't happen: a mark MailMind set by itself.
+    pub fn is_by_itself(&self) -> bool {
+        self.param(BY_ITSELF).is_some_and(truthy)
     }
 
     /// The flags a mark asks for, and those it replaced, which a refusal puts back.

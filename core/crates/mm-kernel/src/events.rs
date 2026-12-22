@@ -41,6 +41,9 @@ pub enum Topic {
     Outbox,
     /// An undo finished.
     UndoDone,
+    /// An undo group (`group`) has nothing left to take back: undone, given back by its server or dropped from the
+    /// tray, whichever client did it. One that offers its Undo still does so no more.
+    UndoGone,
     /// A move or a flag change was applied or refused, retried or discarded, or a person hid mail until later or
     /// brought some back before its time: what the lists hold may have changed.
     CommandsChanged,
@@ -66,6 +69,7 @@ impl Topic {
             Topic::DraftReady => "draft-ready",
             Topic::Outbox => "outbox",
             Topic::UndoDone => "undo-done",
+            Topic::UndoGone => "undo-gone",
             Topic::CommandsChanged => "commands-changed",
             Topic::Summarized => "summarized",
         }

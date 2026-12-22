@@ -31,10 +31,10 @@ use serde_json::{Value, json};
 use crate::command::{self, Accepted, Command, Message};
 use crate::command_ports::{self, CommandStore, MoveAccounts, NewCommand, Tokens, Tx};
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
-use crate::marks;
+use crate::marks::{self, By};
 use crate::server_ops::ServerOps;
 use crate::session::{MailServer, ServerError};
-use crate::sync_ports::{Events, MailboxEvent};
+use crate::sync_ports::{Events, GivenBack, MailboxEvent};
 use crate::workers::Kick;
 
 pub use taking_back::TakenBack;
@@ -259,10 +259,16 @@ impl MailCommands {
     /// Accept a flag change on message `pk` in the caller's block, which shows on its row at once: None when there is
     /// no such message. Submit only once the block has committed. A read-only process refuses it (`READ_ONLY`) before
     /// anything is written.
-    pub fn accept_flags_within(&self, tx: &dyn Tx, pk: i64, flags: &[(&str, bool)]) -> Result<Option<Accepted>, Fault> {
+    pub fn accept_flags_within(
+        &self,
+        tx: &dyn Tx,
+        pk: i64,
+        flags: &[(&str, bool)],
+        by: By,
+    ) -> Result<Option<Accepted>, Fault> {
         self.refuse_writes()?;
         let Some(row) = tx.message(pk)? else { return Ok(None) };
-        let queued = marks::queue(tx, &row, flags, &self.new_request(), &self.now_iso())?;
+        let queued = marks::queue(tx, &row, flags, by, &self.new_request(), &self.now_iso())?;
         let claimed = queued.map_or(Ok(None), |id| tx.claim(id))?;
         Ok(Some(Accepted { account: row.account, claimed, reversal: None }))
     }
@@ -276,7 +282,7 @@ impl MailCommands {
         command_ports::write(&*self.store, |tx| {
             for (pk, flags) in changes {
                 if let Some(row) = tx.message(*pk)?.filter(|row| row.pending_removal.is_none()) {
-                    marks::queue(tx, &row, flags, &request, &at)?;
+                    marks::queue(tx, &row, flags, By::Request, &request, &at)?;
                 }
             }
             Ok(())
@@ -370,7 +376,7 @@ impl MailCommands {
                 if let Some(message) = Self::row_anywhere(tx, &row)? {
                     let flags = row.flags();
                     let flags: Vec<(&str, bool)> = flags.iter().map(|(name, on)| (name.as_str(), *on)).collect();
-                    marks::queue(tx, &message, &flags, &self.new_request(), &self.now_iso())?;
+                    marks::queue(tx, &message, &flags, By::Request, &self.new_request(), &self.now_iso())?;
                 }
                 return Ok(true);
             }
@@ -388,7 +394,9 @@ impl MailCommands {
     }
 }
 
-/// What tells the clients that the change `row` was given back, and why, as the tray says it.
+/// What tells the clients that the change `row` was given back, and why, as the tray says it. Of one nobody asked for,
+/// only that mail changed.
 pub(crate) fn given_back(row: &Command, why: &str) -> MailboxEvent {
-    MailboxEvent::Restored { id: row.id, account: row.account.clone(), kind: row.kind.clone(), why: why.to_owned() }
+    let given_back = (!row.is_by_itself()).then(|| GivenBack { kind: row.kind.clone(), why: why.to_owned() });
+    MailboxEvent::Restored { id: row.id, account: row.account.clone(), given_back }
 }

@@ -188,6 +188,16 @@ pub trait SyncStore: Send + Sync + fmt::Debug {
     fn queue_filtered(&self, pk: i64, wanted: &[(&'static str, bool)], when: &str) -> Result<bool, Fault>;
 }
 
+/// A change given back, as a client says it. None of it ever holds a person's data.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GivenBack {
+    /// What kind of change it was: `archive`, `move`, `flag` and the rest.
+    pub kind: String,
+    /// Why, as the tray says it: `refused`, `no_folder`, `account removed`, `folder_gone`, or the class of the failure
+    /// its last try met.
+    pub why: String,
+}
+
 /// What the Mailbox says happened, for whoever listens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MailboxEvent {
@@ -195,11 +205,9 @@ pub enum MailboxEvent {
     FlagsChanged { account: String, folder: String, changed: usize },
     /// The worker carried a queued change to its server.
     Applied { id: i64, account: String },
-    /// A change won't happen, and its message is as the server has it again: what kind of change it was (`archive`,
-    /// `move`, `flag` and the rest) and why it was given back, as the tray says it (`refused`, `no_folder`, `account
-    /// removed`, `folder_gone`, or the class of the failure its last try met), so a client can say so. Neither ever
-    /// holds a person's data.
-    Restored { id: i64, account: String, kind: String, why: String },
+    /// A change won't happen, and its message is as the server has it again: what a client says of it, or None where
+    /// nobody asked for it.
+    Restored { id: i64, account: String, given_back: Option<GivenBack> },
     /// What the page hears, on the topic the event stream names it by, and what it says.
     Page { topic: Topic, data: serde_json::Value },
 }
