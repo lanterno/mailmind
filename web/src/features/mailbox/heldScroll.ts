@@ -105,8 +105,16 @@ export function useHeldScroll(held: HeldWindow | null, rows: readonly { at?: num
       hold();
       soon();
     };
-    const resized = new ResizeObserver(onMoved), joined = new MutationObserver(onMoved);
-    for (const el of [scroller, ...scroller.children]) resized.observe(el);
+    const resized = new ResizeObserver(onMoved);
+    const watch = () => {
+      for (const el of [scroller, ...scroller.children]) resized.observe(el);
+    };
+    // What comes over the rows later may grow later still, as the word of new mail does once the AI has a line on it.
+    const joined = new MutationObserver(() => {
+      watch();
+      onMoved();
+    });
+    watch();
     joined.observe(scroller, { childList: true });
     return () => {
       scroller.removeEventListener("scroll", onScroll);

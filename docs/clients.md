@@ -248,8 +248,8 @@ Every list of mail and every change to mail goes through the contract, in the pa
   not found rather than naming another list's view.
 - **The page** (`features/mailbox/listView.ts`, `data.ts`) draws the rows its view holds, with spacers for the rest at
   the rows' measured height, and says as it scrolls which rows are on screen (`useHeldScroll`, by each row's place in
-  `data-at`), once a frame; it keeps the row on screen where it stood as rows come and go above it, but at its very top,
-  where what lands shows. When the event
+  `data-at`), once a frame; it keeps the row on screen where it stood as rows come and go above it and as what stands over
+  them grows, but at its very top, where what lands shows. When the event
   stream says mail changed (`app/realtime.ts`), or the page changed some itself, each list on screen has its view hear
   it (`listsChanged`); what changed while nobody was looking at the tab is read again once it is back. It keeps a view a
   list, eight at most. Its verbs are `features/mailbox/actions.ts`, and what a command does to its rows is shown ahead
