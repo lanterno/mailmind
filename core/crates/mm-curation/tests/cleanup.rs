@@ -452,9 +452,6 @@ impl SenderMail for World {
 }
 
 impl Filing for World {
-    fn trash_now(&self, _: i64) -> Result<bool, Fault> {
-        Ok(true)
-    }
     fn trash(&self, copies: &[MessageCopy], group: &str) -> Result<Trashed, Fault> {
         self.note(format!("trash {:?} {group}", copies.iter().map(|copy| copy.key.0).collect::<Vec<_>>()));
         let (refused, taken): (Vec<_>, Vec<_>) =

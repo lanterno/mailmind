@@ -38,10 +38,13 @@ fn a_document_that_isnt_rules_reads_as_none() {
 #[test]
 fn a_verdict_moves_a_token_between_its_lists() {
     let mut rules = Rules::default();
-    assert_eq!(rules.add("lin@example.test", "keep"), "keep_senders");
-    assert_eq!(rules.add("lin@example.test", "block"), "block_senders");
-    assert_eq!(rules.list("keep_senders"), Vec::<String>::new());
-    assert_eq!(rules.add("prizes.example.test", "block"), "block_domains");
+    rules.add("lin@example.test", "keep");
+    assert_eq!(rules.list("keep_senders"), ["lin@example.test"]);
+    rules.add("lin@example.test", "block");
+    assert!(rules.list("keep_senders").is_empty());
+    assert_eq!(rules.list("block_senders"), ["lin@example.test"]);
+    rules.add("prizes.example.test", "block");
+    assert_eq!(rules.list("block_domains"), ["prizes.example.test"]);
     assert!(decided("anyone@prizes.example.test", &rules.sets()));
     assert!(!decided("anyone@example.test", &rules.sets()));
     rules.remove("prizes.example.test");

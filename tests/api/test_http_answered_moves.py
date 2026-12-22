@@ -117,8 +117,9 @@ def test_marked_rows_with_no_folder_to_go_to_are_listed_again_told_once_and_leav
     while (frame := s.event().split("\n")[1:])[0] != "event: mute":
         told.append(frame)
     s.close()
+    # The lists are read again as the first is told of, and once more as the rest are back.
     assert told == [["event: commands-changed", 'data: {"given_back": {"op": "archive", "why": "no_folder"}}'],
-                    undo_gone(filed)]
+                    undo_gone(filed), ["event: commands-changed", "data: {}"]]
     assert [c["command"] for c in world.server.commands[since:] if c["command"] == "LIST"] == ["LIST"]
     assert [server_boxes(world, name) for name in names] == [[(w.ADA, "INBOX")]] * 3
     listed = inbox(app)

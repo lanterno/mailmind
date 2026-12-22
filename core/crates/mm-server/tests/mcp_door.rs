@@ -19,6 +19,7 @@ use axum::body::Body;
 use axum::http::Request;
 use futures_core::Stream;
 use mm_kernel::seams::Secret;
+use mm_mailbox::command_ports;
 use mm_mailbox::gates::{Priority, Wait};
 use mm_mcp::changes::Standing;
 use mm_mcp::consumers::{May, New, Permission};
@@ -712,7 +713,10 @@ fn another_accounts_message_is_never_marked_and_one_being_moved_is_left_to_its_m
         .unwrap();
     let door = serve_app(&world.app);
     let one = note_now(&door, 1).0;
-    world.app.commands.accept_move("archive", world.pk(ADA, "INBOX", 1)).unwrap().unwrap();
+    let (commands, pk) = (&world.app.commands, world.pk(ADA, "INBOX", 1));
+    command_ports::write(commands.store(), |tx| commands.accept_move_within(tx, "archive", pk, None, None))
+        .unwrap()
+        .unwrap();
     let answer = door.call("mark_messages", json!({"messages": [bea, one], "read": true})).unwrap();
     assert_eq!(answer, json!({"marked": [], "already": [], "not_marked": [bea, one]}));
     let queued: i64 = stand_in::database(world.home.path())

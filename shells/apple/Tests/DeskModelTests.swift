@@ -819,7 +819,7 @@ final class DeskModelTests: XCTestCase {
         routes.answer("GET", "/api/screener", DeskFixture.screener)
         routes.answer("POST", "/api/screener/suggest", DeskFixture.suggestions)
         routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 12, rules: DeskFixture.rules,
-                                                            token: "offers@deals.example.test", trashed: true))
+                                                            token: "offers@deals.example.test"))
         let model = ScreenerModel(account: "ada@example.test", link: link, notices: notices)
         await model.load()
         XCTAssertEqual(model.rows.count, 3)
@@ -832,7 +832,7 @@ final class DeskModelTests: XCTestCase {
         let rule = routes.sent("POST", "/api/rules").first
         XCTAssertEqual(rule?["token"], .string("offers@deals.example.test"))
         XCTAssertEqual(rule?["verdict"], .string("block"))
-        XCTAssertEqual(said, "Screened out Daily Deals · trashed", "the sender as the app names them")
+        XCTAssertEqual(said, "Screened out Daily Deals", "the sender as the app names them")
     }
 
     /// The Screener's words name a sender as the rest of the app does (`Words.calling`): a person by their first name,
@@ -846,7 +846,7 @@ final class DeskModelTests: XCTestCase {
                                             fromName: "Guild Gazette", when: "today"))
         routes.answer("GET", "/api/screener", queue)
         routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 1, rules: DeskFixture.rules,
-                                                            token: "x", trashed: false))
+                                                            token: "x"))
         let model = ScreenerModel(account: "ada@example.test", link: link, notices: notices)
         await model.load()
         await model.decide("marie@example.test", .keep)
@@ -1267,7 +1267,7 @@ final class DeskModelTests: XCTestCase {
 
     func testARuleChangedReadsTheRulesTheServerSends() async {
         routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 0, rules: DeskFixture.rules,
-                                                            token: "school.example.test", trashed: false))
+                                                            token: "school.example.test"))
         let model = CurateModel(link: link, notices: notices)
         var changed = 0
         model.changed = { changed += 1 }
@@ -1322,8 +1322,8 @@ final class DeskModelTests: XCTestCase {
         routes.answer("GET", "/api/rules/expiry", shown)
         var kept = DeskFixture.rules
         kept.expireHours = [Self.loom: 48]
-        routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, placedIn: "expire_hours", reclassified: 0,
-                                                            rules: kept, token: Self.loom, trashed: false))
+        routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 0,
+                                                            rules: kept, token: Self.loom))
         let model = CurateModel(link: link, notices: notices)
         var form = CurateModel.ShelfForm.new()
         form.token = "  News@Loom.example.test "
@@ -1352,7 +1352,7 @@ final class DeskModelTests: XCTestCase {
 
     func testClearingAShelfLifeSendsNoHoursAndReadsTheRulesTheServerSends() async {
         routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 0, rules: DeskFixture.rules,
-                                                            token: Self.loom, trashed: false))
+                                                            token: Self.loom))
         let model = CurateModel(link: link, notices: notices)
 
         await model.clearShelfLife(Self.loom)
@@ -1419,8 +1419,8 @@ final class DeskModelTests: XCTestCase {
     func testAShelfLifeSheetLooksFirstThenKeepsWhatItShowed() async {
         var kept = DeskFixture.rules
         kept.expireHours = [Self.loom: 48]
-        routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, placedIn: "expire_hours", reclassified: 0,
-                                                            rules: kept, token: Self.loom, trashed: false))
+        routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 0,
+                                                            rules: kept, token: Self.loom))
         routes.answer("GET", "/api/rules/expiry", Self.going(3))
         let model = CurateModel(link: link, notices: notices)
         var form = CurateModel.ShelfForm.new()

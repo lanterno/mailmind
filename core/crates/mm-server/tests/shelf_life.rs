@@ -141,7 +141,7 @@ fn a_shelf_life_is_set_listed_changed_and_cleared() {
     assert_eq!(status, 200);
     assert_eq!(
         set,
-        json!({"ok": true, "token": LOOM, "placed_in": "expire_hours", "reclassified": 0, "trashed": false,
+        json!({"ok": true, "token": LOOM, "reclassified": 0,
                "rules": {"keep_senders": [], "block_senders": [], "keep_domains": [], "block_domains": [],
                          "expire_hours": {LOOM: 48}, "filters": []}})
     );
@@ -149,8 +149,7 @@ fn a_shelf_life_is_set_listed_changed_and_cleared() {
     server.post("/api/rules", &json!({"token": "loom.example.test", "verdict": "expire", "hours": "720"}));
     server.post("/api/rules", &json!({"token": LOOM, "verdict": "expire", "hours": 24}));
     assert_eq!(server.shelf_lives(), json!({"loom.example.test": 720, LOOM: 24}));
-    let (status, cleared) = server.post("/api/rules", &json!({"token": LOOM, "verdict": "expire", "hours": 0}));
-    assert_eq!((status, &cleared["placed_in"]), (200, &json!(null)));
+    assert_eq!(server.post("/api/rules", &json!({"token": LOOM, "verdict": "expire", "hours": 0})).0, 200);
     assert_eq!(server.shelf_lives(), json!({"loom.example.test": 720}));
 }
 

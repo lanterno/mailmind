@@ -365,31 +365,50 @@ fn an_undo_in_a_silence_says_it_is_done_only_where_the_message_is_back() {
     assert_eq!((folder_of(&w, "INBOX 1").as_str(), w.row(ADA, "INBOX 1").folder.as_str()), ("INBOX", "INBOX"));
 }
 
-/// The Undo pressed while the try waits on a slow server has the gate as that try gives up.
-#[test]
-fn an_undo_pressed_while_the_try_waits_is_no_surer() {
-    let w = holding(&["MOVE", "UIDPLUS"], &[A, B]);
-    w.server.meets(ADA, "MOVE", Trouble::StillAt);
-    let (trashed, pressed) = (w.file("trash", "INBOX 1", "g"), Arc::new(AtomicBool::new(false)));
+/// `filed` tried, and its `group` undone while that try is on the gate: what each came to.
+fn undone_behind(w: &World, filed: &Accepted, group: &str) -> (Outcome, Result<Undone, Failure>) {
+    let pressed = Arc::new(AtomicBool::new(false));
     let undo_waits = pressed.clone();
-    // The try is on the gate until the Undo waits behind it.
     w.server.between(Some(Arc::new(move || {
         while !undo_waits.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(2));
         }
     })));
-    std::thread::scope(|scope| {
-        let trying = scope.spawn(|| w.tries(&trashed));
+    let came = std::thread::scope(|scope| {
+        let trying = scope.spawn(|| w.tries(filed));
         std::thread::sleep(Duration::from_millis(50));
-        let undoing = scope.spawn(|| w.undone("g"));
+        let undoing = scope.spawn(|| w.undone(group));
         std::thread::sleep(Duration::from_millis(50));
         pressed.store(true, Ordering::SeqCst);
-        assert_eq!(trying.join().unwrap(), Outcome::Queued);
-        assert!(undoing.join().unwrap().is_err());
+        (trying.join().unwrap(), undoing.join().unwrap())
     });
     w.server.between(None);
+    came
+}
+
+/// The Undo pressed while the try waits on a slow server has the gate as that try gives up.
+#[test]
+fn an_undo_pressed_while_the_try_waits_is_no_surer() {
+    let w = holding(&["MOVE", "UIDPLUS"], &[A, B]);
+    w.server.meets(ADA, "MOVE", Trouble::StillAt);
+    let (tried, undone) = undone_behind(&w, &w.file("trash", "INBOX 1", "g"), "g");
+    assert_eq!((tried, undone.is_err()), (Outcome::Queued, true));
     w.server.finish();
     assert_eq!(reversed(&w.undone("g")), 1);
+    assert_eq!(folder_of(&w, "INBOX 1"), "INBOX");
+}
+
+/// The try found that the account has no Junk, and gave the message back: the Undo behind it has nothing left to do,
+/// and stands in the way of no other.
+#[test]
+fn an_undo_pressed_as_the_try_finds_no_folder_is_done() {
+    let w = holding(&["MOVE", "UIDPLUS"], &[A, B]);
+    assert_eq!(w.tries(&w.file("archive", "INBOX 1", "before")), Outcome::Applied);
+    let (tried, undone) = undone_behind(&w, &w.file("junk", "INBOX 2", "g"), "g");
+    assert_eq!((tried, reversed(&undone)), (Outcome::NoFolder, 1));
+    assert_eq!(w.row(ADA, "INBOX 2").hidden, None);
+    assert!(w.said().contains(&undo_gone("g")));
+    assert_eq!(reversed(&w.undo.undo_last()), 1);
     assert_eq!(folder_of(&w, "INBOX 1"), "INBOX");
 }
 
@@ -846,7 +865,8 @@ fn a_read_only_process_refuses_a_change_before_anything_is_written_and_tries_non
     w.sync(ADA, &["INBOX"]);
     w.server.heard();
     let pk = w.row(ADA, "INBOX 1").pk;
-    assert_eq!(w.commands.accept_move("archive", pk).err(), Some(READ_ONLY));
+    let moves = |tx: &dyn Tx| w.commands.accept_move_within(tx, "archive", pk, None, None);
+    assert_eq!(command_ports::write(&*w.database, moves).err(), Some(READ_ONLY));
     let marks = |tx: &dyn Tx| w.commands.accept_flags_within(tx, pk, &[("seen", true)], By::Request);
     let marked = command_ports::write(&*w.database, marks);
     assert_eq!(marked.err(), Some(READ_ONLY));

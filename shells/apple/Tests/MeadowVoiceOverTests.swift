@@ -110,7 +110,7 @@ final class MeadowVoiceOverTests: XCTestCase {
         var blocked = DeskFixture.rules
         blocked.blockSenders.append("offers@spindle.example.test")
         routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 3, rules: blocked,
-                                                            token: "offers@spindle.example.test", trashed: false))
+                                                            token: "offers@spindle.example.test"))
         let desk = Desk()
         desk.use(app, routes: routes)
         let sheet = CurateSheet(model: desk.curate, nameOf: { $0 }, open: { _ in }, part: .rules, mailbox: app.mailbox)

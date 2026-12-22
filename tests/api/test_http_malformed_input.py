@@ -68,20 +68,19 @@ def test_a_queued_item_named_by_what_cant_be_a_number(app, path, junk):
 
 
 @pytest.mark.parametrize("path, field", [("/api/ai/summarize", "key"), ("/api/ai/draft-reply", "key"),
-                                         ("/api/invite/rsvp", "key"), ("/api/rules", "key"),
+                                         ("/api/invite/rsvp", "key"), ("/api/rules", "hours"),
                                          ("/api/draft/resume", "draft_id"), ("/api/draft/resume", "key")])
 @pytest.mark.parametrize("junk", [[1], 10 ** 30, "x", LEAST])
-def test_a_message_named_in_a_body_by_what_cant_be_a_number(app, path, field, junk):
+def test_a_number_in_a_body_that_cant_be_one(app, path, field, junk):
     r = app.post(path, {field: junk, "folder": "INBOX", "decision": "accepted", "token": "lin@example.test",
-                        "verdict": "keep"})
+                        "verdict": "expire"})
     assert (r.status, r.json) == (400, BAD_REQUEST)
 
 
-@pytest.mark.parametrize("path", ["/api/ai/summarize", "/api/invite/rsvp", "/api/rules", "/api/draft/resume"])
+@pytest.mark.parametrize("path", ["/api/ai/summarize", "/api/invite/rsvp", "/api/draft/resume"])
 @pytest.mark.parametrize("junk", [[1], 5])
 def test_a_copy_named_in_a_body_by_a_folder_that_isnt_text(app, world, path, junk):
-    r = app.post(path, {"key": world.key("ada-inbox-02-lunch-confirm.eml"), "folder": junk, "decision": "accepted",
-                        "token": "lin@example.test", "verdict": "keep"})
+    r = app.post(path, {"key": world.key("ada-inbox-02-lunch-confirm.eml"), "folder": junk, "decision": "accepted"})
     assert (r.status, r.json) == (400, BAD_REQUEST)
 
 

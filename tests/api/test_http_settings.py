@@ -33,11 +33,7 @@ def post(app, golden, label, path, body):
 def test_sender_rules(app, golden, world):
     post(app, golden, "keep a sender", "/api/rules", {"token": "Lin@Example.test", "verdict": "keep"})
     post(app, golden, "block a domain", "/api/rules", {"token": "prizes.example.test", "verdict": "block"})
-    since = world.mark()
-    post(app, golden, "block a sender and trash the message", "/api/rules",
-         {"token": "news@loom.example.test", "verdict": "block", **world.copy("ada-inbox-03-newsletter.eml")})
-    golden.note("server writes", world.writes(since))
-    golden.note("where the newsletter is", world.where("ada-inbox-03-newsletter.eml"))
+    post(app, golden, "block a sender", "/api/rules", {"token": "news@loom.example.test", "verdict": "block"})
     post(app, golden, "remove a rule", "/api/rules", {"token": "prizes.example.test", "verdict": "remove"})
     post(app, golden, "a token that is neither address nor domain", "/api/rules", {"token": "lin", "verdict": "keep"})
     post(app, golden, "an unknown verdict", "/api/rules", {"token": "lin@example.test", "verdict": "maybe"})

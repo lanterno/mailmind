@@ -379,9 +379,6 @@ impl SweptRows for Shared {
 }
 
 impl Filing for Shared {
-    fn trash_now(&self, _: i64) -> Result<bool, Fault> {
-        Ok(true)
-    }
     fn trash(&self, _: &[MessageCopy], _: &str) -> Result<Trashed, Fault> {
         unreachable!("a sweep moves mail on a session of its own")
     }

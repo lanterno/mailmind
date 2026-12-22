@@ -227,6 +227,37 @@ def test_an_answer_waited_on_is_waited_on_no_more(app, world, named):
     assert app.rows("waiting") == []
 
 
+def test_mail_that_arrives_in_a_muted_conversation_is_marked_read_once_and_not_again_where_its_server_refuses(app, world):
+    """In a folder a person may only read, the mark is refused and the message is unread again. No later sync asks for it
+    again, nor does one of a message the person marked unread."""
+    lunch = world.row(LUNCH[1])
+    done(app.command("mute", world.whole(LUNCH[1])), count=1)
+    app.work("commands")
+
+    def comes(n, refused):
+        if refused:
+            world.server.fail("UID STORE", "NO [CANNOT] read only", user=w.ADA, times=None)
+        since = world.mark()
+        uid = world.deliver(w.ADA, "INBOX", w.variant(LUNCH[1], Message_ID=f"<more-{n}@lin.example.test>",
+                                                      In_Reply_To=lunch["message_id"]))
+        for _ in range(3):
+            app.work("commands")
+            app.work("sync", w.ADA, "INBOX")
+        world.server.clear_faults()
+        [row] = store.q("SELECT message_key AS key, folder, uid, seen FROM messages WHERE account=? AND uid=? AND folder='INBOX'",
+                        w.ADA, uid)
+        return row.pop("seen"), sum("STORE" in line for line in world.writes(since)), row
+
+    assert comes(1, refused=True)[:2] == (0, 1)
+    seen, stores, copy = comes(2, refused=False)
+    assert (seen, stores) == (1, 1)
+    done(app.flag("seen", copy, on=False), count=1)
+    for _ in range(2):
+        app.work("commands")
+        app.work("sync", w.ADA, "INBOX")
+    assert store.q("SELECT seen FROM messages WHERE uid=? AND folder='INBOX' AND account=?", copy["uid"], w.ADA) == [{"seen": 0}]
+
+
 def test_a_muted_conversation_is_waited_on_nowhere_and_is_again_once_the_mute_is_undone(app, world):
     """The lists, their counts and the brief's card leave it out from the mute on, and what a person put aside is there
     after an Undo however long it took: the rounds between took none of it away."""

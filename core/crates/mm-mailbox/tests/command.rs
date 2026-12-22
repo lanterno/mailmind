@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use mm_mailbox::command::{
     self, Command, LANDING, Landing, Message, Outcome, RETURNING, ServerCopy, idempotency_key, takes_a_move,
 };
-use mm_mailbox::destination::{Destination, MoveStrategy, Provider, Way, choose, resolve};
+use mm_mailbox::destination::{Destination, Provider, resolve};
 use serde_json::{Value, json};
 
 fn message() -> Message {
@@ -24,7 +24,6 @@ fn message() -> Message {
         thread_id: Some("rf:1".into()),
         pending_removal: None,
         flags: [1, 0, 0, 0, 0],
-        message_key: Some(11),
     }
 }
 
@@ -45,7 +44,6 @@ fn row() -> Command {
         begun: false,
         outcome: json!({}),
         last_error: Some("refused".into()),
-        created_at: "2026-11-02T12:00:00+00:00".into(),
     }
 }
 
@@ -113,7 +111,7 @@ fn what_a_move_keeps_of_its_message() {
     let unread = Message { flags: [0; 5], ..message() };
     assert_eq!(
         command::move_params(&unread, Some(7)),
-        json!({"uid": 5, "epoch": 7, "seen": false, "subject": "Lunch", "thread_id": "rf:1"})
+        json!({"uid": 5, "epoch": 7, "seen": false, "subject": "Lunch"})
     );
 }
 
@@ -164,7 +162,7 @@ fn the_tray_shows_a_change_as_the_page_reads_it() {
         command::tray_item(&row(), &json!("Lunch")),
         json!({"id": 1, "account": "a@example.test", "op": "flag", "folder": "INBOX", "dest": null,
                "flags": {"seen": true}, "state": "error", "attempts": 3, "error": "refused", "subject": "Lunch",
-               "next_attempt_at": 0, "created_at": "2026-11-02T12:00:00+00:00"})
+               "next_attempt_at": 0})
     );
 }
 
@@ -193,12 +191,12 @@ fn gmail() -> Provider {
 }
 
 fn at(folder: &str) -> Destination {
-    Destination::folder(Some(folder.into()))
+    Destination { folder: Some(folder.into()), ..Destination::default() }
 }
 
 #[test]
 fn gmails_archive_goes_nowhere_and_asks_nothing() {
-    let dropped = Destination { folder: None, drop_inbox_label: true };
+    let dropped = Destination { drop_inbox_label: true, ..Destination::default() };
     assert_eq!(resolve("archive", None, &gmail(), Some("Trash"), asked), Ok(dropped.clone()));
     assert_eq!(resolve("archive", Some("Receipts"), &gmail(), Some("Trash"), asked), Ok(dropped));
 }
@@ -228,47 +226,24 @@ fn trash_and_junk_go_where_the_account_and_its_provider_say() {
     assert_eq!(resolve("junk", None, &Provider::default(), None, playing(&[])), Ok(Destination::default()));
 }
 
-// -- which way --
-
-fn way(kind: &str, provider: &Provider, capabilities: &[&str], named: Option<&str>) -> MoveStrategy {
-    let capabilities: Vec<String> = capabilities.iter().map(|c| (*c).to_owned()).collect();
-    let find = |roles: &[&str]| -> Result<Option<String>, ()> {
-        let first = roles.first().copied().unwrap_or_default();
-        Ok(Some(format!("{}{}", first[..1].to_uppercase(), &first[1..])))
+/// Bridge sets \Seen on what lands in Trash, whichever verb sent it.
+#[test]
+fn a_trash_is_marked_read_only_where_the_server_marks_it() {
+    let marks_read = |kind: &str, provider: &str, named: Option<&str>| {
+        let find = |_: &[&str]| -> Result<Option<String>, ()> { Ok(Some("Elsewhere".to_owned())) };
+        resolve(kind, named, &Provider::of_kind(provider), Some("Trash"), find).unwrap_or_default().marks_read
     };
-    let place = resolve(kind, named, provider, Some("Trash"), find).unwrap_or_default();
-    choose(kind, &place, &capabilities, provider.marks_trash_read, Some("Trash"))
-}
-
-#[test]
-fn every_filing_but_gmails_archive_goes_as_the_server_offers() {
-    for provider in [Provider::of_kind("gmail"), Provider::of_kind("proton"), Provider::of_kind("imap")] {
-        for kind in ["trash", "archive", "junk", "move"] {
-            if kind == "archive" && provider.archive_is_label_removal {
-                continue;
-            }
-            assert_eq!(way(kind, &provider, &["IMAP4REV1", "MOVE"], Some("X")).way, Way::Move);
-            assert_eq!(way(kind, &provider, &["IMAP4REV1", "UIDPLUS"], Some("X")).way, Way::Copy);
-        }
+    assert!(marks_read("trash", "proton", None) && marks_read("move", "proton", Some("Trash")));
+    for (kind, provider, named) in [
+        ("archive", "proton", None),
+        ("junk", "proton", None),
+        ("move", "proton", Some("Folders/Clients")),
+        ("trash", "gmail", None),
+        ("trash", "imap", None),
+        ("move", "imap", Some("Trash")),
+    ] {
+        assert!(!marks_read(kind, provider, named), "{provider}'s {kind} to {named:?}");
     }
-    let labels = MoveStrategy { way: Way::Labels, read_seen_first: false };
-    assert_eq!(way("archive", &gmail(), &["MOVE"], Some("Archive")), labels);
-    assert_eq!(way("archive", &gmail(), &[], None), labels);
-}
-
-#[test]
-fn a_trash_reads_seen_first_only_where_the_server_will_mark_it_read() {
-    let proton = Provider::of_kind("proton");
-    assert!(way("trash", &proton, &["MOVE"], None).read_seen_first);
-    assert!(way("trash", &proton, &[], None).read_seen_first);
-    for kind in ["archive", "junk"] {
-        assert!(!way(kind, &proton, &["MOVE"], None).read_seen_first, "{kind}");
-    }
-    assert!(!way("trash", &gmail(), &["MOVE"], None).read_seen_first);
-    assert!(!way("trash", &Provider::of_kind("imap"), &["MOVE"], None).read_seen_first);
-    assert!(way("move", &proton, &["MOVE"], Some("Trash")).read_seen_first);
-    assert!(!way("move", &proton, &["MOVE"], Some("Folders/Clients")).read_seen_first);
-    assert!(!way("move", &Provider::of_kind("imap"), &["MOVE"], Some("Trash")).read_seen_first);
 }
 
 #[test]

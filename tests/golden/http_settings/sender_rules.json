@@ -2,7 +2,6 @@
  {
   "body": {
    "ok": true,
-   "placed_in": "keep_senders",
    "reclassified": 4,
    "rules": {
     "block_domains": [],
@@ -14,8 +13,7 @@
      "lin@example.test"
     ]
    },
-   "token": "lin@example.test",
-   "trashed": false
+   "token": "lin@example.test"
   },
   "headers": {
    "cache-control": "no-store",
@@ -33,7 +31,6 @@
  {
   "body": {
    "ok": true,
-   "placed_in": "block_domains",
    "reclassified": 1,
    "rules": {
     "block_domains": [
@@ -47,8 +44,7 @@
      "lin@example.test"
     ]
    },
-   "token": "prizes.example.test",
-   "trashed": false
+   "token": "prizes.example.test"
   },
   "headers": {
    "cache-control": "no-store",
@@ -66,7 +62,6 @@
  {
   "body": {
    "ok": true,
-   "placed_in": "block_senders",
    "reclassified": 1,
    "rules": {
     "block_domains": [
@@ -82,8 +77,7 @@
      "lin@example.test"
     ]
    },
-   "token": "news@loom.example.test",
-   "trashed": true
+   "token": "news@loom.example.test"
   },
   "headers": {
    "cache-control": "no-store",
@@ -95,44 +89,12 @@
    "x-content-type-options": "nosniff",
    "x-frame-options": "DENY"
   },
-  "request": "block a sender and trash the message",
+  "request": "block a sender",
   "status": 200
- },
- {
-  "note": "server writes",
-  "value": [
-   "ada@example.test [INBOX] UID MOVE 3 \"Trash\""
-  ]
- },
- {
-  "note": "where the newsletter is",
-  "value": {
-   "db": [
-    {
-     "account": "ada@example.test",
-     "answered": 0,
-     "draft": 0,
-     "flagged": 0,
-     "folder": "Trash",
-     "is_junk": 1,
-     "seen": 0,
-     "uid": 2
-    }
-   ],
-   "server": [
-    [
-     "ada@example.test",
-     "Trash",
-     2,
-     []
-    ]
-   ]
-  }
  },
  {
   "body": {
    "ok": true,
-   "placed_in": null,
    "reclassified": 1,
    "rules": {
     "block_domains": [],
@@ -146,8 +108,7 @@
      "lin@example.test"
     ]
    },
-   "token": "prizes.example.test",
-   "trashed": false
+   "token": "prizes.example.test"
   },
   "headers": {
    "cache-control": "no-store",

@@ -446,9 +446,6 @@ impl SweptRows for Shared {
 }
 
 impl Filing for Shared {
-    fn trash_now(&self, _: i64) -> Result<bool, Fault> {
-        Ok(true)
-    }
     fn trash(&self, _: &[MessageCopy], _: &str) -> Result<Trashed, Fault> {
         unreachable!("expiry moves mail on a session of its own")
     }
@@ -670,8 +667,8 @@ fn a_shelf_life_is_kept_for_one_address_or_one_domain_and_nothing_else_changes()
     let (world, expiry) = expiry(World::new());
     let out = expiry.set(Some("  Bot@Other.Example.TEST "), Some(48)).unwrap();
     assert_eq!(
-        (&out["ok"], &out["token"], &out["placed_in"], &out["reclassified"], &out["trashed"]),
-        (&json!(true), &json!("bot@other.example.test"), &json!("expire_hours"), &json!(0), &json!(false))
+        (&out["ok"], &out["token"], &out["reclassified"]),
+        (&json!(true), &json!("bot@other.example.test"), &json!(0))
     );
     assert_eq!(out["rules"]["expire_hours"], json!({"notify-example.test": 72, "bot@other.example.test": 48}));
     // The rule book alone: no server is asked and no mail moves until a round.
@@ -687,10 +684,10 @@ fn a_shelf_life_given_again_takes_the_place_of_the_one_before() {
 }
 
 #[test]
-fn a_shelf_life_of_none_clears_it_and_says_it_is_in_no_list() {
+fn a_shelf_life_of_none_clears_it() {
     let (_world, expiry) = expiry(World::new());
     let out = expiry.set(Some("notify-example.test"), Some(0)).unwrap();
-    assert_eq!((&out["placed_in"], &out["rules"]["expire_hours"]), (&json!(null), &json!({})));
+    assert_eq!(out["rules"]["expire_hours"], json!({}));
 }
 
 #[test]

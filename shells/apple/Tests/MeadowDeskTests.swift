@@ -291,7 +291,7 @@ final class MeadowDeskTests: XCTestCase {
         routes.answer("GET", "/api/screener", DeskFixture.screener)
         routes.lists { _ in FakeCore.Listed([]) }
         routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 0, rules: DeskFixture.rules,
-                                                            token: "hello@studio.example.test", trashed: false))
+                                                            token: "hello@studio.example.test"))
         let model = ScreenerModel(account: account, link: CoreLink(routes), notices: DeskNotices())
         await model.load()
         return (model, routes)

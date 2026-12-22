@@ -49,13 +49,13 @@ def folder_of(world, message_id):
 def test_a_shelf_life_is_set_listed_changed_and_cleared(app, world):
     since = world.mark()
     set_ = shelf_life(app, " News@Loom.example.test ", 48)
-    assert (set_["token"], set_["placed_in"], set_["rules"]["expire_hours"]) == (LOOM, "expire_hours", {LOOM: 48})
+    assert (set_["token"], set_["rules"]["expire_hours"]) == (LOOM, {LOOM: 48})
     assert app.get("/api/rules").json["rules"]["expire_hours"] == {LOOM: 48} == kept()
     shelf_life(app, "loom.example.test", 720)
     shelf_life(app, LOOM, 24)                                                   # in place of the 48
     assert app.get("/api/rules").json["rules"]["expire_hours"] == {LOOM: 24, "loom.example.test": 720} == kept()
     cleared = shelf_life(app, LOOM, 0)
-    assert (cleared["placed_in"], cleared["rules"]["expire_hours"]) == (None, {"loom.example.test": 720})
+    assert cleared["rules"]["expire_hours"] == {"loom.example.test": 720}
     assert kept() == {"loom.example.test": 720}
     # The rule book alone changed: no mail moves until a round, and the newsletter is where it was.
     assert world.writes(since) == []
