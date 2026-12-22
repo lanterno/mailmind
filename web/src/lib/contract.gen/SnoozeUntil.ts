@@ -3,4 +3,4 @@
 /**
  * A time snoozed mail wakes at: seconds since 1970 UTC, or a time as text (ISO 8601, read in the person's zone).
  */
-export type Until = number | string;
+export type SnoozeUntil = number | string;

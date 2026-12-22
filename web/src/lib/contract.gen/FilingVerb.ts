@@ -4,4 +4,4 @@
  * Where a filing verb sends mail: its account's Archive, its Trash, or its Junk, which says the sender is unwanted
  * and so takes one message, never a conversation.
  */
-export type Filing = "archive" | "trash" | "junk";
+export type FilingVerb = "archive" | "trash" | "junk";

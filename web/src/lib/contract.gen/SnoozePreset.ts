@@ -3,4 +3,4 @@
 /**
  * When snoozed mail wakes, in the person's own zone: later today, tomorrow morning, the weekend or next week.
  */
-export type Preset = "later_today" | "tomorrow" | "weekend" | "next_week";
+export type SnoozePreset = "later_today" | "tomorrow" | "weekend" | "next_week";

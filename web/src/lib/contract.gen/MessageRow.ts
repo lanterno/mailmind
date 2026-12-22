@@ -59,6 +59,11 @@ thread: string,
  */
 count: number, thread_count: number, 
 /**
+ * Whether the row stands for the whole conversation: opening it opens that, and a command names that with it
+ * (`RowName::conversation`). A row of drafts never does, as each draft is a letter of its own.
+ */
+whole: boolean, 
+/**
  * What the AI's verdict asks of the person: whether it needs them, and whether it is worth a reply.
  */
 needs_you: boolean, reply_worthy: boolean, 
