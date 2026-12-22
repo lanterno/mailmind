@@ -105,7 +105,8 @@ def test_a_queued_move_to_an_injected_folder(app, world):
 
 
 def test_a_stored_message_id_holding_a_line_break(app, world):
-    """As a folded header can leave it. A later try looks the message up by this id, and so does Undo."""
+    """As a folded header can leave it. A change goes by the message's UID, there and back, and a search for this id, as
+    is made where a server doesn't say where it put a copy, is never sent."""
     pk = world.pk(RECEIPT)
     copy = world.copy(RECEIPT)
     with app.stopped():
@@ -118,11 +119,10 @@ def test_a_stored_message_id_holding_a_line_break(app, world):
     undone = app.undo()
     app.settle()
     app.work("commands")
-    # The move went, by its uid, and Undo's search for the message by its id didn't.
-    assert (filed.status, undone.status) == (200, 409), (filed.body, undone.body)
+    assert (filed.status, undone.status) == (200, 200), (filed.body, undone.body)
     assert clean(world, since)
-    [move] = world.writes(since)
-    assert move.endswith(' UID MOVE %d "Archive"' % copy["uid"])
+    [there, back] = world.writes(since)
+    assert there.endswith(' UID MOVE %d "Archive"' % copy["uid"]) and back.endswith(' "INBOX"')
 
 
 def test_a_stored_folder_holding_a_line_break(app, world):

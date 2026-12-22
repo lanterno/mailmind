@@ -822,22 +822,21 @@ class Session:
         if dest is None or not dest.selectable:
             raise _No("[TRYCREATE] no such mailbox")
         want = parse_set(args[0], max(self.box.messages, default=0))
-        moved = [u for u in self.box.messages if want(u)]
-        new = [self.srv._copy_into(self.acct, self.box, u, dest) for u in moved]
-        return dest, moved, new
+        src = [u for u in self.box.messages if want(u)]
+        new = [self.srv._copy_into(self.acct, self.box, u, dest) for u in src]
+        if not src or "UIDPLUS" in self.srv.without:
+            return src, ""
+        return src, f"[COPYUID {dest.uidvalidity} {','.join(map(str, src))} {','.join(map(str, new))}]"
 
     def do_uid_copy(self, tag, args):
-        dest, src, new = self._copy(args)
-        if not src:
-            self.ok(tag, "nothing to copy")
-            return
-        self.ok(tag, f"[COPYUID {dest.uidvalidity} {','.join(map(str, src))} {','.join(map(str, new))}] copied")
+        src, landed = self._copy(args)
+        self.ok(tag, f"{landed} copied".strip() if src else "nothing to copy")
 
     def do_uid_move(self, tag, args):
         self._writable()
-        dest, src, new = self._copy(args)
-        if src:
-            self.line(f"* OK [COPYUID {dest.uidvalidity} {','.join(map(str, src))} {','.join(map(str, new))}]")
+        src, landed = self._copy(args)
+        if landed:
+            self.line(f"* OK {landed}")
         for uid in src:
             self.line(f"* {self.box.seq_of(uid)} EXPUNGE")
             self.srv._remove(self.acct, self.box, uid)

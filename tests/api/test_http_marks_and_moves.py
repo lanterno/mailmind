@@ -1,7 +1,7 @@
-"""The changes a person asks of one message reach its server in the order they were asked, over HTTP: what
-docs/writes-and-undo.md says of it (`MailCommands::try_on_gate`). A mark asked of a message on its way out follows it to
-where it goes, and one asked of a message whose server went silent waits until that server can no longer be at the change
-before it, or until an Undo or a Discard takes that change back."""
+"""A mark is of its message wherever that goes, over HTTP: what docs/writes-and-undo.md says of it
+(`MailCommands::aim_marks`). One asked of a message on its way out follows it to where it goes, and one asked while no
+one knows where a move left its message, since its server went silent, waits until that is known, or until an Undo or a
+Discard takes the move back."""
 from datetime import timedelta
 
 import pytest
@@ -76,6 +76,7 @@ def test_what_is_asked_of_a_message_its_server_went_silent_on_waits_a_minute_the
     copy, _ = silent
     starred_meanwhile(app, world, copy)
     app.clock.shift(timedelta(minutes=1))
+    app.work("commands")                             # the move's end, which wakes the worker for the star
     app.work("commands")
     assert on_server(world, RECEIPT) == [("Archive", True)]
     assert app.get("/api/pending").json["waiting"] == 0

@@ -131,13 +131,15 @@ def test_trash_and_undo_elsewhere_neither_read_nor_change_seen(app, world):
     copy, since = world.copy(name), world.mark()
     assert app.file("trash", copy).status == 200
     app.settle()
+    [(_, _, trashed, _)] = world.where(name)["server"]
     assert app.undo().status == 200
     sent = [c["line"].split(" ", 1)[1] for c in world.server.commands[since:]]
-    # No STORE: a kept connection's ENABLE CONDSTORE, sent as it opened, is none. The one flags read is the trash's,
-    # of the copy it moves, before it moves, for whether \Deleted rides along to where COPYUID says it landed; no
-    # \Seen is read to be put back, as on Proton.
+    # No STORE: a kept connection's ENABLE CONDSTORE, sent as it opened, is none. The flags read are of the copy each
+    # moves: the trash's before it moves, for whether \Deleted rides along to where COPYUID says it landed, and the
+    # Undo's of the one it left in Trash, for whether it is there still. No \Seen is read to be put back, as on Proton.
     assert not [line for line in sent if re.search(r"\bSTORE\b", line.upper())]
-    assert [line for line in sent if line.upper().endswith(" (FLAGS)")] == [f"UID FETCH {copy['uid']} (FLAGS)"]
+    assert [line for line in sent if line.upper().endswith(" (FLAGS)")] == [
+        f"UID FETCH {copy['uid']} (FLAGS)", f"UID FETCH {trashed} (FLAGS)"]
 
 
 def test_the_rows_of_one_command_undo_together(app, world, act, undo):

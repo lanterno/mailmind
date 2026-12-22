@@ -404,7 +404,8 @@ def test_an_undo_that_restores_only_part_says_so_and_z_tries_the_rest(page, worl
     page.keyboard.press("e")
     until(page, lambda: all(mailbox(world, n) == "Archive" for n in LUNCH), "the conversation wasn't filed whole")
     expect(page.locator("#toast")).to_have_text("Archived 2 messages")
-    world.server.fail("UID SEARCH", user=w.ADA)           # the first one undo looks for isn't found
+    for command in ("UID MOVE", "UID COPY"):
+        world.server.fail(command, user=w.ADA)            # the first to go back is refused
     page.keyboard.press("z")
     expect(page.locator("#toast")).to_have_text("1 couldn’t be restored — press z to try again")
     until(page, lambda: sorted(mailbox(world, n) for n in LUNCH) == ["Archive", "INBOX"], "one back on the server")

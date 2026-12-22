@@ -188,7 +188,10 @@ def test_the_message_being_read_stays_when_it_is_deleted_elsewhere_and_ones_own_
 
 def test_a_message_filed_in_another_tab_while_it_is_read_keeps_its_place(page, app, world):
     everything(page)
-    lunch(page)
+    oldest = f"key={world.key('ada-inbox-01-lunch.eml')}&"
+    # The other messages' bodies are read ahead, the oldest last: one asked for once it was filed would find no copy.
+    with page.pw.expect_response(lambda answer: oldest in answer.url and "prefetch=1" in answer.url):
+        lunch(page)
     here = turns(page).nth(2)
     expect(here.locator("iframe.rd-iframe")).to_be_visible()
     page.evaluate("""() => {

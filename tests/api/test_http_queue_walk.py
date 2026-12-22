@@ -29,15 +29,18 @@ and every folder synced and reconciled: nothing is hidden, each message is in on
 each folder's list are that place, with the flags the server has.
 
 What the walk found is at the end of this file, each as its smallest case: a move that reached the server unheard is
-put back there by an Undo or a Discard, an Undo leaves listed a second copy of its message where its move went, a
-flag change on its way stays on a copy Undo read back as that copy's folder syncs, and an original a refused EXPUNGE
-left flagged \\Deleted isn't listed beside the copy Undo brought back (seed 250, 60 steps).
+put back there by an Undo or a Discard, and leaves no copy where it went; an Undo leaves listed another copy of its
+message there; a flag change on its way stays on a copy Undo read back as that copy's folder syncs; and an original a
+refused EXPUNGE left flagged \\Deleted isn't listed beside the copy Undo brought back (seed 250, 60 steps).
 Reconcile leaves alone a folder the server says is empty, so each folder mail goes to holds a message that never moves.
 
 The machine this replaces (Hypothesis, on the Python app's own functions) also crashed the process at chosen points:
 before the server was asked, after it answered, before the local rows settled, and half way through accepting a
-conversation. A served program can't be stopped at a line, so those are left out; `mm-mailbox/tests/command_queue.rs`
-holds what a try that panics leaves, and a restart here holds that the queue and the stack outlive the process.
+conversation. A served program can't be stopped at a line, so those are left out; `mm-server/tests/change_queue.rs`
+holds what a try that panics leaves, and a restart here holds that the queue and the stack outlive the process. The
+walk beside that one (`change_queue_walk.rs`) goes over the same ground in thousands of ways, on a server in memory:
+with what may come between two of a try's commands, a server that goes silent, two copies of one message and another
+client.
 """
 import json
 import os
@@ -224,12 +227,13 @@ class Walk:
     def undo(self):
         stack = self.stack()
         top = stack[-1] if stack else {}
-        back = {}                                      # each message the newest entry names: where it came from
-        for moved in top.get("children", [top]):
-            if moved.get("message_id") in self.ids:
-                name, src = self.ids[moved["message_id"]], moved["src_folder"]
-                back[name] = src
-                self.allow(name, src)
+        moves = {moved.get("command") for moved in top.get("children", [])}
+        back = {}                                    # each message the newest entry's changes moved: where it came from
+        for row in self.commands():
+            if row["id"] in moves and row["message_id"] in self.ids:
+                name = self.ids[row["message_id"]]
+                back[name] = row["src_folder"]
+                self.allow(name, row["src_folder"])
         before = {n: self.copies(n) for n in NAMES}
         got = self.app.undo()
         self.answered(f"undo ({top.get('label', 'nothing')} {sorted(back)})", got)
@@ -423,8 +427,8 @@ class Walk:
             live = [s for s in where["server"] if "\\Deleted" not in s[3]]
             server = {(box, uid): flags for _, box, uid, flags in where["server"]}
             rows = {(r["folder"], r["uid"]): r for r in where["db"]}
-            # One place. More only where a move by COPY stopped halfway and was then undone or dropped:
-            # nothing can tell that copy from one put there on purpose, so it stays. A stray, never a loss.
+            # One place. More only where a move by COPY stopped halfway and nothing could tell whether its copy had
+            # landed, so it was copied again. A stray, never a loss.
             assert len(live) == 1 or (self.half_moved and live), (name, where)
             assert rows and set(rows) <= set(server), (name, where)
             unlisted = [(box, uid) for _, box, uid, _ in live if (box, uid) not in rows]
@@ -481,15 +485,22 @@ def test_a_move_the_server_made_unheard_is_put_back(app, world, has_move, way_ou
     assert live_boxes(world, RECEIPT) == ["INBOX"]
 
 
-def test_an_undo_leaves_listed_the_copy_it_left_behind(app, world):
+@pytest.mark.parametrize("way_out", ["undo", "discard"])
+def test_a_copy_whose_move_stopped_there_goes_as_the_move_is_taken_back(app, world, way_out):
     world.server.without.add("MOVE")
     world.server.drop("UID STORE", user=w.ADA)                    # the copy lands in Archive, and the move stops there
     assert app.file("archive", world.copy(RECEIPT)).status == 200
     app.settle()
-    take_back(app, "discard")
-    assert app.file("archive", world.copy(RECEIPT)).status == 200  # and a second copy with it
-    app.settle()
+    assert live_boxes(world, RECEIPT) == ["Archive", "INBOX"]
+    take_back(app, way_out)
+    assert live_boxes(world, RECEIPT) == ["INBOX"]
+
+
+def test_an_undo_leaves_listed_another_copy_of_its_message_where_it_went(app, world):
+    world.server.deliver(w.ADA, "Archive", w.raw(RECEIPT))         # as a filter's copy, or one filed on a phone
     app.work("sync", w.ADA, "Archive")
+    assert app.file("archive", next(r for r in app.folder(w.ADA) if r["key"] == world.key(RECEIPT))).status == 200
+    app.settle()
     take_back(app, "undo")                                         # one of the two goes back
     app.work("sync", w.ADA, "Archive")
     app.work("reconcile", w.ADA)

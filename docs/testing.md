@@ -16,7 +16,9 @@ These are the first to run for a change in what they cover:
 cd core
 cargo test -p mm-app                               # the contract every shell lists and changes mail through: a view's batches, a command as it crosses
 cargo test -p mm-server --test commands            # each command carried out: what it takes of a row, what it answers, and its Undo
-cargo test -p mm-mailbox --test command_queue      # the change queue at an account's gate: whose turn it is, a try that fails or panics, a server gone silent
+cargo test -p mm-server --test change_queue        # the change queue and Undo on a server in memory: a try cut short anywhere, a server gone silent, copies told apart, the tray
+cargo test -p mm-server --test change_queue_walk   # a hundred seeded random walks over the same, and many at once; `WALKS=1000..3000` takes others, and `WALK=6031` tells one's whole way
+cargo test -p mm-mailbox --test workers            # the worker both durable queues are drained by: its lanes, what wakes it, a stop
 cargo test -p mm-curation --test classifier        # classifier behaviour
 cargo test -p mm-content --test sanitize           # HTML sanitizer: each output read back as a browser reads it, held to the allowlist
 cargo test -p mm-content --test css                # CSS sanitizer
@@ -59,7 +61,7 @@ uv run pytest tests/api/test_http_mail_frame.py tests/api/test_http_attachment_p
 uv run pytest tests/api/test_http_bcc_absence.py            # a Bcc in the envelope and in no header anyone else sees
 uv run pytest tests/api/test_http_plan_tokens.py            # a plan's token spent once under four confirms, and void after a restart
 uv run pytest tests/api/test_http_queue_walk.py             # seeded random walks over the change queue and Undo, held to docs/writes-and-undo.md
-uv run pytest tests/api/test_http_change_order.py           # a message's changes reach its server in the order they were asked, a mark follows its message, and a silent server is left alone a minute
+uv run pytest tests/api/test_http_marks_and_moves.py        # a mark goes where its message goes, and waits while no one knows where a silent server left that
 uv run pytest tests/api/test_http_presence.py               # who counts as being here, for replies written ahead: what a person does, never a window left open
 uv run pytest tests/api/test_http_stalled_account.py        # an account whose server never answers delays no other's clicks and syncs
 uv run pytest tests/security/test_guard.py                 # the tripwire: what it refuses and what a test may still do

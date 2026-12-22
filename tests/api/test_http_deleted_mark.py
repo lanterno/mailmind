@@ -27,8 +27,8 @@ def file(app, world, verb):
 @pytest.mark.parametrize("has_move", [True, False], ids=["move", "copy-and-expunge"])
 @pytest.mark.parametrize("verb, folder", [("archive", "Archive"), ("trash", "Trash"), ("move", CLIENTS)])
 def test_a_message_flagged_deleted_lands_unmarked_where_it_was_filed(app, world, has_move, uidplus, verb, folder):
-    # With UIDPLUS the try asks its flags before it moves and takes the copy's UID from COPYUID; without, it finds the
-    # copy by Message-ID where it went.
+    # The try asks its flags before it moves, and takes the copy's UID from COPYUID or, where the server says none, finds
+    # the copy by Message-ID where it went.
     if not has_move:
         world.server.without.add("MOVE")
     if not uidplus:
@@ -42,7 +42,7 @@ def test_a_message_flagged_deleted_lands_unmarked_where_it_was_filed(app, world,
 @pytest.mark.parametrize("has_move", [True, False], ids=["move", "copy-and-expunge"])
 @pytest.mark.parametrize("verb, folder", [("archive", "Archive"), ("trash", "Trash"), ("move", CLIENTS)])
 def test_an_undo_of_one_flagged_deleted_brings_it_back_unmarked_and_listed_once(app, world, has_move, verb, folder):
-    # Undo's move back (`ServerOps::move_by_msgid`) moves only a copy not flagged \Deleted, and lands it as it was but for
+    # Undo's move back (`ServerOps::bring_back`) moves only a copy not flagged \Deleted, and lands it as it was but for
     # the mark: the Inbox holds it once, unmarked, at the UID its row names, and the folder it went to holds no copy.
     if not has_move:
         world.server.without.add("MOVE")
