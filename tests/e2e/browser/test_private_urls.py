@@ -224,7 +224,7 @@ def test_drawing_the_rail_keeps_no_place_and_a_link_hovered_opens_its_own_elsewh
     page.goto("/")
     title(page, "Inbox")
     links = page.locator('#folderrail a.frow[href^="/p/"]')
-    assert links.count() >= 10, links.count()
+    expect(links.nth(9)).to_be_visible()                  # the rail is drawn
     at_a_place(page)
     home = urlsplit(page.url).path[len("/p/"):]
     settled(page, sent)
