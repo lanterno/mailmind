@@ -51,7 +51,7 @@ use crate::sync_ports::{
 };
 
 const TAG: &str = "ingest";
-/// What a session waits for each answer (`open_session`'s default).
+/// What a session waits for each answer.
 const TIMEOUT_SECONDS: u64 = 60;
 /// How many UIDs one flag read names (`FLAG_BATCH`).
 pub const FLAG_BATCH: usize = 500;

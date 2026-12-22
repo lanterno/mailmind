@@ -2,8 +2,8 @@
 //! typed over it. Both are text to be read with care. Total: nothing here panics.
 //!
 //! A date is ISO 8601: a day (`YYYY-MM-DD`), or a time (`YYYY-MM-DDTHH:MM`) with its offset where it has one. One that
-//! won't read, or falls outside the window around today (`BEHIND`, `AHEAD`), reads as None: clamping it to the window's
-//! edge would put a wrong date in front of someone, so it is dropped instead.
+//! won't read, or falls outside the window around today (`BEHIND_DAYS`, `AHEAD_DAYS`), reads as None: clamping it to
+//! the window's edge would put a wrong date in front of someone, so it is dropped instead.
 
 use crate::when::{civil, days_from_civil};
 

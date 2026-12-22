@@ -670,8 +670,8 @@ impl Syncing {
         more
     }
 
-    /// Clear an account's recorded sync error, before its sync runs again (`do_sync_retry`): the account, or
-    /// `unknown account`. The caller sets the sync going.
+    /// Clear an account's recorded sync error, before its sync runs again: the account, or `unknown account`. The
+    /// caller sets the sync going.
     pub fn retry(&self, account: Option<&str>) -> Result<String, Failure> {
         let account = mm_kernel::text::strip(account.unwrap_or_default());
         if !self.accounts.emails()?.iter().any(|e| e == account) {

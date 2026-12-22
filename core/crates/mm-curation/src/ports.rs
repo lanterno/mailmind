@@ -116,8 +116,7 @@ pub struct Trashed {
     pub failed: usize,
 }
 
-/// What Curation asks of the Mailbox (`FilingCommands`): a change that reaches a mail server, the undo stack, and the
-/// counts it keeps.
+/// What Curation asks of the Mailbox: a change that reaches a mail server, the undo stack, and the counts it keeps.
 pub trait Filing: Send + Sync + fmt::Debug {
     /// Trash the stored copy `pk` now, with nothing for Undo to reverse: whether it went or will go.
     fn trash_now(&self, pk: i64) -> Result<bool, Fault>;
@@ -150,7 +149,7 @@ pub trait FilterIds: Send + Sync + fmt::Debug {
     fn filter_id(&self) -> Result<String, Fault>;
 }
 
-/// A message stored in an inbox, as much of it as the classifier reads again (`stored_inbox`'s row).
+/// A message stored in an inbox, as much of it as the classifier reads again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stored {
     pub from_addr: Option<String>,

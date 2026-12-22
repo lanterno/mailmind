@@ -1,5 +1,5 @@
-//! OpenAI's Chat Completions wire format, which every provider but Claude is asked in (`assistant.adapters.chat_wire`,
-//! #49): the request body for a `Prompt`, and the `Reply` in a response.
+//! OpenAI's Chat Completions wire format, which every provider but Claude is asked in (#49): the request body for a
+//! `Prompt`, and the `Reply` in a response.
 //!
 //! The system prompt goes as a `system` message ahead of the user's. Structured output is `response_format`'s
 //! `json_schema`, strict only where the schema keeps strict mode's rules (every object closed, and every property in it

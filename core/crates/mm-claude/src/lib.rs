@@ -1,5 +1,5 @@
-//! The network: the Claude API's Messages endpoint and its Message Batches (`assistant.adapters.anthropic_sdk`), as
-//! the Assistant's `LanguageModel`, on mm-net.
+//! The network: the Claude API's Messages endpoint and its Message Batches, as the Assistant's `LanguageModel`, on
+//! mm-net.
 //!
 //! A request goes over HTTPS, its certificate verified on the roots the system trusts. Plain HTTP goes only to a
 //! loopback host, which is what a stand-in for the API is: the key is never sent in the clear to anything off this

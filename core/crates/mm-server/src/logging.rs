@@ -72,8 +72,8 @@ pub fn timestamp(at: SystemTime) -> String {
     )
 }
 
-/// The line as the file holds it (`JsonFormatter`): when, how grave, whose, the message, the class of what went wrong,
-/// then each field by its name.
+/// The line as the file holds it: when, how grave, whose, the message, the class of what went wrong, then each field by
+/// its name.
 pub fn json(line: &Line<'_>, at: SystemTime) -> String {
     let mut entry = Map::new();
     entry.insert("ts".into(), Value::from(timestamp(at)));

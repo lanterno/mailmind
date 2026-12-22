@@ -35,7 +35,7 @@ fn batch(r: &rusqlite::Row<'_>) -> rusqlite::Result<Batch> {
     })
 }
 
-/// What the AI said of a message, under its key (`save_assessment`).
+/// What the AI said of a message, under its key.
 fn keep(c: &Connection, key: i64, said: &Assessment, when: &str) -> rusqlite::Result<()> {
     c.prepare_cached(SAVE_ASSESSMENT)?
         .execute(params![

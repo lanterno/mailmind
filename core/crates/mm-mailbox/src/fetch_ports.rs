@@ -1,6 +1,6 @@
 //! What fetching a message's body needs of the store beyond reading one (`StoredBodies`): keeping a body fetched with
-//! what opening it records (`Ingest._keep_body`), or, for a message the body backfill leaves to be opened, the text of
-//! its opening. The store (`mm-store`) implements it.
+//! what opening it records, or, for a message the body backfill leaves to be opened, the text of its opening. The store
+//! (`mm-store`) implements it.
 
 use std::fmt;
 
@@ -19,7 +19,7 @@ pub struct KeptBody {
     pub when: String,
     /// Its parts, as the reader lists them.
     pub parts: Vec<Attachment>,
-    /// To and Cc as the text search reads (`recipients_of`).
+    /// To and Cc as the text search reads.
     pub recipients: String,
     /// To and Cc, bare and lower-case (`recipient_addrs`).
     pub recipient_addrs: Vec<String>,

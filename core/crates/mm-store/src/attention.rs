@@ -245,7 +245,7 @@ fn unmute(c: &Connection, account: &str, thread_id: &str) -> rusqlite::Result<()
 const MUTED: &str =
     "EXISTS (SELECT 1 FROM muted mu WHERE mu.account=followups.account AND mu.thread_id=followups.thread_id)";
 
-/// A `sent` follow-up comes due: `COMES_DUE`'s sent_and_pending, past_the_grace, no_answer_since and not_muted.
+/// A `sent` follow-up comes due: pending still, its grace over, no answer since, and its thread not muted.
 fn promote_sql() -> String {
     let comes_due = [
         "kind='sent' AND state='pending'".to_owned(),
@@ -259,7 +259,7 @@ fn promote_sql() -> String {
     format!("UPDATE followups SET state='due', due_ts=:now WHERE {}", comes_due.join(" AND "))
 }
 
-/// A `received` nudge: `RECEIVED_NUDGE`'s conditions, in its order.
+/// A `received` nudge: mail from someone who waits for an answer.
 fn detect_sql() -> String {
     let reply_worthy = format!("(s.importance>=4 OR s.category='{}')", mm_kernel::verdict::ACTION_NEEDED);
     let nudge = [
@@ -294,8 +294,8 @@ fn detect_sql() -> String {
     )
 }
 
-/// What meets a live follow-up's commitment: `MET`'s muted, they_answered and i_replied. A reply is one only where it
-/// came after what the follow-up is about (`last_msg_ts`): a message of mine before it, as the one that began the
+/// What meets a live follow-up's commitment: its thread muted, their answer or mine. A reply is one only where it came
+/// after what the follow-up is about (`last_msg_ts`): a message of mine before it, as the one that began the
 /// conversation, answers nothing. The minute's round and the end of a sync both ask it.
 pub(crate) fn resolve_sql() -> String {
     let met = [
@@ -313,7 +313,7 @@ pub(crate) fn resolve_sql() -> String {
     format!("DELETE FROM followups WHERE account=? AND state IN ('pending','due') AND ({})", met.join(" OR "))
 }
 
-/// A received nudge that has nagged long enough: `EXPIRES`'s received, live and past_its_lifetime.
+/// A received nudge that has nagged long enough.
 const EXPIRE: &str = "DELETE FROM followups WHERE kind='received' AND state IN ('pending','due') AND \
                       last_msg_ts IS NOT NULL AND last_msg_ts < :floor";
 

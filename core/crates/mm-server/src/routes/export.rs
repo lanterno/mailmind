@@ -32,8 +32,8 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/api/export/archive", get(archive))
 }
 
-/// The mail as a zip of .eml files or of an mbox a folder (`ExportArgs`), as a file to save: a format the export
-/// doesn't offer is the `bad request` refusal, and nothing is made.
+/// The mail as a zip of .eml files or of an mbox a folder, as a file to save: a format the export doesn't offer is the
+/// `bad request` refusal, and nothing is made.
 async fn archive(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
     let Some(form) = super::reading::query(&uri).text("format").and_then(Form::named) else {
         return answer::failure(&Failure::Problem(Problem::bad_request()), method.as_str(), uri.path());

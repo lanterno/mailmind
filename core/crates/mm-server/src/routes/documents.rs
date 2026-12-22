@@ -19,8 +19,8 @@ pub(super) fn routes() -> Router<Arc<App>> {
     Router::new().route("/api/documents", get(documents))
 }
 
-/// A page of the documents (`DocumentsArgs`): a limit and an offset that won't read are their defaults, and a
-/// grouping it doesn't know is the `bad request` refusal.
+/// A page of the documents: a limit and an offset that won't read are their defaults, and a grouping it doesn't know is
+/// the `bad request` refusal.
 async fn documents(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
     let given = query(&uri);
     let group = given.text("group");

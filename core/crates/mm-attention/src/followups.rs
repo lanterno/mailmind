@@ -205,8 +205,8 @@ fn class(failure: &Failure) -> &'static str {
     }
 }
 
-/// The job that runs every minute (`Clocked.round`): due snoozes woken, then the follow-ups brought up to date, one
-/// step failing not stopping the other. The database alone, so it runs read-only too.
+/// The job that runs every minute: due snoozes woken, then the follow-ups brought up to date, one step failing not
+/// stopping the other. The database alone, so it runs read-only too.
 pub fn clocked_round(snoozing: &Snoozing, follow_ups: &FollowUps) {
     if let Err(failure) = snoozing.wake_due() {
         log::warning("snooze", "tick error", &[], Some(class(&failure)));

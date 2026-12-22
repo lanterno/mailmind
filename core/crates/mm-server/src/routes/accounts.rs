@@ -42,9 +42,8 @@ async fn account_health(State(app): State<Arc<App>>, method: Method, uri: Uri) -
     super::run(&app, &method, &uri, |app| app.health.answer()).await
 }
 
-/// The preset an address's account takes (`PresetArgs`): Gmail's for Google's own domains, offered where the
-/// domain's MX records name Google's servers. With `host`, the provider whose IMAP server it is comes first, as a
-/// test's words find it.
+/// The preset an address's account takes: Gmail's for Google's own domains, offered where the domain's MX records name
+/// Google's servers. With `host`, the provider whose IMAP server it is comes first, as a test's words find it.
 async fn preset(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
     let query = super::reading::query(&uri);
     let (host, email) = (query.text("host").map(str::to_owned), query.text("email").map(str::to_owned));

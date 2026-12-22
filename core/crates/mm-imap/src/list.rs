@@ -1,4 +1,4 @@
-//! The folders a LIST answer names, and a folder name as a command's argument (`imap_list`, `imap_names`).
+//! The folders a LIST answer names, and a folder name as a command's argument.
 //!
 //! Each LIST line is `(attributes) delimiter name`: the delimiter quoted or NIL, the name an atom, a quoted string
 //! or a literal. A name keeps the form the server gave it, a quoted one with its escapes in place, so `mailbox_arg`

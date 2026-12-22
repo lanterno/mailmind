@@ -310,7 +310,7 @@ pub fn counted(rail: Vec<RailFolder>, counts: &[(String, Option<i64>, i64)]) -> 
         .collect()
 }
 
-/// The parts a folder may play and a person still not file mail into (`CLOSED_TO_FILING`).
+/// The parts a folder may play and a person still not file mail into.
 pub fn takes_filing(role: &str) -> bool {
     !matches!(role, "drafts" | "sent" | "all")
 }

@@ -55,8 +55,7 @@ fn refused(problem: Problem, method: &Method, uri: &Uri) -> Response<Body> {
     answer::failure(&Failure::Problem(problem), method.as_str(), uri.path())
 }
 
-/// The copy a request names (`CopyArgs`): a key and a folder it must give, and a uid it may, each number as the
-/// schemas read one.
+/// The copy a request names: a key and a folder it must give, and a uid it may, each number as the schemas read one.
 fn copy_named(given: &Query) -> Result<(i64, String, Option<i64>), Problem> {
     let key = given.text("key").and_then(text_as_int).ok_or_else(Problem::bad_request)?;
     let folder = given.text("folder").ok_or_else(Problem::bad_request)?.to_owned();
@@ -135,8 +134,8 @@ async fn document(
     }
 }
 
-/// The document a message's frame loads (`CopyDocumentArgs`): text and nothing but, so nothing here is refused. A
-/// copy these name no longer is a document saying so.
+/// The document a message's frame loads: text and nothing but, so nothing here is refused. A copy these name no longer
+/// is a document saying so.
 async fn body_document(State(app): State<Arc<App>>, uri: Uri) -> Response<Body> {
     let given = query(&uri);
     let text = |name: &str| given.text(name).unwrap_or_default().to_owned();
@@ -148,7 +147,7 @@ async fn body_document(State(app): State<Arc<App>>, uri: Uri) -> Response<Body> 
     .await
 }
 
-/// The document an image's or a PDF's preview loads (`PreviewArgs`): text and nothing but, as the frame's.
+/// The document an image's or a PDF's preview loads: text and nothing but, as the frame's.
 async fn preview(State(app): State<Arc<App>>, uri: Uri) -> Response<Body> {
     let given = query(&uri);
     let text = |name: &str| given.text(name).unwrap_or_default().to_owned();
@@ -200,8 +199,7 @@ fn download(part: Part) -> Response<Body> {
     answer
 }
 
-/// A part of a copy (`PartArgs`), by the number its parsing gave it: only digits, since `$` would let a newline
-/// after one through.
+/// A part of a copy, by the number its parsing gave it: only digits, since `$` would let a newline after one through.
 async fn attachment(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
     let given = query(&uri);
     let named = copy_named(&given)

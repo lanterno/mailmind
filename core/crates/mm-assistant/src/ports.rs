@@ -317,7 +317,7 @@ pub trait UsageDays: Send + Sync + fmt::Debug {
     fn days(&self, since: &str) -> Result<Vec<FeatureDay>, Fault>;
 }
 
-/// A message of a conversation, as the model is shown it (`conversation_rows`).
+/// A message of a conversation, as the model is shown it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Said {
     pub pk: i64,

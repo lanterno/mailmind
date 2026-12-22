@@ -165,8 +165,8 @@ pub enum Brief {
     Topic(Vec<MessageCopy>),
 }
 
-/// A link that opens the message in its provider's own web client, else the account's webmail, else ""
-/// (`ProviderProfile.deep_link`). Proton's can only search by subject.
+/// A link that opens the message in its provider's own web client, else the account's webmail, else "". Proton's can
+/// only search by subject.
 pub fn deep_link(r: &Row, webmail: Option<&str>) -> String {
     let account = text(r, "account").unwrap_or_default();
     let id = mm_kernel::text::strip(text(r, "message_id").unwrap_or_default()).trim_matches(['<', '>']);

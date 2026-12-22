@@ -181,7 +181,7 @@ impl ImapCopies {
         Ok(Open(self.servers.open(account, timeout_seconds).map_err(failed)?))
     }
 
-    /// Now, as an APPEND dates a copy (`Time2Internaldate`).
+    /// Now, as an APPEND dates a copy.
     fn now(&self) -> String {
         let seconds = self.clock.now().whole_seconds();
         let (year, month, day) = mm_kernel::when::civil(seconds.div_euclid(86_400));

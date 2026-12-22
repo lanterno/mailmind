@@ -236,8 +236,8 @@ impl Reconciler {
         Ok(())
     }
 
-    /// The background round (`reconcile_rounds`): one account's prune, each account in its turn, so a hold of the
-    /// gate covers a single account and the whole cycle spans about `interval` seconds. The seconds until the next.
+    /// The background round: one account's prune, each account in its turn, so a hold of the gate covers a single
+    /// account and the whole cycle spans about `interval` seconds. The seconds until the next.
     pub fn round(&self, interval: i64) -> i64 {
         let emails = match self.accounts.emails() {
             Ok(emails) => emails,

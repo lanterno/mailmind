@@ -1,4 +1,4 @@
-//! Values other than a folder name as IMAP command arguments, and Gmail's labels both ways (`imap_names`).
+//! Values other than a folder name as IMAP command arguments, and Gmail's labels both ways.
 //!
 //! A value goes only as a quoted string that can't end early or start another line: `imap_quote` refuses a CR, an LF
 //! or a NUL, which a sender can fold into a Message-ID header so the ID stored holds a line break.

@@ -42,7 +42,7 @@ pub enum NotTried {
     BadPort,
     /// Its outgoing server's port is no port: a failed test, in the sentence `BAD_SMTP_PORT`.
     BadSmtpPort,
-    /// It can't be tried as it stands: one of the fixed sentences here, which hold nothing typed (`DraftRefused`).
+    /// It can't be tried as it stands: one of the fixed sentences here, which hold nothing typed.
     Refused(&'static str),
 }
 

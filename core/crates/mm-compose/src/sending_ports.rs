@@ -176,7 +176,7 @@ pub trait Book {
     /// The idempotency keys under `prefix`, newest first (an RSVP's `keys_sent`).
     fn outbox_keys(&self, prefix: &str) -> Result<Vec<String>, Fault>;
 
-    // The queue over the outbox (`DurableQueue`), each row in its account's lane.
+    // The queue over the outbox, each row in its account's lane.
     /// The queued rows due at `now`, oldest first, each with its account.
     fn outbox_due(&self, now: i64) -> Result<Vec<(i64, String)>, Fault>;
     /// A queued row flipped to `sending`, as it is now; None to every caller but the one that wins it.

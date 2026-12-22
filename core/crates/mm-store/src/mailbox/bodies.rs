@@ -95,7 +95,7 @@ fn kept_parts(c: &Connection, pk: i64) -> rusqlite::Result<Vec<KeptPart>> {
 /// How many rows of who a message went to are kept: a forged To can be as long as it likes.
 const RECIPIENT_ROWS_MAX: usize = 5000;
 
-/// Keep what is known of a message's parts (`insert_attachments`).
+/// Keep what is known of a message's parts.
 fn insert_parts(c: &Connection, pk: i64, parts: &[Attachment]) -> rusqlite::Result<()> {
     let mut insert = c.prepare_cached(
         "INSERT INTO attachments(message_pk,part_id,filename,content_type,size,content_id,is_inline) \

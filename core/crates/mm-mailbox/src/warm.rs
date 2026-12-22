@@ -39,7 +39,7 @@ const TAG: &str = "warm";
 pub const WARM_RECENT: usize = 1500;
 /// The pause between two folders a round warms.
 pub const PAUSE: Duration = Duration::from_millis(500);
-/// What a session waits for each answer (`open_session`'s default).
+/// What a session waits for each answer.
 const TIMEOUT_SECONDS: u64 = 60;
 /// What to warm, the folder roles that may play it in order, and every how many rounds.
 const ROLES: [(&str, &[&str], u64); 3] =

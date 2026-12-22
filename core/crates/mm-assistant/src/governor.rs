@@ -101,7 +101,7 @@ enum Scope {
 }
 
 impl Scope {
-    /// What the snapshot calls it (`_scope_name`).
+    /// What the snapshot calls it.
     fn name(&self) -> String {
         match self {
             Scope::Every => "every feature".to_owned(),

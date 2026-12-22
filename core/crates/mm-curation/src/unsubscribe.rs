@@ -28,7 +28,7 @@ pub const TERMINAL: [&str; 3] = ["unsubscribed_oneclick", "mailto_sent", "needs_
 pub const MIN_GAP: Duration = Duration::from_secs(3);
 const SUBJECT_MAX: usize = 200;
 const TEXT_MAX: usize = 1000;
-/// What `raw` keeps the List-Unsubscribe-Post header after (`_UNSUB_POST`).
+/// What `raw` keeps the List-Unsubscribe-Post header after.
 const UNSUB_POST: &str = " | POST:";
 const UNSUB_RAW_MAX: usize = 4000;
 
@@ -46,7 +46,7 @@ pub struct UnsubWay {
 }
 
 impl UnsubWay {
-    /// No way out (`NO_METHOD`).
+    /// No way out.
     pub fn none() -> UnsubWay {
         UnsubWay {
             method: "none",

@@ -37,11 +37,11 @@ const POISONED: Fault = Fault::new("PoisonedLock");
 /// How long an open waits for a sync it set going, and how often a folder is caught up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Waits {
-    /// For a folder's first scan (`FIRST_SYNC_WAIT`).
+    /// For a folder's first scan.
     pub first_scan: Duration,
-    /// For a catch-up of a folder read before (`CATCH_UP_WAIT`).
+    /// For a catch-up of a folder read before.
     pub catch_up: Duration,
-    /// Seconds between catch-ups of one folder as it opens (`CATCH_UP_EVERY`).
+    /// Seconds between catch-ups of one folder as it opens.
     pub catch_up_every: f64,
 }
 

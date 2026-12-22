@@ -61,7 +61,7 @@ pub const SWEEP_SECONDS: i64 = 30;
 /// `error`, as it names every NO and BAD.
 const NO_FOLDER: ServerError = ServerError::Refused("error");
 
-/// How long a kept connection may serve before it is replaced (`ProviderProfile.recycle_seconds` and `recycle_uses`).
+/// How long a kept connection may serve before it is replaced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Keeping {
     /// Seconds since it was opened.

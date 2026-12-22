@@ -1,5 +1,5 @@
-//! What a run of Tidy reads of the change queue's log, on a database the core makes (`command_log`'s
-//! `command_ran_under` and `archives_undone`): whether a run went under today's group, and each archive Undo took back.
+//! What a run of Tidy reads of the change queue's log, on a database the core makes: whether a run went under today's
+//! group, and each archive Undo took back.
 
 #![allow(clippy::unwrap_used)]
 

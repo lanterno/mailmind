@@ -1,8 +1,7 @@
-//! The network: OpenAI's Chat Completions (`assistant.adapters.openai_chat`, #49), as the Assistant's
-//! `LanguageModel` for every provider but Claude, on mm-net: OpenAI, Gemini through Google's OpenAI-compatible
-//! endpoint, a model server on this Mac (Ollama, LM Studio, llama.cpp, vLLM, Jan, GPT4All), and any other service that
-//! speaks it, each given its base URL, its key (or none) and its model. What goes on the wire and how a reply reads is
-//! `wire`'s.
+//! The network: OpenAI's Chat Completions (#49), as the Assistant's `LanguageModel` for every provider but Claude, on
+//! mm-net: OpenAI, Gemini through Google's OpenAI-compatible endpoint, a model server on this Mac (Ollama, LM Studio,
+//! llama.cpp, vLLM, Jan, GPT4All), and any other service that speaks it, each given its base URL, its key (or none) and
+//! its model. What goes on the wire and how a reply reads is `wire`'s.
 //!
 //! It asks `POST {base}/chat/completions`, with `Authorization: Bearer <key>` when there is a key. A request goes over
 //! HTTPS, its certificate verified on the roots the system trusts; plain HTTP goes only to this machine, so a key never

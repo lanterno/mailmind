@@ -47,8 +47,8 @@ impl StoredOutbox for Database {
     }
 }
 
-/// MailMind's drafts that answer a message (`drafts_answering`), each with when its newest save was made: the journal's
-/// save while one waits, else the push that settled it.
+/// MailMind's drafts that answer a message, each with when its newest save was made: the journal's save while one
+/// waits, else the push that settled it.
 const ANSWERING: &str = "SELECT d.id, d.account, d.folder, d.uid, d.message_id, \
                          CASE WHEN j.raw IS NOT NULL THEN j.saved_at ELSE d.pushed_at END AS saved_at \
                          FROM drafts d LEFT JOIN draft_journal j ON j.draft_id=d.id \

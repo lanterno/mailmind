@@ -1,5 +1,5 @@
 //! What `/api/debug/health` counts of the durable queues, on a database the core makes: the rows of the outbox and of
-//! the change queue in each state (`DurableQueue.counts`).
+//! the change queue in each state.
 
 #![allow(clippy::unwrap_used)]
 

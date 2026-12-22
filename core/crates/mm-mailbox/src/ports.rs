@@ -309,9 +309,9 @@ pub trait StoredBodies: Send + Sync + fmt::Debug {
     fn raw(&self, pk: i64) -> Result<Option<Vec<u8>>, Fault>;
     /// What is kept of one of its parts: its filename and content type.
     fn part(&self, pk: i64, part_id: &str) -> Result<Option<Row>, Fault>;
-    /// Keep what its parts are (`insert_attachments`), in place of what was kept where that differs, its `has_attach`
-    /// following: a body stored before the MIME reading changed lists, and downloads, the files it is read to hold
-    /// now. Nothing is written where they are the same.
+    /// Keep what its parts are, in place of what was kept where that differs, its `has_attach` following: a body stored
+    /// before the MIME reading changed lists, and downloads, the files it is read to hold now. Nothing is written where
+    /// they are the same.
     fn keep_parts(&self, pk: i64, parts: &[mm_content::mime::Attachment]) -> Result<(), Fault>;
 }
 
@@ -389,7 +389,7 @@ pub trait AccountList: Send + Sync + fmt::Debug {
     fn accounts(&self) -> Result<Vec<Listed>, Fault>;
 }
 
-/// What the classifier makes of each account's stored inbox (`Classifier.plan_stored` and `buckets`).
+/// What the classifier makes of each account's stored inbox.
 pub trait InboxPlans: Send + Sync + fmt::Debug {
     /// How each account's stored inbox falls into buckets, in the order the accounts are named: `account`, `kind`,
     /// `in_inbox`, `by_bucket`, `junk`, `keep`, `top_senders` and `error`, in that order.
