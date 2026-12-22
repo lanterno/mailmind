@@ -3666,8 +3666,9 @@ export interface components {
         };
         /**
          * ChangeCommand
-         * @description The contract's `retry_change` and `discard_change` commands: a change its server hasn't taken, by the id the tray
-         *     names it by.
+         * @description The contract's `retry_change` and `discard_change` commands, by the id the tray names a change by: one that was
+         *     given up on (its `state` is `error`) asked again, and any its server hasn't taken dropped. One still waiting is asked
+         *     again on its own, so a retry of it is not found.
          */
         ChangeCommand: {
             /** Id */
@@ -7975,7 +7976,9 @@ export interface components {
         };
         /**
          * UndoCommand
-         * @description The contract's `undo` command: what `group` named is taken back, or with none the last thing done.
+         * @description The contract's `undo` command: what `group` named is taken back, or with none the last thing done that can be.
+         *     Filing, moving, a snooze and a mute can be undone; a mark, waking, unmuting, Reply later and a follow-up dismissed can't,
+         *     and an undo after one of those takes back what was done before it.
          */
         UndoCommand: {
             /** Group */

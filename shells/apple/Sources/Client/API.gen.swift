@@ -1128,8 +1128,9 @@ extension API {
         }
     }
 
-    /// The contract's `retry_change` and `discard_change` commands: a change its server hasn't taken, by the id the tray
-    /// names it by.
+    /// The contract's `retry_change` and `discard_change` commands, by the id the tray names a change by: one that was
+    /// given up on (its `state` is `error`) asked again, and any its server hasn't taken dropped. One still waiting is asked
+    /// again on its own, so a retry of it is not found.
     public struct ChangeCommand: Codable, Hashable, Sendable {
         public var id: Int
 
@@ -7169,7 +7170,9 @@ extension API {
         }
     }
 
-    /// The contract's `undo` command: what `group` named is taken back, or with none the last thing done.
+    /// The contract's `undo` command: what `group` named is taken back, or with none the last thing done that can be.
+    /// Filing, moving, a snooze and a mute can be undone; a mark, waking, unmuting, Reply later and a follow-up dismissed can't,
+    /// and an undo after one of those takes back what was done before it.
     public struct UndoCommand: Codable, Hashable, Sendable {
         public var group: String?
 

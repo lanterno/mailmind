@@ -8,7 +8,8 @@ import type { Preset } from "./Preset";
 import type { Until } from "./Until";
 
 /**
- * A change a shell asks of a person's mail. The core answers each once it is accepted, and what becomes of it on
- * the mail's server reaches the shell as its lists change.
+ * A change a shell asks of a person's mail. The core answers one that files, moves or asks again once it is accepted,
+ * and what becomes of it on the mail's server reaches the shell as its lists change. An `undo` answers once it was
+ * carried out, saying what went back and what didn't, and a `discard_change` once the change is withdrawn.
  */
 export type Command = { "command": "file", verb: Filing, rows: Array<Marked>, undo_group?: string, } | { "command": "move", to: string, rows: Array<Marked>, undo_group?: string, } | { "command": "flag", flag: Flag, on: boolean, key: MessageKey, folder: string, uid: number, } | { "command": "snooze", undo_group?: string, } & ({ account: string, thread_id: string, } | { copies: Array<Copy>, }) & ({ "preset": Preset } | { "until": Until }) | { "command": "unsnooze", } & ({ account: string, thread_id: string, } | { copies: Array<Copy>, }) | { "command": "mute", undo_group?: string, } & ({ account: string, thread_id: string, } | Copy) | { "command": "unmute", } & ({ account: string, thread_id: string, } | Copy) | { "command": "reply_later", on: boolean, } & ({ account: string, thread_id: string, } | Copy) | { "command": "dismiss_follow_up", } & ({ account: string, thread_id: string, } | Copy) | { "command": "undo", group?: string, } | { "command": "retry_change", id: number, } | { "command": "discard_change", id: number, };
