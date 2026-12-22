@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use mm_kernel::parsed::truthy;
 use mm_kernel::seams::Clock;
 use serde_json::Value;
 
@@ -11,7 +12,7 @@ use crate::briefs::Briefs;
 use crate::ports::{AccountList, Around};
 use crate::refusals::AiFailure;
 use crate::reviews::Reviews;
-use crate::text::{as_text, strip, truthy};
+use crate::text::{as_text, strip};
 
 /// A tab's watermark, in whole seconds: a number, or text that reads as one, cut to its whole part, and 0 for anything
 /// else.

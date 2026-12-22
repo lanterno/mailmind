@@ -88,7 +88,7 @@ impl AiConfig {
 
 impl mm_assistant::ports::AiSettings for AiConfig {
     fn key_named(&self) -> Result<bool, Fault> {
-        Ok(self.environment_key || self.file.read()?.get("anthropic_api_key").is_some_and(mm_accounts::account::truthy))
+        Ok(self.environment_key || self.file.read()?.get("anthropic_api_key").is_some_and(mm_kernel::parsed::truthy))
     }
 
     fn daily_limit(&self) -> Result<Option<serde_json::Value>, Fault> {

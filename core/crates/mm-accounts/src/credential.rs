@@ -20,11 +20,10 @@
 
 use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::errors::Problem;
+use mm_kernel::parsed::truthy;
 use mm_kernel::seams::Secret;
 use mm_kernel::{parsed, text};
 use serde_json::{Map, Value, json};
-
-use crate::account::truthy;
 
 /// The Keychain item the database's key is kept in, which no credential may name.
 pub const DATABASE_KEY_ITEM: &str = "database-key";

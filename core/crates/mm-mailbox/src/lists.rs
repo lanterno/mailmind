@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use mm_kernel::errors::{Failure, Problem};
+use mm_kernel::parsed::truthy;
 use mm_kernel::seams::Clock;
 use mm_kernel::zone::Zone;
 use mm_kernel::{MailConversation, MessageCopy, RowName};
@@ -114,11 +115,7 @@ impl Tab {
             .enumerate()
             .map(|(at, r)| {
                 let needs_you = listing::asks(r).needs_you;
-                let unread = if grouped {
-                    listing::truthy(listing::col(r, "unread"))
-                } else {
-                    !listing::truthy(listing::col(r, "seen"))
-                };
+                let unread = if grouped { truthy(listing::col(r, "unread")) } else { !truthy(listing::col(r, "seen")) };
                 counts.needs_you += usize::from(needs_you);
                 counts.unread += usize::from(unread);
                 let kept = self.keep.as_ref().is_some_and(|RowName { copy, .. }| {
@@ -198,7 +195,7 @@ impl Lists {
                     Marked::ReplyLater => listing::REPLY_LATER_LABEL.to_owned(),
                 };
                 if marked.grouped() {
-                    let unread = marked != Marked::Muted && !listing::truthy(listing::col(&row, "seen"));
+                    let unread = marked != Marked::Muted && !truthy(listing::col(&row, "seen"));
                     let sums = [
                         ("cnt", listing::col(&row, "thread_count").clone()),
                         ("unread", json!(unread)),

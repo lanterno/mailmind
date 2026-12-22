@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use mm_kernel::errors::Problem;
+use mm_kernel::parsed::truthy;
 use mm_kernel::seams::Clock;
 use serde_json::{Map, Value, json};
 
@@ -15,7 +16,7 @@ use crate::context::Context;
 use crate::ports::{AskIndex, AskRow};
 use crate::prompts;
 use crate::refusals::{AiFailure, answered, unreachable};
-use crate::text::{as_text, cut, length, strip, truthy, whole_number};
+use crate::text::{as_text, cut, length, strip, whole_number};
 
 pub const MAX_QUESTION: usize = 8000;
 /// Rows full-text search gives before the texts are chosen.

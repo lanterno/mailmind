@@ -7,6 +7,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use mm_kernel::errors::Fault;
+use mm_kernel::parsed::truthy;
 use mm_kernel::relative::rel_time;
 use mm_kernel::seams::Clock;
 use mm_kernel::zone::Zone;
@@ -45,18 +46,6 @@ fn col<'a>(r: &'a Row, name: &str) -> &'a Value {
 /// A text column's text, "" when it is null or not text (`r[k] or ""`).
 fn text<'a>(r: &'a Row, name: &str) -> &'a str {
     col(r, name).as_str().unwrap_or_default()
-}
-
-/// Whether a stored value holds anything: null, false, zero, empty text, an empty list and an empty object don't.
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
 }
 
 /// `a or b or c`, for text columns: the first that isn't empty, else "".

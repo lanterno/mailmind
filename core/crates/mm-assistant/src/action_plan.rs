@@ -7,9 +7,10 @@
 use std::collections::BTreeSet;
 
 use mm_kernel::MessageCopy;
+use mm_kernel::parsed::truthy;
 use serde_json::{Map, Value};
 
-use crate::text::{as_text, cut, strip, truthy};
+use crate::text::{as_text, cut, strip};
 
 /// Seconds a preview stays good for.
 pub const TTL: i64 = 600;

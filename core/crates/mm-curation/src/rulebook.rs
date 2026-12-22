@@ -4,6 +4,7 @@
 //! Expiry is separate from keep and block: a kept sender can also expire. Keep decides what the classifier shows,
 //! expiry how long it stays.
 
+use mm_kernel::parsed::truthy;
 use serde_json::{Map, Value, json};
 
 use crate::rules::{RuleSets, domain_listed};
@@ -57,18 +58,6 @@ fn hours(value: &Value) -> Option<i64> {
     }
 }
 
-/// Whether a value in a document says something: null, false, 0 and an empty text, list or object don't.
-fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
-    }
-}
-
 impl Rules {
     pub fn list(&self, key: &str) -> &[String] {
         KEYS.iter().position(|k| *k == key).map_or(&[], |i| &self.lists[i])
@@ -88,7 +77,7 @@ impl Rules {
                 }
             }
         }
-        if truthy(raw.get("expire_hours")) {
+        if raw.get("expire_hours").is_some_and(truthy) {
             for (token, given) in raw.get("expire_hours")?.as_object()? {
                 let h = hours(given)?;
                 if is_shelf_life(h) {
@@ -109,8 +98,8 @@ impl Rules {
                     rules.filters.push(Filter {
                         id: id.to_owned(),
                         q: q.to_owned(),
-                        star: truthy(f.get("star")),
-                        read: truthy(f.get("read")),
+                        star: f.get("star").is_some_and(truthy),
+                        read: f.get("read").is_some_and(truthy),
                     });
                 }
             }

@@ -3,6 +3,7 @@
 
 use mm_discovery::ports::Found;
 use mm_kernel::addressees::FIRST as SENT_TO;
+use mm_kernel::parsed::truthy;
 use mm_kernel::{MessageKey, Refusal};
 use mm_mailbox::listing::{self, SNIPPET_CHARS};
 use mm_mailbox::ports::Row;
@@ -82,7 +83,7 @@ impl MessageRow {
     pub fn listed(row: &Row, grouped: bool, when: String) -> Result<MessageRow, Refusal> {
         let key = listing::int(row, "message_key").ok_or_else(|| Refusal::storage("a listed message has no key"))?;
         let text = |name: &str| listing::text(row, name).unwrap_or_default();
-        let yes = |name: &str| listing::truthy(listing::col(row, name));
+        let yes = |name: &str| truthy(listing::col(row, name));
         let whole = |name: &str| listing::int(row, name).and_then(|n| u32::try_from(n).ok());
         let sender_address = text("from_addr").trim().to_owned();
         let sender =

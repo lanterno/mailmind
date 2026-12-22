@@ -1,9 +1,21 @@
-//! JSON as it parsed, off a file or a request, and the number it reads as.
+//! JSON as it parsed, off a file, a request or a row, whether it says anything, and the number it reads as.
 
 use serde_json::Value;
 
 /// What a client's numbers hold: a sum on one still fits a row's 64 bits.
 const MOST: i64 = 1 << 53;
+
+/// Whether a value holds anything: null, false, zero, empty text, an empty list and an empty object don't.
+pub fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
 
 /// `as_int`: a number as a request may give it, read as a whole one (true is 1, 7.9 is 7, `" 7 "` is 7), or None
 /// for what doesn't read as one or is past 2^53 either way.

@@ -4,11 +4,12 @@
 
 use std::collections::HashSet;
 
+use mm_kernel::parsed::truthy;
 use mm_kernel::text::is_space;
 use serde_json::{Map, Value, json};
 
 use crate::ports::Glance;
-use crate::text::{as_text, cut, length, strip, truthy, whole_number};
+use crate::text::{as_text, cut, length, strip, whole_number};
 
 pub const GROUPS_MAX: usize = 6;
 /// Messages one of a brief's groups may hold.

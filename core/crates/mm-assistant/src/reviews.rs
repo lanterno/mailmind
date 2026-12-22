@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mm_kernel::errors::Fault;
+use mm_kernel::parsed::truthy;
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::zone::Zone;
 use serde_json::{Map, Value, json};
@@ -23,7 +24,7 @@ use crate::ports::{Around, Cards, Overview, StoredReview};
 use crate::prompts;
 use crate::refusals::{AiFailure, CallError, answered, unreachable};
 use crate::review::{self, AHEAD_DAYS, EVENTS_READ};
-use crate::text::{cut, truthy};
+use crate::text::cut;
 
 pub const WEEK_SECONDS: i64 = 7 * 86_400;
 /// The most of each open list.

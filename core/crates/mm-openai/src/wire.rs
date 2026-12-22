@@ -10,6 +10,7 @@
 
 use mm_assistant::ports::{Prompt, Reply, Usage};
 use mm_kernel::ai_provider::AiProvider;
+use mm_kernel::parsed::truthy;
 use serde_json::{Map, Value, json};
 
 /// The name structured output's schema goes by.
@@ -137,18 +138,6 @@ pub fn without_thinking(text: &str) -> &str {
     text
 }
 
-/// Whether a value says something: null, false, 0 and an empty string, list or object don't.
-fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
-        Some(Value::Number(n)) => n.as_f64() != Some(0.0),
-        Some(Value::Bool(true)) => true,
-    }
-}
-
 /// The reply in a response to a request for model `asked`. A refusal reads as "", as Claude's does: the call worked,
 /// so callers store their fallback rather than retry. Cached prompt tokens count as cache reads, and the rest of the
 /// prompt as input. The output is the completion's tokens, or all but the prompt's where `total_tokens` says more:
@@ -167,17 +156,17 @@ pub fn reply(response: &Map<String, Value>, asked: &str) -> Reply {
     };
     let served = match response.get("model") {
         Some(Value::String(model)) if !model.is_empty() => model.clone(),
-        Some(other) if truthy(Some(other)) => other.to_string(),
+        Some(other) if truthy(other) => other.to_string(),
         _ => asked.to_owned(),
     };
     let first = response.get("choices").and_then(Value::as_array).and_then(|c| c.first()).filter(|c| c.is_object());
     let message = first.and_then(|c| c.get("message")).filter(|m| m.is_object());
-    if truthy(message.and_then(|m| m.get("refusal"))) {
+    if message.and_then(|m| m.get("refusal")).is_some_and(truthy) {
         return Reply { text: String::new(), model: served, usage: spent, stop_reason: "refusal".into() };
     }
     let stop_reason = match first.and_then(|c| c.get("finish_reason")) {
         Some(Value::String(reason)) => reason.clone(),
-        Some(other) if truthy(Some(other)) => other.to_string(),
+        Some(other) if truthy(other) => other.to_string(),
         _ => String::new(),
     };
     Reply {
@@ -200,7 +189,7 @@ pub fn model_list(response: &Value) -> Option<Vec<String>> {
         models
             .iter()
             .filter_map(|m| m.get("id"))
-            .filter(|id| truthy(Some(id)))
+            .filter(|id| truthy(id))
             .map(|id| id.as_str().map_or_else(|| id.to_string(), str::to_owned))
             .collect()
     })
@@ -268,7 +257,7 @@ pub fn error_text(body: &[u8]) -> String {
     };
     match said {
         Some(Value::String(s)) => s.clone(),
-        Some(other) if truthy(Some(other)) => other.to_string(),
+        Some(other) if truthy(other) => other.to_string(),
         _ => String::new(),
     }
 }

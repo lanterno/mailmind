@@ -5,10 +5,11 @@
 //! that changes nothing an answer says. A message with no Message-ID counts as "". The forms are the ones drafting
 //! ahead has stored since it began ("t2:" and "m2:"), so the drafts already stored stay valid.
 
+use mm_kernel::parsed::truthy;
 use serde_json::Value;
 
 use crate::schema::braced;
-use crate::text::{as_text, cut, truthy};
+use crate::text::{as_text, cut};
 
 /// What a summary says.
 #[derive(Clone, Debug, PartialEq, Eq)]

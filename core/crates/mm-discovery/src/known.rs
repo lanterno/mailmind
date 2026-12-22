@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use mm_kernel::addresses::{self, MAX_RECIPIENTS};
 use mm_kernel::errors::{Failure, Problem};
+use mm_kernel::parsed::truthy;
 use mm_kernel::text::strip;
 use serde_json::{Map, Value, json};
 
@@ -75,18 +76,6 @@ pub fn as_text(value: &Value) -> String {
     match value {
         Value::String(s) => s.clone(),
         other => literal(other),
-    }
-}
-
-/// Whether a JSON value holds anything: null, false, zero, empty text, an empty list and an empty object don't.
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
     }
 }
 

@@ -10,13 +10,14 @@ use std::sync::Arc;
 
 use mm_kernel::MessageCopy;
 use mm_kernel::errors::Failure;
+use mm_kernel::parsed::truthy;
 use mm_kernel::relative::rel_time;
 use mm_kernel::seams::Clock;
 use mm_kernel::when::iso;
 use mm_kernel::zone::Zone;
 use serde_json::{Map, Value, json};
 
-use crate::listing::{asks, col, int, or, text, truthy};
+use crate::listing::{asks, col, int, or, text};
 use crate::lists::HeldRow;
 use crate::ports::{AccountBook, AiStatus, DigestReads, Row, SyncStatus};
 

@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use mm_kernel::parsed::truthy;
 use serde_json::{Map, Value, json};
 
 use crate::sync_plan::COLUMNS;
@@ -285,18 +286,6 @@ pub fn flag_params(row: &Message, epoch: Option<u32>, flags: &[(&str, bool)]) ->
 pub fn flags_of(value: Option<&Value>) -> Vec<(String, bool)> {
     let Some(Value::Object(flags)) = value else { return Vec::new() };
     flags.iter().map(|(k, v)| (k.clone(), truthy(v))).collect()
-}
-
-/// Whether a JSON value holds anything: null, false, zero, empty text, an empty list and an empty object don't.
-pub fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
 }
 
 fn undo_label(kind: &str) -> &'static str {

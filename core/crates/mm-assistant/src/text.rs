@@ -52,18 +52,6 @@ pub fn strip(s: &str) -> &str {
     mm_kernel::text::strip(s)
 }
 
-/// Whether `value` says something: null, false, 0 and an empty string, list or object don't.
-pub fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(on) => *on,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(items) => !items.is_empty(),
-        Value::Object(members) => !members.is_empty(),
-    }
-}
-
 /// What JSON parsed, as text: a string as it is, anything else as `repr` writes it.
 pub fn as_text(value: &Value) -> String {
     match value {

@@ -26,6 +26,7 @@ use mm_kernel::MailConversation;
 use mm_kernel::errors::Fault;
 use mm_kernel::events::{Events, Topic};
 use mm_kernel::log;
+use mm_kernel::parsed::truthy;
 use mm_kernel::seams::{Clock, Outside};
 use mm_mailbox::command_ports;
 use mm_mailbox::folders::Folders;
@@ -121,7 +122,7 @@ impl Transport for SmtpTransport {
         let host = endpoint.host.as_str().map(str::to_owned).ok_or(SEND_FAILED)?;
         let port = port_of(&endpoint.port).ok_or(SEND_FAILED)?;
         let loopback = tls_pin::is_loopback(&host);
-        let starttls = account::truthy(&endpoint.starttls);
+        let starttls = truthy(&endpoint.starttls);
         let said = |e: mm_smtp::Error| NotSent { said: e.said(), permanent: e.permanent(), unanswered: e.unanswered() };
         let reached = mm_smtp::Endpoint { host: &host, port, starttls, loopback };
         let log_in = || -> Result<LoggedIn, NotSent> {

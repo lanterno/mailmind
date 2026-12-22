@@ -4,13 +4,14 @@
 use std::sync::Arc;
 
 use mm_kernel::errors::Problem;
+use mm_kernel::parsed::truthy;
 use serde_json::{Map, Value, json};
 
 use crate::calls::Calls;
 use crate::ports::{SenderRecent, Senders};
 use crate::prompts;
 use crate::refusals::{AiFailure, answered};
-use crate::text::{as_text, cut, length, strip, truthy};
+use crate::text::{as_text, cut, length, strip};
 
 /// How many of a sender's newest messages are read.
 pub const RECENT: i64 = 24;

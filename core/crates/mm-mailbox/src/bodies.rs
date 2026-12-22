@@ -9,6 +9,7 @@ use std::sync::Arc;
 use mm_content::mime::{self, Attachment, Parsed};
 use mm_content::{frame, pdf};
 use mm_kernel::errors::{Failure, Fault, Kind, Problem};
+use mm_kernel::parsed::truthy;
 use serde_json::{Value, json};
 
 use crate::image_senders::ImageSenders;
@@ -56,17 +57,6 @@ pub struct Part {
 /// A column as stored, null when the row hasn't it.
 fn col<'a>(r: &'a Row, name: &str) -> &'a Value {
     r.get(name).unwrap_or(&Value::Null)
-}
-
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
 }
 
 /// A number a query gave as text, as the frame's routes read one: ASCII digits and nothing else, up to 2^53.

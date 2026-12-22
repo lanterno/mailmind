@@ -22,9 +22,9 @@
 
 use mm_kernel::ai_provider::{self, AiProvider};
 use mm_kernel::errors::Problem;
+use mm_kernel::parsed::truthy;
 use serde_json::{Map, Number, Value};
 
-use crate::account::truthy;
 use crate::credential::api_key_who;
 
 /// The Undo Send window, in seconds: its default, and the shortest and longest it may be.

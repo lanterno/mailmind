@@ -6,13 +6,14 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use mm_kernel::parsed::truthy;
 use serde_json::{Map, Value, json};
 
 use crate::calls::Calls;
 use crate::ports::{SenderRecent, Senders};
 use crate::prompts;
 use crate::refusals::{AiFailure, answered};
-use crate::text::{as_text, cut, truthy};
+use crate::text::{as_text, cut};
 
 /// How many senders one pass reads: the Screener's newest.
 pub const MAX_SENDERS: usize = 40;

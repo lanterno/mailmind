@@ -1,10 +1,11 @@
 //! A weekly review, with no I/O: what is taken from a model's answer, what stands in when the answer won't do, what
 //! makes one stale, the week's meetings, and when one is written ahead and read.
 
+use mm_kernel::parsed::truthy;
 use serde_json::{Map, Value, json};
 
 use crate::digest::fingerprint;
-use crate::text::{as_text, cut, length, truthy};
+use crate::text::{as_text, cut, length};
 
 /// Of each list asked of the calendar.
 pub const EVENTS_READ: usize = 40;

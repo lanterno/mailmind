@@ -2,6 +2,7 @@
 //! `{"text": ...}`. The text is untrusted data, and what comes back is plain text.
 
 use mm_kernel::errors::{Fault, Problem};
+use mm_kernel::parsed::truthy;
 use serde_json::{Value, json};
 
 use crate::calls::Calls;
@@ -18,7 +19,7 @@ pub fn schema() -> Value {
 pub fn text_of(answer: &serde_json::Map<String, Value>, name: &str) -> Result<String, Fault> {
     match answer.get(name) {
         Some(Value::String(s)) => Ok(s.clone()),
-        Some(v) if crate::text::truthy(v) => Err(Fault::new("AttributeError")),
+        Some(v) if truthy(v) => Err(Fault::new("AttributeError")),
         _ => Ok(String::new()),
     }
 }

@@ -5,6 +5,7 @@
 //! A row comes as the query gave it, each column by name; a column a query didn't ask for reads as null, and a value
 //! SQLite held that is null, 0 or empty counts as unset (`truthy`).
 
+use mm_kernel::parsed::truthy;
 use mm_kernel::relative::{ago, rel_time, rel_time_future};
 use mm_kernel::seams::Moment;
 use mm_kernel::verdict::Asks;
@@ -21,18 +22,6 @@ static NULL: Value = Value::Null;
 /// Column `name` of `r`, null when the query didn't ask for it.
 pub fn col<'a>(r: &'a Row, name: &str) -> &'a Value {
     r.get(name).unwrap_or(&NULL)
-}
-
-/// Whether a value holds anything: null, false, 0, "", an empty list and an empty object don't.
-pub fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
 }
 
 /// `a or b`.

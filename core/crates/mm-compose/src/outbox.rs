@@ -7,6 +7,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use mm_kernel::errors::Fault;
+use mm_kernel::parsed::truthy;
 use mm_kernel::seams::Clock;
 use serde_json::{Value, json};
 
@@ -26,18 +27,6 @@ const BACKOFF: &str = "backoff";
 /// A column as stored, null when the row hasn't it.
 fn col<'a>(r: &'a Row, name: &str) -> &'a Value {
     r.get(name).unwrap_or(&Value::Null)
-}
-
-/// Whether a stored value counts as set: not null, false, zero, or an empty text, list or object.
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
 }
 
 /// The value where it is set, else `fallback`.

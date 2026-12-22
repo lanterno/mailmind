@@ -5,6 +5,7 @@
 //! one that is null, false, zero or empty counts as unset (`truthy`).
 
 use mm_kernel::errors::Problem;
+use mm_kernel::parsed::truthy;
 use mm_kernel::seams::Secret;
 use mm_kernel::{parsed, text};
 use serde_json::{Map, Value, json};
@@ -81,18 +82,6 @@ pub fn defaults(entry: &Map<String, Value>) -> TypeDefaults {
         Some(Value::String(t)) if t == "gentlemail" => TypeDefaults { port: 443, ..IMAP },
         Some(Value::String(t)) if t == "proton" => PROTON,
         Some(_) => IMAP,
-    }
-}
-
-/// Whether a JSON value holds anything: null, false, zero, empty text, an empty list and an empty object don't.
-pub fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
     }
 }
 

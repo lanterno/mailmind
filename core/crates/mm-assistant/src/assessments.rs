@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use mm_kernel::errors::Fault;
 use mm_kernel::events::{Events, Topic};
 use mm_kernel::log::{self, Field};
+use mm_kernel::parsed::truthy;
 use mm_kernel::seams::Clock;
 use serde_json::{Map, Value, json};
 
@@ -23,7 +24,7 @@ use crate::calls::Calls;
 use crate::ports::Reply;
 use crate::prompts;
 use crate::schema::object_in;
-use crate::text::{as_text, cut, strip, truthy, whole_number};
+use crate::text::{as_text, cut, strip, whole_number};
 
 const TAG: &str = "assess";
 /// Calls at a time.

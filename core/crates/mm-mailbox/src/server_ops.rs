@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use crate::command::{Command, LANDING, Landing, Outcome, RETURNING, ServerAnswer, ServerCopy, truthy};
+use crate::command::{Command, LANDING, Landing, Outcome, RETURNING, ServerAnswer, ServerCopy};
 use crate::command_ports::MoveAccount;
 use crate::destination::{self, Destination};
 use crate::session::{
@@ -23,6 +23,7 @@ use crate::session::{
     move_to, offers_move, remove,
 };
 use crate::sync_plan::{COLUMNS, IMAP_NAMES};
+use mm_kernel::parsed::truthy;
 
 /// Seconds each step waits for the server when no one waits on the answer.
 const SESSION_TIMEOUT: u64 = 60;

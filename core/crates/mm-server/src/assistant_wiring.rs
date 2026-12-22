@@ -56,6 +56,7 @@ use mm_calendar::agenda::Agenda;
 use mm_discovery::query::QuerySpec;
 use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::errors::Fault;
+use mm_kernel::parsed::truthy;
 use mm_kernel::seams::{Clock, Keychain, Outside, Secret};
 use mm_kernel::zone::Zone;
 use mm_mailbox::fetching::{Fetching, FetchingParts};
@@ -121,7 +122,7 @@ impl ApiEngine {
     /// when it names none, and an empty key when it names one that can't be had.
     fn config_key(&self, provider: AiProvider) -> Result<Option<Secret>, Fault> {
         let raw = self.file.read()?;
-        let Some(named) = raw.get(api_key_who(provider)).filter(|c| mm_accounts::account::truthy(c)) else {
+        let Some(named) = raw.get(api_key_who(provider)).filter(|c| truthy(c)) else {
             return Ok(None);
         };
         let credential = CredentialRef::parse(Some(named));
