@@ -75,11 +75,11 @@ enum RowWords {
             mine: mine)
     }
 
-    /// The name a brief's card gives `item`: whom it names, or a dash where it names no one.
-    static func named(_ item: API.DigestItem, mine: Set<String>) -> String {
-        let name = who(item, mine: mine).name
-        return name.isEmpty ? "—" : name
-    }
+    /// The name a brief gives a message it lists: whom its row names, or a dash where that is no one.
+    static func named(_ item: API.DigestItem, mine: Set<String>) -> String { orDash(who(item, mine: mine)) }
+    static func named(_ row: MessageRow, mine: Set<String>) -> String { orDash(who(row, mine: mine)) }
+
+    private static func orDash(_ who: Who) -> String { who.name.isEmpty ? "—" : who.name }
 }
 
 /// A sender's monogram as the page draws it (lib/text.ts): two initials and a hue the address always gets.

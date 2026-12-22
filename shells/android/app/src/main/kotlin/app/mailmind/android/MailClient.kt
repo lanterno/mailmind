@@ -17,6 +17,7 @@ import app.mailmind.core.MessageRow
 import app.mailmind.core.RowName
 import app.mailmind.core.RowsShown
 import app.mailmind.core.SnoozePreset
+import app.mailmind.core.mostRowsShown
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -248,6 +249,13 @@ internal class MailClient private constructor(private val host: CoreHost) : Mail
 
     override fun closeView(view: UInt) = answered { host.closeView(view) }
 
+    /** The first rows of a list as it stands now, for what shows them as something other than a list. */
+    private fun firstRows(list: MailList): List<MessageRow> {
+        val opened = openList(list, keep = null, shown = RowsShown(0u, mostRowsShown()))
+        closeView(opened.view)
+        return opened.batch.ranges.flatMap { it.rows }
+    }
+
     /** The row a folder lists of one message, for mail that a person did not come to from a list. */
     fun row(account: String, folder: String, uid: Long): MessageRow =
         answered { host.findRow(account, folder, uid, key = null) }
@@ -358,7 +366,12 @@ internal class MailClient private constructor(private val host: CoreHost) : Mail
     fun rewrite(text: String, operation: String): String =
         post("/api/ai/rewrite", JSONObject().put("text", text).put("op", operation)).getString("text")
 
-    fun digestItems() = get("/api/digest").objects("items")
+    fun garden() = Garden(
+        needs = firstRows(MailList.NeedsYou),
+        commitments = get("/api/digest").objects("items").filter { it.optBoolean("commitment_worthy") },
+        cleanup = firstRows(MailList.SafeToFile),
+    )
+
     fun latestTidy() = get("/api/tidy")
 
     fun brief(generate: Boolean) = if (generate) post("/api/briefing", JSONObject()) else get("/api/briefing")

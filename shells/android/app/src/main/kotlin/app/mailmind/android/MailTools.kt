@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.mailmind.core.MailList
+import app.mailmind.core.MessageRow
 import org.json.JSONObject
 
 /** Mail put aside, which no folder holds: a list of one account's, or of every account's. */
@@ -31,6 +33,13 @@ internal enum class AttentionPlace(val title: String, val list: (account: String
     WAITING("Waiting", { MailList.Waiting(it) }),
     REPLY_LATER("Reply Later", { MailList.ReplyLater(it) }),
 }
+
+/** The mail the brief lists. */
+internal data class Garden(
+    val needs: List<MessageRow> = emptyList(), // a conversation once, by its weightiest message
+    val commitments: List<JSONObject> = emptyList(),
+    val cleanup: List<MessageRow> = emptyList(),
+)
 
 internal enum class ToolSection(val title: String, val glyph: MeadowGlyph) {
     BRIEF("Mail garden", MeadowGlyph.MAIL),
@@ -54,6 +63,13 @@ internal fun MailTools(model: MailModel, section: ToolSection, back: () -> Unit,
     }
 }
 
+/** Some of the brief's mail under its name, where there is any. */
+private fun <T> LazyListScope.group(label: String, mail: List<T>, line: @Composable (T) -> Unit) {
+    if (mail.isEmpty()) return
+    item { GroupLabel(label) }
+    items(mail) { line(it) }
+}
+
 @Composable
 private fun Brief(model: MailModel, openMail: () -> Unit) {
     var question by rememberSaveable { mutableStateOf("") }
@@ -65,16 +81,20 @@ private fun Brief(model: MailModel, openMail: () -> Unit) {
             else Text(narrative)
             TextButton(onClick = { model.loadBrief(generate = true) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.DOCUMENT, "Generate brief") }
         }
-        for ((label, flag) in listOf("Needs your reply" to "needs_you", "Commitments" to "commitment_worthy", "Suggested cleanup" to "safe_to_file")) {
-            val messages = model.garden.filter { it.optBoolean(flag) }
-            if (messages.isNotEmpty()) item { GroupLabel(label) }
-            items(messages) { source ->
-                DestinationRow(source.string("subject").ifBlank { "Open message" }, MeadowGlyph.MAIL, source.string("summary").ifBlank { source.string("from_name") }) {
-                    model.readSource(source)
-                    openMail()
-                }
+        fun rows(label: String, rows: List<MessageRow>) = group(label, rows) { row ->
+            DestinationRow(row.title, MeadowGlyph.MAIL, row.summary.ifBlank { row.sender }) {
+                model.read(row)
+                openMail()
             }
         }
+        rows("Needs your reply", model.garden.needs)
+        group("Commitments", model.garden.commitments) { source ->
+            DestinationRow(source.string("subject").ifBlank { "Open message" }, MeadowGlyph.MAIL, source.string("summary").ifBlank { source.string("from_name") }) {
+                model.readSource(source)
+                openMail()
+            }
+        }
+        rows("Suggested cleanup", model.garden.cleanup)
         model.tidy?.string("group")?.takeIf { it.isNotBlank() }?.let { group ->
             item { TextButton(onClick = { model.restoreTidy(group) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.REPLY, "Undo last cleanup") } }
         }

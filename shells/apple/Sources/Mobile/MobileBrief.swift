@@ -9,6 +9,7 @@ struct MobileBrief: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var upcoming: [API.UpcomingEvent] = []
     @State private var digest: API.Digest?
+    @State private var mail: BriefMail?
     @State private var brief: API.Brief?
     @State private var loading = false
     @State private var writing = false
@@ -60,7 +61,7 @@ struct MobileBrief: View {
                                 }
                             }
                         }
-                        messages(digest.items)
+                        if let mail { messages(mail, mine: SendGuard.mineSet(digest.sendAccounts + digest.accounts)) }
                     } else if loading {
                         ProgressView("Reading saved mail…").frame(maxWidth: .infinity)
                     }
@@ -164,33 +165,30 @@ struct MobileBrief: View {
         .background(.background, in: RoundedRectangle(cornerRadius: 18))
     }
 
-    private func messages(_ items: [API.DigestItem]) -> some View {
-        let needs = items.filter(\.needsYou)
-        let shown = needs.isEmpty ? items : needs
-        // Your own mail is named by whom it went to, as the list's rows name it.
-        let mine = SendGuard.mineSet((digest?.sendAccounts ?? []) + (digest?.accounts ?? []))
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(needs.isEmpty ? "Recent mail" : "Needs your attention")
+    /// `mine`: your addresses. Your own mail is named by whom it went to, as the list's rows name it.
+    private func messages(_ mail: BriefMail, mine: Set<String>) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(mail.needsYou ? "Needs your attention" : "Recent mail")
                 .font(.title3.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
-            if shown.isEmpty {
+            if mail.rows.isEmpty {
                 Text("Your messages will appear here after an account syncs.")
                     .font(.subheadline).foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(shown.prefix(12).enumerated()), id: \.element) { index, item in
+                    ForEach(Array(mail.rows.enumerated()), id: \.element) { index, row in
                         if index > 0 { Divider().padding(.leading, 16) }
                         Button {
-                            open(MailCopy(item))
+                            open(MailCopy(row))
                         } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text(RowWords.named(item, mine: mine))
+                                    Text(RowWords.named(row, mine: mine))
                                         .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                                    Text(item.subject.isEmpty ? String(localized: "(no subject)") : item.subject)
+                                    Text(row.subject.isEmpty ? String(localized: "(no subject)") : row.subject)
                                         .font(.headline).foregroundStyle(.primary).lineLimit(2)
-                                    if !item.action.isEmpty {
-                                        Text(item.action).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                                    if !row.action.isEmpty {
+                                        Text(row.action).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                                     }
                                 }
                                 Spacer(minLength: 6)
@@ -214,6 +212,7 @@ struct MobileBrief: View {
         problem = nil
         do {
             digest = try await core.get(API.Get.Digest.self)
+            mail = try await BriefMail.read(core)
             upcoming = (try? await core.get(API.Get.Upcoming.self).items) ?? []
             switch try await core.get(API.Get.Briefing.self) {
             case .brief(let saved): brief = saved

@@ -76,7 +76,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         private set
     var tasks by mutableStateOf<List<JSONObject>>(emptyList())
         private set
-    var garden by mutableStateOf<List<JSONObject>>(emptyList())
+    var garden by mutableStateOf(Garden())
         private set
     var tidy by mutableStateOf<JSONObject?>(null)
         private set
@@ -487,7 +487,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun loadBrief(generate: Boolean = false) = withMail({
-        val desk = digestItems() to latestTidy()
+        val desk = garden() to latestTidy()
         Triple(brief(generate), upcoming(), desk)
     }) { (loaded, events, desk) ->
         garden = desk.first

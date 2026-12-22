@@ -130,7 +130,9 @@ targets:
       # Every area's models and views: Settings and the status, the mailbox, the reader and its pane, the composer,
       # and what they share.
       - Sources/Mac
-      # The iPhone's and iPad's mailbox and what it says at the foot of its list, which draw nothing themselves
+      # The iPhone's and iPad's mailbox, what it says at the foot of its list and the mail their brief lists, which draw
+      # nothing themselves
+      - Sources/Mobile/BriefMail.swift
       - Sources/Mobile/MobileMailbox.swift
       - Sources/Mobile/MobileNotice.swift
       - Sources/RowDate.swift
