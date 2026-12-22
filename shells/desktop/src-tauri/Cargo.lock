@@ -1821,7 +1821,6 @@ version = "0.1.0"
 dependencies = [
  "mm-app",
  "mm-fixtures",
- "serde_json",
  "tauri",
  "tauri-build",
 ]

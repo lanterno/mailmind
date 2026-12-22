@@ -1220,7 +1220,6 @@ dependencies = [
  "mm-app",
  "mm-fixtures",
  "mm-store",
- "serde",
  "tempfile",
  "toml",
 ]
@@ -1303,6 +1302,8 @@ dependencies = [
  "mm-fixtures",
  "mm-host",
  "mm-kernel",
+ "serde",
+ "serde_json",
  "uniffi",
  "zeroize",
 ]
@@ -1329,6 +1330,7 @@ dependencies = [
  "mm-testworld",
  "rcgen",
  "rustls",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",
@@ -1533,7 +1535,6 @@ dependencies = [
  "mm-fixtures",
  "mm-store",
  "rsqlite-vfs",
- "serde_json",
  "sqlite-wasm-rs",
  "sqlite-wasm-vfs",
  "wasm-bindgen",
