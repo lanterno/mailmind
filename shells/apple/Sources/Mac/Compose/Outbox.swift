@@ -141,22 +141,33 @@ final class OutboxTray {
     }
 
     /// A change given up on asked again.
-    func retryChange(_ id: Int) async { await settle(.retryChange(id: Int64(id)), said: "Trying again…") }
+    func retryChange(_ id: Int) async {
+        await settle(.retryChange(id: Int64(id)), said: "Trying again…", failed: "Couldn’t retry it")
+    }
 
     /// A change its server hasn't taken dropped.
     func discardChange(_ id: Int) async {
-        await settle(.discardChange(id: Int64(id)), said: "Discarded: it stays as it was")
+        await settle(.discardChange(id: Int64(id)), said: "Discarded: it stays as it was",
+                     failed: "Couldn’t discard it")
     }
 
-    private func settle(_ command: Command, said: String) async {
+    private func settle(_ command: Command, said: String, failed: String) async {
         do {
             _ = try await routes.run(command)
             say(said)
         } catch {
-            say(ReadOnlyWords.said(error, else: (error as? Problem)?.status == 409
-                ? "It’s being tried now. Try again in a moment" : "It has already settled"))
+            say(ReadOnlyWords.said(error, else: Self.refused(error, failed)))
         }
         await load()
+    }
+
+    /// What is said of a change's Retry or Discard the core turned down (`refusedWords` in the page's tray.ts): it is
+    /// being tried now, or it settled before the tray was read again; else it still waits, and the core may say why.
+    private static func refused(_ error: any Error, _ failed: String) -> String {
+        guard let no = error as? Problem else { return failed }
+        if no.isBusy { return "It’s being tried now. Try again in a moment" }
+        if no.status == 404 { return "It has already settled" }
+        return no.detail.map { "\(failed): \($0)" } ?? failed
     }
 
     func discardDraft(_ id: Int) async {

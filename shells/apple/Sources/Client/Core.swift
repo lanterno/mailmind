@@ -199,6 +199,9 @@ public struct Problem: Error, Hashable, Sendable, CustomStringConvertible {
     /// reached a mail server (a 409 with `read_only`).
     public var isReadOnly: Bool { more["read_only"] == .bool(true) }
 
+    /// Something is in the way of what was asked, and won't be for long: asked again in a moment, it may be taken.
+    public var isBusy: Bool { more["busy"] == .bool(true) }
+
     /// What to tell a person: the server's words, else its title.
     public var description: String { detail ?? title }
 }
