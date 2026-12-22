@@ -98,6 +98,30 @@ jobs:
             exit 1
           fi
 
+  # What the core does through macOS itself, which only a Mac can try: the child that draws a PDF, in its sandbox. The
+  # core's other tests run on Linux, in `core`.
+  core-mac:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust, as core/rust-toolchain.toml pins it
+        working-directory: core
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: core
+
+      - name: The child that draws a PDF, and what confines it
+        working-directory: core
+        run: |
+          cargo test -p mm-server --lib pdf_pages
+          cargo test -p mm-server --test pdf_pages
+
   apple:
     # The newest macOS image, which carries Xcode 26.
     runs-on: macos-26
