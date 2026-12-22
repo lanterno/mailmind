@@ -71,9 +71,17 @@ def test_marking_senders_cleans_them_up_as_one_and_one_undo_takes_it_back(page, 
     until(page, lambda: LOOM in blocked(app), "the block")
     expect(page.locator(".flood-bar")).to_have_count(0)
     until(page, lambda: not any(box == "INBOX" for _, box, *_ in world.where(NEWS)["server"]), "the sweep")
+    # It failed here once on CI, with nothing to say why: whether z was taken, and what the undo answered, is said now.
+    undone = []
+    page.on("request", lambda r: undone.append("asked") if r.url.endswith("/api/undo") else None)
+    page.on("response", lambda r: undone.append(r.text()) if r.url.endswith("/api/undo") else None)
     page.keyboard.press("Escape")
     page.keyboard.press("z")
-    until(page, lambda: LOOM not in blocked(app), "one undo reverses the block")
+    for _ in range(100):
+        if LOOM not in blocked(app):
+            break
+        page.wait_for_timeout(50)
+    assert LOOM not in blocked(app), f"one undo reverses the block: {undone}, {page.locator('#toast').text_content()!r}"
     until(page, lambda: any(box == "INBOX" for _, box, *_ in world.where(NEWS)["server"]), "one undo reverses the sweep")
     clean(page)
 
