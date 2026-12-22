@@ -7566,10 +7566,6 @@
       "title": "Attempts",
       "type": "integer"
      },
-     "created_at": {
-      "title": "Created At",
-      "type": "string"
-     },
      "dest": {
       "anyOf": [
        {
@@ -7649,8 +7645,7 @@
      "attempts",
      "error",
      "subject",
-     "next_attempt_at",
-     "created_at"
+     "next_attempt_at"
     ],
     "title": "PendingChange",
     "type": "object"

@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use crate::command::{Command, LANDING, Landing, Outcome, RETURNING, ServerAnswer, ServerCopy, truthy};
 use crate::command_ports::MoveAccount;
-use crate::destination::{self, Destination, Way};
+use crate::destination::{self, Destination};
 use crate::session::{
     MailServer, MailServers, Search, Selected, ServerError, find_role, find_trash, found_by_message_id, let_be,
     move_to, offers_move, remove,
@@ -112,12 +112,8 @@ fn came_since(
     Ok(since.map(|uid| ServerCopy { folder: folder.to_owned(), uidvalidity, uid }))
 }
 
-/// Where the move `row` sends its message on `account`'s server, as a try finds it: the folder, and the way there.
-fn place_of(
-    s: &mut dyn MailServer,
-    row: &Command,
-    account: &MoveAccount,
-) -> Result<(Destination, destination::MoveStrategy), ServerError> {
+/// Where the move `row` sends its message on `account`'s server, as a try finds it.
+fn place_of(s: &mut dyn MailServer, row: &Command, account: &MoveAccount) -> Result<Destination, ServerError> {
     let (kind, provider) = (row.kind.as_str(), &account.provider);
     // Trash as the server lists it, where this move goes there and no folder is named yet.
     let trash = if kind == "trash" && row.dest.as_deref().is_none_or(str::is_empty) {
@@ -125,10 +121,7 @@ fn place_of(
     } else {
         account.trash.clone()
     };
-    let trash = Some(trash.as_str());
-    let place = destination::resolve(kind, row.dest.as_deref(), provider, trash, |roles| find_role(&mut *s, roles))?;
-    let way = destination::choose(kind, &place, &s.capabilities(), provider.marks_trash_read, trash);
-    Ok((place, way))
+    destination::resolve(kind, row.dest.as_deref(), provider, Some(&trash), |roles| find_role(s, roles))
 }
 
 /// The \Deleted a server carried over from an original that had it (Dovecot keeps every flag through COPY and MOVE)
@@ -227,9 +220,9 @@ fn file(
         Some(uid) => held_at(s, uid)?.map(|flags| (uid, flags)),
         None => None,
     };
-    let (place, way) = place_of(s, row, account)?;
+    let place = place_of(s, row, account)?;
     // Gmail's archive goes nowhere: the message stays in All Mail, where it is found as it is anywhere else.
-    let folder = if way.way == Way::Labels { find_role(s, &["all"])? } else { place.folder.clone() };
+    let folder = if place.drop_inbox_label { find_role(s, &["all"])? } else { place.folder.clone() };
     let now_in = |s: &mut dyn MailServer| match &folder {
         Some(folder) => copy_in(s, folder, mid, landing),
         None => Ok(None),
@@ -247,26 +240,27 @@ fn file(
                 copy = None;
             }
         }
-        let unseen = way.read_seen_first && !row.was_seen();
+        let unseen = place.marks_read && !row.was_seen();
         return Ok(ServerAnswer { wont: None, dest: place.folder, unseen, copy });
     };
-    if way.way == Way::Labels {
+    let copy = if place.drop_inbox_label {
         s.store_labels(&[uid], false, &["\\Inbox"])?;
-        return Ok(ServerAnswer { copy: now_in(s)?, ..ServerAnswer::default() });
-    }
-    let Some(to) = &folder else { return Ok(ServerAnswer::wont(Outcome::NoFolder)) };
-    // Noted of the message at its UID, and saying nothing of one found by its Message-ID.
-    let landing = landing.filter(|_| row.uid_in(was_in.uidvalidity).is_some());
-    let moving = Moving { from: &row.src_folder, uid, mid, landing };
-    let copy = move_over(s, moving, to, &|landing| note(LANDING, landing))?;
+        now_in(s)?
+    } else {
+        let Some(to) = &folder else { return Ok(ServerAnswer::wont(Outcome::NoFolder)) };
+        // Noted of the message at its UID, and saying nothing of one found by its Message-ID.
+        let landing = landing.filter(|_| row.uid_in(was_in.uidvalidity).is_some());
+        let moving = Moving { from: &row.src_folder, uid, mid, landing };
+        move_over(s, moving, to, &|landing| note(LANDING, landing))?
+    };
     if let Some(copy) = &copy
         && flags.carry("\\Deleted", true)
     {
         undelete(s, copy)?;
     }
     // Whether the server, which marks what it trashes read, did so just now.
-    let unseen = way.read_seen_first && !flags.carry("\\Seen", row.was_seen());
-    Ok(ServerAnswer { wont: None, dest: Some(to.clone()), unseen, copy })
+    let unseen = place.marks_read && !flags.carry("\\Seen", row.was_seen());
+    Ok(ServerAnswer { wont: None, dest: place.folder, unseen, copy })
 }
 
 /// The copy a move left in `folder`, selected here: where the server said it landed, while it is there still and not on
@@ -328,7 +322,7 @@ fn returned(
 fn stays(s: &mut dyn MailServer, row: &Command, account: &MoveAccount, uid: u32) -> Result<Back, ServerError> {
     s.store_flags(&[uid], false, &["\\Deleted"])?;
     let landing = row.landing(LANDING);
-    let folder = if landing.is_some() { place_of(s, row, account)?.0.folder } else { None };
+    let folder = if landing.is_some() { place_of(s, row, account)?.folder } else { None };
     let from = match (landing, folder) {
         (Some(landing), Some(folder)) => came_since(s, &folder, row.message_id.trim(), landing)?,
         _ => None,
@@ -437,8 +431,8 @@ impl ServerOps {
             {
                 return if silent { Err(ServerError::STILL_AT_IT) } else { stays(s, row, account, uid).map(Some) };
             }
-            let (place, way) = place_of(s, row, account)?;
-            if way.way == Way::Labels {
+            let place = place_of(s, row, account)?;
+            if place.drop_inbox_label {
                 return relabelled(s, row);
             }
             let Some(folder) = place.folder else { return Ok(None) };
@@ -449,7 +443,7 @@ impl ServerOps {
             let unseen = if row.applied {
                 row.outcome.get("unseen").is_some_and(truthy)
             } else {
-                way.read_seen_first && !row.was_seen()
+                place.marks_read && !row.was_seen()
             };
             if let (true, Some(Back { to: Some(to), .. })) = (unseen, &back) {
                 s.select(src, false)?;

@@ -64,7 +64,6 @@ pub struct Command {
     /// What the server's answer left: where the copy landed, and what an Undo takes off it. A JSON object.
     pub outcome: Value,
     pub last_error: Option<String>,
-    pub created_at: String,
 }
 
 /// The param a move's COPY writes down before it is asked: where it was going to land (`Landing`).
@@ -209,7 +208,6 @@ pub struct Message {
     pub pending_removal: Option<i64>,
     /// The flag columns (`sync_plan::COLUMNS`).
     pub flags: [i64; 5],
-    pub message_key: Option<i64>,
 }
 
 impl Message {
@@ -273,8 +271,7 @@ pub fn takes_a_move(row: &Message, to: Option<&str>) -> bool {
 
 /// What a move's row keeps of its message as it is accepted, `epoch` being the folder's UIDVALIDITY then.
 pub fn move_params(row: &Message, epoch: Option<u32>) -> Value {
-    json!({"uid": row.uid, "epoch": epoch, "seen": row.holds("seen"), "subject": row.subject,
-           "thread_id": row.thread_id})
+    json!({"uid": row.uid, "epoch": epoch, "seen": row.holds("seen"), "subject": row.subject})
 }
 
 /// A flag change's params: the copy as asked on, the flags, and those it replaces.
@@ -360,7 +357,7 @@ pub fn tray_item(row: &Command, subject: &Value) -> Value {
     json!({"id": row.id, "account": row.account, "op": row.kind, "folder": row.src_folder, "dest": row.dest,
            "flags": row.params.get("flags").cloned().unwrap_or(Value::Null), "state": row.state,
            "attempts": row.attempts, "error": row.last_error, "subject": subject,
-           "next_attempt_at": row.next_attempt_at.max(row.silent_until), "created_at": row.created_at})
+           "next_attempt_at": row.next_attempt_at.max(row.silent_until)})
 }
 
 /// How many changes wait, a try included, and how many were given up on, from {state: how many}.

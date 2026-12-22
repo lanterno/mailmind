@@ -1,13 +1,6 @@
-//! Where a filing verb sends a message on an account's server, and which way it goes there. Values in and values out:
-//! `find` asks the server which folder plays a role, and only a verb that needs to know calls it; `server_ops` carries
-//! the way out.
-//!
-//! There are three ways. Gmail's archive goes nowhere: the message stays in All Mail, and only its \Inbox label goes
-//! (`Way::Labels`). A server that offers MOVE gets a UID MOVE (`Way::Move`), which goes by copy if it is refused; one
-//! that doesn't gets a COPY, checked, then \Deleted and a UID EXPUNGE of each UID alone (`Way::Copy`). No way sends
-//! a bulk EXPUNGE, on any server, so Proton Bridge, which breaks on one, takes the same ways as any server offering
-//! the same. Bridge marks a message read as it moves to Trash, so a move there reads \Seen first, which is how an
-//! Undo knows to take the mark off.
+//! Where a filing verb sends a message on an account's server, and what its provider does there. Values in and values
+//! out: `find` asks the server which folder plays a role, and only a verb that needs to know calls it; `server_ops`
+//! moves the message.
 
 /// What an account's provider does that a move must know.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -40,17 +33,15 @@ impl Provider {
 pub struct Destination {
     /// None, with no label to drop: the account has nowhere to put it.
     pub folder: Option<String>,
+    /// It goes nowhere: it stays in All Mail, and only its \Inbox label goes (Gmail's archive).
     pub drop_inbox_label: bool,
-}
-
-impl Destination {
-    pub fn folder(folder: Option<String>) -> Destination {
-        Destination { folder, drop_inbox_label: false }
-    }
+    /// The server sets \Seen on what lands there, whichever verb sent it, so an Undo has to know what the message was.
+    pub marks_read: bool,
 }
 
 /// The Destination of a `kind` of filing. `named` is where the command's row already says it goes: a folder a
-/// person picked, for a `move`. `find` asks which folder plays the first of these roles that one plays.
+/// person picked, for a `move`. `trash` is the account's Trash. `find` asks which folder plays the first of these
+/// roles that one plays.
 pub fn resolve<E>(
     kind: &str,
     named: Option<&str>,
@@ -59,49 +50,15 @@ pub fn resolve<E>(
     find: impl FnOnce(&[&str]) -> Result<Option<String>, E>,
 ) -> Result<Destination, E> {
     if kind == "archive" && provider.archive_is_label_removal {
-        return Ok(Destination { folder: None, drop_inbox_label: true });
+        return Ok(Destination { drop_inbox_label: true, ..Destination::default() });
     }
-    if let Some(named) = named.filter(|n| !n.is_empty()) {
-        return Ok(Destination::folder(Some(named.to_owned())));
-    }
-    Ok(Destination::folder(match kind {
-        "trash" => trash.map(str::to_owned),
-        "junk" => find(&["junk"])?.or_else(|| provider.junk_fallback.clone()),
-        "archive" => find(&["archive", "all"])?,
+    let folder = match (kind, named.filter(|n| !n.is_empty())) {
+        (_, Some(named)) => Some(named.to_owned()),
+        ("trash", None) => trash.map(str::to_owned),
+        ("junk", None) => find(&["junk"])?.or_else(|| provider.junk_fallback.clone()),
+        ("archive", None) => find(&["archive", "all"])?,
         _ => None,
-    }))
-}
-
-/// Which way a message moves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Way {
-    Labels,
-    Move,
-    Copy,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MoveStrategy {
-    pub way: Way,
-    /// The server sets \Seen as it lands: a reversal needs to know what it was.
-    pub read_seen_first: bool,
-}
-
-/// Which way a `kind` of filing takes to `place`, on a server with these capabilities. `trash` is the account's
-/// Trash folder, where a server may set the read mark whichever verb sent the message.
-pub fn choose(
-    kind: &str,
-    place: &Destination,
-    capabilities: &[String],
-    marks_trash_read: bool,
-    trash: Option<&str>,
-) -> MoveStrategy {
-    if place.drop_inbox_label {
-        return MoveStrategy { way: Way::Labels, read_seen_first: false };
-    }
-    MoveStrategy {
-        way: if crate::session::offers_move(capabilities) { Way::Move } else { Way::Copy },
-        read_seen_first: marks_trash_read
-            && (kind == "trash" || (place.folder.is_some() && place.folder.as_deref() == trash)),
-    }
+    };
+    let to_trash = kind == "trash" || (folder.is_some() && folder.as_deref() == trash);
+    Ok(Destination { folder, drop_inbox_label: false, marks_read: provider.marks_trash_read && to_trash })
 }

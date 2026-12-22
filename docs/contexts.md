@@ -110,8 +110,8 @@ See [Architecture](architecture.md) for the layers around them.
   `sync_wiring::DirectoryAccounts` sets) and files sent mail itself (`saves_sent`, which
   `compose_wiring::SendingAccounts` sets); Proton marks trashed mail read (`Provider`'s `marks_trash_read`); and Proton
   Bridge's connection (or any loopback STARTTLS server's) is recycled sooner in the keeper (`kept_wiring::keeping_of`,
-  `mm_mailbox::kept::Keeping::BRIDGE`). No server is sent a bulk `EXPUNGE`, and `destination::choose` takes what
-  CAPABILITY says. `mm_accounts::health` says how an account
+  `mm_mailbox::kept::Keeping::BRIDGE`). No server is sent a bulk `EXPUNGE`, and one moves mail by what its
+  CAPABILITY says (`session::offers_move`). `mm_accounts::health` says how an account
   stands: `Health` answers `/api/account-health` from what its syncs came to, and `healthy` says whether it is well. The
   Mailbox reports through the `SyncRecord` port (`wiring::MailboxSyncs`), and it names what kind of trouble an error is,
   from its class and never its text (`mm_mailbox::syncing::error_kind`). A failure that may pass
@@ -165,14 +165,12 @@ See [Architecture](architecture.md) for the layers around them.
   server), `reconcile`'s `renumbered` and `empty_search` (what a reconcile may not take away), `command` (a change as
   its row says it, and the copy of a message it is of, `ServerCopy`), `listing` (how a stored row is read for a list)
   and `inline_images`. What a message's headers come to as it is stored is `mm_content::mime::fields`.
-  `destination` says where a filing goes, asked of the server at each try (`resolve`), and which way, as a value
-  (`choose` gives a `MoveStrategy`): `Way::Labels`, `Way::Move` or `Way::Copy`, and whether to read `\Seen` first
-  because the server will set it. It goes by the verb, not a folder's role (a move to
-  the folder the account names as its Trash reads `\Seen` first too), and takes what the account's provider does
-  (`destination::Provider`) and the session's capabilities as plain values. No way sends a bulk EXPUNGE, on any
-  server: `MailServer::expunge` is a UID EXPUNGE of the UIDs it is given, and `mm-imap` sends that or, given none,
-  nothing. `ServerOps::apply` carries the way out, and `session::move_to` (what a sweep, a folder's delete and a
-  reversal call) asks the same `offers_move`.
+  `destination` says where a filing goes, asked of the server at each try (`resolve`), as a value: the folder, or
+  Gmail's `\Inbox` label to drop, and whether the server marks read what lands there, by what the account's provider
+  does (`destination::Provider`). A MOVE goes where the server offers one (`session::offers_move`), and a COPY,
+  checked, before the original goes where it doesn't: `server_ops` for a command, `session::move_to` for what a sweep,
+  a folder's delete and a reversal ask. Neither sends a bulk EXPUNGE, on any server: `MailServer::expunge` is a UID
+  EXPUNGE of the UIDs it is given, and `mm-imap` sends that or, given none, nothing.
   The one IMAP adapter is the crate `mm-imap`, on `mm-net`: `Server::connect` opens the connection and starts TLS,
   with the server's certificate in hand before anything is sent, `Server::login` gives a `Session`, and `Session`
   implements `MailSession`, `MailServer` and `IdleSession`, its answers read by `imap-proto` (`codec`), which only this

@@ -20,9 +20,9 @@ use crate::placeholders;
 
 const STORAGE: Fault = Fault::new("StorageError");
 const MESSAGE: &str = "pk, account, folder, uid, message_id, subject, from_name, from_addr, thread_id, \
-                       pending_removal, seen, flagged, answered, draft, deleted, message_key";
+                       pending_removal, seen, flagged, answered, draft, deleted";
 const COMMAND: &str = "id, account, kind, message_id, src_folder, dest, params, state, attempts, next_attempt_at, \
-                       silent_until, applied, begun, outcome, last_error, created_at";
+                       silent_until, applied, begun, outcome, last_error";
 
 fn storage(_: rusqlite::Error) -> Fault {
     STORAGE
@@ -42,7 +42,6 @@ fn message(r: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
         thread_id: r.get(8)?,
         pending_removal: r.get(9)?,
         flags: [flag(10)?, flag(11)?, flag(12)?, flag(13)?, flag(14)?],
-        message_key: r.get(15)?,
     })
 }
 
@@ -68,7 +67,6 @@ fn command(r: &rusqlite::Row<'_>) -> rusqlite::Result<Command> {
         begun: r.get::<_, i64>(12)? != 0,
         outcome: object(r.get(13)?),
         last_error: r.get(14)?,
-        created_at: r.get(15)?,
     })
 }
 
@@ -145,14 +143,7 @@ impl Tx for Block<'_> {
     }
 
     fn copy_pk(&self, key: i64, folder: &str, uid: Option<i64>) -> Result<Option<i64>, Fault> {
-        if let Some(uid) = uid {
-            let found = self
-                .pks("SELECT pk FROM messages WHERE message_key=? AND folder=? AND uid=?", params![key, folder, uid])?;
-            return Ok(found.first().copied());
-        }
-        let found =
-            self.pks("SELECT pk FROM messages WHERE message_key=? AND folder=? LIMIT 2", params![key, folder])?;
-        Ok(if found.len() == 1 { Some(found[0]) } else { None })
+        crate::copies::copy_pk(self.0, key, folder, uid).map_err(storage)
     }
 
     fn pk_at(&self, account: &str, folder: &str, uid: u32) -> Result<Option<i64>, Fault> {
