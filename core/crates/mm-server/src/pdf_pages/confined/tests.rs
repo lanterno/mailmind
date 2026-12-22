@@ -3,13 +3,16 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::os::unix::process::ExitStatusExt;
+use std::io;
 use std::process::{Command, ExitStatus, Stdio};
 
 use super::*;
 
 /// The argument that makes `probe` try something, and the name of what it tries after it.
 const PROBING: &str = "confined-probe";
+/// The exit of a probe that did what it tried, and of one the system refused it.
+const DONE: i32 = 10;
+const REFUSED: i32 = 11;
 
 /// This binary on `probe`, trying `what`.
 fn probed(what: &str) -> ExitStatus {
@@ -22,9 +25,35 @@ fn probed(what: &str) -> ExitStatus {
         .unwrap()
 }
 
-/// Ended by the kernel for a system call its filter doesn't allow.
-fn stopped(status: ExitStatus) -> bool {
-    status.signal() == Some(libc::SIGSYS)
+/// Held back by what confines a child here, whatever its limits: ended by the kernel, on Linux, for a system call its
+/// filter doesn't allow; refused by the sandbox on macOS.
+fn held_back(status: ExitStatus) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal() == Some(libc::SIGSYS)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        status.code() == Some(REFUSED)
+    }
+}
+
+/// Confine this process with no limit set, where a limit would refuse what is tried before the sandbox is asked. On
+/// Linux the filter ends a process before its limits are.
+fn confined() {
+    #[cfg(target_os = "linux")]
+    confine().unwrap();
+    #[cfg(target_os = "macos")]
+    macos::sandbox().unwrap();
+}
+
+/// How `tried` ended: refused for want of permission, as the sandbox refuses, or not.
+fn ended<T>(tried: io::Result<T>) -> i32 {
+    match tried {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => REFUSED,
+        _ => DONE,
+    }
 }
 
 #[test]
@@ -34,42 +63,66 @@ fn probe() {
     let ended = match what.as_str() {
         // Only standard input, output and error are left open.
         "descriptors" => {
-            close_the_rest().unwrap();
-            let open = std::fs::read_dir("/proc/self/fd").unwrap().count();
+            let _held = std::fs::File::open("/").unwrap();
+            system::close_the_rest().unwrap();
+            let open = std::fs::read_dir("/dev/fd").unwrap().count();
+            // Nothing is let go of on the way out: what `_held` named is closed.
+            std::mem::forget(_held);
             // Reading the folder holds one descriptor of its own.
-            i32::from(open == 4)
+            if open == 4 { DONE } else { 0 }
         }
         "draw" => {
             confine().unwrap();
             let held: Vec<u8> = vec![7; 64 << 20];
-            let mut out = std::io::stdout().lock();
-            std::io::Write::write_all(&mut out, &held[..4096]).unwrap();
-            std::io::Write::flush(&mut out).unwrap();
+            let mut out = io::stdout().lock();
+            io::Write::write_all(&mut out, &held[..4096]).unwrap();
+            io::Write::flush(&mut out).unwrap();
             eprintln!("drawn");
-            1
+            DONE
         }
         "open" => {
-            confine().unwrap();
-            let _ = std::fs::File::open("/");
-            0
+            confined();
+            ended(std::fs::File::open("/"))
+        }
+        "file" => {
+            let file = std::env::temp_dir().join(format!("mailmind-{PROBING}-{}", std::process::id()));
+            confined();
+            ended(std::fs::write(file, b"x"))
         }
         "network" => {
-            confine().unwrap();
-            let _ = std::net::TcpListener::bind("127.0.0.1:0");
-            0
+            confined();
+            ended(std::net::TcpListener::bind("127.0.0.1:0"))
+        }
+        "elsewhere" => {
+            confined();
+            ended(std::net::TcpStream::connect("127.0.0.1:9"))
         }
         "program" => {
-            confine().unwrap();
-            let _ = Command::new("/bin/true").status();
-            0
+            confined();
+            ended(Command::new("/bin/echo").status())
         }
-        "write elsewhere" => {
+        "another process" => {
+            let parent = i32::try_from(std::os::unix::process::parent_id()).unwrap();
+            confined();
+            // SAFETY: kill takes two plain integers; a signal of 0 asks only whether one could be sent.
+            #[allow(unsafe_code)]
+            let sent = unsafe { libc::kill(parent, 0) };
+            ended(if sent == 0 { Ok(()) } else { Err(io::Error::last_os_error()) })
+        }
+        // Everything a confined child has, its limits with it: nothing it tries comes to anything.
+        "limits" => {
             confine().unwrap();
+            let none = std::fs::File::open("/").is_err() && Command::new("/bin/echo").status().is_err();
+            if none { REFUSED } else { DONE }
+        }
+        #[cfg(target_os = "linux")]
+        "write elsewhere" => {
+            confined();
             // Standard input, the one descriptor left open but output and error.
             // SAFETY: write reads one byte of a static array, and fd 0 is this process's own.
             #[allow(unsafe_code)]
             let _ = unsafe { libc::write(0, b"x".as_ptr().cast(), 1) };
-            0
+            DONE
         }
         _ => 0,
     };
@@ -78,30 +131,39 @@ fn probe() {
 
 #[test]
 fn a_confined_child_still_draws_and_answers() {
-    assert_eq!(probed("draw").code(), Some(1), "it holds memory and writes its answer, then ends as it says");
+    assert_eq!(probed("draw").code(), Some(DONE), "it holds memory and writes its answer, then ends as it says");
 }
 
 #[test]
 fn only_standard_input_output_and_error_stay_open() {
-    assert_eq!(probed("descriptors").code(), Some(1));
+    assert_eq!(probed("descriptors").code(), Some(DONE));
 }
 
 #[test]
-fn a_confined_child_that_opens_a_file_is_ended() {
-    assert!(stopped(probed("open")));
+fn a_confined_child_opens_and_writes_no_file() {
+    assert!(held_back(probed("open")));
+    assert!(held_back(probed("file")));
 }
 
 #[test]
-fn a_confined_child_that_reaches_for_the_network_is_ended() {
-    assert!(stopped(probed("network")));
+fn a_confined_child_reaches_no_network() {
+    assert!(held_back(probed("network")));
+    assert!(held_back(probed("elsewhere")));
 }
 
 #[test]
-fn a_confined_child_that_starts_a_program_is_ended() {
-    assert!(stopped(probed("program")));
+fn a_confined_child_starts_no_program_and_signals_no_other() {
+    assert!(held_back(probed("program")));
+    assert!(held_back(probed("another process")));
 }
 
+#[test]
+fn a_confined_child_under_its_limits_too_gets_nowhere() {
+    assert!(held_back(probed("limits")));
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn a_confined_child_that_writes_but_to_its_output_or_error_is_ended() {
-    assert!(stopped(probed("write elsewhere")));
+    assert!(held_back(probed("write elsewhere")));
 }
