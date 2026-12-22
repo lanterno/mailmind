@@ -130,6 +130,35 @@ def test_marks_scrolled_far_out_of_what_the_page_holds_are_still_filed_together(
     clean(page)
 
 
+def test_a_marked_conversation_that_mail_takes_up_out_of_the_rows_held_is_filed_still(page, app, world):
+    def cloth(n, date):
+        world.server.deliver(w.ADA, "INBOX", w.variant(
+            "ada-inbox-02-lunch-confirm.eml", Message_ID=f"<cloth-{n}@example.test>", Subject="Cloth", Date=date,
+            In_Reply_To="<cloth-0@example.test>", References="<cloth-0@example.test>"))
+
+    a_long_inbox(world)
+    cloth(1, "Sun, 01 Nov 2026 03:20:30 +0000")                    # two of it, in the middle of the list
+    cloth(2, "Sun, 01 Nov 2026 03:20:31 +0000")
+    world.sync(w.ADA, "INBOX")
+    everything(page)
+    scroll_to(page, 0.5)
+    row = held(page).filter(has_text="Cloth")
+    expect(row.locator(".thr-count")).to_have_text("2")
+    row.hover()
+    row.locator(".cbx").click()
+    cloth(3, "Mon, 02 Nov 2026 04:59:00 +0000")
+    assert app.post("/api/refresh", {}).json["ok"]
+    app.settle()
+    expect(row).to_have_count(0)                                   # gone up to the list's top, which the page doesn't hold
+    expect(page.locator(".bulkbar .bcount")).to_have_text("1 selected")
+    page.keyboard.press("e")
+    expect(page.locator("#toast")).to_have_text("Archived 1")
+    scroll_to(page, 0)
+    subject_shown(page, "Note 399")
+    expect(row).to_have_count(0)
+    clean(page)
+
+
 def test_each_inbox_tab_counts_the_whole_list_and_holds_only_its_own_rows(page, world):
     a_long_inbox(world)
     page.goto("/")

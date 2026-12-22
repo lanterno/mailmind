@@ -6,7 +6,7 @@ import type { Command, CommandDone, RowName } from "../../lib/contract";
 import { alone, conversationOf, type Copy } from "../../lib/copy";
 import { OFFERS_MS, toast } from "../../lib/toast";
 import {
-  armDwell, bulk, clearMarks, dismissFollowup, fileRow, givenBack, marked, markedRow, markOpenedRead, moveMarked,
+  armDwell, bulk, clearMarks, dismissFollowup, fileRow, givenBack, marked, markOpenedRead, moveMarked,
   moveRow, mute, readOnly, replyLater, replyLaterDone, setSeen, snooze, star, toggleMark, undo, undoGone, unmute,
   unsnooze,
 } from "./actions";
@@ -348,19 +348,27 @@ describe("a marked row filed on its own", () => {
   const other = { id: "8:80:INBOX", key: 8, folder: "INBOX", uid: 80 } as unknown as Row;
 
   it("is no longer marked once it has gone, and the rest stay marked", async () => {
-    toggleMark(filed.id, filed);
-    toggleMark(other.id, other);
+    toggleMark(filed);
+    toggleMark(other);
     await fileRow(qc, "archive", alone(filed), null);
-    expect([...marked.get()]).toEqual([other.id]);
-    expect(markedRow(filed.id)).toBeUndefined();
-    expect(markedRow(other.id)).toBe(other);
+    expect(marked.get()).toEqual([other]);
+  });
+  it("is no longer marked, whichever of its conversation's messages it was marked by, unless its list keeps it", async () => {
+    const [was, now] = [other, filed].map((r) => ({ ...r, account: A, threadId: "t1", whole: true })) as [Row, Row];
+    toggleMark(was);
+    await mute(qc, conversation, [now.id], null);
+    expect(marked.get()).toEqual([]);
+    toggleMark(was);
+    await mute(qc, conversation, [], null);
+    expect(marked.get()).toEqual([was]);
+    toggleMark(now);
+    expect(marked.get()).toEqual([]);
   });
   it("stays marked when it didn't go", async () => {
     vi.mocked(post).mockRejectedValue(new ApiError(502, {}));
-    toggleMark(filed.id, filed);
+    toggleMark(filed);
     await fileRow(qc, "archive", alone(filed), null);
-    expect([...marked.get()]).toEqual([filed.id]);
-    expect(markedRow(filed.id)).toBe(filed);
+    expect(marked.get()).toEqual([filed]);
   });
 });
 

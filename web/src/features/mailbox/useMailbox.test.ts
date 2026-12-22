@@ -15,7 +15,6 @@ const the = vi.hoisted(() => ({
   gone: new Set() as ReadonlySet<string>,    // the copies on their way out, which `pages` leave out
   held: null as Held | null,           // the list held as the core's view, where it is one: its rows are `pages`'
   asked: [] as unknown[],              // what the list was last asked for: its tab and the row it keeps
-  markedAs: new Map<string, Row>(),
   digest: { accounts: ["ada@example.test"], aliases: {} } as object | undefined,
   folders: undefined as { folders: { name: string; role: string }[] } | undefined,
   views: [] as { id: string; name: string; q: string }[],
@@ -28,7 +27,7 @@ const the = vi.hoisted(() => ({
 }));
 const verbs = vi.hoisted(() => Object.fromEntries([
   "fileRow", "bulk", "moveRow", "moveMarked", "undo", "star", "setSeen", "mute", "unmute", "dismissFollowup", "replyLater",
-  "replyLaterDone", "snooze", "unsnooze",
+  "replyLaterDone", "snooze", "unsnooze", "toggleMark",
 ].map((name) => [name, vi.fn()])));
 
 vi.mock("../../app/route", async (real) => ({ ...(await real<typeof import("../../app/route")>()), go: the.go, useRoute: () => the.route, currentRoute: () => the.route }));
@@ -54,7 +53,7 @@ vi.mock("./data", () => ({
 }));
 vi.mock("./actions", async () => {
   const { createStore } = await import("../../lib/store");
-  return { ...verbs, marked: createStore(new Set()), moveAsk: createStore(null), clearMarks: vi.fn(), unmark: vi.fn(), markedRow: (id: string) => the.markedAs.get(id) };
+  return { ...verbs, marked: createStore([]), moveAsk: createStore(null), clearMarks: vi.fn(), unmark: vi.fn() };
 });
 
 const row = (key: number, over: Partial<Row> = {}): Row => {
@@ -84,7 +83,7 @@ const open = () => renderHook(() => mailbox.useMailbox(), { client });
 const wentTo = () => the.go.mock.calls.map(([route, how]) => ({ ...(route as Route), ...(how ?? {}) }));
 
 beforeEach(async () => {
-  Object.assign(the, { route: { source: inbox, opened: null }, pages: [], gone: new Set(), held: null, asked: [], markedAs: new Map(), digest: { accounts: [A], aliases: {} }, folders: undefined, views: [], grouped: true, phone: false });
+  Object.assign(the, { route: { source: inbox, opened: null }, pages: [], gone: new Set(), held: null, asked: [], digest: { accounts: [A], aliases: {} }, folders: undefined, views: [], grouped: true, phone: false });
   [the.go, the.toast, the.warmBody, the.rowAt, ...Object.values(verbs)].forEach((fn) => fn.mockReset());
   kept.clear();
   client.clear();
@@ -93,7 +92,7 @@ beforeEach(async () => {
   vi.resetModules();
   mailbox = await import("./useMailbox");
   const { marked, moveAsk } = await import("./actions");     // a mocked module outlives resetModules
-  marked.set(new Set());
+  marked.set([]);
   moveAsk.set(null);
 });
 afterEach(async () => {
@@ -241,7 +240,7 @@ describe("filing what you are reading", () => {
     the.pages = listing(row(1), row(2), row(3), row(4));
     the.route = { source: inbox, opened: message(row(2)) };
     const { marked } = await import("./actions");
-    marked.set(new Set([row(2).id, row(3).id]));
+    marked.set([row(2), row(3)]);
     (await open()).result.bulk("trash");
     const [, verb, rows, , after] = verbs.bulk!.mock.calls[0]!;
     expect([verb, (rows as Row[]).map((r) => r.key), after]).toEqual(["trash", [2, 3], { source: inbox, opened: message(row(4)) }]);
@@ -313,7 +312,7 @@ describe("a conversation being read whose row is another message's now", () => {
     expect(verbs.mute!.mock.calls[0]!.slice(2)).toEqual([[], null]);
     expect(verbs.snooze!.mock.calls[0]!.slice(3)).toEqual([[row(2).id], on]);
     const { marked } = await import("./actions");
-    marked.set(new Set([row(1).id, row(2).id]));
+    marked.set([row(1), row(2)]);
     (await open()).result.bulk("mute");
     (await open()).result.bulk("archive");
     expect(verbs.bulk!.mock.calls.map((asked) => asked.slice(4))).toEqual([[null, true], [on, false]]);
@@ -342,6 +341,57 @@ describe("a conversation being read whose row is another message's now", () => {
     (await open()).result.snooze([named(row(1), "t1")], { preset: "tomorrow" });
     expect(verbs.snooze!.mock.calls[0]!.slice(1)).toEqual(
       [[named(row(1), "t1")], { preset: "tomorrow" }, [row(4).id], { source: inbox, opened: message(row(3)) }]);
+  });
+});
+
+describe("a marked row that is another message's now", () => {
+  const whole = (key: number, count = 2) => row(key, { threadId: "t1", count });
+  const single = (key: number) => row(key, { threadId: "t1" });
+
+  it.each([
+    ["mail came in its conversation", whole(1), whole(4, 3)],
+    ["mail came that makes it one", single(1), whole(4)],
+    ["the rest of its conversation was filed", whole(4), single(1)],
+  ])("is marked still where %s, and a verb takes it as it is", async (_, was, now) => {
+    const { marked } = await import("./actions");
+    marked.set([was, row(3)]);
+    the.pages = listing(now, row(2), row(3));
+    const m = (await open()).result;
+    expect([...m.marks]).toEqual([now.id, row(3).id]);
+    m.bulk("archive");
+    expect(verbs.bulk!.mock.calls[0]![2]).toEqual([now, row(3)]);
+  });
+  it("is unmarked by x too, by the row it has now or the one a message read alone had", async () => {
+    the.pages = listing(single(1), row(2));
+    the.route = { source: inbox, opened: message(single(1)) };
+    const m = await open();
+    m.result.mark();
+    the.pages = listing(whole(4), row(2));
+    await m.rerender(undefined);
+    m.result.mark();
+    the.route = { source: inbox, opened: { kind: "thread", id: "t1", account: A, ...copyOf(whole(4)) } };
+    await m.rerender(undefined);
+    m.result.mark();
+    expect(verbs.toggleMark!.mock.calls).toEqual([[single(1)], [single(1)], [whole(4)]]);
+  });
+  it("filed, takes the reader on from the message read alone that it was", async () => {
+    the.pages = listing(single(1), row(2));
+    the.route = { source: inbox, opened: message(single(1)) };
+    const { marked } = await import("./actions");
+    marked.set([single(1)]);
+    const m = await open();
+    the.pages = listing(whole(4), row(2));
+    await m.rerender(undefined);
+    m.result.bulk("archive");
+    m.result.moveTo("Lists", "Lists");
+    const on = { source: inbox, opened: message(row(2)) };
+    expect([verbs.bulk!.mock.calls[0]![4], verbs.moveMarked!.mock.calls[0]![5]]).toEqual([on, on]);
+  });
+  it("is none that x marks where what is open was opened from elsewhere", async () => {
+    the.pages = listing(row(2));
+    the.route = { source: inbox, opened: message(row(9)) };
+    (await open()).result.mark();
+    expect(verbs.toggleMark).not.toHaveBeenCalled();
   });
 });
 
@@ -382,7 +432,7 @@ describe("moving to a folder", () => {
   it("won't move marked mail from two accounts together", async () => {
     the.pages = listing(row(1), row(2, { account: B }));
     const { marked, moveAsk } = await import("./actions");
-    marked.set(new Set([row(1).id, row(2, { account: B }).id]));
+    marked.set([row(1), row(2, { account: B })]);
     (await open()).result.askMove();
     expect(the.toast).toHaveBeenCalledWith("Those are in different accounts — mark one account’s mail to move it");
     expect(moveAsk.get()).toBeNull();
@@ -390,17 +440,17 @@ describe("moving to a folder", () => {
   it("offers one account's folders, from the folder marked mail shares", async () => {
     the.pages = listing(row(1), row(2), row(3, { folder: "Lists" }));
     const { marked, moveAsk } = await import("./actions");
-    marked.set(new Set([row(1).id, row(2).id]));
+    marked.set([row(1), row(2)]);
     (await open()).result.askMove();
     expect(moveAsk.get()).toEqual({ account: A, from: "INBOX" });
-    marked.set(new Set([row(1).id, row(3, { folder: "Lists" }).id]));
+    marked.set([row(1), row(3, { folder: "Lists" })]);
     (await open()).result.askMove();
     expect(moveAsk.get()).toEqual({ account: A, from: null });
   });
   it("moves only the marked mail not already there", async () => {
     the.pages = listing(row(1), row(2, { folder: "Lists" }));
     const { marked } = await import("./actions");
-    marked.set(new Set([row(1).id, row(2, { folder: "Lists" }).id]));
+    marked.set([row(1), row(2, { folder: "Lists" })]);
     (await open()).result.moveTo("Lists", "Lists");
     expect((verbs.moveMarked!.mock.calls[0]![3] as Row[]).map((r) => r.key)).toEqual([1]);
   });
@@ -575,9 +625,8 @@ describe("a list held as the core's view", () => {
   it("files marked rows the page has let go of, as they were when marked", async () => {
     holding(100, 50, 110, 4000);
     const far = row(1, { at: 0 });
-    the.markedAs.set(far.id, far);
     const { marked } = await import("./actions");
-    marked.set(new Set([far.id, row(101).id]));
+    marked.set([far, row(101)]);
     const m = (await open()).result;
     expect(m.markedRows.map((r) => r.key)).toEqual([101, 1]);
     m.bulk("archive");
@@ -587,11 +636,21 @@ describe("a list held as the core's view", () => {
   });
   it("acts on no marked row missing from where the page holds the list, which has left it", async () => {
     holding(100, 50, 110, 4000);
-    const gone = row(9000, { at: 120 });
-    the.markedAs.set(gone.id, gone);
     const { marked } = await import("./actions");
-    marked.set(new Set([gone.id, row(101).id]));
-    expect((await open()).result.markedRows.map((r) => r.key)).toEqual([101]);
+    marked.set([row(9000, { at: 120 }), row(101)]);
+    const m = (await open()).result;
+    expect(m.markedRows.map((r) => r.key)).toEqual([101]);
+    expect([...m.marks]).toEqual([row(101).id]);
+  });
+  it("still acts on a marked conversation missing from there: mail may take it up to the list's top, which isn't held", async () => {
+    holding(50, 100, 60, 4000);
+    const { marked } = await import("./actions");
+    marked.set([row(9000, { at: 70, threadId: "t1", count: 2 })]);
+    const r = await open();
+    expect([...r.result.marks]).toEqual([row(9000).id]);
+    holding(0, 100, 0, 4000);                     // the top held, it isn't there: it has left
+    await r.rerender(undefined);
+    expect(r.result.markedRows).toEqual([]);
   });
   it("stays on a draft the page let go of as the list scrolled on, which isn't gone", async () => {
     the.folders = { folders: [{ name: "Drafts", role: "drafts" }] };

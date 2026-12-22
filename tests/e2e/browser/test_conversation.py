@@ -46,6 +46,11 @@ def everything(page):
     expect(page.get_by_role("option").first).to_be_visible()
 
 
+def mark(row):
+    row.hover()
+    row.locator(".cbx").click()
+
+
 def turns(page):
     return page.locator("#thread .tmsg")
 
@@ -226,6 +231,42 @@ def test_mail_in_the_conversation_open_doesnt_pull_the_list_back_to_it(page, app
     page.heard_all_asked()
     expect(note).to_be_in_viewport()
     expect(page.locator("#rows .row[data-key]").first).not_to_be_in_viewport()
+    clean(page)
+
+
+@pytest.mark.parametrize("read", [True, False], ids=["read", "not read"])
+@pytest.mark.parametrize("subject, latest", [("Re: Lunch on Thursday?", "<lunch-3@lin.example.test>"),
+                                             ("Your receipt for order 1042", "<order-1042@thimble.example.test>")],
+                         ids=["a conversation", "a message alone"])
+def test_a_marked_conversation_stays_marked_as_mail_comes_in_it_and_is_filed_whole(page, app, world, subject, latest, read):
+    everything(page)
+    rows, count = page.locator("#rows .row[data-key]"), page.locator(".bulkbar .bcount")
+    mark(rows.first)
+    r = rows.filter(has_text=subject)
+    if read:
+        r.click()
+        page.keyboard.press("x")
+    else:
+        mark(r)
+    expect(count).to_have_text("2 selected")
+    was = r.get_attribute("data-key")
+    lands(app, world, f"Re: {subject}", "came", latest)
+    expect(r).not_to_have_attribute("data-key", was)                     # its row is what came's now
+    expect(r).to_have_attribute("aria-checked", "true")
+    expect(count).to_have_text("2 selected")
+    if read:
+        page.keyboard.press("x")                                         # and what is read is that row's still
+        expect(r).to_have_attribute("aria-checked", "false")
+        expect(count).to_have_text("1 selected")
+        page.keyboard.press("x")
+        expect(count).to_have_text("2 selected")
+    page.keyboard.press("e")
+    expect(page.locator("#toast")).to_have_text("Archived 2")
+    expect(r).to_have_count(0)
+    if read:
+        expect(page.locator(".rd-subj")).not_to_contain_text(subject)    # the reader goes on from it
+    for mid in (latest, "<came@example.test>"):
+        until(page, lambda: [box for _, box, _, _ in world.where_id(mid)] == ["Archive"], f"{mid} was left where it was")
     clean(page)
 
 

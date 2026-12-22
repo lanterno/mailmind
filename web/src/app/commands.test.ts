@@ -7,7 +7,7 @@ import { go } from "./route";
 // Everything a command sets off, as something a test can see it do.
 const the = vi.hoisted(() => ({
   toast: vi.fn(), answer: vi.fn(), reply: vi.fn(), forward: vi.fn(), compose: vi.fn(), summarize: vi.fn(), suggest: vi.fn(),
-  toggleMark: vi.fn(), setGrouping: vi.fn(), setTheme: vi.fn(), snoozeAsk: vi.fn(), panel: vi.fn(), doing: vi.fn(),
+  setGrouping: vi.fn(), setTheme: vi.fn(), snoozeAsk: vi.fn(), panel: vi.fn(), doing: vi.fn(),
   helpOpen: vi.fn(), curateOpen: vi.fn(), filterForm: vi.fn(), syncNow: vi.fn(), reconcile: vi.fn(), setReadFocus: vi.fn(),
   theme: "day", focusing: false,
 }));
@@ -23,7 +23,6 @@ vi.mock("../features/assistant/Suggestions", () => ({ findSuggestions: the.sugge
 vi.mock("../features/compose/compose", () => ({ composing: { open: the.compose, reply: the.reply, forward: the.forward } }));
 vi.mock("../features/compose/draftAhead", () => ({ answer: the.answer }));
 vi.mock("../features/curation/open", () => ({ curateOpen: { set: the.curateOpen }, filterForm: { set: the.filterForm }, newFilter: () => ({ fresh: true }) }));
-vi.mock("../features/mailbox/actions", () => ({ toggleMark: the.toggleMark }));
 vi.mock("../features/mailbox/useMailbox", () => ({ setGrouping: the.setGrouping }));
 vi.mock("../features/reader/AiCard", () => ({ summarize: the.summarize }));
 vi.mock("../features/reader/Reader", () => ({ readFocus: { get: () => the.focusing }, setReadFocus: the.setReadFocus }));
@@ -41,8 +40,8 @@ const folders = [
 // A mailbox as the commands see it: what is open and marked, where you are, and each verb as a spy.
 function mailbox(over: Partial<Record<keyof Mailbox, unknown>> = {}): Mailbox {
   const verbs = Object.fromEntries([
-    "goToFolder", "move", "moveUnread", "bulk", "fileOpen", "askMove", "star", "unread", "mute", "unmute", "replyLater", "replyLaterDone",
-    "dismissFollowup", "undo", "showBrief", "openSettings",
+    "goToFolder", "move", "moveUnread", "bulk", "fileOpen", "askMove", "mark", "star", "unread", "mute", "unmute", "replyLater",
+    "replyLaterDone", "dismissFollowup", "undo", "showBrief", "openSettings",
   ].map((name) => [name, vi.fn()]));
   return {
     ...verbs,
@@ -238,10 +237,10 @@ describe("with a message open", () => {
     the.focusing = true;
     expect(pressed(reading(), "Enter")!.label).toBe("Leave focus reading");
   });
-  it("x marks the open message, as its row is, which a list that lets the row go still files", () => {
-    const open = { id: "7:70:INBOX", key: 7, folder: "INBOX", uid: 70 };
-    pressed(reading({ openRow: open }), "x")!.run();
-    expect(the.toggleMark).toHaveBeenCalledWith("7:70:INBOX", open);
+  it("x marks what is open", () => {
+    const m = reading();
+    pressed(m, "x")!.run();
+    expect(m.mark).toHaveBeenCalled();
   });
 });
 

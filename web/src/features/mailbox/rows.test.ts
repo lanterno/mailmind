@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mineSet } from "../../lib/mine";
 import type { MessageRow } from "../../lib/contract";
-import { filedWords, folderTitle, fromView, inDaySections, inTab, labelQuery, roleLabel, whoOf, type Row } from "./rows";
+import { filedWords, folderTitle, fromView, inDaySections, inTab, labelQuery, roleLabel, sameRow, whoOf, type Row } from "./rows";
 
 // A held list's row, as the core's contract says one.
 const viewRow = (o: Partial<MessageRow> = {}): MessageRow => ({
@@ -88,6 +88,21 @@ describe("a conversation row", () => {
   });
   it("counts what opening it shows, apart from what filing it takes", () => {
     expect(fromView(viewRow({ count: 2, thread_count: 3 }), 0)).toMatchObject({ count: 2, threadCount: 3 });
+  });
+});
+
+describe("a row found again as its list changes", () => {
+  const a = { id: "1:1:INBOX", threadId: "t1" }, b = { id: "2:2:INBOX", threadId: "t1" };
+  it("is its message's, or its conversation's by whichever of its messages shows", () => {
+    expect(sameRow(row(a), row({ ...a, seen: true }))).toBe(true);
+    expect(sameRow(row({ ...a, whole: true }), row({ ...b, whole: true }))).toBe(true);
+    expect(sameRow(row(a), row({ ...b, whole: true }))).toBe(true);
+    expect(sameRow(row({ ...b, whole: true }), row(a))).toBe(true);
+  });
+  it("is no other message's where each has a row of its own, nor another conversation's or account's", () => {
+    expect(sameRow(row(a), row(b))).toBe(false);
+    expect(sameRow(row({ ...a, whole: true }), row({ ...b, whole: true, threadId: "t2" }))).toBe(false);
+    expect(sameRow(row({ ...a, whole: true }), row({ ...b, whole: true, account: "b@example.test" }))).toBe(false);
   });
 });
 
