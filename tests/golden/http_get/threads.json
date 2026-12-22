@@ -6,6 +6,7 @@
    "items": [
     {
      "answered": true,
+     "draft": false,
      "flagged": false,
      "folder": "INBOX",
      "from_addr": "lin@example.test",
@@ -28,6 +29,7 @@
     },
     {
      "answered": false,
+     "draft": false,
      "flagged": false,
      "folder": "Sent",
      "from_addr": "ada@example.test",
@@ -50,6 +52,7 @@
     },
     {
      "answered": false,
+     "draft": false,
      "flagged": false,
      "folder": "INBOX",
      "from_addr": "lin@example.test",
@@ -95,6 +98,7 @@
    "items": [
     {
      "answered": true,
+     "draft": false,
      "flagged": false,
      "folder": "INBOX",
      "from_addr": "mae@guild.example.test",
@@ -117,6 +121,7 @@
     },
     {
      "answered": false,
+     "draft": false,
      "flagged": false,
      "folder": "[Gmail]/Sent Mail",
      "from_addr": "cy@example.test",
@@ -139,6 +144,7 @@
     },
     {
      "answered": false,
+     "draft": false,
      "flagged": false,
      "folder": "INBOX",
      "from_addr": "mae@guild.example.test",
@@ -184,6 +190,7 @@
    "items": [
     {
      "answered": false,
+     "draft": false,
      "flagged": false,
      "folder": "INBOX",
      "from_addr": "ivo@harbor.example.test",
@@ -206,6 +213,7 @@
     },
     {
      "answered": false,
+     "draft": true,
      "flagged": false,
      "folder": "Drafts",
      "from_addr": "bea@example.test",

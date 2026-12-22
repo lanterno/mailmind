@@ -142,6 +142,46 @@ final class SavedReplyTests: XCTestCase {
         again.close(force: true)
     }
 
+    /// Mail that comes in the conversation takes no reply out from under the person writing it: the box and r stay with
+    /// the message it answers, and go on with its words closed there. Opened anew, the conversation answers what came.
+    func testAReplyBegunInTheBoxKeepsItsMessageAsMailComesInTheConversation() async throws {
+        let (composing, routes) = try restarted(nil)
+        routes.answer(API.Post.Draft.path,
+                      #"{"ok": true, "draft_id": 41, "version": 1, "message_id": "<d@example.test>", "pushed": true}"#)
+        let copy = copy
+        let member = { (key: Int) in
+            API.ThreadMessage(answered: false, draft: false, flagged: false, folder: copy.folder, hasAttach: false,
+                              isJunk: false, key: key, seen: true, sentTo: [], sentToMore: 0, snippet: "",
+                              subject: "Lunch", uid: key == copy.key ? copy.uid : key, when: "")
+        }
+        let answer = { (keys: [Int]) throws in
+            let thread = API.Thread(account: copy.account, count: keys.count, items: keys.map(member), ok: true,
+                                    replyKey: keys.last, threadId: "t1")
+            routes.answer(API.Get.Thread.path, String(decoding: try JSONEncoder().encode(thread), as: UTF8.self))
+        }
+        let later = copy.key + 1
+        try answer([copy.key])
+        let conversation = ConversationModel(routes: routes, account: copy.account, id: "t1", profile: { nil })
+        await conversation.load()
+        XCTAssertEqual(composing.answering(in: conversation)?.copy, copy)
+        conversation.boxAnswered = copy.key      // the reader shows its box for it
+        composing.inlineSlot = copy
+        let boxed = try await replied(composing, copy)
+        boxed.setBody("Thursday works.", selection: NSRange(location: 15, length: 0))
+        try answer([copy.key, later])
+        await conversation.load()
+        XCTAssertEqual(composing.answering(in: conversation)?.copy, copy, "the one being written to")
+        XCTAssertTrue(composing.writes(to: copy))
+        XCTAssertTrue(composing.escapeInBox())
+        await eventually("closed, saved") { composing.notice?.text == "Saved to Drafts" }
+        XCTAssertFalse(composing.writes(to: copy))
+        XCTAssertEqual(composing.answering(in: conversation)?.copy, copy, "its words are kept: r goes on with them")
+
+        let anew = ConversationModel(routes: routes, account: copy.account, id: "t1", profile: { nil })
+        await anew.load()
+        XCTAssertEqual(composing.answering(in: anew)?.member.key, later)
+    }
+
     /// A reply closed in a window and r at once: the message is read only once the closing save has landed, so it
     /// names that reply, never a second one.
     func testRWaitsForTheReplyJustClosedToBeSaved() async throws {

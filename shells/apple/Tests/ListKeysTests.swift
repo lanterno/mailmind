@@ -796,6 +796,171 @@ final class ListKeysTests: XCTestCase {
         }
     }
 
+    /// Mail that comes in the conversation open makes its row another message's, at the list's top: that row is the one
+    /// chosen, the window goes by its message, and j goes on from it. A message open alone is left as it is, so filing
+    /// it files what was read.
+    func testTheConversationOpenStaysChosenAsMailComesInIt() async throws {
+        let listed = Listed([Fixture.row(1, from: "Ada Lovelace"),
+                             Fixture.row(2, count: 3, thread: "t2", from: "Lin Mori")])
+        let server = shrinking(listed)
+        let (app, controller) = try await table(server: server)
+        let list = try XCTUnwrap(app.list)
+        let table = controller.table
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        XCTAssertEqual(app.selection.copy?.key, 2)
+        listed.take(2)
+        listed.put(Fixture.row(9, seen: false, count: 4, thread: "t2", from: "Lin Mori"))
+        list.refresh()
+        await until { list.copy(at: 0)?.key == 9 }
+        XCTAssertEqual(app.selection.copy?.key, 9)
+        XCTAssertEqual(app.mailbox.chosenRows.map(\.key), [9])
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 0))
+        press("j", table)
+        XCTAssertEqual(app.selection.copy?.key, 1)
+
+        listed.take(1)
+        listed.put(Fixture.row(8, seen: false, count: 2, thread: "t1", from: "Ada Lovelace"))
+        list.refresh()
+        await until { list.copy(at: 0)?.key == 8 }
+        XCTAssertEqual(app.selection.copy?.key, 1, "a message read alone is still the one open")
+    }
+
+    /// The conversation the reader shows is read again as the event stream says mail changed, and after a verb.
+    func testTheConversationOpenIsReadAgainAsMailChanges() async throws {
+        let (app, _) = try await table()
+        let conversations = FakeRoutes()
+        let conversation = ConversationModel(routes: conversations, account: Fixture.work, id: "t2", profile: { nil })
+        app.mailbox.shows(conversation)
+        let other = FakeRoutes()
+        let beside = ConversationModel(routes: other, account: Fixture.work, id: "t2", profile: { nil })
+        app.mailbox.shows(beside)       // a second mail window's
+        app.heard(CoreEvent(id: "1", name: "new-mail", data: #"{"account": "work@example.test", "folder": "INBOX"}"#))
+        await until { conversations.calls(to: API.Get.Thread.path).count == 1 }
+        app.heard(CoreEvent(id: "2", name: "summarized", data: "{}"))
+        app.mailbox.readAgain()
+        await until { conversations.calls(to: API.Get.Thread.path).count == 2 }
+        await until { other.calls(to: API.Get.Thread.path).count == 2 }
+        withExtendedLifetime((conversation, beside)) {}
+    }
+
+    /// A snooze whose time was still being chosen as mail came in the conversation open is the conversation's, and it
+    /// leaves by the row it has now.
+    func testWhatWasAskedOfTheConversationOpenIsAskedOfItAsItGoesByNow() async throws {
+        let listed = Listed([Fixture.row(1, from: "Ada Lovelace"),
+                             Fixture.row(2, count: 3, thread: "t2", from: "Lin Mori")])
+        let (app, controller) = try await table(server: shrinking(listed))
+        let list = try XCTUnwrap(app.list)
+        controller.table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let asked = try XCTUnwrap(app.selection.copy)
+        listed.take(2)
+        listed.put(Fixture.row(9, count: 1, thread: "t2", from: "Lin Mori"))
+        list.refresh()
+        await until { app.selection.copy?.key == 9 }
+        XCTAssertEqual(app.mailbox.conversation(of: [asked])?.thread, "t2", "whole, though its row holds one of it now")
+        _ = app.mailbox.depart([asked])
+        XCTAssertNil(list.position { $0.key == 9 }, "its row leaves at the click")
+        XCTAssertEqual(app.selection.copy?.key, 1, "and the pane moves on")
+        XCTAssertEqual(app.mailbox.goesBy(asked), asked, "another message open, it names itself again")
+    }
+
+    /// A conversation read as one stays so when the rest of it is filed elsewhere and its row is left with one message,
+    /// and a tab is told the conversation by it still. A message opened alone is no conversation.
+    func testAConversationLeftWithOneMessageInItsRowIsReadAsOneStill() async throws {
+        let (app, controller) = try await table(server: Fixture.server(rows: [
+            Fixture.row(1, from: "Ada Lovelace"), Fixture.row(2, count: 1, thread: "t2", from: "Lin Mori"),
+        ]))
+        controller.table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let open = try XCTUnwrap(app.selection.copy)
+        XCTAssertNil(app.mailbox.conversation(of: [open]))
+        XCTAssertNil(app.list?.openThread?(open))
+        app.mailbox.readsWhole(open)             // the reader has it open as its conversation
+        XCTAssertEqual(app.mailbox.conversation(of: [open])?.thread, "t2")
+        XCTAssertEqual(app.list?.openThread?(open), "t2")
+        press("k", controller.table)
+        XCTAssertNil(app.mailbox.openConversation, "another message open, it isn't")
+    }
+
+    /// A conversation opened beside rows marked is followed as one chosen is, and the marks stay.
+    func testAConversationOpenBesideMarksIsFollowedAsMailComesInIt() async throws {
+        let listed = Listed([Fixture.row(1, from: "Ada Lovelace"), Fixture.row(3, from: "Grace Hopper"),
+                             Fixture.row(2, count: 3, thread: "t2", from: "Lin Mori")])
+        let (app, controller) = try await table(server: shrinking(listed))
+        let list = try XCTUnwrap(app.list)
+        let rows = (0..<3).compactMap { list.copy(at: $0) }
+        app.mailbox.chose([rows[0], rows[1]])
+        app.mailbox.openBeside(rows[2])
+        listed.take(2)
+        listed.put(Fixture.row(9, seen: false, count: 4, thread: "t2", from: "Lin Mori"))
+        list.refresh()
+        await until { app.selection.copy?.key == 9 }
+        XCTAssertEqual(app.mailbox.chosenRows.map(\.key), [1, 3], "the marks stay")
+        let open = try XCTUnwrap(app.selection.copy)
+        XCTAssertEqual(app.mailbox.heldRow(of: open)?.count, 4)
+        withExtendedLifetime(controller) {}
+    }
+
+    /// A list of messages holds one row a message: another message of the conversation open is a row of its own there,
+    /// and the one open has only left it.
+    func testAListOfMessagesIsNotFollowedToAnotherOfTheConversationsMessages() async throws {
+        let listed = Listed([Fixture.row(1, from: "Ada Lovelace"), Fixture.row(2, thread: "t2", from: "Lin Mori")])
+        let server = shrinking(listed)
+        server.on("GET", API.Get.Preferences.path, Fixture.preferences(conversations: false))
+        let (app, controller) = try await table(server: server)
+        XCTAssertFalse(app.mailbox.grouped)
+        let list = try XCTUnwrap(app.list)
+        controller.table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        app.mailbox.readsWhole(app.selection.copy)
+        listed.take(2)
+        listed.put(Fixture.row(9, thread: "t2", from: "Lin Mori"))
+        list.refresh()
+        await until { list.copy(at: 0)?.key == 9 }
+        XCTAssertEqual(app.selection.copy?.key, 2)
+        XCTAssertEqual(app.mailbox.chosenRows.map(\.key), [2])
+    }
+
+    /// A message open in a window of its own leaves with its conversation, which the mail window has gone on with by
+    /// another of its messages since.
+    func testAWindowOfItsOwnClosesAsItsConversationIsFiledByAnotherOfItsMessages() async throws {
+        let listed = Listed([Fixture.row(1, from: "Ada Lovelace"),
+                             Fixture.row(2, count: 3, thread: "t2", from: "Lin Mori")])
+        let (app, controller) = try await table(server: shrinking(listed))
+        let list = try XCTUnwrap(app.list)
+        controller.table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let own = try XCTUnwrap(app.selection.copy)
+        let window = MessageWindowVerbs(copy: own, mailbox: app.mailbox, reader: ReaderModel(), routes: nil)
+        app.mailbox.opened(window: window)
+        listed.take(2)
+        listed.put(Fixture.row(9, seen: false, count: 4, thread: "t2", from: "Lin Mori"))
+        list.refresh()
+        await until { app.selection.copy?.key == 9 }
+        let gone = app.mailbox.depart([try XCTUnwrap(app.selection.copy)])
+        XCTAssertEqual(gone.windows, [own], "its Undo opens the window again")
+        XCTAssertTrue(window.left)
+        XCTAssertEqual(app.selection.copy?.key, 1)
+    }
+
+    /// Going to a list that holds another message of the conversation open doesn't go on with that one: what is open
+    /// closes there, as any message the list doesn't hold.
+    func testAListGoneToDoesntTakeUpTheConversationOpenByAnotherOfItsMessages() async throws {
+        let inbox = [Fixture.row(1, from: "Ada Lovelace"), Fixture.row(2, count: 3, thread: "t2", from: "Lin Mori")]
+        let server = Fixture.server(rows: inbox)
+        server.on("GET", API.Get.Messages.path) { asked in
+            let rows = [Fixture.row(7, folder: "Sent", count: 2, thread: "t2", from: "Lin Mori")]
+            return FakeServer.ok(API.MessagesAnswer.folderListing(API.FolderListing(
+                account: asked.query["account"], folder: "Sent", grouped: true, hasMore: false, items: rows, offset: 0,
+                ok: true, total: rows.count)))
+        }
+        let (app, controller) = try await table(server: server)
+        controller.table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        XCTAssertEqual(app.selection.copy?.key, 2)
+        app.place = .folder(account: Fixture.ada, folder: "Sent")
+        let sent = try XCTUnwrap(app.list)
+        let other = MailboxTableController(list: sent, mailbox: app.mailbox, look: controller.look, sections: true)
+        await until { sent.total == 1 && app.selection.copy == nil }
+        XCTAssertTrue(app.mailbox.chosenRows.isEmpty)
+        withExtendedLifetime(other) {}
+    }
+
     /// Moved, or snoozed, from the row just before a conversation at the list's end, or from the conversation just
     /// before a last row, the next row opens, chosen in its row, as filing moves on.
     func testMovingAndSnoozingMoveOnToTheNextRowWhereverTheConversationStands() async throws {

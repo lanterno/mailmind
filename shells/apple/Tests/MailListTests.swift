@@ -268,6 +268,11 @@ final class MailListTests: XCTestCase {
         }
         XCTAssertEqual(kept, [MailCopy(Folder.row(3)), MailCopy(Folder.row(4))])
 
+        XCTAssertEqual(OpenCopy(copy: MailCopy(Folder.row(3)), thread: "t3").named,
+                       API.KeptCopy(account: Folder.row(3).account, folder: Folder.row(3).folder, key: Folder.row(3).key,
+                                    thread: "t3", uid: Folder.row(3).uid), "with the conversation it is read in")
+        XCTAssertEqual(OpenCopy(copy: MailCopy(Folder.row(3))).named.account, nil, "named only with its conversation")
+
         let other = Folder(count: 20)
         let folderList = MailListModel(selection: selection, link: other.link)
         folderList.start()
@@ -411,9 +416,9 @@ private actor Folder {
 
     nonisolated var link: ListViewLink {
         ListViewLink(
-            open: { first, count, keep in try await self.open(first, count, keep) },
+            open: { first, count, keep in try await self.open(first, count, keep?.copy) },
             visible: { view, first, count in try await self.visible(view, first, count) },
-            changed: { view, keep in try await self.changed(view, keep) },
+            changed: { view, keep in try await self.changed(view, keep?.copy) },
             close: { view in await self.close(view) })
     }
 

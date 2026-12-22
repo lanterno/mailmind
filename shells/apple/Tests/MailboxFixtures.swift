@@ -240,7 +240,11 @@ final class FakeServer: @unchecked Sendable {
         listing.counts = API.ViewTabCounts(everything: rows.count, needsYou: rows.count(where: \.needsYou),
                                            unread: rows.count { !$0.seen })
         listing.rows = rows.filter { row in
-            if row.copy == kept { return true }
+            // The copy open in the reader, or in its folder the row of the conversation it is read in.
+            if let kept, row.folder == kept.folder {
+                if row.key == kept.key, row.uid == kept.uid { return true }
+                if let thread = kept.thread, row.account == kept.account, row.threadId == thread { return true }
+            }
             switch only {
             case .everything: return true
             case .needsYou: return row.needsYou

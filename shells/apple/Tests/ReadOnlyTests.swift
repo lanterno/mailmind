@@ -122,7 +122,7 @@ final class ReadOnlyTests: XCTestCase {
     /// only would turn each one down with its 409, and before the profile is known nothing is asked either. Both the
     /// reader's message and a conversation's members go this way.
     func testOpeningMailAsksNoServerToMarkItReadWhileReadOnlyOrBeforeTheProfileIsKnown() async throws {
-        let member = API.ThreadMessage(answered: false, flagged: false, folder: "INBOX", hasAttach: false,
+        let member = API.ThreadMessage(answered: false, draft: false, flagged: false, folder: "INBOX", hasAttach: false,
                                        isJunk: false, key: 22, seen: false, sentTo: [], sentToMore: 0,
                                        snippet: "", subject: "Plans", uid: 22,
                                        when: "")
@@ -146,7 +146,8 @@ final class ReadOnlyTests: XCTestCase {
     func testAMemberAlreadyReadIsntMarkedAgain() async {
         let routes = FakeRoutes()
         let conversation = ConversationModel(routes: routes, account: Fixture.ada, id: "t1", profile: { "full" })
-        await conversation.markRead(API.ThreadMessage(answered: false, flagged: false, folder: "INBOX", hasAttach: false,
+        await conversation.markRead(API.ThreadMessage(answered: false, draft: false, flagged: false, folder: "INBOX",
+                                                      hasAttach: false,
                                                       isJunk: false, key: 21, seen: true, sentTo: [], sentToMore: 0,
                                                       snippet: "", subject: "Plans",
                                                       uid: 21, when: ""))

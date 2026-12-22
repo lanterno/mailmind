@@ -48,7 +48,8 @@ final class OpenedMessageVerbsTests: XCTestCase {
     }
 
     /// As its conversation says it stands: unread, and starred.
-    nonisolated static let awayMember = API.ThreadMessage(answered: false, flagged: true, folder: "INBOX", fromAddr: "cy@example.test",
+    nonisolated static let awayMember = API.ThreadMessage(answered: false, draft: false, flagged: true,
+                                                          folder: "INBOX", fromAddr: "cy@example.test",
                                               fromName: "Cy Young", hasAttach: false, isJunk: false, key: 90, seen: false,
                                               sentTo: [], sentToMore: 0,
                                               snippet: "No rush.", subject: "Whenever suits", uid: 90, when: "Mon")
@@ -1041,6 +1042,28 @@ final class OpenedMessageVerbsTests: XCTestCase {
         XCTAssertEqual(world.mailbox.marked, [again], "chosen in its row")
     }
 
+    /// One once opened beside rows marked comes back the same way: the row kept of it then is never taken for it.
+    func testUndoOpensAMessageOnceOpenBesideMarksByItsKeyToo() async throws {
+        let server = Self.server()
+        let world = await world(server)
+        await inbox(world.app)
+        let list = try XCTUnwrap(world.app.list)
+        let other = try XCTUnwrap(list.copy(at: 2)), one = try XCTUnwrap(list.copy(at: 0))
+        world.mailbox.chose([other])
+        world.mailbox.toggleMark(other)
+        world.mailbox.openBeside(one)
+        XCTAssertEqual(world.app.selection.copy, MailCopy(one))
+        world.mailbox.clearMarks()
+        await world.mailbox.fileNow(.archive)
+        var back = Self.rows
+        back[0].uid = 101
+        server.on("GET", API.Get.Messages.path, Self.listing(back))
+        await world.mailbox.undoNow()
+        let again = MailCopy(key: 1, folder: "INBOX", uid: 101, account: Fixture.ada)
+        await waiting(for: "it opens again") { world.app.selection.copy == again }
+        XCTAssertEqual(world.mailbox.marked, [again], "chosen in its row")
+    }
+
     /// A row filed leaves the list and the reader moves on at the click, while the server is still asking the mail
     /// server: its answer brings the words and the Undo, which opens the message again. A no brings the row back
     /// and the reader to it, unless a person has opened something else meanwhile.
@@ -1749,7 +1772,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         let lists = server.listReads
         let conversation = ConversationModel(routes: server.wire, account: Fixture.work, id: "t2",
                                              profile: { "full" }, marked: { other.mailbox.markedRead($0) })
-        await conversation.markRead(API.ThreadMessage(answered: false, flagged: false, folder: "INBOX",
+        await conversation.markRead(API.ThreadMessage(answered: false, draft: false, flagged: false, folder: "INBOX",
                                                       hasAttach: false, isJunk: false, key: 2, seen: false,
                                                       sentTo: [], sentToMore: 0,
                                                       snippet: "", subject: "Re: The engine's notes", uid: 2,

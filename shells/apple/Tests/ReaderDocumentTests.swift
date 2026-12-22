@@ -688,7 +688,8 @@ final class ReaderDocumentTests: XCTestCase {
     func testAConversationOfYoursIsNamedByWhomItWentTo() {
         let mine = SendGuard.mineSet(["ada@example.test"])
         let member = { (from: String, key: Int) in
-            API.ThreadMessage(answered: false, flagged: false, folder: "Sent", fromAddr: from, fromName: "Ada Park",
+            API.ThreadMessage(answered: false, draft: false, flagged: false, folder: "Sent", fromAddr: from,
+                              fromName: "Ada Park",
                               hasAttach: false, isJunk: false, key: key, seen: true, sentTo: [], sentToMore: 0,
                               snippet: "", subject: "Lunch",
                               uid: key, when: "")
@@ -698,6 +699,11 @@ final class ReaderDocumentTests: XCTestCase {
                                      following: true).placeholder, "Follow up with Lin…")
         XCTAssertEqual(ReplyBoxWords(answering: member("ada@example.test", 9), opened: nil, mine: mine,
                                      following: true).placeholder, "Follow up with Ada…", "until it has opened")
+        var followUp = member("ada@example.test", 10)
+        followUp.sentTo = [API.Addressee(addr: "ada+notes@example.test"),
+                           API.Addressee(addr: "lin@example.test", name: "Lin Mori")]
+        XCTAssertEqual(ReplyBoxWords(answering: followUp, opened: latest, mine: mine, following: true).placeholder,
+                       "Follow up with Lin…", "one that came after the message open")
         XCTAssertEqual(ReplyBoxWords(answering: member("bo@example.test", 8), opened: latest, mine: mine,
                                      following: false).name, "Ada Park", "another member is named as it is")
     }

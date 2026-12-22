@@ -100,7 +100,8 @@ final class ReaderTests: XCTestCase {
     /// A conversation is asked for by the names its route reads, `account` and `thread_id`. Asked by `id`, the route
     /// answered "missing account/thread", and the pane showed that in place of the conversation.
     func testAConversationIsAskedForByItsAccountAndThreadID() async throws {
-        let member = API.ThreadMessage(answered: false, flagged: false, folder: "INBOX", hasAttach: false, isJunk: false,
+        let member = API.ThreadMessage(answered: false, draft: false, flagged: false, folder: "INBOX",
+                                       hasAttach: false, isJunk: false,
                                        key: 21, seen: true, sentTo: [], sentToMore: 0,
                                        snippet: "See you then", subject: "Plans", uid: 21, when: "Mon")
         let thread = API.Thread(account: Fixture.work, count: 1, items: [member], ok: true, replyKey: 21, threadId: "t1")
@@ -110,6 +111,109 @@ final class ReaderTests: XCTestCase {
         await conversation.load()
         XCTAssertEqual(routes.calls(to: API.Get.Thread.path).map(\.query), [["account": Fixture.work, "thread_id": "t1"]])
         XCTAssertEqual(conversation.stage, .open(thread))
+    }
+
+    private static func member(_ key: Int, seen: Bool = true, draft: Bool = false) -> API.ThreadMessage {
+        API.ThreadMessage(answered: false, draft: draft, flagged: false, folder: draft ? "Brouillons" : "INBOX",
+                          hasAttach: false, isJunk: false, key: key, seen: seen, sentTo: [], sentToMore: 0, snippet: "",
+                          subject: "Plans", uid: key, when: "Mon")
+    }
+
+    private static func thread(_ members: [API.ThreadMessage], id: String = "t1") -> API.Thread {
+        API.Thread(account: Fixture.work, count: members.count, items: members, ok: true, replyKey: members.last?.key,
+                   threadId: id)
+    }
+
+    private static func answer(_ routes: FakeRoutes, _ thread: API.Thread) throws {
+        routes.answer(API.Get.Thread.path, String(decoding: try JSONEncoder().encode(thread), as: UTF8.self))
+    }
+
+    /// Mail that comes in the conversation open goes under the message being read, which stays the one open, and is
+    /// what a reply answers from then on.
+    func testAConversationReadAgainKeepsTheMessageReadOpenAndPutsWhatCameUnderIt() async throws {
+        let routes = FakeRoutes()
+        try Self.answer(routes, Self.thread([Self.member(21), Self.member(22)]))
+        let conversation = ConversationModel(routes: routes, account: Fixture.work, id: "t1", profile: { nil })
+        await conversation.load()
+        XCTAssertEqual(conversation.reading?.key, 22, "it opens on its latest")
+        try Self.answer(routes, Self.thread([Self.member(21), Self.member(22), Self.member(23, seen: false)]))
+        await conversation.load()
+        XCTAssertEqual(conversation.members.map(\.key), [21, 22, 23])
+        XCTAssertEqual(conversation.reading?.key, 22)
+        XCTAssertEqual(conversation.replyTo?.key, 23)
+    }
+
+    /// Deleted on another device, the message being read stays where it stood, as does one opened beside it; one nobody
+    /// opened goes. A draft that was sent or thrown away goes too, and the latest then is the one that stays open.
+    func testTheMessagesReadStayWhenTheServerHasThemNoMore() async throws {
+        let routes = FakeRoutes()
+        try Self.answer(routes, Self.thread([20, 21, 22, 23].map { Self.member($0) }))
+        let conversation = ConversationModel(routes: routes, account: Fixture.work, id: "t1", profile: { nil })
+        await conversation.load()
+        conversation.opened(Self.member(20))
+        try Self.answer(routes, Self.thread([Self.member(22), Self.member(24, seen: false)]))
+        await conversation.load()
+        XCTAssertEqual(conversation.members.map(\.key), [20, 22, 23, 24])
+        XCTAssertEqual(conversation.reading?.key, 23)
+
+        try Self.answer(routes, Self.thread([Self.member(31), Self.member(32, draft: true)]))
+        let written = ConversationModel(routes: routes, account: Fixture.work, id: "t3", profile: { nil })
+        await written.load()
+        XCTAssertEqual(written.reading?.key, 32)
+        try Self.answer(routes, Self.thread([Self.member(31)]))
+        await written.load()
+        XCTAssertEqual(written.reading?.key, 31)
+        try Self.answer(routes, Self.thread([Self.member(31), Self.member(33, seen: false)]))
+        await written.load()
+        XCTAssertEqual(written.reading?.key, 31, "what comes goes under it, not in its place")
+    }
+
+    /// What is being read stays where the server has no more of it, or can't be asked.
+    func testAConversationReadAgainWithNothingLeftOrNoAnswerStaysAsItWasRead() async throws {
+        let routes = FakeRoutes()
+        let whole = Self.thread([Self.member(21), Self.member(22)])
+        try Self.answer(routes, whole)
+        let conversation = ConversationModel(routes: routes, account: Fixture.work, id: "t1", profile: { nil })
+        await conversation.load()
+        try Self.answer(routes, Self.thread([]))
+        await conversation.load()
+        XCTAssertEqual(conversation.stage, .open(whole))
+        routes.answer(API.Get.Thread.path) { _ in throw FakeRoutes.problem(500, "No") }
+        await conversation.load()
+        XCTAssertEqual(conversation.stage, .open(whole))
+    }
+
+    /// Joined to another by mail that came, it is found by a message of it, and goes by the id it has now.
+    func testAConversationJoinedToAnotherGoesOnUnderItsId() async throws {
+        let routes = FakeRoutes()
+        try Self.answer(routes, Self.thread([Self.member(21), Self.member(22)]))
+        let conversation = ConversationModel(routes: routes, account: Fixture.work, id: "t1", key: 22, profile: { nil })
+        XCTAssertFalse(conversation.goesOn(as: "t1", of: Fixture.work, holding: 22), "nothing of it has come")
+        await conversation.load()
+        XCTAssertTrue(conversation.goesOn(as: "t1", of: Fixture.work, holding: 22))
+        XCTAssertFalse(conversation.goesOn(as: "t5", of: Fixture.work, holding: 50), "another conversation's message")
+        XCTAssertFalse(conversation.goesOn(as: "t1", of: Fixture.ada, holding: 22), "another account's")
+        try Self.answer(routes, Self.thread([Self.member(20), Self.member(21), Self.member(22)], id: "t9"))
+        await conversation.load()
+        XCTAssertEqual(conversation.id, "t9")
+        XCTAssertEqual(conversation.reading?.key, 22)
+        await conversation.load()
+        XCTAssertEqual(routes.calls(to: API.Get.Thread.path).map { $0.query["thread_id"] }, ["t1", "t1", "t9"])
+        XCTAssertEqual(routes.calls(to: API.Get.Thread.path).map { $0.query["key"] }, ["22", "22", "22"])
+    }
+
+    /// Its row can say the id it has now before the conversation is read again: it goes on under it, what is read kept.
+    func testAConversationWhoseRowSaysItsNewIdFirstGoesOnUnderIt() async throws {
+        let routes = FakeRoutes()
+        try Self.answer(routes, Self.thread([Self.member(21), Self.member(22)]))
+        let conversation = ConversationModel(routes: routes, account: Fixture.work, id: "t1", key: 22, profile: { nil })
+        await conversation.load()
+        try Self.answer(routes, Self.thread([Self.member(21), Self.member(22), Self.member(23)], id: "t9"))
+        XCTAssertTrue(conversation.goesOn(as: "t9", of: Fixture.work, holding: 22))
+        XCTAssertEqual(conversation.id, "t9")
+        await until { conversation.members.count == 3 }
+        XCTAssertEqual(conversation.reading?.key, 22)
+        XCTAssertEqual(routes.calls(to: API.Get.Thread.path).last?.query["thread_id"], "t9")
     }
 }
 

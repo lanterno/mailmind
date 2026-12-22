@@ -663,7 +663,8 @@ final class MailboxVerbsTests: XCTestCase {
     }
 
     private func threadMessage(_ key: Int, seen: Bool) -> API.ThreadMessage {
-        API.ThreadMessage(answered: false, flagged: false, folder: "INBOX", hasAttach: false, isJunk: false, key: key, seen: seen,
+        API.ThreadMessage(answered: false, draft: false, flagged: false, folder: "INBOX", hasAttach: false,
+                          isJunk: false, key: key, seen: seen,
                           sentTo: [], sentToMore: 0,
                           snippet: "", subject: "Re: The engine's notes", uid: key, when: "")
     }

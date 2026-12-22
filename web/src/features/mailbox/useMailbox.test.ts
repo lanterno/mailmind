@@ -211,7 +211,7 @@ describe("opening a folder", () => {
     the.pages = listing(next);
     the.route = { source: { kind: "folder", account: A, folder: "Drafts" }, opened: { kind: "message", key: 4, folder: "Drafts", uid: 40 } };
     await open();
-    expect(wentTo()).toEqual([{ source: the.route.source, opened: message(next), replace: true }]);
+    expect(wentTo()).toEqual([{ source: the.route.source, opened: message(next), replace: true, unasked: true }]);
   });
 });
 
@@ -246,6 +246,102 @@ describe("filing what you are reading", () => {
     (await open()).result.bulk("trash");
     const [, verb, rows, , after] = verbs.bulk!.mock.calls[0]!;
     expect([verb, (rows as Row[]).map((r) => r.key), after]).toEqual(["trash", [2, 3], { source: inbox, opened: message(row(4)) }]);
+  });
+});
+
+describe("a conversation being read whose row is another message's now", () => {
+  const reading = (key: number) => ({ kind: "thread" as const, id: "t1", account: A, key, folder: "INBOX", uid: key * 10 });
+  it("goes with its row as mail arrives in it, and not before", async () => {
+    the.pages = listing(row(3), row(1, { threadId: "t1", count: 2 }));
+    the.route = { source: inbox, opened: reading(1) };
+    const m = await open();
+    expect(the.go).not.toHaveBeenCalled();
+    the.pages = listing(row(4, { threadId: "t1", count: 3 }), row(3));
+    await m.rerender(undefined);
+    expect(the.go.mock.calls).toEqual([[{ source: inbox, opened: reading(4) }, { replace: true, unasked: true }]]);
+  });
+  it("follows no row of another account's or folder's, nor in a list of messages or a search", async () => {
+    the.pages = listing(row(4, { threadId: "t1", count: 3, account: B }));
+    the.route = { source: inbox, opened: reading(1) };
+    await open();
+    // Opened from a to-do over Sent's list, by its message in the Inbox: filing it takes the Inbox's, not one's own replies.
+    the.pages = listing(row(4, { threadId: "t1", count: 2, folder: "Sent" }));
+    the.route = { source: { kind: "folder", account: A, folder: "Sent" }, opened: reading(1) };
+    await open();
+    the.pages = listing(row(4, { threadId: "t1", count: 3 }));
+    the.route = { source: { kind: "search", q: "lunch", account: A }, opened: reading(1) };
+    await open();
+    the.grouped = false;
+    the.route = { source: inbox, opened: reading(1) };
+    await open();
+    expect(the.go).not.toHaveBeenCalled();
+  });
+  it("leaves a message open alone, whose conversation grew: filing it files what was read", async () => {
+    the.pages = listing(row(4, { threadId: "t1", count: 2 }));
+    the.route = { source: inbox, opened: message(row(1)) };
+    await open();
+    expect(the.go).not.toHaveBeenCalled();
+  });
+  it("goes on under the id its conversation has now, as what was opened still", async () => {
+    the.pages = listing(row(1, { threadId: "t1", count: 2 }));
+    the.route = { source: inbox, opened: reading(1) };
+    const m = await open(), was = m.result.openedAs;
+    await act(async () => m.result.goOnUnder("t2"));
+    expect(the.go.mock.calls).toEqual([[{ source: inbox, opened: { ...reading(1), id: "t2" } }, { replace: true, unasked: true }]]);
+    the.route = { source: inbox, opened: { ...reading(1), id: "t2" } };
+    await m.rerender(undefined);
+    expect(m.result.openedAs).toBe(was);
+    the.route = { source: inbox, opened: { ...reading(1), id: "t3" } };
+    await m.rerender(undefined);
+    expect(m.result.openedAs).not.toBe(was);
+  });
+  it("tells its list the conversation it is read in, and of a message open alone its copy only", async () => {
+    the.pages = listing(row(1, { threadId: "t1", count: 2 }));
+    the.route = { source: inbox, opened: reading(1) };
+    await open();
+    expect(the.asked[1]).toEqual({ key: 1, folder: "INBOX", uid: 10, account: A, thread: "t1" });
+    the.route = { source: inbox, opened: message(row(1)) };
+    await open();
+    expect(the.asked[1]).toEqual({ key: 1, folder: "INBOX", uid: 10 });
+  });
+  it("snoozed from a menu opened before its row became another message's, leaves by the row it has now", async () => {
+    the.pages = listing(row(4, { threadId: "t1", count: 3 }), row(3));
+    the.route = { source: inbox, opened: reading(4) };
+    (await open()).result.snooze({ account: A, thread_id: "t1" }, { preset: "tomorrow" }, [row(1).id]);
+    expect(verbs.snooze!.mock.calls[0]!.slice(3)).toEqual([[row(4).id], { source: inbox, opened: message(row(3)) }]);
+  });
+});
+
+describe("what is open once its row has gone from the rows the page holds", () => {
+  const four = () => [row(1), row(2), row(3), row(4)];
+  const gone = async () => {
+    the.pages = listing(...four());
+    the.route = { source: inbox, opened: message(row(2)) };
+    const m = await open();
+    the.pages = listing(row(1), row(3), row(4));      // filed on another device
+    await m.rerender(undefined);
+    return m;
+  };
+  it("goes on to the rows it stood between, not from the list's top", async () => {
+    const m = await gone();
+    m.result.move(1);
+    m.result.move(-1);
+    expect(wentTo().map((r) => r.opened)).toEqual([message(row(3)), message(row(1))]);
+  });
+  it("filed all the same, goes on to the next, or the one before where that is gone too", async () => {
+    const m = await gone();
+    m.result.fileOpen("archive");
+    expect(verbs.fileRow!.mock.calls[0]![4]).toEqual({ source: inbox, opened: message(row(3)) });
+    the.pages = listing(row(1), row(4));
+    await m.rerender(undefined);
+    m.result.fileOpen("archive");
+    expect(verbs.fileRow!.mock.calls[1]![4]).toEqual({ source: inbox, opened: message(row(1)) });
+  });
+  it("opened from elsewhere, never a row of this list, closes as it is filed", async () => {
+    the.pages = listing(...four());
+    the.route = { source: inbox, opened: message(row(9)) };
+    (await open()).result.fileOpen("archive");
+    expect(verbs.fileRow!.mock.calls[0]![4]).toEqual({ source: inbox, opened: null });
   });
 });
 
@@ -457,6 +553,20 @@ describe("a list held as the core's view", () => {
     await rerender(undefined);
     expect(the.go).not.toHaveBeenCalled();
   });
+  it("moves off a draft saved again under the composer, and off it again where Back comes back to it", async () => {
+    const drafts: ListSource = { kind: "folder", account: A, folder: "Drafts" }, old = row(1, { folder: "Drafts" }), saved = row(2, { folder: "Drafts" });
+    the.folders = { folders: [{ name: "Drafts", role: "drafts" }] };
+    holding(0, 1, 0, 1, { folder: "Drafts" });
+    the.route = { source: drafts, opened: message(old) };
+    const m = await open();
+    the.pages = listing({ ...saved, at: 0 });
+    await m.rerender(undefined);
+    the.route = { source: drafts, opened: message(saved) };
+    await m.rerender(undefined);
+    the.route = { source: drafts, opened: message(old) };          // the composer closed, which gives its entry back
+    await m.rerender(undefined);
+    expect(wentTo().map((r) => r.opened)).toEqual([message(saved), message(saved)]);
+  });
   it("moves off the last draft of the list once it is thrown away", async () => {
     the.folders = { folders: [{ name: "Drafts", role: "drafts" }] };
     holding(0, 1, 0, 1, { folder: "Drafts" });
@@ -464,6 +574,6 @@ describe("a list held as the core's view", () => {
     const { rerender } = await open();
     holding(0, 0, 0, 0, { folder: "Drafts" });
     await rerender(undefined);
-    expect(wentTo()).toEqual([{ source: the.route.source, opened: null, replace: true }]);
+    expect(wentTo()).toEqual([{ source: the.route.source, opened: null, replace: true, unasked: true }]);
   });
 });

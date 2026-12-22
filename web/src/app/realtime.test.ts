@@ -73,7 +73,7 @@ describe("what the stream says changed", () => {
   it("new mail reads the lists again at once, and the digest a moment later", async () => {
     await open();
     await send("new-mail", { account: "a@example.test", folder: "INBOX", count: 1 });
-    expect(readKeys()).toEqual(["messages", "folders", "screener", "tidy", "stats"]);
+    expect(readKeys()).toEqual(["messages", "thread", "folders", "screener", "tidy", "stats"]);
     await act(async () => vi.advanceTimersByTime(400));
     expect(readKeys()).toContain("digest");
   });
@@ -99,33 +99,30 @@ describe("what the stream says changed", () => {
   it("mail gone from a server reads the lists again as new mail does", async () => {
     await open();
     await send("reconcile", { account: "a@example.test", pruned: 2 });
-    expect(readKeys()).toEqual(["messages", "folders", "screener", "tidy", "stats"]);
+    expect(readKeys()).toEqual(["messages", "thread", "folders", "screener", "tidy", "stats"]);
   });
-  it("a reply filed in Sent, or saved in Drafts, reads the conversation open as well, and mail gone elsewhere doesn't", async () => {
+  it("reads the conversation open again whatever changed in the mail: what came in it, a reply sent or saved, one read elsewhere", async () => {
     await open();
-    qc.setQueryData(["folders", "a@example.test"], { folders: [{ name: "Sent Mail", role: "sent" }, { name: "Drafts", role: "drafts" }, { name: "Archive", role: "archive" }] });
-    for (const folder of ["Sent Mail", "Drafts"]) {
+    const said: [string, object][] = [
+      ["new-mail", { account: "a@example.test", folder: "INBOX", count: 1 }],
+      ["reconcile", { account: "a@example.test", folder: "Sent Mail", pruned: 1 }],
+      ["folder-synced", { account: "a@example.test", folder: "Archive", ok: true, new: 0 }],
+      ["flags-changed", { account: "a@example.test", folder: "INBOX" }],
+    ];
+    for (const [topic, data] of said) {
       vi.mocked(qc.invalidateQueries).mockClear();
-      await send("reconcile", { account: "a@example.test", folder, pruned: 1 });
-      expect(readKeys()).toEqual(["thread", "messages", "folders", "screener", "tidy", "stats"]);
+      await send(topic, data);
+      expect(readKeys()).toContain("thread");
     }
     vi.mocked(qc.invalidateQueries).mockClear();
-    await send("reconcile", { account: "a@example.test", folder: "Archive", pruned: 1 });
-    expect(readKeys()).not.toContain("thread");
-  });
-  it("a folder read again reads the conversation open where it stored something, and only then", async () => {
-    await open();
-    await send("folder-synced", { account: "a@example.test", folder: "Sent", ok: true, new: 1 });
-    expect(readKeys()).toContain("thread");
-    vi.mocked(qc.invalidateQueries).mockClear();
-    await send("folder-synced", { account: "a@example.test", folder: "Sent", ok: true, new: 0 });
+    await send("summarized");                              // no mail changed
     expect(readKeys()).not.toContain("thread");
   });
   it("an account removed reads its own lists no more, and the digest at once to take it off the rail", async () => {
     await open();
     await send("reconcile", { account: "bo@example.test", pruned: 3, removed: true });
-    expect(readKeys()).toEqual(["messages", "folders", "screener", "tidy", "stats", "digest"]);
-    const folders = vi.mocked(qc.invalidateQueries).mock.calls[1]![0]!;
+    expect(readKeys()).toEqual(["messages", "thread", "folders", "screener", "tidy", "stats", "digest"]);
+    const folders = vi.mocked(qc.invalidateQueries).mock.calls[2]![0]!;
     const reads = (key: string[]) => folders.predicate!({ queryKey: key } as never);
     expect(reads(["folders", "bo@example.test"])).toBe(false);
     expect(reads(["folders", "a@example.test"])).toBe(true);
@@ -142,7 +139,7 @@ describe("what the stream says changed", () => {
   it("a first sync that stored mail shows it in the lists open, though it says no new mail", async () => {
     await open();
     await send("sync-done", { account: "a@example.test", kept: 500, junk: 0 });
-    expect(readKeys()).toEqual(["messages", "screener", "tidy", "digest", "folders", "documents", "labels"]);
+    expect(readKeys()).toEqual(["messages", "thread", "screener", "tidy", "digest", "folders", "documents", "labels"]);
     expect(heard.newMail).not.toHaveBeenCalled();
     vi.mocked(qc.invalidateQueries).mockClear();
     await send("sync-done", { account: "a@example.test", kept: 0, junk: 3 });
