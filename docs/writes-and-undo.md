@@ -482,7 +482,7 @@
   Message rows in the API carry the key as `key`,
   and the copy's `folder` and `uid`. New durable state about a message keys on it.
 - **A snooze outlives its row.** `set_snooze` (`mm-store/src/attention.rs`) writes a `snoozes` row (by key and folder),
-  and every query asks that (`not_snoozed_sql`, `snoozed_sql` in `mm_store::discovery`), so a resync keeps it, each copy
+  and every query asks that (`not_snoozed`, `snoozed` in `mm_store::conditions`), so a resync keeps it, each copy
   in that folder is hidden and a copy filed elsewhere isn't. The Snoozed list reads when each wakes as `snoozed_until`,
   which `listing::wakes` makes the row's `when` of. An Undo of filing brings it back; one come due with no copy in its
   folder ends at `AttentionBook::wake_due`. The undo entry names rows by key and folder too (`where`). A message that
@@ -490,11 +490,11 @@
   its flags would take it back. A read-only process marks it unread here alone and queues nothing (`queue_or_show` in
   `mm-store`), and its next read of the flags takes the mark back.
 - **Muting tells the server too** (decision D6). `Muting::mute` queues `\\Seen` for the thread's
-  unread members and `on_ingest` (`mm-store/src/mailbox_sync.rs`) for mail that arrives later, skipping one with a mark still open
-  (a refused one waits in the tray). The undo entry names those members by key and folder, and Undo marks
+  unread members, and `silence_muted` (`mm-store/src/mailbox_sync.rs`) for mail that arrives in it later, once, as it
+  arrives: one its server refuses is unread again and left so. The undo entry names those members by key and folder, and Undo marks
   unread again only them. The mute, its marks and its undo entry are one write block (`AttentionBook::mute`, as a
-  snooze's are), so neither stands without the other. Read-only, a mute and the Undo of one that marked mail read are refused, and `on_ingest`
-  marks what arrives read here alone, queueing nothing.
+  snooze's are), so neither stands without the other. Read-only, a mute and the Undo of one that marked mail read are refused, and
+  what arrives is marked read here alone, queueing nothing.
 - **A thread id is sticky.** A sync hands `thread_stored` (`mm-store/src/mailbox_sync.rs`) what it stored, and any of the account's mail with no
   id yet goes along (a sync that died). `Threader` (`mm_mailbox::threading`) mints an `rf:` id from the
   union-find root of what arrived for the thread (the smallest Message-ID it names) once, and keeps it as the thread grows;

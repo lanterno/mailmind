@@ -1,6 +1,6 @@
 //! What a sync writes (`mm_mailbox::sync_ports::SyncStore`): the messages, their flags and contents, each folder's
 //! sync state and the threads, the search index's row for each message, and what a sync's end asks of Attention
-//! (`on_ingest`, `resolve_followups`) and of whoever keeps state under a thread id when two conversations merge
+//! (`silence_muted`, `resolve_followups`) and of whoever keeps state under a thread id when two conversations merge
 //! (`rekey_thread`).
 //!
 //! Each call is one write transaction, taken with BEGIN IMMEDIATE so what it reads decides what it writes.
@@ -16,6 +16,7 @@ use mm_mailbox::threading::{StoredCopy, Threader};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
 use crate::blocks;
+use crate::conditions::muted;
 use crate::db::Database;
 use crate::placeholders;
 
@@ -236,16 +237,16 @@ fn slices<T: Clone + Ord>(values: impl IntoIterator<Item = T>) -> Vec<Vec<T>> {
     sorted.chunks(SLICE).map(<[T]>::to_vec).collect()
 }
 
-/// Give what a sync stored its thread id (`thread_stored`): the copies named, and any of the account's with no id
-/// yet. A merge moves what other contexts keep under the absorbed id.
-fn thread_stored(c: &Connection, account: &str, pks: &[i64]) -> rusqlite::Result<()> {
+/// Give what a sync stored its thread id: the copies named, and any of the account's with no id yet. A merge moves
+/// what other contexts keep under the absorbed id. What it placed, all of it mail that arrived.
+fn thread_stored(c: &Connection, account: &str, pks: &[i64]) -> rusqlite::Result<Vec<i64>> {
     let unthreaded = c
         .prepare_cached(
             "SELECT 1 FROM messages INDEXED BY idx_msg_thread WHERE thread_id IS NULL AND account=? LIMIT 1",
         )?
         .exists([account])?;
     if pks.is_empty() && !unthreaded {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let mut arrivals: BTreeMap<i64, StoredCopy> = BTreeMap::new();
     let sql =
@@ -322,7 +323,7 @@ fn thread_stored(c: &Connection, account: &str, pks: &[i64]) -> rusqlite::Result
         )?;
         rekey_thread(c, account, survivor, absorbed)?;
     }
-    Ok(())
+    Ok(arrivals.iter().map(|m| m.pk).collect())
 }
 
 /// The repair (`mailmind-server db rethread`): every copy `account` holds, regrouped from what each names
@@ -455,21 +456,16 @@ fn write_ascii_json(value: &serde_json::Value, out: &mut String) {
     }
 }
 
-/// Unseen members of a muted thread are marked read, here and on the server, so a new reply in one stays silent
-/// (`Muting.on_ingest`); with `queue` false (a read-only process), here alone. One whose mark is still open isn't
-/// asked for again.
-fn on_ingest(c: &Connection, account: &str, when: &str, queue: bool) -> rusqlite::Result<()> {
-    let pks: Vec<i64> = c
-        .prepare_cached(
-            "SELECT pk FROM messages m WHERE m.account=? AND m.seen=0 AND m.thread_id IN \
-             (SELECT thread_id FROM muted WHERE account=?) AND NOT EXISTS (SELECT 1 FROM mail_commands q \
-             WHERE q.account=m.account AND q.kind='flag' AND q.applied=0 AND q.message_id=m.message_id \
-             AND q.message_id!='')",
-        )?
-        .query_map(params![account, account], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    for pk in pks {
-        queue_or_show(c, pk, &[("seen", true)], &format!("mute:{pk}:{when}"), when, queue)?;
+/// What `arrived` unread in a muted thread is marked read, here and on the server, so a new reply in one stays silent;
+/// with `queue` false (a read-only process), here alone. It is asked for once, as it arrives: not again at every sync
+/// where its server refuses the mark, nor of one a person marks unread since.
+fn silence_muted(c: &Connection, arrived: &[i64], when: &str, queue: bool) -> rusqlite::Result<()> {
+    let mut unread =
+        c.prepare_cached(&format!("SELECT 1 FROM messages m WHERE m.pk=? AND m.seen=0 AND {}", muted("m")))?;
+    for pk in arrived {
+        if unread.exists([pk])? {
+            queue_or_show(c, *pk, &[("seen", true)], &format!("mute:{pk}:{when}"), when, queue)?;
+        }
     }
     Ok(())
 }
@@ -716,8 +712,8 @@ impl SyncStore for Database {
                     params![i64::try_from(modseq).unwrap_or(i64::MAX), account, folder],
                 )?;
             }
-            thread_stored(c, account, stored)?;
-            on_ingest(c, account, when, queue)?;
+            let arrived = thread_stored(c, account, stored)?;
+            silence_muted(c, &arrived, when, queue)?;
             resolve_followups(c, account)?;
             Ok(())
         })

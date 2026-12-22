@@ -16,9 +16,13 @@ pub(crate) fn not_snoozed(m: &str) -> String {
     format!("NOT EXISTS (SELECT 1 FROM snoozes z WHERE z.message_key={m}.message_key AND z.folder={m}.folder)")
 }
 
-/// The conversation of `t`, a message or what is kept of a conversation, isn't muted.
+/// The conversation of `t`, a message or what is kept of a conversation, is muted.
+pub(crate) fn muted(t: &str) -> String {
+    format!("EXISTS (SELECT 1 FROM muted mu WHERE mu.account={t}.account AND mu.thread_id={t}.thread_id)")
+}
+
 pub(crate) fn not_muted(t: &str) -> String {
-    format!("NOT EXISTS (SELECT 1 FROM muted mu WHERE mu.account={t}.account AND mu.thread_id={t}.thread_id)")
+    format!("NOT {}", muted(t))
 }
 
 /// Some mail of the conversation of `t` isn't on its way out.
