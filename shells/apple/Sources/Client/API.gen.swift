@@ -3244,6 +3244,29 @@ extension API {
         }
     }
 
+    /// The copy open in the reader, which a tab or a search holds where it stands. `account` and `thread` name the conversation
+    /// it is read in, both or neither, where the reader has it open as one: a list of conversations then holds that one's row
+    /// in a tab whichever of its messages the row shows, where that is in the copy's folder.
+    public struct KeptCopy: Codable, Hashable, Sendable {
+        public var account: String?
+        public var folder: String
+        public var key: Int
+        public var thread: String?
+        public var uid: Int
+
+        public init(account: String? = nil, folder: String, key: Int, thread: String? = nil, uid: Int) {
+            self.account = account
+            self.folder = folder
+            self.key = key
+            self.thread = thread
+            self.uid = uid
+        }
+
+        /// The keys it names, and those it requires, which a union's decoding goes by.
+        static let named: Set<String> = ["account", "folder", "key", "thread", "uid"]
+        static let required: Set<String> = ["folder", "key", "uid"]
+    }
+
     /// An AI provider's API key, as typed or pasted.
     public struct KeyBody: Codable, Hashable, Sendable {
         public var key: String
@@ -4154,7 +4177,7 @@ extension API {
         public var first: Int?
         public var folder: String?
         public var grouped: Bool?
-        public var keep: Copy?
+        public var keep: KeptCopy?
         public var label: String?
         public var lane: String?
         public var list: String
@@ -4163,7 +4186,7 @@ extension API {
         public var scope: SearchScope?
         public var thread: String?
 
-        public init(account: String? = nil, brief: ViewBrief? = nil, count: Int? = nil, first: Int? = nil, folder: String? = nil, grouped: Bool? = nil, keep: Copy? = nil, label: String? = nil, lane: String? = nil, list: String, only: ViewTab? = nil, q: String? = nil, scope: SearchScope? = nil, thread: String? = nil) {
+        public init(account: String? = nil, brief: ViewBrief? = nil, count: Int? = nil, first: Int? = nil, folder: String? = nil, grouped: Bool? = nil, keep: KeptCopy? = nil, label: String? = nil, lane: String? = nil, list: String, only: ViewTab? = nil, q: String? = nil, scope: SearchScope? = nil, thread: String? = nil) {
             self.account = account
             self.brief = brief
             self.count = count
@@ -6965,6 +6988,9 @@ extension API {
         case night
     }
 
+    /// A conversation's messages in an account, oldest first, each once, and the message a reply answers (`reply_key`).
+    /// Arriving mail can join a conversation to another, whose id it goes on under: asked with the `key` of a message of it,
+    /// it is answered under the id it has now (`thread_id`) where none is left under the one asked.
     public struct Thread: Codable, Hashable, Sendable {
         public var account: String
         public var count: Int
@@ -6994,6 +7020,7 @@ extension API {
 
     public struct ThreadMessage: Codable, Hashable, Sendable {
         public var answered: Bool
+        public var draft: Bool
         public var flagged: Bool
         public var folder: String
         public var fromAddr: String?
@@ -7009,8 +7036,9 @@ extension API {
         public var uid: Int
         public var when: String
 
-        public init(answered: Bool, flagged: Bool, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasAttach: Bool, isJunk: Bool, key: Int, seen: Bool, sentTo: [Addressee], sentToMore: Int, snippet: String, subject: String, uid: Int, when: String) {
+        public init(answered: Bool, draft: Bool, flagged: Bool, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasAttach: Bool, isJunk: Bool, key: Int, seen: Bool, sentTo: [Addressee], sentToMore: Int, snippet: String, subject: String, uid: Int, when: String) {
             self.answered = answered
+            self.draft = draft
             self.flagged = flagged
             self.folder = folder
             self.fromAddr = fromAddr
@@ -7029,6 +7057,7 @@ extension API {
 
         enum CodingKeys: String, CodingKey {
             case answered
+            case draft
             case flagged
             case folder
             case fromAddr = "from_addr"
@@ -7406,10 +7435,10 @@ extension API {
     /// A view whose list may have changed, and the copy open in the reader now (`keep`), which a view of one of the
     /// Inbox's tabs, or of a search, holds where it stands whatever it is now. With no `keep`, no copy is open.
     public struct ViewChangedBody: Codable, Hashable, Sendable {
-        public var keep: Copy?
+        public var keep: KeptCopy?
         public var view: Int
 
-        public init(keep: Copy? = nil, view: Int) {
+        public init(keep: KeptCopy? = nil, view: Int) {
             self.keep = keep
             self.view = view
         }
