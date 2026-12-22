@@ -22,6 +22,15 @@ def clean(page):
     assert page.blocked == [], page.blocked
 
 
+def until(page, check, what):
+    """Wait for something the page doesn't show, with the page free to run meanwhile."""
+    for _ in range(100):
+        if check():
+            return
+        page.pw.wait_for_timeout(50)
+    raise AssertionError(what)
+
+
 def a_long_inbox(world, n=MANY):
     """`n` more unread messages in Ada's Inbox, each a conversation of its own, the newest "Note 0", synced as one."""
     for i in range(n):
@@ -350,7 +359,7 @@ def test_the_row_on_screen_stays_in_sight_as_the_list_is_made_wider(page, world)
     clean(page)
 
 
-def test_the_word_of_new_mail_moves_no_row_of_a_list_scrolled(page, app, world):
+def test_the_word_of_new_mail_moves_no_row_of_a_list_scrolled_nor_does_what_it_says_a_moment_later(page, app, world, ai):
     a_long_archive(world)
     page.goto("/")
     folder(page, "Archive", "Archive")
@@ -364,10 +373,20 @@ def test_the_word_of_new_mail_moves_no_row_of_a_list_scrolled(page, app, world):
         const look = () => { window.stoodAt.push(top()); requestAnimationFrame(look); };
         requestAnimationFrame(look);
     }""", key)
+    asked = []
+    page.pw.route("**/api/briefing/since?*", lambda route: asked.append(route))
     lands(app, world, 1)
-    expect(page.locator("#newPill")).to_be_attached()
+    pill = page.locator("#newPill")
+    expect(pill).to_be_attached()
     page.wait_for_timeout(300)
     assert max(abs(at - stood) for at in page.evaluate("window.stoodAt")) < 2
+    tall = pill.bounding_box()["height"]
+    until(page, lambda: asked, "the pill's line was never asked for")
+    asked[0].fulfill(json={"ok": True, "empty": False, "headline": "Lin asks whether Thursday still suits you.", "items": []})
+    expect(pill.locator(".np-delta")).to_be_attached()
+    page.wait_for_timeout(300)
+    assert pill.bounding_box()["height"] > tall + 10
+    assert abs(page.evaluate(TOP_OF, key) - stood) < 2
     clean(page)
 
 
