@@ -274,17 +274,12 @@ pub struct Faces {
     pub colours: Vec<(String, i64)>,
 }
 
-/// What the digest reads of the database, together.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct StoredDigest {
-    /// The kept mail the AI found worth something, the most important first, then the newest.
-    pub rows: Vec<Row>,
-    /// How many messages are stored, kept, summarized, verified, and kept with no summary yet.
-    pub stats: [(&'static str, i64); 5],
-}
-
+/// What the digest reads of the database.
 pub trait DigestReads: Send + Sync + fmt::Debug {
-    fn digest(&self, limit: i64) -> Result<StoredDigest, Fault>;
+    /// The Inbox's kept mail the AI found worth something, the most important first, then the newest.
+    fn digest(&self, limit: i64) -> Result<Vec<Row>, Fault>;
+    /// How many messages are stored, how many of them kept, and how many summarized, each by its name.
+    fn stored_counts(&self) -> Result<Vec<(&'static str, i64)>, Fault>;
 }
 
 /// How the sync stands now (`Syncing.status`, each account's, and `Syncing.sync`, the whole one's).

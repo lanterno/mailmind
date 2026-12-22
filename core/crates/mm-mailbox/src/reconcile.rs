@@ -162,11 +162,8 @@ impl Reconciler {
         if dry_run {
             return Ok(res);
         }
-        let now = self.clock.now();
-        let at = when::iso(now);
-        let seconds = now.micros().div_euclid(1_000_000);
-        res.pruned =
-            command_ports::write(&*self.store, |tx| tx.prune(email, folder, &live, &stored_uids, &at, seconds))?;
+        let now = self.clock.now().whole_seconds();
+        res.pruned = command_ports::write(&*self.store, |tx| tx.prune(email, folder, &live, &stored_uids, now))?;
         Ok(res)
     }
 

@@ -61,7 +61,7 @@ impl Tidying {
         if self.log.ran_under(&group)? {
             return Ok(None);
         }
-        let rows = self.digest.digest(tidy::READS)?.rows;
+        let rows = self.digest.digest(tidy::READS)?;
         let taken_back = self.log.archives_undone()?;
         let picked: Vec<RowName> = rows
             .iter()

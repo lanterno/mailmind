@@ -3556,10 +3556,6 @@
       "title": "Kept",
       "type": "integer"
      },
-     "needs": {
-      "title": "Needs",
-      "type": "integer"
-     },
      "summarized": {
       "title": "Summarized",
       "type": "integer"
@@ -3567,18 +3563,12 @@
      "total": {
       "title": "Total",
       "type": "integer"
-     },
-     "verified": {
-      "title": "Verified",
-      "type": "integer"
      }
     },
     "required": [
      "total",
      "kept",
-     "summarized",
-     "verified",
-     "needs"
+     "summarized"
     ],
     "title": "DigestStats",
     "type": "object"

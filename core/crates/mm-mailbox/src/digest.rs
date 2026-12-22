@@ -50,16 +50,13 @@ impl Digest {
     }
 
     pub fn answer(&self) -> Result<Value, Failure> {
-        let stored = self.stored.digest(LIMIT)?;
         let faces = self.accounts.faces()?;
         let now = self.clock.now();
         let named = |list: &[(String, Option<String>)], account: &Value| -> Value {
             let account = account.as_str().unwrap_or_default();
             list.iter().find(|(e, _)| e == account).and_then(|(_, v)| v.clone()).map_or(Value::Null, Value::String)
         };
-        let items: Vec<Value> = stored
-            .rows
-            .iter()
+        let items: Vec<Value> = (self.stored.digest(LIMIT)?.iter())
             .map(|r| {
                 let mut it = Map::new();
                 for name in ["message_key", "uid", "account", "kind"] {
@@ -99,7 +96,8 @@ impl Digest {
                 Value::Object(it)
             })
             .collect();
-        let stats: Map<String, Value> = stored.stats.iter().map(|(name, n)| ((*name).to_owned(), json!(n))).collect();
+        let stats: Map<String, Value> =
+            self.stored.stored_counts()?.iter().map(|(name, n)| ((*name).to_owned(), json!(n))).collect();
         let aliases: Map<String, Value> =
             faces.aliases.iter().map(|(e, a)| (e.clone(), a.clone().map_or(Value::Null, Value::String))).collect();
         let signatures: Map<String, Value> =
@@ -121,7 +119,7 @@ impl Digest {
     /// so marked; and a topic, the copies the brief named for it, in its order, leaving out any the digest no longer
     /// holds. Each is marked as the digest's items mark it (`listing::asks`), which the page's brief lists by.
     pub fn list(&self, brief: &Brief) -> Result<Vec<HeldRow>, Failure> {
-        let rows = self.stored.digest(LIMIT)?.rows;
+        let rows = self.stored.digest(LIMIT)?;
         let now = self.clock.now();
         let number = |r: &Row, name: &str| int(r, name).unwrap_or(0);
         let chosen: Vec<Row> = match brief {

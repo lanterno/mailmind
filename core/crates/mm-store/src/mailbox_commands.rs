@@ -16,7 +16,6 @@ use serde_json::{Value, json};
 
 use crate::db::Database;
 use crate::mailbox_sync::{ascii_json, delete_message};
-use crate::placeholders;
 
 const STORAGE: Fault = Fault::new("StorageError");
 const MESSAGE: &str = "pk, account, folder, uid, message_id, subject, from_name, from_addr, thread_id, \
@@ -509,15 +508,7 @@ impl Tx for Block<'_> {
         self.pks("SELECT uid FROM messages WHERE account=? AND folder=?", [account, folder])
     }
 
-    fn prune(
-        &self,
-        account: &str,
-        folder: &str,
-        live: &[u32],
-        among: &[i64],
-        when: &str,
-        now: i64,
-    ) -> Result<usize, Fault> {
+    fn prune(&self, account: &str, folder: &str, live: &[u32], among: &[i64], now: i64) -> Result<usize, Fault> {
         let live_set: HashSet<i64> = live.iter().map(|u| i64::from(*u)).collect();
         let among: HashSet<i64> = among.iter().copied().collect();
         let mut statement =
@@ -531,21 +522,6 @@ impl Tx for Block<'_> {
             rows.iter().filter(|(_, uid)| !live_set.contains(uid) && among.contains(uid)).map(|(pk, _)| *pk).collect();
         for pk in &going {
             delete_message(self.0, *pk, now).map_err(storage)?;
-        }
-        self.run("UPDATE messages SET verified=0 WHERE account=? AND folder=?", [account, folder])?;
-        let mut uids: Vec<i64> = live_set.into_iter().collect();
-        uids.sort_unstable();
-        for slice in uids.chunks(500) {
-            let mut values: Vec<rusqlite::types::Value> =
-                vec![when.to_owned().into(), account.to_owned().into(), folder.to_owned().into()];
-            values.extend(slice.iter().map(|u| (*u).into()));
-            self.run(
-                &format!(
-                    "UPDATE messages SET verified=1, last_seen=? WHERE account=? AND folder=? AND uid IN ({})",
-                    placeholders(slice.len())
-                ),
-                rusqlite::params_from_iter(values),
-            )?;
         }
         Ok(going.len())
     }

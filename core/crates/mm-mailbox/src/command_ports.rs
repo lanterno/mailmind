@@ -166,17 +166,8 @@ pub trait Tx {
     /// Each folder a sync has stored for the account, INBOX first.
     fn synced_folders(&self, account: &str) -> Result<Vec<String>, Fault>;
     fn stored_uids(&self, account: &str, folder: &str) -> Result<Vec<i64>, Fault>;
-    /// Prune `folder`'s rows at UIDs not `live` that are `among` those stored before; stamp survivors verified.
-    /// How many went.
-    fn prune(
-        &self,
-        account: &str,
-        folder: &str,
-        live: &[u32],
-        among: &[i64],
-        when: &str,
-        now: i64,
-    ) -> Result<usize, Fault>;
+    /// Prune `folder`'s rows at UIDs not `live` that are `among` those stored before. How many went.
+    fn prune(&self, account: &str, folder: &str, live: &[u32], among: &[i64], now: i64) -> Result<usize, Fault>;
     /// Add each of `records` to an audit trail, in the order given.
     fn audit(&self, trail: &str, records: &[Value]) -> Result<(), Fault>;
 
