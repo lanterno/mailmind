@@ -59,7 +59,7 @@ impl NotStarted {
         NotStarted { kind: FailureKind::StartFresh, why: why.into() }
     }
 
-    fn try_again(why: &str) -> NotStarted {
+    pub fn try_again(why: &str) -> NotStarted {
         NotStarted { kind: FailureKind::TryAgain, why: why.into() }
     }
 }

@@ -13,7 +13,8 @@
 //! (`request_over_limit`), so nothing else the perimeter reads can be forged through the host. A call of the contract's
 //! (`ask`) goes the same way, its body and its answer written and read by the contract's types. The event stream
 //! (`/api/events`) is read as it comes and each event handed to a `Subscriber`. `close` ends the streams, stops the
-//! workers and waits for the work the requests set going.
+//! workers and waits for the work the requests set going. A process has one app over a home at a time (`claim`): a home
+//! open already doesn't open again until that one has closed.
 //!
 //! The host owns the runtime the routes run on. `request` blocks its caller until the answer is whole, so a shell calls
 //! it off its main thread.
@@ -26,6 +27,7 @@
 //! app's Debug build (MailMind Dev) and the tests turn on: a release has none of its code, and a test's home that asks
 //! for it there doesn't open.
 
+mod claim;
 pub mod stand_in;
 pub mod stream;
 mod world;
@@ -59,6 +61,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::runtime::Runtime;
 use tokio::task::AbortHandle;
+
+use claim::Claim;
 
 pub use mm_server::{FailureKind, NotStarted};
 pub use stream::Event;
@@ -179,6 +183,8 @@ pub struct Host {
     workers: Mutex<Option<Workers>>,
     streams: Arc<Streams>,
     next: AtomicU64,
+    /// Its home, until it has closed.
+    claim: Mutex<Option<Claim>>,
     /// A test world's clock and paused jobs, for a home that asked for them (`Home::test_clock`).
     test: Option<testworld::Controls>,
 }
@@ -213,6 +219,8 @@ impl Host {
             mm_server::logging::to_terminal(environment.log_debug());
             return Err("MailMind's data folder isn't there".into());
         }
+        let claim = Claim::on(&home.folder)
+            .ok_or_else(|| NotStarted::try_again("MailMind has this mail open already. Try again in a moment."))?;
         // The log goes to mailmind.log in the data folder too, which a Mac app opened from the Finder keeps when
         // standard error goes nowhere.
         mm_server::logging::keep_in(&home.folder, environment.log_debug());
@@ -257,6 +265,7 @@ impl Host {
             workers: Mutex::new(workers),
             streams: Arc::new(Mutex::new(HashMap::new())),
             next: AtomicU64::new(0),
+            claim: Mutex::new(Some(claim)),
             test,
         })
     }
@@ -393,6 +402,7 @@ impl Host {
                 runtime.shutdown_timeout(Duration::from_secs(1));
             }
         }
+        held(&self.claim).take();
     }
 
     /// The request a page of the app's own would send: this server's Host, same-origin, this run's CSRF token on

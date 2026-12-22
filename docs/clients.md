@@ -25,7 +25,9 @@ crosses between the two is declared once, in `mm-app`, and reaches a shell in on
   `hear`, `close` or `row`, whose body and answer are the contract's types as JSON.
 - **UniFFI** (`mm-ffi`'s `CoreHost`) for the Mac, iPhone, iPad and Android apps, which run the mail engine in their own
   process (`mm-host` runs `mm-server`'s `App`): each call is a typed function, answered by the same code behind the
-  same perimeter as the page's.
+  same perimeter as the page's. A process has one engine over a data folder, which all its windows share, as two would
+  each send what waits in the outbox: opening a second is refused until the first has closed, and closing returns once
+  what the engine was doing has ended.
 - **JSON lines** (`mm_app::wire`) for the demos of step 0: the browser's worker (`mm-wasm`), the desktop's Tauri command
   and the daemon (`mm-daemon`). They speak to a `Session`, a mailbox that is only a store: with no mail server behind it
   there is nothing to change and no change to hear, so it lists folders and carries no command. The apps' own demos
