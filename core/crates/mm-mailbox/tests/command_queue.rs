@@ -2,7 +2,9 @@
 //! (`Panic`), so its row never stays claimed until a restart with its message hidden; it is tried again after its
 //! back-off, its message is listed again at its last attempt, and the rest of the pass still applies. And a try a
 //! person was answered before (`submit_after_answer`): it waits behind what a person waits for on the gate, leaving
-//! the gate first to what they ask next, and one that won't happen goes to the tray, told, as the worker's does. A world of stand-ins; every address is fictional.
+//! the gate first to what they ask next, and one that won't happen goes to the tray, told, as the worker's does. And
+//! the wait a change is left that its server went silent on, which a later change of its message goes behind. A world
+//! of stand-ins; every address is fictional.
 
 #![allow(clippy::unwrap_used)]
 
@@ -11,15 +13,18 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::{Fault, PANIC, READ_ONLY};
 use mm_kernel::seams::{Clock, Moment};
 use mm_mailbox::command::{Accepted, Command, Message, Outcome};
-use mm_mailbox::command_ports::{CommandStore, MoveAccount, MoveAccounts, NewCommand, Tokens, Tx, UndoRow};
+use mm_mailbox::command_ports::{CommandStore, MoveAccount, MoveAccounts, NewCommand, Tokens, Tx, UndoRow, write};
 use mm_mailbox::commands::{CommandParts, MailCommands};
+use mm_mailbox::destination::Provider;
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait};
 use mm_mailbox::server_ops::ServerOps;
 use mm_mailbox::session::{MailServer, MailServers, ServerError};
 use mm_mailbox::sync_ports::{Events, MailboxEvent};
+use mm_mailbox::workers::Queue;
 use serde_json::{Value, json};
 
 /// An account whose change panics as it is tried, as a malformed answer could make it.
@@ -27,6 +32,10 @@ const PANICS: &str = "panics@example.test";
 const ADA: &str = "ada@example.test";
 /// An account removed since its change was accepted.
 const GONE: &str = "gone@example.test";
+/// An account whose server says nothing.
+const SILENT: &str = "silent@example.test";
+/// An account whose server says NO to everything.
+const REFUSES: &str = "refuses@example.test";
 const NOW: i64 = 1_793_620_800;
 
 #[derive(Debug, Default)]
@@ -43,8 +52,20 @@ struct World {
     gated: Mutex<Vec<Priority>>,
     /// How long each job run on a gate left it to others first.
     yielded: Mutex<Vec<Duration>>,
+    /// How many times a server was asked.
+    asked: Mutex<usize>,
+    /// A job that waits for the gate, which takes it as the one before it ends, before that one's caller goes on.
+    next: Mutex<Option<Next>>,
     /// The clock, in seconds.
     now: AtomicI64,
+}
+
+struct Next(Box<dyn FnOnce() + Send>);
+
+impl std::fmt::Debug for Next {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Next")
+    }
 }
 
 impl World {
@@ -66,6 +87,7 @@ impl World {
             state: "queued".to_owned(),
             attempts,
             next_attempt_at: 0,
+            silent_until: 0,
             applied,
             begun: applied,
             outcome: json!({}),
@@ -108,7 +130,11 @@ impl Tx for World {
 
     fn due(&self, now: i64) -> Result<Vec<i64>, Fault> {
         let rows = self.rows.lock().unwrap();
-        Ok(rows.iter().filter(|r| r.state == "queued" && r.next_attempt_at <= now).map(|r| r.id).collect())
+        let waits = |r: &Command| r.next_attempt_at.max(r.silent_until) > now;
+        let behind = |r: &Command| {
+            rows.iter().any(|b| b.id < r.id && b.message_id == r.message_id && b.state != "done" && waits(b))
+        };
+        Ok(rows.iter().filter(|r| r.state == "queued" && !waits(r) && !behind(r)).map(|r| r.id).collect())
     }
 
     fn claim(&self, id: i64) -> Result<Option<Command>, Fault> {
@@ -196,7 +222,7 @@ impl Tx for World {
         unreachable!("the worker's try never asks it")
     }
 
-    fn names_of(&self, _pks: &[i64]) -> Result<BTreeMap<i64, (i64, String, i64)>, Fault> {
+    fn names_of(&self, _pks: &[i64]) -> Result<BTreeMap<i64, MessageCopy>, Fault> {
         unreachable!("the worker's try never asks it")
     }
 
@@ -216,11 +242,32 @@ impl Tx for World {
         unreachable!("the worker's try never asks it")
     }
 
+    fn on_their_way_with(&self, row: &Command) -> Result<Vec<Command>, Fault> {
+        let rows = self.rows.lock().unwrap();
+        let on_its_way = |r: &&Command| {
+            r.id != row.id && r.message_id == row.message_id && !r.applied && ["queued", "running"].contains(&&*r.state)
+        };
+        Ok(rows.iter().filter(on_its_way).cloned().collect())
+    }
+
     fn latest_move(&self, _account: &str, _message_id: &str) -> Result<Option<Command>, Fault> {
         unreachable!("the worker's try never asks it")
     }
 
-    fn set_begun(&self, _id: i64, _begun: bool) -> Result<(), Fault> {
+    fn set_begun(&self, _id: i64) -> Result<(), Fault> {
+        unreachable!("no try here opens a session")
+    }
+
+    fn set_silent(&self, id: i64, until: i64) -> Result<(), Fault> {
+        self.change(id, |r| {
+            if r.begun {
+                r.silent_until = until;
+            }
+        });
+        Ok(())
+    }
+
+    fn aim(&self, _id: i64, _folder: &str, _params: &Value) -> Result<(), Fault> {
         unreachable!("the worker's try never asks it")
     }
 
@@ -248,8 +295,9 @@ impl Tx for World {
         unreachable!("the worker's try never asks it")
     }
 
-    fn cancel_unapplied(&self, _id: i64) -> Result<bool, Fault> {
-        unreachable!("the worker's try never asks it")
+    fn cancel_unapplied(&self, id: i64) -> Result<bool, Fault> {
+        self.rows.lock().unwrap().retain(|r| r.id != id);
+        Ok(true)
     }
 
     fn next_due(&self, _after: i64) -> Result<Option<i64>, Fault> {
@@ -344,6 +392,10 @@ impl Tx for World {
 impl MoveAccounts for World {
     fn move_account(&self, email: &str) -> Result<Option<MoveAccount>, Fault> {
         assert_ne!(email, PANICS, "a panic whose words could quote mail");
+        if [SILENT, REFUSES].contains(&email) {
+            let (email, trash) = (email.to_owned(), "Trash".to_owned());
+            return Ok(Some(MoveAccount { email, trash, provider: Provider::default() }));
+        }
         assert_eq!(email, GONE, "only a change that has reached its server, or whose account is gone, is tried here");
         Ok(None)
     }
@@ -354,8 +406,13 @@ impl MoveAccounts for World {
 }
 
 impl MailServers for World {
-    fn open(&self, _account: &str, _timeout_seconds: u64) -> Result<Box<dyn MailServer>, ServerError> {
-        unreachable!("no change here reaches a server")
+    fn open(&self, account: &str, _timeout_seconds: u64) -> Result<Box<dyn MailServer>, ServerError> {
+        *self.asked.lock().unwrap() += 1;
+        match account {
+            SILENT => Err(ServerError::Unreachable("Timeout")),
+            REFUSES => Err(ServerError::Refused("NO")),
+            _ => unreachable!("no other change here reaches a server"),
+        }
     }
 }
 
@@ -364,6 +421,10 @@ impl Gates for World {
     fn run(&self, _account: &str, priority: Priority, _wait: Wait, job: &mut dyn FnMut()) -> Result<(), Refused> {
         self.gated.lock().unwrap().push(priority);
         job();
+        let next = self.next.lock().unwrap().take();
+        if let Some(Next(next)) = next {
+            next();
+        }
         Ok(())
     }
 
@@ -424,8 +485,9 @@ fn a_read_only_process_refuses_a_change_before_anything_is_written_and_leaves_wh
     let world = World::new();
     world.trash(1, ADA, 10, false, 0);
     let commands = commands_of(&world, true);
-    assert_eq!(commands.accept_move("archive", 20, None, None, None).err(), Some(READ_ONLY));
-    assert_eq!(commands.accept_flags(20, &[("seen", true)], None).err(), Some(READ_ONLY));
+    assert_eq!(commands.accept_move("archive", 20).err(), Some(READ_ONLY));
+    let marked = write(&*world, |tx| commands.accept_flags_within(tx, 20, &[("seen", true)]));
+    assert_eq!(marked.err(), Some(READ_ONLY));
     assert_eq!(commands.queue_flags(&[(20, vec![("seen", true)])]).err(), Some(READ_ONLY));
     assert_eq!(commands.queue_moves("archive", &[(20, "INBOX", "a")], None).err(), Some(READ_ONLY));
     assert_eq!(commands.retry(1).err(), Some(READ_ONLY), "nor does the tray's Retry ask again");
@@ -513,10 +575,7 @@ fn a_try_that_panics_at_its_last_attempt_lists_its_message_again() {
 fn a_click_whose_try_panics_leaves_the_change_to_the_worker_at_once() {
     let world = World::new();
     world.trash(1, PANICS, 10, false, 0);
-    // Accepting it claimed it for the click's try.
-    let claimed = world.claim(1).unwrap();
-    let accepted = Accepted { id: Some(1), account: PANICS.to_owned(), created: true, undoable: true, claimed };
-    assert_eq!(commands(&world).submit(&accepted), Err(PANIC));
+    assert_eq!(commands(&world).submit(&accepted(&world, 1)), Err(PANIC));
     let left = world.row(1);
     assert_eq!((left.state.as_str(), left.next_attempt_at, left.attempts), ("queued", 0, 0));
     assert_eq!(world.hidden.lock().unwrap().get(&1), Some(&vec![10]));
@@ -526,9 +585,7 @@ fn a_click_whose_try_panics_leaves_the_change_to_the_worker_at_once() {
 fn a_try_after_the_answer_waits_behind_what_a_person_waits_for_and_one_that_wont_happen_goes_to_the_tray_told() {
     let world = World::new();
     world.trash(1, GONE, 10, false, 0);
-    let claimed = world.claim(1).unwrap();
-    let accepted = Accepted { id: Some(1), account: GONE.to_owned(), created: true, undoable: true, claimed };
-    assert_eq!(commands(&world).submit_after_answer(&accepted, MailCommands::YIELD), Ok(Outcome::Removed));
+    assert_eq!(commands(&world).submit_after_answer(&accepted(&world, 1), MailCommands::YIELD), Ok(Outcome::Removed));
     assert_eq!(*world.gated.lock().unwrap(), [Priority::AfterUser], "a body read waiting for the gate goes first");
     assert_eq!(*world.yielded.lock().unwrap(), [MailCommands::YIELD], "and one asked a moment after the answer");
     // No one waits on its answer: it stays for the tray, given up on, its message listed again, and the clients told.
@@ -551,9 +608,102 @@ fn a_try_after_the_answer_waits_behind_what_a_person_waits_for_and_one_that_wont
 fn a_click_whose_try_it_waits_for_goes_first_on_the_gate() {
     let world = World::new();
     world.trash(1, PANICS, 10, false, 0);
-    let claimed = world.claim(1).unwrap();
-    let accepted = Accepted { id: Some(1), account: PANICS.to_owned(), created: true, undoable: true, claimed };
-    assert_eq!(commands(&world).submit(&accepted), Err(PANIC));
+    assert_eq!(commands(&world).submit(&accepted(&world, 1)), Err(PANIC));
     assert_eq!(*world.gated.lock().unwrap(), [Priority::Interactive]);
     assert_eq!(*world.yielded.lock().unwrap(), [Duration::ZERO], "someone waits on it: it yields to nothing");
+}
+
+/// The change `id` as its asker's try has it: accepted, and claimed.
+fn accepted(world: &World, id: i64) -> Accepted {
+    let claimed = world.claim(id).unwrap();
+    let account = world.row(id).account;
+    Accepted { id: Some(id), account, created: true, reversal: None, claimed }
+}
+
+/// Two changes of one message of `account`'s, the first begun: a try at it may have reached the server.
+fn two_of_one_message(account: &str) -> Arc<World> {
+    let world = World::new();
+    world.trash(1, account, 10, false, 0);
+    world.trash(2, account, 10, false, 0);
+    world.change(1, |r| r.begun = true);
+    world.change(2, |r| "<1@example.test>".clone_into(&mut r.message_id));
+    world
+}
+
+/// Asked again while its server may still be copying the message, a move would have it copied twice.
+#[test]
+fn a_change_waits_behind_one_of_its_message_its_server_may_still_be_at() {
+    let world = two_of_one_message(SILENT);
+    world.change(1, |r| r.silent_until = NOW + 60);
+    let commands = commands(&world);
+    let waits = |id: i64| (world.row(id).state, world.row(id).attempts);
+    assert_eq!(commands.submit_after_answer(&accepted(&world, 2), MailCommands::YIELD), Ok(Outcome::Waiting));
+    commands.drain().unwrap();
+    assert_eq!([waits(1), waits(2)], [("queued".to_owned(), 0), ("queued".to_owned(), 0)], "no attempt counted");
+    assert_eq!(*world.asked.lock().unwrap(), 0, "the server was left to it");
+
+    world.now.fetch_add(60, Ordering::SeqCst);
+    commands.drain().unwrap();
+    assert_eq!(*world.asked.lock().unwrap(), 1, "asked for the first alone, and silent again");
+    assert_eq!([world.row(1).attempts, world.row(2).attempts], [1, 0]);
+    assert_eq!(world.row(1).silent_until, NOW + 120);
+}
+
+#[test]
+fn a_change_its_server_went_silent_on_in_anothers_turn_is_left_alone_by_its_own() {
+    let world = two_of_one_message(SILENT);
+    let commands = commands(&world);
+    let first = accepted(&world, 1);
+    assert_eq!(commands.submit_after_answer(&accepted(&world, 2), MailCommands::YIELD), Ok(Outcome::Waiting));
+    assert_eq!(*world.asked.lock().unwrap(), 1, "the first was carried before it, and heard nothing");
+    assert_eq!(commands.submit_after_answer(&first, Duration::ZERO), Ok(Outcome::Waiting));
+    assert_eq!(*world.asked.lock().unwrap(), 1, "its own try doesn't ask again at once");
+}
+
+/// Two tries on one gate, the second taking it as the first gives it up: what the first came to is there for it,
+/// whether a person's or the worker's.
+#[test]
+fn what_a_try_came_to_is_known_to_the_one_that_has_the_gate_next() {
+    for (account, state, asked) in [(SILENT, "queued", 1), (REFUSES, "error", 2)] {
+        for workers in [false, true] {
+            let world = two_of_one_message(account);
+            let second = accepted(&world, 2);
+            let after = world.clone();
+            *world.next.lock().unwrap() = Some(Next(Box::new(move || {
+                assert_eq!(after.row(1).state, state, "the first is concluded");
+                commands(&after).submit_after_answer(&second, Duration::ZERO).unwrap();
+            })));
+            if workers {
+                commands(&world).apply_one(1).unwrap();
+            } else {
+                commands(&world).submit_after_answer(&accepted(&world, 1), MailCommands::YIELD).unwrap();
+            }
+            assert_eq!(*world.asked.lock().unwrap(), asked, "{account}, {workers}: the first is not asked for again");
+        }
+    }
+}
+
+#[test]
+fn a_change_taken_back_wakes_the_worker_for_what_waited_behind_it() {
+    let world = World::new();
+    world.trash(1, ADA, 10, false, 0);
+    let commands = commands(&world);
+    let worker = Queue::kicked(&commands);
+    worker.wait(Duration::ZERO);
+    commands.withdraw(1, false).unwrap();
+    assert!(worker.wait(Duration::ZERO), "it would sleep on");
+}
+
+/// Backing off isn't silence: the server is at nothing, so a person's next change of the message is tried now, and
+/// takes the one before along.
+#[test]
+fn a_change_backing_off_holds_back_no_later_one_a_person_asks() {
+    let world = two_of_one_message(REFUSES);
+    world.change(1, |r| r.next_attempt_at = NOW + 640);
+    let commands = commands(&world);
+    commands.drain().unwrap();
+    assert_eq!(*world.asked.lock().unwrap(), 0, "the worker takes up neither before the first is due");
+    assert_eq!(commands.submit_after_answer(&accepted(&world, 2), Duration::ZERO), Ok(Outcome::Refused));
+    assert_eq!(*world.asked.lock().unwrap(), 2, "the one before, then this one");
+    assert_eq!(world.row(1).next_attempt_at, NOW + 640, "what the first comes to is its own try's to say");
 }

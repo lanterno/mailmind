@@ -35,7 +35,7 @@ CREATE TABLE mail_commands(id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NO
   idempotency_key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, message_id TEXT, src_folder TEXT NOT NULL, dest TEXT,
   params TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
   next_attempt_at INTEGER NOT NULL DEFAULT 0, applied INTEGER NOT NULL DEFAULT 0, begun INTEGER NOT NULL DEFAULT 0,
-  outcome TEXT, last_error TEXT, created_at TEXT NOT NULL, done_at TEXT);
+  outcome TEXT, last_error TEXT, created_at TEXT NOT NULL, done_at TEXT, silent_until INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE undo_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, grp TEXT, entry TEXT NOT NULL,
   created_at TEXT NOT NULL);
 CREATE TABLE sync_state (account TEXT NOT NULL, folder TEXT NOT NULL DEFAULT 'INBOX', uidvalidity INTEGER,
@@ -83,7 +83,10 @@ fn a_claim_is_had_once_and_a_put_back_is_due_when_it_says() {
     let params = json!({});
     let ids: Vec<i64> = ["r1", "r2"]
         .iter()
-        .map(|r| command_ports::write(&store, |tx| tx.insert_command(&new(r, &params))).unwrap().0.unwrap())
+        .map(|r| {
+            let of_its_own = NewCommand { message_id: r, ..new(r, &params) };
+            command_ports::write(&store, |tx| tx.insert_command(&of_its_own)).unwrap().0.unwrap()
+        })
         .collect();
     assert_eq!(command_ports::read(&store, |tx| tx.due(0)).unwrap(), ids);
     let claimed = command_ports::write(&store, |tx| tx.claim(ids[0])).unwrap();
@@ -176,6 +179,51 @@ fn an_accounts_changes_backing_off_come_due_at_once_and_no_others() {
     let state = |id| command_ports::read(&store, |tx| tx.command(id)).unwrap().unwrap().state;
     assert_eq!((state(given_up), state(running)), ("error".to_owned(), "running".to_owned()));
     assert_eq!(command_ports::read(&store, |tx| tx.next_due(100)).unwrap(), Some(500), "Bea's still waits");
+}
+
+/// A message's changes go in the order they were asked: the worker takes up none while one before it waits, whether for
+/// its next attempt or for a server that may still be at it.
+#[test]
+fn a_change_comes_due_no_sooner_than_those_asked_of_its_message_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = database(dir.path());
+    let (ten, eleven) = (json!({"pk": 10}), json!({"pk": 11}));
+    let insert = |key: &str, message_id: &'static str, params| {
+        let row = NewCommand { message_id, ..new(key, params) };
+        command_ports::write(&store, |tx| tx.insert_command(&row)).unwrap().0.unwrap()
+    };
+    let due = |now: i64| command_ports::read(&store, |tx| tx.due(now)).unwrap();
+    for (message_id, first, other) in [("<m@example.test>", "a", "b"), ("", "c", "d")] {
+        // With no Message-ID, a message is told by the row it was asked on.
+        let elsewhere = if message_id.is_empty() { "" } else { "<n@example.test>" };
+        let before = insert(&format!("{first}1"), message_id, &ten);
+        let after = insert(&format!("{first}2"), message_id, &ten);
+        let another = insert(&format!("{other}1"), elsewhere, &eleven);
+        command_ports::write(&store, |tx| tx.attempt_failed(before, false, 1, 500, "ConnectionLost")).unwrap();
+        assert_eq!(due(499), [another], "{message_id}");
+        assert_eq!(command_ports::read(&store, |tx| tx.next_due(0)).unwrap(), Some(500));
+        assert_eq!(due(500), [before, after, another], "{message_id}");
+
+        // A silence counts only where a try may have reached the server, and a server that answers again leaves it be.
+        command_ports::write(&store, |tx| tx.set_silent(before, 900)).unwrap();
+        assert_eq!(due(500), [before, after, another], "{message_id}: no try had reached it");
+        command_ports::write(&store, |tx| {
+            tx.set_begun(before)?;
+            tx.set_silent(before, 900)?;
+            tx.release("ada@example.test", 600)
+        })
+        .unwrap();
+        assert_eq!(due(899), [another], "{message_id}");
+        assert_eq!(command_ports::read(&store, |tx| tx.next_due(600)).unwrap(), Some(900));
+        assert_eq!(due(900), [before, after, another], "{message_id}");
+
+        // Taken back, it holds nothing up.
+        command_ports::write(&store, |tx| tx.cancel_unapplied(before)).unwrap();
+        assert_eq!(due(600), [after, another], "{message_id}");
+        for id in [after, another] {
+            command_ports::write(&store, |tx| tx.cancel_unapplied(id)).unwrap();
+        }
+    }
 }
 
 #[test]

@@ -10,7 +10,7 @@ use mm_server::body::{self, Fields, Unread};
 use serde_json::json;
 
 fn read(body: &'static str, declared: bool) -> Result<Fields, Unread> {
-    let mut request = Request::post("/api/archive");
+    let mut request = Request::post("/api/tasks/done");
     if declared {
         request = request.header("content-length", body.len());
     }

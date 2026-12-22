@@ -224,8 +224,8 @@ fn what_a_query_says_about_itself() {
     }
     assert!(spec("from:lin in:Archive").names_folder());
     assert!(!spec("from:lin -in:Archive").names_folder());
-    assert!(spec("-is:snoozed").asks_about_snoozed());
-    assert!(!spec("from:lin").asks_about_snoozed());
+    assert!(spec("from:lin is:snoozed").finds_snoozed() && !spec("-is:snoozed").finds_snoozed());
+    assert!(!spec("from:lin").finds_snoozed());
 }
 
 #[test]

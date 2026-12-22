@@ -1,90 +1,85 @@
-//! The contract as JSON lines: what the browser worker, the desktop channel and the daemon all speak.
+//! The contract as JSON lines: what the browser's worker, the desktop shell and the daemon all speak.
 
 #![allow(clippy::unwrap_used)]
 
-use std::sync::{Arc, Mutex};
-
-use mm_app::wire::{Dispatcher, Outcome, Outgoing, Sink};
-use mm_app::{DbKey, Refusal, Session};
+use mm_app::wire::answer_line;
+use mm_app::{DbKey, Session};
 use mm_fixtures::FIXTURE_KEY_HEX;
 use mm_store::Store;
+use serde_json::{Value, json};
 
-fn dispatcher() -> (Dispatcher, Arc<Mutex<Vec<Outgoing>>>) {
+fn session() -> Session {
     let key = DbKey::from_hex(FIXTURE_KEY_HEX).unwrap();
     let mut store = Store::open_in_memory(&key).unwrap();
     store.create_list_tables().unwrap();
     store.add_messages(mm_fixtures::messages(120, 7)).unwrap();
-    let session = Session::with_store(store, 0).unwrap();
-    let sent = Arc::new(Mutex::new(Vec::new()));
-    let into = sent.clone();
-    let sink: Sink = Arc::new(move |m| into.lock().unwrap().push(m));
-    (Dispatcher::new(session, sink), sent)
+    Session::over(store)
 }
 
-const OPEN: &str = r#"{"id":1,"method":"open_list","params":{"query":{"accounts":["work@example.test","home@example.test","club@example.test"],"folder":"INBOX"}}}"#;
+/// The line that answers `line`, read.
+fn answer(session: &Session, line: &str) -> Value {
+    serde_json::from_str(&answer_line(session, line)).unwrap()
+}
+
+const OPEN: &str =
+    r#"{"id":1,"method":"open_list","params":{"list":{"kind":"inboxes"},"shown":{"first":0,"count":20}}}"#;
 
 #[test]
-fn opening_a_list_replies_with_its_view_and_size() {
-    let (d, sent) = dispatcher();
-    d.handle_line(OPEN);
+fn opening_a_list_answers_its_view_and_its_first_rows() {
+    let s = session();
+    let opened = answer(&s, OPEN);
     assert_eq!(
-        sent.lock().unwrap().as_slice(),
-        [Outgoing::Reply { id: 1, outcome: Outcome::Opened { view: 1, total: 120 } }]
+        (&opened["id"], &opened["kind"], &opened["view"], &opened["sync"]),
+        (&json!(1), &json!("opened"), &json!(1), &json!("done"))
     );
+    let batch = &opened["batch"];
+    assert_eq!((&batch["total"], &batch["held_first"], &batch["held_count"]), (&json!(120), &json!(0), &json!(100)));
+    assert_eq!(batch["ranges"][0]["rows"].as_array().map(Vec::len), Some(100));
 }
 
 #[test]
-fn a_window_is_answered_then_its_batch_follows() {
-    let (d, sent) = dispatcher();
-    d.handle_line(OPEN);
-    d.handle_line(r#"{"id":2,"method":"set_visible","params":{"view":1,"first":0,"count":20}}"#);
-    let sent = sent.lock().unwrap();
-    assert_eq!(sent.len(), 3);
-    assert!(matches!(&sent[1], Outgoing::Reply { id: 2, outcome: Outcome::Done } | Outgoing::Batch { .. }));
-    let batch = sent.iter().find_map(|m| match m {
-        Outgoing::Batch { view: 1, batch } => Some(batch),
-        _ => None,
-    });
-    assert_eq!(batch.map(|b| b.held_count), Some(100));
+fn a_window_is_answered_with_the_rows_the_shell_lacks_or_none() {
+    let s = session();
+    answer(&s, OPEN);
+    let same = answer(&s, r#"{"id":2,"method":"show_rows","params":{"view":1,"shown":{"first":5,"count":20}}}"#);
+    assert_eq!(same, json!({"id": 2, "kind": "served", "batch": null}));
+    let next = answer(&s, r#"{"id":3,"method":"show_rows","params":{"view":1,"shown":{"first":60,"count":20}}}"#);
+    assert_eq!((&next["kind"], &next["batch"]["held_count"]), (&json!("served"), &json!(120)));
+    assert_eq!(next["batch"]["ranges"][0]["first"], json!(100));
 }
 
 #[test]
 fn a_closed_view_is_not_there() {
-    let (d, sent) = dispatcher();
-    d.handle_line(OPEN);
-    d.handle_line(r#"{"id":2,"method":"close_view","params":{"view":1}}"#);
-    d.handle_line(r#"{"id":3,"method":"set_visible","params":{"view":1,"first":0,"count":20}}"#);
-    assert_eq!(
-        sent.lock().unwrap().last(),
-        Some(&Outgoing::Refused { id: 3, refusal: Refusal::not_found("this view") })
-    );
+    let s = session();
+    answer(&s, OPEN);
+    assert_eq!(answer(&s, r#"{"id":2,"method":"close_view","params":{"view":1}}"#), json!({"id": 2, "kind": "closed"}));
+    let gone = json!({"id": 3, "kind": "refused", "refusal": {"kind": "not_found", "what": "this view"}});
+    assert_eq!(answer(&s, r#"{"id":3,"method":"show_rows","params":{"view":1,"shown":{"first":0,"count":20}}}"#), gone);
+}
+
+#[test]
+fn each_view_has_a_number_of_its_own() {
+    let s = session();
+    assert_eq!(answer(&s, OPEN)["view"], json!(1));
+    answer(&s, r#"{"id":2,"method":"close_view","params":{"view":1}}"#);
+    assert_eq!(answer(&s, OPEN)["view"], json!(2), "one let go is not another's");
 }
 
 #[test]
 fn a_line_that_is_no_request_is_refused_under_its_id_without_echoing_it() {
-    let (d, sent) = dispatcher();
-    d.handle_line(r#"{"id":9,"method":"read_everything","params":{"secret":"hunter2"}}"#);
-    let sent = sent.lock().unwrap();
-    let Some(Outgoing::Refused { id: 9, refusal: Refusal::Invalid { detail } }) = sent.first() else {
-        panic!("not refused under its id: {sent:?}");
-    };
-    assert!(!detail.contains("hunter2") && !detail.contains("read_everything"));
+    let s = session();
+    let line = answer_line(&s, r#"{"id":9,"method":"read_everything","params":{"secret":"hunter2"}}"#);
+    let refused: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(
+        (&refused["id"], &refused["kind"], &refused["refusal"]["kind"]),
+        (&json!(9), &json!("refused"), &json!("invalid"))
+    );
+    assert!(!line.contains("hunter2") && !line.contains("read_everything"));
 }
 
 #[test]
 fn what_is_not_json_is_refused_under_id_0() {
-    let (d, sent) = dispatcher();
-    d.handle_line("not json");
-    assert!(matches!(sent.lock().unwrap().first(), Some(Outgoing::Refused { id: 0, .. })));
-}
-
-#[test]
-fn messages_have_the_shape_the_typescript_client_reads() {
-    let (d, sent) = dispatcher();
-    d.handle_line(OPEN);
-    let json = serde_json::to_value(&sent.lock().unwrap()[0]).unwrap();
-    assert_eq!(
-        json,
-        serde_json::json!({"kind": "reply", "id": 1, "outcome": {"kind": "opened", "view": 1, "total": 120}})
-    );
+    let s = session();
+    let refused = answer(&s, "not json");
+    assert_eq!((&refused["id"], &refused["kind"]), (&json!(0), &json!("refused")));
 }

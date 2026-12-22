@@ -136,9 +136,8 @@ fn a_field_its_schema_refuses_is_the_bad_request_400_before_anything_is_looked_u
         ("/api/cleanup/execute", json!({"from_addr": 7})),
         ("/api/cleanup/batch/preview", json!({"senders": [1]})),
         ("/api/cleanup/batch/preview", json!({"senders": "news@loom.example.test"})),
-        ("/api/cleanup/batch", json!({"senders": ["news@loom.example.test"], "undo_group": 3})),
+        ("/api/cleanup/batch", json!({"senders": ["news@loom.example.test", 3]})),
         ("/api/sweep", json!({"dry_run": "yes"})),
-        ("/api/tidy/undo", json!({"group": 3})),
     ] {
         assert_eq!(server.post(path, &body), (400, bad_request()), "{path} {body}");
     }
@@ -153,12 +152,4 @@ fn what_names_no_sender_is_refused_in_words() {
     assert_eq!(server.post("/api/cleanup/execute", &json!({"from_addr": "loom"})), (400, refused("bad address")));
     assert_eq!(server.post("/api/cleanup/batch/preview", &json!({"senders": []})), (400, refused("bad senders")));
     assert_eq!(server.post("/api/cleanup/batch", &json!({"senders": ["loom"]})), (400, refused("bad senders")));
-}
-
-#[test]
-fn tidys_undo_takes_back_only_a_run_of_tidys() {
-    let server = running("full");
-    for group in [json!(null), json!("cleanup:abc"), json!("")] {
-        assert_eq!(server.post("/api/tidy/undo", &json!({"group": group})), (400, bad_request()), "{group}");
-    }
 }

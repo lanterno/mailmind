@@ -1,8 +1,9 @@
-//! A person's move is answered once it is accepted, against an IMAP server on loopback: nothing is asked of the server
-//! before the answer, and its try comes after it (`Filing::try_accepted`), so the words and the Undo offer wait for no
-//! server. A change accepted isn't `begun` until a try opens a session, so an Undo that comes first asks no server.
-//! The try leaves the gate a moment first (`MailCommands::YIELD`), so the next message's body, asked as the answer
-//! comes, is read before it.
+//! A person's change is answered once it is accepted, against an IMAP server on loopback: nothing is asked of the
+//! server before the answer, and its try comes after it (`Filing::try_accepted`), so the words and the Undo offer wait
+//! for no server. A change accepted isn't `begun` until a try opens a session, so an Undo that comes first asks no
+//! server. The try leaves the gate a moment first (`MailCommands::YIELD`), so the next message's body, asked as the
+//! answer comes, is read before it; and a message's changes reach its server in the order they were asked, whichever's
+//! try comes to the gate first.
 
 #![allow(clippy::unwrap_used)]
 
@@ -46,11 +47,8 @@ fn begun(w: &World, id: i64) -> bool {
 fn a_move_is_answered_before_its_server_is_asked_and_its_try_lands_after() {
     let w = synced();
     let mark = w.imap.mark();
-    let (said, accepting) = w.app.filing.file("archive", w.pk(ADA, "INBOX", 1), None, Some("m-1"), None).unwrap();
-    assert_eq!(
-        (&said["msg"], &said["status"], &said["undoable"]),
-        (&"archived".into(), &"accepted".into(), &true.into())
-    );
+    let (filed, accepting) = w.app.filing.file_rows("archive", &[w.row(ADA, "INBOX", 1)], "g").unwrap();
+    assert_eq!((filed.taken.len(), filed.undoable), (1, true));
     assert!(w.imap.since(mark, ADA).is_empty(), "nothing asked of the server before the answer");
     assert!(!begun(&w, 1), "no try has opened a session");
     w.app.filing.try_accepted(accepting);
@@ -61,14 +59,78 @@ fn a_move_is_answered_before_its_server_is_asked_and_its_try_lands_after() {
 #[test]
 fn an_undo_before_the_try_asks_no_server_and_the_try_then_moves_nothing() {
     let w = synced();
-    let (_, accepting) = w.app.filing.file("archive", w.pk(ADA, "INBOX", 2), None, Some("m-1"), None).unwrap();
+    let (_, accepting) = w.app.filing.file_rows("archive", &[w.row(ADA, "INBOX", 2)], "g").unwrap();
     let mark = w.imap.mark();
-    let undone = w.app.undo.undo_last().unwrap();
-    assert_eq!(undone["ok"], true, "{undone}");
+    assert_eq!(w.app.undo.undo_last().unwrap().reversed, 1);
     assert!(w.imap.since(mark, ADA).is_empty(), "the change never began, so its Undo asked nothing");
     w.app.filing.try_accepted(accepting);
     assert!(w.imap.ids_in(ADA, "Archive").is_empty(), "its try found it taken back");
     assert_eq!(w.imap.ids_in(ADA, "INBOX").len(), 2);
+}
+
+/// Rows marked together are tried one at a time, each at a turn of the gate of its own, so what is asked of one of them
+/// after the answer can come to the gate before its mark.
+#[test]
+fn a_messages_changes_reach_its_server_in_the_order_they_were_asked() {
+    let w = synced();
+    let (one, two) = (w.row(ADA, "INBOX", 1), w.row(ADA, "INBOX", 2));
+    let (_, read) = w.app.filing.flag_rows("seen", true, &[one.clone(), two.clone()]).unwrap();
+    let (_, unread) = w.app.filing.flag_rows("seen", false, &[one]).unwrap();
+    let (_, archived) = w.app.filing.file_rows("archive", &[two], "g").unwrap();
+    for accepting in [archived, unread, read] {
+        w.app.filing.try_accepted(accepting);
+    }
+    let seen = |folder: &str, uid: u32| w.imap.flags_of(ADA, folder, &format!("<note-{uid}@example.test>"));
+    assert!(seen("INBOX", 1).is_empty(), "unread, as was asked of it last");
+    assert!(seen("Archive", 2).contains("\\Seen"), "read, and then archived");
+    let shown = |folder: &str| -> Vec<bool> {
+        w.opened(ADA, folder).batch.ranges.iter().flat_map(|range| &range.rows).map(|row| row.unread).collect()
+    };
+    assert_eq!((shown("INBOX"), shown("Archive")), (vec![true], vec![false]), "and so they show here");
+    assert_eq!(w.app.commands.list_open(50).unwrap()["waiting"], 0);
+}
+
+/// What a program asked, left to the worker, goes before what a person asks of the message since.
+#[test]
+fn an_earlier_mark_that_lands_leaves_the_row_showing_the_later_one() {
+    let w = synced();
+    let row = [w.row(ADA, "INBOX", 1)];
+    let (_, read) = w.app.filing.flag_rows("seen", true, &row).unwrap();
+    let (_, unread) = w.app.filing.flag_rows("seen", false, &row).unwrap();
+    w.app.filing.try_accepted(read);
+    let opened = w.opened(ADA, "INBOX");
+    let shown = opened.batch.ranges.iter().flat_map(|range| &range.rows).find(|row| row.uid == 1).unwrap();
+    assert!(shown.unread, "unread, as was asked of it last");
+    w.app.filing.try_accepted(unread);
+}
+
+#[test]
+fn a_change_still_waiting_for_the_worker_goes_before_a_later_one_of_its_message() {
+    let w = synced();
+    w.app.filing.queue_flags(&[(w.pk(ADA, "INBOX", 1), vec![("seen", true)])]).unwrap();
+    let (_, unread) = w.app.filing.flag_rows("seen", false, &[w.row(ADA, "INBOX", 1)]).unwrap();
+    w.app.filing.try_accepted(unread);
+    w.app.commands.drain().unwrap();
+    assert!(w.imap.flags_of(ADA, "INBOX", "<note-1@example.test>").is_empty(), "the person's, asked last, stands");
+    assert_eq!(w.app.commands.list_open(50).unwrap()["waiting"], 0);
+}
+
+/// The counts a client shows are kept a while: one that reads them on the answer sees the change in them.
+#[test]
+fn the_counts_kept_follow_a_change_as_it_is_accepted() {
+    let w = synced();
+    w.write("UPDATE messages SET subject='You won the lottery: claim your prize' WHERE uid=1");
+    let counted = || {
+        let counts = w.app.stats.live().unwrap();
+        (counts["totals"]["in_inbox"].clone(), counts["accounts"][0]["sweepable"].clone())
+    };
+    assert_eq!(counted(), (2.into(), 0.into()), "a sweep takes no junk that is unread");
+    let (_, read) = w.app.filing.flag_rows("seen", true, &[w.row(ADA, "INBOX", 1)]).unwrap();
+    assert_eq!(counted(), (2.into(), 1.into()));
+    let (_, archived) = w.app.filing.file_rows("archive", &[w.row(ADA, "INBOX", 2)], "g").unwrap();
+    assert_eq!(counted(), (1.into(), 1.into()));
+    w.app.filing.try_accepted(read);
+    w.app.filing.try_accepted(archived);
 }
 
 /// Where in all the server heard the first command of Ada's that `is` picks out.
@@ -116,7 +178,7 @@ fn a_body_asked_a_moment_after_the_answer_comes_back_before_the_moves_try() {
     let w = stand_in::world_timed(imap, &[ADA], &[], time.clone());
     w.app.syncing.sync_once();
     w.app.folders.of_account(ADA).unwrap();
-    let (_, accepting) = w.app.filing.file("archive", w.pk(ADA, "INBOX", 1), None, Some("m-1"), None).unwrap();
+    let (_, accepting) = w.app.filing.file_rows("archive", &[w.row(ADA, "INBOX", 1)], "g").unwrap();
     let next = w.pk(ADA, "INBOX", 2);
     let tried = |c: &str| c.starts_with("UID MOVE") || c.starts_with("UID COPY");
     let looked = time.looked();
@@ -237,7 +299,6 @@ impl Events for Unheard {
 /// a yield, so a request's time can't tell one yield from five.
 fn filing_counting_yields(w: &World) -> (Filing, Arc<Yields>) {
     let gates = Arc::new(Yields { gates: w.app.gates.clone(), asked: Mutex::default() });
-    let tokens: Arc<dyn Tokens> = Arc::new(Counted::default());
     let commands = Arc::new(MailCommands::new(CommandParts {
         store: Arc::new(stand_in::database(w.home.path())),
         accounts: Arc::new(Accounts(w.app.directory.clone())),
@@ -245,7 +306,7 @@ fn filing_counting_yields(w: &World) -> (Filing, Arc<Yields>) {
         gates: gates.clone(),
         clock: w.app.clock.clone(),
         events: Arc::new(Unheard),
-        tokens: tokens.clone(),
+        tokens: Arc::new(Counted::default()),
         read_only: false,
     }));
     let filing = Filing::new(FilingParts {
@@ -256,7 +317,6 @@ fn filing_counting_yields(w: &World) -> (Filing, Arc<Yields>) {
         gates: gates.clone(),
         clock: w.app.clock.clone(),
         events: Arc::new(Unheard),
-        tokens,
         stats: w.app.stats.clone(),
     });
     (filing, gates)
@@ -270,21 +330,10 @@ fn rows_filed_together_yield_once_before_their_first_try_and_none_after() {
     let w = world(imap, &[ADA], &[]);
     w.app.syncing.sync_once();
     w.app.folders.of_account(ADA).unwrap();
-    let key = |uid: u32| -> i64 {
-        stand_in::database(w.home.path())
-            .read(|c| {
-                c.query_row(
-                    "SELECT message_key FROM messages WHERE account=? AND folder='INBOX' AND uid=?",
-                    (ADA, uid),
-                    |r| r.get(0),
-                )
-            })
-            .unwrap()
-    };
-    let rows: Vec<_> = (1..=5).map(|uid| ((key(uid), "INBOX".to_owned(), Some(i64::from(uid))), false)).collect();
+    let rows: Vec<_> = (1..=5).map(|uid| w.row(ADA, "INBOX", uid)).collect();
     let (filing, gates) = filing_counting_yields(&w);
-    let (said, accepting) = filing.file_many("archive", &rows, None, None).unwrap();
-    assert_eq!(said["count"], 5);
+    let (filed, accepting) = filing.file_rows("archive", &rows, "g").unwrap();
+    assert_eq!(filed.taken.len(), 5);
     let started = Instant::now();
     filing.try_accepted(accepting);
     let took = started.elapsed();

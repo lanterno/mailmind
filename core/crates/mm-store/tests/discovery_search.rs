@@ -1,5 +1,5 @@
-//! A search's whole order, as a view takes it (`SearchIndex::search_order`): the copies its pages list, in their order,
-//! one a message, whether the search matches words or not.
+//! A search's whole order, as a view takes it (`SearchIndex::search_order`): each message once, by the copy its row
+//! shows, whether the search matches words or not.
 
 #![allow(clippy::unwrap_used)]
 
@@ -81,31 +81,27 @@ fn store() -> (tempfile::TempDir, DiscoveryStore) {
     (dir, DiscoveryStore::new(database, Arc::new(Frozen)))
 }
 
-/// Every copy `q`'s pages list, two at a time, by row number.
-fn paged(store: &DiscoveryStore, spec: &QuerySpec) -> Vec<i64> {
-    let mut pks = Vec::new();
-    for offset in (0..).step_by(2) {
-        let page = store.search(spec, None, 2, offset, None, &[], &Roles).unwrap().unwrap();
-        pks.extend(page.iter().take(2).map(|f| f.pk));
-        if page.len() <= 2 {
-            return pks;
-        }
-    }
-    unreachable!()
+/// Everything `q` finds, in the order a list shows it, by row number.
+fn order(store: &DiscoveryStore, q: &str) -> Vec<i64> {
+    let spec = QuerySpec::parse_with(q, |_| None);
+    store.search_order(&spec, None, None, &[], &Roles).unwrap().unwrap()
 }
 
 #[test]
-fn a_searchs_order_is_every_copy_its_pages_list_one_a_message() {
+fn a_search_lists_a_message_once_by_its_inbox_copy_or_else_any_before_all_mails() {
     let (_dir, store) = store();
     for q in ["quokka", "issue", "is:unread"] {
-        let spec = QuerySpec::parse_with(q, |_| None);
-        let order = store.search_order(&spec, None, None, &[], &Roles).unwrap().unwrap();
-        assert_eq!(order, paged(&store, &spec), "{q}");
+        let mut found = order(&store, q);
+        found.sort_unstable();
         // Seven issues, each once: the Inbox's copy of issue 2, the Archive's of issue 5 rather than All Mail's.
-        assert_eq!(order.len(), 7, "{q}");
-        assert!(order.contains(&4) && order.contains(&8) && ![2, 3, 7, 11].iter().any(|pk| order.contains(pk)), "{q}");
+        assert_eq!(found, [1, 4, 5, 6, 8, 9, 10], "{q}");
     }
-    // Matching no words, newest first.
-    let newest = QuerySpec::parse_with("is:unread", |_| None);
-    assert_eq!(store.search_order(&newest, None, None, &[], &Roles).unwrap().unwrap(), vec![10, 9, 8, 6, 5, 4, 1]);
+}
+
+#[test]
+fn a_search_for_words_lists_its_best_first_and_any_other_the_newest() {
+    let (_dir, store) = store();
+    assert_eq!(order(&store, "quokka"), [10, 9, 8, 6, 5, 4, 1], "best first");
+    assert_eq!(order(&store, "issue"), [9, 8, 6, 5, 4, 1, 10], "each as good, the newest first, and then the longest");
+    assert_eq!(order(&store, "is:unread"), [10, 9, 8, 6, 5, 4, 1]);
 }

@@ -10,11 +10,13 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
+use mm_app::{Command, MailFlag};
 use mm_kernel::errors::READ_ONLY;
 use mm_kernel::seams::Secret;
 use mm_mcp::consumers::{May, New};
 use mm_server::Server;
 use mm_server::app::Mode;
+use mm_server::commands::run;
 use mm_server::mcp_command::serves;
 use mm_server::workers::Workers;
 use serde_json::{Value, json};
@@ -113,8 +115,8 @@ fn it_syncs_by_itself_answers_programs_alone_and_changes_nothing() {
     world.app.jobs.kick("sync");
     until(|| new_mail(port)["messages"].as_array().unwrap().len() == 3);
 
-    let seen = world.app.commands.accept_flags(1, &[("seen", true)], None);
-    assert_eq!(seen.err(), Some(READ_ONLY), "and whatever asks inside the process is refused");
+    let seen = Command::Flag { flag: MailFlag::Seen, on: true, rows: vec![world.row(ADA, "INBOX", 1)] };
+    assert_eq!(run(&world.app, seen), Err(READ_ONLY.into()), "and whatever asks inside the process is refused");
 
     stop.send(true).unwrap();
     runtime.block_on(serving).unwrap();

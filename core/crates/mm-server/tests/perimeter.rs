@@ -133,19 +133,19 @@ fn a_body_is_judged_by_its_declared_length() {
 fn a_post_needs_the_host_then_the_token_then_the_origin() {
     let mut ok = posted();
     ok.push(("X-CSRF-Token", TOKEN));
-    assert_eq!(perimeter::refuse_mutation("/api/seen", &headers(&ok), &own(), TOKEN), None);
+    assert_eq!(perimeter::refuse_mutation("/api/command", &headers(&ok), &own(), TOKEN), None);
     let rebound = headers(&[("Host", "evil.example.test"), ("X-CSRF-Token", "nope")]);
-    assert_eq!(perimeter::refuse_mutation("/api/seen", &rebound, &own(), TOKEN), refused("bad host/origin"));
+    assert_eq!(perimeter::refuse_mutation("/api/command", &rebound, &own(), TOKEN), refused("bad host/origin"));
     let unmarked = headers(&[("Host", OWN), ("X-CSRF-Token", TOKEN)]);
     assert_eq!(
-        perimeter::refuse_mutation("/api/seen", &unmarked, &own(), TOKEN),
+        perimeter::refuse_mutation("/api/command", &unmarked, &own(), TOKEN),
         refused("same-origin request required")
     );
     for token in [None, Some("nope"), Some("the-tokenx"), Some("the-toke"), Some("")] {
         let mut sent = posted();
         sent.extend(token.map(|t| ("X-CSRF-Token", t)));
         assert_eq!(
-            perimeter::refuse_mutation("/api/seen", &headers(&sent), &own(), TOKEN),
+            perimeter::refuse_mutation("/api/command", &headers(&sent), &own(), TOKEN),
             refused("bad or missing CSRF token"),
             "{token:?}"
         );
@@ -162,16 +162,16 @@ fn a_post_needs_the_host_then_the_token_then_the_origin() {
 fn a_token_that_isnt_ascii_is_wrong_like_any_other() {
     let mut sent = headers(&posted());
     sent.insert("x-csrf-token", HeaderValue::from_bytes(b"t\xe9st").unwrap());
-    assert_eq!(perimeter::refuse_mutation("/api/seen", &sent, &own(), TOKEN), refused("bad or missing CSRF token"));
+    assert_eq!(perimeter::refuse_mutation("/api/command", &sent, &own(), TOKEN), refused("bad or missing CSRF token"));
     assert!(!perimeter::token_matches(&sent, "t\u{e9}st"), "a token is its bytes as sent, never decoded");
 }
 
 #[test]
 fn a_post_is_judged_by_its_size_before_its_guards_and_a_get_by_its_host_first() {
     let big = headers(&[("Host", "evil.example.test"), ("Content-Length", "1001")]);
-    assert_eq!(perimeter::refuse_post("/api/seen", &big, &own(), TOKEN, 1000).map(|r| r.status), Some(413));
+    assert_eq!(perimeter::refuse_post("/api/command", &big, &own(), TOKEN, 1000).map(|r| r.status), Some(413));
     let rebound = headers(&[("Host", "evil.example.test")]);
-    assert_eq!(perimeter::refuse_post("/api/seen", &rebound, &own(), TOKEN, 1000).map(|r| r.status), Some(403));
+    assert_eq!(perimeter::refuse_post("/api/command", &rebound, &own(), TOKEN, 1000).map(|r| r.status), Some(403));
     let both = headers(&[("Host", "evil.example.test"), ("Sec-Fetch-Site", "cross-site")]);
     assert_eq!(perimeter::refuse_get("/api/digest", &both, &own()), refused("bad host/origin"));
     let cross = headers(&[("Host", OWN), ("Sec-Fetch-Site", "cross-site")]);
@@ -255,9 +255,12 @@ fn a_public_name_passes_over_https_alone() {
     assert!(!public().by_public_name(&headers(&loopback)));
     // A POST by the public name needs its https Origin.
     let mut post = vec![("Host", PUBLIC), ("Sec-Fetch-Site", "same-origin"), ("X-CSRF-Token", TOKEN)];
-    assert_eq!(perimeter::refuse_mutation("/api/seen", &headers(&post), &public(), TOKEN), refused("origin required"));
+    assert_eq!(
+        perimeter::refuse_mutation("/api/command", &headers(&post), &public(), TOKEN),
+        refused("origin required")
+    );
     post.push(("Origin", "https://webmail.example.test"));
-    assert_eq!(perimeter::refuse_mutation("/api/seen", &headers(&post), &public(), TOKEN), None);
+    assert_eq!(perimeter::refuse_mutation("/api/command", &headers(&post), &public(), TOKEN), None);
 }
 
 #[test]

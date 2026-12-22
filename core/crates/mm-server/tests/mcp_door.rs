@@ -685,7 +685,8 @@ fn messages_a_program_marks_show_at_once_reach_their_server_and_are_put_back_by_
     assert!(on_server(&world, ADA, 3).is_empty() && on_server(&world, BEA, 7).is_empty());
 
     // The person unstars one themselves: that stays as they left it.
-    world.app.filing.set_flags(world.pk(ADA, "INBOX", 1), &[("flagged", false)], None).unwrap();
+    let (_, accepting) = world.app.filing.flag_rows("flagged", false, &[world.row(ADA, "INBOX", 1)]).unwrap();
+    world.app.filing.try_accepted(accepting);
     let changes = &world.app.mcp.as_ref().unwrap().changes;
     let shown = changes.listed().unwrap();
     assert!(shown.len() == 1 && shown[0].undoable && shown[0].standing == Standing::Kept);
@@ -711,7 +712,7 @@ fn another_accounts_message_is_never_marked_and_one_being_moved_is_left_to_its_m
         .unwrap();
     let door = serve_app(&world.app);
     let one = note_now(&door, 1).0;
-    world.app.commands.accept_move("archive", world.pk(ADA, "INBOX", 1), None, None, None).unwrap().unwrap();
+    world.app.commands.accept_move("archive", world.pk(ADA, "INBOX", 1)).unwrap().unwrap();
     let answer = door.call("mark_messages", json!({"messages": [bea, one], "read": true})).unwrap();
     assert_eq!(answer, json!({"marked": [], "already": [], "not_marked": [bea, one]}));
     let queued: i64 = stand_in::database(world.home.path())
@@ -877,8 +878,7 @@ fn an_undo_before_a_move_has_gone_asks_no_server_and_one_after_the_person_moved_
             .unwrap()
     };
     let uid = (1..=2).find(|uid| key(world.pk(ADA, "Archive", *uid)) == two).unwrap();
-    let (_, accepting) =
-        world.app.filing.file("move", world.pk(ADA, "Archive", uid), None, None, Some("Receipts")).unwrap();
+    let (_, accepting) = world.app.filing.move_rows("Receipts", &[world.row(ADA, "Archive", uid)], "theirs").unwrap();
     world.app.filing.try_accepted(accepting);
     assert_eq!(there(&world, "Receipts"), ["<note-2@example.test>"]);
     changes.undo(newest()).unwrap();

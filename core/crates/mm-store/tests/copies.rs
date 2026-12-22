@@ -1,5 +1,5 @@
-//! The copy of a message a plan's preview saw, as the store has it now (`copies::pk_in`): the newest in that folder,
-//! none on its way out.
+//! The row a name finds now (`copies`): the very copy it names, and for a message any copy left of it, the nearest
+//! first.
 
 #![allow(clippy::unwrap_used)]
 
@@ -47,13 +47,28 @@ fn database(dir: &Path) -> Database {
 }
 
 #[test]
-fn the_copy_in_a_folder_is_the_newest_there_and_none_on_its_way_out_or_elsewhere() {
+fn a_copy_is_the_one_at_its_uid_or_the_only_one_there() {
     let dir = tempfile::tempdir().unwrap();
     let database = database(dir.path());
-    let pk_in = |key: i64, folder: &str| database.read(|c| mm_store::copies::pk_in(c, key, folder)).unwrap();
-    assert_eq!(pk_in(1, "INBOX"), Some(11));
-    assert_eq!(pk_in(1, "Archive"), Some(12));
-    assert_eq!(pk_in(2, "INBOX"), None, "moved, and not listed");
-    assert_eq!(pk_in(3, "INBOX"), None, "it is in the Archive");
-    assert_eq!(pk_in(4, "INBOX"), None, "no such message");
+    let copy = |key: i64, folder: &str, uid: Option<i64>| {
+        database.read(|c| mm_store::copies::copy_pk(c, key, folder, uid)).unwrap()
+    };
+    assert_eq!(copy(1, "INBOX", Some(7)), Some(10));
+    assert_eq!(copy(1, "INBOX", Some(3)), None, "that uid is another folder's");
+    assert_eq!(copy(1, "INBOX", None), None, "there are two, and no guess");
+    assert_eq!(copy(1, "Archive", None), Some(12));
+}
+
+#[test]
+fn a_message_is_its_copy_named_else_one_in_that_folder_else_any() {
+    let dir = tempfile::tempdir().unwrap();
+    let database = database(dir.path());
+    let message = |key: i64, folder: &str, uid: i64| {
+        database.read(|c| mm_store::copies::message_pk(c, key, Some(folder), Some(uid))).unwrap()
+    };
+    assert_eq!(message(1, "INBOX", 7), Some(10));
+    assert_eq!(message(1, "INBOX", 99), Some(11), "the newest there");
+    assert_eq!(message(3, "INBOX", 9), Some(14), "it is in the Archive");
+    assert_eq!(message(2, "INBOX", 9), Some(13), "on its way out, and still the message");
+    assert_eq!(message(4, "INBOX", 1), None, "no such message");
 }

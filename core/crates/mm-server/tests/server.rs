@@ -241,7 +241,7 @@ fn a_refusal_is_a_problem_document_with_every_answers_headers() {
     let page = server.ask("GET /", &[("Host", &server.own()), ("Sec-Fetch-Site", "cross-site")], b"");
     assert_eq!((page.status, page.json()), (403, problem(403, "cross-site request")));
     assert_eq!(page.header("cache-control"), None, "the page's refusal is no part of the API");
-    let tokenless = server.ask("POST /api/seen", &[("Host", &server.own()), ("Sec-Fetch-Site", "same-origin")], b"");
+    let tokenless = server.ask("POST /api/command", &[("Host", &server.own()), ("Sec-Fetch-Site", "same-origin")], b"");
     assert_eq!(tokenless.json(), problem(403, "bad or missing CSRF token"));
 }
 
@@ -252,11 +252,14 @@ fn a_body_over_its_cap_is_refused_before_it_is_read() {
     let over = (1u64 << 20) + 1;
     let length = over.to_string();
     let headers = [("Host", own.as_str()), ("Sec-Fetch-Site", "same-origin"), ("Content-Length", length.as_str())];
-    let answer = server.ask("POST /api/seen", &headers, b"");
+    let answer = server.ask("POST /api/places", &headers, b"");
     assert_eq!((answer.status, answer.json()), (413, problem(413, "payload too large")));
-    let sent = (38u64 << 20).to_string();
-    let send = [("Host", own.as_str()), ("Sec-Fetch-Site", "same-origin"), ("Content-Length", sent.as_str())];
-    assert_eq!(server.ask("POST /api/send", &send, b"").json(), problem(403, "bad or missing CSRF token"));
+    // A message with its files, and a command that names every row of a large folder, go up whole.
+    let most = (38u64 << 20).to_string();
+    let large = [("Host", own.as_str()), ("Sec-Fetch-Site", "same-origin"), ("Content-Length", most.as_str())];
+    for route in ["POST /api/send", "POST /api/draft", "POST /api/command"] {
+        assert_eq!(server.ask(route, &large, b"").json(), problem(403, "bad or missing CSRF token"), "{route}");
+    }
     assert_eq!(
         server.guarded("PUT", "/api/folders", b"{}").status,
         413,
@@ -314,7 +317,7 @@ fn the_folders_need_an_account_the_app_knows() {
     );
     let unknown = server.get("/api/folders?account=nobody@example.test");
     assert_eq!(unknown.json()["detail"], "unknown account");
-    let bad = server.get("/api/messages?account=ada@example.test&limit=lots");
+    let bad = server.get("/api/thread?account=ada@example.test&thread_id=t1&key=lots");
     assert_eq!(
         bad.json(),
         json!({"type": "/problems/refused", "title": "Refused", "status": 400, "detail": "bad request"})

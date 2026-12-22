@@ -7,15 +7,15 @@
 
 mod stand_in;
 
-use mm_kernel::errors::Problem;
+use mm_app::FolderSync;
+use mm_kernel::errors::{Failure, Problem};
 use mm_kernel::seams::Keychain;
 use mm_mailbox::bodies::FOLDER_GONE;
-use mm_mailbox::filing::Accepting;
+use mm_mailbox::filing::{Accepting, Filed};
 use mm_mailbox::ingest::SyncError;
-use mm_mailbox::lists::Paging;
 use mm_mailbox::session::{NO_SUCH_FOLDER, ServerError};
 use serde_json::{Value, json};
-use stand_in::{ADA, BEA, Imap, World, note, world};
+use stand_in::{ADA, BEA, Imap, World, note, until, world};
 
 /// Ada's Inbox of four notes, her Archive, Trash and Plans empty, synced, and her folders read once.
 fn synced() -> World {
@@ -36,23 +36,17 @@ fn id(uid: u32) -> String {
 
 /// The UIDs Ada's Inbox lists.
 fn listed(w: &World) -> Vec<i64> {
-    let page = Paging { offset: 0, limit: 50, grouped: false };
-    let answer = w.app.reading.lists.messages_in(Some(ADA), "INBOX", page).unwrap();
-    let mut uids: Vec<i64> =
-        answer["items"].as_array().unwrap().iter().map(|row| row["uid"].as_i64().unwrap()).collect();
+    let opened = w.opened(ADA, "INBOX");
+    let mut uids: Vec<i64> = opened.batch.ranges.iter().flat_map(|range| &range.rows).map(|row| row.uid).collect();
     uids.sort_unstable();
     uids
 }
 
-fn status(answer: &Value) -> &str {
-    answer["status"].as_str().unwrap_or_default()
-}
-
-/// What a person hears of a move, then its try, as the route runs it once that answer has gone.
-fn answered(w: &World, filed: (Value, Accepting)) -> Value {
-    let (said, accepting) = filed;
+/// Changes a person asked for, accepted, and then their tries, as they run once that answer has gone: how many it took.
+fn answered(w: &World, asked: Result<(Filed, Accepting), Failure>) -> usize {
+    let (filed, accepting) = asked.unwrap();
     w.app.filing.try_accepted(accepting);
-    said
+    filed.taken.len()
 }
 
 /// The commands that changed mail on the server, as it heard them, in order.
@@ -71,13 +65,13 @@ fn later(w: &World) {
 fn changes_made_while_the_server_is_away_go_once_in_order_when_it_is_back() {
     let w = synced();
     w.imap.away(true);
-    let pk = |uid| w.pk(ADA, "INBOX", uid);
+    let row = |uid| [w.row(ADA, "INBOX", uid)];
     let filing = &w.app.filing;
-    assert_eq!(status(&filing.set_flags(pk(1), &[("seen", true)], Some("m-1")).unwrap()), "queued");
-    assert_eq!(status(&answered(&w, filing.file("archive", pk(1), None, Some("m-2"), None).unwrap())), "accepted");
-    assert_eq!(status(&filing.set_flags(pk(2), &[("flagged", true)], Some("m-3")).unwrap()), "queued");
-    assert_eq!(status(&answered(&w, filing.file("trash", pk(2), None, Some("m-4"), None).unwrap())), "accepted");
-    assert_eq!(status(&answered(&w, filing.move_to(pk(3), "Plans", None, Some("m-5")).unwrap())), "accepted");
+    assert_eq!(answered(&w, filing.flag_rows("seen", true, &row(1))), 1);
+    assert_eq!(answered(&w, filing.file_rows("archive", &row(1), "g1")), 1);
+    assert_eq!(answered(&w, filing.flag_rows("flagged", true, &row(2))), 1);
+    assert_eq!(answered(&w, filing.file_rows("trash", &row(2), "g2")), 1);
+    assert_eq!(answered(&w, filing.move_rows("Plans", &row(3), "g3")), 1);
     let tray = w.app.commands.list_open(50).unwrap();
     assert_eq!((&tray["waiting"], &tray["stuck"]), (&json!(5), &json!(0)), "each try found no server, and waits");
     assert_eq!(listed(&w), [4], "what was filed has left the list while it waits");
@@ -114,10 +108,7 @@ fn changes_made_while_the_server_is_away_go_once_in_order_when_it_is_back() {
 fn a_message_another_client_expunged_while_its_move_waited_is_done_with_and_moved_nowhere() {
     let w = synced();
     w.imap.away(true);
-    assert_eq!(
-        status(&answered(&w, w.app.filing.file("archive", w.pk(ADA, "INBOX", 2), None, Some("m-1"), None).unwrap())),
-        "accepted"
-    );
+    assert_eq!(answered(&w, w.app.filing.file_rows("archive", &[w.row(ADA, "INBOX", 2)], "g")), 1);
     w.imap.expunge(ADA, "INBOX", 2);
     w.imap.away(false);
     let mark = w.imap.mark();
@@ -134,8 +125,7 @@ fn a_message_another_client_expunged_while_its_move_waited_is_done_with_and_move
 fn a_move_into_a_folder_another_client_deleted_gives_the_message_back() {
     let w = synced();
     w.imap.away(true);
-    let moved = w.app.filing.move_to(w.pk(ADA, "INBOX", 3), "Plans", None, Some("m-1")).unwrap();
-    assert_eq!(status(&answered(&w, moved)), "accepted");
+    assert_eq!(answered(&w, w.app.filing.move_rows("Plans", &[w.row(ADA, "INBOX", 3)], "g")), 1);
     assert_eq!(listed(&w), [1, 2, 4]);
     w.imap.delete_folder(ADA, "Plans");
     w.imap.away(false);
@@ -156,17 +146,16 @@ fn a_message_another_client_expunged_while_open_still_reads_and_filing_it_moves_
     w.imap.expunge(ADA, "INBOX", 1);
     assert_eq!(w.app.reading.bodies.message_body(pk, false).unwrap()["ok"], true, "what was kept still reads");
     // Filed now, it is done with: nothing moves, nothing waits.
-    let filed = w.app.filing.file("archive", pk, None, Some("m-1"), None).map(|filed| answered(&w, filed));
-    assert!(w.imap.ids_in(ADA, "Archive").is_empty(), "{filed:?}");
+    answered(&w, w.app.filing.file_rows("archive", &[w.row(ADA, "INBOX", 1)], "g"));
+    assert!(w.imap.ids_in(ADA, "Archive").is_empty());
     let mark = w.imap.mark();
     later(&w);
     assert!(changes_heard(&w, mark).is_empty());
 }
 
 /// What Ada's Plans lists now: how many it holds.
-fn plans_total(w: &World) -> Value {
-    let page = Paging { offset: 0, limit: 50, grouped: false };
-    w.app.reading.lists.messages_in(Some(ADA), "Plans", page).unwrap()["total"].clone()
+fn plans_total(w: &World) -> u32 {
+    w.opened(ADA, "Plans").batch.total
 }
 
 /// Ada's Inbox of two notes and her Plans of 1200, synced, and Plans opened: its first scan stores the newest 500 and
@@ -177,7 +166,8 @@ fn plans_half_read() -> World {
     imap.add(ADA, "Plans", (1..=1200).map(|uid| (uid, note(uid))));
     let w = world(imap, &[ADA], &[]);
     w.app.syncing.sync_once();
-    assert_eq!(plans_total(&w), 500);
+    // The scan may outlast the wait of the open that began it, on a busy machine: the next open joins it.
+    until(|| plans_total(&w) == 500);
     w
 }
 
@@ -318,8 +308,7 @@ fn a_change_queued_for_a_folder_another_client_deleted_is_given_back_saying_its_
     let w = synced();
     assert_eq!(plans_total(&w), 0, "opened once, so its sync state is stored");
     w.imap.away(true);
-    let moved = w.app.filing.move_to(w.pk(ADA, "INBOX", 3), "Plans", None, Some("m-1")).unwrap();
-    assert_eq!(status(&answered(&w, moved)), "accepted");
+    assert_eq!(answered(&w, w.app.filing.move_rows("Plans", &[w.row(ADA, "INBOX", 3)], "g")), 1);
     assert_eq!(listed(&w), [1, 2, 4]);
     w.imap.delete_folder(ADA, "Plans");
     w.imap.away(false);
@@ -364,9 +353,8 @@ fn an_account_whose_password_the_keychain_lost_sends_no_login_and_holds_up_no_ot
     assert!(w.stored(ADA, "INBOX", 3).kept, "Ada's mail came in");
     let bea = health_of(&health, BEA);
     assert_eq!((bea["healthy"].clone(), bea["last_error"].clone()), (Value::Bool(false), Value::from("NoCredential")));
-    let page = Paging { offset: 0, limit: 50, grouped: false };
-    let listed = w.app.reading.lists.messages_in(Some(BEA), "INBOX", page).unwrap();
-    assert_eq!((listed["total"].clone(), listed["sync_failed"].clone()), (Value::from(0), Value::Bool(true)));
+    let listed = w.opened(BEA, "INBOX");
+    assert_eq!((listed.batch.total, listed.sync), (0, FolderSync::Failed));
 }
 
 /// An account whose password the Keychain doesn't hold fails its sync as a kind of its own, so the Mac app's card says

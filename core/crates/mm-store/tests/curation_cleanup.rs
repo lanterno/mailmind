@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use mm_curation::cleanup_ports::{Audited, CleanupMail, SweepTrail, SweptRows};
 use mm_curation::unsubscribe::{Attempt, list_unsub};
+use mm_kernel::MessageCopy;
 use mm_kernel::seams::{Clock, Moment, Outside, Tripped};
 use mm_store::curation::CurationStore;
 use mm_store::{Database, DbKey, Store};
@@ -97,7 +98,7 @@ fn a_senders_mail_is_counted_and_its_inbox_copies_named_newest_first() {
     assert_eq!(store.counts(LOOM).unwrap(), (3, 2));
     let targets = store.sweep_targets(LOOM, 10).unwrap();
     // The issue on its way out is left out.
-    assert_eq!(targets.iter().map(|t| (t.pk, t.key, t.uid)).collect::<Vec<_>>(), [(2, Some(2), Some(12))]);
+    assert_eq!(targets, [MessageCopy::new(2, "INBOX", 12)]);
     assert!(store.sweep_targets(LOOM, 0).unwrap().is_empty());
 }
 
@@ -204,10 +205,9 @@ fn the_sweep_trail_records_each_message_and_each_cleanup_as_spaced_ascii_json() 
 #[test]
 fn a_blocks_reversal_gathers_under_its_group() {
     let (_dir, store, database) = store();
-    store.push_undo(&json!({"kind": "unblock", "token": LOOM, "label": "Cleaned up"}), "cleanup:1").unwrap();
-    store
-        .push_undo(&json!({"kind": "unblock", "token": "lin@example.test", "label": "Cleaned up"}), "cleanup:1")
-        .unwrap();
+    let unblock = |token: &str| [json!({"kind": "unblock", "token": token, "label": "Cleaned up"})];
+    store.push_undo(&unblock(LOOM), "cleanup:1").unwrap();
+    store.push_undo(&unblock("lin@example.test"), "cleanup:1").unwrap();
     let entries: Vec<(Option<String>, String)> = database
         .read(|c| {
             c.prepare("SELECT grp, entry FROM undo_entries")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
@@ -226,8 +226,10 @@ fn a_blocks_reversal_gathers_under_its_group() {
 #[test]
 fn a_cleanups_reversal_is_written_as_undo_writes_every_entry() {
     let (_dir, store, database) = store();
-    store.push_undo(&json!({"kind": "unblock", "token": LOOM, "label": "Cleaned up Caf\u{e9}"}), "cleanup:1").unwrap();
-    store.push_undo_many(&[json!({"kind": "move", "subject": "Caf\u{e9} news"})], "sweep:1").unwrap();
+    store
+        .push_undo(&[json!({"kind": "unblock", "token": LOOM, "label": "Cleaned up Caf\u{e9}"})], "cleanup:1")
+        .unwrap();
+    store.push_undo(&[json!({"kind": "move", "subject": "Caf\u{e9} news"})], "sweep:1").unwrap();
     let written: Vec<String> = database
         .read(|c| c.prepare("SELECT entry FROM undo_entries ORDER BY id")?.query_map([], |r| r.get(0))?.collect())
         .unwrap();
@@ -240,12 +242,12 @@ fn a_cleanups_reversal_is_written_as_undo_writes_every_entry() {
 #[test]
 fn a_sweeps_reversals_go_under_its_group_at_one_write_after_what_was_there() {
     let (_dir, store, database) = store();
-    store.push_undo(&json!({"kind": "unblock", "token": LOOM, "label": "Cleaned up"}), "cleanup:1").unwrap();
+    store.push_undo(&[json!({"kind": "unblock", "token": LOOM, "label": "Cleaned up"})], "cleanup:1").unwrap();
     let back =
         |n: u32| json!({"kind": "move", "message_id": format!("<{n}@loom.example.test>"), "label": "Swept junk"});
-    store.push_undo_many(&[back(1), back(2), back(3)], "sweep:1").unwrap();
-    store.push_undo_many(&[back(4)], "sweep:1").unwrap();
-    store.push_undo_many(&[], "sweep:2").unwrap();
+    store.push_undo(&[back(1), back(2), back(3)], "sweep:1").unwrap();
+    store.push_undo(&[back(4)], "sweep:1").unwrap();
+    store.push_undo(&[], "sweep:2").unwrap();
     let entries: Vec<(Option<String>, String)> = database
         .read(|c| {
             c.prepare("SELECT grp, entry FROM undo_entries ORDER BY id")?

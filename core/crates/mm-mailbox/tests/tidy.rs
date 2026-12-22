@@ -4,10 +4,10 @@
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use mm_kernel::errors::{Failure, Fault};
+use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::zone::Zone;
-use mm_mailbox::filing::NamedCopy;
+use mm_kernel::{MessageCopy, RowName};
 use mm_mailbox::ports::{DigestReads, Row, StoredDigest};
 use mm_mailbox::tidy::{Entry, Filed, RunFiling, TakenBack, TidyLog, UndoEntries, group_of, is_run, latest, takes};
 use mm_mailbox::tidying::{Tidying, TidyingParts};
@@ -88,9 +88,9 @@ struct Log {
 }
 
 impl TidyLog for Log {
-    fn ran_under(&self, mutation_id: &str) -> Result<bool, Fault> {
-        self.asked.lock().expect("asked").push(mutation_id.to_owned());
-        Ok(self.ran.iter().any(|r| r == mutation_id))
+    fn ran_under(&self, request: &str) -> Result<bool, Fault> {
+        self.asked.lock().expect("asked").push(request.to_owned());
+        Ok(self.ran.iter().any(|r| r == request))
     }
     fn archives_undone(&self) -> Result<TakenBack, Fault> {
         Ok(self.undone.clone())
@@ -112,16 +112,16 @@ impl DigestReads for Brief {
 }
 
 /// What a run archived, under its group.
-type Archived = (Vec<(NamedCopy, bool)>, String);
+type Archived = (Vec<RowName>, String);
 
 /// What each run archived.
 #[derive(Debug, Default)]
 struct Filer(Mutex<Vec<Archived>>);
 
 impl RunFiling for Filer {
-    fn archive(&self, rows: &[(NamedCopy, bool)], group: &str) -> Result<Value, Failure> {
+    fn archive(&self, rows: &[RowName], group: &str) -> Result<(), Fault> {
         self.0.lock().expect("filed").push((rows.to_vec(), group.to_owned()));
-        Ok(json!({"ok": true}))
+        Ok(())
     }
 }
 
@@ -192,7 +192,7 @@ fn a_run_archives_what_it_takes_as_one_group_named_for_the_day() {
     assert_eq!(r.tidying.round(), Ok(Some("tidy-2026-11-02".into())));
     assert_eq!(*r.brief.read.lock().expect("read"), [400]);
     let filed = r.filer.0.lock().expect("filed").clone();
-    let picked = vec![((1, "INBOX".to_owned(), Some(101)), false), ((4, "INBOX".to_owned(), Some(104)), false)];
+    let picked = vec![MessageCopy::new(1, "INBOX", 101).into(), MessageCopy::new(4, "INBOX", 104).into()];
     assert_eq!(filed, [(picked, "tidy-2026-11-02".to_owned())]);
 }
 

@@ -7,12 +7,12 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use mm_kernel::errors::{Failure, Fault, READ_ONLY};
+use mm_kernel::errors::{Failure, Fault, Kind, READ_ONLY};
 use mm_kernel::seams::{Clock, Moment, Outside, Tripped};
 use mm_mailbox::command_ports;
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait};
 use mm_mailbox::sync_ports::{Events, MailboxEvent};
-use mm_mailbox::undo::{self, Reversed, Reverser, Undo};
+use mm_mailbox::undo::{self, Reverser, Undo};
 use mm_store::{Database, DbKey, Store};
 use serde_json::{Value, json};
 
@@ -103,8 +103,8 @@ fn mid(entry: &Value) -> &str {
     entry["message_id"].as_str().unwrap()
 }
 
-fn answer(entry: &Value) -> Reversed {
-    (mid(entry) != "missing", entry["account"].as_str().map(str::to_owned), Some("INBOX".to_owned()))
+fn went_back(entry: &Value) -> bool {
+    mid(entry) != "missing"
 }
 
 impl Reverser for Swept {
@@ -112,19 +112,19 @@ impl Reverser for Swept {
         matches!(kind, "swept" | "move")
     }
 
-    fn reverse(&self, entry: &Value) -> Result<Reversed, Fault> {
+    fn reverse(&self, entry: &Value) -> Result<bool, Fault> {
         self.0.note(format!("one {}", mid(entry)));
         if mid(entry) == "refused" {
             return Err(READ_ONLY);
         }
-        Ok(answer(entry))
+        Ok(went_back(entry))
     }
 
     fn together(&self, kind: &str) -> bool {
         kind == "swept"
     }
 
-    fn reverse_together(&self, entries: &[Value]) -> Result<Vec<Reversed>, Fault> {
+    fn reverse_together(&self, entries: &[Value]) -> Result<Vec<bool>, Fault> {
         let mids: Vec<&str> = entries.iter().map(mid).collect();
         self.0.note(format!("together {}", mids.join(" ")));
         if mids.contains(&"lost") {
@@ -133,7 +133,7 @@ impl Reverser for Swept {
         if mids.contains(&"refused") {
             return Err(READ_ONLY);
         }
-        Ok(entries.iter().map(answer).collect())
+        Ok(entries.iter().map(went_back).collect())
     }
 }
 
@@ -144,13 +144,7 @@ fn child(kind: &str, account: &str, mid: &str) -> Value {
 /// An Undo over a fresh stack holding one group of `children`, oldest first, and what it asks.
 fn stack(dir: &Path, children: &[Value]) -> (Undo, Arc<Asked>) {
     let store = Arc::new(database(dir));
-    command_ports::write(&*store, |tx| {
-        for c in children {
-            undo::push(tx, c, Some("ug-1"), Frozen.now())?;
-        }
-        Ok(())
-    })
-    .unwrap();
+    command_ports::write(&*store, |tx| undo::push(tx, children, "ug-1", Frozen.now())).unwrap();
     let asked = Arc::new(Asked::default());
     let undo = Undo::new(
         store,
@@ -180,7 +174,7 @@ fn a_run_of_one_kind_and_one_account_goes_back_together_newest_first_and_the_res
     ];
     let (undo, asked) = stack(dir.path(), &children);
     let done = undo.undo_group("ug-1").unwrap();
-    assert_eq!((done["reversed"].clone(), done["failed"].clone()), (json!(5), json!(1)));
+    assert_eq!((done.reversed, done.failed, done.label.as_deref()), (5, 1, Some("Swept junk")));
     assert_eq!(
         asked.all(),
         [
@@ -205,14 +199,22 @@ fn a_run_that_fails_whole_is_on_the_stack_again_and_stops_no_other() {
     let children = [child("swept", ada, "m1"), child("swept", ada, "lost"), child("move", ada, "m3")];
     let (undo, asked) = stack(dir.path(), &children);
     let done = undo.undo_group("ug-1").unwrap();
-    assert_eq!((done["reversed"].clone(), done["failed"].clone()), (json!(1), json!(2)));
+    assert_eq!((done.reversed, done.failed), (1, 2));
     assert_eq!(asked.all(), ["gate ada@example.test", "one m3", "gate ada@example.test", "together lost m1"]);
     let [left] = &undo.entries().unwrap()[..] else { panic!("one group left") };
     assert_eq!(mids(left), ["m1", "lost"]);
-    // Nothing of it going back is a refusal, and all of it waits for another try.
-    let none = undo.undo_group("ug-1");
-    assert!(matches!(none, Err(Failure::Problem(_))));
+    // Nothing of it going back says what stopped it, and all of it waits for another try.
+    assert_eq!(undo.undo_group("ug-1"), Err(Failure::Fault(Fault::new("ConnectionLost"))));
     assert_eq!(mids(&undo.entries().unwrap()[0]), ["m1", "lost"]);
+}
+
+#[test]
+fn a_group_whose_messages_have_all_moved_on_is_a_refusal_and_waits_on_the_stack() {
+    let dir = tempfile::tempdir().unwrap();
+    let ada = "ada@example.test";
+    let (undo, _) = stack(dir.path(), &[child("move", ada, "missing"), child("swept", ada, "missing")]);
+    assert!(matches!(undo.undo_group("ug-1"), Err(Failure::Problem(no)) if no.kind == Kind::Conflict));
+    assert_eq!(undo.entries().unwrap().len(), 1);
 }
 
 #[test]
@@ -239,10 +241,10 @@ fn what_went_back_of_a_group_a_read_only_process_refused_in_part_is_said() {
     ];
     let (undo, _) = stack(dir.path(), &children);
     let done = undo.undo_group("ug-1").unwrap();
-    assert_eq!((done["reversed"].clone(), done["failed"].clone()), (json!(1), json!(4)));
+    assert_eq!((done.reversed, done.failed), (1, 4));
     // Of the four, three wait for a full run (the refused move, and the run of two swept it refused whole): pressing
     // Undo again here would only meet the same refusal. The one that went missing is no read-only refusal.
-    assert_eq!(done["waiting_for_full_run"], json!(3));
+    assert_eq!(done.waiting_for_full_run, 3);
     assert_eq!(mids(&undo.entries().unwrap()[0]), ["m0", "refused", "missing", "refused"]);
 }
 
@@ -252,7 +254,7 @@ fn a_group_that_went_back_whole_or_failed_for_no_read_only_refusal_says_none_wai
     let ada = "ada@example.test";
     let (undo, _) = stack(dir.path(), &[child("move", ada, "missing"), child("move", ada, "m2")]);
     let done = undo.undo_group("ug-1").unwrap();
-    assert_eq!((done["failed"].clone(), done["waiting_for_full_run"].clone()), (json!(1), json!(0)));
+    assert_eq!((done.failed, done.waiting_for_full_run), (1, 0));
 }
 
 #[test]

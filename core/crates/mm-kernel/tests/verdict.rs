@@ -1,30 +1,27 @@
-//! What a verdict asks of you as a row carries it: a message read as junk asks nothing, whatever the AI said of it
-//! before it was.
+//! What a verdict asks of you (`mm_kernel::verdict::Asks`): a message read as junk asks nothing, whatever the AI said
+//! of it before it was.
 
-use mm_kernel::verdict::answers;
-use serde_json::{Map, Value, json};
+use mm_kernel::verdict::Asks;
 
-fn answered(importance: Option<i64>, category: Option<&str>, action: Option<&str>, junk: bool) -> Value {
-    let mut row = Map::new();
-    answers(&mut row, importance, category, action, junk);
-    Value::Object(row)
-}
+const NOTHING: Asks = Asks { needs_you: false, reply_worthy: false, commitment_worthy: false, safe_to_file: false };
 
 #[test]
 fn a_message_that_isnt_junk_asks_what_its_verdict_says() {
     assert_eq!(
-        answered(Some(4), Some("action-needed"), Some("Pay the invoice"), false),
-        json!({"needs_you": true, "reply_worthy": true, "commitment_worthy": true, "safe_to_file": false})
+        Asks::of(Some(4), Some("action-needed"), Some("Pay the invoice"), false),
+        Asks { needs_you: true, reply_worthy: true, commitment_worthy: true, safe_to_file: false }
     );
     assert_eq!(
-        answered(Some(1), Some("info"), Some(""), false),
-        json!({"needs_you": false, "reply_worthy": false, "commitment_worthy": false, "safe_to_file": true})
+        Asks::of(Some(2), Some("info"), Some("Read it some day"), false),
+        Asks { needs_you: true, ..NOTHING },
+        "a next step alone needs you, and is worth no more"
     );
+    assert_eq!(Asks::of(Some(1), Some("info"), Some(""), false), Asks { safe_to_file: true, ..NOTHING });
+    assert_eq!(Asks::of(None, None, None, false), NOTHING, "one the AI hasn't read");
 }
 
 #[test]
 fn a_message_read_as_junk_asks_nothing_whatever_its_verdict_says() {
-    let nothing = json!({"needs_you": false, "reply_worthy": false, "commitment_worthy": false, "safe_to_file": false});
-    assert_eq!(answered(Some(4), Some("action-needed"), Some("Pay the invoice"), true), nothing);
-    assert_eq!(answered(Some(1), Some("info"), Some(""), true), nothing);
+    assert_eq!(Asks::of(Some(4), Some("action-needed"), Some("Pay the invoice"), true), NOTHING);
+    assert_eq!(Asks::of(Some(1), Some("info"), Some(""), true), NOTHING);
 }

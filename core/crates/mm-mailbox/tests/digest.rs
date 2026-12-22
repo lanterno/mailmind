@@ -4,10 +4,11 @@
 
 use std::sync::Arc;
 
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::zone::Utc;
-use mm_mailbox::digest::{Brief, Copy, Digest, NotSyncing};
+use mm_mailbox::digest::{Brief, Digest, NotSyncing};
 use mm_mailbox::ports::{AccountBook, AiStatus, DigestReads, Faces, StoredDigest};
 use serde_json::{Value, json};
 
@@ -152,12 +153,11 @@ fn what_is_safe_to_file_lists_only_what_asks_nothing_of_you() {
 #[test]
 fn a_topic_lists_the_copies_the_brief_named_in_its_order_but_those_the_digest_no_longer_holds() {
     let rows = vec![kept(1, Some("t1"), 2, "", "info"), kept(2, Some("t2"), 3, "", "info")];
-    let named = |key: i64, folder: &str, uid: i64| Copy { key, folder: folder.into(), uid };
     let topic = Brief::Topic(vec![
-        named(2, "INBOX", 102),
-        named(9, "INBOX", 109),
-        named(1, "Archive", 101),
-        named(1, "INBOX", 101),
+        MessageCopy::new(2, "INBOX", 102),
+        MessageCopy::new(9, "INBOX", 109),
+        MessageCopy::new(1, "Archive", 101),
+        MessageCopy::new(1, "INBOX", 101),
     ]);
     let got = listed(rows, &topic);
     assert_eq!(keys(got.clone()), vec![2, 1], "one it no longer holds, or a copy of another folder, is left out");

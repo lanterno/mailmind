@@ -11,7 +11,6 @@ use std::task::{Context, Poll, Waker};
 
 use futures_core::Stream;
 use mm_server::events::TabStream;
-use serde_json::json;
 use stand_in::{ADA, World, note, world};
 
 /// A reply to Note 1, in its conversation.
@@ -35,19 +34,6 @@ fn synced() -> World {
     w
 }
 
-/// The message key of Ada's INBOX copy `uid`, as a marked row names it.
-fn key(w: &World, uid: u32) -> i64 {
-    stand_in::database(w.home.path())
-        .read(|c| {
-            c.query_row(
-                "SELECT message_key FROM messages WHERE account=? AND folder='INBOX' AND uid=?",
-                (ADA, uid),
-                |r| r.get(0),
-            )
-        })
-        .unwrap()
-}
-
 /// The topics a tab heard since it opened, in order.
 fn heard(tab: &mut TabStream) -> Vec<String> {
     let mut frames = String::new();
@@ -67,8 +53,8 @@ fn a_conversation_filed_tells_the_open_tabs_once_its_tries_land() {
     let runtime = runtime();
     let _entered = runtime.enter();
     let mut tab = TabStream::new(w.app.events.listen(None).unwrap(), "b1");
-    let (said, accepting) = w.app.filing.file_thread("archive", w.pk(ADA, "INBOX", 1), None, None, None).unwrap();
-    assert_eq!((&said["msg"], &said["count"], &said["queued"]), (&json!("filed"), &json!(3), &json!(0)));
+    let (filed, accepting) = w.app.filing.file_rows("archive", &[w.whole(ADA, "INBOX", 1)], "g").unwrap();
+    assert_eq!((filed.taken.len(), filed.queued), (3, 0));
     assert!(w.imap.ids_in(ADA, "Archive").is_empty(), "answered before any try");
     assert!(heard(&mut tab).is_empty());
     w.app.filing.try_accepted(accepting);
@@ -82,8 +68,8 @@ fn a_message_filed_tells_the_open_tabs_once_its_try_lands() {
     let runtime = runtime();
     let _entered = runtime.enter();
     let mut tab = TabStream::new(w.app.events.listen(None).unwrap(), "b1");
-    let (said, accepting) = w.app.filing.file("archive", w.pk(ADA, "INBOX", 2), None, None, None).unwrap();
-    assert_eq!((&said["msg"], &said["status"]), (&json!("archived"), &json!("accepted")));
+    let (filed, accepting) = w.app.filing.file_rows("archive", &[w.row(ADA, "INBOX", 2)], "g").unwrap();
+    assert_eq!((filed.taken.len(), filed.queued), (1, 0));
     assert!(heard(&mut tab).is_empty());
     w.app.filing.try_accepted(accepting);
     assert_eq!(heard(&mut tab), ["commands-changed"]);
@@ -95,9 +81,9 @@ fn rows_filed_together_tell_the_open_tabs_once() {
     let runtime = runtime();
     let _entered = runtime.enter();
     let mut tab = TabStream::new(w.app.events.listen(None).unwrap(), "b1");
-    let rows: Vec<_> = [2, 3].map(|uid| ((key(&w, uid), "INBOX".to_owned(), Some(i64::from(uid))), false)).to_vec();
-    let (said, accepting) = w.app.filing.file_many("archive", &rows, None, None).unwrap();
-    assert_eq!((&said["count"], &said["queued"]), (&json!(2), &json!(0)));
+    let rows = [2, 3].map(|uid| w.row(ADA, "INBOX", uid));
+    let (filed, accepting) = w.app.filing.file_rows("archive", &rows, "g").unwrap();
+    assert_eq!((filed.taken.len(), filed.queued), (2, 0));
     w.app.filing.try_accepted(accepting);
     assert_eq!(heard(&mut tab), ["commands-changed"]);
 }
@@ -109,8 +95,8 @@ fn a_move_the_worker_has_is_the_trays_and_tells_of_no_landing() {
     let _entered = runtime.enter();
     let mut tab = TabStream::new(w.app.events.listen(None).unwrap(), "b1");
     w.imap.away(true);
-    let (said, accepting) = w.app.filing.file_thread("archive", w.pk(ADA, "INBOX", 1), None, None, None).unwrap();
-    assert_eq!((&said["msg"], &said["queued"]), (&json!("filed"), &json!(0)), "nothing was tried before the answer");
+    let (filed, accepting) = w.app.filing.file_rows("archive", &[w.whole(ADA, "INBOX", 1)], "g").unwrap();
+    assert_eq!((filed.taken.len(), filed.queued), (3, 0), "nothing was tried before the answer");
     w.app.filing.try_accepted(accepting);
     assert_eq!(w.app.commands.list_open(50).unwrap()["waiting"], 3);
     let topics = heard(&mut tab);

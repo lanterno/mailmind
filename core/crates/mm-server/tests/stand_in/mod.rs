@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use mm_app::{MailList, OpenList, OpenedList, RowsShown};
 use mm_kernel::seams::{Clock, Keychain, KeychainProblem, Moment, Outside, Secret, Tripped};
+use mm_kernel::{MailConversation, MessageCopy, RowName};
 use mm_server::app::{Assembly, Mode};
 use mm_server::environment::{Environment, Settings};
 use mm_server::perimeter::Own;
@@ -841,6 +843,37 @@ impl World {
                 )
             })
             .unwrap()
+    }
+
+    /// `account`'s `folder` opened as a shell opens it, a message a row: what its list says and its first hundred rows.
+    pub fn opened(&self, account: &str, folder: &str) -> OpenedList {
+        let list = MailList::Folder { account: account.into(), folder: folder.into(), grouped: false, only: None };
+        let shown = RowsShown { first: 0, count: 100 };
+        self.app.views.open(&self.app, OpenList { list, keep: None, shown }).unwrap()
+    }
+
+    /// The row `folder` lists of `account`'s message `uid`, as a shell names it in a command, standing for that
+    /// message.
+    pub fn row(&self, account: &str, folder: &str, uid: u32) -> RowName {
+        let key: i64 = database(self.home.path())
+            .read(|c| {
+                c.query_row(
+                    "SELECT message_key FROM messages WHERE account=? AND folder=? AND uid=?",
+                    (account, folder, uid),
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        MessageCopy::new(key, folder, i64::from(uid)).into()
+    }
+
+    /// The same row standing for the whole conversation its message is in.
+    pub fn whole(&self, account: &str, folder: &str, uid: u32) -> RowName {
+        let row = self.row(account, folder, uid);
+        let thread_id: String = database(self.home.path())
+            .read(|c| c.query_row("SELECT thread_id FROM messages WHERE message_key=?", [row.copy.key.0], |r| r.get(0)))
+            .unwrap();
+        RowName { conversation: Some(MailConversation { account: account.to_owned(), thread_id }), ..row }
     }
 
     /// Run `sql` on the database, as mail opened or stored elsewhere leaves it.

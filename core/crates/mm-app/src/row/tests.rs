@@ -1,24 +1,5 @@
 use super::*;
 
-#[test]
-fn a_window_is_held_with_a_page_on_each_side() {
-    assert_eq!(held_range(0, 20, 1000, 50), (0, 100));
-    assert_eq!(held_range(120, 20, 1000, 50), (50, 200));
-    assert_eq!(held_range(990, 20, 1000, 50), (900, 1000));
-    assert_eq!(held_range(0, 20, 0, 50), (0, 0));
-    assert_eq!(held_range(5000, 20, 1000, 50), (950, 1000));
-}
-
-#[test]
-fn only_what_the_shell_lacks_is_sent() {
-    assert_eq!(missing((0, 100), (0, 0)), vec![(0, 100)]);
-    assert_eq!(missing((50, 200), (0, 100)), vec![(100, 200)]);
-    assert_eq!(missing((0, 100), (50, 200)), vec![(0, 50)]);
-    assert_eq!(missing((0, 300), (100, 200)), vec![(0, 100), (200, 300)]);
-    assert_eq!(missing((500, 600), (0, 100)), vec![(500, 600)]);
-    assert_eq!(missing((50, 100), (0, 200)), Vec::<(u32, u32)>::new());
-}
-
 /// A copy as a folder's list reads it: its columns by name, as `mm_store::Store::rows` gives them.
 fn copy(columns: serde_json::Value) -> Row {
     let mut row: Row = serde_json::from_value(serde_json::json!({
@@ -90,18 +71,23 @@ fn a_conversations_row_is_its_latest_message_with_what_all_of_it_adds_up_to() {
 }
 
 #[test]
-fn a_copy_with_no_key_is_refused() {
-    assert!(MessageRow::listed(&copy(serde_json::json!({"message_key": null})), false, String::new()).is_err());
+fn a_row_stands_for_its_whole_conversation_but_in_a_flat_list_alone_in_it_or_of_drafts() {
+    let whole = |grouped, more: serde_json::Value| {
+        let mut sums = serde_json::json!({"cnt": 2, "unread": 0, "any_flagged": 0, "any_attach": 0, "all_drafts": 0});
+        sums.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        MessageRow::listed(&copy(sums), grouped, String::new()).unwrap().whole
+    };
+    assert!(whole(true, serde_json::json!({})));
+    assert!(!whole(false, serde_json::json!({})), "a list of messages, one a row");
+    assert!(!whole(true, serde_json::json!({"cnt": 1})), "the only message of it here");
+    assert!(!whole(true, serde_json::json!({"thread_id": null})), "in no conversation");
+    assert!(!whole(true, serde_json::json!({"folder": "Brouillons", "all_drafts": 1})), "each draft is a letter");
+    assert!(!whole(true, serde_json::json!({"folder": "Drafts"})), "whose server marks none of them a draft");
 }
 
 #[test]
-fn a_rows_snippet_is_as_long_as_a_folders_list_row_says_it() {
-    let long = copy(serde_json::json!({"snippet": "word ".repeat(100).trim_end()}));
-    let row = MessageRow::listed(&long, false, String::new()).unwrap();
-    let now = mm_kernel::seams::Moment::from_micros(1_793_620_800_000_000);
-    let item = listing::listed_item(&long, false, now, &mm_kernel::zone::Utc);
-    assert_eq!(row.snippet.chars().count(), 200, "a held list shows what its route showed, not 140 characters");
-    assert_eq!(Some(row.snippet.as_str()), item["snippet"].as_str());
+fn a_copy_with_no_key_is_refused() {
+    assert!(MessageRow::listed(&copy(serde_json::json!({"message_key": null})), false, String::new()).is_err());
 }
 
 #[test]

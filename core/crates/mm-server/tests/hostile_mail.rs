@@ -6,7 +6,6 @@
 
 mod stand_in;
 
-use mm_mailbox::lists::Paging;
 use stand_in::{ADA, World, database, world};
 
 /// A message of `head` (its header lines, each ending CRLF) and `body`, with a Message-ID of `name`'s.
@@ -199,9 +198,8 @@ fn broken_and_hostile_mail_syncs_lists_and_opens_and_its_frame_holds_nothing_tha
     let w = world(imap, &[ADA], &[]);
     w.app.syncing.sync_once();
 
-    let page = Paging { offset: 0, limit: 100, grouped: false };
-    let listed = w.app.reading.lists.messages_in(Some(ADA), "INBOX", page).unwrap();
-    assert_eq!(listed["items"].as_array().unwrap().len(), corpus.len(), "every message is listed: {listed}");
+    let listed: Vec<_> = w.opened(ADA, "INBOX").batch.ranges.into_iter().flat_map(|range| range.rows).collect();
+    assert_eq!(listed.len(), corpus.len(), "every message is listed: {listed:?}");
 
     let stored = copies(&w);
     assert_eq!(stored.len(), corpus.len());

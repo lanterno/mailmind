@@ -54,8 +54,9 @@ INSERT INTO messages (account, kind, folder, uid, thread_id, seen, message_key, 
 INSERT INTO sync_state VALUES ('ada@example.test', 'INBOX'), ('ada@example.test', 'Junk');
 INSERT INTO snoozes VALUES (1, 'INBOX'), (3, 'INBOX'), (9, 'INBOX');
 INSERT INTO muted VALUES ('ada@example.test', 't1'), ('ada@example.test', 'gone');
-INSERT INTO followups VALUES ('ada@example.test', 't1', 'due', 'reply'), ('ada@example.test', 't3', 'due', 'replylater'),
-  ('ada@example.test', 't3', 'done', 'replylater'), ('ada@example.test', 'gone', 'due', 'reply');
+INSERT INTO followups VALUES ('ada@example.test', 't3', 'due', 'reply'), ('ada@example.test', 't3', 'due', 'replylater'),
+  ('ada@example.test', 't3', 'done', 'replylater'), ('ada@example.test', 'gone', 'due', 'reply'),
+  ('ada@example.test', 't1', 'due', 'reply'), ('ada@example.test', 't1', 'due', 'replylater');
 ";
 
 #[test]
@@ -78,6 +79,7 @@ fn the_rail_counts_what_is_stored_and_not_on_its_way_out() {
     let mut synced = database.synced_folder_counts("ada@example.test").unwrap();
     synced.sort();
     assert_eq!(synced, [("INBOX".to_owned(), Some(0), 0), ("Junk".to_owned(), Some(0), 0)]);
+    // Nothing waits on the conversation muted any more.
     assert_eq!(
         database.view_counts(&["ada@example.test".to_owned()]).unwrap(),
         ViewCounts { snoozed: 1, muted: 1, waiting: 1, replylater: 1 }

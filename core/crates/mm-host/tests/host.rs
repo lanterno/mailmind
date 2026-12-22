@@ -129,7 +129,7 @@ fn a_route_answered_in_process_is_what_the_served_app_answers() {
     let folder = tempfile::tempdir().expect("a home");
     let host = opened(folder.path());
     let served = Served::over(folder.path());
-    for target in ["/api/accounts", "/api/folders?account=ada%40example.test", "/api/inboxes?limit=5", "/api/health"] {
+    for target in ["/api/accounts", "/api/folders?account=ada%40example.test", "/api/folders/across", "/api/health"] {
         let answer = host.request("GET", target, &[]);
         let (status, content_type, body) = served.ask("GET", target, &[], None);
         assert_eq!(answer.status, status, "{target}");
@@ -160,7 +160,7 @@ fn a_refusal_is_the_problem_document_the_page_gets() {
         assert_eq!(answer.content_type, "application/problem+json");
     }
     // A body that isn't a JSON object is the bad request.
-    let refused = host.request("POST", "/api/snooze", b"[1, 2]");
+    let refused = host.request("POST", "/api/command", b"[1, 2]");
     assert_eq!(refused.status, 400);
     assert_eq!(refused.content_type, "application/problem+json");
     assert_eq!(json_of(&refused)["type"], "/problems/refused");
@@ -169,10 +169,10 @@ fn a_refusal_is_the_problem_document_the_page_gets() {
     let missing = host.request("GET", "/api/message/body?key=4242&folder=INBOX", &[]);
     assert_eq!(missing.status, 404);
     assert_eq!(json_of(&missing)["type"], "/problems/not-found");
-    let (status, _, body) = served.ask("POST", "/api/snooze", b"[1, 2]", Some(&served.csrf));
+    let (status, _, body) = served.ask("POST", "/api/command", b"[1, 2]", Some(&served.csrf));
     assert_eq!((status, body), (400, refused.body.clone()), "the served app's bad request, byte for byte");
     // The host carries the token every POST must: the served app, asked without it, refuses at the perimeter.
-    let (status, _, body) = served.ask("POST", "/api/snooze", b"[1, 2]", None);
+    let (status, _, body) = served.ask("POST", "/api/command", b"[1, 2]", None);
     assert_eq!(status, 403, "{}", String::from_utf8_lossy(&body));
     // A target no request line could carry is the host's own bad request.
     let bad = host.request("GET", "api/accounts", &[]);
@@ -410,8 +410,8 @@ fn a_request_with_the_leave_is_otherwise_the_request() {
         assert_eq!((plain.status, &plain.content_type), (with_leave.status, &with_leave.content_type), "{target}");
         assert_eq!(timeless(&plain.body), timeless(&with_leave.body), "{target}");
     }
-    let refused = host.request_over_limit("POST", "/api/snooze", b"[1, 2]");
-    assert_eq!(refused.body, host.request("POST", "/api/snooze", b"[1, 2]").body, "the same bad request");
+    let refused = host.request_over_limit("POST", "/api/command", b"[1, 2]");
+    assert_eq!(refused.body, host.request("POST", "/api/command", b"[1, 2]").body, "the same bad request");
     let bad = host.request_over_limit("GET", "api/accounts", &[]);
     assert_eq!(bad.status, 400, "a target no request line could carry");
 }

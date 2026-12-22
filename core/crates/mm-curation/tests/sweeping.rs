@@ -5,14 +5,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 use mm_curation::cleanup_ports::{
-    Audited, Ids, InboxCopy, LiveError, LiveHeaders, LiveInboxes, LiveSession, NamedCopy, ScannedInbox, SweepTrail,
-    SweptAccount, SweptRows,
+    Audited, Ids, InboxCopy, LiveError, LiveHeaders, LiveInboxes, LiveSession, ScannedInbox, SweepTrail, SweptAccount,
+    SweptRows,
 };
-use mm_curation::ports::{Filing, RuleBook, Stored};
+use mm_curation::ports::{Filing, RuleBook, Stored, Trashed};
 use mm_curation::rulebook::Rules;
 use mm_curation::sweeping::{
     MOVE_BATCH, READ_ONLY, SWEEP_MAX, Sweeps, SweepsParts, move_verified, read_from_headers, read_from_stored,
 };
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::{Failure, Fault, Kind};
 use mm_kernel::seams::{Clock, Moment};
 use serde_json::{Value, json};
@@ -381,16 +382,10 @@ impl Filing for Shared {
     fn trash_now(&self, _: i64) -> Result<bool, Fault> {
         Ok(true)
     }
-    fn trash(&self, _: i64, _: &str) -> Result<Value, Failure> {
-        Ok(Value::Null)
+    fn trash(&self, _: &[MessageCopy], _: &str) -> Result<Trashed, Fault> {
+        unreachable!("a sweep moves mail on a session of its own")
     }
-    fn trash_many(&self, _: &[NamedCopy], _: &str) -> Result<Value, Failure> {
-        Ok(Value::Null)
-    }
-    fn undo_push(&self, _: &Value, _: &str) -> Result<(), Fault> {
-        unreachable!("a sweep puts its ways back on the stack at one write")
-    }
-    fn undo_push_many(&self, entries: &[Value], group: &str) -> Result<(), Fault> {
+    fn undo_push(&self, entries: &[Value], group: &str) -> Result<(), Fault> {
         let ids: Vec<&str> = entries.iter().map(|e| e["message_id"].as_str().unwrap_or_default()).collect();
         self.0.note(format!("undo {group} {ids:?}"));
         self.0.pushed.lock().expect("lock").extend_from_slice(entries);
@@ -461,7 +456,7 @@ fn sweeps(world: &Shared, writes_allowed: bool) -> Sweeps {
 #[test]
 fn a_dry_run_plans_and_moves_nothing() {
     let world = world();
-    let done = sweeps(&world, true).run(Some("all"), true, None).expect("swept");
+    let done = sweeps(&world, true).run(Some("all"), true).expect("swept");
     assert_eq!(
         done,
         json!({"ok": true, "dry_run": true, "generated": "2026-11-02T12:00:00+00:00", "undo_group": null, "results": [{
@@ -490,9 +485,9 @@ fn scanned(world: Shared) -> Shared {
 
 #[test]
 fn a_plan_from_the_stored_inbox_answers_as_one_read_off_the_server_and_asks_no_server() {
-    let live = sweeps(&world(), true).run(Some("all"), true, None).expect("planned");
+    let live = sweeps(&world(), true).run(Some("all"), true).expect("planned");
     let world = scanned(world());
-    let stored = sweeps(&world, true).run(Some("all"), true, None).expect("planned");
+    let stored = sweeps(&world, true).run(Some("all"), true).expect("planned");
     assert_eq!(stored, live);
     // No session, and no turn on the account's gate.
     assert_eq!((*world.0.opened.lock().expect("lock"), world.0.said()), (0, Vec::<String>::new()));
@@ -512,7 +507,7 @@ fn a_stored_plan_holds_back_what_was_stored_as_starred_or_unread() {
         ..copy(4, "deals@loom.example.test", "sale")
     });
     let world = Shared(Arc::new(World { scanned: Some(stored), ..Arc::into_inner(world.0).expect("one") }));
-    let plan = sweeps(&world, true).run(None, true, None).expect("planned");
+    let plan = sweeps(&world, true).run(None, true).expect("planned");
     let said = |field: &str| plan["results"][0][field].clone();
     assert_eq!((said("planned"), said("held_back"), said("senders")), (json!(1), json!(2), json!(1)));
     assert_eq!(
@@ -529,7 +524,7 @@ fn a_stored_plan_takes_the_newest_of_its_junk_up_to_its_cap() {
     let last = 10 + i64::try_from(SWEEP_MAX).expect("small");
     stored.extend((10..=last).map(|uid| copy(uid, "no-reply@alerts.example.test", &format!("alert-{uid}"))));
     let world = Shared(Arc::new(World { scanned: Some(stored), ..Arc::into_inner(world.0).expect("one") }));
-    let plan = sweeps(&world, true).run(None, true, None).expect("planned");
+    let plan = sweeps(&world, true).run(None, true).expect("planned");
     let said = |field: &str| plan["results"][0][field].clone();
     assert_eq!((said("planned"), said("capped")), (json!(SWEEP_MAX), json!(true)));
     // The newest are all alerts: Loom's issue and the oldest alerts wait for the next sweep.
@@ -544,12 +539,12 @@ fn a_sweep_reads_the_server_once_and_moves_what_it_says_now_whatever_was_stored(
     let mut stored = world.0.scanned.clone().expect("scanned");
     stored[2].stored.seen = false;
     let world = Shared(Arc::new(World { scanned: Some(stored), ..Arc::into_inner(world.0).expect("one") }));
-    let plan = sweeps(&world, true).run(None, true, None).expect("planned");
+    let plan = sweeps(&world, true).run(None, true).expect("planned");
     assert_eq!((plan["results"][0]["planned"].clone(), plan["results"][0]["held_back"].clone()), (json!(1), json!(1)));
     // Since then, Loom's issue was starred elsewhere and the alert read: the server says so.
     let starred = vec!["\\Seen".to_owned(), "\\Flagged".to_owned()];
     world.0.inbox.lock().expect("lock").as_mut().expect("closed").flags.insert(2, starred);
-    let done = sweeps(&world, true).run(None, false, None).expect("swept");
+    let done = sweeps(&world, true).run(None, false).expect("swept");
     let said = |field: &str| done["results"][0][field].clone();
     assert_eq!((said("planned"), said("held_back"), said("moved")), (json!(1), json!(1), json!(1)));
     let inbox = world.0.inbox.lock().expect("lock").take().expect("closed");
@@ -565,12 +560,12 @@ fn a_sweep_after_a_plan_from_the_stored_inbox_leaves_the_mail_older_than_it_stor
     let world = scanned(world());
     let stored = world.0.scanned.clone().expect("scanned").split_off(2);
     let world = Shared(Arc::new(World { scanned: Some(stored), ..Arc::into_inner(world.0).expect("one") }));
-    let plan = sweeps(&world, true).run(None, true, None).expect("planned");
+    let plan = sweeps(&world, true).run(None, true).expect("planned");
     assert_eq!(plan["results"][0]["planned"], json!(1));
     // Since then a sale came and was read elsewhere: it goes with the alert. Loom's issue, read junk on the server but
     // older than anything stored, stays.
     more(&world, &[(4, heads("deals@loom.example.test", "sale", true), SEEN)]);
-    let done = sweeps(&world, true).run(None, false, None).expect("swept");
+    let done = sweeps(&world, true).run(None, false).expect("swept");
     let said = |field: &str| done["results"][0][field].clone();
     assert_eq!((said("planned"), said("moved"), said("held_back")), (json!(2), json!(2), json!(0)));
     let inbox = world.0.inbox.lock().expect("lock").take().expect("closed");
@@ -581,9 +576,9 @@ fn a_sweep_after_a_plan_from_the_stored_inbox_leaves_the_mail_older_than_it_stor
 #[test]
 fn a_sweep_after_a_plan_from_an_empty_stored_inbox_moves_nothing() {
     let world = Shared(Arc::new(World { scanned: Some(Vec::new()), ..Arc::into_inner(world().0).expect("one") }));
-    let plan = sweeps(&world, true).run(None, true, None).expect("planned");
+    let plan = sweeps(&world, true).run(None, true).expect("planned");
     assert_eq!(plan["results"][0]["planned"], json!(0));
-    let done = sweeps(&world, true).run(None, false, None).expect("swept");
+    let done = sweeps(&world, true).run(None, false).expect("swept");
     assert_eq!((done["results"][0]["planned"].clone(), done["undo_group"].clone()), (json!(0), Value::Null));
     let inbox = world.0.inbox.lock().expect("lock").take().expect("closed");
     assert_eq!((inbox.moves.len(), inbox.uids_in), (0, [1, 2, 3].into()));
@@ -592,7 +587,7 @@ fn a_sweep_after_a_plan_from_an_empty_stored_inbox_moves_nothing() {
 #[test]
 fn a_sweep_records_what_it_will_trash_moves_it_and_forgets_its_rows() {
     let world = world();
-    let done = sweeps(&world, true).run(None, false, None).expect("swept");
+    let done = sweeps(&world, true).run(None, false).expect("swept");
     assert_eq!((done["results"][0]["moved"].clone(), done["results"][0]["planned"].clone()), (json!(2), json!(2)));
     let inbox = world.0.inbox.lock().expect("lock").take().expect("closed");
     assert_eq!(inbox.moves, [(vec![2, 3], "Trash".to_owned())]);
@@ -611,22 +606,9 @@ fn a_sweep_records_what_it_will_trash_moves_it_and_forgets_its_rows() {
 }
 
 #[test]
-fn each_message_that_went_has_its_way_back_under_the_group_the_request_named() {
-    let world = world();
-    let done = sweeps(&world, true).run(None, false, Some("ug-1")).expect("swept");
-    assert_eq!(done["undo_group"], json!("ug-1"));
-    let undo: Vec<String> = world.0.said().into_iter().filter(|s| s.starts_with("undo")).collect();
-    assert_eq!(undo, ["undo ug-1 [\"<issue@example.test>\", \"<alert@example.test>\"]"]);
-    // A group a request leaves empty is none.
-    let world = self::world();
-    let done = sweeps(&world, true).run(None, false, Some("")).expect("swept");
-    assert_eq!(done["undo_group"], json!("sweep:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
-}
-
-#[test]
 fn a_way_back_is_a_sweep_back_from_trash_to_the_inbox_that_an_accounts_undo_takes_together() {
     let world = world();
-    sweeps(&world, true).run(None, false, Some("ug-1")).expect("swept");
+    sweeps(&world, true).run(None, false).expect("swept");
     let pushed = world.0.pushed.lock().expect("lock").clone();
     assert_eq!(
         pushed[0],
@@ -645,9 +627,9 @@ fn a_straggler_or_a_message_with_no_message_id_has_no_way_back() {
         &[(4, b"From: deals@loom.example.test\r\nSubject: sale\r\nList-Id: <loom>\r\n\r\n".to_vec(), &["\\Seen"])],
     );
     world.0.inbox.lock().expect("lock").as_mut().expect("closed").ignored.insert(3, 2);
-    let plan = sweeps(&world, true).run(None, true, None).expect("planned");
+    let plan = sweeps(&world, true).run(None, true).expect("planned");
     assert_eq!((plan["results"][0]["planned"].clone(), plan["results"][0]["no_undo"].clone()), (json!(3), json!(1)));
-    let done = sweeps(&world, true).run(None, false, None).expect("swept");
+    let done = sweeps(&world, true).run(None, false).expect("swept");
     assert_eq!(
         (
             done["results"][0]["moved"].clone(),
@@ -666,14 +648,14 @@ fn nothing_that_went_leaves_the_stack_alone_and_the_answer_names_no_group() {
     for uid in 1..=3 {
         world.0.inbox.lock().expect("lock").as_mut().expect("closed").flags.insert(uid, vec![]);
     }
-    let done = sweeps(&world, true).run(None, false, None).expect("swept");
+    let done = sweeps(&world, true).run(None, false).expect("swept");
     assert_eq!((done["results"][0]["moved"].clone(), done["undo_group"].clone()), (json!(0), Value::Null));
     assert!(!world.0.said().iter().any(|s| s.starts_with("undo")));
 }
 
 /// What a sweep answered and noted of `world`'s account: (error, moved, undo group), and its undo and forget notes.
 fn stopped(world: &Shared) -> ((Value, Value, Value), Vec<String>) {
-    let done = sweeps(world, true).run(None, false, None).expect("swept");
+    let done = sweeps(world, true).run(None, false).expect("swept");
     let said = (done["results"][0]["error"].clone(), done["results"][0]["moved"].clone(), done["undo_group"].clone());
     let notes = world.0.said().into_iter().filter(|s| s.starts_with("undo") || s.starts_with("forget")).collect();
     (said, notes)
@@ -730,10 +712,10 @@ fn starred_and_unread_junk_stays_where_it_is() {
             (5, heads("no-reply@alerts.example.test", "sign-in", false), &["\\Seen"]),
         ],
     );
-    let plan = sweeps(&world, true).run(None, true, None).expect("planned");
+    let plan = sweeps(&world, true).run(None, true).expect("planned");
     let said = |done: &Value, field: &str| done["results"][0][field].clone();
     assert_eq!((said(&plan, "planned"), said(&plan, "held_back")), (json!(1), json!(3)));
-    let done = sweeps(&world, true).run(None, false, None).expect("swept");
+    let done = sweeps(&world, true).run(None, false).expect("swept");
     assert_eq!((said(&done, "moved"), said(&done, "held_back")), (json!(1), json!(3)));
     let inbox = world.0.inbox.lock().expect("lock").take().expect("closed");
     assert_eq!(inbox.moves, [(vec![5], "Trash".to_owned())]);
@@ -751,9 +733,9 @@ fn a_sweep_moves_the_newest_of_its_junk_up_to_its_cap_and_says_more_is_left() {
         (10..=last).map(|uid| (uid, heads("news@loom.example.test", &format!("issue-{uid}"), true), SEEN)).collect();
     more(&world, &mail);
     let said = |done: &Value, field: &str| done["results"][0][field].clone();
-    let plan = sweeps(&world, true).run(None, true, None).expect("planned");
+    let plan = sweeps(&world, true).run(None, true).expect("planned");
     assert_eq!((said(&plan, "planned"), said(&plan, "capped")), (json!(SWEEP_MAX), json!(true)));
-    let done = sweeps(&world, true).run(None, false, None).expect("swept");
+    let done = sweeps(&world, true).run(None, false).expect("swept");
     assert_eq!((said(&done, "moved"), said(&done, "capped")), (json!(SWEEP_MAX), json!(true)));
     let inbox = world.0.inbox.lock().expect("lock").take().expect("closed");
     assert_eq!(inbox.uids_in, [1, 2, 3, 10].into(), "the oldest wait for the next sweep");
@@ -780,7 +762,7 @@ fn a_plan_names_the_senders_with_the_most_and_the_newest_subjects_of_each_bucket
     .chain([(18, heads("g@loom.example.test", "not read yet", true), &[][..])])
     .collect();
     more(&world, &mail);
-    let plan = sweeps(&world, true).run(None, true, None).expect("planned");
+    let plan = sweeps(&world, true).run(None, true).expect("planned");
     let sender = |who: &str, n: usize| json!({"from_addr": format!("{who}@loom.example.test"), "count": n});
     assert_eq!(
         plan["results"][0]["going"][0],
@@ -796,7 +778,7 @@ fn a_plan_names_the_senders_with_the_most_and_the_newest_subjects_of_each_bucket
 fn a_sweep_moves_to_the_trash_the_server_lists_where_the_accounts_own_isnt() {
     let world = world();
     world.0.inbox.lock().expect("lock").as_mut().expect("open").trash_listed = Some("Deleted Messages".into());
-    sweeps(&world, true).run(None, false, None).expect("swept");
+    sweeps(&world, true).run(None, false).expect("swept");
     let inbox = world.0.inbox.lock().expect("lock").take().expect("closed");
     assert_eq!(inbox.moves, [(vec![2, 3], "Deleted Messages".to_owned())]);
 }
@@ -805,7 +787,7 @@ fn a_sweep_moves_to_the_trash_the_server_lists_where_the_accounts_own_isnt() {
 fn a_sweeps_way_back_looks_for_its_mail_in_the_trash_it_went_to() {
     let world = world();
     world.0.inbox.lock().expect("lock").as_mut().expect("open").trash_listed = Some("Deleted Messages".into());
-    sweeps(&world, true).run(None, false, None).expect("swept");
+    sweeps(&world, true).run(None, false).expect("swept");
     let pushed = world.0.pushed.lock().expect("lock").clone();
     assert_eq!(pushed.len(), 2);
     assert!(pushed.iter().all(|e| e["dest_folder"] == "Deleted Messages"), "{pushed:?}");
@@ -825,20 +807,20 @@ fn a_server_whose_folders_cant_be_read_moves_nothing_and_leaves_the_stack_as_it_
 #[test]
 fn a_read_only_process_only_plans() {
     let world = world();
-    assert_eq!(sweeps(&world, false).run(None, false, None), Err(Failure::Fault(READ_ONLY)));
-    assert!(sweeps(&world, false).run(None, true, None).is_ok());
+    assert_eq!(sweeps(&world, false).run(None, false), Err(Failure::Fault(READ_ONLY)));
+    assert!(sweeps(&world, false).run(None, true).is_ok());
 }
 
 #[test]
 fn an_account_that_isnt_one_is_refused() {
-    let refused = sweeps(&world(), true).run(Some("bea@example.test"), true, None);
+    let refused = sweeps(&world(), true).run(Some("bea@example.test"), true);
     assert!(matches!(refused, Err(Failure::Problem(p)) if p.kind == Kind::Refused && p.said == "unknown account"));
 }
 
 #[test]
 fn a_server_that_cant_be_reached_says_its_class_alone() {
     let world = Shared(Arc::new(World { refuse_open: true, ..World::default() }));
-    let done = sweeps(&world, true).run(Some("ada@example.test"), false, None).expect("swept");
+    let done = sweeps(&world, true).run(Some("ada@example.test"), false).expect("swept");
     assert_eq!(done["results"], json!([{"account": "ada@example.test", "error": "ConnectionRefused", "planned": 0}]));
     assert_eq!(done["undo_group"], Value::Null);
 }

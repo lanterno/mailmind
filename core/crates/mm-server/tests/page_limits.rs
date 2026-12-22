@@ -16,7 +16,6 @@ fn each_limit_is_named_once_in_the_order_the_page_reads_them() {
 #[test]
 fn a_limit_is_the_constant_its_use_case_enforces() {
     let limit = |name: &str| page_limits::limits().iter().find(|(n, _)| *n == name).map(|(_, value)| *value);
-    assert_eq!(limit("bulk_rows"), Some(mm_mailbox::filing::BULK_MAX as u64));
     assert_eq!(limit("attach_bytes"), Some(25 << 20));
     assert_eq!(limit("undo_send_shortest"), Some(5));
     assert_eq!(limit("undo_send_longest"), Some(60));

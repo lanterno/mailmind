@@ -6,20 +6,20 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use mm_curation::cleaning::{
-    Asked, BATCH_MAX, BATCH_SWEEP_CAP, Cleaning, CleaningParts, SWEEP_CAP, Tally, in_date, plan_from, reversible,
-    sender_named, senders_named, tally, within_batch, within_cap,
+    Asked, BATCH_MAX, BATCH_SWEEP_CAP, Cleaning, CleaningParts, SWEEP_CAP, in_date, plan_from, reversible,
+    sender_named, senders_named, within_batch, within_cap,
 };
 use mm_curation::cleanup_ports::{
-    Audited, CleanupMail, ConfirmTokens, Ids, ListHeaders, NamedCopy, SafeHttp, StoredWay, SweepTrail, SystemSend,
-    Target, UnsubRow,
+    Audited, CleanupMail, ConfirmTokens, Ids, ListHeaders, SafeHttp, StoredWay, SweepTrail, SystemSend, UnsubRow,
 };
-use mm_curation::ports::{Classified, Filing, InboxSender, NoisySender, Reclassified, RuleBook, SenderMail};
+use mm_curation::ports::{Classified, Filing, InboxSender, NoisySender, Reclassified, RuleBook, SenderMail, Trashed};
 use mm_curation::rulebook::Rules;
 use mm_curation::unsubscribe::{
     self, Attempt, Logged, Mailto, UnsubWay, Unsubscribing, UnsubscribingParts, after_mailto, after_one_click,
     attempt_key, list_unsub, mail_date, mailto_message, mailto_of, not_tried, parse_list_unsub, preview, preview_said,
     repeat_of, said, without_sending,
 };
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::{Failure, Fault, NOT_YET, READ_ONLY};
 use mm_kernel::seams::{Clock, Moment};
 use serde_json::{Value, json};
@@ -94,22 +94,6 @@ fn the_sweep_takes_up_to_the_cap_and_says_when_it_left_some() {
         let (taken, hit) = within_cap((0..read).collect::<Vec<_>>());
         assert_eq!((taken.len(), hit), (kept, capped), "{read}");
     }
-}
-
-#[test]
-fn each_answer_counts_once_and_a_queued_one_counts_as_swept() {
-    let got = tally([
-        json!({"ok": true}),
-        json!({"ok": true, "status": "waiting"}),
-        json!({"ok": true, "status": "queued"}),
-        json!({"status": "queued"}),
-        json!({"ok": false}),
-        json!({}),
-        Value::Null,
-    ]);
-    assert_eq!(got, Tally { moved: 2, queued: 2, failed: 3 });
-    assert_eq!(Tally { moved: 2, queued: 3, failed: 4 }.swept(), 5);
-    assert_eq!(tally([]), Tally::default());
 }
 
 #[test]
@@ -332,7 +316,10 @@ struct World {
     kept: Option<(String, Vec<String>)>,
     heard: Option<Vec<u8>>,
     logged: Mutex<HashMap<String, Logged>>,
-    targets: Vec<Target>,
+    targets: Vec<MessageCopy>,
+    /// The copies, by their message's key, filing leaves to the worker, and those it won't take.
+    left: Vec<i64>,
+    refused: Vec<i64>,
     rules: Mutex<Rules>,
     can_send: bool,
     said: Mutex<Vec<String>>,
@@ -363,7 +350,7 @@ impl CleanupMail for World {
     fn counts(&self, _: &str) -> Result<(i64, i64), Fault> {
         Ok((i64::try_from(self.targets.len()).unwrap_or(0), 1))
     }
-    fn sweep_targets(&self, _: &str, limit: usize) -> Result<Vec<Target>, Fault> {
+    fn sweep_targets(&self, _: &str, limit: usize) -> Result<Vec<MessageCopy>, Fault> {
         Ok(self.targets.iter().take(limit).cloned().collect())
     }
     fn unsub_stored(&self, _: &str) -> Result<StoredWay, Fault> {
@@ -468,21 +455,17 @@ impl Filing for World {
     fn trash_now(&self, _: i64) -> Result<bool, Fault> {
         Ok(true)
     }
-    fn trash(&self, pk: i64, group: &str) -> Result<Value, Failure> {
-        self.note(format!("trash {pk} {group}"));
-        Ok(json!({"ok": true}))
+    fn trash(&self, copies: &[MessageCopy], group: &str) -> Result<Trashed, Fault> {
+        self.note(format!("trash {:?} {group}", copies.iter().map(|copy| copy.key.0).collect::<Vec<_>>()));
+        let (refused, taken): (Vec<_>, Vec<_>) =
+            copies.iter().cloned().partition(|copy| self.refused.contains(&copy.key.0));
+        let queued = taken.iter().filter(|copy| self.left.contains(&copy.key.0)).count();
+        Ok(Trashed { taken, queued, failed: refused.len() })
     }
-    fn landed(&self) {
-        self.note("landed".into());
-    }
-    fn trash_many(&self, rows: &[NamedCopy], group: &str) -> Result<Value, Failure> {
-        self.note(format!("trash many {} {group}", rows.len()));
-        let filed: Vec<Value> =
-            rows.iter().map(|(key, folder, uid)| json!({"key": key, "folder": folder, "uid": uid})).collect();
-        Ok(json!({"count": rows.len(), "failed": 0, "queued": 0, "filed": filed}))
-    }
-    fn undo_push(&self, entry: &Value, group: &str) -> Result<(), Fault> {
-        self.note(format!("undo {} {} {group}", entry["kind"], entry["token"]));
+    fn undo_push(&self, entries: &[Value], group: &str) -> Result<(), Fault> {
+        for entry in entries {
+            self.note(format!("undo {} {} {group}", entry["kind"], entry["token"]));
+        }
         Ok(())
     }
     fn stats_changed(&self) {}
@@ -589,16 +572,9 @@ fn a_newest_message_offering_no_way_is_taken_at_its_word_over_what_was_kept() {
     assert_eq!(world.said(), [format!("keep {LOOM} none [\"{ADA}\"]")]);
 }
 
-fn target(pk: i64) -> Target {
-    Target {
-        pk,
-        key: Some(pk + 100),
-        uid: Some(pk),
-        account: ADA.into(),
-        folder: "INBOX".into(),
-        subject: None,
-        seen: Some(0),
-    }
+/// The sender's INBOX copy of message `key`.
+fn target(key: i64) -> MessageCopy {
+    MessageCopy::new(key, "INBOX", key + 10)
 }
 
 fn confirmed(world: &Arc<World>) -> Asked {
@@ -644,10 +620,7 @@ fn a_cleanup_blocks_sweeps_then_unsubscribes_and_a_repeat_fires_nothing() {
             format!("keep {LOOM} one-click [\"{ADA}\"]"),
             "rules changed".into(),
             format!("undo \"unblock\" \"{LOOM}\" {group}"),
-            format!("trash 9 {group}"),
-            format!("trash 4 {group}"),
-            // Once for the sweep, which trashed each telling no one.
-            "landed".into(),
+            format!("trash [9, 4] {group}"),
             "post https://loom.example.test/u/ada-218".into(),
             "latch unsubscribed_oneclick".into(),
             format!("cleaned up {LOOM} 2 unsubscribed_oneclick"),
@@ -657,6 +630,19 @@ fn a_cleanup_blocks_sweeps_then_unsubscribes_and_a_repeat_fires_nothing() {
     let again = cleaning(&world).execute(&asked).expect("again");
     assert_eq!(again["status"], json!("unsubscribed_oneclick"));
     assert_eq!(world.said().iter().filter(|s| s.starts_with("post ")).count(), 1, "a repeat never fires again");
+}
+
+#[test]
+fn a_copy_left_to_the_worker_counts_as_swept_and_one_filing_wont_take_as_failed() {
+    let world = Arc::new(World {
+        targets: vec![target(9), target(4), target(7)],
+        left: vec![4],
+        refused: vec![7],
+        ..World::default()
+    });
+    let asked = Asked { from_addr: Some(LOOM.into()), ..Asked::default() };
+    let done = cleaning(&world).execute(&asked).expect("cleaned up");
+    assert_eq!((&done["swept"], &done["sweep_queued"], &done["sweep_failed"]), (&json!(2), &json!(1), &json!(1)));
 }
 
 #[test]
@@ -702,7 +688,7 @@ fn a_read_only_process_refuses_a_cleanup_before_it_blocks_moves_or_sends_anythin
     });
     assert_eq!(read_only.execute(&asked), Err(READ_ONLY.into()));
     let senders = vec![LOOM.to_owned()];
-    assert_eq!(read_only.batch_execute(Some(&senders), Some("cleanup:batch")), Err(READ_ONLY.into()));
+    assert_eq!(read_only.batch_execute(Some(&senders)), Err(READ_ONLY.into()));
     assert_eq!(world.said(), Vec::<String>::new(), "no rule, no undo, no trash, no unsubscribe and no record");
 }
 
@@ -710,14 +696,14 @@ fn a_read_only_process_refuses_a_cleanup_before_it_blocks_moves_or_sends_anythin
 fn a_batch_blocks_each_sender_and_trashes_every_copy_under_one_group() {
     let world = Arc::new(World { targets: vec![target(9), target(4)], ..World::default() });
     let senders = vec![LOOM.to_owned(), "deals@spindle.example.test".to_owned()];
-    let done = cleaning(&world).batch_execute(Some(&senders), Some("cleanup:batch")).expect("batch");
+    let done = cleaning(&world).batch_execute(Some(&senders)).expect("batch");
     assert_eq!(done["blocked"], json!(senders));
     // Both senders' lists hold the same two copies here: each is trashed once, and counts for the later sender.
     assert_eq!(done["swept"], json!(2));
     let said = world.said();
     assert_eq!(said.iter().filter(|s| s.starts_with("undo \"unblock\"")).count(), 2);
-    assert!(said.contains(&"trash many 2 cleanup:batch".to_owned()));
-    assert!(!said.contains(&"landed".to_owned()), "filing marked rows tells of them itself");
+    assert_eq!(done["undo_group"], json!("cleanup:00000000000000000000000000000000"));
+    assert!(said.contains(&"trash [9, 4] cleanup:00000000000000000000000000000000".to_owned()));
     assert!(said.contains(&format!("cleaned up {LOOM} 0 skipped")));
     assert!(said.contains(&"cleaned up deals@spindle.example.test 2 skipped".to_owned()));
 }

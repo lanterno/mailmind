@@ -29,6 +29,7 @@ use mm_assistant::screening::Screening;
 use mm_assistant::sender_digest::{RECENT, SenderDigest};
 use mm_assistant::status::Status;
 use mm_assistant::thread_digest::{Asked, ThreadDigest};
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::{Failure, Fault, Kind};
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::zone::Utc;
@@ -514,8 +515,8 @@ impl PlanSearch for Reaches {
             return Ok(None);
         }
         let n = if filter.contains("nothing") { 0 } else { 3 };
-        let messages: Vec<(i64, String)> = (1..=n).map(|k| (k * 10, "INBOX".to_owned())).collect();
-        let sample = messages.iter().take(sample).map(|(k, _)| json!({"key": k})).collect();
+        let messages: Vec<MessageCopy> = (1..=n).map(|k| MessageCopy::new(k * 10, "INBOX", k)).collect();
+        let sample = messages.iter().take(sample).map(|copy| json!({"key": copy.key})).collect();
         let matched = if filter.contains("everything") { 100 } else { n };
         Ok(Some(Reached { count: n.min(cap) + i64::from(filter.contains("many")) * 600, messages, sample, matched }))
     }

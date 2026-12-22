@@ -3,10 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use mm_mailbox::command::{
-    self, Command, Message, Outcome, Target, idempotency_key, is_first_try, names_a_request, of_try, same_epoch,
-    takes_a_move,
-};
+use mm_mailbox::command::{self, Command, Message, Outcome, Target, idempotency_key, of_try, same_epoch, takes_a_move};
 use mm_mailbox::destination::{Destination, MoveStrategy, Provider, Way, choose, known_without_server, resolve};
 use serde_json::{Value, json};
 
@@ -39,6 +36,7 @@ fn row() -> Command {
         state: "error".into(),
         attempts: 3,
         next_attempt_at: 0,
+        silent_until: 0,
         applied: false,
         begun: false,
         outcome: json!({}),
@@ -75,20 +73,7 @@ fn an_epoch_either_side_doesnt_say_counts_as_the_same() {
     assert!(!same_epoch(Some(7), Some(9)));
 }
 
-#[test]
-fn a_try_is_a_first_unless_an_earlier_one_may_have_reached_the_server() {
-    assert!(is_first_try(true, true));
-    assert!(is_first_try(false, false));
-    assert!(!is_first_try(false, true));
-}
-
 // -- accepting a move --
-
-#[test]
-fn a_clients_id_names_its_request_and_anything_else_makes_it_its_own() {
-    assert!(names_a_request(Some("m1")) && names_a_request(Some(&"x".repeat(128))));
-    assert!(!names_a_request(Some("")) && !names_a_request(Some(&"x".repeat(129))) && !names_a_request(None));
-}
 
 #[test]
 fn a_key_goes_by_the_message_id_and_else_the_row() {

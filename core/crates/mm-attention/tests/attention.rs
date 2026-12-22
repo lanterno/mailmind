@@ -3,7 +3,7 @@
 use mm_attention::followups::{self, FollowUp, dismissed, pinned, unpinning_ends, waiting_item};
 use mm_attention::ports::{Copy, WaitingRow};
 use mm_attention::snoozing::{
-    PRESETS, Restoration, Until, copy_named, in_window, preset_wakes, restorations, wake_time,
+    PRESETS, Restoration, Wakes, copy_named, in_window, preset_wakes, restorations, wake_time,
 };
 use mm_attention::tasks::{one_line, read_date};
 use mm_kernel::seams::Moment;
@@ -28,7 +28,7 @@ fn berlin() -> Rule {
 #[test]
 fn presets_from_monday_noon() {
     let now = moment(at(2026, 11, 2, 12, 0));
-    let woke = |preset| wake_time(Some(preset), None, now, &Utc);
+    let woke = |preset| wake_time(Wakes::Preset(preset), now, &Utc);
     assert_eq!(woke("later_today"), Some(at(2026, 11, 2, 15, 0)));
     assert_eq!(woke("tomorrow"), Some(at(2026, 11, 3, 8, 0)));
     assert_eq!(woke("weekend"), Some(at(2026, 11, 7, 8, 0)));
@@ -42,7 +42,7 @@ fn each_presets_wake_is_said_in_the_menus_order_as_a_snooze_works_it_out() {
     let wakes = preset_wakes(now, &Utc);
     assert_eq!(wakes.iter().map(|(preset, _)| *preset).collect::<Vec<_>>(), PRESETS);
     for (preset, until) in &wakes {
-        assert_eq!(Some(*until), wake_time(Some(preset), None, now, &Utc), "{preset}");
+        assert_eq!(Some(*until), wake_time(Wakes::Preset(preset), now, &Utc), "{preset}");
     }
     assert_eq!(wakes[0], ("later_today", at(2026, 11, 3, 8, 0)), "past nine at night, later today says the morning");
     let in_berlin = preset_wakes(moment(at(2026, 11, 2, 12, 0)), &berlin());
@@ -52,14 +52,14 @@ fn each_presets_wake_is_said_in_the_menus_order_as_a_snooze_works_it_out() {
 #[test]
 fn later_today_past_midnight_is_tomorrow_morning() {
     let now = moment(at(2026, 11, 2, 22, 30));
-    assert_eq!(wake_time(Some("later_today"), None, now, &Utc), Some(at(2026, 11, 3, 8, 0)));
+    assert_eq!(wake_time(Wakes::Preset("later_today"), now, &Utc), Some(at(2026, 11, 3, 8, 0)));
 }
 
 #[test]
 fn on_a_saturday_the_weekend_is_the_next_one() {
     let now = moment(at(2026, 11, 7, 10, 0));
-    assert_eq!(wake_time(Some("weekend"), None, now, &Utc), Some(at(2026, 11, 14, 8, 0)));
-    assert_eq!(wake_time(Some("next_week"), None, now, &Utc), Some(at(2026, 11, 9, 8, 0)));
+    assert_eq!(wake_time(Wakes::Preset("weekend"), now, &Utc), Some(at(2026, 11, 14, 8, 0)));
+    assert_eq!(wake_time(Wakes::Preset("next_week"), now, &Utc), Some(at(2026, 11, 9, 8, 0)));
 }
 
 #[test]
@@ -68,24 +68,24 @@ fn tomorrow_at_eight_is_eight_on_the_wall_after_the_clocks_go_back() {
     let now = moment(at(2026, 10, 24, 10, 0));
     let zone = berlin();
     assert_eq!(zone.offset_at(at(2026, 10, 25, 7, 0)), 3600);
-    assert_eq!(wake_time(Some("tomorrow"), None, now, &zone), Some(at(2026, 10, 25, 7, 0)));
+    assert_eq!(wake_time(Wakes::Preset("tomorrow"), now, &zone), Some(at(2026, 10, 25, 7, 0)));
 }
 
 #[test]
 fn a_time_picked_lies_ahead_and_within_a_year() {
     let now = at(2026, 11, 2, 12, 0);
-    let wake = |until: Until| wake_time(None, Some(&until), moment(now), &Utc);
-    assert_eq!(wake(Until::Seconds(now + 3600)), Some(now + 3600));
-    assert_eq!(wake(Until::Seconds(now)), None);
-    assert_eq!(wake(Until::Seconds(now + 366 * 86_400)), Some(now + 366 * 86_400));
-    assert_eq!(wake(Until::Seconds(now + 366 * 86_400 + 1)), None);
+    let wake = |at| wake_time(Wakes::At(at), moment(now), &Utc);
+    assert_eq!(wake(now + 3600), Some(now + 3600));
+    assert_eq!(wake(now), None);
+    assert_eq!(wake(now + 366 * 86_400), Some(now + 366 * 86_400));
+    assert_eq!(wake(now + 366 * 86_400 + 1), None);
     assert!(in_window(now + 1, now as f64) && !in_window(now, now as f64));
 }
 
 #[test]
 fn a_time_in_text_reads_as_a_number_or_an_iso_time() {
     let now = at(2026, 11, 2, 12, 0);
-    let wake = |text: &str| wake_time(None, Some(&Until::Text(text.to_owned())), moment(now), &Utc);
+    let wake = |text: &str| wake_time(Wakes::Written(text), moment(now), &Utc);
     assert_eq!(wake("2026-11-03T09:30:00+00:00"), Some(at(2026, 11, 3, 9, 30)));
     assert_eq!(wake("2026-11-03T09:30:00+01:00"), Some(at(2026, 11, 3, 8, 30)));
     assert_eq!(wake(&format!(" {} ", now + 60)), Some(now + 60));
@@ -93,14 +93,14 @@ fn a_time_in_text_reads_as_a_number_or_an_iso_time() {
     assert_eq!(wake("soon"), None);
     assert_eq!(wake("2027-12-01T00:00:00+00:00"), None);
     assert_eq!(wake("99999999999999999999999"), None);
-    assert_eq!(wake_time(None, None, moment(now), &Utc), None);
+    assert_eq!(wake(""), None);
 }
 
 #[test]
 fn a_time_with_no_zone_is_the_persons_wall_clock() {
     let now = at(2026, 11, 2, 12, 0);
-    let until = Until::Text("2026-11-03T09:30:00".to_owned());
-    assert_eq!(wake_time(None, Some(&until), moment(now), &berlin()), Some(at(2026, 11, 3, 8, 30)));
+    let asked = Wakes::Written("2026-11-03T09:30:00");
+    assert_eq!(wake_time(asked, moment(now), &berlin()), Some(at(2026, 11, 3, 8, 30)));
 }
 
 // ── tasks ────────────────────────────────────────────────────────────────

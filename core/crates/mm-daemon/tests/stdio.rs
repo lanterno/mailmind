@@ -6,6 +6,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use mm_fixtures::FIXTURE_KEY_HEX;
+use serde_json::json;
 
 fn fixture(dir: &tempfile::TempDir) -> std::path::PathBuf {
     let path = dir.path().join("mail.db");
@@ -36,20 +37,21 @@ fn run(database: &std::path::Path, key: Option<&str>, input: &str) -> (Vec<serde
 }
 
 const SCRIPT: &str = concat!(
-    r#"{"id":1,"method":"open_list","params":{"query":{"accounts":["work@example.test","home@example.test","club@example.test"],"folder":"INBOX"}}}"#,
+    r#"{"id":1,"method":"open_list","params":{"list":{"kind":"inboxes"},"shown":{"first":0,"count":20}}}"#,
     "\n",
-    r#"{"id":2,"method":"set_visible","params":{"view":1,"first":0,"count":20}}"#,
+    r#"{"id":2,"method":"show_rows","params":{"view":1,"shown":{"first":120,"count":20}}}"#,
     "\n",
 );
 
 #[test]
-fn a_script_gets_every_batch_it_asked_for_before_the_daemon_exits() {
+fn a_script_gets_a_line_for_each_it_sent_before_the_daemon_exits() {
     let dir = tempfile::tempdir().unwrap();
     let (lines, _, ok) = run(&fixture(&dir), Some(FIXTURE_KEY_HEX), SCRIPT);
     assert!(ok);
-    assert_eq!(lines[0]["outcome"], serde_json::json!({"kind": "opened", "view": 1, "total": 200}));
-    let batch = lines.iter().find(|l| l["kind"] == "batch").expect("no batch before exit");
-    assert_eq!(batch["batch"]["held_count"], 100);
+    assert_eq!(lines.len(), 2);
+    assert_eq!((&lines[0]["id"], &lines[0]["kind"], &lines[0]["view"]), (&json!(1), &json!("opened"), &json!(1)));
+    assert_eq!((&lines[0]["batch"]["total"], &lines[0]["batch"]["held_count"]), (&json!(200), &json!(100)));
+    assert_eq!((&lines[1]["id"], &lines[1]["batch"]["ranges"][0]["first"]), (&json!(2), &json!(100)));
 }
 
 #[test]

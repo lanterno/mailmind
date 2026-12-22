@@ -88,15 +88,23 @@ fn it_runs_sqlcipher() {
 }
 
 #[test]
-fn a_list_merges_its_accounts_newest_first_and_leaves_out_other_folders() {
+fn a_folder_is_listed_newest_first_of_every_account_or_of_one_without_other_folders() {
     let store = store();
-    let accounts = vec!["a@example.test".to_owned(), "b@example.test".to_owned()];
-    let order = store.list_order(&accounts, "INBOX").unwrap();
-    let subjects: Vec<_> =
-        store.rows(&order).unwrap().into_iter().map(|r| r.unwrap()["subject"].as_str().unwrap().to_owned()).collect();
-    assert_eq!(subjects, ["Subject 2", "Subject 1", "Subject 1"]);
-    let dates: Vec<_> = store.rows(&order).unwrap().into_iter().map(|r| r.unwrap()["ts"].as_i64().unwrap()).collect();
-    assert_eq!(dates, [300, 200, 100]);
+    let listed = |account: Option<&str>| -> Vec<(String, i64)> {
+        let rows = store.rows(&store.list_order(account, "INBOX").unwrap()).unwrap();
+        rows.into_iter()
+            .map(|row| {
+                let row = row.unwrap();
+                (row["account"].as_str().unwrap().to_owned(), row["ts"].as_i64().unwrap())
+            })
+            .collect()
+    };
+    let said =
+        |rows: &[(&str, i64)]| -> Vec<(String, i64)> { rows.iter().map(|(a, t)| ((*a).to_owned(), *t)).collect() };
+    let every = [("c@example.test", 500), ("a@example.test", 300), ("b@example.test", 200), ("a@example.test", 100)];
+    assert_eq!(listed(None), said(&every));
+    assert_eq!(listed(Some("a@example.test")), said(&[("a@example.test", 300), ("a@example.test", 100)]));
+    assert!(listed(Some("nobody@example.test")).is_empty());
 }
 
 #[test]
@@ -108,19 +116,18 @@ fn a_message_being_removed_is_not_listed() {
     store
         .add_messages([message("a@example.test", "INBOX", 1, 100), message("a@example.test", "INBOX", 2, 200)])
         .unwrap();
-    let all = vec!["a@example.test".to_owned()];
-    assert_eq!(store.list_order(&all, "INBOX").unwrap().len(), 2);
+    assert_eq!(store.list_order(None, "INBOX").unwrap().len(), 2);
     // Another connection marks one, as an undoable move does.
     let other = rusqlite::Connection::open(&path).unwrap();
     other.execute_batch(&format!("PRAGMA key = \"x'{}'\";", "42".repeat(32))).unwrap();
     other.execute("UPDATE messages SET pending_removal = 1 WHERE uid = 2", []).unwrap();
-    assert_eq!(store.list_order(&all, "INBOX").unwrap().len(), 1);
+    assert_eq!(store.list_order(None, "INBOX").unwrap().len(), 1);
 }
 
 #[test]
 fn rows_come_in_the_order_asked_and_a_gone_row_is_none() {
     let store = store();
-    let order = store.list_order(&["a@example.test".to_owned()], "INBOX").unwrap();
+    let order = store.list_order(Some("a@example.test"), "INBOX").unwrap();
     let mut asked = order.clone();
     asked.reverse();
     asked.push(9_999);
@@ -133,7 +140,7 @@ fn rows_come_in_the_order_asked_and_a_gone_row_is_none() {
 #[test]
 fn every_row_carries_its_durable_key() {
     let store = store();
-    let order = store.list_order(&["a@example.test".to_owned(), "b@example.test".to_owned()], "INBOX").unwrap();
+    let order = store.list_order(None, "INBOX").unwrap();
     let keys: Vec<_> =
         store.rows(&order).unwrap().into_iter().map(|r| r.unwrap()["message_key"].as_i64().unwrap()).collect();
     let mut unique = keys.clone();
@@ -167,7 +174,7 @@ fn a_row_carries_the_copy_it_is_and_the_verdict_on_it_as_a_folders_list_reads_th
                SELECT message_key, 'Asks about Monday', 4, 'action-needed', 'Reply' FROM messages WHERE uid = 2;",
         )
         .unwrap();
-    let order = store.list_order(&["a@example.test".to_owned()], "INBOX").unwrap();
+    let order = store.list_order(Some("a@example.test"), "INBOX").unwrap();
     let rows = store.rows(&order).unwrap();
     let (newest, oldest) = (rows[0].as_ref().unwrap(), rows[1].as_ref().unwrap());
     for (column, value) in [
@@ -192,7 +199,7 @@ fn a_fixture_made_before_its_tables_held_verdicts_reads_as_having_none() {
     let dir = tempfile::tempdir().unwrap();
     let (store, other) = on_disk(&dir);
     other.execute_batch("DROP TABLE assessments").unwrap();
-    let order = store.list_order(&["a@example.test".to_owned()], "INBOX").unwrap();
+    let order = store.list_order(Some("a@example.test"), "INBOX").unwrap();
     let rows = store.rows(&order).unwrap();
     assert_eq!(rows.len(), 2);
     for row in rows.iter().map(|r| r.as_ref().unwrap()) {
@@ -213,10 +220,11 @@ fn a_key_is_64_hex_digits_and_never_prints() {
 #[test]
 fn a_list_is_read_in_its_order_and_never_sorted() {
     let store = store();
-    let accounts = vec!["a@example.test".to_owned(), "b@example.test".to_owned()];
-    let plan = store.list_order_plan(&accounts, "INBOX").unwrap();
-    assert!(plan[0].contains("USING INDEX idx_msg_listed"), "{plan:?}");
-    assert!(!plan.iter().any(|step| step.contains("TEMP B-TREE")), "{plan:?}");
+    for (account, index) in [(None, "idx_msg_listed"), (Some("a@example.test"), "idx_msg_acct_folder")] {
+        let plan = store.list_order_plan(account, "INBOX").unwrap();
+        assert!(plan[0].contains(&format!("INDEX {index}")), "{account:?}: {plan:?}");
+        assert!(!plan.iter().any(|step| step.contains("TEMP B-TREE")), "{account:?}: {plan:?}");
+    }
 }
 
 #[test]

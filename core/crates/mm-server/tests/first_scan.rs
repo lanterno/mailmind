@@ -24,9 +24,9 @@ use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use futures_core::Stream;
+use mm_app::{FolderSync, MailList, OpenList, OpenedList, RowsShown};
 use mm_kernel::seams::{Clock, Keychain, KeychainProblem, Moment, Outside, Secret, Tripped};
 use mm_mailbox::gates::{Priority, Wait, on_gate};
-use mm_mailbox::lists::Paging;
 use mm_server::environment::{Environment, Settings};
 use mm_server::events::TabStream;
 use mm_server::workers::{OLDER_MAIL, Workers};
@@ -498,6 +498,13 @@ impl World {
             .unwrap()
     }
 
+    /// The account's INBOX opened as a shell opens it, a message a row.
+    fn inbox(&self, email: &str) -> OpenedList {
+        let list = MailList::Folder { account: email.into(), folder: "INBOX".into(), grouped: false, only: None };
+        let shown = RowsShown { first: 0, count: 50 };
+        self.app.views.open(&self.app, OpenList { list, keep: None, shown }).unwrap()
+    }
+
     /// The account's sync as the digest says it, which the page and the Mac app's status read.
     fn said(&self, email: &str) -> Value {
         self.app.reading.digest.answer().unwrap()["status"][email].clone()
@@ -856,8 +863,7 @@ fn an_inbox_opened_during_its_first_sync_joins_it_and_a_message_opens_meanwhile(
     std::thread::scope(|scope| {
         let round = scope.spawn(|| w.app.syncing.sync_once());
         until(|| w.imap.sent(ADA, "UID FETCH ").len() == 1);
-        let page = Paging { offset: 0, limit: 50, grouped: false };
-        let opened = scope.spawn(move || w.app.reading.lists.messages_in(Some(ADA), "INBOX", page).unwrap());
+        let opened = scope.spawn(|| w.inbox(ADA));
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(w.imap.sent(ADA, "UID SEARCH").len(), 1, "the open read the Inbox a second time");
         assert!(!w.app.gates.held(ADA));
@@ -865,8 +871,7 @@ fn an_inbox_opened_during_its_first_sync_joins_it_and_a_message_opens_meanwhile(
         w.imap.let_go(ADA);
         round.join().unwrap();
         let listed = opened.join().unwrap();
-        assert_eq!(listed["items"].as_array().unwrap().len(), 3);
-        assert!(listed.get("syncing").is_none(), "{listed}");
+        assert_eq!((listed.batch.total, listed.sync), (3, FolderSync::Done));
     });
 }
 
@@ -879,8 +884,7 @@ fn a_process_that_only_reads_reads_a_first_scans_older_mail_too_and_says_how_far
     let w = world_as(imap, &[ADA], "read-only");
     let workers = Workers::start(&w.app, true, 0, 0);
     // Nothing syncs in the background: opening the Inbox reads it first.
-    let page = Paging { offset: 0, limit: 50, grouped: false };
-    w.app.reading.lists.messages_in(Some(ADA), "INBOX", page).unwrap();
+    w.inbox(ADA);
     until(|| w.said(ADA)["health"] == "ok");
     assert_eq!(w.stored(ADA), range(701, 1200));
     let said = w.said(ADA);
@@ -1028,9 +1032,7 @@ fn an_inbox_opened_during_a_first_sync_that_fails_in_a_way_that_may_pass_says_it
     // The account is read afresh, as after it was removed and added again: no scan of its Inbox has begun.
     database(w.home.path()).write(|c| c.execute("DELETE FROM sync_state WHERE account=?", [ADA])).unwrap();
     w.imap.unavailable(ADA, true);
-    let page = Paging { offset: 0, limit: 50, grouped: false };
-    let listed = w.app.reading.lists.messages_in(Some(ADA), "INBOX", page).unwrap();
-    assert_eq!(listed["sync_failed"], true, "{listed}");
+    assert_eq!(w.inbox(ADA).sync, FolderSync::Failed);
     // The account still shows as it did: a failure that may pass shows once the next fails too.
     assert_eq!(w.said(ADA)["health"], "ok");
 }

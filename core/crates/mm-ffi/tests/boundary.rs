@@ -12,7 +12,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
 use std::thread;
 
-use mailmind_core::{CoreHome, CoreHost, HostProblem, NotOpenedKind, Session};
+use mailmind_core::{CoreAnswer, CoreHome, CoreHost, HostProblem, NotOpenedKind, Session};
+use mm_app::{Command, FilingVerb, FolderSync, MailList, MessageCopy, RowsShown};
 
 /// A key made for the tests: it guards only fictional mail.
 const KEY: &str = "1f2e3d4c5b6a79889786a5b4c3d2e1f01f2e3d4c5b6a79889786a5b4c3d2e1f0";
@@ -92,7 +93,7 @@ fn a_request_that_doesnt_read_is_refused_with_a_4xx() {
         assert!(refused, "{method:?} {}: {got}", shown(target));
     }
     // Bytes that aren't UTF-8 in a query name an account no one has, which lists nothing: answered, not failed on.
-    status(&host, "GET", "/api/messages?account=%ff%fe&folder=%c0", b"");
+    status(&host, "GET", "/api/thread?account=%ff%fe&thread_id=%c0", b"");
     host.close();
 }
 
@@ -111,6 +112,43 @@ fn a_body_that_isnt_what_the_route_reads_is_refused_with_a_4xx() {
     host.close();
 }
 
+/// What a call of the contract's was refused with, which must be a route's answer.
+fn refused<T: std::fmt::Debug>(asked: Result<T, HostProblem>) -> CoreAnswer {
+    match asked {
+        Err(HostProblem::Refused { answer }) => answer,
+        other => panic!("not refused by its route: {other:?}"),
+    }
+}
+
+const SHOWN: RowsShown = RowsShown { first: 0, count: 20 };
+
+fn inboxes() -> MailList {
+    MailList::Inboxes { grouped: true, only: None }
+}
+
+#[test]
+fn a_call_of_the_contracts_is_answered_in_its_types_and_a_refusal_is_its_routes_document() {
+    let folder = Folder::new("contract");
+    let host = opened(&folder);
+    let list = host.open_list(inboxes(), None, SHOWN).expect("a list with no account in it");
+    assert_eq!((list.batch.total, list.sync), (0, FolderSync::Done));
+    assert_eq!(host.show_rows(list.view, SHOWN).expect("shown").batch, None);
+    assert_eq!(host.hear_change(list.view, None).expect("heard").batch, None);
+    host.close_view(list.view).expect("closed");
+    let gone = refused(host.show_rows(list.view, SHOWN));
+    assert_eq!((gone.status, gone.content_type.as_str()), (404, "application/problem+json"));
+    let said: serde_json::Value = serde_json::from_slice(&gone.body).expect("a problem document");
+    assert_eq!(said["detail"], "This list is no longer open.");
+    let rows = vec![MessageCopy::new(1, "INBOX", 1).into()];
+    assert_eq!(refused(host.run(Command::File { verb: FilingVerb::Archive, rows })).status, 404);
+    let nothing: serde_json::Value =
+        serde_json::from_slice(&refused(host.run(Command::Undo { group: None })).body).expect("a problem document");
+    assert_eq!(nothing["empty"], true, "nothing to undo");
+    let nobody = host.find_row("ada@example.test".into(), "INBOX".into(), Some(1), None);
+    assert_eq!(refused(nobody).status, 404);
+    host.close();
+}
+
 #[test]
 fn after_close_every_call_is_answered_and_closing_again_does_nothing() {
     let folder = Folder::new("closed");
@@ -123,8 +161,10 @@ fn after_close_every_call_is_answered_and_closing_again_does_nothing() {
     );
     host.woke();
     assert!(matches!(host.subscribe(Arc::new(Deaf)), Err(HostProblem::Refused { .. })), "no stream after close");
+    assert_eq!(refused(host.open_list(inboxes(), None, SHOWN)).status, 503);
+    assert_eq!(refused(host.run(Command::Undo { group: None })).status, 503);
     host.close();
-    assert_eq!(status(&host, "GET", "/api/messages", b""), 503);
+    assert_eq!(status(&host, "GET", "/api/accounts", b""), 503);
 }
 
 #[test]
@@ -142,7 +182,7 @@ fn many_threads_at_once_and_a_close_among_them_get_answers_not_a_panic() {
                 for i in 0..40 {
                     let got = match (n + i) % 4 {
                         0 => status(&host, "GET", "/api/preferences", b""),
-                        1 => status(&host, "GET", "/api/messages?account=ada%40example.test&folder=INBOX", b""),
+                        1 => status(&host, "GET", "/api/thread?account=ada%40example.test&thread_id=t1", b""),
                         2 => status(&host, "POST", "/api/preferences", b"{\"nothing\": "),
                         _ => status(&host, "GET", "/api/outbox", b""),
                     };
@@ -173,9 +213,9 @@ fn a_home_or_a_database_that_cant_open_is_a_refusal() {
     assert!(matches!(CoreHost::open(nowhere), Err(HostProblem::NotOpened { .. })));
 
     let database = folder.0.join("session.db").to_string_lossy().into_owned();
-    assert!(Session::open(database, vec![1, 2, 3], 1).is_err(), "a key of three bytes");
+    assert!(Session::open(database, vec![1, 2, 3]).is_err(), "a key of three bytes");
     let missing = folder.0.join("no-such-folder").join("session.db").to_string_lossy().into_owned();
-    assert!(Session::open(missing, vec![7; 32], 1).is_err());
+    assert!(Session::open(missing, vec![7; 32]).is_err());
 }
 
 /// The kind a shell offers its buttons by crosses with the words: Start Fresh for a copy a new one fixes, Try Again

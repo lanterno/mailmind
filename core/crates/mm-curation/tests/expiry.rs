@@ -8,15 +8,16 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 use mm_curation::cleanup_ports::{
-    Audited, LiveError, LiveHeaders, LiveInboxes, LiveSession, NamedCopy, SweepTrail, SweptAccount, SweptRows,
+    Audited, LiveError, LiveHeaders, LiveInboxes, LiveSession, SweepTrail, SweptAccount, SweptRows,
 };
 use mm_curation::expiry::{
     AGE_FIELDS, Aged, Expired, Expiry, ExpiryParts, NOT_HOURS, SHOWN, aged_from_headers, audited, expiry_hours,
     expiry_rule, select_expired,
 };
-use mm_curation::ports::{Filing, RuleBook};
+use mm_curation::ports::{Filing, RuleBook, Trashed};
 use mm_curation::rulebook::Rules;
 use mm_curation::screener::NOT_A_SENDER;
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::{Failure, Fault, Kind};
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::zone::{Utc, Zone};
@@ -448,13 +449,10 @@ impl Filing for Shared {
     fn trash_now(&self, _: i64) -> Result<bool, Fault> {
         Ok(true)
     }
-    fn trash(&self, _: i64, _: &str) -> Result<Value, Failure> {
-        Ok(Value::Null)
+    fn trash(&self, _: &[MessageCopy], _: &str) -> Result<Trashed, Fault> {
+        unreachable!("expiry moves mail on a session of its own")
     }
-    fn trash_many(&self, _: &[NamedCopy], _: &str) -> Result<Value, Failure> {
-        Ok(Value::Null)
-    }
-    fn undo_push(&self, _: &Value, _: &str) -> Result<(), Fault> {
+    fn undo_push(&self, _: &[Value], _: &str) -> Result<(), Fault> {
         Ok(())
     }
     fn stats_changed(&self) {}
