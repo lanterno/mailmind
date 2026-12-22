@@ -280,31 +280,13 @@ final class MailApp {
         mailChanged.contains(event.name) || event.name == summarized || readAFolder(event)
     }
 
-    /// Whether `event` says a copy MailMind saved came to the Drafts on screen, a program's or the person's, or left it.
-    /// The list opens again for it, as hearing a change starts no sync, and the open's is what brings the copy in.
-    private func broughtADraft(_ event: CoreEvent) -> Bool {
-        #if os(macOS)
-        guard event.name == "reconcile", case .folder(let account, let folder)? = listed,
-              mailbox.folders(of: account).contains(where: { $0.name == folder && $0.role == "drafts" }),
-              let said = event.decoded([String: JSONValue].self)
-        else { return false }
-        return said["account"] == .string(account) && said["folder"] == .string(folder)
-        #else
-        return false
-        #endif
-    }
-
     /// What an event touches, read again: the mailbox's rail and lists, and the list on screen. The stream's listener
     /// calls it; so does a test, with events of its own.
     func heard(_ event: CoreEvent) {
         #if os(macOS)
         mailbox.heard(event)
         #endif
-        if broughtADraft(event) {
-            list?.reopen()
-        } else if Self.refreshesTheList(event) {
-            list?.refresh()
-        }
+        if Self.refreshesTheList(event) { list?.refresh() }
     }
 
     private func listen(to events: AsyncStream<CoreEvent>) {

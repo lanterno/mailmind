@@ -630,10 +630,13 @@ extension Mailbox {
     }
 
     /// A draft was saved, a message sent, a gone draft found or a folder changed (`Composing.mailChanged`): the list
-    /// on screen opens its view again, as the page's does (`draftsChanged`, `sent`), as hearing a change starts no
-    /// sync, and the open's catch-up sync is what brings in the new copy; the sidebar's counts are read again.
+    /// on screen hears it, as the page's does (`draftsChanged`, `sent`), and the sidebar's counts are read again. The
+    /// core stores each copy it files, a draft's or a sent message's, before its event says so, so none waits for a sync.
+    /// A list whose folder couldn't be read opens again instead, which tries it once more.
     func mailWritten() {
-        app?.list?.reopen()
+        if let list = app?.list {
+            if list.facts.syncFailed { list.reopen() } else { list.refresh() }
+        }
         Task { await readCounts() }
     }
 }
