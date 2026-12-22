@@ -9,9 +9,8 @@
 //! people together; at most `WAITING` more wait for a turn, each `WAIT` at most, and one past either is not drawn, so
 //! slow PDFs asked for again and again hold no more than a few of the threads every route runs on. A PDF that won't
 //! draw, for whatever reason, is a preview that says it can't be shown. The child starts in `/`, away from the data
-//! folder, and on Linux it is confined once it has read its PDF (`confined`): no file, no network, no other program,
-//! and a child that can't be confined draws nothing. On macOS nothing else of the system confines it yet (see
-//! docs/security.md).
+//! folder, and is confined once it has read its PDF (`confined`): no file, no network, no other program, and a child
+//! that can't be confined draws nothing.
 //!
 //! The child is this very program (`current_exe`), never one found on a path or named by a person, so `Outside`, which
 //! guards the programs a process reaches out to, isn't asked: a webmail person's App, which starts no program of the
@@ -24,7 +23,7 @@ use std::sync::Arc;
 
 use mm_mailbox::ports::PdfPages;
 
-#[cfg(all(feature = "pdf", target_os = "linux"))]
+#[cfg(feature = "pdf")]
 mod confined;
 
 #[cfg(feature = "pdf")]
@@ -214,7 +213,7 @@ mod drawing {
 
     /// `mailmind-server pdf-pages`: a PDF on standard input, its first pages drawn on standard output, held to
     /// `MEMORY`; exit 1 for a PDF that won't draw. It refuses to draw where the program's allocator isn't `Capped`,
-    /// since then nothing holds it to the limit, and on Linux where it can't be confined (`UNCONFINED`).
+    /// since then nothing holds it to the limit, and where it can't be confined (`UNCONFINED`).
     pub fn child() -> ExitCode {
         LIMIT.store(MEMORY, Ordering::Relaxed);
         let mut beyond: Vec<u8> = Vec::new();
@@ -228,7 +227,6 @@ mod drawing {
             return ExitCode::FAILURE;
         }
         // Confined before a byte of the PDF is decoded, and with nothing left to read.
-        #[cfg(target_os = "linux")]
         if super::confined::confine().is_err() {
             return ExitCode::from(UNCONFINED);
         }
