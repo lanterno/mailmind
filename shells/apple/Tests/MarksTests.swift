@@ -153,6 +153,22 @@ final class MarksTests: XCTestCase {
         XCTAssertEqual(mailbox.marks.count, 449, "it was one of them already")
     }
 
+    /// A verb that waits for the marks is the last thing done from the press on: an Undo pressed meanwhile takes it
+    /// back, and nothing done before it.
+    func testAnUndoPressedWhileTheMarksAreReadIsOfTheVerbThatWaitsForThem() async throws {
+        let world = try await world(), mailbox = world.mailbox
+        await mailbox.fileNow(.archive, rows: [rows[0]])
+        await until { world.list.row(at: 0) != nil && world.list.leaving.isEmpty }
+        world.gate.shut()
+        world.markAll()
+        mailbox.file(.trash)
+        await until { mailbox.isAnswering }
+        mailbox.undo()
+        world.gate.open()
+        await until { world.server.commands.count == 3 }
+        XCTAssertEqual(world.server.commands.dropFirst(), [.file(verb: .trash, rows: every), .undo(group: "command:2")])
+    }
+
     /// A drag of the marks, or a row's menu on them, begun before the last has been read takes every one.
     func testADragAndARowsMenuTakeTheMarksStillBeingRead() async throws {
         let world = try await world(), mailbox = world.mailbox, desk = Desk(), controller = table(world)
