@@ -194,13 +194,18 @@ enum ProgramsWords {
 
     private static func moved(_ change: API.AProgramChange) -> String {
         let many = change.messages ?? 1, subject = change.subject ?? ""
-        guard let folder = change.folder else {
+        guard let folder = change.folder.map(Self.folder) else {
             if !subject.isEmpty { return String(localized: "Archived: \(subject)") }
             return many == 1 ? String(localized: "Archived a message") : String(localized: "Archived \(many) messages")
         }
         if !subject.isEmpty { return String(localized: "Moved to \(folder): \(subject)") }
         return many == 1 ? String(localized: "Moved a message to \(folder)")
             : String(localized: "Moved \(many) messages to \(folder)")
+    }
+
+    /// A folder by its name on the server, but the Inbox, which every server names INBOX and the app calls the Inbox.
+    private static func folder(_ name: String) -> String {
+        name.uppercased() == "INBOX" ? String(localized: "Inbox") : name
     }
 
     private static func marked(_ change: API.AProgramChange) -> String {
@@ -299,6 +304,15 @@ struct ProgramsPane: View {
             guard status.programChangesHeard > 0, let core = status.core else { return }
             do { try await AppSeams.clock.sleep(for: .milliseconds(400)) } catch { return }
             await programs.readChanges(routes: core)
+        }
+        // A program that only reads changes nothing an event names: read who may read again now and then, so "Last
+        // asked" and how long ago each change was stay true while the place is open.
+        .task {
+            while let core = status.core {
+                do { try await AppSeams.clock.sleep(for: .seconds(30), ticking: true) } catch { return }
+                await programs.read(routes: core)
+                await programs.readChanges(routes: core)
+            }
         }
         .onChange(of: programs.state?.port) { _, now in port = now.map { String($0) } ?? "" }
         // While another program has the port, look again for as long as the place is open.
@@ -484,6 +498,8 @@ struct ProgramForm: View {
         }
         .padding(20)
         .frame(width: 440)
+        // Escape closes it from the name field too, which keeps the key to itself otherwise.
+        .onExitCommand(perform: done)
         .background { ComposePaper() }
         .presentationBackground { ComposePaper() }
     }

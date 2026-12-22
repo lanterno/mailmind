@@ -55,14 +55,16 @@ one another, and anything that can't be reached by scrolling or with the keyboar
 
 1. **Off until it is turned on.** Settings › Programs shows “Let programs read your mail” off, and `ask` is refused a
    connection. Turn it on: it says where programs are answered, and Copy Address copies `http://127.0.0.1:8722/mcp`.
-2. **Adding a program.** Add a Program…: `Add` stays off until there is a name and an account. A name like `My Agent` is
-   refused in words, in the form. The whole form, its buttons too, is on the screen at the window's smallest height. Add
-   `my-agent` for Ada's account and Bea's, not Cy's, with nothing else ticked. The token isn't shown anywhere; Copy Token copies it.
+2. **Adding a program.** Add a Program…: `Add` stays off until there is a name and an account. Escape, typing in the
+   name, closes it; open it again. A name like `My Agent` is refused in words, in the form. The whole form, its buttons
+   too, is on the screen at the window's smallest height. Add `my-agent` for Ada's account and Bea's, not Cy's, with
+   nothing else ticked. The token isn't shown anywhere; Copy Token copies it.
 3. **The port.** Turn programs off and run `python3 -m http.server 8722 --bind 127.0.0.1`, then turn them on. Settings says that another
    program has the port. Stop that server: within ten seconds it says programs are answered, with nothing clicked. Then
    change the port to 8733 and back.
 4. **What it is offered.** `tools` lists `list_accounts`, `search_mail`, `read_message`, `read_conversation` and
-   `new_mail`, and no other. `ask list_accounts '{}'` names Ada and Bea, not Cy.
+   `new_mail`, and no other. `ask list_accounts '{}'` names Ada and Bea, not Cy. With Settings › Programs left open,
+   `my-agent`'s line says “Last asked just now” within half a minute.
 5. **The three switches.** Turn on “write drafts”: `tools` now has `write_draft` and `delete_draft` as well. “Mark
    messages” adds `mark_messages`; “archive and move messages” adds `list_folders`, `archive_messages` and
    `move_messages`. Turn each off and on once: its tools go and come back. Leave all three on.
