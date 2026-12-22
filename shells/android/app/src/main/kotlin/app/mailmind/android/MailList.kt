@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -39,7 +39,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.mailmind.core.ListView
 import app.mailmind.core.MessageRow
 import java.time.Instant
 import java.time.LocalDate
@@ -49,7 +48,7 @@ import java.time.format.FormatStyle
 import java.util.Locale
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** Every row is the same height, so the list has its full length before its rows arrive. */
+/** The demo's rows and their placeholders are one height, so its list has its full length before they arrive. */
 private val RowHeight = 80.dp
 
 /** The list's tag, for the instrumented test (src/androidTest). */
@@ -59,7 +58,7 @@ const val MessageListTag = "message-list"
 fun messageRowTag(position: Int): String = "message-row-$position"
 
 @Composable
-fun MailListScreen(model: MailListModel, exit: () -> Unit) {
+internal fun MailListScreen(list: MailListModel, exit: () -> Unit) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -70,45 +69,55 @@ fun MailListScreen(model: MailListModel, exit: () -> Unit) {
                 )
                 TextButton(onClick = exit) { Text("Exit demo") }
             }
-            val view = model.view
-            val problem = model.problem
+            val problem = list.problem
+            val dates = remember { DateLabels() }
             when {
                 problem != null -> Notice(problem)
-                view == null -> Notice("Opening the demo mailbox. The first launch makes 100,000 fictional messages.")
-                else -> MessageList(model, view)
+                list.opening -> Notice("Opening the demo mailbox. The first launch makes 100,000 fictional messages.")
+                else -> MessageList(list, placeholder = { PlaceholderRow() }) { row -> MessageRowView(row, dates) }
             }
         }
     }
 }
 
+/**
+ * A list as the core's view holds it: its full length, with the rows held and a placeholder at every other place. It
+ * tells the model which places are on the screen whenever that changes, and the model has the core send their rows.
+ */
 @Composable
-private fun MessageList(model: MailListModel, view: ListView) {
-    val state = rememberLazyListState()
-    // Tell the core which rows are on screen whenever that changes. Its answer comes back through the model.
-    LaunchedEffect(view, state) {
-        snapshotFlow { state.firstVisibleItemIndex to state.layoutInfo.visibleItemsInfo.size }
+internal fun MessageList(
+    list: MailListModel,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    empty: @Composable () -> Unit = {},
+    placeholder: @Composable () -> Unit,
+    row: @Composable (MessageRow) -> Unit,
+) {
+    val scroll = list.scroll
+    LaunchedEffect(list, scroll) {
+        snapshotFlow { scroll.firstVisibleItemIndex to scroll.layoutInfo.visibleItemsInfo.size }
             .distinctUntilChanged()
-            .collect { window -> view.setVisible(window.first.toUInt(), window.second.toUInt()) }
+            .collect { (first, count) -> list.show(first, count) }
     }
-    val dates = remember { DateLabels() }
-    LazyColumn(state = state, modifier = Modifier.fillMaxSize().testTag(MessageListTag)) {
-        items(count = model.total) { position ->
-            val row = model.rows[position]
-            if (row == null) {
-                PlaceholderRow()
-            } else {
-                MessageRowView(row, dates, Modifier.testTag(messageRowTag(position)))
+    LazyColumn(Modifier.fillMaxSize().testTag(MessageListTag), state = scroll, contentPadding = contentPadding) {
+        if (list.total == 0) item { empty() }
+        // By its copy, so that a row keeps its place under the finger as others come and go above it.
+        items(count = list.total, key = { place -> list.rows[place]?.asCopy()?.toString() ?: place }) { place ->
+            val held = list.rows[place]
+            when {
+                held == null -> placeholder()
+                held.asCopy() in list.leaving -> Unit
+                else -> Box(Modifier.testTag(messageRowTag(place))) { row(held) }
             }
         }
     }
 }
 
 @Composable
-private fun MessageRowView(row: MessageRow, dates: DateLabels, modifier: Modifier = Modifier) {
+private fun MessageRowView(row: MessageRow, dates: DateLabels) {
     val weight = if (row.unread) FontWeight.SemiBold else FontWeight.Normal
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .height(RowHeight)
             .padding(horizontal = 16.dp, vertical = 8.dp),

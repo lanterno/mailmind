@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import app.mailmind.core.MessageRow
 import java.time.LocalTime
 import org.json.JSONObject
 
@@ -37,17 +38,17 @@ internal class MailNotifications(private val context: Context) {
         return !quiet
     }
 
-    fun deliver(event: JSONObject, message: MailRow?) {
+    fun deliver(event: JSONObject, message: MessageRow?) {
         val count = event.optInt("count")
         if (count < 1) return
         val notices = manager ?: return
         val title = message?.sender?.ifBlank { "New mail" } ?: "New mail"
-        val words = message?.subject ?: if (count == 1) "1 new message" else "$count new messages"
+        val words = message?.title ?: if (count == 1) "1 new message" else "$count new messages"
         val id = listOf(event.string("account"), event.string("folder"), event.optLong("uid"), count).hashCode()
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
         if (message != null) {
             intent.action = NotificationTarget.ACTION
-            intent.putExtra("account", message.account).putExtra("folder", message.copy.folder).putExtra("uid", message.copy.uid)
+            intent.putExtra("account", message.account).putExtra("folder", message.folder).putExtra("uid", message.uid)
         }
         val open = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         notices.createNotificationChannel(NotificationChannel(CHANNEL, "New mail", NotificationManager.IMPORTANCE_DEFAULT))

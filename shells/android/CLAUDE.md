@@ -11,7 +11,7 @@ Two Gradle modules:
 | Module | What it is |
 | --- | --- |
 | `core` | The core as an Android library: UniFFI's generated Kotlin (`app.mailmind.core`), JNA, and `libmailmind_core.so` per ABI in `src/main/jniLibs`. |
-| `app` | The app: `MailClient` calls the host on a worker thread, `MailModel` holds screen state, and `MailScreens` renders it. `MailListModel` and `MailList` are the scrolling demo. |
+| `app` | The app. `MailClient` is the core in this process, `MailModel` holds the screen's state and `MailScreens` draws it. `MailListModel` holds the list on the screen as the core's view and `MailList` draws it, for the mailbox and for the scrolling demo (`DemoMailbox`) alike. `MailRows` names rows to the core and words what came of a command. |
 
 ## Commands
 
@@ -32,25 +32,46 @@ through `gradle/actions/setup-gradle`. To add the wrapper, run `gradle wrapper` 
 commit `gradlew`, `gradlew.bat` and `gradle/wrapper/gradle-wrapper.jar` on their own; `just android build` then
 uses it.
 
-The instrumented test (`app/src/androidTest`) launches the app on the demo mailbox and jumps its list to row
-90,000 and to the last row, waiting each time for the row the core sends. A row the core sent carries a test tag
-naming its position (`messageRowTag`); a placeholder carries none. CI runs it on an x86_64 emulator at `minSdk`, the
-oldest Android the core is compiled for.
+The instrumented tests are in `app/src/androidTest`. `MailListScrollTest` launches the app on the demo mailbox and jumps
+its list, which is the mailbox's own over a store alone, to row 90,000 and to the last row, waiting each time for the
+row the core sends. A row the core sent carries a test tag naming its position (`messageRowTag`); a placeholder carries
+none. `MailListModelTest` scripts what a list's view answers and refuses, in the core's place. CI runs them on an x86_64
+emulator at `minSdk`, the oldest Android the core is compiled for.
 
 ## Rules
 
-- **The Rust host decides what happens to mail.** Use the existing routes from `api/openapi.json`; do not
-  repeat filing, search, sending or policy in the shell.
+- **The Rust host decides what happens to mail.** Do not repeat filing, search, sending or policy in the shell.
+  A list of mail (`MailList`), one row of it (`findRow`) and every change to mail (`Command`) go through the
+  contract's typed calls, with its own `MessageRow`, `MessageCopy` and `RowName`. Everything else goes through the
+  routes in `api/openapi.json`. `MailClient` turns a refusal of either into the same `MailProblem`.
+- **A list is held as a view, never read by offset.** `MailListModel` keeps the rows each `ViewBatch` says to hold,
+  by place, and drops the others, so memory does not grow with the mailbox. It asks one call at a time, and opens
+  the list again where its view is gone. The screen draws a placeholder at every place without a row.
+- **An event makes the list hear.** `MailModel.heard` has the list on the screen hear each topic that may have
+  changed it. An event opens only a list that has no view, because its opening was refused, or one whose folder is
+  still being read, as only an opening says how that goes. One that says a folder could not be read opens none: opening
+  reads the folder again, and that would go on for as long as its server refuses. A person has it read again.
+- **A verb is one command, however many rows it names.** `MessageRow.named` names a row with its conversation where
+  the core says that it stands for one whole and the person groups by them. The rows leave the screen as the
+  command is asked, but for a snooze or a mute in a list that goes on holding such mail (`leavesOut`), and show again
+  where the list still holds them once it was answered. Undo is offered in words for what it takes back, kept with the
+  group that the core answered with (`Undoable`).
+- **The last message a person opened is the one shown.** `MailModel.fetch` drops one that another was opened after,
+  that was filed on its way, alone or with its conversation (`CommandDone.filed`), or that the person left: every
+  change of section goes through `go`, which closes the reader. The reader's row reads as the list's does, but for a
+  mark still in flight, and an answer about the message open (`withOpen`) shows only while that one is.
 - **Secrets use Android Keystore.** `AndroidCredentials` seals each credential with the app's non-exportable
   AES key, under the same credential seam used on Apple. The encrypted mailbox and sealed items use the
   app's no-backup directories.
 - **Formatted mail is isolated.** The WebView displays the core's sanitized document with scripts, network,
   file access and navigation disabled.
-- **The core's thread is never the main thread.** Observer calls arrive on the core's thread; `OnMainThread` posts
-  each to the main thread, in order, and only there does state change. Opening or making the mailbox reads the
-  disk, so it runs on a thread of its own.
-- **The demo keeps only the held range.** Each `ViewBatch` names the rows to keep; every other row is dropped, so
-  memory does not grow with the mailbox.
+- **The core is never called on the main thread, and state changes only there.** Every call blocks. What a person asks
+  one at a time runs on `MailModel`'s worker in the order it was asked, and `busy` says that some of it is still to be
+  answered: what must not be asked twice is disabled meanwhile, and nothing asked is dropped. Lists, messages opened and
+  changes to mail have threads of their own, so none waits for `busy`, but the tray's Retry and Discard and Tidy's Undo,
+  after which the worker reads the tray or Tidy's last run again. Changes go in the order they were asked, apart from an
+  Undo, which may wait on its mail server. Events arrive on the core's thread, and `MailModel.heard` posts each to the
+  main one.
 - **Generated files are never edited by hand.** `core/src/main/kotlin` is written by `just gen-bindings`; change the
   core and regenerate, and commit the generated diff on its own. CI fails when they differ.
 - **Fictional data only.** The demo mailbox is the core's fixture, every address at example.test.

@@ -50,7 +50,8 @@ private val aiProviders = linkedMapOf(
 @Composable
 internal fun AiSettingsScreen(model: MailModel, back: () -> Unit) {
     val loaded = model.aiSettings
-    var settings by remember(loaded) { mutableStateOf(loaded) }
+    // Read again as only its counts moved, it leaves what is being typed.
+    var settings by remember(loaded?.copy(weekCalls = 0, monthCalls = 0)) { mutableStateOf(loaded) }
     var key by remember { mutableStateOf("") }
     var available by remember { mutableStateOf<List<String>?>(null) }
     var choosing by remember { mutableStateOf(false) }
@@ -100,7 +101,7 @@ internal fun AiSettingsScreen(model: MailModel, back: () -> Unit) {
                     })
                 }
             }
-            Text("AI requests · ${draft.weekCalls} this week · ${draft.monthCalls} this month")
+            loaded?.let { Text("AI requests · ${it.weekCalls} this week · ${it.monthCalls} this month") }
         }
         Button(onClick = {
             model.saveAiSettings(draft, key) { key = ""; back() }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.mailmind.core.MessageRow
 
 private val Ivory = Color(0xFFFFF3DC)
 private val Brass = Color(0xFFE5BC79)
@@ -124,7 +126,9 @@ internal fun SenderSeal(sender: String, unread: Boolean) {
 
 @Composable
 internal fun MailboxMessageCard(
-    row: MailRow,
+    row: MessageRow,
+    who: Who,
+    saysWhy: Boolean, // its words on when say why it is in the list, and take a line of their own
     selecting: Boolean,
     checked: Boolean,
     verticalPadding: Dp,
@@ -136,12 +140,12 @@ internal fun MailboxMessageCard(
         shape = shape,
         color = when {
             checked -> colors.secondaryContainer
-            row.seen -> colors.surfaceContainerLow
-            else -> colors.surfaceContainerHigh
+            row.unread -> colors.surfaceContainerHigh
+            else -> colors.surfaceContainerLow
         },
         contentColor = if (checked) colors.onSecondaryContainer else colors.onSurface,
         border = BorderStroke(
-            1.dp, if (row.seen && !checked) colors.outlineVariant else colors.tertiary.copy(alpha = .55f),
+            1.dp, if (row.unread || checked) colors.tertiary.copy(alpha = .55f) else colors.outlineVariant,
         ),
     ) {
         Row(
@@ -151,7 +155,7 @@ internal fun MailboxMessageCard(
             if (selecting) {
                 Checkbox(checked, onCheckedChange = null, modifier = Modifier.padding(end = 12.dp))
             } else {
-                SenderSeal(row.sender, unread = !row.seen)
+                SenderSeal(who.initials, unread = row.unread)
                 Spacer(Modifier.width(10.dp))
             }
             Column(Modifier.weight(1f)) {
@@ -159,18 +163,20 @@ internal fun MailboxMessageCard(
                     Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (!row.seen) Surface(Modifier.size(6.dp), shape = CircleShape, color = colors.tertiary) {}
+                    if (row.unread) Surface(Modifier.size(6.dp), shape = CircleShape, color = colors.tertiary) {}
                     Text(
-                        row.sender, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (row.seen) FontWeight.Medium else FontWeight.Bold,
+                        who.words, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (row.unread) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (row.flagged) MeadowIcon(MeadowGlyph.STAR, Modifier.size(14.dp), colors.tertiary)
-                    Text(row.date, style = MaterialTheme.typography.labelSmall)
+                    if (row.count > 1u) Text("${row.count}", style = MaterialTheme.typography.labelSmall)
+                    if (!saysWhy) Text(row.`when`, style = MaterialTheme.typography.labelSmall)
                 }
+                if (saysWhy) Text(row.`when`, style = MaterialTheme.typography.labelSmall)
                 Text(
-                    row.subject, style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (row.seen) FontWeight.Medium else FontWeight.Bold,
+                    row.title, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (row.unread) FontWeight.Bold else FontWeight.Medium,
                 )
                 if (row.snippet.isNotBlank()) Text(
                     row.snippet, style = MaterialTheme.typography.bodySmall, maxLines = 2,
@@ -179,4 +185,14 @@ internal fun MailboxMessageCard(
             }
         }
     }
+}
+
+/** Where a card is still to come from the core. */
+@Composable
+internal fun MailboxCardPlaceholder() {
+    Surface(
+        Modifier.fillMaxWidth().height(92.dp), shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {}
 }

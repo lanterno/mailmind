@@ -72,7 +72,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -90,6 +92,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.mailmind.core.FilingVerb
+import app.mailmind.core.FolderSync
+import app.mailmind.core.MessageCopy
+import app.mailmind.core.MessageRow
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
@@ -103,29 +109,45 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
     var section by rememberSaveable { mutableStateOf("mail") }
     var selectedAccount by rememberSaveable { mutableStateOf<String?>(null) }
     val tools = ToolSection.entries.firstOrNull { it.name == section }
-    BackHandler(enabled = section != "mail" || model.reader != null || model.composition != null || model.attachmentPreview != null) {
-        if (!model.busy) {
-            when {
-                model.composition != null -> Unit // The composer owns the draft confirmation.
-                model.attachmentPreview != null -> model.closeAttachmentPreview()
-                model.formatted != null -> model.closeFormatted()
-                model.reader != null -> model.closeReader()
-                tools != null || section == "outbox" -> section = "mailboxes"
-                section == "connect" -> section = "accounts"
-                section == "account-folders" -> section = "manage-account"
-                section == "manage-account" || section == "ai" || section == "preferences" -> section = "accounts"
-                else -> section = "mail"
-            }
+    val reading = model.reader != null || model.fetching
+    // Another section shows no message: neither the one open, nor one still on its way.
+    fun go(to: String) {
+        model.closeReader()
+        section = to
+    }
+    // The way on from the section shown: an answer that was asked for there leads no one on who has left it since.
+    fun onward(to: String): () -> Unit {
+        val from = section
+        return { if (section == from) go(to) }
+    }
+    // A notification opens its message from any section: a tool shows it in its own place, and any other in Mail's.
+    LaunchedEffect(model.reader != null) { if (model.reader != null && tools == null) section = "mail" }
+    BackHandler(
+        enabled = section != "mail" || reading || model.composition != null || model.attachmentPreview != null,
+    ) {
+        val over = model.attachmentPreview != null || model.formatted != null
+        when {
+            model.composition != null -> Unit // The composer owns the draft confirmation.
+            reading && !over -> model.closeReader()
+            // An answer still to come would show again what was closed, or lead on from the section that was left.
+            model.busy -> Unit
+            model.attachmentPreview != null -> model.closeAttachmentPreview()
+            model.formatted != null -> model.closeFormatted()
+            tools != null || section == "outbox" -> go("mailboxes")
+            section == "connect" -> go("accounts")
+            section == "account-folders" -> go("manage-account")
+            section == "manage-account" || section == "ai" || section == "preferences" -> go("accounts")
+            else -> go("mail")
         }
     }
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (model.busy || model.fetching) LinearProgressIndicator(Modifier.fillMaxWidth())
             Feedback(model.problem ?: model.notice, model.problem != null, model::dismissFeedback)
             val navigationVisible = model.ready && model.accounts.isNotEmpty() &&
                 section in setOf("mail", "mailboxes", "accounts") && model.reader == null && model.composition == null
-            MailNavigation(section, navigationVisible, { section = it }) {
+            MailNavigation(section, navigationVisible, { go(it) }) {
                 when {
                     !model.ready -> {
                         Header("MailMind")
@@ -137,31 +159,31 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                         val (attachment, page) = checkNotNull(model.attachmentPreview)
                         AttachmentPreview(attachment.filename, page, model.busy, model::previewPage, model::closeAttachmentPreview)
                     }
-                    section == "mailboxes" -> Mailboxes(model, { section = "mail" }, { section = "outbox" }, { section = it.name })
+                    section == "mailboxes" -> Mailboxes(model, { go("mail") }, { go("outbox") }, { go(it.name) })
                     section == "connect" || (section == "accounts" && model.accounts.isEmpty()) -> ConnectAccount(
-                        model, back = { section = if (model.accounts.isEmpty()) "mail" else "accounts" },
-                        connected = { section = "mail" }, tryDemo = tryDemo,
+                        model, back = { go(if (model.accounts.isEmpty()) "mail" else "accounts") },
+                        connected = onward("mail"), tryDemo = tryDemo,
                     )
                     section == "accounts" -> Accounts(
                         model,
-                        add = { section = "connect" },
-                        openAccount = { selectedAccount = it.email; section = "manage-account" },
-                        aiSettings = { model.loadAiSettings(); section = "ai" },
-                        preferences = { section = "preferences" },
+                        add = { go("connect") },
+                        openAccount = { selectedAccount = it.email; go("manage-account") },
+                        aiSettings = { model.loadAiSettings(); go("ai") },
+                        preferences = { go("preferences") },
                     )
                     section == "manage-account" -> {
                         val account = model.accounts.firstOrNull { it.email == selectedAccount }
-                        if (account == null) Header("Accounts") { section = "accounts" }
-                        else ManageAccount(model, account, { section = "accounts" }) {
-                            model.loadFolders(account.email) { section = "account-folders" }
+                        if (account == null) Header("Accounts") { go("accounts") }
+                        else ManageAccount(model, account, onward("accounts")) {
+                            model.loadFolders(account.email, onward("account-folders"))
                         }
                     }
                     section == "account-folders" -> selectedAccount?.let {
-                        ManageFolders(model, it) { section = "manage-account" }
+                        ManageFolders(model, it) { go("manage-account") }
                     }
-                    section == "ai" -> AiSettingsScreen(model) { section = "accounts" }
-                    section == "preferences" -> PreferencesScreen(model) { section = "accounts" }
-                    section == "outbox" -> Outbox(model) { section = "mailboxes" }
+                    section == "ai" -> AiSettingsScreen(model, onward("accounts"))
+                    section == "preferences" -> PreferencesScreen(model, onward("accounts"))
+                    section == "outbox" -> Outbox(model) { go("mailboxes") }
                     model.formatted != null -> {
                         val document = checkNotNull(model.formatted)
                         val mail = model.reader?.second
@@ -180,30 +202,33 @@ internal fun MailScreens(model: MailModel, tryDemo: () -> Unit) {
                             }
                         }
                     }
-                    tools != null && model.reader == null -> MailTools(model, tools, back = { section = "mailboxes" }, openMail = { section = "mail" })
+                    tools != null && model.reader == null ->
+                        // Mail's place, for a message that was just asked for: it is still on its way.
+                        MailTools(model, tools, back = { go("mailboxes") }, openMail = { section = "mail" })
                     model.accounts.isEmpty() -> Column(Modifier.verticalScroll(rememberScrollState())) {
                         MeadowHeading("MailMind", model.preferences.theme, welcome = true)
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Connect a mailbox to read, search and send mail.")
-                            Button(onClick = { section = "accounts" }) { MeadowAction(MeadowGlyph.MAIL, "Add account") }
+                            Button(onClick = { go("accounts") }) { MeadowAction(MeadowGlyph.MAIL, "Add account") }
                             TextButton(onClick = tryDemo) { MeadowAction(MeadowGlyph.EYE, "Try demo") }
                         }
                     }
                     else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                        // By its copy: what was under way with one message, a panel or a picker, goes as another opens.
                         val opened = model.reader
                         if (maxWidth >= 720.dp && opened != null) {
                             Row(Modifier.fillMaxSize()) {
                                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                                    Inbox(model) { section = it }
+                                    Inbox(model) { go(it) }
                                 }
                                 Column(Modifier.weight(1.25f).fillMaxHeight()) {
-                                    Reader(model, opened.first, opened.second)
+                                    key(opened.first.asCopy()) { Reader(model, opened.first, opened.second) }
                                 }
                             }
                         } else if (opened != null) {
-                            Reader(model, opened.first, opened.second)
+                            key(opened.first.asCopy()) { Reader(model, opened.first, opened.second) }
                         } else {
-                            Inbox(model) { section = it }
+                            Inbox(model) { go(it) }
                         }
                     }
                 }
@@ -239,18 +264,20 @@ private fun Inbox(model: MailModel, navigate: (String) -> Unit) {
     if (assistant) AssistantPanel(model, { assistant = false }, navigate)
     if (profile) ProfilePanel(model, { profile = false }, navigate)
     var search by rememberSaveable(model.query) { mutableStateOf(model.query) }
-    var selecting by remember(model.folder, model.query) { mutableStateOf(false) }
-    var selected by remember(model.folder, model.query) { mutableStateOf(setOf<Copy>()) }
+    var selecting by remember(model.list.of) { mutableStateOf(false) }
+    // Each row as it was when it was chosen: the list lets go of those scrolled far away.
+    var selected by remember(model.list.of) { mutableStateOf(mapOf<MessageCopy, MessageRow>()) }
     var bulkTools by remember { mutableStateOf(false) }
     var bulkMoveAccount by remember { mutableStateOf<String?>(null) }
     var suggest by remember { mutableStateOf(false) }
     var viewQueryToSave by rememberSaveable { mutableStateOf<String?>(null) }
     fun clearSelection() {
         selecting = false
-        selected = emptySet()
+        selected = emptyMap()
     }
-    fun toggle(copy: Copy) {
-        selected = if (copy in selected) selected - copy else selected + copy
+    fun toggle(row: MessageRow) {
+        val copy = row.asCopy()
+        selected = if (copy in selected) selected - copy else selected + (copy to row)
     }
     BackHandler(enabled = selecting) { clearSelection() }
     val scroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
@@ -258,10 +285,9 @@ private fun Inbox(model: MailModel, navigate: (String) -> Unit) {
     BackHandler(enabled = searching && !selecting) {
         searching = false
         search = ""
-        if (model.query.isNotBlank()) model.navigate(model.folder, model.folderAccount, role = model.folderRole)
+        if (model.query.isNotBlank()) model.navigate(account = model.folderAccount)
     }
     Column(Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection)) {
-        val title = AttentionPlace.entries.firstOrNull { it.folder == model.folder }?.title ?: model.folder
         val focus = LocalFocusManager.current
         val submitSearch = {
             focus.clearFocus()
@@ -292,7 +318,7 @@ private fun Inbox(model: MailModel, navigate: (String) -> Unit) {
             },
             windowInsets = WindowInsets(0), scrollBehavior = if (selecting) null else scroll,
             actions = {
-                if (selecting) FilledTonalButton(onClick = { bulkTools = true }, enabled = selected.isNotEmpty() && !model.busy) {
+                if (selecting) FilledTonalButton(onClick = { bulkTools = true }, enabled = selected.isNotEmpty()) {
                     MeadowAction(MeadowGlyph.SETTINGS, "Actions")
                 } else IconButton(onClick = { profile = true }, modifier = Modifier.semantics { contentDescription = "Switch account" }) {
                     SenderSeal(model.folderAccount ?: "MailMind", unread = false)
@@ -307,14 +333,16 @@ private fun Inbox(model: MailModel, navigate: (String) -> Unit) {
                         DropdownMenuItem(text = { Text("Refresh") }, leadingIcon = { MeadowIcon(MeadowGlyph.REFRESH) },
                             enabled = !model.busy, onClick = { menuOpen = false; model.reload(refresh = true) })
                         DropdownMenuItem(text = { Text(if (selecting) "Exit selection" else "Select") },
-                            leadingIcon = { MeadowIcon(MeadowGlyph.CHECK) }, enabled = !model.busy && model.page.rows.isNotEmpty(),
+                            leadingIcon = { MeadowIcon(MeadowGlyph.CHECK) }, enabled = model.list.total > 0,
                             onClick = { menuOpen = false; if (selecting) clearSelection() else selecting = true })
                         DropdownMenuItem(text = { Text("Suggestions") }, leadingIcon = { MeadowIcon(MeadowGlyph.SEARCH) },
                             enabled = search.isNotBlank() && !model.busy,
                             onClick = { menuOpen = false; model.suggestSearch(search.trim()) { suggest = true } })
-                        if (model.undoAvailable) DropdownMenuItem(text = { Text("Undo filing") },
-                            leadingIcon = { MeadowIcon(MeadowGlyph.REPLY) }, enabled = !model.busy,
-                            onClick = { menuOpen = false; model.undo() })
+                        model.undoable?.let { offer ->
+                            DropdownMenuItem(text = { Text("Undo: ${offer.did}") },
+                                leadingIcon = { MeadowIcon(MeadowGlyph.REPLY) },
+                                onClick = { menuOpen = false; model.undo() })
+                        }
                     }
                 }
             }
@@ -324,7 +352,7 @@ private fun Inbox(model: MailModel, navigate: (String) -> Unit) {
                 val requester = remember { FocusRequester() }
                 OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().focusRequester(requester),
                     placeholder = { Text("Search mail") }, singleLine = true,
-                    leadingIcon = { IconButton(onClick = submitSearch, enabled = !model.busy,
+                    leadingIcon = { IconButton(onClick = submitSearch,
                         modifier = Modifier.semantics { contentDescription = "Submit search" }) { MeadowIcon(MeadowGlyph.SEARCH) } },
                     trailingIcon = { IconButton(onClick = {
                         searching = false
@@ -333,7 +361,7 @@ private fun Inbox(model: MailModel, navigate: (String) -> Unit) {
                         if (model.query.isNotBlank()) model.navigate(account = model.folderAccount)
                     }, modifier = Modifier.semantics { contentDescription = "Close search" }) { MeadowIcon(MeadowGlyph.CLOSE) } },
                     shape = RoundedCornerShape(24.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { if (!model.busy) submitSearch() }))
+                    keyboardActions = KeyboardActions(onSearch = { submitSearch() }))
                 ContactPermission {
                     ContactMatches(search.trim(), it) { address -> search = "from:$address"; submitSearch() }
                 }
@@ -359,59 +387,61 @@ private fun Inbox(model: MailModel, navigate: (String) -> Unit) {
                 enabled = !model.busy,
             ) { MeadowAction(MeadowGlyph.DOCUMENT, "Save search as view") }
         }
-        val tabFolders = listOf(null, AttentionPlace.REPLY_LATER.folder, AttentionPlace.SNOOZED.folder)
-        val activeTab = tabFolders.indexOf(model.folder)
+        val tabs = listOf(null, AttentionPlace.REPLY_LATER, AttentionPlace.SNOOZED)
+        val activeTab = if (model.folder == null) tabs.indexOf(model.place) else -1
         if (!selecting && model.query.isBlank() && activeTab >= 0) {
             PrimaryTabRow(selectedTabIndex = activeTab) {
                 listOf("Inbox", "Reply Later", "Snoozed").forEachIndexed { index, label ->
-                    Tab(selected = index == activeTab, enabled = !model.busy,
-                        onClick = { model.navigate(tabFolders[index], account = model.folderAccount) },
+                    Tab(selected = index == activeTab,
+                        onClick = { model.navigate(account = model.folderAccount, nextPlace = tabs[index]) },
                         text = { Text(label, maxLines = 1) })
                 }
             }
         }
+        // A list with no mail to show says why in its place (`emptyWords`).
+        if (model.list.total > 0) Feedback(model.list.problem, error = true)
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
-            isRefreshing = model.busy, onRefresh = { if (!model.busy) model.reload(refresh = true) },
+            isRefreshing = model.busy || model.list.opening,
+            onRefresh = { if (!model.busy) model.reload(refresh = true) },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            LazyColumn(
-                Modifier.fillMaxSize(),
+            val mine = model.accounts.map { mailboxWithoutTag(it.email) }.toSet()
+            val verticalPadding = when (model.preferences.density) {
+                "compact" -> 6.dp
+                "cozy" -> 10.dp
+                else -> 13.dp
+            }
+            MessageList(
+                model.list,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 88.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (model.page.rows.isEmpty() && !model.busy) item {
-                    MeadowEmpty(model.preferences.theme, MeadowGlyph.INBOX,
-                        if (model.query.isBlank()) "No messages" else "No matching messages")
+                empty = {
+                    if (!model.list.opening) MeadowEmpty(model.preferences.theme, MeadowGlyph.INBOX, emptyWords(model))
+                },
+                placeholder = { Box(Modifier.padding(bottom = 6.dp)) { MailboxCardPlaceholder() } },
+            ) { row ->
+                val checked = row.asCopy() in selected
+                val rowAction = if (selecting) {
+                    Modifier.toggleable(checked, role = Role.Checkbox) { toggle(row) }
+                } else {
+                    Modifier.combinedClickable(onLongClickLabel = "Select message",
+                        onLongClick = { selecting = true; toggle(row) },
+                        onClick = { model.read(row, draft = model.folderRole == "drafts") })
                 }
-                items(model.page.rows, key = { "${it.copy.key}:${it.copy.folder}:${it.copy.uid}" }) { row ->
-                    val verticalPadding = when (model.preferences.density) {
-                        "compact" -> 6.dp
-                        "cozy" -> 10.dp
-                        else -> 13.dp
-                    }
-                    val checked = row.copy in selected
-                    val rowAction = if (selecting) {
-                        Modifier.toggleable(checked, enabled = !model.busy, role = Role.Checkbox) { toggle(row.copy) }
-                    } else {
-                        Modifier.combinedClickable(enabled = !model.busy, onLongClickLabel = "Select message",
-                            onLongClick = { selecting = true; toggle(row.copy) },
-                            onClick = { model.read(row, draft = model.folderRole == "drafts") })
-                    }
-                    ArchiveGesture(enabled = !selecting && !model.busy && model.folderRole != "archive",
-                        archive = { model.file(row, Filing.ARCHIVE) }) {
+                Box(Modifier.padding(bottom = 6.dp)) {
+                    ArchiveGesture(enabled = !selecting && model.folderRole != "archive",
+                        archive = { model.file(listOf(row), FilingVerb.ARCHIVE) }) {
                         MailboxMessageCard(
-                            row, selecting = selecting, checked = checked,
+                            row, row.who(mine), saysWhy = model.list.of.saysWhy, selecting = selecting, checked = checked,
                             verticalPadding = verticalPadding, modifier = rowAction,
                         )
                     }
                 }
-                if (model.page.hasMore) item {
-                    TextButton(onClick = model::more, enabled = !model.busy) { Text("Load more") }
-                }
             }
             if (!selecting && model.accounts.any { !it.disabled }) {
+                // Told only as it changes: the bar's fraction moves each frame of a scroll, and would draw every card again.
+                val wide by remember(scroll) { derivedStateOf { scroll.state.collapsedFraction < .5f } }
                 ExtendedFloatingActionButton(
-                    expanded = scroll.state.collapsedFraction < .5f,
+                    expanded = wide,
                     onClick = { model.compose() },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).semantics { contentDescription = "Compose" },
                     icon = { MeadowIcon(MeadowGlyph.PEN) }, text = { Text("Compose") },
@@ -437,13 +467,14 @@ private fun Inbox(model: MailModel, navigate: (String) -> Unit) {
         }
     }
     if (bulkTools) Picker("${selected.size} messages", { bulkTools = false }) {
-        for (action in Filing.entries) {
+        for (verb in FilingVerb.entries) {
             TextButton(onClick = {
                 bulkTools = false
-                model.fileCopies(selected, action, ::clearSelection)
-            }, enabled = !model.busy) { MeadowAction(action.glyph, action.title) }
+                model.file(selected.values.toList(), verb)
+                clearSelection()
+            }) { MeadowAction(verb.glyph, verb.title) }
         }
-        val account = model.page.rows.filter { it.copy in selected }.map(MailRow::account).distinct().singleOrNull()
+        val account = selected.values.map { it.account }.distinct().singleOrNull()
         if (account != null) {
             TextButton(onClick = {
                 bulkTools = false
@@ -455,10 +486,19 @@ private fun Inbox(model: MailModel, navigate: (String) -> Unit) {
         for (folder in model.folders) {
             TextButton(onClick = {
                 bulkMoveAccount = null
-                model.moveCopies(selected, folder.name, ::clearSelection)
-            }, enabled = !model.busy) { Text(folder.name) }
+                model.move(selected.values.toList(), folder.name)
+                clearSelection()
+            }) { Text(folder.name) }
         }
     }
+}
+
+/** What stands in a list that shows no mail: why it could not be read, or that there is none. */
+private fun emptyWords(model: MailModel): String = model.list.problem ?: when {
+    model.list.sync == FolderSync.SYNCING -> "Reading this folder for the first time"
+    model.list.sync == FolderSync.FAILED -> "This folder could not be read. Pull down to try again."
+    model.query.isBlank() -> "No messages"
+    else -> "No matching messages"
 }
 
 @Composable
@@ -486,7 +526,7 @@ private fun Mailboxes(model: MailModel, openMail: () -> Unit, outbox: () -> Unit
                 AttentionPlace.WAITING -> MeadowGlyph.MAIL
                 AttentionPlace.REPLY_LATER -> MeadowGlyph.REPLY
             }
-            MailCommand(place.title, glyph) { model.navigate(place.folder); openMail() }
+            MailCommand(place.title, glyph) { model.navigate(nextPlace = place); openMail() }
         })
     }, second = {
         GroupLabel("Tools")
@@ -644,10 +684,10 @@ private fun ConnectAccount(model: MailModel, back: () -> Unit, connected: () -> 
 }
 
 @Composable
-private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
-    LaunchedEffect(row.copy) {
+private fun Reader(model: MailModel, row: MessageRow, mail: OpenMail) {
+    LaunchedEffect(row.asCopy()) {
         delay(1500)
-        model.prepareReply(row.copy)
+        model.prepareReply(row.asCopy())
     }
     var actions by remember { mutableStateOf(false) }
     var snoozing by remember { mutableStateOf(false) }
@@ -668,22 +708,22 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
         val part = attachment
-        if (uri != null && part != null) model.saveAttachment(row.copy, part, uri)
+        if (uri != null && part != null) model.saveAttachment(row.asCopy(), part, uri)
         attachment = null
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         TopAppBar(title = {}, windowInsets = WindowInsets(0), navigationIcon = {
             IconButton(onClick = model::closeReader, modifier = Modifier.semantics { contentDescription = "Back" }) { MeadowIcon(MeadowGlyph.BACK) }
         }, actions = {
-            IconToggleButton(checked = row.flagged, onCheckedChange = { model.markOrStar(row, true) }, enabled = !model.busy,
+            IconToggleButton(checked = row.flagged, onCheckedChange = { model.star(row) },
                 modifier = Modifier.semantics { contentDescription = "Favorite" }) {
                 MeadowIcon(MeadowGlyph.STAR, filled = row.flagged)
             }
-            IconButton(onClick = { model.file(row, Filing.ARCHIVE) }, enabled = !model.busy,
+            IconButton(onClick = { model.file(listOf(row), FilingVerb.ARCHIVE) },
                 modifier = Modifier.semantics { contentDescription = "Archive" }) { MeadowIcon(MeadowGlyph.ARCHIVE) }
             IconButton(onClick = { actions = true }, modifier = Modifier.semantics { contentDescription = "Message actions" }) { MeadowIcon(MeadowGlyph.MORE) }
         })
-        Text(row.subject, style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Serif)
+        Text(row.title, style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Serif)
         Surface(
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             shape = RoundedCornerShape(24.dp),
@@ -702,7 +742,7 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
             }
         }
         Row {
-            if (row.threadId.isNotBlank()) {
+            if (row.thread.isNotBlank()) {
                 TextButton(onClick = { model.loadThread(row) { showThread = true } }, enabled = !model.busy) {
                     MeadowAction(MeadowGlyph.REPLY, "Conversation")
                 }
@@ -721,14 +761,14 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
             if (invite.string("method").equals("REQUEST", ignoreCase = true)) {
                 Row {
                     for ((label, decision) in listOf("Accept" to "accept", "Maybe" to "tentative", "Decline" to "decline")) {
-                        TextButton(onClick = { model.rsvp(row.copy, decision) }, enabled = !model.busy) { Text(label) }
+                        TextButton(onClick = { model.rsvp(row.asCopy(), decision) }, enabled = !model.busy) { Text(label) }
                     }
                 }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { model.summarize(row.copy) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.SPARK, "Summarize") }
-            TextButton(onClick = { model.extract(row.copy) { showSuggestions = true } }, enabled = !model.busy) {
+            TextButton(onClick = { model.summarize(row.asCopy()) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.SPARK, "Summarize") }
+            TextButton(onClick = { model.extract(row.asCopy()) { showSuggestions = true } }, enabled = !model.busy) {
                 MeadowAction(MeadowGlyph.CHECK, "Dates and tasks")
             }
         }
@@ -780,7 +820,7 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
                 Text(part.filename)
                 Row {
                     if (part.canPreview) {
-                        TextButton(onClick = { model.previewAttachment(row.copy, part) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.EYE, "Preview attachment") }
+                        TextButton(onClick = { model.previewAttachment(row.asCopy(), part) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.EYE, "Preview attachment") }
                     }
                     TextButton(onClick = { attachment = part; save.launch(part.filename) }, enabled = !model.busy) {
                         Text("Save attachment")
@@ -794,12 +834,13 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
         }
     }
     if (actions) {
-        val snoozed = model.folder == AttentionPlace.SNOOZED.folder
-        val mute = if (model.folder == AttentionPlace.MUTED.folder) AttentionAction.UNMUTE else AttentionAction.MUTE
-        val later = if (model.folder == AttentionPlace.REPLY_LATER.folder) AttentionAction.REPLY_LATER_CLEAR else AttentionAction.REPLY_LATER
-        fun command(label: String, icon: MeadowGlyph, run: () -> Unit) =
-            MailCommand(label, icon) { actions = false; run() }
-        MessageActionPanel(row.subject, { actions = false }) {
+        val snoozed = model.place == AttentionPlace.SNOOZED
+        val muted = model.place == AttentionPlace.MUTED
+        val later = model.place == AttentionPlace.REPLY_LATER
+        // `asks` something of the core that waits for what is under way: it can't be asked meanwhile.
+        fun command(label: String, icon: MeadowGlyph, asks: Boolean = false, run: () -> Unit) =
+            MailCommand(label, icon, enabled = !asks || !model.busy) { actions = false; run() }
+        MessageActionPanel(row.title, { actions = false }) {
             GroupLabel("Respond")
             CommandGrid(listOf(
                 command("Reply", MeadowGlyph.REPLY) { model.compose("reply") },
@@ -807,36 +848,41 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
                 command("Forward", MeadowGlyph.SEND) { model.compose("forward") },
             ), compact = true)
             val organize = listOf(
-                command(if (row.seen) "Mark unread" else "Mark read", MeadowGlyph.MAIL) { model.markOrStar(row, false) },
-                command(if (row.flagged) "Unstar" else "Star", MeadowGlyph.STAR) { model.markOrStar(row, true) },
-                command("Move to folder", MeadowGlyph.FOLDER) { model.loadFolders(row.account) { move = true } },
-            ) + Filing.entries.map { command(it.title, it.glyph) { model.file(row, it) } }
+                command(if (row.unread) "Mark read" else "Mark unread", MeadowGlyph.MAIL) {
+                    model.markRead(row, row.unread)
+                },
+                command(if (row.flagged) "Unstar" else "Star", MeadowGlyph.STAR) { model.star(row) },
+                command("Move to folder", MeadowGlyph.FOLDER, asks = true) { model.loadFolders(row.account) { move = true } },
+            ) + FilingVerb.entries.map { command(it.title, it.glyph) { model.file(listOf(row), it) } }
             val followUp = listOf(
-                command(if (snoozed) "Unsnooze" else "Snooze", MeadowGlyph.CLOCK) {
-                    if (snoozed) model.attention(row, AttentionAction.UNSNOOZE)
+                command(if (snoozed) "Unsnooze" else "Snooze", MeadowGlyph.CLOCK, asks = !snoozed) {
+                    if (snoozed) model.unsnooze(row)
                     else model.loadSnoozePresets { snoozing = true }
                 },
-                command(mute.title, MeadowGlyph.BLOCK) { model.attention(row, mute) },
-                command(later.title, MeadowGlyph.REPLY) { model.attention(row, later) },
+                command(if (muted) "Unmute" else "Mute", MeadowGlyph.BLOCK) {
+                    if (muted) model.unmute(row) else model.mute(row)
+                },
+                command(if (later) "Remove from Reply Later" else "Reply later", MeadowGlyph.REPLY) {
+                    model.replyLater(row, on = !later)
+                },
                 command("Save task", MeadowGlyph.CHECK) { addingTask = true },
-                command("Summarize", MeadowGlyph.DOCUMENT) { model.summarize(row.copy) },
-                command("Find dates and tasks", MeadowGlyph.SEARCH) { model.extract(row.copy) { showSuggestions = true } },
+                command("Summarize", MeadowGlyph.DOCUMENT, asks = true) { model.summarize(row.asCopy()) },
+                command("Find dates and tasks", MeadowGlyph.SEARCH, asks = true) {
+                    model.extract(row.asCopy()) { showSuggestions = true }
+                },
             )
             ActionPages(organize, followUp)
         }
     }
     if (snoozing) Picker("Snooze until", { snoozing = false }) {
-        for (preset in model.snoozePresets) {
-            val value = preset.string("preset")
-            val title = value.replace('_', ' ').replaceFirstChar { it.uppercase() }
-            val wake = preset.optLong("until").takeIf { it > 0 }?.let {
-                DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-                    .format(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault()))
-            }
-            TextButton(onClick = { snoozing = false; model.attention(row, AttentionAction.SNOOZE, value) }) {
+        for ((preset, until) in model.snoozePresets) {
+            val title = preset.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+            val wake = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+                .format(Instant.ofEpochSecond(until).atZone(ZoneId.systemDefault()))
+            TextButton(onClick = { snoozing = false; model.snooze(row, preset) }) {
                 Column {
                     Text(title)
-                    if (wake != null) Text(wake, style = MaterialTheme.typography.bodySmall)
+                    Text(wake, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -867,7 +913,7 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
             Text(event.string("title"), style = MaterialTheme.typography.titleMedium)
             Text(event.string("start"))
             TextButton(onClick = {
-                model.makeEventFile(row.copy, event) {
+                model.makeEventFile(row.asCopy(), event) {
                     eventFile = it
                     saveEvent.launch(it.string("filename").ifBlank { "event.ics" })
                 }
@@ -884,16 +930,16 @@ private fun Reader(model: MailModel, row: MailRow, mail: OpenMail) {
             }
         },
         confirmButton = {
-            TextButton(enabled = taskTitle.isNotBlank(), onClick = {
-                model.addTask(row.copy, taskTitle.trim(), taskDue.trim())
+            TextButton(enabled = taskTitle.isNotBlank() && !model.busy, onClick = {
+                model.addTask(row.asCopy(), taskTitle.trim(), taskDue.trim())
                 addingTask = false
             }) { MeadowAction(MeadowGlyph.CHECK, "Save") }
         },
         dismissButton = { TextButton(onClick = { addingTask = false }) { MeadowAction(MeadowGlyph.CLOSE, "Cancel") } },
     )
     if (move) Picker("Move to folder", { move = false }) {
-        for (folder in model.folders.filter { it.name != row.copy.folder }) {
-            TextButton(onClick = { move = false; model.move(row, folder.name) }) { Text(folder.name) }
+        for (folder in model.folders.filter { it.name != row.folder }) {
+            TextButton(onClick = { move = false; model.move(listOf(row), folder.name) }) { Text(folder.name) }
         }
     }
 }
@@ -1136,7 +1182,12 @@ private fun Composer(model: MailModel, draft: Composition) {
     if (close) AlertDialog(
         onDismissRequest = { close = false },
         title = { Text("Close composer?") },
-        confirmButton = { TextButton(onClick = { close = false; model.deliver(draft = true) }) { MeadowAction(MeadowGlyph.PEN, "Save draft") } },
+        confirmButton = {
+            // Not while the message is being sent, which would leave a draft of it.
+            TextButton(onClick = { close = false; model.deliver(draft = true) }, enabled = !model.busy) {
+                MeadowAction(MeadowGlyph.PEN, "Save draft")
+            }
+        },
         dismissButton = { TextButton(onClick = model::closeComposer) { MeadowAction(MeadowGlyph.TRASH, "Discard") } },
     )
 }
@@ -1174,7 +1225,10 @@ private fun Outbox(model: MailModel, back: () -> Unit) {
                 Text("${change.string("op")} · $state")
                 if (change.string("error").isNotBlank()) Text(change.string("error"))
                 Row {
-                    TextButton(onClick = { model.retryChange(id) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.REFRESH, "Retry change") }
+                    // One still waiting is asked again on its own.
+                    if (state == "error") TextButton(onClick = { model.retryChange(id) }, enabled = !model.busy) {
+                        MeadowAction(MeadowGlyph.REFRESH, "Retry change")
+                    }
                     TextButton(onClick = { model.discardChange(id) }, enabled = !model.busy) { MeadowAction(MeadowGlyph.TRASH, "Discard change") }
                 }
             }
@@ -1217,14 +1271,14 @@ internal fun MailField(value: String, change: (String) -> Unit, label: String, k
 }
 
 @Composable
-private fun Feedback(words: String?, error: Boolean, dismiss: () -> Unit) {
+private fun Feedback(words: String?, error: Boolean, dismiss: (() -> Unit)? = null) {
     if (words == null) return
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             words, Modifier.weight(1f),
             color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         )
-        TextButton(onClick = dismiss) { MeadowAction(MeadowGlyph.CLOSE, "Dismiss") }
+        if (dismiss != null) TextButton(onClick = dismiss) { MeadowAction(MeadowGlyph.CLOSE, "Dismiss") }
     }
 }
 

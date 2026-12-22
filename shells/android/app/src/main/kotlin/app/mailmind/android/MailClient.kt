@@ -3,44 +3,24 @@ package app.mailmind.android
 import android.content.Context
 import android.net.Uri
 import android.text.util.Rfc822Tokenizer
+import app.mailmind.core.Command
+import app.mailmind.core.CommandDone
 import app.mailmind.core.CoreAnswer
 import app.mailmind.core.CoreEvent
 import app.mailmind.core.CoreHost
 import app.mailmind.core.EventListener
 import app.mailmind.core.EventSubscription
+import app.mailmind.core.HostProblem
+import app.mailmind.core.MailList
+import app.mailmind.core.MessageCopy
+import app.mailmind.core.MessageRow
+import app.mailmind.core.RowName
+import app.mailmind.core.RowsShown
+import app.mailmind.core.SnoozePreset
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class Copy(val key: Long, val folder: String, val uid: Long) {
-    constructor(item: JSONObject) : this(item.getLong("key"), item.getString("folder"), item.getLong("uid"))
-
-    fun query(): Map<String, Any> = mapOf("key" to key, "folder" to folder, "uid" to uid)
-    fun body(): JSONObject = JSONObject(query())
-}
-
-internal data class MailRow(
-    val copy: Copy,
-    val account: String,
-    val sender: String,
-    val subject: String,
-    val snippet: String,
-    val date: String,
-    val seen: Boolean,
-    val flagged: Boolean,
-    val threadId: String,
-) {
-    constructor(row: JSONObject) : this(
-        Copy(row),
-        row.getString("account"),
-        row.string("from_name").ifBlank { row.string("from_addr") },
-        row.string("subject").ifBlank { "(No subject)" },
-        row.string("snippet"), row.string("when"), row.getBoolean("seen"), row.getBoolean("flagged"),
-        row.string("thread_id"),
-    )
-}
-
-internal data class MailPage(val rows: List<MailRow>, val hasMore: Boolean)
 internal data class MailFolder(val name: String, val role: String, val changeable: Boolean)
 internal data class MailAccount(
     val email: String,
@@ -131,10 +111,17 @@ internal data class Composition(
     )
 }
 
-internal class MailProblem(message: String) : Exception(message)
+/** When mail snoozed by a preset would wake, in seconds since 1970 UTC. */
+internal data class SnoozeChoice(val preset: SnoozePreset, val until: Long)
 
-/** Uses the same in-process route handlers as Apple. All calls are blocking and belong off the UI thread. */
-internal class MailClient private constructor(private val host: CoreHost) : AutoCloseable {
+/** What went wrong, in words for the screen. `status` is that of the core's refusal, and 0 where it refused nothing. */
+internal class MailProblem(message: String, val status: Int = 0) : Exception(message)
+
+/**
+ * The core in this process: its lists and its commands through the contract's typed calls, everything else through the
+ * routes. All calls are blocking and belong off the UI thread, and any thread may make them.
+ */
+internal class MailClient private constructor(private val host: CoreHost) : MailViews, AutoCloseable {
     private var subscription: EventSubscription? = null
 
     fun listen(onChange: (CoreEvent) -> Unit) {
@@ -156,20 +143,7 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
             MailFolder(it.getString("name"), it.getString("role"), it.optBoolean("changeable"))
         }
 
-    fun page(query: String, folder: String?, account: String?, offset: Int, grouped: Boolean = false): MailPage {
-        val options = mutableMapOf<String, Any>("offset" to offset, "limit" to 60)
-        if (account != null) options["account"] = account
-        if (grouped && folder != "__snoozed__") options["group"] = "thread"
-        val path = when {
-            query.isNotBlank() -> "/api/search".also { options["q"] = query }
-            folder == null && account == null -> "/api/inboxes"
-            else -> "/api/messages".also { options["folder"] = folder ?: "INBOX" }
-        }
-        val payload = get(path, options)
-        return MailPage(payload.objects("items").map(::MailRow), payload.optBoolean("has_more"))
-    }
-
-    fun open(copy: Copy): OpenMail {
+    fun open(copy: MessageCopy): OpenMail {
         val mail = get("/api/message/body", copy.query())
         return OpenMail(
             mail.string("text"), mail.getBoolean("has_html"), mail.string("from_addr"),
@@ -185,10 +159,11 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
         )
     }
 
-    fun thread(row: MailRow) = get("/api/thread", mapOf("account" to row.account, "thread_id" to row.threadId))
-        .objects("items")
+    /** A row's conversation, by the row's message too: arriving mail can join it to another, whose id it goes on under. */
+    fun thread(row: MessageRow) =
+        get("/api/thread", mapOf("account" to row.account, "thread_id" to row.thread, "key" to row.key)).objects("items")
 
-    fun formatted(copy: Copy, images: Boolean): String =
+    fun formatted(copy: MessageCopy, images: Boolean): String =
         request("GET", "/api/message/body.html", copy.query() + ("images" to if (images) 1 else 0))
             .body.toString(Charsets.UTF_8)
 
@@ -204,18 +179,19 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
     fun composePreview(text: String): String =
         post("/api/compose/preview", JSONObject().put("text", text)).getString("html")
 
-    fun prepareReply(copy: Copy) = get("/api/ai/draft-ahead", copy.query())
+    fun prepareReply(copy: MessageCopy) = get("/api/ai/draft-ahead", copy.query())
     fun providerModels(provider: String): List<String> {
         val models = get("/api/ai/models", mapOf("provider" to provider)).getJSONArray("models")
         return List(models.length()) { models.getString(it) }
     }
 
-    fun draftReply(copy: Copy, account: String): String =
-        get("/api/ai/draft-ahead", copy.query() + ("peek" to 1)).string("body").ifBlank {
-            post("/api/ai/draft-reply", copy.body().put("account", account)).getString("body")
+    /** A reply to the message of this key, written ahead or now, from `account`. */
+    fun draftReply(key: Long, account: String): String =
+        get("/api/ai/draft-ahead", mapOf("key" to key, "peek" to 1)).string("body").ifBlank {
+            post("/api/ai/draft-reply", JSONObject().put("key", key).put("account", account)).getString("body")
         }
 
-    fun attachment(copy: Copy, attachment: Attachment): ByteArray =
+    fun attachment(copy: MessageCopy, attachment: Attachment): ByteArray =
         request("GET", "/api/message/attachment", copy.query() + ("part_id" to attachment.part)).body
 
     fun test(input: AccountInput) {
@@ -263,20 +239,21 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
 
     fun refresh() = post("/api/refresh", JSONObject())
 
-    fun mark(copy: Copy, seen: Boolean) = post("/api/seen", copy.body().put("seen", seen))
+    override fun openList(list: MailList, keep: RowName?, shown: RowsShown) =
+        answered { host.openList(list, keep, shown) }
 
-    fun star(copy: Copy, on: Boolean) =
-        post("/api/flag", copy.body().put("flag", "flagged").put("on", on))
+    override fun showRows(view: UInt, shown: RowsShown) = answered { host.showRows(view, shown) }
 
-    fun file(copy: Copy, action: Filing) = post(action.path, copy.body())
+    override fun hearChange(view: UInt, keep: RowName?) = answered { host.hearChange(view, keep) }
 
-    fun fileCopies(copies: Set<Copy>, action: Filing): JSONObject =
-        post("/api/bulk/file", JSONObject()
-            .put("rows", JSONArray(copies.map(Copy::body)))
-            .put("verb", action.path.substringAfterLast('/')))
+    override fun closeView(view: UInt) = answered { host.closeView(view) }
 
-    fun moveCopies(copies: Set<Copy>, folder: String): JSONObject =
-        post("/api/bulk/move", JSONObject().put("rows", JSONArray(copies.map(Copy::body))).put("to", folder))
+    /** The row a folder lists of one message, for mail that a person did not come to from a list. */
+    fun row(account: String, folder: String, uid: Long): MessageRow =
+        answered { host.findRow(account, folder, uid, key = null) }
+
+    /** Changes a person's mail. */
+    fun run(command: Command): CommandDone = answered { host.run(command) }
 
     fun providerPreset(email: String): ProviderPreset {
         val result = get("/api/accounts/preset", mapOf("email" to email))
@@ -327,30 +304,15 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
         post("/api/snippets", JSONObject().put("trigger", trigger).put("verb", "delete"))
     }
 
-    fun move(copy: Copy, folder: String) = post("/api/move", copy.body().put("to", folder))
-
-    fun undo() = post("/api/undo", JSONObject())
-
-    fun snoozePresets() = get("/api/snooze/presets").objects("presets")
-
-    fun attention(copy: Copy, action: AttentionAction, preset: String?) {
-        val body = copy.body()
-        if (preset != null) body.put("preset", preset)
-        when (action) {
-            AttentionAction.SNOOZE -> post("/api/snooze", body)
-            AttentionAction.UNSNOOZE -> post("/api/unsnooze", body)
-            AttentionAction.MUTE -> post("/api/mute", body)
-            AttentionAction.UNMUTE -> post("/api/unmute", body)
-            AttentionAction.REPLY_LATER -> post("/api/replylater", body.put("on", true))
-            AttentionAction.REPLY_LATER_CLEAR -> post("/api/replylater", body.put("on", false))
-        }
+    fun snoozePresets(): List<SnoozeChoice> = get("/api/snooze/presets").objects("presets").map {
+        SnoozeChoice(SnoozePreset.valueOf(it.getString("preset").uppercase()), it.getLong("until"))
     }
 
     fun documents(query: String) = get("/api/documents", mapOf("q" to query, "limit" to 100)).objects("docs")
 
     fun tasks() = get("/api/tasks").objects("items")
 
-    fun addTask(copy: Copy, title: String, due: String) {
+    fun addTask(copy: MessageCopy, title: String, due: String) {
         post("/api/tasks", copy.body().put("title", title).put("due", due.ifBlank { null }))
     }
 
@@ -379,15 +341,15 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
 
     fun cleanupPreview(sender: String) = get("/api/cleanup/sender", mapOf("addr" to sender))
 
-    fun cleanup(preview: JSONObject) {
+    fun cleanup(preview: JSONObject): JSONObject {
         val fields = JSONObject().put("from_addr", preview.getString("from_addr"))
             .put("confirm_token", preview.getString("confirm_token"))
-        post("/api/cleanup/execute", fields)
+        return post("/api/cleanup/execute", fields)
     }
 
     fun upcoming() = get("/api/upcoming").objects("items")
 
-    fun eventFile(copy: Copy, proposal: JSONObject): JSONObject = post(
+    fun eventFile(copy: MessageCopy, proposal: JSONObject): JSONObject = post(
         "/api/calendar/event",
         copy.body().put("title", proposal.string("title")).put("start", proposal.string("start"))
             .put("end", proposal.string("end").ifBlank { null }).put("place", proposal.string("place")),
@@ -398,7 +360,6 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
 
     fun digestItems() = get("/api/digest").objects("items")
     fun latestTidy() = get("/api/tidy")
-    fun undoTidy(group: String) = post("/api/tidy/undo", JSONObject().put("group", group))
 
     fun brief(generate: Boolean) = if (generate) post("/api/briefing", JSONObject()) else get("/api/briefing")
 
@@ -410,16 +371,13 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
 
     fun confirmPlan(plan: String) = post("/api/ai/do-confirm", JSONObject().put("plan", plan))
 
-    fun summarize(copy: Copy) = post("/api/ai/summarize", copy.body())
+    fun summarize(copy: MessageCopy) = post("/api/ai/summarize", copy.body())
 
     fun preferences(): MailPreferences = MailPreferences(get("/api/preferences").getJSONObject("preferences"))
 
     fun savePreferences(preferences: MailPreferences) {
         post("/api/preferences", preferences.body())
     }
-
-    fun notificationRow(account: String, folder: String, uid: Long): MailRow =
-        MailRow(get("/api/message/row", mapOf("account" to account, "folder" to folder, "uid" to uid)).getJSONObject("row"))
 
     fun aiSettings(): AiSettings {
         val prefs = get("/api/preferences").getJSONObject("preferences")
@@ -451,18 +409,13 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
         post("/api/preferences", fields)
     }
 
-    fun extract(copy: Copy) = post("/api/ai/extract", copy.body())
+    fun extract(copy: MessageCopy) = post("/api/ai/extract", copy.body())
 
-    fun rsvp(copy: Copy, decision: String) = post("/api/invite/rsvp", copy.body().put("decision", decision))
-
-    fun source(copy: Copy, account: String): MailRow {
-        val row = get("/api/message/row", copy.query() + ("account" to account)).getJSONObject("row")
-        return MailRow(row)
-    }
+    fun rsvp(copy: MessageCopy, decision: String) = post("/api/invite/rsvp", copy.body().put("decision", decision))
 
     fun save(composition: Composition): Boolean = !post("/api/draft", composition.body()).optBoolean("empty")
 
-    fun resume(copy: Copy, newToken: String): Composition {
+    fun resume(copy: MessageCopy, newToken: String): Composition {
         val draft = post("/api/draft/resume", copy.body())
         val continuation = JSONObject().put("tail_text", draft.string("tail_text"))
             .put("in_reply_to", draft.string("in_reply_to")).put("references", draft.string("references"))
@@ -492,10 +445,6 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
     fun outbox(): List<JSONObject> = get("/api/outbox").objects("items")
 
     fun pending() = get("/api/pending").objects("items")
-
-    fun retryChange(id: Long) = post("/api/pending/retry", JSONObject().put("id", id))
-
-    fun discardChange(id: Long) = post("/api/pending/discard", JSONObject().put("id", id))
 
     fun cancelSend(id: Long) = post("/api/outbox/cancel", JSONObject().put("id", id))
 
@@ -528,14 +477,25 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
             bytes.fill(0)
         }
         if (response.status.toInt() !in 200..299) {
-            val message = try {
-                JSONObject(response.body.toString(Charsets.UTF_8)).string("detail")
-            } catch (_: org.json.JSONException) {
-                ""
-            }
-            throw MailProblem(message.ifBlank { "MailMind could not complete the request." })
+            throw refusal(response)
         }
         return response
+    }
+
+    /** A typed call's answer, its refusal thrown as a route's is. */
+    private fun <T> answered(call: () -> T): T = try {
+        call()
+    } catch (refused: HostProblem.Refused) {
+        throw refusal(refused.answer)
+    }
+
+    private fun refusal(answer: CoreAnswer): MailProblem {
+        val detail = try {
+            JSONObject(answer.body.toString(Charsets.UTF_8)).string("detail")
+        } catch (_: org.json.JSONException) {
+            ""
+        }
+        return MailProblem(detail.ifBlank { "MailMind could not complete the request." }, answer.status.toInt())
     }
 
     companion object {
@@ -545,12 +505,6 @@ internal class MailClient private constructor(private val host: CoreHost) : Auto
             return MailClient(CoreHost.openDevice(home.absolutePath, AndroidCredentials(context)))
         }
     }
-}
-
-internal enum class Filing(val title: String, val path: String) {
-    ARCHIVE("Archive", "/api/archive"),
-    TRASH("Trash", "/api/trash"),
-    JUNK("Mark as junk", "/api/junk"),
 }
 
 internal fun JSONObject.string(name: String): String = if (isNull(name)) "" else optString(name)

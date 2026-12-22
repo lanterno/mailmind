@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
+import app.mailmind.core.FilingVerb
 
 // Line drawings shared in shape and weight with the Meadow icon sprite in web/index.html.
 internal enum class MeadowGlyph(val outline: String) {
@@ -71,9 +72,9 @@ internal fun MeadowAction(glyph: MeadowGlyph, label: String) {
     }
 }
 
-internal val Filing.glyph: MeadowGlyph
+internal val FilingVerb.glyph: MeadowGlyph
     get() = when (this) {
-        Filing.ARCHIVE -> MeadowGlyph.ARCHIVE
-        Filing.TRASH -> MeadowGlyph.TRASH
-        Filing.JUNK -> MeadowGlyph.BLOCK
+        FilingVerb.ARCHIVE -> MeadowGlyph.ARCHIVE
+        FilingVerb.TRASH -> MeadowGlyph.TRASH
+        FilingVerb.JUNK -> MeadowGlyph.BLOCK
     }

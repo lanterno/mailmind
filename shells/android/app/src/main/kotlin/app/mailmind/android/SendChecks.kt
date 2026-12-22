@@ -45,7 +45,8 @@ internal fun checkSend(draft: Composition, accounts: List<String>, at: Long?): S
     return warnings.takeIf { it.isNotEmpty() }?.let { SendReview(it, requiresEdit = false, at) }
 }
 
-private fun mailboxWithoutTag(address: String): String {
+/** The mailbox an address is of, whatever tag it carries: ada+notes@… is ada@…. */
+internal fun mailboxWithoutTag(address: String): String {
     val lower = address.lowercase()
     val at = lower.lastIndexOf('@')
     val plus = lower.indexOf('+')

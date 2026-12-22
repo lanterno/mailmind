@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
             if (demo) {
                 MailMindTheme(MailPreferences()) {
                     BackHandler { demo = false }
-                    MailListScreen(ViewModelProvider(this)[MailListModel::class.java]) { demo = false }
+                    MailListScreen(ViewModelProvider(this)[DemoModel::class.java].list) { demo = false }
                 }
             } else {
                 val model = ViewModelProvider(this)[MailModel::class.java]
@@ -85,8 +85,9 @@ class MainActivity : ComponentActivity() {
                         setIntent(Intent(Intent.ACTION_MAIN))
                     }
                 }
-                LaunchedEffect(model.ready, model.busy, target) {
-                    if (model.ready && !model.busy && target != null) {
+                // It opens once what is being written is put away, never beneath it.
+                LaunchedEffect(model.ready, model.composition == null, target) {
+                    if (model.ready && model.composition == null && target != null) {
                         notificationTarget = null
                         setIntent(Intent(Intent.ACTION_MAIN))
                         model.readNotification(target)

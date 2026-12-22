@@ -20,11 +20,12 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-internal class MailCommand(val label: String, val icon: MeadowGlyph, val run: () -> Unit)
+internal class MailCommand(val label: String, val icon: MeadowGlyph, val enabled: Boolean = true, val run: () -> Unit)
 
 @Composable
 internal fun CommandGrid(commands: List<MailCommand>, compact: Boolean = false) {
@@ -34,7 +35,8 @@ internal fun CommandGrid(commands: List<MailCommand>, compact: Boolean = false) 
             for (group in commands.chunked(columns)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (command in group) {
-                        Surface(onClick = command.run, modifier = Modifier.weight(1f),
+                        Surface(onClick = command.run, enabled = command.enabled,
+                            modifier = Modifier.weight(1f).alpha(if (command.enabled) 1f else .5f),
                             shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 MeadowIcon(command.icon, color = MaterialTheme.colorScheme.primary)

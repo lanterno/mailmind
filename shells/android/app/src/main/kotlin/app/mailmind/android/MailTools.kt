@@ -21,22 +21,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.mailmind.core.MailList
 import org.json.JSONObject
 
-internal enum class AttentionPlace(val folder: String, val title: String) {
-    SNOOZED("__snoozed__", "Snoozed"),
-    MUTED("__muted__", "Muted"),
-    WAITING("__waiting__", "Waiting"),
-    REPLY_LATER("__replylater__", "Reply Later"),
-}
-
-internal enum class AttentionAction(val title: String) {
-    SNOOZE("Snooze"),
-    UNSNOOZE("Unsnooze"),
-    MUTE("Mute"),
-    UNMUTE("Unmute"),
-    REPLY_LATER("Reply later"),
-    REPLY_LATER_CLEAR("Remove from Reply Later"),
+/** Mail put aside, which no folder holds: a list of one account's, or of every account's. */
+internal enum class AttentionPlace(val title: String, val list: (account: String?) -> MailList) {
+    SNOOZED("Snoozed", { MailList.Snoozed(it) }),
+    MUTED("Muted", { MailList.Muted(it) }),
+    WAITING("Waiting", { MailList.Waiting(it) }),
+    REPLY_LATER("Reply Later", { MailList.ReplyLater(it) }),
 }
 
 internal enum class ToolSection(val title: String, val glyph: MeadowGlyph) {
@@ -169,7 +162,7 @@ private fun Review(model: MailModel) {
             }
         }
         items(model.review?.objects("needs").orEmpty()) { source ->
-            if (source.has("key") && source.has("uid") && source.has("account")) {
+            if (listOf("key", "uid", "account").none(source::isNull)) {
                 ReaderLink(source, model, source.string("subject"))
             }
         }
@@ -221,7 +214,5 @@ private fun Tasks(model: MailModel) {
 
 @Composable
 private fun ReaderLink(source: JSONObject, model: MailModel, title: String) {
-    TextButton(onClick = { model.readSource(source) }, enabled = !model.busy) {
-        Text(title.ifBlank { "Open message" })
-    }
+    TextButton(onClick = { model.readSource(source) }) { Text(title.ifBlank { "Open message" }) }
 }
