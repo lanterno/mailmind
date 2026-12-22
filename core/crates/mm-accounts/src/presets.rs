@@ -277,11 +277,6 @@ pub fn names_provider(host: &str, provider: &Provider) -> bool {
     provider.mail_hosts.iter().any(|known| host == *known || host.ends_with(&format!(".{known}")))
 }
 
-/// Whether an MX record's host is one of Google's mail servers.
-pub fn names_google(host: &str) -> bool {
-    names_provider(host, &PROVIDERS[0])
-}
-
 /// The provider whose servers an IMAP host is, as a preset names them.
 pub fn provider_of_host(host: &str) -> Option<&'static Provider> {
     let host = host.to_ascii_lowercase();

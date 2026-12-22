@@ -1078,5 +1078,3 @@ export function createComposing(env: Env) {
     tones: DRAFT_TONES,
   };
 }
-
-export type Composing = ReturnType<typeof createComposing>;

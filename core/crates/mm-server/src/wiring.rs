@@ -57,13 +57,12 @@ impl mm_mailbox::ports::AccountBook for KnownAccounts {
     }
 }
 
-/// AI's settings: the config file's, and whether the environment gives a key. In a webmail person's App, the daily
-/// limit in force is the person's own (the file's `ai_daily_limit_usd`) at most what their admin lets them spend
-/// (`admin`), and the admin's alone where the person set none.
+/// AI's settings: the config file's. In a webmail person's App, the daily limit in force is the person's own (the
+/// file's `ai_daily_limit_usd`) at most what their admin lets them spend (`admin`), and the admin's alone where the
+/// person set none.
 #[derive(Debug)]
 pub(crate) struct AiConfig {
     pub(crate) file: Arc<dyn mm_accounts::ports::ConfigFile>,
-    pub(crate) environment_key: bool,
     pub(crate) admin: Option<crate::install_config::AdminLimit>,
 }
 
@@ -87,10 +86,6 @@ impl AiConfig {
 }
 
 impl mm_assistant::ports::AiSettings for AiConfig {
-    fn key_named(&self) -> Result<bool, Fault> {
-        Ok(self.environment_key || self.file.read()?.get("anthropic_api_key").is_some_and(mm_kernel::parsed::truthy))
-    }
-
     fn daily_limit(&self) -> Result<Option<serde_json::Value>, Fault> {
         if self.admin.is_some() {
             return Ok(Some(json!(self.dollars())));

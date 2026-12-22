@@ -10,7 +10,6 @@ export interface GuardSnapshot {
   ack: { subject: boolean; attach: boolean; fanout: number; near?: string[]; redirect?: boolean };
 }
 export interface NearMiss { addr: string; near: string }
-export type GuardBlock = "hard" | "confirm" | "soft";
 export type GuardWarning =
   | { key: "reading"; block: "hard"; name: string; more: number }
   | { key: "late"; block: "hard"; when: number; whenText?: string }

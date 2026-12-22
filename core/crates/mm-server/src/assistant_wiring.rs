@@ -418,8 +418,7 @@ impl Assistant {
             install_keys,
             made: Mutex::new(None),
         });
-        let settings =
-            Arc::new(AiConfig { file: config, environment_key: environment.anthropic_key().is_some(), admin: limit });
+        let settings = Arc::new(AiConfig { file: config, admin: limit });
         let budget = Arc::new(Budget {
             ledger: database.clone(),
             settings: settings.clone(),

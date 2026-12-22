@@ -358,4 +358,3 @@ export function canQuickReply(addr: string | null | undefined, mine: Set<string>
 
 // The server's tones, in the menu's order and words.
 export const DRAFT_TONES: Record<DraftTone, string> = { brief: "Brief", balanced: "Balanced", warm: "Warm", formal: "Formal" };
-export const isDraftTone = (tone: unknown): tone is DraftTone => typeof tone === "string" && Object.hasOwn(DRAFT_TONES, tone);

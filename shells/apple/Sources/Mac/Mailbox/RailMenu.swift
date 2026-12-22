@@ -108,24 +108,6 @@ struct RailAccountButton: View {
     }
 }
 
-/// The accounts' colours, each a dot ringed in raised paper, overlapping (`.acct-stack`).
-struct RailAccountStack: View {
-    let colours: [Color]
-    @Environment(\.meadow) private var meadow
-
-    var body: some View {
-        HStack(spacing: -5) {
-            ForEach(Array(colours.enumerated()), id: \.offset) { _, colour in
-                Circle()
-                    .fill(colour)
-                    .overlay { Circle().strokeBorder(meadow.paperRaised, lineWidth: 2) }
-                    .frame(width: 13, height: 13)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 /// The menu's state: what it offers, the line the keyboard is on, and what choosing does.
 @MainActor
 @Observable

@@ -44,26 +44,6 @@ struct StatusPill: View {
     }
 }
 
-/// The status's dot (`.dot`): moss once synced, sun while it works, rust when it fails, each with a ring of itself.
-struct MeadowStatusDot: View {
-    let dot: StatusWords.Dot
-    @Environment(\.meadow) private var meadow
-
-    var body: some View {
-        let (color, ring): (Color, Double) = switch dot {
-        case .ok: (meadow.moss, 0.22)
-        case .busy: (meadow.sun, 0.25)
-        case .error: (meadow.rust, 0.25)
-        case .none: (meadow.ink3, 0.22)
-        }
-        Circle()
-            .fill(color)
-            .frame(width: 8, height: 8)
-            .background { Circle().fill(color.opacity(ring)).frame(width: 14, height: 14) }
-            .accessibilityHidden(true)
-    }
-}
-
 /// What the status says when asked (`StatusMenu`, the mockup's `syncPop()`): each account and how it stands, and what
 /// a person can start from here, on a popover's paper; above those, a read-only run's note and AI that is failing.
 struct StatusMenu: View {

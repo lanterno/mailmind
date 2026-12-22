@@ -3,8 +3,8 @@ import Foundation
 import SwiftUI
 
 // The scene's painted parts as bitmaps (#44): the hills, cottage, tree and gate in one, each drifting cloud in its own,
-// a firefly's glow and the sky's soft clouds. Each is drawn once for a light and a size and kept; what moves is moved
-// by Core Animation, never redrawn.
+// and a firefly's glow. Each is drawn once for a light and a size and kept; what moves is moved by Core Animation,
+// never redrawn.
 
 /// The colours the scenery is painted in, taken from a palette: what a picture is kept for.
 struct MeadowSceneColors: Hashable, Sendable {
@@ -242,7 +242,7 @@ enum MeadowArt {
                 for (puff, outline) in zip(MeadowCloud.puffs, MeadowPaint.shared.clouds[index]) {
                     let cloud = MeadowCloud.scene[index]
                     puffFill(context, outline, top: cloud.y + cloud.scale * (puff.1 - puff.2),
-                             bottom: cloud.y + cloud.scale * (puff.1 + puff.2), colors, middle: 0.5)
+                             bottom: cloud.y + cloud.scale * (puff.1 + puff.2), colors)
                 }
                 texture(context)
             }.makeImage()!
@@ -251,36 +251,12 @@ enum MeadowArt {
     }
 
     private static func puffFill(_ context: CGContext, _ outline: CGPath, top: Double, bottom: Double,
-                                 _ c: MeadowSceneColors, middle: CGFloat) {
+                                 _ c: MeadowSceneColors) {
         context.saveGState()
         context.addPath(outline)
         context.clip()
-        linear(context, [c.cloud1, c.cloud2, c.cloud3], [0, middle, 1], top: top, bottom: bottom)
+        linear(context, [c.cloud1, c.cloud2, c.cloud3], [0, 0.5, 1], top: top, bottom: bottom)
         context.restoreGState()
-    }
-
-    /// One of the sky's clouds, blurred as the band's are (2.5 of its units), in units about its middle, and the rect
-    /// it covers there.
-    static func skyCloud(_ index: Int, _ colors: MeadowSceneColors, pixels: Double) -> (CGImage, CGRect) {
-        let cloud = MeadowCloud.sky[index]
-        let s = cloud.scale
-        let rect = CGRect(x: -106 * s - 8, y: -126 * s - 8, width: 212 * s + 16, height: 150 * s + 16)
-        let image = keep("sky\(index)", colors, pixels) {
-            let context = bitmap(rect, pixels: pixels) { context in
-                for (dx, dy, r) in MeadowCloud.puffs {
-                    let circle = CGRect(x: s * (dx - r), y: s * (dy - r), width: 2 * s * r, height: 2 * s * r)
-                    let outline = CGMutablePath()
-                    outline.addEllipse(in: circle)
-                    context.saveGState()
-                    context.clip(to: CGRect(x: -1000, y: -1000, width: 2000, height: 1000 + s * MeadowCloud.floor))
-                    puffFill(context, outline, top: circle.minY, bottom: circle.maxY, colors, middle: 0.6)
-                    context.restoreGState()
-                }
-            }
-            meadowBlur(context, sigma: 2.5 * pixels)
-            return context.makeImage()!
-        }
-        return (image, rect)
     }
 
     /// A firefly: a dot of #FFE59A, 1.8 across its radius, blurred 2.2. Its rect is about its middle.

@@ -257,12 +257,9 @@ pub trait LocalServers: Send + Sync + fmt::Debug {
     fn ask(&self) -> Vec<LocalServer>;
 }
 
-/// Where AI's settings are: the config file's `anthropic_api_key` and `ai_daily_limit_usd`, and the environment's
-/// ANTHROPIC_API_KEY.
+/// AI's settings, in the config file.
 pub trait AiSettings: Send + Sync + fmt::Debug {
-    /// Whether a key is named anywhere: the config file names one, or the environment gives one.
-    fn key_named(&self) -> Result<bool, Fault>;
-    /// The config file's `ai_daily_limit_usd`, as the file has it.
+    /// Its `ai_daily_limit_usd`, as the file has it.
     fn daily_limit(&self) -> Result<Option<Value>, Fault>;
 }
 

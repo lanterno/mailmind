@@ -14,7 +14,6 @@ use std::path::Path;
 use mm_app::wire::answer_line;
 use mm_app::{DbKey, Refusal, Session};
 use rsqlite_vfs::VfsFilesManager;
-use rsqlite_vfs::transfer::DbTransfer;
 use sqlite_wasm_vfs::sahpool::{self, OpfsSAHPoolCfgBuilder, OpfsSAHPoolUtil};
 use wasm_bindgen::prelude::*;
 use zeroize::Zeroizing;
@@ -63,19 +62,6 @@ pub fn build_fixture(name: &str, count: u32) -> Result<u32, JsError> {
     }
     let key = DbKey::from_hex(mm_fixtures::FIXTURE_KEY_HEX).map_err(refused)?;
     mm_fixtures::build(Path::new(name), &key, count, mm_fixtures::SEED).map_err(refused)
-}
-
-/// Put a database file into the pool under `name`, byte for byte: an encrypted file has no header to check.
-/// No core may have it open.
-#[wasm_bindgen(js_name = importDatabase)]
-pub fn import_database(name: &str, bytes: &[u8]) -> Result<(), JsError> {
-    with_pool(|pool| pool.import_db_unchecked(name, bytes).map_err(failed))
-}
-
-/// The bytes of the database `name`, as a native build would read them. No core may have it open.
-#[wasm_bindgen(js_name = exportDatabase)]
-pub fn export_database(name: &str) -> Result<Vec<u8>, JsError> {
-    with_pool(|pool| pool.export_db(name).map_err(failed))
 }
 
 /// Bytes SQLite holds in memory now: its page cache and statements, for the shell's measurements.

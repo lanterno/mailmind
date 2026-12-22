@@ -37,7 +37,7 @@
     .cmp-textarea,.cmp-subj,.ci{font-size:16px}
     .snooze-menu{max-width:calc(100vw - 20px)}
     .send-float{right:12px;bottom:12px} .undo-float{left:12px;bottom:12px}
-    .load-more,.new-pill{width:calc(100% - 16px);margin-left:8px;margin-right:8px}
+    .new-pill{width:calc(100% - 16px);margin-left:8px;margin-right:8px}
   }
   /* ===== touch devices (incl. hybrid touch+hover tablets): reveal hover-only affordances ===== */
   @media (hover:none),(pointer:coarse){

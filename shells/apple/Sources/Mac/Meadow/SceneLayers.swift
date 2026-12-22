@@ -275,112 +275,6 @@ final class MeadowSceneLayer: CALayer {
     }
 }
 
-/// The window's sky behind the panels: the night's stars over its top 60%, and the band of soft clouds that drifts
-/// across it once every five minutes. The gradient under them is SwiftUI's.
-final class MeadowSkyLayer: CALayer {
-    private var colors: MeadowSceneColors?
-    private var size = CGSize.zero
-    private var displayScale = 0.0
-    private var moving = false
-    private var drawnAt = 0.0
-    private let stars = CALayer(), band = CALayer()
-    private var dots: [CALayer] = []
-    private var cloudLayers: [CALayer] = []
-
-    override init() {
-        super.init()
-        stars.masksToBounds = true
-        band.anchorPoint = .zero
-        addSublayer(stars)
-        addSublayer(band)
-    }
-
-    override init(layer: Any) { super.init(layer: layer) }
-    required init?(coder: NSCoder) { fatalError("not from a coder") }
-
-    func apply(_ colors: MeadowSceneColors, size: CGSize, displayScale: Double, moving: Bool) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-        if colors != self.colors { build(colors) }
-        if size != self.size || displayScale != self.displayScale || colors != self.colors {
-            place(colors, size: size, displayScale: displayScale)
-        }
-        self.colors = colors
-        self.size = size
-        self.displayScale = displayScale
-        if moving != self.moving {
-            if moving {
-                // Sliding the band's anchor across half its width moves it one window to the left at any width.
-                let drift = CABasicAnimation(keyPath: "anchorPoint.x")
-                drift.fromValue = 0
-                drift.toValue = 0.5
-                drift.duration = 300
-                drift.repeatCount = .infinity
-                drift.isRemovedOnCompletion = false
-                drift.preferredFrameRateRange = CAFrameRateRange(minimum: 5, maximum: 15, preferred: 15)
-                band.add(drift, forKey: "drift")
-            } else {
-                band.removeAllAnimations()
-            }
-            self.moving = moving
-        }
-    }
-
-    private func build(_ colors: MeadowSceneColors) {
-        stars.sublayers = nil
-        dots = colors.stars > 0 ? MeadowSceneSeeds.skyStars.map { star in
-            let dot = CALayer()
-            dot.backgroundColor = CGColor(gray: 1, alpha: 1)
-            dot.opacity = Float(star.opacity)
-            stars.addSublayer(dot)
-            return dot
-        } : []
-        stars.opacity = Float(colors.stars)
-        band.sublayers = nil
-        cloudLayers = (0..<2).flatMap { _ in
-            MeadowCloud.sky.map { cloud in
-                let layer = CALayer()
-                layer.opacity = Float(0.9 * cloud.opacity)
-                layer.contentsGravity = .resize
-                band.addSublayer(layer)
-                return layer
-            }
-        }
-        drawnAt = 0
-    }
-
-    private func place(_ colors: MeadowSceneColors, size: CGSize, displayScale: Double) {
-        bounds.size = size
-        stars.frame = CGRect(x: 0, y: 0, width: size.width, height: size.height * 0.6)
-        let crop = MeadowCrop(content: CGSize(width: 1000, height: 400), frame: stars.bounds.size, alignment: .top)
-        for (dot, star) in zip(dots, MeadowSceneSeeds.skyStars) {
-            let r = star.r * crop.scale
-            dot.frame = CGRect(x: crop.origin.x + star.x * crop.scale - r, y: crop.origin.y + star.y * crop.scale - r,
-                               width: 2 * r, height: 2 * r)
-            dot.cornerRadius = r
-            dot.contentsScale = displayScale
-        }
-        band.bounds = CGRect(x: 0, y: 0, width: size.width * 2, height: 200)
-        band.position = .zero
-        let (sx, sy) = MeadowSkyLayer.bandScale(size.width)
-        let pixels = MeadowArt.quantized(max(sx, sy) * displayScale)
-        let redraw = pixels != drawnAt
-        drawnAt = pixels
-        for (index, layer) in cloudLayers.enumerated() {
-            let half = Double(index / MeadowCloud.sky.count), cloud = MeadowCloud.sky[index % MeadowCloud.sky.count]
-            let (image, rect) = MeadowArt.skyCloud(index % MeadowCloud.sky.count, colors, pixels: pixels)
-            if redraw { layer.contents = image }
-            layer.frame = CGRect(x: (1800 * half + cloud.x + rect.minX) * sx, y: (cloud.y + rect.minY) * sy,
-                                 width: rect.width * sx, height: rect.height * sy)
-        }
-    }
-
-    /// Points a unit of the band's 3600 by 240 viewBox, which is stretched over twice the window's width and 200
-    /// points of height.
-    static func bandScale(_ width: Double) -> (Double, Double) { (2 * width / 3600, 200.0 / 240) }
-}
-
 #if os(macOS)
 /// An AppKit view that shows a layer of Meadow's scenery and takes no clicks. It is flipped, so AppKit gives its own
 /// layer the y-down geometry the scenery is laid out in, whatever the layers above it are.
@@ -446,20 +340,6 @@ struct MeadowSceneLayers: NSViewRepresentable {
 
     func updateNSView(_ nsView: MeadowLayerHost, context: Context) {
         (nsView.root as? MeadowSceneLayer)?.apply(plan, moving: moving)
-    }
-}
-
-/// The sky's stars and clouds in a window.
-struct MeadowSkyLayers: NSViewRepresentable {
-    let colors: MeadowSceneColors
-    let size: CGSize
-    let displayScale: Double
-    let moving: Bool
-
-    func makeNSView(context: Context) -> MeadowLayerHost { MeadowLayerHost(MeadowSkyLayer()) }
-
-    func updateNSView(_ nsView: MeadowLayerHost, context: Context) {
-        (nsView.root as? MeadowSkyLayer)?.apply(colors, size: size, displayScale: displayScale, moving: moving)
     }
 }
 #endif

@@ -26,7 +26,6 @@ pub const EXPIRE_DAYS: i64 = 14;
 const DAY: i64 = 86_400;
 
 pub const SENT: &str = "sent";
-pub const RECEIVED: &str = "received";
 pub const REPLY_LATER: &str = "replylater";
 pub const PENDING: &str = "pending";
 pub const DUE: &str = "due";

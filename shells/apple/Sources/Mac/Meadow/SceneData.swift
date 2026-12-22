@@ -1,9 +1,9 @@
 import CoreGraphics
 import SwiftUI
 
-// What Meadow's painted scenery is made of (#44), ported from the mockup's `scene()`, `cloud()`, `skyClouds()` and
-// `rnd()` number for number, so a seed draws the same picture here as on the page. Everything is in the mockup's own
-// units: the scene's 1200 by 320 viewBox, the sky's 1000 by 400 starfield and its 3600 by 240 band of clouds.
+// What Meadow's painted scenery is made of (#44), ported from the mockup's `scene()`, `cloud()` and `rnd()` number for
+// number, so a seed draws the same picture here as on the page. Everything is in the mockup's own units: the scene's
+// 1200 by 320 viewBox.
 
 /// The mockup's seeded generator (`rnd`): Park and Miller's minimal standard, as JavaScript's doubles compute it.
 struct MeadowRandom {
@@ -99,16 +99,6 @@ struct MeadowSceneSeeds: Equatable {
         self.grass = grass
         self.fireflies = fireflies
     }
-
-    /// The sky's starfield: 110 stars from seed 5, in its 1000 by 400 viewBox.
-    static let skyStars: [MeadowStar] = {
-        var random = MeadowRandom(seed: 5)
-        return (0..<110).map { _ in
-            let x = meadowFixed(random.next() * 1000, 0), y = meadowFixed(random.next() * 400, 0)
-            let r = meadowFixed(random.next() * 1.1 + 0.3, 2), opacity = meadowFixed(random.next() * 0.6 + 0.25, 2)
-            return MeadowStar(x: x, y: y, r: r, opacity: opacity)
-        }
-    }()
 }
 
 /// A cloud as `cloud()` places one: its puffs moved to (x, y), scaled, at an opacity.
@@ -127,12 +117,6 @@ struct MeadowCloud {
     static let scene = [
         MeadowCloud(x: 930, y: 178, scale: 1.3, opacity: 1), MeadowCloud(x: 1130, y: 196, scale: 0.8, opacity: 0.95),
         MeadowCloud(x: 700, y: 66, scale: 0.34, opacity: 0.9), MeadowCloud(x: 760, y: 150, scale: 0.22, opacity: 0.8),
-    ]
-    /// The five clouds of half the sky's band, each half at .9 of its own opacity.
-    static let sky = [
-        MeadowCloud(x: 120, y: 118, scale: 0.42, opacity: 1), MeadowCloud(x: 520, y: 96, scale: 0.3, opacity: 0.8),
-        MeadowCloud(x: 860, y: 128, scale: 0.5, opacity: 1), MeadowCloud(x: 1260, y: 90, scale: 0.32, opacity: 0.85),
-        MeadowCloud(x: 1620, y: 132, scale: 0.44, opacity: 1),
     ]
 }
 
