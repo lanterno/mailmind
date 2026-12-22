@@ -27,13 +27,13 @@ pub enum Topic {
     FlagsChanged,
     /// The first scan of a folder ended (`ok`: whether it read the folder).
     FolderSynced,
-    /// Snoozed mail came back.
+    /// Snoozed mail came back, as its time came.
     SnoozeWake,
     /// The follow-ups changed.
     Followup,
     /// A task someone confirmed was added, marked or removed.
     TasksChanged,
-    /// A conversation was muted or unmuted.
+    /// Conversations were muted or unmuted.
     Mute,
     /// A reply draft written ahead is ready.
     DraftReady,
@@ -41,7 +41,8 @@ pub enum Topic {
     Outbox,
     /// An undo finished.
     UndoDone,
-    /// A queued move or flag change was applied or refused, retried or discarded.
+    /// A move or a flag change was applied or refused, retried or discarded, or a person hid mail until later or
+    /// brought some back before its time: what the lists hold may have changed.
     CommandsChanged,
     /// A round of the AI's summaries landed (`count`: how many messages it summarized): what needs you and what can
     /// wait changed, which the lists, the Inbox's tabs, the rail and the brief count, with no mail changing.

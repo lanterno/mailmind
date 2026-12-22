@@ -147,19 +147,33 @@ fn landed_in(s: &mut dyn MailServer, folder: &str, mid: &str) -> Result<Option<(
     Ok(found_by_message_id(s, mid)?.map(|marked| (marked, true)))
 }
 
+/// The folder that holds every message, where a server has one and says so.
+fn all_mail(s: &mut dyn MailServer) -> Result<Option<String>, ServerError> {
+    match find_role(s, &["all"]) {
+        Err(ServerError::Refused(_)) => Ok(None),
+        found => found,
+    }
+}
+
+/// Where an earlier try, its answer lost, left the message with Message-ID `mid` that it moved to `place`: its copy is
+/// asked after as one that lands now is, and is none of what the folder's next expunge takes.
+fn moved_before(s: &mut dyn MailServer, place: &Destination, mid: &str) -> Result<Option<(String, u32)>, ServerError> {
+    let folder = if place.drop_inbox_label { all_mail(s)? } else { place.folder.clone() };
+    let Some(folder) = folder else { return Ok(None) };
+    let Some((uid, marked)) = landed_in(s, &folder, mid)? else { return Ok(None) };
+    if marked {
+        undelete_copy(s, &folder, uid)?;
+    }
+    Ok(Some((folder, uid)))
+}
+
 /// Select `src` and name the UID a try acts on, or None when the message has left it. A later try asks the server by
 /// Message-ID, and acts on the UID the command was accepted on while that UID still holds it: a folder may hold two
 /// copies, as a move by COPY stopped half way leaves, and only that one is the copy whose row the command hides.
-fn target(
-    s: &mut dyn MailServer,
-    src: &str,
-    mid: &str,
-    row: &Command,
-    first_try: bool,
-) -> Result<Option<u32>, ServerError> {
+fn target(s: &mut dyn MailServer, src: &str, mid: &str, row: &Command) -> Result<Option<u32>, ServerError> {
     let selected = s.select(src, false)?;
     let number = |name: &str| row.param(name).and_then(Value::as_i64);
-    let aim = command::of_try(number("uid"), number("epoch"), selected.uidvalidity, first_try, !mid.is_empty());
+    let aim = command::of_try(number("uid"), number("epoch"), selected.uidvalidity, !row.begun, !mid.is_empty());
     if aim.by_message_id {
         match s.search(Search::MessageId(mid)) {
             Ok(found) => return Ok(aim.uid.filter(|uid| found.contains(uid)).or_else(|| found.into_iter().max())),
@@ -204,16 +218,15 @@ impl ServerOps {
         answer
     }
 
-    /// One try at the command `row` on `account`'s server, on its gate. Unless this is the first try, an earlier one
-    /// may have got part of the way, so it asks the server before it repeats anything: exactly once, however many
-    /// tries it takes. `timeout` is how long each step waits, when someone is waiting on the try. A connection that
-    /// fails is an error, which the caller queues or backs off on. `opened` runs once a session is open, before
-    /// anything is asked of it: a try that never got that far never reached the server.
+    /// One try at the command `row` on `account`'s server, on its gate. Unless this is the first try
+    /// (`Command::begun`), an earlier one may have got part of the way, so it asks the server before it repeats
+    /// anything: exactly once, however many tries it takes. `timeout` is how long each step waits, when someone is
+    /// waiting on the try. A connection that fails is an error, which the caller queues or backs off on. `opened` runs
+    /// once a session is open, before anything is asked of it: a try that never got that far never reached the server.
     pub fn apply(
         &self,
         row: &Command,
         account: &MoveAccount,
-        first_try: bool,
         timeout: Option<u64>,
         opened: impl FnOnce() -> Result<(), ServerError>,
     ) -> Result<ServerAnswer, ServerError> {
@@ -222,9 +235,14 @@ impl ServerOps {
         }
         let (kind, src, mid) = (row.kind.as_str(), row.src_folder.as_str(), row.message_id.trim());
         let run = |s: &mut dyn MailServer| -> Result<ServerAnswer, ServerError> {
-            let Some(uid) = target(s, src, mid, row, first_try)? else {
+            let Some(uid) = target(s, src, mid, row)? else {
                 // Already gone: done, and never retried.
-                return Ok(ServerAnswer::default());
+                if kind == "flag" || !row.begun {
+                    return Ok(ServerAnswer::default());
+                }
+                let (place, _) = place_of(s, row, account)?;
+                let copy = moved_before(s, &place, mid)?;
+                return Ok(ServerAnswer { dest: place.folder, copy, ..ServerAnswer::default() });
             };
             if kind == "flag" {
                 for (name, on) in command::flags_of(row.param("flags")) {
@@ -240,10 +258,9 @@ impl ServerOps {
             if way.way == Way::Labels {
                 s.store_labels(&[uid], false, &["\\Inbox"])?;
                 // It stays in All Mail, where it is found as it is anywhere else.
-                let copy = match find_role(&mut *s, &["all"]) {
-                    Ok(Some(all)) => landed_in(s, &all, mid)?.map(|(uid, _)| (all, uid)),
-                    Ok(None) | Err(ServerError::Refused(_)) => None,
-                    Err(other) => return Err(other),
+                let copy = match all_mail(s)? {
+                    Some(all) => landed_in(s, &all, mid)?.map(|(uid, _)| (all, uid)),
+                    None => None,
                 };
                 return Ok(ServerAnswer { copy, ..ServerAnswer::default() });
             }
@@ -258,7 +275,7 @@ impl ServerOps {
             let flags = if way.read_seen_first || copyuid { flags_on_server(s, uid)? } else { None };
             let unseen = way.read_seen_first && !flags.as_deref().map_or(seen, |f| carries(f, "\\Seen"));
             let mut moved = Landed::default();
-            if !first_try && already_in(s, &folder, mid, src)? {
+            if row.begun && already_in(s, &folder, mid, src)? {
                 // An earlier try's COPY landed, then its connection dropped: only the original is left to remove.
                 s.store_flags(&[uid], true, &["\\Deleted"])?;
                 s.expunge(&[uid])?;

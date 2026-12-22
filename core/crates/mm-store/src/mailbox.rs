@@ -71,6 +71,9 @@ impl StoredMail for Database {
     fn view_counts(&self, accounts: &[String]) -> Result<ViewCounts, Fault> {
         self.read(|c| {
             let among = |alias: &str| format!("{alias}.account IN ({})", placeholders(accounts.len()));
+            // Muting a conversation ends what waits on it, as the next round finds (`mm-attention`'s follow-ups).
+            let awaited = "f.state='due' AND NOT EXISTS(SELECT 1 FROM muted mu WHERE mu.account=f.account \
+                           AND mu.thread_id=f.thread_id)";
             let has_mail = |alias: &str| {
                 format!(
                     "EXISTS(SELECT 1 FROM messages m WHERE m.account={alias}.account AND m.thread_id={alias}.thread_id \
@@ -95,7 +98,7 @@ impl StoredMail for Database {
                 waiting: count(
                     c,
                     &format!(
-                        "SELECT COUNT(*) FROM followups f WHERE {} AND f.state='due' AND f.kind!='replylater' AND {}",
+                        "SELECT COUNT(*) FROM followups f WHERE {} AND f.kind!='replylater' AND {awaited} AND {}",
                         among("f"),
                         has_mail("f")
                     ),
@@ -104,7 +107,7 @@ impl StoredMail for Database {
                 replylater: count(
                     c,
                     &format!(
-                        "SELECT COUNT(*) FROM followups f WHERE {} AND f.kind='replylater' AND f.state='due' AND {}",
+                        "SELECT COUNT(*) FROM followups f WHERE {} AND f.kind='replylater' AND {awaited} AND {}",
                         among("f"),
                         has_mail("f")
                     ),

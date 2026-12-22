@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use mm_kernel::RowName;
 use mm_kernel::errors::{Failure, Problem, READ_ONLY};
 use mm_kernel::isoformat::{self, Wall};
 use mm_kernel::seams::{Clock, Moment};
@@ -11,10 +12,9 @@ use mm_kernel::zone::{self, Zone};
 use serde_json::{Value, json};
 
 use crate::events::AttentionEvent;
-use crate::ports::{AttentionBook, Copy, Events, Flags, Message, SnoozeUndo};
+use crate::ports::{AttentionBook, Copy, Events, Flags, Message, Named, SnoozeUndo};
+use crate::threads::{GONE, Taken};
 
-/// The most copies one request may name: more is refused, never cut short, and the page sends more as more requests.
-pub const BULK_CAP: usize = 500;
 /// How far ahead a time someone picks may lie.
 pub const MAX_AHEAD_DAYS: i64 = 366;
 /// The presets the page offers.
@@ -22,11 +22,15 @@ pub const PRESETS: [&str; 4] = ["later_today", "tomorrow", "weekend", "next_week
 
 const DAY: i64 = 86_400;
 
-/// A wake time a request gives: seconds since the epoch, or text, which may still be a number or an ISO time.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Until {
-    Seconds(i64),
-    Text(String),
+/// When a snooze is asked to wake.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wakes<'a> {
+    /// At one of `PRESETS`, by its name.
+    Preset(&'a str),
+    /// At a time picked, in seconds since the epoch.
+    At(i64),
+    /// At a time written: a number of those seconds, or an ISO time.
+    Written(&'a str),
 }
 
 /// A time someone picked has to lie ahead, and within a year: (now, now + 366 days].
@@ -62,65 +66,58 @@ fn whole_number(text: &str) -> Option<Result<i64, ()>> {
     Some(n.parse::<i64>().map_err(|_| ()))
 }
 
-/// The wake time a preset or `until` gives, in seconds since the epoch, or None where it gives none that will do.
-///
-/// A preset's day and hour are the person's wall clock: tomorrow at eight is eight o'clock tomorrow whatever the
-/// clocks did overnight.
-pub fn wake_time(preset: Option<&str>, until: Option<&Until>, now: Moment, zone: &dyn Zone) -> Option<i64> {
-    let now_s = now.whole_seconds();
-    let local_now = zone::local(zone, now_s);
-    let today = local_now.div_euclid(DAY);
-    let at_eight = |days_on: i64| placed(zone, (today + days_on) * DAY + 8 * 3600);
-    if let Some(preset) = preset.filter(|p| !p.is_empty()) {
-        // 1970-01-01 was a Thursday; Monday is 0.
-        let weekday = (today + 3).rem_euclid(7);
-        return match preset {
-            "later_today" => {
-                let later = zone::local(zone, now_s + 3 * 3600);
-                if later.div_euclid(DAY) > today {
-                    // Three hours on runs past midnight, and later today shouldn't wake you at two: the next morning.
-                    Some(at_eight(1))
-                } else {
-                    Some(placed(zone, later - later.rem_euclid(3600)))
-                }
-            }
-            "tomorrow" => Some(at_eight(1)),
-            "weekend" => Some(at_eight(match (5 - weekday).rem_euclid(7) {
-                0 => 7,
-                d => d,
-            })),
-            "next_week" => Some(at_eight(match (7 - weekday).rem_euclid(7) {
-                0 => 7,
-                d => d,
-            })),
-            _ => None,
-        };
-    }
-    let u = match until? {
-        Until::Seconds(u) => *u,
-        Until::Text(text) => match whole_number(text) {
-            Some(Ok(u)) => u,
+/// The time a snooze asked for wakes at, in seconds since the epoch, or None where what was asked gives none that will
+/// do.
+pub fn wake_time(asked: Wakes<'_>, now: Moment, zone: &dyn Zone) -> Option<i64> {
+    let picked = match asked {
+        Wakes::Preset(preset) => return preset_wake(preset, now, zone),
+        Wakes::At(picked) => picked,
+        Wakes::Written(text) => match whole_number(text) {
+            Some(Ok(picked)) => picked,
             Some(Err(())) => return None,
             None => isoformat::seconds(text, |wall| Some(placed(zone, wall_seconds(wall))))?,
         },
     };
-    in_window(u, now.seconds()).then_some(u)
+    in_window(picked, now.seconds()).then_some(picked)
 }
 
-/// Each preset and when it would wake at `now`, in `PRESETS`' order, as the snooze menu says beneath each: from
-/// `wake_time`, so what the menu says is what a snooze does.
+/// When `preset` wakes. Its day and hour are the person's wall clock: tomorrow at eight is eight o'clock tomorrow
+/// whatever the clocks did overnight.
+fn preset_wake(preset: &str, now: Moment, zone: &dyn Zone) -> Option<i64> {
+    let now = now.whole_seconds();
+    let today = zone::local(zone, now).div_euclid(DAY);
+    // 1970-01-01 was a Thursday; Monday is 0.
+    let weekday = (today + 3).rem_euclid(7);
+    let at_eight = |days_on: i64| placed(zone, (today + days_on) * DAY + 8 * 3600);
+    // The next such day after today, a week on where today is one.
+    let next = |day: i64| at_eight(7 - (weekday - day).rem_euclid(7));
+    match preset {
+        "later_today" => {
+            let later = zone::local(zone, now + 3 * 3600);
+            // Where three hours on runs past midnight, the next morning: later today shouldn't wake you at two.
+            Some(if later.div_euclid(DAY) > today { at_eight(1) } else { placed(zone, later - later.rem_euclid(3600)) })
+        }
+        "tomorrow" => Some(at_eight(1)),
+        "weekend" => Some(next(5)),
+        "next_week" => Some(next(0)),
+        _ => None,
+    }
+}
+
+/// Each preset and when it would wake at `now`, in `PRESETS`' order, as the snooze menu says beneath each, which is
+/// when a snooze wakes.
 pub fn preset_wakes(now: Moment, zone: &dyn Zone) -> Vec<(&'static str, i64)> {
-    PRESETS.into_iter().filter_map(|preset| Some((preset, wake_time(Some(preset), None, now, zone)?))).collect()
+    PRESETS.into_iter().filter_map(|preset| Some((preset, preset_wake(preset, now, zone)?))).collect()
 }
 
 /// What undoing a snooze needs of each message, as its row had it before: when it was to wake, and where it is,
-/// since a pk isn't stable and the undo stack outlives it. A pk with no row has neither.
-pub fn undo_entry(snoozed: &[(i64, Option<Message>)]) -> Value {
+/// since a pk isn't stable and the undo stack outlives it.
+pub fn undo_entry(snoozed: &[Message]) -> Value {
     json!({
         "kind": "snooze",
-        "pks": snoozed.iter().map(|(pk, _)| *pk).collect::<Vec<_>>(),
-        "where": snoozed.iter().map(|(_, r)| r.as_ref().map(|r| json!([r.key, r.folder]))).collect::<Vec<_>>(),
-        "prev_until": snoozed.iter().map(|(_, r)| r.as_ref().and_then(|r| r.snooze_until)).collect::<Vec<_>>(),
+        "pks": snoozed.iter().map(|m| m.pk).collect::<Vec<_>>(),
+        "where": snoozed.iter().map(|m| json!([m.key, m.folder])).collect::<Vec<_>>(),
+        "prev_until": snoozed.iter().map(|m| m.snooze_until).collect::<Vec<_>>(),
         "label": "Snoozed",
     })
 }
@@ -160,37 +157,6 @@ pub fn restorations(entry: &Value) -> Vec<Restoration> {
     out
 }
 
-/// What a snooze or an unsnooze names: a whole thread, by its account and id, goes before any copies.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Target {
-    pub account: Option<String>,
-    pub thread_id: Option<String>,
-    /// The copies `copies` named that are still there, where it named a list.
-    pub pks: Option<Vec<i64>>,
-    /// The copy `key`, `folder` and `uid` name, where it is still there.
-    pub pk: Option<i64>,
-}
-
-impl Target {
-    fn thread(&self) -> Option<(&str, &str)> {
-        match (self.account.as_deref(), self.thread_id.as_deref()) {
-            (Some(a), Some(t)) if !a.is_empty() && !t.is_empty() => Some((a, t)),
-            _ => None,
-        }
-    }
-
-    /// The messages it names by pk. More than BULK_CAP is refused whole: cutting it short would leave the rest as
-    /// they were while whoever asked takes them all for done.
-    fn pks(&self) -> Result<Vec<i64>, Problem> {
-        match (&self.pks, self.pk) {
-            (Some(pks), _) if pks.len() > BULK_CAP => Err(Problem::bad_request()),
-            (Some(pks), _) => Ok(pks.clone()),
-            (None, Some(pk)) => Ok(vec![pk]),
-            (None, None) => Ok(Vec::new()),
-        }
-    }
-}
-
 /// What wires Snoozing.
 #[derive(Debug)]
 pub struct SnoozingParts {
@@ -220,30 +186,34 @@ impl Snoozing {
         Snoozing { book, flags, events, clock, zone, read_only }
     }
 
-    /// `POST /api/snooze`. A read-only process refuses it (`READ_ONLY`): nothing is hidden. The mail hidden and the
-    /// undo entry that brings it back are one block of the database (`AttentionBook::snooze`): both land, or neither.
-    pub fn snooze(
-        &self,
-        target: &Target,
-        preset: Option<&str>,
-        until: Option<&Until>,
-        undo_group: Option<&str>,
-    ) -> Result<Value, Failure> {
+    /// Hide the rows until the time asked, and when that is. A read-only process refuses it (`READ_ONLY`): nothing is
+    /// hidden. The mail hidden and the undo entry that brings it back are one block of the database
+    /// (`AttentionBook::snooze`): both land, or neither.
+    pub fn snooze(&self, rows: &[RowName], asked: Wakes<'_>, undo_group: &str) -> Result<(Taken, i64), Failure> {
         let now = self.clock.now();
-        let Some(until) = wake_time(preset, until, now, &*self.zone) else {
+        let Some(until) = wake_time(asked, now, &*self.zone) else {
             return Err(Problem::refused("bad snooze time").into());
         };
         if self.read_only {
             return Err(READ_ONLY.into());
         }
-        let pks = match target.thread() {
-            Some(_) => Vec::new(),
-            None => target.pks()?,
-        };
         let undo = SnoozeUndo { entry: &undo_entry, group: undo_group, now };
-        let snoozed = self.book.snooze(target.thread(), &pks, until, &undo)?;
-        self.events.publish(AttentionEvent::SnoozeSet { count: snoozed.len() });
-        Ok(json!({"ok": true, "count": snoozed.len(), "until": until}))
+        let taken = self.taken(self.book.snooze(rows, until, &undo)?)?;
+        Ok((Taken { undoable: true, ..taken }, until))
+    }
+
+    /// Bring the rows back now, whenever they were to wake.
+    pub fn unsnooze(&self, rows: &[RowName]) -> Result<Taken, Failure> {
+        self.taken(self.book.unsnooze(rows)?)
+    }
+
+    /// What the rows came to, told to who listens. Not found where none of them names anything that is there.
+    fn taken(&self, Named { messages, rows_failed }: Named) -> Result<Taken, Failure> {
+        if messages.is_empty() {
+            return Err(Problem::not_found(GONE).into());
+        }
+        self.events.publish(AttentionEvent::SnoozesChanged);
+        Ok(Taken { count: messages.len(), rows_failed, undoable: false })
     }
 
     /// `GET /api/snooze/presets`: when each preset would wake now, in the person's zone.
@@ -252,17 +222,6 @@ impl Snoozing {
         let presets: Vec<Value> =
             wakes.into_iter().map(|(preset, until)| json!({"preset": preset, "until": until})).collect();
         Ok(json!({"presets": presets}))
-    }
-
-    /// `POST /api/unsnooze`.
-    pub fn unsnooze(&self, target: &Target) -> Result<Value, Failure> {
-        let pks = match target.thread() {
-            Some(_) => Vec::new(),
-            None => target.pks()?,
-        };
-        let count = self.book.unsnooze(target.thread(), &pks)?;
-        self.events.publish(AttentionEvent::SnoozeLifted { count });
-        Ok(json!({"ok": true, "count": count}))
     }
 
     /// Bring back what is due: the snooze ends, and what was read comes back unread, on its server too, or the next

@@ -429,11 +429,6 @@ impl Environment {
             .unwrap_or_else(|| PathBuf::from("/tmp"))
     }
 
-    /// Whether ANTHROPIC_API_KEY gives a key: set, and not blank.
-    pub fn gives_anthropic_key(&self) -> bool {
-        !mm_kernel::text::strip(self.raw("ANTHROPIC_API_KEY").unwrap_or_default()).is_empty()
-    }
-
     /// `TZ`, which no MailMind variable is: the zone the C library takes for the person's own. None when it is
     /// unset.
     pub fn zone(&self) -> Option<&str> {

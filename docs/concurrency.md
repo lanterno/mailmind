@@ -37,7 +37,7 @@ opened there is read to its oldest message. Opening an Inbox whose first scan ha
   the user. The draft push job is the exception: it waits `PUSH_WAIT` (`mm_compose::drafting`) at `AfterUser`, so a draft closed reaches its server
   in seconds while the account is busy, and a person's own change still goes first. `Wait::For` refuses with `Busy` a job not let in by then, and it never runs.
   A job that waits on a gate from inside a job is refused (`Refused::Nested`) instead of hanging; one that
-  takes another account's gate with `Wait::Not` may. A person's move tried after its answer yields first
+  takes another account's gate with `Wait::Not` may. A person's change tried after its answer yields first
   (`Gates::run_yielding`): it waits in the place it asked in from the start, but for `MailCommands::YIELD` it stands
   aside for a job a person waits on (`Interactive`), while background work asking then waits behind it or is turned
   away, and its `Wait` counts from the end of the yield. The yield and the waits count on the gates' time

@@ -334,9 +334,8 @@ impl KnownContacts {
         let question = asked(addrs)?;
         let roles = &*self.roles;
         let facts = self.mail.known_facts(&question.forms(), MIN_HISTORY)?;
-        let emails = self.accounts.emails()?;
-        let aliases: Vec<String> = self.accounts.aliases()?.into_keys().collect();
-        let mut yours = own_addresses(emails.iter().chain(&aliases).chain(&facts.accounts));
+        let accounts = self.accounts.every()?;
+        let mut yours = own_addresses(accounts.iter().chain(&facts.accounts));
         yours.extend(facts.senders.iter().filter(|(_, f)| roles.role_by_name(f) == "sent").map(|(a, _)| a.clone()));
         let wanted: HashSet<String> = question.forms().into_iter().collect();
         let mut hit = vouched(&facts, &wanted, &yours, roles);

@@ -191,8 +191,9 @@ impl QuerySpec {
         self.clauses.iter().any(|c| c.kind == Kind::Folder && !c.negated)
     }
 
-    pub fn asks_about_snoozed(&self) -> bool {
-        self.clauses.iter().any(|c| c.kind == Kind::Snoozed)
+    /// Whether it finds snoozed mail, which a search leaves out but where it is asked for.
+    pub fn finds_snoozed(&self) -> bool {
+        self.clauses.iter().any(|c| c.kind == Kind::Snoozed && !c.negated)
     }
 }
 

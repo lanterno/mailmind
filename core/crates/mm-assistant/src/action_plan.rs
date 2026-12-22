@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 
+use mm_kernel::MessageCopy;
 use serde_json::{Map, Value};
 
 use crate::text::{as_text, cut, strip, truthy};
@@ -31,13 +32,13 @@ pub const FILTER_MAX: usize = 400;
 /// The roles a command reaches only if its filter names a folder.
 pub const APART: [&str; 4] = ["sent", "drafts", "trash", "junk"];
 
-/// What a preview froze: the messages, each by its key and the folder it was seen in.
+/// What a preview froze: the messages, each by the copy it was seen as.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionPlan {
     pub id: String,
     pub verb: String,
     pub preset: Option<String>,
-    pub messages: Vec<(i64, String)>,
+    pub messages: Vec<MessageCopy>,
     /// When it expires, in microseconds since the epoch.
     pub expires: i64,
 }

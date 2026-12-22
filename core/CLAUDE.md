@@ -2,8 +2,8 @@
 
 The design is the "MailMind client architecture" document. In short: everything two platforms would have to agree
 on lives here, and each shell (Apple, Android, web) only shows it: the contexts and the store, the server the page
-runs on (`mm-server`), the same app in the Mac app's own process (`mm-host`), and the first contract, one message
-list served to every shell (`mm-app`), with the budgets measured.
+runs on (`mm-server`), the same app in a native app's own process (`mm-host`), and the contract every shell lists and
+changes mail through (`mm-app`), with the budgets measured.
 
 ## Commands
 
@@ -39,8 +39,8 @@ just gen-bindings       # Swift and Kotlin bindings, into shells/apple/Generated
 | `mm-curation` | What stays in the inbox: the classifier, the rule sets it reads, and a sweep's plan from the stored inbox. |
 | `mm-content` | What a message holds: its MIME parts (on mail-parser), its HTML made safe to show (html5ever's tokenizer), and the document its frame loads; and, under its `pdf` feature, which only `mm-server` turns on, a PDF's first pages drawn for its preview (on hayro). |
 | `mm-mcp` | The tools other programs read the mail by, over MCP ([docs/mcp.md](../docs/mcp.md)): the five tools that read, the two that write a draft, the one that marks messages and the three that file them (`changes`: whose each is, how many an hour, and their undo), the cursor `new_mail` goes by, who may call them (a token's digest, its accounts, what it may change, `May`) and the protocol, a request's body in and an answer's out. No HTTP and no SQL: `mm-store` and `mm-server` answer its ports, and `mm-server` serves it at `/mcp` where `MAILMIND_MCP` is on, or alone with no page (`mailmind-server mcp serve`, `Mode::Programs`), or at a port the Mac app's person turns on (`programs`, `Mode::Hosted`). |
-| `mm-app` | The contract: `Session`, `ListView`, `ViewObserver`, and `RowSource`, where a view's rows come from: the store, or a program's own (`ListView::serving`, as `mm-server`'s `views` holds the page's lists), which a view is told has changed with `ListView::changed`, sending only what moved; `MessageRow`, the row every shell's list shows, the page's held lists' too, made from the columns the Mailbox reads of a copy (`MessageRow::listed`); and `Command`, what a shell asks to change of mail (filing it, a mark, a snooze, what a conversation is to a person, Undo, the tray's retry and discard), which the program that reaches the mail runs (`mm-server`'s `/api/command/*`). `mm_app::wire` is the same contract as JSON lines, its views only. |
-| `mm-ffi` | The contract for Swift and Kotlin, through UniFFI, and `mm-host` for Swift as `CoreHost` (the `host` feature, on by default; Android's build and its Kotlin bindings leave it out). The only crate that knows UniFFI exists. |
+| `mm-app` | The contract: every type that crosses between the core and a shell ([docs/clients.md](../docs/clients.md#one-contract-three-carriers)). `list` says which lists there are (`MailList`) and what a shell asks of one (`OpenList`, `ShowRows`, `HearChange`, `CloseView`, `FindRow`); `view` is a list as a view, whatever its rows come from (`ListView` over a `RowSource`), which sends only the rows a shell lacks and, once its list changed (`changed`), only what moved; `row` is `MessageRow`, the one row every shell's lists show, made from the columns the Mailbox reads of a copy (`MessageRow::listed`); `command` is `Command`, what a shell asks to change of mail, and `CommandDone`, what came of it. The program that reaches the mail answers them (`mm-server`'s `views` and `commands`). `Session` answers for a mailbox that is only a store, its lists alone, and `wire` is that as JSON lines. |
+| `mm-ffi` | The contract for Swift and Kotlin, through UniFFI (`contract`, each type held by the compiler to `mm-app`'s): `CoreHost`, `mm-host`'s app in the shell's own process, with the contract's calls, any other route and the event stream; and `Session`, for the apps' demos. The `host` feature, on by default, brings the first. The only crate that knows UniFFI exists. |
 | `mm-fixtures` | The fictional mailbox the tests, the budgets and the shells' demo modes use. |
 | `mm-daemon` | The core as a program: JSON lines over standard input and output, or a Unix socket. |
 | `mm-budgets` | Measures the core against `../budgets.toml` and fails when it is over. |
@@ -56,8 +56,9 @@ just gen-bindings       # Swift and Kotlin bindings, into shells/apple/Generated
   edit `schema_v51.sql` or a migration that shipped, never renumber or remove one ([docs/migrations.md](../docs/migrations.md)).
 - **Keys.** A key never prints (`DbKey`'s `Debug` says `DbKey(..)`) and never goes on a command line: programs read
   `MAILMIND_DB_KEY`. Key bytes that cross from a shell are wiped once the core holds them.
-- **The contract changes in `mm-app` first,** then in every carrier in the same change: `mm-ffi`, and `wire` with
-  its TypeScript types. Run `just gen-bindings` and commit the generated diff on its own.
+- **The contract changes in `mm-app` first,** then in every carrier in the same change: `mm-ffi`'s `contract`, and the
+  schema document where a call is new. Run `just gen-bindings` and `just gen-api`, and commit the generated diffs on
+  their own.
 - **Budgets.** `just budgets` passes before a commit. A limit changes only in a commit that says why.
 - **Fixtures are fictional.** Every address is at example.test.
 - **`unsafe` is denied.** A crate that needs it allows it on one item, with a `SAFETY:` comment.

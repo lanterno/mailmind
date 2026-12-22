@@ -2,8 +2,9 @@
 //! Curation's own `unsub_log` and `sender_unsub`, the sweep trail, and the rows a sweep forgets. The rows are the
 //! Mailbox's, and change only through its functions.
 
-use mm_curation::cleanup_ports::{Audited, CleanupMail, StoredWay, SweepTrail, SweptRows, Target, UnsubRow};
+use mm_curation::cleanup_ports::{Audited, CleanupMail, StoredWay, SweepTrail, SweptRows, UnsubRow};
 use mm_curation::unsubscribe::{self, Attempt, Logged, UnsubWay};
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::Fault;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -51,16 +52,11 @@ fn accounts_of(text: &str) -> Vec<String> {
 }
 
 impl CurationStore {
-    /// Put `entry` on the undo stack under `group`, as a block's reversal goes with a cleanup's moves.
-    pub fn push_undo(&self, entry: &Value, group: &str) -> Result<(), Fault> {
+    /// Put `entries` on the undo stack under `group`, at one write: a block's reversal, beside a cleanup's moves, or a
+    /// sweep's.
+    pub fn push_undo(&self, entries: &[Value], group: &str) -> Result<(), Fault> {
         let now = self.clock.now();
-        self.db.write(|c| blocks::push_undo(c, entry, Some(group), now))
-    }
-
-    /// Put `entries` on the undo stack as `group`'s children, at one write: a sweep's reversals.
-    pub fn push_undo_many(&self, entries: &[Value], group: &str) -> Result<(), Fault> {
-        let now = self.clock.now();
-        self.db.write(|c| blocks::push_undo_many(c, entries, group, now))
+        self.db.write(|c| blocks::push_undo(c, entries, group, now))
     }
 }
 
@@ -74,24 +70,14 @@ impl CleanupMail for CurationStore {
         })
     }
 
-    fn sweep_targets(&self, addr: &str, limit: usize) -> Result<Vec<Target>, Fault> {
+    fn sweep_targets(&self, addr: &str, limit: usize) -> Result<Vec<MessageCopy>, Fault> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         self.db.read(|c| {
             c.prepare_cached(
-                "SELECT pk, message_key, uid, account, folder, subject, seen FROM messages \
-                 WHERE lower(from_addr)=? AND folder='INBOX' AND pending_removal IS NULL ORDER BY ts DESC LIMIT ?",
+                "SELECT message_key, folder, uid FROM messages WHERE lower(from_addr)=? AND folder='INBOX' \
+                 AND message_key IS NOT NULL AND pending_removal IS NULL ORDER BY ts DESC LIMIT ?",
             )?
-            .query_map(params![addr, limit], |r| {
-                Ok(Target {
-                    pk: r.get("pk")?,
-                    key: r.get("message_key")?,
-                    uid: r.get("uid")?,
-                    account: r.get::<_, Option<String>>("account")?.unwrap_or_default(),
-                    folder: r.get::<_, Option<String>>("folder")?.unwrap_or_default(),
-                    subject: r.get("subject")?,
-                    seen: r.get("seen")?,
-                })
-            })?
+            .query_map(params![addr, limit], |r| Ok(MessageCopy::new(r.get(0)?, r.get::<_, String>(1)?, r.get(2)?)))?
             .collect()
         })
     }

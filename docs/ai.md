@@ -241,8 +241,10 @@ keeps its plain count.
   45 seconds after one ends (`YIELD_SECONDS`).
 - Presence. A speculative call also needs someone to have used the app in the last 45 minutes
   (`PRESENCE_SECONDS`), and a scheduled one in the last 48 hours (`SCHEDULED_PRESENCE_SECONDS`).
-  `Assistant::touched` (`assistant_wiring`) calls `saw_someone()` for every `/api/` request past the perimeter, except
-  the polling routes in `UI_QUIET`. A start counts as someone here.
+  `Assistant::touched` (`assistant_wiring`) calls `saw_someone()` for a POST past the perimeter, but for those a window
+  makes on its own as mail changes (its lists' `/api/view/` and `UNATTENDED`), and for a message's document, read as one
+  is opened. No other read says anything: a window left open reads what it shows again on every event. A start counts as
+  someone here.
 - The daily limit is `limits::limit_micros`: the top-level `"ai_daily_limit_usd"`, a
   positive number, or $15 (decision D7). It counts everything the ledger holds for today, and for background work a
   ledger that can't be read counts as over. At the limit, background and speculative calls are

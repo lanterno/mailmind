@@ -8,10 +8,10 @@ use rusqlite::OptionalExtension;
 use crate::db::Database;
 
 impl TidyLog for Database {
-    fn ran_under(&self, mutation_id: &str) -> Result<bool, Fault> {
+    fn ran_under(&self, request: &str) -> Result<bool, Fault> {
         self.read(|c| {
             c.prepare_cached("SELECT 1 FROM mail_commands WHERE idempotency_key GLOB ? LIMIT 1")?
-                .query_row([format!("*:{mutation_id}")], |_| Ok(()))
+                .query_row([format!("*:{request}")], |_| Ok(()))
                 .optional()
                 .map(|found| found.is_some())
         })

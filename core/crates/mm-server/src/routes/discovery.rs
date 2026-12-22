@@ -1,4 +1,5 @@
-//! Discovery's routes: search, saved views, contacts and who you know.
+//! Discovery's routes: what the search box offers, saved views, contacts and who you know. A search itself is a list,
+//! the contract's (`contract`).
 
 use std::sync::Arc;
 
@@ -7,7 +8,6 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{Method, Response, Uri};
 use axum::routing::get;
-use mm_discovery::search::{Asked, Search};
 use mm_discovery::views::Change;
 use mm_kernel::errors::{Failure, Problem};
 use serde_json::Value;
@@ -19,7 +19,6 @@ use crate::query::Query;
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
-        .route("/api/search", get(search))
         .route("/api/suggest", get(suggest))
         .route("/api/views", get(views).post(views_post))
         .route("/api/contacts", get(contacts))
@@ -33,32 +32,6 @@ fn query(uri: &Uri) -> Query {
 
 fn refused(problem: Problem, method: &Method, uri: &Uri) -> Response<Body> {
     answer::failure(&Failure::Problem(problem), method.as_str(), uri.path())
-}
-
-/// Local full-text and operator search across the synced mail; a lane's (`lane`) leaves out the Trash and Junk. A limit
-/// or an offset that won't read is refused only once something has been typed, so an empty box answers whatever else
-/// the request holds.
-async fn search(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
-    let given = query(&uri);
-    let q = mm_kernel::text::strip(given.text("q").unwrap_or_default()).to_owned();
-    if q.is_empty() {
-        return answer::json(200, &Search::nothing_asked());
-    }
-    let read = given.number("limit", 80).and_then(|limit| Ok((limit, given.number("offset", 0)?)));
-    let (limit, offset) = match read {
-        Ok(read) => read,
-        Err(problem) => return refused(problem, &method, &uri),
-    };
-    let asked = Asked::new(
-        &q,
-        given.text("scope"),
-        given.text("account"),
-        limit,
-        offset,
-        given.text("thread"),
-        given.text("lane"),
-    );
-    super::run(&app, &method, &uri, move |app| app.discovery.search.answer(&asked)).await
 }
 
 /// What the search box offers for the word being typed.

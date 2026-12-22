@@ -22,6 +22,7 @@ use mm_compose::sending_ports::{
     Screen, SendingAccount, Transport,
 };
 use mm_compose::spec::Draws;
+use mm_kernel::MailConversation;
 use mm_kernel::errors::Fault;
 use mm_kernel::events::{Events, Topic};
 use mm_kernel::log;
@@ -507,7 +508,8 @@ impl Effects for SendEffects {
     }
 
     fn followup_sent(&self, account: &str, thread_id: &str, now: i64, at: &str) -> Result<(), Fault> {
-        self.attention.follow_up(account, thread_id, &mut |current, _| match current {
+        let conversation = MailConversation { account: account.to_owned(), thread_id: thread_id.to_owned() };
+        self.attention.follow_ups(&[conversation], &mut |current, _| match current {
             // One to a thread, and a dismissal stays dismissed.
             Some(_) => FollowUpChange::Nothing,
             None => FollowUpChange::Put(FollowUp {

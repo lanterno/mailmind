@@ -75,7 +75,26 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration::new(56, m56_program_marks),
     Migration::new(57, m57_program_moves),
     Migration::new(58, m58_program_marks_undone),
+    Migration::new(59, m59_what_a_move_goes_by),
+    Migration::new(60, m60_a_silent_servers_change),
 ];
+
+/// Migration 60: until when the server of a change may be at it still, having said nothing to the last try: apart from
+/// when it is next due, which a server that answers again brings forward, and which holds back no other change.
+fn m60_a_silent_servers_change(c: &Connection) -> rusqlite::Result<()> {
+    add_column(c, "mail_commands", "silent_until INTEGER NOT NULL DEFAULT 0")
+}
+
+/// Migration 59: the messages a move on its way hides, by its number, which each move asks as it lands or is taken back
+/// and which read every message stored; and a copy by its Message-ID, which an Undo and a Discard ask of each message
+/// they bring back and which read all of its folder. The Message-ID comes first: SQLite would take an index that begins
+/// with the account for what goes by a conversation too.
+fn m59_what_a_move_goes_by(c: &Connection) -> rusqlite::Result<()> {
+    c.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_msg_leaving ON messages(pending_removal) WHERE pending_removal IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS idx_msg_message_id ON messages(message_id, account, folder);",
+    )
+}
 
 /// Migration 58: whether the person undid a mark, which its flag can't say: the message may be marked so again since.
 /// The index finds the later marks of one message.

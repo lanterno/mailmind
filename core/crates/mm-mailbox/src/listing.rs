@@ -1,12 +1,13 @@
-//! What a row of a list says: a folder's, a conversation's, and the views that aren't folders (Snoozed, Muted, Waiting,
-//! Reply Later). The page reads these answers and never works them out. A list reads no clock here: its use case says
-//! what time it is.
+//! How a stored row is read for a list: its columns, what the AI's verdict on it asks, the words a view says in place
+//! of when mail came (Snoozed, Waiting, Reply Later), and a conversation's messages as it opens. What a list's row
+//! shows is made from these (`mm_app::MessageRow`). Nothing here reads a clock: the use case says what time it is.
 //!
 //! A row comes as the query gave it, each column by name; a column a query didn't ask for reads as null, and a value
 //! SQLite held that is null, 0 or empty counts as unset (`truthy`).
 
 use mm_kernel::relative::{ago, rel_time, rel_time_future};
 use mm_kernel::seams::Moment;
+use mm_kernel::verdict::Asks;
 use mm_kernel::zone::Zone;
 use serde_json::{Map, Value, json};
 
@@ -14,7 +15,6 @@ use crate::ports::Row;
 
 pub const SNIPPET_CHARS: usize = 200;
 pub const SUMMARY_CHARS: usize = 300;
-const ACTION_NEEDED: &str = "action-needed";
 
 static NULL: Value = Value::Null;
 
@@ -67,38 +67,9 @@ pub fn int(r: &Row, name: &str) -> Option<i64> {
     }
 }
 
-/// What the AI's verdict on a message asks of you: its importance, category and the next step it wrote. A message with
-/// no verdict asks nothing, and nor does one read as junk (`is_junk`), whatever the AI said of it before: the brief
-/// leaves junk out and a sweep files it, so mail from a sender blocked after the AI read it stops needing you in the
-/// lists as it does in the brief.
-pub fn attention(importance: &Value, category: &Value, action: &Value, is_junk: &Value) -> [(&'static str, bool); 4] {
-    if truthy(is_junk) {
-        return [("needs_you", false), ("reply_worthy", false), ("commitment_worthy", false), ("safe_to_file", false)];
-    }
-    let importance = importance.as_f64();
-    let category = category.as_str();
-    let has_step = action.as_str().is_some_and(|a| !mm_kernel::text::strip(a).is_empty());
-    let reply_worthy = importance.unwrap_or(0.0) >= 4.0 || category == Some(ACTION_NEEDED);
-    let needs_you = has_step || reply_worthy;
-    let commitment_worthy = has_step && (importance.unwrap_or(0.0) >= 3.0 || category == Some(ACTION_NEEDED));
-    let low = match importance {
-        Some(i) if i != 0.0 => i <= 2.0,
-        _ => true,
-    };
-    let safe_to_file = low && !has_step && matches!(category, Some("info" | "other"));
-    [
-        ("needs_you", needs_you),
-        ("reply_worthy", reply_worthy),
-        ("commitment_worthy", commitment_worthy),
-        ("safe_to_file", safe_to_file),
-    ]
-}
-
-/// What the verdict on row `r` asks of you, added to `it`.
-pub(crate) fn add_attention(it: &mut Map<String, Value>, r: &Row) {
-    for (name, value) in attention(col(r, "importance"), col(r, "category"), col(r, "action"), col(r, "is_junk")) {
-        it.insert(name.into(), Value::Bool(value));
-    }
+/// What the AI's verdict on the message of row `r` asks of you.
+pub fn asks(r: &Row) -> Asks {
+    Asks::of(int(r, "importance"), text(r, "category"), text(r, "action"), truthy(col(r, "is_junk")))
 }
 
 /// Which copy this is, who it is from and whom it went to, which names a row of a person's own mail.
@@ -116,64 +87,9 @@ fn who(r: &Row) -> Map<String, Value> {
     it
 }
 
-/// What the row shows beside its sender.
-fn marks(it: &mut Map<String, Value>, r: &Row) {
-    it.insert("snippet".into(), cut(r, "snippet", SNIPPET_CHARS));
-    it.insert("seen".into(), flag(r, "seen"));
-    it.insert("flagged".into(), flag(r, "flagged"));
-    it.insert("has_attach".into(), flag(r, "has_attach"));
-    it.insert("is_junk".into(), flag(r, "is_junk"));
-    it.insert("bucket".into(), col(r, "bucket").clone());
-}
-
-fn when(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
-    Value::String(came(r, now, zone))
-}
-
 /// How long before `now` the message of row `r` came, as a list's row says it (`rel_time`), in the person's `zone`.
 pub fn came(r: &Row, now: Moment, zone: &dyn Zone) -> String {
     rel_time(text(r, "date_iso"), now, zone)
-}
-
-/// Where a page of `shown` items stands in the `total`.
-pub fn window(shown: usize, total: i64, offset: i64) -> [(&'static str, Value); 3] {
-    [("total", json!(total)), ("offset", json!(offset)), ("has_more", json!(offset + (shown as i64) < total))]
-}
-
-/// A row of a list of a folder or of the Inboxes, one conversation's latest message if `grouped`.
-pub fn listed_item(r: &Row, grouped: bool, now: Moment, zone: &dyn Zone) -> Value {
-    let mut it = who(r);
-    it.insert("when".into(), when(r, now, zone));
-    marks(&mut it, r);
-    it.insert("importance".into(), col(r, "importance").clone());
-    add_attention(&mut it, r);
-    it.insert("thread_id".into(), col(r, "thread_id").clone());
-    it.insert("summary".into(), cut(r, "summary", SUMMARY_CHARS));
-    it.insert("action".into(), or(col(r, "action"), json!("")));
-    it.insert("category".into(), col(r, "category").clone());
-    it.insert("ts".into(), col(r, "ts").clone());
-    it.insert("account".into(), col(r, "account").clone());
-    if grouped {
-        it.insert("count".into(), col(r, "cnt").clone());
-        it.insert("thread_count".into(), or(col(r, "thread_count"), col(r, "cnt").clone()));
-        it.insert("seen".into(), Value::Bool(!truthy(col(r, "unread"))));
-        it.insert("flagged".into(), flag(r, "any_flagged"));
-        it.insert("has_attach".into(), flag(r, "any_attach"));
-    }
-    Value::Object(it)
-}
-
-/// A snoozed message, and when it wakes.
-pub fn snoozed_item(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
-    let mut it = who(r);
-    it.insert("when".into(), Value::String(wakes(r, now, zone)));
-    it.insert("snoozed_until".into(), col(r, "snoozed_until").clone());
-    marks(&mut it, r);
-    it.insert("importance".into(), col(r, "importance").clone());
-    add_attention(&mut it, r);
-    it.insert("thread_id".into(), col(r, "thread_id").clone());
-    it.insert("account".into(), col(r, "account").clone());
-    Value::Object(it)
 }
 
 /// When a snoozed message wakes, as Snoozed says it in place of when it came.
@@ -194,55 +110,6 @@ pub fn waiting_label(r: &Row, now: Moment, zone: &dyn Zone) -> String {
 
 /// What Reply later says of a thread in place of when it came.
 pub const REPLY_LATER_LABEL: &str = "Reply later";
-
-/// The start of a thread's row in a view that isn't a folder: its latest message and how many the thread holds.
-fn thread_row(r: &Row, now: Moment, zone: &dyn Zone) -> Map<String, Value> {
-    let mut it = who(r);
-    it.insert("when".into(), when(r, now, zone));
-    marks(&mut it, r);
-    it
-}
-
-fn thread_tail(it: &mut Map<String, Value>, r: &Row) {
-    it.insert("thread_id".into(), col(r, "thread_id").clone());
-    it.insert("ts".into(), col(r, "ts").clone());
-    it.insert("count".into(), col(r, "thread_count").clone());
-}
-
-/// A muted thread's latest message, which counts as read whatever its flag says.
-pub fn muted_item(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
-    let mut it = thread_row(r, now, zone);
-    it.insert("seen".into(), Value::Bool(true));
-    thread_tail(&mut it, r);
-    it.insert("muted".into(), Value::Bool(true));
-    it.insert("account".into(), col(r, "account").clone());
-    Value::Object(it)
-}
-
-/// A thread waiting on someone: on the other side if it was sent (who is the first address it went to), else on
-/// you.
-pub fn waiting_item(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
-    let label = waiting_label(r, now, zone);
-    let mut it = thread_row(r, now, zone);
-    thread_tail(&mut it, r);
-    it.insert("waiting".into(), Value::Bool(true));
-    it.insert("account".into(), col(r, "account").clone());
-    it.insert("waiting_label".into(), Value::String(label));
-    it.insert("kind".into(), col(r, "f_kind").clone());
-    let to = text(r, "recipients").unwrap_or_default().split(',').next().unwrap_or_default();
-    it.insert("to".into(), Value::String(mm_kernel::text::strip(to).to_owned()));
-    Value::Object(it)
-}
-
-/// A thread pinned to reply to later.
-pub fn replylater_item(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
-    let mut it = thread_row(r, now, zone);
-    thread_tail(&mut it, r);
-    it.insert("replylater".into(), Value::Bool(true));
-    it.insert("account".into(), col(r, "account").clone());
-    it.insert("waiting_label".into(), json!(REPLY_LATER_LABEL));
-    Value::Object(it)
-}
 
 /// The message a reply to `account`'s conversation answers, by its key: the latest that is neither a draft nor from an
 /// address in `own`, every account's (lowercase), so a reply already saved or sent there is never the one answered. In a
@@ -272,7 +139,7 @@ pub fn thread_items(rows: &[Row], now: Moment, zone: &dyn Zone) -> Vec<Value> {
             continue;
         }
         let mut it = who(r);
-        it.insert("when".into(), when(r, now, zone));
+        it.insert("when".into(), Value::String(came(r, now, zone)));
         it.insert("snippet".into(), cut(r, "snippet", SNIPPET_CHARS));
         for name in ["seen", "flagged", "answered", "draft", "has_attach", "is_junk"] {
             it.insert(name.into(), flag(r, name));

@@ -29,15 +29,10 @@ pub fn write_document(c: &Connection, name: &str, value: &Value, now_iso: &str) 
     Ok(())
 }
 
-/// Put `entry` on the undo stack in this block, as the Mailbox puts one there (`mm_mailbox::undo::push`): on top, or
-/// among the children of `group` when the top gathers it; then only the newest kept, none older than a day.
-pub fn push_undo(c: &Connection, entry: &Value, group: Option<&str>, now: Moment) -> rusqlite::Result<()> {
-    mm_mailbox::undo::push(&Block(c), entry, group, now).map_err(|_| rusqlite::Error::InvalidQuery)
-}
-
-/// Put `entries` on the undo stack as `group`'s children in this block (`mm_mailbox::undo::push_many`).
-pub fn push_undo_many(c: &Connection, entries: &[Value], group: &str, now: Moment) -> rusqlite::Result<()> {
-    mm_mailbox::undo::push_many(&Block(c), entries, group, now).map_err(|_| rusqlite::Error::InvalidQuery)
+/// Put `entries` on the undo stack under `group` in this block, as the Mailbox puts them there
+/// (`mm_mailbox::undo::push`).
+pub fn push_undo(c: &Connection, entries: &[Value], group: &str, now: Moment) -> rusqlite::Result<()> {
+    mm_mailbox::undo::push(&Block(c), entries, group, now).map_err(|_| rusqlite::Error::InvalidQuery)
 }
 
 /// The undo stack, oldest first, none older than a day.

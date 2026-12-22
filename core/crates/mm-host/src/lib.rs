@@ -10,7 +10,8 @@
 //! goes through `serve::answer`, the very perimeter and router the HTTP server runs, with the Host, the Origin, the
 //! fetch metadata and this run's CSRF token a page of the app's own would send: so an answer, a refusal included, is
 //! what the page gets, byte for byte. The one header a shell can add is the page's leave to go over the day's AI limit
-//! (`request_over_limit`), so nothing else the perimeter reads can be forged through the host. The event stream
+//! (`request_over_limit`), so nothing else the perimeter reads can be forged through the host. A call of the contract's
+//! (`ask`) goes the same way, its body and its answer written and read by the contract's types. The event stream
 //! (`/api/events`) is read as it comes and each event handed to a `Subscriber`. `close` ends the streams, stops the
 //! workers and waits for the work the requests set going.
 //!
@@ -54,6 +55,8 @@ use mm_server::perimeter::Own;
 use mm_server::real::{Sanitizing, SystemClock};
 use mm_server::workers::Workers;
 use mm_server::{App, Seams};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use tokio::runtime::Runtime;
 use tokio::task::AbortHandle;
 
@@ -292,6 +295,17 @@ impl Host {
     /// the route's, or the perimeter's refusal, as a problem document. After `close`, a 503.
     pub fn request(&self, method: &str, target: &str, body: &[u8]) -> Answer {
         self.answer(method, target, body, false)
+    }
+
+    /// What a call of the contract's (`mm_app`) comes to: `asked` posted to its route at `path`, in this process, and
+    /// the answer its type reads. A refusal is the route's own, as `request` answers it.
+    pub fn ask<Q: Serialize, A: DeserializeOwned>(&self, path: &str, asked: &Q) -> Result<A, Answer> {
+        let body = serde_json::to_vec(asked).map_err(|_| fixed(400, "bad request"))?;
+        let answer = self.request("POST", path, &body);
+        if answer.status != 200 {
+            return Err(answer);
+        }
+        serde_json::from_slice(&answer.body).map_err(|_| fixed(500, "request failed"))
     }
 
     /// `request`, with the person's leave to go over today's AI limit: `X-MailMind-AI-Over-Limit: allow`, which the

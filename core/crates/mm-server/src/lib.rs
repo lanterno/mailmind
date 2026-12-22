@@ -45,7 +45,8 @@ pub mod reading;
 pub mod real;
 pub mod routes;
 pub mod serve;
-// The page's lists held as the core's views, a window at a time.
+// The contract's calls (`mm_app`): the lists held as the core's views, a window at a time, and the commands.
+pub mod commands;
 pub mod views;
 // The people a webmail install serves, each in a folder and an App of their own; and what each App may touch.
 pub mod people;
@@ -105,8 +106,6 @@ pub mod assistant_wiring;
 
 // The assistant's background work and Tidy's run, each a round the workers schedule.
 pub mod background;
-// A plan a bulk command's preview froze, carried out through the Mailbox's filing and Attention's snoozing.
-mod plan_wiring;
 
 // Folders beyond the Inbox warmed as a sync round ends, and the body backfill, bound.
 mod backfill_wiring;

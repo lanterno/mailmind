@@ -9,7 +9,6 @@ use std::sync::Arc;
 use mm_kernel::errors::Failure;
 use mm_mailbox::commands::MailCommands;
 use mm_mailbox::filing::Filing;
-use mm_mailbox::folders::Folders;
 use mm_mailbox::undo::Undo;
 use mm_mcp::ports::{Move, MoveBox, Target};
 
@@ -17,7 +16,6 @@ pub(crate) struct ProgramMoves {
     pub filing: Arc<Filing>,
     pub commands: Arc<MailCommands>,
     pub undo: Arc<Undo>,
-    pub folders: Arc<Folders>,
 }
 
 impl fmt::Debug for ProgramMoves {
@@ -39,11 +37,6 @@ impl MoveBox for ProgramMoves {
         for id in commands {
             entries.extend(self.commands.reversal(*id)?);
         }
-        let went = self.undo.reverse_apart(&entries).into_iter().filter(|went| *went).count();
-        if went > 0 {
-            // Messages came back, so the rail's badges are stale.
-            self.folders.invalidate(None)?;
-        }
-        Ok(went)
+        Ok(self.undo.reverse_apart(&entries).into_iter().filter(|went| *went).count())
     }
 }

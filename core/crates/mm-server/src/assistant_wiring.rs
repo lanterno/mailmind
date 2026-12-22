@@ -23,6 +23,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use axum::http::Method;
 use mm_accounts::credential::{CredentialRef, Style, api_key_item, api_key_who, key_written_in};
 use mm_accounts::keychain_reads::KeychainReads;
 use mm_accounts::one_password::OpReads;
@@ -376,18 +377,9 @@ pub struct Assistant {
     settings: Arc<AiConfig>,
 }
 
-/// The API routes a hidden tab fetches on its own, which say nothing of someone being here.
-const UI_QUIET: [&str; 9] = [
-    "/api/events",
-    "/api/folders",
-    "/api/outbox",
-    "/api/pending",
-    "/api/stats",
-    "/api/upcoming",
-    "/api/ai/draft-ahead",
-    "/api/debug/health",
-    "/api/places",
-];
+/// The POSTs a window makes with nobody at it, beside its lists' (`/api/view/`), which it opens and hears again as mail
+/// changes: what came in since is put in words, and the places it knows are kept.
+const UNATTENDED: [&str; 2] = ["/api/briefing/since", "/api/places"];
 
 impl Assistant {
     /// The startup log's line for the AI in force (`describe_engine`): the provider, the model and where its key came
@@ -512,10 +504,14 @@ impl Assistant {
         self.settings.dollars()
     }
 
-    /// Someone is here, for the cost governor's presence gate on drafting ahead: any request to the API that got past
-    /// the perimeter, but the ones a hidden tab makes on its own (`UI_QUIET`).
-    pub fn touched(&self, path: &str) {
-        if path.starts_with("/api/") && !UI_QUIET.contains(&path) {
+    /// Whether a request past the perimeter says someone is here, for the cost governor's presence gate on drafting
+    /// ahead: something asked to be done, but for what a window does on its own (`UNATTENDED`), or a message opened,
+    /// whose document is read. What else is read says nothing: a window left open reads all it shows again as mail
+    /// changes.
+    pub fn touched(&self, method: &Method, path: &str) {
+        let alone = path.starts_with("/api/view/") || UNATTENDED.contains(&path);
+        let done = *method == Method::POST && path.starts_with("/api/") && !alone;
+        if done || path == "/api/message/body.html" {
             self.governor.saw_someone();
         }
     }
@@ -592,8 +588,7 @@ impl PlanSearch for Planning {
     fn reach(&self, filter: &str, cap: i64, apart: &[&str], sample: usize) -> Result<Option<Reached>, Fault> {
         let Some(reach) = self.store.reach(&self.spec(filter), cap, apart, &self.roles)? else { return Ok(None) };
         let now = self.clock.now();
-        let messages =
-            reach.rows.iter().map(|r| (r.message_key.unwrap_or_default(), r.folder.clone().unwrap_or_default()));
+        let messages = reach.rows.iter().map(|r| r.copy.clone());
         let shown = reach.rows.iter().take(sample).map(|r| {
             json!({"from": said(&r.from_name).or(said(&r.from_addr)).unwrap_or_default(),
                    "subject": said(&r.subject).unwrap_or(mm_discovery::search::NO_SUBJECT),

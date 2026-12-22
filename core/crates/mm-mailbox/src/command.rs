@@ -29,18 +29,6 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    pub fn name(self) -> &'static str {
-        match self {
-            Outcome::Applied => "applied",
-            Outcome::Queued => "queued",
-            Outcome::Waiting => "waiting",
-            Outcome::Refused => "refused",
-            Outcome::NoFolder => "no_folder",
-            Outcome::Removed => "removed",
-            Outcome::Cancelled => "cancelled",
-        }
-    }
-
     /// Whether no retry can make it happen (`WONT_HAPPEN`).
     pub fn wont_happen(self) -> bool {
         matches!(self, Outcome::Refused | Outcome::NoFolder | Outcome::Removed)
@@ -66,6 +54,8 @@ pub struct Command {
     pub state: String,
     pub attempts: i64,
     pub next_attempt_at: i64,
+    /// The server said nothing to the last try, and may be at it still until then: nothing asks for it again before.
+    pub silent_until: i64,
     /// The server holds the change: done once.
     pub applied: bool,
     /// A try may have reached the server: the next asks before it repeats anything.
@@ -119,7 +109,7 @@ impl Message {
     }
 }
 
-/// A command's row, written in one transaction with what it hides and what reverses it.
+/// A command's row, written in one transaction with what it hides.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Accepted {
     /// None only for a request seen before whose row has since gone.
@@ -127,7 +117,9 @@ pub struct Accepted {
     pub account: String,
     /// False: this request was seen before, and nothing new was written.
     pub created: bool,
-    pub undoable: bool,
+    /// What an Undo of the move goes by (`undo_entry`): none for a mark, nor for a message with no Message-ID, which
+    /// nothing could find again.
+    pub reversal: Option<Value>,
     /// Its row, claimed for a try now; None when only the worker may try it.
     pub claimed: Option<Command>,
 }
@@ -150,13 +142,6 @@ impl ServerAnswer {
     pub fn wont(outcome: Outcome) -> ServerAnswer {
         ServerAnswer { wont: Some(outcome), ..ServerAnswer::default() }
     }
-}
-
-const REQUEST_ID_MAX: usize = 128;
-
-/// Whether a client's `mutation_id` can name its request, so a resubmit of it dedupes.
-pub fn names_a_request(mutation_id: Option<&str>) -> bool {
-    mutation_id.is_some_and(|m| (1..=REQUEST_ID_MAX).contains(&m.chars().count()))
 }
 
 /// What makes this request's row its own: the same request again finds it, and nothing else does.
@@ -241,9 +226,13 @@ pub fn reverses(entry: &Value, row: &Command) -> bool {
 /// renamed it, which no retry undoes (`gone_folders`).
 pub const FOLDER_GONE: &str = "folder_gone";
 
-/// What a row the worker gave up on says, for the tray.
+/// What a change that won't happen says of why, for the tray.
 pub fn why_given_up(outcome: Outcome) -> &'static str {
-    if outcome == Outcome::Removed { "account removed" } else { outcome.name() }
+    match outcome {
+        Outcome::Removed => "account removed",
+        Outcome::NoFolder => "no_folder",
+        _ => "refused",
+    }
 }
 
 /// A change that hasn't reached a server, as the tray shows it.
@@ -251,7 +240,7 @@ pub fn tray_item(row: &Command, subject: &Value) -> Value {
     json!({"id": row.id, "account": row.account, "op": row.kind, "folder": row.src_folder, "dest": row.dest,
            "flags": row.params.get("flags").cloned().unwrap_or(Value::Null), "state": row.state,
            "attempts": row.attempts, "error": row.last_error, "subject": subject,
-           "next_attempt_at": row.next_attempt_at, "created_at": row.created_at})
+           "next_attempt_at": row.next_attempt_at.max(row.silent_until), "created_at": row.created_at})
 }
 
 /// How many changes wait, a try included, and how many were given up on, from {state: how many}.
@@ -267,11 +256,6 @@ pub struct Target {
     pub by_message_id: bool,
     /// What to act on otherwise, or if it won't search; None: the message has left.
     pub uid: Option<u32>,
-}
-
-/// Whether no earlier try can have reached the server.
-pub fn is_first_try(just_accepted: bool, begun: bool) -> bool {
-    just_accepted || !begun
 }
 
 /// Whether a UID seen in `epoch` still means the same message, as far as either side says.

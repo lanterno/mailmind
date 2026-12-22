@@ -5,6 +5,7 @@ use std::fmt;
 
 use mm_kernel::errors::Fault;
 use mm_kernel::seams::Moment;
+use mm_kernel::{MailConversation, RowName};
 use serde_json::Value;
 
 use crate::events::AttentionEvent;
@@ -31,10 +32,19 @@ pub struct Copy {
     pub folder: String,
 }
 
-/// What muting a thread found: its unread members, which the mute marked read, and one member whichever, which can
-/// say later which thread this has become.
+/// The messages rows named, each once, as their rows were before what was asked of them; and how many of the rows named
+/// none that is there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Named {
+    pub messages: Vec<Message>,
+    pub rows_failed: usize,
+}
+
+/// A conversation muted, and what it held: its unread members, which the mute marked read, and one member whichever,
+/// which can say later which conversation this has become.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MuteFound {
+    pub conversation: MailConversation,
     pub unread: Vec<Copy>,
     pub member: Option<Copy>,
 }
@@ -83,22 +93,18 @@ pub struct WaitingRow {
 
 /// Snoozes, mutes, follow-ups and tasks.
 pub trait AttentionBook: Send + Sync + fmt::Debug {
-    /// Message `pk`'s row, or None.
-    fn message(&self, pk: i64) -> Result<Option<Message>, Fault>;
+    /// The conversation each of `rows` is in, in their order: the one its message is in now, wherever that message is,
+    /// as mail that arrived since may have joined it to another; where the message has gone, the one the row names,
+    /// while any of that is here. None for a row of neither.
+    fn conversations(&self, rows: &[RowName]) -> Result<Vec<Option<MailConversation>>, Fault>;
 
-    /// Snooze until `until` the messages of `thread`, an account and a thread id, where one is named, else `pks`. Each
-    /// pk, with its row as it was before, None where it has none. Where any was named, the entry `undo` makes of
-    /// them goes on the undo stack in the same block (`SnoozeUndo`): a snooze never stands without the entry that
-    /// takes it back, nor an entry without its snooze, whatever stops the process or the write between them.
-    fn snooze(
-        &self,
-        thread: Option<(&str, &str)>,
-        pks: &[i64],
-        until: i64,
-        undo: &SnoozeUndo<'_>,
-    ) -> Result<Vec<(i64, Option<Message>)>, Fault>;
-    /// Wake those messages now. How many were named.
-    fn unsnooze(&self, thread: Option<(&str, &str)>, pks: &[i64]) -> Result<usize, Fault>;
+    /// Snooze until `until` the messages `rows` name: a row's copy, or where it stands for a conversation all of that,
+    /// in every folder. Each message once, as its row was before. Where any was named, the entry `undo` makes of them
+    /// goes on the undo stack in the same block (`SnoozeUndo`): a snooze never stands without the entry that takes it
+    /// back, nor an entry without its snooze, whatever stops the process or the write between them.
+    fn snooze(&self, rows: &[RowName], until: i64, undo: &SnoozeUndo<'_>) -> Result<Named, Fault>;
+    /// Wake the messages `rows` name now, as `snooze` names them.
+    fn unsnooze(&self, rows: &[RowName]) -> Result<Named, Fault>;
     /// Every snooze come due by `now` ended: the rows it brings back, as they were. One with no copy left in its
     /// folder ends too, bringing nothing. What comes back read comes back unread, here and on its server, as a flag
     /// change queued in the same block (`wake:<pk>:<now>`, at `when`), or the next sync that read its flags would
@@ -108,13 +114,17 @@ pub trait AttentionBook: Send + Sync + fmt::Debug {
     /// Undo of a snooze: each message found again where it was, waking when it did before, or not snoozed.
     fn restore_snoozes(&self, restored: &[Restoration]) -> Result<(), Fault>;
 
-    /// Mute the thread, unless it is muted already (None). Its unread members are marked read, here and on their
-    /// server, as flag changes queued in the same block (`mute:<pk>:<when>`), and the entry `undo` makes of what it
-    /// found goes on the undo stack in that block too (`MuteUndo`): a mute never stands without the entry that takes
-    /// it back, nor an entry without its mute.
-    fn mute(&self, account: &str, thread_id: &str, when: &str, undo: &MuteUndo<'_>)
-    -> Result<Option<MuteFound>, Fault>;
-    fn unmute(&self, account: &str, thread_id: &str) -> Result<(), Fault>;
+    /// Mute those of `conversations` that aren't muted already, and what each of them held. Their unread members are
+    /// marked read, here and on their server, as flag changes queued in the same block (`mute:<pk>:<when>`), and the
+    /// entries `undo` makes of what they held go on the undo stack in that block too (`MuteUndo`), as one thing to take
+    /// back: a mute never stands without the entry that takes it back, nor an entry without its mute.
+    fn mute(
+        &self,
+        conversations: &[MailConversation],
+        when: &str,
+        undo: &MuteUndo<'_>,
+    ) -> Result<Vec<MuteFound>, Fault>;
+    fn unmute(&self, conversations: &[MailConversation]) -> Result<(), Fault>;
     /// Undo of a mute, in one block: the thread unmuted, and the one its `member` is in now, a merge having moved
     /// the mute there; and each of `marked` still there unread again, here and on its server (`unmute:<pk>:<when>`).
     /// Whether a change was queued.
@@ -127,21 +137,20 @@ pub trait AttentionBook: Send + Sync + fmt::Debug {
         when: &str,
     ) -> Result<bool, Fault>;
 
-    /// Change the thread's follow-up: `change` is given it as it stands and says what it becomes, None for nothing
-    /// to write; `delete` true takes the row away.
-    fn follow_up(
+    /// Change the follow-up of each of `conversations`: `change` is given it as it stands, with when the conversation's
+    /// latest message came, and says what it becomes.
+    fn follow_ups(
         &self,
-        account: &str,
-        thread_id: &str,
+        conversations: &[MailConversation],
         change: &mut dyn FnMut(Option<FollowUp>, Option<i64>) -> FollowUpChange,
     ) -> Result<(), Fault>;
-    /// The minute's round over every thread: resolve, expire, promote and detect, for `accounts`, at `now`. How many
-    /// are due now, where the due ones changed, a swap included; None where they didn't.
-    fn follow_up_round(&self, accounts: &[String], now: i64, when: &str) -> Result<Option<usize>, Fault>;
-    /// What an answer met on `account`'s threads resolved, and nothing else of the round: how many are due now, where
-    /// the due ones changed; None where they didn't. The thread `answered` was replied to just now, whichever of its
-    /// messages the reply answers, so what waited on a reply there is met.
-    fn resolve_follow_ups(&self, account: &str, answered: Option<&str>) -> Result<Option<usize>, Fault>;
+    /// The minute's round over every thread: resolve, expire, promote and detect, for `accounts`, at `now`. Whether the
+    /// due ones changed, a swap included.
+    fn follow_up_round(&self, accounts: &[String], now: i64, when: &str) -> Result<bool, Fault>;
+    /// What an answer met on `account`'s threads resolved, and nothing else of the round: whether the due ones changed.
+    /// The thread `answered` was replied to just now, whichever of its messages the reply answers, so what waited on a
+    /// reply there is met.
+    fn resolve_follow_ups(&self, account: &str, answered: Option<&str>) -> Result<bool, Fault>;
     /// Each sent thread of `accounts` still with no reply, the longest wait first, at most `limit`.
     fn waiting_on_others(&self, accounts: &[String], limit: i64) -> Result<Vec<WaitingRow>, Fault>;
 
@@ -168,14 +177,11 @@ pub trait Accounts: Send + Sync + fmt::Debug {
     fn emails(&self) -> Result<Vec<String>, Fault>;
 }
 
-/// A message a snooze named: its pk, with its row as it was before, None where it has none.
-pub type Snoozed = (i64, Option<Message>);
-
 /// What a change puts on the undo stack, in the block that makes the change: the entry `entry` makes of what the
-/// change did, gathered under `group` where one is named, at `now`.
+/// change did, gathered under `group`, at `now`.
 pub struct UndoWith<'a, T: ?Sized> {
     pub entry: &'a dyn Fn(&T) -> Value,
-    pub group: Option<&'a str>,
+    pub group: &'a str,
     pub now: Moment,
 }
 
@@ -193,11 +199,10 @@ impl<T: ?Sized> fmt::Debug for UndoWith<'_, T> {
     }
 }
 
-/// What a snooze puts on the undo stack, in the block that hides its mail: the entry made of each pk and its row as
-/// it was.
-pub type SnoozeUndo<'a> = UndoWith<'a, [Snoozed]>;
+/// What a snooze puts on the undo stack, in the block that hides its mail: the entry made of the messages as they were.
+pub type SnoozeUndo<'a> = UndoWith<'a, [Message]>;
 
-/// What a mute puts on the undo stack, in the block that mutes its thread: the entry made of what it found.
+/// What a mute puts on the undo stack, in the block that mutes its conversations: the entry made of each.
 pub type MuteUndo<'a> = UndoWith<'a, MuteFound>;
 
 /// The Mailbox's queue, which carries a flag change to its mail server (`Messages.flags_queued`). The change itself

@@ -3,17 +3,19 @@
 //! The perimeter has judged a declared length, so a body runs past its cap only when it declared none, which is a
 //! 413. A body counts only if its length was declared and it isn't empty: otherwise it is `{}`, whatever it holds. A
 //! UTF-8 byte order mark may come before its text. What isn't a JSON object, and a field a schema would refuse, is the
-//! `bad request` 400. A field nobody reads is ignored.
+//! `bad request` 400. A field nobody reads is ignored, but in a call of the contract's (`typed`), whose type refuses
+//! one it doesn't have.
 //!
 //! A field is read as its schema reads it: text is text or nothing, never a number; a number is what
 //! `mm_kernel::parsed::as_int` reads as one; a flag is true or false and nothing else. A route that hands a field on
 //! as JSON (`optional`, `required`) reads it with one of the kinds in `kind`, which hand it on as the schema makes it,
 //! so `"7"` for a number goes on as 7.
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, Method, Request, Response, header};
 use mm_kernel::errors::Problem;
 use mm_kernel::parsed;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::answer;
@@ -30,7 +32,7 @@ pub struct Fields(Map<String, Value>, Here);
 pub enum Unread {
     /// It ran past its cap without declaring a length.
     TooLarge,
-    /// It isn't a JSON object.
+    /// It isn't a JSON object, or not one of what is asked.
     NotAnObject,
 }
 
@@ -63,19 +65,36 @@ pub async fn object(path: &str, headers: &HeaderMap, body: Body) -> Result<Field
     taken(body, cap, headers.contains_key(header::CONTENT_LENGTH)).await.map_err(|unread| Box::new(unread.answer()))
 }
 
-/// A body read up to `cap` as it comes. A client that leaves before its body has come is answered as one that sent
-/// too much: no one hears it.
-async fn taken(body: Body, cap: usize, declared: bool) -> Result<Fields, Unread> {
-    let Ok(bytes) = axum::body::to_bytes(body, cap).await else { return Err(Unread::TooLarge) };
-    if !declared || bytes.is_empty() {
-        return Ok(Fields(Map::new(), asked::here()));
+/// The body of `request` as what a call of the contract's asks (`routes::contract`), read by that type alone: one it
+/// doesn't write is the `bad request`. So is a body that is a list of the call's values, no JSON object as every body
+/// is, which the type would read by their order.
+pub async fn typed<T: DeserializeOwned>(request: Request<Body>) -> Result<T, Unread> {
+    let cap = usize::try_from(body_cap(request.method(), request.uri().path())).unwrap_or(usize::MAX);
+    let declared = request.headers().contains_key(header::CONTENT_LENGTH);
+    let text = text(request.into_body(), cap, declared).await?;
+    match text.iter().find(|byte| !byte.is_ascii_whitespace()) {
+        Some(b'{') => serde_json::from_slice(&text).map_err(|_| Unread::NotAnObject),
+        _ => Err(Unread::NotAnObject),
     }
-    // A UTF-8 byte order mark may come before the text.
-    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
-    match serde_json::from_slice::<Value>(text) {
+}
+
+async fn taken(body: Body, cap: usize, declared: bool) -> Result<Fields, Unread> {
+    match serde_json::from_slice(&text(body, cap, declared).await?) {
         Ok(Value::Object(fields)) => Ok(Fields(fields, asked::here())),
         _ => Err(Unread::NotAnObject),
     }
+}
+
+/// A body's JSON text, read up to `cap` as it comes: `{}` for one that counts for nothing. A client that leaves before
+/// its body has come is answered as one that sent too much: no one hears it.
+async fn text(body: Body, cap: usize, declared: bool) -> Result<Bytes, Unread> {
+    let Ok(bytes) = axum::body::to_bytes(body, cap).await else { return Err(Unread::TooLarge) };
+    if !declared || bytes.is_empty() {
+        return Ok(Bytes::from_static(b"{}"));
+    }
+    // A UTF-8 byte order mark may come before the text.
+    let mark = if bytes.starts_with(b"\xef\xbb\xbf") { 3 } else { 0 };
+    Ok(bytes.slice(mark..))
 }
 
 impl Fields {

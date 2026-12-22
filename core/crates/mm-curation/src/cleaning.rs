@@ -1,17 +1,18 @@
 //! Cleaning up after one sender, or many: what it would do, and doing it. The block and the sweep can be undone, so
 //! they stand whatever comes of the unsubscribe, which can't be and wants a preview's token. The sweep goes through
-//! the Mailbox's filing, a message at a time as a click on it would, so a server that's away queues it.
+//! the Mailbox's filing, as rows a person marks do, so a server that's away queues it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::{Failure, Fault, NOT_YET, Problem, READ_ONLY};
 use mm_kernel::log;
 use mm_kernel::seams::Clock;
 use serde_json::{Value, json};
 
-use crate::cleanup_ports::{CleanupMail, ConfirmTokens, Ids, NamedCopy, SweepTrail, Target};
-use crate::ports::{Filing, RuleBook, SenderMail};
+use crate::cleanup_ports::{CleanupMail, ConfirmTokens, Ids, SweepTrail};
+use crate::ports::{Filing, RuleBook, SenderMail, Trashed};
 use crate::rulebook::{domain_of, token_of};
 use crate::screener::reclassify;
 use crate::unsubscribe::{self, TOKEN_LIFE, TOKEN_PURPOSE, Unsubscribing};
@@ -21,7 +22,7 @@ const TAG: &str = "cleanup";
 pub const SWEEP_CAP: usize = 200;
 /// Senders one batch may name: what the list of them shows.
 pub const BATCH_MAX: usize = 40;
-/// Moves one batch makes, in all: its undo group is rewritten with each, and a click waits on it.
+/// Moves one batch makes, in all: a click waits on their tries, and an Undo on every one of them going back.
 pub const BATCH_SWEEP_CAP: usize = 500;
 /// How far a block goes: this sender, or their whole domain.
 pub const SENDER: &str = "sender";
@@ -60,7 +61,7 @@ pub fn within_cap<T>(mut read: Vec<T>) -> (Vec<T>, bool) {
 }
 
 /// A sender, and the INBOX copies of theirs a batch sweeps.
-pub type Swept = (String, Vec<Target>);
+pub type Swept = (String, Vec<MessageCopy>);
 
 /// What a batch sweeps of each sender, from each one's own `within_cap`, and whether anything was left behind. The
 /// moves are shared out in the order the senders came.
@@ -101,7 +102,6 @@ pub struct Asked {
     pub block_scope: Option<String>,
     pub do_unsubscribe: bool,
     pub confirm_token: Option<String>,
-    pub undo_group: Option<String>,
 }
 
 /// A request as a plan, or None if it names no sender. Only asking for the domain widens a block.
@@ -112,46 +112,6 @@ pub fn plan_from(asked: &Asked) -> Option<Plan> {
         do_unsubscribe: asked.do_unsubscribe,
         confirm_token: asked.confirm_token.clone().unwrap_or_default(),
     })
-}
-
-/// What filing each message came to. A queued one counts as swept: it has left the lists, and the worker has it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Tally {
-    pub moved: usize,
-    pub queued: usize,
-    pub failed: usize,
-}
-
-impl Tally {
-    pub fn swept(self) -> usize {
-        self.moved + self.queued
-    }
-}
-
-/// Each answer filing gave, one a message. One that failed is no answer, and counts as failed.
-pub fn tally(answers: impl IntoIterator<Item = Value>) -> Tally {
-    let mut tally = Tally::default();
-    for answer in answers {
-        if answer.get("status").and_then(Value::as_str) == Some("queued") {
-            tally.queued += 1;
-        } else if answer.get("ok").is_some_and(truthy) {
-            tally.moved += 1;
-        } else {
-            tally.failed += 1;
-        }
-    }
-    tally
-}
-
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
 }
 
 /// Is this a token at all, and of the last `life` seconds? Asked first, as going on costs something.
@@ -204,11 +164,8 @@ impl Cleaning {
     }
 
     /// An undo group of a cleanup's own, never shared with an earlier one.
-    fn group(&self, asked: Option<&str>) -> String {
-        match asked {
-            Some(group) if !group.is_empty() => group.to_owned(),
-            _ => format!("cleanup:{}", self.ids.hex(16)),
-        }
+    fn group(&self) -> String {
+        format!("cleanup:{}", self.ids.hex(16))
     }
 
     fn block(&self, token: &str, label: &str, group: &str) -> Result<(), Failure> {
@@ -217,7 +174,7 @@ impl Cleaning {
             rules.add(&token, "block");
             Ok(())
         })?;
-        self.filing.undo_push(&json!({"kind": "unblock", "token": token, "label": label}), group)?;
+        self.filing.undo_push(&[json!({"kind": "unblock", "token": token, "label": label})], group)?;
         Ok(())
     }
 
@@ -228,7 +185,7 @@ impl Cleaning {
         }
     }
 
-    fn targets(&self, addr: &str) -> Result<(Vec<Target>, bool), Fault> {
+    fn targets(&self, addr: &str) -> Result<(Vec<MessageCopy>, bool), Fault> {
         Ok(within_cap(self.mail.sweep_targets(addr, SWEEP_CAP + 1)?))
     }
 
@@ -262,7 +219,7 @@ impl Cleaning {
         self.refuse_writes()?;
         let from = plan.from_addr.as_str();
         let block_token = plan.block_token();
-        let group = self.group(asked.undo_group.as_deref());
+        let group = self.group();
         // The way out is read from the sender's stored mail, so before the sweep, which deletes the rows it moves.
         let now = self.clock.now().whole_seconds();
         let resolved = if plan.do_unsubscribe && in_date(&plan.confirm_token, now, TOKEN_LIFE) {
@@ -287,11 +244,8 @@ impl Cleaning {
         }
         self.block(&block_token, &format!("Cleaned up {from}"), &group)?;
         let (targets, capped) = self.targets(from)?;
-        let swept = tally(targets.iter().map(|t| self.filing.trash(t.pk, &group).unwrap_or(Value::Null)));
-        // Once for the sweep, which trashed each telling no one.
-        if swept.moved > 0 {
-            self.filing.landed();
-        }
+        let trashed = self.sweep(&targets, &group);
+        let swept = trashed.taken.len();
         // What stays, in other folders, reads as blocked too.
         reclassify(&*self.rules, &*self.classified, &block_token)?;
         self.filing.stats_changed();
@@ -299,11 +253,11 @@ impl Cleaning {
             (Some(next), Some(resolved)) => self.unsubscribing.attempt(from, resolved, next)?,
             _ => unsubscribe::not_tried(plan.do_unsubscribe),
         };
-        self.cleaned_up(from, &block_token, swept.swept(), &tried.status);
+        self.cleaned_up(from, &block_token, swept, &tried.status);
         Ok(json!({
             "ok": true, "status": tried.status, "method": tried.method, "blocked_token": block_token,
-            "block_scope": plan.scope, "swept": swept.swept(), "sweep_failed": swept.failed,
-            "sweep_queued": swept.queued, "sweep_capped": capped, "browser_url": tried.browser_url,
+            "block_scope": plan.scope, "swept": swept, "sweep_failed": trashed.failed,
+            "sweep_queued": trashed.queued, "sweep_capped": capped, "browser_url": tried.browser_url,
             "http_status": tried.http_status, "undo_group": group, "reversible": reversible(),
         }))
     }
@@ -342,61 +296,50 @@ impl Cleaning {
     /// `POST /api/cleanup/batch`: many senders at once: each one's block, then every sweep, under one undo group, so a
     /// single Undo takes the whole batch back. Only the reversible half: an unsubscribe can't be taken back, and each
     /// wants its own preview's token. A read-only process refuses it (`READ_ONLY`) before anything is blocked or moved.
-    pub fn batch_execute(&self, senders: Option<&[String]>, undo_group: Option<&str>) -> Result<Value, Failure> {
+    pub fn batch_execute(&self, senders: Option<&[String]>) -> Result<Value, Failure> {
         let addrs = senders_named(senders).ok_or_else(|| Problem::refused("bad senders"))?;
         self.refuse_writes()?;
-        let group = self.group(undo_group);
+        let group = self.group();
         let (sweeps, capped) = self.batch_sweeps(&addrs)?;
         let label = format!("Cleaned up {} senders", addrs.len());
         for (addr, _) in &sweeps {
             self.block(addr, &label, &group)?;
         }
-        // Each copy, by its key, folder and uid, and whose it is: a copy two senders' lists both hold is the later's.
-        let mut copies: Vec<NamedCopy> = Vec::new();
-        let mut sender_of: HashMap<NamedCopy, String> = HashMap::new();
+        // Each copy, and whose it is: a copy two senders' lists both hold is the later's.
+        let mut copies: Vec<MessageCopy> = Vec::new();
+        let mut sender_of: HashMap<MessageCopy, String> = HashMap::new();
         for (addr, targets) in &sweeps {
-            for t in targets {
-                let Some(key) = t.key else { continue };
-                let copy = (key, t.folder.clone(), t.uid);
+            for copy in targets {
                 if sender_of.insert(copy.clone(), addr.clone()).is_none() {
-                    copies.push(copy);
+                    copies.push(copy.clone());
                 }
             }
         }
-        let said = self.sweep_many(&copies, &group);
+        let trashed = self.sweep(&copies, &group);
         for (addr, _) in &sweeps {
             reclassify(&*self.rules, &*self.classified, addr)?;
         }
         self.filing.stats_changed();
         let mut swept_of: HashMap<&str, usize> = HashMap::new();
-        for filed in said.get("filed").and_then(Value::as_array).into_iter().flatten() {
-            let copy = (
-                filed.get("key").and_then(Value::as_i64).unwrap_or_default(),
-                filed.get("folder").and_then(Value::as_str).unwrap_or_default().to_owned(),
-                filed.get("uid").and_then(Value::as_i64),
-            );
-            if let Some(addr) = sender_of.get(&copy) {
-                *swept_of.entry(addr.as_str()).or_default() += 1;
-            }
+        for addr in trashed.taken.iter().filter_map(|copy| sender_of.get(copy)) {
+            *swept_of.entry(addr.as_str()).or_default() += 1;
         }
         for (addr, _) in &sweeps {
             self.cleaned_up(addr, addr, swept_of.get(addr.as_str()).copied().unwrap_or(0), "skipped");
         }
-        let number = |name: &str| said.get(name).cloned().unwrap_or(json!(0));
         Ok(json!({
-            "ok": true, "blocked": addrs, "swept": number("count"), "sweep_failed": number("failed"),
-            "sweep_queued": number("queued"), "sweep_capped": capped, "undo_group": group, "reversible": reversible(),
+            "ok": true, "blocked": addrs, "swept": trashed.taken.len(), "sweep_failed": trashed.failed,
+            "sweep_queued": trashed.queued, "sweep_capped": capped, "undo_group": group, "reversible": reversible(),
         }))
     }
 
-    /// Trash these copies as filing marked rows does: one transaction accepts them all under the group, then each is
-    /// tried. Where that fails, none of them went: each is where it was.
-    fn sweep_many(&self, copies: &[NamedCopy], group: &str) -> Value {
+    /// Trash these copies: one transaction accepts them all under the group, then each is tried. Where they can't be
+    /// accepted, each is where it was.
+    fn sweep(&self, copies: &[MessageCopy], group: &str) -> Trashed {
         if copies.is_empty() {
-            return json!({"count": 0, "failed": 0, "queued": 0, "filed": []});
+            return Trashed::default();
         }
-        self.filing
-            .trash_many(copies, group)
-            .unwrap_or_else(|_| json!({"count": 0, "failed": copies.len(), "queued": 0, "filed": []}))
+        let none = |_| Trashed { failed: copies.len(), ..Trashed::default() };
+        self.filing.trash(copies, group).unwrap_or_else(none)
     }
 }

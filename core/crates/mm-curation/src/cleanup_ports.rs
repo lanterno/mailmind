@@ -6,23 +6,12 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::Fault;
 use serde_json::Value;
 
 use crate::ports::Stored;
 use crate::unsubscribe::{Attempt, Logged, UnsubWay};
-
-/// One of a sender's INBOX copies, as a cleanup's sweep takes it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Target {
-    pub pk: i64,
-    pub key: Option<i64>,
-    pub uid: Option<i64>,
-    pub account: String,
-    pub folder: String,
-    pub subject: Option<String>,
-    pub seen: Option<i64>,
-}
 
 /// One of a sender's stored messages, as the way out of its list is read from it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,7 +33,7 @@ pub trait CleanupMail: Send + Sync + fmt::Debug {
     /// How many messages this sender's address has stored, and how many of them are unread.
     fn counts(&self, addr: &str) -> Result<(i64, i64), Fault>;
     /// The sender's INBOX copies, the newest first, at most `limit`, none on its way out.
-    fn sweep_targets(&self, addr: &str, limit: usize) -> Result<Vec<Target>, Fault>;
+    fn sweep_targets(&self, addr: &str, limit: usize) -> Result<Vec<MessageCopy>, Fault>;
     /// The sender's rows, newest first; the accounts they were written to, in that order; and what the newest that
     /// can say says of the way out (`unsubscribe::stored`), a body read keeping what it said on its row.
     fn unsub_stored(&self, addr: &str) -> Result<StoredWay, Fault>;
@@ -88,9 +77,6 @@ pub trait SystemSend: Send + Sync + fmt::Debug {
         key: &str,
     ) -> Result<(), Fault>;
 }
-
-/// A copy as a request names it: its message's key, its folder and its uid there.
-pub type NamedCopy = (i64, String, Option<i64>);
 
 /// A message a sweep trashes, as the sweep trail records it.
 #[derive(Clone, Debug, PartialEq, Eq)]

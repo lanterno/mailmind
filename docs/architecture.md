@@ -59,7 +59,7 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
   kept connections, the sync status, Undo's stack. `App::assemble` makes one, in the order they use each other, and a
   route reaches a use case through it and nowhere else (`app.attention.snoozing`, `app.compose`). A context never names
   another, so where one context's port is another's use case the glue is in `mm-server`: `wiring`, `sync_wiring`,
-  `filing_wiring`, `command_wiring`, `login_wiring`, `account_wiring`, `arrival_wiring`, `plan_wiring`, `backfill_wiring`,
+  `filing_wiring`, `command_wiring`, `login_wiring`, `account_wiring`, `arrival_wiring`, `backfill_wiring`,
   `idle_wiring` and `kept_wiring`, with `bound` (Discovery, Curation, Attention), `reading`, `assistant_wiring`,
   `compose_wiring`, `cleanup_wiring` and `calendar_wiring` assembling a context's own. Nothing is global, and the app
   holds no test hooks: what a test must control comes in as `Seams` (the clock, the Keychain, `Outside`, the sanitizer,
@@ -184,11 +184,10 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
   prunes to the `KEPT` (10,000) used last;
   `Places::opened` gives the route back for the page served at the place, and marks it used. Two tables hold what a
   context keeps whole or leaves behind:
-  - `documents` keeps a document a context holds whole, as one row named for it (`rules`, `views`, `snippets`, `mcp_consumers`, `mcp_door`): its
-    JSON, and a version that goes up with each write, so a reader that keeps one in memory asks only
-    that (`mm-store/src/rule_book.rs`). `mm_store::blocks::document` gives the parsed value and `document_text` the
-    text. A context's adapter names its own row, and reads,
-    changes and writes it in one write block (`write_document`).
+  - `documents` keeps a document a context holds whole, as one row named for it (`rules`, `views`, `snippets`,
+    `mcp_consumers`, `mcp_door`): its JSON, when it last changed, and a version that goes up with each write.
+    `mm_store::blocks::document` gives the parsed value and `document_text` the text. A context's adapter names its own
+    row, and reads, changes and writes it in one write block (`write_document`).
   - `audit_events` holds the audit trails: the `sweep` trail, what a sweep, expiry or a sender's cleanup
     trashed (`mm-store/src/curation_cleanup.rs`), and the `reconcile` trail, what a reconcile pruned
     (`mm-store/src/mailbox_commands.rs`), each record's JSON with its `ts` beside it. Curation's `AuditTrail` reads
@@ -211,24 +210,27 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
   far it holds `seams` (`Clock`, `Outside`, `Keychain` and `Secret`: how a program meets the world), `log`, `events`,
   `errors` (below), `identity` (what makes two rows copies of one message), `proposed` (what someone proposes for a
   calendar or a to-do list, read with care), `when`, `relative` (`rel_time`, `since`, `ago` and `rel_time_future`, each
-  told the time now, and the person's zone where the day matters), `isoformat` and `zone` (a time as text, and the person's own zone), `addresses` (a typed recipient, split, validated
-  and IDNA-normalized), `addressees` (whom a message went to, read back from its To and Cc as stored: a row of a
-  person's own mail names the first two and counts the rest, held to the cases in `tests/fixtures/addressees.json`),
-  `ai_provider` (the closed set of providers) and `verdict`, what the AI's verdict on a message asks of you: `needs_you`,
-  `reply_worthy`, `commitment_worthy` and `safe_to_file`. Queries ask it, list rows in the API carry
-  each answer, and the page reads those and never works them out. `parsed` reads a number off a file or a request:
-  `as_int` gives None for what won't read, or for one past 2^53. `errors` holds what a use case answers when it can't
-  do what was asked
-  (see [Routing](routing.md)). `MessageKey` is a message's durable name, a type of its own; a pk stays an `i64`
-  inside the core, and the API names none.
+  told the time now, and the person's zone where the day matters), `isoformat` and `zone` (a time as text, and the
+  person's own zone), `addresses` (a typed recipient, split, validated and IDNA-normalized), `addressees` (whom a
+  message went to, read back from its To and Cc as stored: a row of a person's own mail names the first two and counts
+  the rest, held to the cases in `tests/fixtures/addressees.json`), `ai_provider` (the closed set of providers) and
+  `verdict`, what the AI's verdict on a message asks of you: `needs_you`, `reply_worthy`, `commitment_worthy` and
+  `safe_to_file`. Queries ask it, a list's row carries whether it needs you and whether it is worth a reply, the
+  digest's items all four, and a shell reads those and never works them out. `parsed` reads a number off a file or a
+  request: `as_int` gives None for what won't read, or for one past 2^53. `errors` holds what a use case answers when it
+  can't do what was asked (see [Routing](routing.md)). `names` is how mail is named, by a request, a command and every
+  context alike: `MessageKey`, a message's durable name, `MessageCopy`, its copy in a folder, `MailConversation`, and
+  `RowName`, a list's row, which is a copy or the conversation it stands for. A pk stays an `i64` inside the core, and
+  the API names none.
 - The crate graph holds the shape, and cargo refuses a build that breaks it (`core/crates/*/Cargo.toml`). `mm-kernel`,
   `mm-content` and `mm-net` depend on no crate of the workspace. A context crate depends on `mm-kernel`, four of them
   (`mm-mailbox`, `mm-curation`, `mm-compose`, `mm-calendar`) on `mm-content` too, and never on another context. A
   protocol crate depends on `mm-net`, `mm-kernel` and at most the one context whose port it implements: `mm-imap` on
-  `mm-mailbox`, `mm-claude` and `mm-openai` on `mm-assistant`, `mm-smtp`, `mm-oneclick` and `mm-stalwart` on none. `mm-mcp` depends
-  on `mm-kernel` alone. `mm-store` depends on the contexts, on `mm-mcp` and on no protocol crate, so nothing in it can reach a server; `mm-server` depends on them all,
-  and only it and `mm-host` on axum. A context crate has no SQLite to call: `rusqlite` is `mm-store`'s alone (a GentleMail
-  account's ids too, in `mm_store::gentlemail`). `imap-proto` is reached only in `mm-imap`,
-  `html5ever` only in `mm-content`. What the graph can't say is convention, with no check behind it: which
-  module of `mm-store` writes a table, and that other contexts reach the Mailbox's stored mail only through the
-  ports `mm-server` binds.
+  `mm-mailbox`, `mm-claude` and `mm-openai` on `mm-assistant`, `mm-smtp`, `mm-oneclick` and `mm-stalwart` on none.
+  `mm-mcp` depends on `mm-kernel` alone. `mm-app`, the contract, depends on the kernel, on the two contexts whose rows a
+  list holds (`mm-mailbox` and `mm-discovery`) and on `mm-store`, for a mailbox that is only a store. `mm-store` depends
+  on the contexts, on `mm-mcp` and on no protocol crate, so nothing in it can reach a server; `mm-server` depends on
+  them all, and only it and `mm-host` on axum. A context crate has no SQLite to call: `rusqlite` is `mm-store`'s alone
+  (a GentleMail account's ids too, in `mm_store::gentlemail`). `imap-proto` is reached only in `mm-imap`, `html5ever`
+  only in `mm-content`. What the graph can't say is convention, with no check behind it: which module of `mm-store`
+  writes a table, and that other contexts reach the Mailbox's stored mail only through the ports `mm-server` binds.

@@ -5,10 +5,10 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::{Failure, Fault};
 use serde_json::Value;
 
-use crate::cleanup_ports::NamedCopy;
 use crate::rulebook::Rules;
 
 /// The rule book's one reader and writer.
@@ -105,25 +105,26 @@ pub trait Mailboxes: Send + Sync + fmt::Debug {
     fn known(&self) -> Result<HashSet<String>, Fault>;
 }
 
+/// What became of copies trashed as one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Trashed {
+    /// Each one taken, by the copy it was: gone, or left to the worker, which has it to carry (`queued`, how many). It
+    /// has left the lists either way.
+    pub taken: Vec<MessageCopy>,
+    pub queued: usize,
+    /// How many weren't: each is where it was.
+    pub failed: usize,
+}
+
 /// What Curation asks of the Mailbox (`FilingCommands`): a change that reaches a mail server, the undo stack, and the
 /// counts it keeps.
 pub trait Filing: Send + Sync + fmt::Debug {
     /// Trash the stored copy `pk` now, with nothing for Undo to reverse: whether it went or will go.
     fn trash_now(&self, pk: i64) -> Result<bool, Fault>;
-    /// Trash the stored copy `pk`, as a click on it would, under the undo group, telling no client: filing's answer.
-    /// The caller tells once (`landed`) for all it trashed.
-    fn trash(&self, pk: i64, group: &str) -> Result<Value, Failure>;
-    /// Moves `trash` made landed on their servers within the request: a client reads its lists and counts again.
-    /// Nothing listens to a stand-in's.
-    fn landed(&self) {}
-    /// Trash these copies as filing marked rows does, under the undo group: its answer, which names each one filed.
-    fn trash_many(&self, rows: &[NamedCopy], group: &str) -> Result<Value, Failure>;
-    /// Put `entry` on the undo stack under `group`.
-    fn undo_push(&self, entry: &Value, group: &str) -> Result<(), Fault>;
-    /// Put `entries` on the undo stack under `group`, as `undo_push` of each in turn would.
-    fn undo_push_many(&self, entries: &[Value], group: &str) -> Result<(), Fault> {
-        entries.iter().try_for_each(|entry| self.undo_push(entry, group))
-    }
+    /// Trash these copies as filing rows a person marked does, under the undo group, and wait for what becomes of them.
+    fn trash(&self, copies: &[MessageCopy], group: &str) -> Result<Trashed, Fault>;
+    /// Put `entries` on the undo stack under `group`, at one write.
+    fn undo_push(&self, entries: &[Value], group: &str) -> Result<(), Fault>;
     /// What is stored was classified again: the counts the page shows have moved.
     fn stats_changed(&self);
     /// `moved` messages left the account's INBOX on its server behind the store's back: the counts and the rail move,

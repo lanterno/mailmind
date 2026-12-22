@@ -12,18 +12,22 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, Response, Uri};
 use axum::routing::{get, post};
+use mm_app::{Command, CommandDone, FilingVerb, MailFlag, SnoozePreset, SnoozeWhen};
+use mm_assistant::action_plan::ActionPlan;
 use mm_assistant::governor::allowing_over;
 use mm_assistant::prepared_replies::ReplyAsked;
 use mm_assistant::refusals::{AiFailure, NotSent};
 use mm_assistant::thread_digest::Asked;
+use mm_kernel::RowName;
 use mm_kernel::ai_provider::AiProvider;
-use mm_kernel::errors::{Failure, Fault, NOT_YET, Problem};
+use mm_kernel::errors::{Failure, Fault, Kind, NOT_YET, Problem};
 use mm_kernel::log;
 use serde_json::{Map, Value, json};
 
 use crate::answer;
 use crate::app::App;
 use crate::body::{self, Fields};
+use crate::commands;
 use crate::problem;
 use crate::query::Query;
 
@@ -295,21 +299,44 @@ async fn do_plan(State(app): State<Arc<App>>, request: Request) -> Response<Body
     .await
 }
 
-/// The plan a preview froze, carried out once through the Mailbox's filing, under the request's undo group: a plan
-/// that has expired, or that no one made, says so.
+/// What a preview froze, carried out as the command its verb says: how many it took, how many had gone from where the
+/// preview saw them or were on their way out, and the group an Undo names to take it back.
+fn carried_out(app: &App, plan: ActionPlan) -> Result<Value, Failure> {
+    let ActionPlan { verb, preset, messages, .. } = plan;
+    let seen = messages.len();
+    let rows = messages.into_iter().map(RowName::from).collect();
+    let command = match verb.as_str() {
+        "read" | "unread" => Command::Flag { flag: MailFlag::Seen, on: verb == "read", rows },
+        "star" => Command::Flag { flag: MailFlag::Flagged, on: true, rows },
+        "snooze" => {
+            let preset = SnoozePreset::ALL.into_iter().find(|one| preset.as_deref() == Some(one.word()));
+            Command::Snooze { rows, when: SnoozeWhen::Preset(preset.unwrap_or(SnoozePreset::Tomorrow)) }
+        }
+        word => {
+            let filing = FilingVerb::ALL.into_iter().find(|one| one.word() == word);
+            Command::File { verb: filing.ok_or_else(Problem::bad_request)?, rows }
+        }
+    };
+    let done = match commands::run(app, command) {
+        Err(Failure::Problem(no)) if no.kind == Kind::NotFound => {
+            CommandDone { rows_failed: u32::try_from(seen).unwrap_or(u32::MAX), ..CommandDone::default() }
+        }
+        done => done?,
+    };
+    Ok(json!({"ok": true, "verb": verb, "count": done.count, "gone": done.rows_failed, "undo_group": done.undo_group}))
+}
+
+/// The plan a preview froze, carried out once: one that has expired, or that no one made, says so.
 async fn do_confirm(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
     let (method, uri, _, body) = match body_of(request).await {
         Ok(read) => read,
         Err(answer) => return *answer,
     };
-    let read = (|| -> Result<_, Problem> {
-        Ok((body.text("plan")?.map(str::to_owned), body.text("undo_group")?.map(str::to_owned)))
-    })();
-    let (plan, undo_group) = match read {
-        Ok((plan, undo_group)) => (plan.unwrap_or_default(), undo_group),
+    let plan = match body.text("plan") {
+        Ok(plan) => plan.unwrap_or_default(),
         Err(problem) => return refused(problem),
     };
-    match app.assistant.bulk.take(&plan) {
+    match app.assistant.bulk.take(plan) {
         None => {
             let mut expired = problem::blank(410, "this plan has expired");
             if let Some(doc) = expired.as_object_mut() {
@@ -317,12 +344,7 @@ async fn do_confirm(State(app): State<Arc<App>>, request: Request) -> Response<B
             }
             answer::problem_document(410, &expired)
         }
-        Some(plan) => {
-            crate::routes::run(&app, &method, &uri, move |app| {
-                app.plans.carry_out(&plan.verb, plan.preset.as_deref(), &plan.messages, undo_group.as_deref())
-            })
-            .await
-        }
+        Some(plan) => crate::routes::run(&app, &method, &uri, move |app| carried_out(app, plan)).await,
     }
 }
 

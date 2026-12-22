@@ -58,12 +58,12 @@ under, a start sorts every stored message no rule decides again (`resort::once`,
 or not as its reason or its kept way out says (`resort::listed`, `classifier::listed_by_reason`), and one that says
 neither is sorted again only where the classifier makes the same of it either way.
 
-A block, by Screen out at the Screener's gate or in Curate's rules, moves nothing: the sender's mail stays where it
-is, read now as `Blocked`, as their mail arriving later will be, and a sweep files it as it files any junk. Junk asks
-nothing of you (`mm_kernel::verdict::answers` and `mm_mailbox::listing::attention`): a row read as junk
-needs you in no list, whatever the AI said of it before the block, so the Inbox's Needs you leaves it out as the brief
-does, and both count the same. What the AI said stays, and needs you again once the rule goes. A sender's cleanup is the
-way to block and file their mail at once, under one Undo.
+A block, by Screen out at the Screener's gate or in Curate's rules, moves nothing: the sender's mail stays where it is,
+read now as `Blocked`, as their mail arriving later will be, and a sweep files it as it files any junk. Junk asks
+nothing of you (`mm_kernel::verdict::Asks::of`, which the lists ask through `mm_mailbox::listing::asks`): a row read as
+junk needs you in no list, whatever the AI said of it before the block, so the Inbox's Needs you leaves it out as the
+brief does, and both count the same. What the AI said stays, and needs you again once the rule goes. A sender's cleanup
+is the way to block and file their mail at once, under one Undo.
 
 Ingest keeps a message's unsubscribe headers (`messages.list_unsub_raw` and `list_unsub_method`, through
 `mm_content::mime::fields`), `none` included. `Unsubscribing::resolve` answers for a sender from the newest message
@@ -90,7 +90,7 @@ counts as read whole, Confirm takes nothing older than the stored Inbox's oldest
 and with nothing stored it takes nothing: an Inbox can count as read whole while older mail in it was never stored, and
 the preview never named that mail. It audits, moves and verifies (`move_verified`), then puts a way back for each
 message that went under one undo
-group: the request's `undo_group`, or a `sweep:` one of its own, which the answer names (null when nothing went). Each child is a
+group, `sweep:` and a name of its own, which the answer says (`undo_group`, null when nothing went). Each child is a
 `sweep_back` from the Trash to the Inbox, an account's put back together on one session and found again by its
 Message-ID, so one with none goes but can't come back (`no_undo`). The Trash is the one the server lists, found before
 anything moves (`LiveSession::trash`): the mail goes there and its way back

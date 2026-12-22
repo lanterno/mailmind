@@ -180,12 +180,8 @@ impl Assessments {
         self.calls.gateway().held_back("triage", Some(&self.calls.background_label()))
     }
 
-    /// One message triaged by the background's model, or None when no reply came: it waits for the next round.
-    pub fn summarize_one(&self, row: &Pending) -> Option<Assessment> {
-        self.summarize_with(row, &self.calls.background_label())
-    }
-
-    /// One message triaged by `model`, and kept under its name.
+    /// One message triaged by `model`, and kept under its name; or None when no reply came: it waits for the next
+    /// round.
     fn summarize_with(&self, row: &Pending, model: &str) -> Option<Assessment> {
         let reply = self.calls.reply_from(&triage_prompt(row), &triage_schema(), Some(EFFORT), "triage", model).ok()?;
         Some(assessment_of(row, &reply, model, prompts::TRIAGE.version))

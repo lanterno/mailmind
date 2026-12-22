@@ -10,6 +10,7 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::{Fault, Problem};
 use mm_kernel::seams::Clock;
 use mm_kernel::zone::Zone;
@@ -113,7 +114,7 @@ impl BulkCommands {
                   "sample": reached.sample}))
     }
 
-    fn open(&self, verb: &str, preset: &str, messages: Vec<(i64, String)>) -> Result<String, Fault> {
+    fn open(&self, verb: &str, preset: &str, messages: Vec<MessageCopy>) -> Result<String, Fault> {
         let id = (self.draw)()?;
         let expires = self.clock.now().micros() + TTL * 1_000_000;
         let plan =

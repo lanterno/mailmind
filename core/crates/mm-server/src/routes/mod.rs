@@ -10,19 +10,19 @@
 //! implement.
 
 mod accounts;
-mod filing;
 mod mailbox;
 mod page;
-// Compose's: a send, a draft, the outbox and the snippets.
+// Compose's: a send, a draft, the outbox and the snippets; and beside the outbox, the changes to mail not yet on a
+// server.
 mod compose;
+mod pending;
 // The Mailbox's reads a person waits on, a message opened, the documents and the exports.
 mod documents;
 mod export;
 mod message;
 mod reading;
-// The page's lists held as the core's views, and the contract's commands it sends.
-mod commands;
-mod views;
+// The contract's: the lists held as the core's views, and the commands.
+mod contract;
 // The page's own state: preferences, places, the event stream and what the app says of itself.
 mod debug;
 mod events;
@@ -57,6 +57,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Response, Uri};
 use mm_kernel::errors::{Failure, Fault};
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::answer;
@@ -70,8 +71,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(accounts::routes())
         .merge(mailbox::routes())
         .merge(reading::routes())
-        .merge(views::routes())
-        .merge(commands::routes())
+        .merge(contract::routes())
         .merge(export::routes())
         .merge(compose::routes())
         .merge(documents::routes())
@@ -86,7 +86,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(curation::routes())
         .merge(attention::routes())
         .merge(tidy::routes())
-        .merge(filing::routes())
+        .merge(pending::routes())
         .merge(syncing::routes())
         // A sender's cleanup and a sweep.
         .merge(cleanup::routes())
@@ -121,10 +121,33 @@ pub(crate) async fn run(
     uri: &Uri,
     work: impl FnOnce(&App) -> Result<Value, Failure> + Send + 'static,
 ) -> Response<Body> {
-    let (app, here) = (app.clone(), crate::asked::here());
-    let done = tokio::task::spawn_blocking(move || here.carried(|| work(&app))).await;
-    match done.unwrap_or(Err(Failure::Fault(Fault::new("Panicked")))) {
+    match worked(app, move |app| work(app)).await {
         Ok(value) => answer::json(200, &value),
         Err(failure) => answer::failure(&failure, method.as_str(), uri.path()),
     }
+}
+
+/// `run`, for an answer of the contract's, which its type writes.
+async fn answered<A: Serialize>(
+    app: &Arc<App>,
+    method: &Method,
+    uri: &Uri,
+    work: impl FnOnce(&Arc<App>) -> Result<A, Failure> + Send + 'static,
+) -> Response<Body> {
+    let written =
+        worked(app, move |app| serde_json::to_vec(&work(app)?).map_err(|_| Fault::new("AnswerUnwritten").into()));
+    match written.await {
+        Ok(json) => answer::bytes(200, "application/json", json),
+        Err(failure) => answer::failure(&failure, method.as_str(), uri.path()),
+    }
+}
+
+/// `work` on the blocking pool, still the request's (`asked`). A panic in it is a fault.
+async fn worked<T: Send + 'static>(
+    app: &Arc<App>,
+    work: impl FnOnce(&Arc<App>) -> Result<T, Failure> + Send + 'static,
+) -> Result<T, Failure> {
+    let (app, here) = (app.clone(), crate::asked::here());
+    let done = tokio::task::spawn_blocking(move || here.carried(|| work(&app))).await;
+    done.unwrap_or(Err(Failure::Fault(Fault::new("Panicked"))))
 }

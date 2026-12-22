@@ -110,6 +110,9 @@ The docs below say why. These are the ones a change can break without noticing:
   write path refuses a read-only process first (`READ_ONLY`). Never send a bare `EXPUNGE`.
 - **What reaches IMAP.** Folder names go only through `mm_imap::list::mailbox_arg` and other quoted values through
   `mm_imap::names::imap_quote`. Never build `format!("\"{folder}\"")`.
+- **Lists and commands.** Every client lists mail and changes it through one contract, `mm-app`'s (`MailList`,
+  `Command`): a new list or verb is a variant there, then in each carrier, never a route of its own
+  ([core/CLAUDE.md](core/CLAUDE.md)).
 - **Routes.** A handler is a plain `async fn` on a literal path in `mm-server/src/routes/`, so grep the literal path to find one. A
   use case that can't do what was asked returns one of `mm_kernel::errors`: no refusal answers a 200. A route, a field or a
   closed set that changes is changed in `api/openapi.json` too.
@@ -117,9 +120,9 @@ The docs below say why. These are the ones a change can break without noticing:
   call that failed. AI actions never fire on their own, and a new AI route spends on a POST.
 - **Mail bodies.** They render in a sandboxed iframe with a deny-all policy. The sandbox is the boundary and the sanitizer
   (`mm_content::sanitize`) is defence in depth: preserve that order.
-- **The page.** It never keeps its own copy of a closed set or a limit the server owns; run `just gen-api` when the schema
-  document or a limit changes, and commit the diff on its own. Never disable `react-hooks/exhaustive-deps` or
-  `rules-of-hooks`. Only `features/mailbox/MailFrame.tsx` writes HTML into the DOM.
+- **The page.** It never keeps its own copy of a closed set or a limit the server owns; run `just gen-api` when the
+  schema document, a limit or the contract changes, and commit the diff on its own. Never disable
+  `react-hooks/exhaustive-deps` or `rules-of-hooks`. Only `features/mailbox/MailFrame.tsx` writes HTML into the DOM.
 - **Tests.** Every test sees only fictional data (`example.test`) in a temp directory, and a tripwire fails any that reaches real data, a
   non-loopback host or the `claude`, `op` and `security` programs: `tests/support/guard.py` in pytest's process (which also
   refuses a loopback port a real model server listens on, Ollama's 11434 and the like), and `mm-served`'s `Tripwire` in

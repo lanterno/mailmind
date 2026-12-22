@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::Fault;
 use serde_json::Value;
 
@@ -29,7 +30,7 @@ pub trait MoveAccounts: Send + Sync + fmt::Debug {
     fn emails(&self) -> Result<Vec<String>, Fault>;
 }
 
-/// Names no one can guess: a request's when the client names none, an undo group's.
+/// Names no one can guess: a request's that nothing asks again, an undo group's.
 pub trait Tokens: Send + Sync + fmt::Debug {
     /// `bytes` random bytes, in hex.
     fn hex(&self, bytes: usize) -> String;
@@ -70,8 +71,8 @@ pub trait Tx {
     fn thread_pks_in(&self, account: &str, folder: &str, thread_id: &str) -> Result<Vec<i64>, Fault>;
     /// The pk the copy of a message in `folder` has now: the one at `uid`, or without one the only copy there.
     fn copy_pk(&self, key: i64, folder: &str, uid: Option<i64>) -> Result<Option<i64>, Fault>;
-    /// {pk: (key, folder, uid)} for each of `pks` that has a row.
-    fn names_of(&self, pks: &[i64]) -> Result<BTreeMap<i64, (i64, String, i64)>, Fault>;
+    /// The copy each of `pks` that has a row is, by its pk.
+    fn names_of(&self, pks: &[i64]) -> Result<BTreeMap<i64, MessageCopy>, Fault>;
     /// A message's row goes, and its identity once no copy is left, as of `now` (seconds).
     fn delete_message(&self, pk: i64, now: i64) -> Result<(), Fault>;
     /// A message's row follows it to the copy at `uid` in `folder`, listed again there, its body and what was said of
@@ -90,7 +91,15 @@ pub trait Tx {
     fn command(&self, id: i64) -> Result<Option<Command>, Fault>;
     /// The newest move of a message, in any state.
     fn latest_move(&self, account: &str, message_id: &str) -> Result<Option<Command>, Fault>;
-    fn set_begun(&self, id: i64, begun: bool) -> Result<(), Fault>;
+    /// The other changes of the message `row` changes that are on their way to its server, waiting or held by a try, in
+    /// the order they were asked.
+    fn on_their_way_with(&self, row: &Command) -> Result<Vec<Command>, Fault>;
+    /// A try at it may have reached its server from now on.
+    fn set_begun(&self, id: i64) -> Result<(), Fault>;
+    /// Its server said nothing: where a try may have reached it (`begun`), it may be at it still, until `until`.
+    fn set_silent(&self, id: i64, until: i64) -> Result<(), Fault>;
+    /// The copy the change is of is in `folder` now, as `params` name it there.
+    fn aim(&self, id: i64, folder: &str, params: &Value) -> Result<(), Fault>;
     /// Where the message went, and what a reversal needs of the server's answer.
     fn record(&self, id: i64, dest: Option<&str>, outcome: Option<&Value>) -> Result<(), Fault>;
     fn set_params(&self, id: i64, params: &Value) -> Result<(), Fault>;
@@ -101,7 +110,7 @@ pub trait Tx {
     fn open_counts(&self) -> Result<BTreeMap<String, i64>, Fault>;
 
     // ── the queue over the log ──
-    /// The ids of queued rows due at `now`, oldest first.
+    /// The ids of queued rows due at `now`, oldest first: none while a change asked of its message before isn't due.
     fn due(&self, now: i64) -> Result<Vec<i64>, Fault>;
     /// A queued row flipped to running, as it is now; None to every caller but the one that wins it.
     fn claim(&self, id: i64) -> Result<Option<Command>, Fault>;

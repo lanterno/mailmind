@@ -108,7 +108,6 @@ fn cleanup_asked(fields: &Fields) -> Result<Asked, Problem> {
         block_scope: fields.one_of("block_scope", &["sender", "domain"])?.map(str::to_owned),
         do_unsubscribe: fields.flag("do_unsubscribe")? == Some(true),
         confirm_token: fields.text("confirm_token")?.map(str::to_owned),
-        undo_group: fields.text("undo_group")?.map(str::to_owned),
     })
 }
 
@@ -135,8 +134,8 @@ async fn cleanup_batch(State(app): State<Arc<App>>, request: Request<Body>) -> R
         app,
         request,
         Worded::CleanupFailed,
-        |fields| Ok((texts(fields, "senders")?, fields.text("undo_group")?.map(str::to_owned))),
-        |app, (senders, group)| app.cleanups.cleaning.batch_execute(senders.as_deref(), group.as_deref()),
+        |fields| texts(fields, "senders"),
+        |app, senders| app.cleanups.cleaning.batch_execute(senders.as_deref()),
     )
     .await
 }
@@ -147,16 +146,8 @@ async fn sweep(State(app): State<Arc<App>>, request: Request<Body>) -> Response<
         app,
         request,
         Worded::RequestFailed,
-        |fields| {
-            Ok((
-                fields.text("account")?.map(str::to_owned),
-                fields.flag("dry_run")? == Some(true),
-                fields.text("undo_group")?.map(str::to_owned),
-            ))
-        },
-        |app, (account, dry_run, group)| {
-            app.cleanups.sweeps.run(Some(account.as_deref().unwrap_or("all")), dry_run, group.as_deref())
-        },
+        |fields| Ok((fields.text("account")?.map(str::to_owned), fields.flag("dry_run")? == Some(true))),
+        |app, (account, dry_run)| app.cleanups.sweeps.run(Some(account.as_deref().unwrap_or("all")), dry_run),
     )
     .await
 }

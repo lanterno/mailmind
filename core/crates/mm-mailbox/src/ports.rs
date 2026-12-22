@@ -93,13 +93,6 @@ pub type Row = serde_json::Map<String, serde_json::Value>;
 /// A part of a route the Rust server can't do yet: its route answers it as one it doesn't implement.
 pub use mm_kernel::errors::NOT_YET;
 
-/// A page of a list, and how many rows the whole list holds.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Page {
-    pub rows: Vec<Row>,
-    pub total: i64,
-}
-
 /// A held list's order, taken as it opened: each copy by its row number, or each conversation by its account and
 /// thread, in the order its list gives them. The row numbers stay in the core, in the view that took them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -199,28 +192,25 @@ impl Placed<'_> {
 /// What the lists read of the database (and Attention's lists beside them). No list holds a row on its way out
 /// (`pending_removal`), and a folder's or the Inboxes' leaves out what is snoozed or muted.
 pub trait StoredLists: Send + Sync + fmt::Debug {
-    /// A folder's rows, newest first, or one a conversation (its latest) if `grouped`.
-    fn folder_page(&self, account: &str, folder: &str, grouped: bool, limit: i64, offset: i64) -> Result<Page, Fault>;
-    /// The order of every row `folder_page` lists, as it stands.
+    /// The order of a folder's rows as it stands, newest first: each message, or with `grouped` each conversation, by
+    /// its latest.
     fn folder_order(&self, account: &str, folder: &str, grouped: bool) -> Result<Order, Fault>;
     /// `folder_order`'s order with what the Inbox's tabs read of each row, read together.
     fn folder_standing(&self, account: &str, folder: &str, grouped: bool) -> Result<Standing, Fault>;
-    /// The row `folder_page` gives for each place, in their order: None for one the folder no longer lists (its copy
+    /// The row a folder lists at each place, in their order: None for one the folder no longer lists (its copy
     /// filed off, or every message of its conversation).
     fn folder_placed(&self, account: &str, folder: &str, placed: Placed<'_>) -> Result<Vec<Option<Row>>, Fault>;
     /// The row a folder lists for one copy, by its UID there, its key, or both: of a key's two copies in one folder,
     /// the newer. None where the folder lists none, as for mail snoozed, muted or on its way out.
     fn copy_row(&self, account: &str, folder: &str, uid: Option<i64>, key: Option<i64>) -> Result<Option<Row>, Fault>;
-    /// The Inboxes of `accounts` as one list, as `folder_page` gives one.
-    fn inboxes_page(&self, accounts: &[String], grouped: bool, limit: i64, offset: i64) -> Result<Page, Fault>;
-    /// The order of every row `inboxes_page` lists, as it stands.
+    /// The Inboxes of `accounts` as one list's order, as `folder_order` gives a folder's.
     fn inboxes_order(&self, accounts: &[String], grouped: bool) -> Result<Order, Fault>;
     /// `inboxes_order`'s order with what the Inbox's tabs read of each row, read together.
     fn inboxes_standing(&self, accounts: &[String], grouped: bool) -> Result<Standing, Fault>;
-    /// The row `inboxes_page` gives for each place, as `folder_placed` gives a folder's.
+    /// The row the Inboxes list at each place, as `folder_placed` gives a folder's.
     fn inboxes_placed(&self, accounts: &[String], placed: Placed<'_>) -> Result<Vec<Option<Row>>, Fault>;
     /// What is snoozed in `accounts`, soonest wake first.
-    fn snoozed_page(&self, accounts: &[String], limit: i64, offset: i64) -> Result<Page, Fault>;
+    fn snoozed(&self, accounts: &[String]) -> Result<Vec<Row>, Fault>;
     /// Each muted thread of `accounts`, by its latest message, newest first.
     fn muted(&self, accounts: &[String]) -> Result<Vec<Row>, Fault>;
     /// Each thread of `accounts` with a follow-up due, by its latest message, the latest due first.

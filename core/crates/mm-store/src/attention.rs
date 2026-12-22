@@ -11,14 +11,17 @@ use std::sync::Arc;
 
 use mm_attention::followups::FollowUp;
 use mm_attention::ports::{
-    AttentionBook, Copy, FollowUpChange, Message, MuteFound, MuteUndo, SnoozeUndo, TaskRow, WaitingRow,
+    AttentionBook, Copy, FollowUpChange, Message, MuteFound, MuteUndo, Named, SnoozeUndo, TaskRow, WaitingRow,
 };
 use mm_attention::snoozing::Restoration;
 use mm_kernel::errors::Fault;
 use mm_kernel::seams::Clock;
+use mm_kernel::{MailConversation, MessageCopy, RowName};
 use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
+use serde_json::Value;
 
 use crate::blocks;
+use crate::copies::{copy_pk, message_pk};
 use crate::db::Database;
 use crate::discovery::not_snoozed_sql;
 use crate::mailbox::lists::latest_of_thread;
@@ -62,18 +65,58 @@ fn message_of(r: &Row) -> rusqlite::Result<Message> {
     })
 }
 
-fn thread_pks(c: &Connection, account: &str, thread_id: &str) -> rusqlite::Result<Vec<i64>> {
-    c.prepare_cached("SELECT pk FROM messages WHERE account=? AND thread_id=? AND pending_removal IS NULL")?
-        .query_map([account, thread_id], |r| r.get(0))?
-        .collect()
+/// The conversation `row` is in: its message's now, wherever that is, or where the message has gone the one the row
+/// names, while any of that is here. Never a pk standing in for a thread id: a mute kept so would match no thread and
+/// outlive none.
+fn conversation_of(
+    c: &Connection,
+    RowName { copy, conversation }: &RowName,
+) -> rusqlite::Result<Option<MailConversation>> {
+    if let Some(pk) = message_pk(c, copy.key.0, Some(&copy.folder), Some(copy.uid))? {
+        let now = message(c, pk)?;
+        return Ok(now.and_then(|m| {
+            let thread_id = m.thread_id.filter(|id| !id.is_empty())?;
+            Some(MailConversation { account: m.account, thread_id })
+        }));
+    }
+    let Some(named) = conversation.as_ref().filter(|it| !it.thread_id.is_empty()) else { return Ok(None) };
+    let here = c
+        .prepare_cached("SELECT 1 FROM messages INDEXED BY idx_msg_thread WHERE account=? AND thread_id=?")?
+        .exists([&named.account, &named.thread_id])?;
+    Ok(here.then(|| named.clone()))
 }
 
-/// The pks a snooze names: the thread's, where it names one.
-fn named(c: &Connection, thread: Option<(&str, &str)>, pks: &[i64]) -> rusqlite::Result<Vec<i64>> {
-    match thread {
-        Some((account, thread_id)) => thread_pks(c, account, thread_id),
-        None => Ok(pks.to_vec()),
+/// The pks `row` names: its copy's, or where it stands for a conversation all of that, in every folder. None where
+/// nothing of it is there any more, or all of it is on its way out.
+fn pks_of(c: &Connection, row: &RowName) -> rusqlite::Result<Vec<i64>> {
+    if row.conversation.is_some()
+        && let Some(it) = conversation_of(c, row)?
+    {
+        return c
+            .prepare_cached("SELECT pk FROM messages WHERE account=? AND thread_id=? AND pending_removal IS NULL")?
+            .query_map([it.account, it.thread_id], |r| r.get(0))?
+            .collect();
     }
+    let MessageCopy { key, folder, uid } = &row.copy;
+    let Some(pk) = copy_pk(c, key.0, folder, Some(*uid))? else { return Ok(Vec::new()) };
+    let here = c.prepare_cached("SELECT 1 FROM messages WHERE pk=? AND pending_removal IS NULL")?.exists([pk])?;
+    Ok(here.then_some(pk).into_iter().collect())
+}
+
+/// The messages `rows` name, each once, all read before any of them changes: two copies in one folder share a snooze.
+fn named(c: &Connection, rows: &[RowName]) -> rusqlite::Result<Named> {
+    let mut seen = BTreeSet::new();
+    let mut named = Named::default();
+    for row in rows {
+        let pks = pks_of(c, row)?;
+        named.rows_failed += usize::from(pks.is_empty());
+        for pk in pks {
+            if seen.insert(pk) {
+                named.messages.extend(message(c, pk)?);
+            }
+        }
+    }
+    Ok(named)
 }
 
 /// Hide message `pk` until `until`. It's kept under the message's key and folder, so it outlives the row: a copy that
@@ -123,6 +166,80 @@ fn follow_up(c: &Connection, account: &str, thread_id: &str) -> rusqlite::Result
         })
     })
     .optional()
+}
+
+/// The follow-up of `account`'s thread as `change` makes it, given it as it stands and when the thread's latest came.
+fn change_follow_up(
+    c: &Connection,
+    account: &str,
+    thread_id: &str,
+    change: &mut dyn FnMut(Option<FollowUp>, Option<i64>) -> FollowUpChange,
+) -> rusqlite::Result<()> {
+    let last_ts: Option<i64> = c
+        .prepare_cached("SELECT MAX(ts) FROM messages WHERE account=? AND thread_id=? AND draft=0")?
+        .query_row([account, thread_id], |r| r.get(0))?;
+    match change(follow_up(c, account, thread_id)?, last_ts) {
+        FollowUpChange::Nothing => {}
+        FollowUpChange::Put(f) => {
+            c.prepare_cached(
+                "INSERT OR REPLACE INTO followups(account,thread_id,kind,state,first_sent_ts,last_msg_ts,\
+                 due_ts,created_at,resolved_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            )?
+            .execute(params![
+                account,
+                thread_id,
+                f.kind,
+                f.state,
+                f.first_sent_ts,
+                f.last_msg_ts,
+                f.due_ts,
+                f.created_at,
+                f.resolved_at
+            ])?;
+        }
+        FollowUpChange::Settle(f) => {
+            c.prepare_cached("UPDATE followups SET state=?, resolved_at=? WHERE account=? AND thread_id=?")?
+                .execute(params![f.state, f.resolved_at, account, thread_id])?;
+        }
+        FollowUpChange::Delete => {
+            c.prepare_cached("DELETE FROM followups WHERE account=? AND thread_id=?")?.execute([account, thread_id])?;
+        }
+    }
+    Ok(())
+}
+
+/// Mute `conversation` unless it is muted already (None), its unread members marked read, here and on their server.
+fn mute(c: &Connection, conversation: &MailConversation, when: &str) -> rusqlite::Result<Option<MuteFound>> {
+    let named = [conversation.account.as_str(), conversation.thread_id.as_str()];
+    if c.prepare_cached("SELECT 1 FROM muted WHERE account=? AND thread_id=?")?.exists(named)? {
+        return Ok(None);
+    }
+    let unread: Vec<(i64, Copy)> = c
+        .prepare_cached("SELECT pk, message_key, folder FROM messages WHERE account=? AND thread_id=? AND seen=0")?
+        .query_map(named, |r| Ok((r.get("pk")?, copy_of(r)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (pk, _) in &unread {
+        queue_flags(c, *pk, &[("seen", true)], &format!("mute:{pk}:{when}"), when)?;
+    }
+    let member = c
+        .prepare_cached(
+            "SELECT message_key, folder FROM messages WHERE account=? AND thread_id=? \
+             AND message_key IS NOT NULL LIMIT 1",
+        )?
+        .query_row(named, copy_of)
+        .optional()?;
+    c.prepare_cached("INSERT OR IGNORE INTO muted(account, thread_id, muted_at) VALUES(?,?,?)")?.execute(params![
+        conversation.account,
+        conversation.thread_id,
+        when
+    ])?;
+    let unread = unread.into_iter().map(|(_, copy)| copy).collect();
+    Ok(Some(MuteFound { conversation: conversation.clone(), unread, member }))
+}
+
+fn unmute(c: &Connection, account: &str, thread_id: &str) -> rusqlite::Result<()> {
+    c.prepare_cached("DELETE FROM muted WHERE account=? AND thread_id=?")?.execute([account, thread_id])?;
+    Ok(())
 }
 
 const MUTED: &str =
@@ -251,39 +368,27 @@ fn flag(r: &Row, name: &str) -> rusqlite::Result<bool> {
 }
 
 impl AttentionBook for AttentionStore {
-    fn message(&self, pk: i64) -> Result<Option<Message>, Fault> {
-        self.db.read(|c| message(c, pk))
+    fn conversations(&self, rows: &[RowName]) -> Result<Vec<Option<MailConversation>>, Fault> {
+        self.db.read(|c| rows.iter().map(|row| conversation_of(c, row)).collect())
     }
 
-    fn snooze(
-        &self,
-        thread: Option<(&str, &str)>,
-        pks: &[i64],
-        until: i64,
-        undo: &SnoozeUndo<'_>,
-    ) -> Result<Vec<(i64, Option<Message>)>, Fault> {
+    fn snooze(&self, rows: &[RowName], until: i64, undo: &SnoozeUndo<'_>) -> Result<Named, Fault> {
         self.db.write(|c| {
-            let mut snoozed = Vec::new();
-            for pk in named(c, thread, pks)? {
-                let before = message(c, pk)?;
-                set_snooze(c, pk, until)?;
-                snoozed.push((pk, before));
-            }
+            let snoozed = named(c, rows)?;
+            snoozed.messages.iter().try_for_each(|message| set_snooze(c, message.pk, until))?;
             // In this block: the snooze and the entry that takes it back land together, or neither does.
-            if !snoozed.is_empty() {
-                blocks::push_undo(c, &(undo.entry)(&snoozed), undo.group, undo.now)?;
+            if !snoozed.messages.is_empty() {
+                blocks::push_undo(c, &[(undo.entry)(&snoozed.messages)], undo.group, undo.now)?;
             }
             Ok(snoozed)
         })
     }
 
-    fn unsnooze(&self, thread: Option<(&str, &str)>, pks: &[i64]) -> Result<usize, Fault> {
+    fn unsnooze(&self, rows: &[RowName]) -> Result<Named, Fault> {
         self.db.write(|c| {
-            let pks = named(c, thread, pks)?;
-            for pk in &pks {
-                clear_snooze(c, *pk)?;
-            }
-            Ok(pks.len())
+            let woken = named(c, rows)?;
+            woken.messages.iter().try_for_each(|message| clear_snooze(c, message.pk))?;
+            Ok(woken)
         })
     }
 
@@ -336,49 +441,24 @@ impl AttentionBook for AttentionStore {
 
     fn mute(
         &self,
-        account: &str,
-        thread_id: &str,
+        conversations: &[MailConversation],
         when: &str,
         undo: &MuteUndo<'_>,
-    ) -> Result<Option<MuteFound>, Fault> {
+    ) -> Result<Vec<MuteFound>, Fault> {
         self.db.write(|c| {
-            let muted = c
-                .prepare_cached("SELECT 1 FROM muted WHERE account=? AND thread_id=?")?
-                .exists([account, thread_id])?;
-            if muted {
-                return Ok(None);
+            let mut muted = Vec::new();
+            for conversation in conversations {
+                muted.extend(mute(c, conversation, when)?);
             }
-            let unread: Vec<(i64, Copy)> = c
-                .prepare_cached(
-                    "SELECT pk, message_key, folder FROM messages WHERE account=? AND thread_id=? AND seen=0",
-                )?
-                .query_map([account, thread_id], |r| Ok((r.get("pk")?, copy_of(r)?)))?
-                .collect::<rusqlite::Result<_>>()?;
-            for (pk, _) in &unread {
-                queue_flags(c, *pk, &[("seen", true)], &format!("mute:{pk}:{when}"), when)?;
-            }
-            let unread = unread.into_iter().map(|(_, copy)| copy).collect();
-            let member = c
-                .prepare_cached(
-                    "SELECT message_key, folder FROM messages WHERE account=? AND thread_id=? \
-                     AND message_key IS NOT NULL LIMIT 1",
-                )?
-                .query_row([account, thread_id], copy_of)
-                .optional()?;
-            c.prepare_cached("INSERT OR IGNORE INTO muted(account, thread_id, muted_at) VALUES(?,?,?)")?
-                .execute([account, thread_id, when])?;
-            let found = MuteFound { unread, member };
-            // In this block: the mute and the entry that takes it back land together, or neither does.
-            blocks::push_undo(c, &(undo.entry)(&found), undo.group, undo.now)?;
-            Ok(Some(found))
+            // In this block: the mute and the entries that take it back land together, or neither does.
+            let entries: Vec<Value> = muted.iter().map(undo.entry).collect();
+            blocks::push_undo(c, &entries, undo.group, undo.now)?;
+            Ok(muted)
         })
     }
 
-    fn unmute(&self, account: &str, thread_id: &str) -> Result<(), Fault> {
-        self.db.write(|c| {
-            c.prepare_cached("DELETE FROM muted WHERE account=? AND thread_id=?")?.execute([account, thread_id])?;
-            Ok(())
-        })
+    fn unmute(&self, conversations: &[MailConversation]) -> Result<(), Fault> {
+        self.db.write(|c| conversations.iter().try_for_each(|it| unmute(c, &it.account, &it.thread_id)))
     }
 
     fn unmute_reversed(
@@ -399,7 +479,7 @@ impl AttentionBook for AttentionStore {
                 threads.insert(now);
             }
             for thread in &threads {
-                c.prepare_cached("DELETE FROM muted WHERE account=? AND thread_id=?")?.execute([account, thread])?;
+                unmute(c, account, thread)?;
             }
             let mut queued = false;
             for copy in marked {
@@ -411,50 +491,17 @@ impl AttentionBook for AttentionStore {
         })
     }
 
-    fn follow_up(
+    fn follow_ups(
         &self,
-        account: &str,
-        thread_id: &str,
+        conversations: &[MailConversation],
         change: &mut dyn FnMut(Option<FollowUp>, Option<i64>) -> FollowUpChange,
     ) -> Result<(), Fault> {
         self.db.write(|c| {
-            let current = follow_up(c, account, thread_id)?;
-            let last_ts: Option<i64> = c
-                .prepare_cached("SELECT MAX(ts) FROM messages WHERE account=? AND thread_id=? AND draft=0")?
-                .query_row([account, thread_id], |r| r.get(0))?;
-            match change(current, last_ts) {
-                FollowUpChange::Nothing => {}
-                FollowUpChange::Put(f) => {
-                    c.prepare_cached(
-                        "INSERT OR REPLACE INTO followups(account,thread_id,kind,state,first_sent_ts,last_msg_ts,\
-                         due_ts,created_at,resolved_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                    )?
-                    .execute(params![
-                        account,
-                        thread_id,
-                        f.kind,
-                        f.state,
-                        f.first_sent_ts,
-                        f.last_msg_ts,
-                        f.due_ts,
-                        f.created_at,
-                        f.resolved_at
-                    ])?;
-                }
-                FollowUpChange::Settle(f) => {
-                    c.prepare_cached("UPDATE followups SET state=?, resolved_at=? WHERE account=? AND thread_id=?")?
-                        .execute(params![f.state, f.resolved_at, account, thread_id])?;
-                }
-                FollowUpChange::Delete => {
-                    c.prepare_cached("DELETE FROM followups WHERE account=? AND thread_id=?")?
-                        .execute([account, thread_id])?;
-                }
-            }
-            Ok(())
+            conversations.iter().try_for_each(|it| change_follow_up(c, &it.account, &it.thread_id, &mut *change))
         })
     }
 
-    fn follow_up_round(&self, accounts: &[String], now: i64, when: &str) -> Result<Option<usize>, Fault> {
+    fn follow_up_round(&self, accounts: &[String], now: i64, when: &str) -> Result<bool, Fault> {
         use mm_attention::followups::{EXPIRE_DAYS, GRACE_DAYS, days_before};
         self.db.write(|c| {
             let before = due_keys(c)?;
@@ -472,12 +519,11 @@ impl AttentionBook for AttentionStore {
                 ":cutoff": days_before(now, GRACE_DAYS),
                 ":floor": days_before(now, EXPIRE_DAYS),
             })?;
-            let after = due_keys(c)?;
-            Ok((after != before).then_some(after.len()))
+            Ok(due_keys(c)? != before)
         })
     }
 
-    fn resolve_follow_ups(&self, account: &str, answered: Option<&str>) -> Result<Option<usize>, Fault> {
+    fn resolve_follow_ups(&self, account: &str, answered: Option<&str>) -> Result<bool, Fault> {
         self.db.write(|c| {
             let before = due_keys(c)?;
             if let Some(thread_id) = answered {
@@ -488,8 +534,7 @@ impl AttentionBook for AttentionStore {
                 .execute([account, thread_id])?;
             }
             c.prepare_cached(&resolve_sql())?.execute([account])?;
-            let after = due_keys(c)?;
-            Ok((after != before).then_some(after.len()))
+            Ok(due_keys(c)? != before)
         })
     }
 

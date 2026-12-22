@@ -13,6 +13,8 @@ on:
     paths:
       - "core/**"
       - "shells/**"
+      # The contract's types, which the web and desktop demos are built on.
+      - "web/src/lib/contract.gen/**"
       - "budgets.toml"
       - "justfile"
       - ".github/workflows/clients.yml"
@@ -21,6 +23,8 @@ on:
     paths:
       - "core/**"
       - "shells/**"
+      # The contract's types, which the web and desktop demos are built on.
+      - "web/src/lib/contract.gen/**"
       - "budgets.toml"
       - "justfile"
       - ".github/workflows/clients.yml"

@@ -97,8 +97,8 @@ pub enum Pin {
     Install,
 }
 
-/// What the page names each account by, for every entry with an address, disabled ones too, so mail stored before
-/// one was disabled still reads with its name (`alias_map`, `webmail_map`, `signature_map`, `signature_default`).
+/// What the page names each account by (`Directory::faces`), for every entry with an address, disabled ones too, so
+/// mail stored before one was disabled still reads with its name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Faces {
     pub aliases: Vec<(String, Option<String>)>,
@@ -270,18 +270,11 @@ impl Directory {
         Ok(Directory::entries(&raw)?.iter().filter_map(Account::from_entry).collect())
     }
 
-    /// Each saved entry's alias by its address, disabled ones too, so older mail still shows a friendly name: None
-    /// where it has none (`alias_map`).
-    pub fn alias_map(&self) -> Result<std::collections::BTreeMap<String, Option<String>>, Fault> {
+    /// The address of each account saved, disabled ones too.
+    pub fn every(&self) -> Result<Vec<String>, Fault> {
         let raw = self.file.read()?;
-        let mut aliases = std::collections::BTreeMap::new();
-        for entry in Directory::entries(&raw)?.iter().filter_map(Value::as_object) {
-            let Some(email) = entry.get("email").and_then(Value::as_str).filter(|e| !e.is_empty()) else { continue };
-            let alias =
-                entry.get("alias").and_then(Value::as_str).map(mm_kernel::text::strip).filter(|a| !a.is_empty());
-            aliases.insert(email.to_owned(), alias.map(str::to_owned));
-        }
-        Ok(aliases)
+        let address = |entry: &Value| entry.get("email").and_then(Value::as_str).map(str::to_owned);
+        Ok(Directory::entries(&raw)?.iter().filter_map(address).filter(|email| !email.is_empty()).collect())
     }
 
     /// The account saved under exactly `email`, or None.

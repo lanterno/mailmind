@@ -99,7 +99,7 @@ impl Discovery {
         let names = Arc::new(KnownAccounts(directory.clone()));
         let roles = Arc::new(ListedRoles(folders.clone()));
         Discovery {
-            search: Search::new(store.clone(), names.clone(), roles.clone(), clock.clone(), zone.clone()),
+            search: Search::new(store.clone(), roles.clone(), clock.clone(), zone.clone()),
             views: SavedViews::new(store.clone(), Arc::new(Drawn)),
             contacts: Contacts::new(store.clone(), clock.clone(), zone.clone()),
             suggesting: Suggesting::new(store.clone()),
@@ -208,7 +208,7 @@ pub struct Attention {
     /// Shared with Compose, whose send that marks an original answered settles what it met at once.
     pub follow_ups: Arc<FollowUps>,
     pub tasks: Tasks,
-    /// The database, for the copies and the message a request names.
+    /// The database, for the message a request names.
     pub(crate) database: Arc<Database>,
 }
 
@@ -251,11 +251,6 @@ impl Attention {
             tasks: Tasks::new(book, accounts, events, clock.clone(), zone.clone()),
             database: database.clone(),
         }
-    }
-
-    /// The pk the copy `key`, `folder` and `uid` name has now, or None where that copy isn't there.
-    pub(crate) fn copy_pk(&self, key: i64, folder: &str, uid: Option<i64>) -> Result<Option<i64>, Fault> {
-        self.database.read(|c| mm_store::copies::copy_pk(c, key, folder, uid))
     }
 
     /// A copy of message `key` now: the one at `uid` in `folder`, else in `folder`, else another; None where none is left.

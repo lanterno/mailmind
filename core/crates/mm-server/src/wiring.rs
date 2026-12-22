@@ -137,14 +137,14 @@ impl mm_compose::ports::DraftFolders for DraftsFolder {
     }
 }
 
-/// The accounts the Document Hub reads over: those the Directory may use, and each one's alias.
+/// The accounts Discovery reads over: those the Directory may use, and every one it names.
 impl mm_discovery::ports::AccountNames for KnownAccounts {
     fn emails(&self) -> Result<Vec<String>, Fault> {
         KnownAccounts::emails(self)
     }
 
-    fn aliases(&self) -> Result<std::collections::BTreeMap<String, Option<String>>, Fault> {
-        self.0.alias_map()
+    fn every(&self) -> Result<Vec<String>, Fault> {
+        self.0.every()
     }
 }
 

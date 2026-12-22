@@ -12,11 +12,10 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use mm_app::{DbKey, ListQuery, PAGE, Refusal, Session, SessionConfig, ViewBatch, ViewObserver};
-use mm_fixtures::{ACCOUNTS, BUDGET_MESSAGES, FIXTURE_KEY_HEX, FOLDER, SEED};
+use mm_app::{DbKey, MailList, OpenList, PAGE, RowsShown, Session, ShowRows, ViewBatch};
+use mm_fixtures::{BUDGET_MESSAGES, FIXTURE_KEY_HEX, SEED};
 use mm_store::Store;
 
 struct Counting;
@@ -65,23 +64,6 @@ static ALLOCATOR: Counting = Counting;
 /// Rows a phone shows at once, roughly; a desktop shows about twice as many.
 const VISIBLE: u32 = 20;
 
-#[derive(Default)]
-struct Seen {
-    batches: Mutex<Vec<usize>>,
-    refused: Mutex<Option<Refusal>>,
-}
-
-impl ViewObserver for Seen {
-    fn on_batch(&self, batch: ViewBatch) {
-        let rows = batch.ranges.iter().map(|r| r.rows.len()).sum();
-        self.batches.lock().unwrap_or_else(|p| p.into_inner()).push(rows);
-    }
-
-    fn on_refusal(&self, refusal: Refusal) {
-        *self.refused.lock().unwrap_or_else(|p| p.into_inner()) = Some(refusal);
-    }
-}
-
 fn main() -> ExitCode {
     match run() {
         Ok(true) => ExitCode::SUCCESS,
@@ -104,37 +86,34 @@ fn run() -> Result<bool, String> {
     let mut opens = Vec::new();
     for _ in 0..7 {
         let started = Instant::now();
-        let (session, list, seen) = open(&path)?;
-        list.set_visible(0, VISIBLE);
+        let opened = Shell::open(&path)?;
         opens.push(ms(started));
-        check(&seen, 1)?;
-        drop((list, session));
+        check(&opened.first)?;
     }
 
     let before = LIVE.load(Ordering::Relaxed);
-    let (session, list, seen) = open(&path)?;
-    list.set_visible(0, VISIBLE);
+    let shell = Shell::open(&path)?;
     let heap = LIVE.load(Ordering::Relaxed).saturating_sub(before);
     let idle_mb = (heap as f64 + Store::sqlite_memory_used() as f64) / (1024.0 * 1024.0);
 
     let mut scroll = Vec::new();
     for step in 1..=1000 {
         let started = Instant::now();
-        list.set_visible(step * PAGE, VISIBLE);
+        let next = shell.scroll(step * PAGE)?;
         scroll.push(ms(started));
+        check(&next.ok_or("a new page was shown, and the view sent nothing")?)?;
     }
-    check(&seen, 1001)?;
 
     let mut random = 0x5eed_u64;
     let mut jumps = Vec::new();
     for _ in 0..1000 {
         random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-        let first = u32::try_from((random >> 33) % u64::from(list.total())).unwrap_or(0);
+        let first = u32::try_from((random >> 33) % u64::from(shell.first.total)).unwrap_or(0);
         let started = Instant::now();
-        list.set_visible(first, VISIBLE);
+        shell.scroll(first)?;
         jumps.push(ms(started));
     }
-    drop((list, session));
+    drop(shell);
 
     let measured = [
         ("open_to_first_rows_ms", median(&mut opens)),
@@ -166,22 +145,34 @@ fn run() -> Result<bool, String> {
     Ok(within)
 }
 
-fn open(path: &Path) -> Result<(Session, Arc<mm_app::ListView>, Arc<Seen>), String> {
-    let session = Session::open(SessionConfig { database: path.to_owned(), key: key()?, workers: 0 })
-        .map_err(|r| r.to_string())?;
-    let seen = Arc::new(Seen::default());
-    let query = ListQuery { accounts: ACCOUNTS.iter().map(|a| (*a).to_owned()).collect(), folder: FOLDER.to_owned() };
-    let list = session.open_list(query, seen.clone()).map_err(|r| r.to_string())?;
-    Ok((session, list, seen))
+/// A shell with every account's Inbox open, and the rows it opened with.
+struct Shell {
+    session: Session,
+    view: u32,
+    first: ViewBatch,
 }
 
-fn check(seen: &Seen, batches: usize) -> Result<(), String> {
-    if let Some(refusal) = seen.refused.lock().unwrap_or_else(|p| p.into_inner()).take() {
-        return Err(refusal.to_string());
+impl Shell {
+    /// Opened at the top: the database, the list's order and its first rows.
+    fn open(path: &Path) -> Result<Shell, String> {
+        let session = Session::open(path, &key()?).map_err(|r| r.to_string())?;
+        let list = MailList::Inboxes { grouped: false, only: None };
+        let asked = OpenList { list, keep: None, shown: RowsShown { first: 0, count: VISIBLE } };
+        let opened = session.open_list(asked).map_err(|r| r.to_string())?;
+        Ok(Shell { session, view: opened.view, first: opened.batch })
     }
-    let got = seen.batches.lock().unwrap_or_else(|p| p.into_inner()).len();
-    if got != batches {
-        return Err(format!("expected {batches} batches, the view sent {got}"));
+
+    /// Scrolled to `first`: what it was sent.
+    fn scroll(&self, first: u32) -> Result<Option<ViewBatch>, String> {
+        let shown = RowsShown { first, count: VISIBLE };
+        Ok(self.session.show_rows(ShowRows { view: self.view, shown }).map_err(|r| r.to_string())?.batch)
+    }
+}
+
+/// A window that brought no rows measured nothing.
+fn check(batch: &ViewBatch) -> Result<(), String> {
+    if batch.ranges.iter().all(|r| r.rows.is_empty()) {
+        return Err("the view sent no rows".into());
     }
     Ok(())
 }

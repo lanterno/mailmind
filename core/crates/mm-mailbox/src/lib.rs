@@ -65,8 +65,6 @@ pub mod opening_ports;
 pub mod arrival_ports;
 // What is kept of mail that has gone, let go once a month has passed: the daily forget round.
 pub mod forgetting;
-// A plan a bulk command's preview froze, carried out.
-pub mod plans;
 // The body backfill: old mail's bodies fetched a little at a time, so it is full-text searchable; and folders beyond
 // the Inbox warmed as a sync round ends, for the accounts asking.
 pub mod backfill;

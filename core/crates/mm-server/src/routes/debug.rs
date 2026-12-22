@@ -2,8 +2,7 @@
 //! glance.
 //!
 //! The page asks none of these: they are for the owner, and say only ids and counts, and of a job's error its class's
-//! name, never an address, a subject or a key. Asking `/api/debug/health` never counts as someone being here, as
-//! `assistant_wiring`'s `UI_QUIET` says; asking any of the others does, as any request to the API does.
+//! name, never an address, a subject or a key. Asking them never counts as someone being here (`Assistant::touched`).
 
 use std::sync::Arc;
 

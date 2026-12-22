@@ -13,7 +13,7 @@ use mm_discovery::ports::{
     ContactMail, Facts, FolderRoles, Found, Recent, Recipient, SearchIndex, Searched, Sender, Tally, ViewsStore,
 };
 use mm_discovery::query::{Clause, Kind, QuerySpec, Value as Said};
-use mm_discovery::search::first_copies;
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::Fault;
 use mm_kernel::seams::Clock;
 use rusqlite::types::Value as Sql;
@@ -273,35 +273,12 @@ fn search_where(
     Ok((matched, where_sql, params))
 }
 
-/// The SQL of a search that matches words, reading `columns` of the copy each result shows, best first: one copy a
-/// message, the Inbox's first and All Mail's last.
-fn worded_sql(columns: &str, in_all: &str, where_sql: &str) -> String {
-    format!(
-        "SELECT * FROM (SELECT {columns}, h.score, \
-         ROW_NUMBER() OVER (PARTITION BY COALESCE(m.message_key, -m.pk) \
-         ORDER BY m.folder='INBOX' DESC, {in_all}, m.pk DESC) AS nth \
-         FROM (SELECT rowid AS pk, {BM25} AS score FROM msg_fts WHERE msg_fts MATCH ?) h \
-         JOIN messages m ON m.pk=h.pk \
-         LEFT JOIN assessments s ON s.message_key=m.message_key \
-         WHERE 1=1{where_sql}) \
-         WHERE nth=1 ORDER BY score ASC, ts DESC"
-    )
-}
-
-/// The SQL of a search that matches no words, reading `columns` of every copy it finds, newest first, the copy to show
-/// of a message before its others.
-fn wordless_sql(columns: &str, in_all: &str, where_sql: &str) -> String {
-    format!(
-        "SELECT {columns} FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
-         WHERE 1=1{where_sql} ORDER BY m.ts DESC, m.folder='INBOX' DESC, {in_all}, m.pk DESC"
-    )
-}
-
 /// What a search's order reads of a copy: what it sorts by and the message it is a copy of.
 const ORDER_COLUMNS: &str = "m.pk,m.message_key,m.ts";
 
-/// Every result of what the search asked, in the order its pages list them, as the copy each shows: read as `search_in`
-/// reads them, but only what the order needs of each copy. An error SQLite gives is the query's.
+/// The first `most` results of what the search asked, one a message, as the copy each shows. One that matches words has
+/// its best first, and shows the Inbox's copy first and All Mail's last; any other its newest first, and stops reading
+/// once it has them, which sorting every copy wouldn't. An error SQLite gives is the query's.
 fn order_in(
     c: &Connection,
     spec: &QuerySpec,
@@ -309,79 +286,45 @@ fn order_in(
     thread: Option<&str>,
     apart: &[&str],
     roles: &dyn FolderRoles,
+    most: usize,
 ) -> rusqlite::Result<Vec<i64>> {
     let (matched, where_sql, params) = search_where(c, spec, within, thread, apart, roles)?;
     let (in_all, in_all_params) = in_folders_playing(c, roles, &["all"])?;
-    match matched {
-        Some(matched) => {
-            let all: Vec<Sql> = in_all_params.into_iter().chain([Sql::Text(matched)]).chain(params).collect();
-            c.prepare(&worded_sql(ORDER_COLUMNS, &in_all, &where_sql))?
-                .query_map(params_from_iter(all), |r| r.get::<_, i64>("pk"))?
-                .collect()
-        }
-        None => {
-            let all: Vec<Sql> = params.into_iter().chain(in_all_params).collect();
-            let mut statement = c.prepare(&wordless_sql(ORDER_COLUMNS, &in_all, &where_sql))?;
-            let mut rows = statement.query(params_from_iter(all))?;
-            let mut order = Vec::new();
-            let mut keys = HashSet::new();
-            // One result a message, its first copy, as `first_copies` keeps.
-            while let Some(row) = rows.next()? {
-                let (pk, key): (i64, Option<i64>) = (row.get("pk")?, row.get("message_key")?);
-                if keys.insert(key.filter(|k| *k != 0).unwrap_or(-pk)) {
-                    order.push(pk);
-                }
-            }
-            Ok(order)
-        }
-    }
-}
-
-/// What the search asked runs as, run: an error SQLite gives is the query's, which the index rejects. The copies in
-/// the folders playing the parts in `apart` are left out.
-#[allow(clippy::too_many_arguments)]
-fn search_in(
-    c: &Connection,
-    spec: &QuerySpec,
-    within: Within<'_>,
-    limit: i64,
-    offset: i64,
-    thread: Option<&str>,
-    apart: &[&str],
-    roles: &dyn FolderRoles,
-) -> rusqlite::Result<Vec<Found>> {
-    let (matched, where_sql, params) = search_where(c, spec, within, thread, apart, roles)?;
-    let (in_all, in_all_params) = in_folders_playing(c, roles, &["all"])?;
-    match matched {
-        Some(matched) => {
-            let sql = format!("{} LIMIT ? OFFSET ?", worded_sql(COLUMNS, &in_all, &where_sql));
-            let all: Vec<Sql> = in_all_params
-                .into_iter()
-                .chain([Sql::Text(matched)])
-                .chain(params)
-                .chain([Sql::Integer(limit + 1), Sql::Integer(offset)])
-                .collect();
-            c.prepare(&sql)?.query_map(params_from_iter(all), found)?.collect()
-        }
-        None => {
-            // Newest first stops early, which sorting every copy wouldn't.
-            let all: Vec<Sql> = params.into_iter().chain(in_all_params).collect();
-            let mut statement = c.prepare(&wordless_sql(COLUMNS, &in_all, &where_sql))?;
-            let mut rows = statement.query(params_from_iter(all))?;
-            let mut read = Vec::new();
-            let mut keys = HashSet::new();
-            // `first_copies` reads no further than it needs: so is this read.
-            while let Some(row) = rows.next()? {
-                let one = found(row)?;
-                keys.insert(one.key.filter(|k| *k != 0).unwrap_or(-one.pk));
-                read.push(one);
-                if keys.len() as i64 > offset + limit + 1 {
-                    break;
-                }
-            }
-            Ok(first_copies(read, limit, offset))
+    let (sql, all): (String, Vec<Sql>) = match matched {
+        Some(matched) => (
+            format!(
+                "SELECT * FROM (SELECT {ORDER_COLUMNS}, h.score, \
+                 ROW_NUMBER() OVER (PARTITION BY COALESCE(m.message_key, -m.pk) \
+                 ORDER BY m.folder='INBOX' DESC, {in_all}, m.pk DESC) AS nth \
+                 FROM (SELECT rowid AS pk, {BM25} AS score FROM msg_fts WHERE msg_fts MATCH ?) h \
+                 JOIN messages m ON m.pk=h.pk \
+                 LEFT JOIN assessments s ON s.message_key=m.message_key \
+                 WHERE 1=1{where_sql}) \
+                 WHERE nth=1 ORDER BY score ASC, ts DESC"
+            ),
+            in_all_params.into_iter().chain([Sql::Text(matched)]).chain(params).collect(),
+        ),
+        None => (
+            format!(
+                "SELECT {ORDER_COLUMNS} FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
+                 WHERE 1=1{where_sql} ORDER BY m.ts DESC, m.folder='INBOX' DESC, {in_all}, m.pk DESC"
+            ),
+            params.into_iter().chain(in_all_params).collect(),
+        ),
+    };
+    let mut statement = c.prepare(&sql)?;
+    let mut rows = statement.query(params_from_iter(all))?;
+    let (mut order, mut keys) = (Vec::new(), HashSet::new());
+    while order.len() < most
+        && let Some(row) = rows.next()?
+    {
+        let (pk, key): (i64, Option<i64>) = (row.get("pk")?, row.get("message_key")?);
+        // A row with no key is a message of its own.
+        if keys.insert(key.filter(|k| *k != 0).unwrap_or(-pk)) {
+            order.push(pk);
         }
     }
+    Ok(order)
 }
 
 /// A page of what `spec` finds in `accounts`, as the copy each result shows, by row number, and one more where there are
@@ -394,9 +337,9 @@ pub(crate) fn rows_among(
     offset: usize,
     roles: &dyn FolderRoles,
 ) -> rusqlite::Result<Vec<i64>> {
-    let number = |n: usize| i64::try_from(n).unwrap_or(i64::MAX / 4);
-    let found = search_in(c, spec, Within::Among(accounts), number(limit), number(offset), None, &[], roles)?;
-    Ok(found.into_iter().map(|one| one.pk).collect())
+    let most = offset.saturating_add(limit).saturating_add(1);
+    let mut found = order_in(c, spec, Within::Among(accounts), None, &[], roles, most)?;
+    Ok(found.split_off(offset.min(found.len())))
 }
 
 /// Each of `pks` the search asked still finds, as it stands now, in their order: None for one it no longer finds
@@ -447,19 +390,6 @@ impl DiscoveryStore {
 }
 
 impl SearchIndex for DiscoveryStore {
-    fn search(
-        &self,
-        spec: &QuerySpec,
-        account: Option<&str>,
-        limit: i64,
-        offset: i64,
-        thread: Option<&str>,
-        apart: &[&str],
-        roles: &dyn FolderRoles,
-    ) -> Result<Option<Vec<Found>>, Fault> {
-        self.db.read(|c| Ok(search_in(c, spec, account.into(), limit, offset, thread, apart, roles).ok()))
-    }
-
     fn search_order(
         &self,
         spec: &QuerySpec,
@@ -468,8 +398,7 @@ impl SearchIndex for DiscoveryStore {
         apart: &[&str],
         roles: &dyn FolderRoles,
     ) -> Result<Option<Vec<i64>>, Fault> {
-        // Every page at once, in the same order: only the copies' row numbers, not what a page shows of each.
-        self.db.read(|c| Ok(order_in(c, spec, account.into(), thread, apart, roles).ok()))
+        self.db.read(|c| Ok(order_in(c, spec, account.into(), thread, apart, roles, usize::MAX).ok()))
     }
 
     fn found(&self, spec: &QuerySpec, at: &Searched<'_>, pks: &[i64]) -> Result<Option<Vec<Option<Found>>>, Fault> {
@@ -739,10 +668,9 @@ impl AskIndex for DiscoveryStore {
 }
 
 /// A copy a bulk command's filter reaches: each message's copy in the Inbox, else any but the one in All Mail.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reaching {
-    pub message_key: Option<i64>,
-    pub folder: Option<String>,
+    pub copy: MessageCopy,
     pub from_name: Option<String>,
     pub from_addr: Option<String>,
     pub subject: Option<String>,
@@ -802,8 +730,11 @@ fn reach_in(
         .prepare(&sql)?
         .query_map(params_from_iter(all), |r| {
             Ok(Reaching {
-                message_key: r.get("message_key")?,
-                folder: r.get("folder")?,
+                copy: MessageCopy::new(
+                    r.get::<_, Option<i64>>("message_key")?.unwrap_or_default(),
+                    r.get::<_, String>("folder")?,
+                    r.get("uid")?,
+                ),
                 from_name: r.get("from_name")?,
                 from_addr: r.get("from_addr")?,
                 subject: r.get("subject")?,

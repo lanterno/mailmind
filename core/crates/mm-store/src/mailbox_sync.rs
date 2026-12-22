@@ -375,7 +375,7 @@ pub(crate) fn queue_flags(
     c: &Connection,
     pk: i64,
     flags: &[(&str, bool)],
-    mutation_id: &str,
+    request: &str,
     when: &str,
 ) -> rusqlite::Result<bool> {
     let row: Option<QueuedRow> = c
@@ -409,7 +409,7 @@ pub(crate) fn queue_flags(
         was.insert((*name).to_owned(), held_now(name).into());
     }
     let params_json = serde_json::json!({"pk": pk, "uid": uid, "epoch": epoch, "flags": wanted, "was": was});
-    let key = format!("flag:{account}:{}:{mutation_id}", if mid.is_empty() { pk.to_string() } else { mid.clone() });
+    let key = format!("flag:{account}:{}:{request}", if mid.is_empty() { pk.to_string() } else { mid.clone() });
     if c.prepare_cached("SELECT 1 FROM mail_commands WHERE idempotency_key=?")?.exists([&key])? {
         return Ok(false);
     }
@@ -438,12 +438,12 @@ pub(crate) fn queue_or_show(
     c: &Connection,
     pk: i64,
     flags: &[(&str, bool)],
-    mutation_id: &str,
+    request: &str,
     when: &str,
     queue: bool,
 ) -> rusqlite::Result<bool> {
     if queue {
-        return queue_flags(c, pk, flags, mutation_id, when);
+        return queue_flags(c, pk, flags, request, when);
     }
     show_flags(c, pk, flags)?;
     Ok(false)

@@ -1,5 +1,5 @@
-//! What every part of the core shares: how a message is named, how a refusal and a problem are said, and the seams
-//! through which a program meets the world.
+//! What every part of the core shares: how mail is named, how a refusal and a problem are said, and the seams through
+//! which a program meets the world.
 //!
 //! Nothing here reads the disk, the network or the clock.
 
@@ -15,6 +15,7 @@ pub mod events;
 pub mod identity;
 pub mod isoformat;
 pub mod log;
+pub mod names;
 pub mod parsed;
 pub mod proposed;
 pub mod relative;
@@ -24,12 +25,7 @@ pub mod verdict;
 pub mod when;
 pub mod zone;
 
-/// A message's durable name, `message_identity.key`. It survives a move and a resync, which a row number does
-/// not, so a row number never leaves the core.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, type = "number"))]
-pub struct MessageKey(pub i64);
+pub use names::{MailConversation, MessageCopy, MessageKey, RowName};
 
 /// Why the core did not do what it was asked. A refusal is a value: a shell never sees a panic. Its words name
 /// what failed and never hold a person's data.

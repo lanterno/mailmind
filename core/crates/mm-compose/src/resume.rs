@@ -23,8 +23,6 @@ use crate::spec::{MAX_ATTACH_BYTES, MAX_SEND_POST, RESUME_HEADROOM};
 
 pub use headers::addr_chip;
 
-/// What every refusal to reopen a draft ends with.
-pub const ELSEWHERE: &str = " Edit it in the app that made it.";
 /// A draft whose bytes can't be read.
 pub const UNREADABLE: &str = "MailMind can’t read this draft. Edit it in the app that made it.";
 /// The modes a reply opens in.

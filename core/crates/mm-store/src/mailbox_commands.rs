@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::Fault;
 use mm_mailbox::command::{Command, Message};
 use mm_mailbox::command_ports::{CommandStore, NewCommand, Tx, UndoRow};
@@ -21,7 +22,7 @@ const STORAGE: Fault = Fault::new("StorageError");
 const MESSAGE: &str = "pk, account, folder, uid, message_id, subject, from_name, from_addr, thread_id, \
                        pending_removal, seen, flagged, answered, draft, deleted, message_key";
 const COMMAND: &str = "id, account, kind, message_id, src_folder, dest, params, state, attempts, next_attempt_at, \
-                       applied, begun, outcome, last_error, created_at";
+                       silent_until, applied, begun, outcome, last_error, created_at";
 
 fn storage(_: rusqlite::Error) -> Fault {
     STORAGE
@@ -62,11 +63,12 @@ fn command(r: &rusqlite::Row<'_>) -> rusqlite::Result<Command> {
         state: r.get(7)?,
         attempts: r.get(8)?,
         next_attempt_at: r.get(9)?,
-        applied: r.get::<_, i64>(10)? != 0,
-        begun: r.get::<_, i64>(11)? != 0,
-        outcome: object(r.get(12)?),
-        last_error: r.get(13)?,
-        created_at: r.get(14)?,
+        silent_until: r.get(10)?,
+        applied: r.get::<_, i64>(11)? != 0,
+        begun: r.get::<_, i64>(12)? != 0,
+        outcome: object(r.get(13)?),
+        last_error: r.get(14)?,
+        created_at: r.get(15)?,
     })
 }
 
@@ -137,9 +139,10 @@ impl Tx for Block<'_> {
     }
 
     fn thread_pks_in(&self, account: &str, folder: &str, thread_id: &str) -> Result<Vec<i64>, Fault> {
+        // Left to itself, SQLite walks the folder in the order asked rather than sort the conversation's few.
         self.pks(
-            "SELECT pk FROM messages WHERE account=? AND folder=? AND thread_id=? AND pending_removal IS NULL \
-             ORDER BY ts DESC, pk DESC",
+            "SELECT pk FROM messages INDEXED BY idx_msg_acct_folder_thread WHERE account=? AND folder=? \
+             AND thread_id=? AND pending_removal IS NULL ORDER BY ts DESC, pk DESC",
             [account, folder, thread_id],
         )
     }
@@ -155,7 +158,7 @@ impl Tx for Block<'_> {
         Ok(if found.len() == 1 { Some(found[0]) } else { None })
     }
 
-    fn names_of(&self, pks: &[i64]) -> Result<BTreeMap<i64, (i64, String, i64)>, Fault> {
+    fn names_of(&self, pks: &[i64]) -> Result<BTreeMap<i64, MessageCopy>, Fault> {
         let mut out = BTreeMap::new();
         let mut statement =
             self.0.prepare_cached("SELECT message_key, folder, uid FROM messages WHERE pk=?").map_err(storage)?;
@@ -163,7 +166,7 @@ impl Tx for Block<'_> {
             let row: Option<(Option<i64>, String, i64)> =
                 statement.query_row([pk], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional().map_err(storage)?;
             if let Some((key, folder, uid)) = row {
-                out.insert(*pk, (key.unwrap_or_default(), folder, uid));
+                out.insert(*pk, MessageCopy::new(key.unwrap_or_default(), folder, uid));
             }
         }
         Ok(out)
@@ -273,8 +276,31 @@ impl Tx for Block<'_> {
         )
     }
 
-    fn set_begun(&self, id: i64, begun: bool) -> Result<(), Fault> {
-        self.run("UPDATE mail_commands SET begun=? WHERE id=?", [i64::from(begun), id]).map(|_| ())
+    fn on_their_way_with(&self, row: &Command) -> Result<Vec<Command>, Fault> {
+        // A message with no Message-ID is told by the row it was asked on.
+        let mut statement = self
+            .0
+            .prepare_cached(&format!(
+                "SELECT {COMMAND} FROM mail_commands WHERE account=? AND message_id=? AND id<>? AND applied=0 \
+                 AND state IN ('queued', 'running') AND (message_id<>'' OR json_extract(params, '$.pk')=?) ORDER BY id"
+            ))
+            .map_err(storage)?;
+        let pk = row.param("pk").and_then(Value::as_i64);
+        let rows = statement.query_map(params![row.account, row.message_id, row.id, pk], command).map_err(storage)?;
+        rows.collect::<Result<_, _>>().map_err(storage)
+    }
+
+    fn set_begun(&self, id: i64) -> Result<(), Fault> {
+        self.run("UPDATE mail_commands SET begun=1 WHERE id=?", [id]).map(|_| ())
+    }
+
+    fn set_silent(&self, id: i64, until: i64) -> Result<(), Fault> {
+        self.run("UPDATE mail_commands SET silent_until=? WHERE id=? AND begun=1", [until, id]).map(|_| ())
+    }
+
+    fn aim(&self, id: i64, folder: &str, params: &Value) -> Result<(), Fault> {
+        self.run("UPDATE mail_commands SET src_folder=?, params=? WHERE id=?", params![folder, ascii_json(params), id])
+            .map(|_| ())
     }
 
     fn record(&self, id: i64, dest: Option<&str>, outcome: Option<&Value>) -> Result<(), Fault> {
@@ -319,7 +345,15 @@ impl Tx for Block<'_> {
     }
 
     fn due(&self, now: i64) -> Result<Vec<i64>, Fault> {
-        self.pks("SELECT id FROM mail_commands WHERE state='queued' AND next_attempt_at<=? ORDER BY id", [now])
+        // A message with no Message-ID is told by the row it was asked on, as in `on_their_way_with`.
+        self.pks(
+            "SELECT id FROM mail_commands c WHERE state='queued' AND next_attempt_at<=?1 AND silent_until<=?1 \
+             AND NOT EXISTS (SELECT 1 FROM mail_commands b WHERE b.account=c.account AND b.message_id=c.message_id \
+             AND b.id<c.id AND b.applied=0 AND b.state IN ('queued', 'running') \
+             AND MAX(b.next_attempt_at, b.silent_until)>?1 \
+             AND (b.message_id<>'' OR json_extract(b.params, '$.pk')=json_extract(c.params, '$.pk'))) ORDER BY id",
+            [now],
+        )
     }
 
     fn claim(&self, id: i64) -> Result<Option<Command>, Fault> {
@@ -369,7 +403,10 @@ impl Tx for Block<'_> {
 
     fn next_due(&self, after: i64) -> Result<Option<i64>, Fault> {
         self.0
-            .prepare_cached("SELECT MIN(next_attempt_at) FROM mail_commands WHERE state='queued' AND next_attempt_at>?")
+            .prepare_cached(
+                "SELECT MIN(MAX(next_attempt_at, silent_until)) FROM mail_commands WHERE state='queued' \
+                 AND MAX(next_attempt_at, silent_until)>?",
+            )
             .and_then(|mut s| s.query_row([after], |r| r.get::<_, Option<i64>>(0)))
             .map_err(storage)
     }

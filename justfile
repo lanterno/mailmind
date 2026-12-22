@@ -225,16 +225,16 @@ check-frontend:
             sys.exit(f"unbalanced CSS braces in {path}")
     print(f"frontend ok: theme.js parses, {len(styles)} stylesheets balanced, no inline script, no control bytes")
 
-# Check the API's types still match the schema document and the server's limits, then type-check the TypeScript, lint it and run its tests (needs node)
+# Check the API's types, the limits and the contract's types still match the core's, then type-check the TypeScript, lint it and run its tests (needs node)
 check-web: _web-deps
     #!/usr/bin/env bash
     set -euo pipefail
     fresh="$(mktemp -d)"
     trap 'rm -rf "$fresh"' EXIT
     {{just_executable()}} _api-types "$fresh"
-    for gen in schema.gen.ts limits.gen.ts; do
-        if ! cmp -s "$fresh/$gen" "web/src/lib/api/$gen"; then
-            echo "web/src/lib/api/$gen doesn't match the server's: run just gen-api, and review the diff" >&2
+    for gen in api/schema.gen.ts api/limits.gen.ts contract.gen; do
+        if ! diff -rq "$fresh/$gen" "web/src/lib/$gen" >/dev/null; then
+            echo "web/src/lib/$gen doesn't match the server's: run just gen-api, and review the diff" >&2
             exit 1
         fi
     done
@@ -265,18 +265,25 @@ build-web: _web-deps
     cd web && npx vite build
 
 # Write web/src/lib/api/schema.gen.ts, the API's types, from the schema document api/openapi.json, through openapi-typescript;
-# and web/src/lib/api/limits.gen.ts, the limits the page holds a person to, from the server's own (`mailmind-server page-limits`).
+# web/src/lib/api/limits.gen.ts, the limits the page holds a person to, from the server's own (`mailmind-server page-limits`);
+# and web/src/lib/contract.gen/, the core contract's types, from the Rust that declares them (mm-kernel and mm-app, through ts-rs).
 # A route or a schema that changes is changed in api/openapi.json first.
 gen-api: _web-deps
-    {{just_executable()}} _api-types web/src/lib/api
+    {{just_executable()}} _api-types web/src/lib
 
-# The API's types and the page's limits, written into `dir`
+# The API's types, the page's limits and the contract's types, written into `dir` as web/src/lib holds them
 _api-types dir:
     #!/usr/bin/env bash
     set -euo pipefail
+    mkdir -p "{{dir}}/api" "{{dir}}/contract.gen"
+    into="$(cd "{{dir}}" && pwd)"
     cargo build -q --manifest-path core/Cargo.toml -p mm-server
-    core/target/debug/mailmind-server page-limits > "{{dir}}/limits.gen.ts"
-    web/gen-api/node_modules/.bin/openapi-typescript api/openapi.json -o "{{dir}}/schema.gen.ts" --default-non-nullable false
+    core/target/debug/mailmind-server page-limits > "$into/api/limits.gen.ts"
+    web/gen-api/node_modules/.bin/openapi-typescript api/openapi.json -o "$into/api/schema.gen.ts" --default-non-nullable false
+    # ts-rs writes each type as its own test runs, where TS_RS_EXPORT_DIR says.
+    rm -f "$into"/contract.gen/*.ts
+    TS_RS_EXPORT_DIR="$into/contract.gen" cargo test -q --manifest-path core/Cargo.toml -p mm-kernel -p mm-app --features ts \
+        export_bindings > /dev/null
 
 # ── data ──────────────────────────────────────────────────────────────────────
 

@@ -2,7 +2,7 @@
 //! the saved views, the accounts, the rule book and the attachments stored. The store (`mm-store`) and the program
 //! implement them; Discovery knows no other context.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::fmt;
 
 use mm_kernel::errors::Fault;
@@ -46,22 +46,10 @@ pub trait FolderRoles: Send + Sync + fmt::Debug {
 
 /// Stored mail as a query finds it.
 pub trait SearchIndex: Send + Sync + fmt::Debug {
-    /// What `spec` finds, a message once however many folders hold it, up to one more than `limit` after `offset`:
-    /// None for a query the index rejects. `roles` says which folders play All Mail, whose copy shows last, and
-    /// which play the parts in `apart`, whose copies it leaves out.
-    #[allow(clippy::too_many_arguments)]
-    fn search(
-        &self,
-        spec: &QuerySpec,
-        account: Option<&str>,
-        limit: i64,
-        offset: i64,
-        thread: Option<&str>,
-        apart: &[&str],
-        roles: &dyn FolderRoles,
-    ) -> Result<Option<Vec<Found>>, Fault>;
-    /// Every result `search` would page through, in its order: the copy each shows, by its row number. None for a
-    /// query the index rejects. The row numbers stay in the core, in the view that took them.
+    /// Everything `spec` finds, in the order a list shows it, a message once however many folders hold it: the copy
+    /// each shows, by its row number, which stays in the core, in the view that took it. None for a query the index
+    /// rejects. `roles` says which folders play All Mail, whose copy shows last, and which play the parts in `apart`,
+    /// whose copies it leaves out.
     fn search_order(
         &self,
         spec: &QuerySpec,
@@ -175,9 +163,10 @@ pub trait ViewsStore: Send + Sync + fmt::Debug {
 
 /// The accounts as the rest of the app names them.
 pub trait AccountNames: Send + Sync + fmt::Debug {
+    /// Those the app may use.
     fn emails(&self) -> Result<Vec<String>, Fault>;
-    /// Each account's alias, None where it has none.
-    fn aliases(&self) -> Result<BTreeMap<String, Option<String>>, Fault>;
+    /// Every one the config names, one turned off too.
+    fn every(&self) -> Result<Vec<String>, Fault>;
 }
 
 /// Whom the rule book keeps. A domain rule isn't knowing a person, so only senders count.

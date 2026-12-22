@@ -6,18 +6,19 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use mm_attention::muting::Muting;
 use mm_attention::snoozing::Snoozing;
-use mm_curation::cleanup_ports::NamedCopy;
+use mm_curation::ports::Trashed;
 use mm_curation::screener::Screener;
 use mm_kernel::errors::{Failure, Fault};
 use mm_kernel::events::Topic;
 use mm_kernel::log;
+use mm_kernel::{MessageCopy, RowName};
 use mm_mailbox::commands::MailCommands;
-use mm_mailbox::filing::Filing;
+use mm_mailbox::filing::{Filed, Filing};
 use mm_mailbox::folders::Folders;
 use mm_mailbox::realtime::Realtime;
 use mm_mailbox::stats::LiveStats;
 use mm_mailbox::sync_ports::{AroundSync, Events, MailboxEvent};
-use mm_mailbox::undo::{Reversed, Reverser};
+use mm_mailbox::undo::Reverser;
 use mm_store::curation::CurationStore;
 use serde_json::{Value, json};
 
@@ -34,9 +35,9 @@ impl mm_attention::ports::Flags for FilingFlags {
     }
 }
 
-/// What Curation asks of the Mailbox: a blocked sender's copy trashed with nothing
-/// for Undo; a cleanup's trashing, under its undo group, and the block's reversal on the undo stack beside it; the
-/// counts let go once a rule moved them; and what expiry moved on a server told as a reconcile's prune.
+/// What Curation asks of the Mailbox: a blocked sender's copy trashed with nothing for Undo; a cleanup's trashing,
+/// under its undo group, and the block's reversal on the undo stack beside it; the counts let go once a rule moved
+/// them; and what expiry moved on a server told as a reconcile's prune.
 #[derive(Debug)]
 pub(crate) struct CurationFiling {
     pub(crate) filing: Arc<Filing>,
@@ -52,25 +53,14 @@ impl mm_curation::ports::Filing for CurationFiling {
         self.filing.trash_now(pk)
     }
 
-    fn trash(&self, pk: i64, group: &str) -> Result<Value, Failure> {
-        self.filing.file_untold("trash", pk, Some(group), None, None).map(|(said, _)| said)
+    fn trash(&self, copies: &[MessageCopy], group: &str) -> Result<Trashed, Fault> {
+        let rows: Vec<RowName> = copies.iter().cloned().map(RowName::from).collect();
+        let Filed { taken, queued, failed, .. } = self.filing.file_rows_now("trash", &rows, group, None)?;
+        Ok(Trashed { taken, queued, failed })
     }
 
-    fn landed(&self) {
-        self.filing.landed();
-    }
-
-    fn trash_many(&self, rows: &[NamedCopy], group: &str) -> Result<Value, Failure> {
-        let rows: Vec<(NamedCopy, bool)> = rows.iter().map(|copy| (copy.clone(), false)).collect();
-        self.filing.file_many_now("trash", &rows, Some(group), None)
-    }
-
-    fn undo_push(&self, entry: &Value, group: &str) -> Result<(), Fault> {
-        self.store.push_undo(entry, group)
-    }
-
-    fn undo_push_many(&self, entries: &[Value], group: &str) -> Result<(), Fault> {
-        self.store.push_undo_many(entries, group)
+    fn undo_push(&self, entries: &[Value], group: &str) -> Result<(), Fault> {
+        self.store.push_undo(entries, group)
     }
 
     fn stats_changed(&self) {
@@ -89,15 +79,11 @@ impl mm_curation::ports::Filing for CurationFiling {
     }
 }
 
-fn account(entry: &Value) -> Option<String> {
-    entry.get("account").and_then(Value::as_str).map(str::to_owned)
-}
-
-/// A reversal that went, or one a refusal stopped, as Undo hears it; a fault goes on up.
-fn reversed(entry: &Value, done: Result<(), Failure>) -> Result<Reversed, Fault> {
+/// Whether a reversal went back, as Undo hears it: one a refusal stopped didn't, and a fault goes on up.
+fn went_back(done: Result<(), Failure>) -> Result<bool, Fault> {
     match done {
-        Ok(()) => Ok((true, account(entry), None)),
-        Err(Failure::Problem(_)) => Ok((false, account(entry), None)),
+        Ok(()) => Ok(true),
+        Err(Failure::Problem(_)) => Ok(false),
         Err(Failure::Fault(fault)) => Err(fault),
     }
 }
@@ -111,8 +97,8 @@ impl Reverser for SnoozeReverser {
         kind == "snooze"
     }
 
-    fn reverse(&self, entry: &Value) -> Result<Reversed, Fault> {
-        reversed(entry, self.0.reverse(entry))
+    fn reverse(&self, entry: &Value) -> Result<bool, Fault> {
+        went_back(self.0.reverse(entry))
     }
 }
 
@@ -125,8 +111,8 @@ impl Reverser for MuteReverser {
         kind == "mute"
     }
 
-    fn reverse(&self, entry: &Value) -> Result<Reversed, Fault> {
-        reversed(entry, self.0.reverse(entry))
+    fn reverse(&self, entry: &Value) -> Result<bool, Fault> {
+        went_back(self.0.reverse(entry))
     }
 }
 
@@ -140,9 +126,9 @@ impl Reverser for UnblockReverser {
         kind == "unblock"
     }
 
-    fn reverse(&self, entry: &Value) -> Result<Reversed, Fault> {
+    fn reverse(&self, entry: &Value) -> Result<bool, Fault> {
         let token = entry.get("token").and_then(Value::as_str).unwrap_or_default();
-        Ok((self.0.reverse_block(token), account(entry), None))
+        Ok(self.0.reverse_block(token))
     }
 }
 

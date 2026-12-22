@@ -13,8 +13,9 @@ and `csp` what an answer carries, and `mod.rs` the `Refusal` and the run's token
 - `refuse_cross_site` — under `/api/` only `Sec-Fetch-Site: same-origin` passes, so another
   site's no-cors `<img>`, a typed URL and a client that says nothing are all refused. `/` also
   opens from a typed URL or another site's top-level link.
-- `refuse_body` — a Content-Length over the route's cap (`serve::body_cap`: 38 MB, compose's
-  `MAX_SEND_POST`, for send and draft, 1 MB otherwise), or one that isn't a length, judged before the body is read.
+- `refuse_body` — a Content-Length over the route's cap (`serve::body_cap`: 38 MB, compose's `MAX_SEND_POST`, for a
+  send, a draft and a command, which names every row a person chose, and 1 MB otherwise), or one that isn't a length,
+  judged before the body is read.
 - `refuse_mutation` — every POST: the two checks above, then the `X-CSRF-Token` header
   compared in constant time (`token_matches`), then an Origin, which must be this server's.
 

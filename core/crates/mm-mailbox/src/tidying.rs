@@ -1,22 +1,25 @@
 //! Tidy by itself: once a day, after the person's day has started, what the brief's Tidy offers is archived through the
-//! Mailbox's filing, under one undo group named for the day, which is also its commands' mutation id. A day whose run
-//! filed something is done; nothing to file leaves nothing recorded, so a later round looks again.
+//! Mailbox's filing, under one undo group named for the day, which also names its request. A day whose run filed
+//! something is done; nothing to file leaves nothing recorded, so a later round looks again.
 
 use std::sync::Arc;
 
-use mm_kernel::errors::Failure;
+use mm_kernel::errors::Fault;
 use mm_kernel::seams::Clock;
 use mm_kernel::zone::Zone;
+use mm_kernel::{MessageCopy, RowName};
 use serde_json::Value;
 
-use crate::filing::{Filing, NamedCopy};
+use crate::filing::Filing;
 use crate::ports::DigestReads;
 use crate::tidy::{self, RunFiling, TidyLog};
 
-/// A run's moves go through the one command path, as a person's marked rows do.
+/// A run's moves go through the one command path, as a person's marked rows do. One that filed none of what it picked
+/// failed: its server refused them all, or has no folder for them.
 impl RunFiling for Filing {
-    fn archive(&self, rows: &[(NamedCopy, bool)], group: &str) -> Result<Value, Failure> {
-        self.file_many_now("archive", rows, Some(group), Some(group))
+    fn archive(&self, rows: &[RowName], group: &str) -> Result<(), Fault> {
+        let filed = self.file_rows_now("archive", rows, group, Some(group))?;
+        if filed.taken.is_empty() { Err(Fault::new("NothingFiled")) } else { Ok(()) }
     }
 }
 
@@ -48,7 +51,7 @@ impl Tidying {
     }
 
     /// Today's run, if none has filed anything yet: the group it went under, or None where there was nothing to do.
-    pub fn round(&self) -> Result<Option<String>, Failure> {
+    pub fn round(&self) -> Result<Option<String>, Fault> {
         let (day, second) = mm_kernel::zone::day_and_second(&*self.zone, self.clock.now().whole_seconds());
         if second / 3600 < tidy::FIRST_HOUR {
             return Ok(None);
@@ -60,13 +63,13 @@ impl Tidying {
         }
         let rows = self.digest.digest(tidy::READS)?.rows;
         let taken_back = self.log.archives_undone()?;
-        let picked: Vec<(NamedCopy, bool)> = rows
+        let picked: Vec<RowName> = rows
             .iter()
             .filter(|r| tidy::takes(r, &taken_back))
             .map(|r| {
-                let number = |name: &str| r.get(name).and_then(Value::as_i64);
-                let folder = r.get("folder").and_then(Value::as_str).unwrap_or_default().to_owned();
-                ((number("message_key").unwrap_or_default(), folder, number("uid")), false)
+                let number = |name: &str| r.get(name).and_then(Value::as_i64).unwrap_or_default();
+                let folder = r.get("folder").and_then(Value::as_str).unwrap_or_default();
+                MessageCopy::new(number("message_key"), folder, number("uid")).into()
             })
             .collect();
         if picked.is_empty() {

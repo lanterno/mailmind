@@ -87,7 +87,7 @@ what = "launch the Mac app's window on the demo home (three fictional accounts, 
 limit = 800.0
 measured = 352.1
 on = "Apple M5 Mac, macOS 26.4, Xcode 26.6, 2026-11-14"
-# `just apple demo measure`, median of 7. The core opens in the app's process, then the list asks /api/inboxes.
+# `just apple demo measure`, median of 7. The core opens in the app's process, then the list opens as the core's view.
 
 [apple.mac_home_idle_memory_mb]
 what = "the Mac app's footprint, idle three seconds after its window showed the demo home's inbox"

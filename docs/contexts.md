@@ -14,8 +14,8 @@ See [Architecture](architecture.md) for the layers around them.
   (`rewrite::rewrite`, a function over `Calls`), `ask` (`Asker`), `asking` (`Asking`, what a request asks of the
   briefs and the reviews), `prepared_replies` (`PreparedReplies`, drafting ahead), `extract` (`Extractor`, what a
   message proposes for a calendar or a to-do list, on a person's click) and `bulk` (`BulkCommands`, a command in words,
-  planned and frozen; `BulkCommands::take` hands a plan over once, and the Mailbox's `mm_mailbox::plans::Plans::carry_out`
-  runs its confirm). The rules, with no I/O, are `models` and `features` (what it knows about the models and the
+  planned and frozen; `BulkCommands::take` hands a plan over once, and its confirm is one of the contract's commands,
+  `mm_server::commands`). The rules, with no I/O, are `models` and `features` (what it knows about the models and the
   features), `prompts` (the book of what the model is told), `prepared_reply` (a reply drafted ahead's rules: its key,
   what's eligible, when one may be served, the backoff and the three strikes, `Breaker`; `Answers::reply_worthy` gates
   what is spent, not what is served), `brief`, `review` and `digest` (what is taken from a model's answer, within its
@@ -163,9 +163,8 @@ See [Architecture](architecture.md) for the layers around them.
   The rules with no I/O are modules beside them: `sync_plan` (what a sync of one folder asks for, and a server's flags
   as columns, `COLUMNS` and `columns_of`; a read of them writes nothing over a row a queued change still owes the
   server), `reconcile`'s `renumbered` and `empty_search` (what a reconcile may not take away), `command` (a change as
-  its row says it, and which message a try acts on, `of_try`), `filing`'s `refusal` and `of_many` (what a person hears
-  of filing), `listing` (what a row of a list says) and `inline_images`. What a message's headers come to as it is
-  stored is `mm_content::mime::fields`.
+  its row says it, and which message a try acts on, `of_try`), `listing` (how a stored row is read for a list) and
+  `inline_images`. What a message's headers come to as it is stored is `mm_content::mime::fields`.
   `destination` says where a filing goes (`resolve` on a try, `known_without_server` what holds as a command is
   accepted) and which way, as a value (`choose` gives a `MoveStrategy`): `Way::Labels`, `Way::Move` or `Way::Copy`, and
   whether to read `\Seen` first because the server will set it. It goes by the verb, not a folder's role (a move to
@@ -192,9 +191,8 @@ See [Architecture](architecture.md) for the layers around them.
   `MailboxSyncs` in `wiring.rs` over `sync_record::SyncRecords`).
   `ImapLogin` (`mm-server/src/login_wiring.rs`) opens every IMAP session the app does (`ImapLogin::open`): TLS, a
   loopback server's certificate checked against its pin before the password is read or sent, the login, and a login
-  its server refused not at all until its hold ends (`mm_accounts::logins`, above). `ImapSessions` (`wiring.rs`) hands
-  them to the rail, `ImapIdle` (`idle_wiring.rs`) to IDLE's workers and `ImapServers` (`sync_wiring.rs`) to everything
-  else. In a read-only process `ImapServers` hands each inside `session::ReadOnly`, which opens every folder read-only
+  its server refused not at all until its hold ends (`mm_accounts::logins`, above). `ImapIdle` (`idle_wiring.rs`) hands
+  them to IDLE's workers and `ImapServers` (`sync_wiring.rs`) to everything else. In a read-only process `ImapServers` hands each inside `session::ReadOnly`, which opens every folder read-only
   and refuses a write before it is sent.
   `mm-imap/src/commands/tests.rs` and `idle/tests.rs` run the session against a scripted server that misbehaves,
   `codec/tests.rs`, `session/tests.rs` and `wire/tests.rs` hold what it reads, `mm-imap/tests/imap.rs` LIST's answer,
@@ -228,7 +226,7 @@ See [Architecture](architecture.md) for the layers around them.
   parsed, by a parser no input can make fail (`QuerySpec::parse`). `narrows()` is what a bulk command must pass: a
   folder or an account alone spans nearly everything, and a negation never narrows by itself. The crate also holds
   `guard` (`sweeps_whole_mailbox`: a filter resolving to 60% of all mail, `BROAD_FRACTION`, is a sweep of the whole
-  mailbox), `search` (what a request asks around its `QuerySpec`, one result a message, a page and how a hit reads),
+  mailbox), `search` (what a search asks around its `QuerySpec`, its results in order, one a message, and each read by its place),
   `views` (what makes one and which may go), `documents` (what the hub asks, counts as one file and shows), `known`
   (what is asked after, in which forms, who the stored mail vouches for given the facts, and how the answer reads),
   `contacts` (autocomplete's needle and the card), `suggest` (what the search box offers as you type), `senders` (what
@@ -240,15 +238,15 @@ See [Architecture](architecture.md) for the layers around them.
   they need of the world is in `ports.rs`. `mm-store/src/discovery.rs` answers most of it: `to_sql` turns a parsed
   query into a MATCH and bound SQL, `fits` says whether one stored message is one a query finds, and `DiscoveryStore`
   reads `messages` and the rest as read models and writes nothing but the saved views, the `views` document in the
-  database. `mm-store/src/documents.rs` and `mm-store/src/senders.rs` read the attachments and one sender's tally. The
+  database. `mm-store/src/documents.rs` reads the attachments. The
   index itself is kept up to date where the Mailbox's rows are written (`index_message` and `delete_message` in
   `mm-store/src/mailbox_sync.rs`). `Discovery` in `mm-server/src/bound.rs` binds the use cases, and it's how the
-  routes in `mm-server/src/routes/discovery.rs` reach them (`app.discovery.search.answer(&asked)`,
-  `app.discovery.known.ask(...)`); the Document Hub and the sender's facts are bound in `mm-server/src/reading.rs`
+  routes in `mm-server/src/routes/discovery.rs` reach them (`app.discovery.known.ask(...)`) and `mm_server::views` a
+  search's order and rows (`app.discovery.search.order(&asked)`); the Document Hub and the sender's facts are bound in `mm-server/src/reading.rs`
   (`app.reading.documents.page(&want)`). A folder's role goes through the `FolderRoles` port, which `ListedRoles`
   answers from what the account's last LIST said (the Mailbox's `Folders::role_as_listed`, its SPECIAL-USE attribute
   first, else `mm_mailbox::roles::role_by_name`), and the account list through `AccountNames`, which
-  `Names` answers from Accounts' `Directory`. What Curation's filters ask of Discovery is bound there too
+  `KnownAccounts` answers from Accounts' `Directory`. What Curation's filters ask of Discovery is bound there too
   (`ArrivalConditions`, and `StoredConditions` in `mm-server/src/arrival_wiring.rs`). The crate depends on `mm-kernel`
   and `serde_json` alone.
 - `mm-curation` is the fifth: what stays in your inbox. It holds `classifier`, `rules` (`RuleSets`, the four sets as
@@ -266,8 +264,7 @@ See [Architecture](architecture.md) for the layers around them.
   that stars or marks read new Inbox mail), `Arriving` (those filters judged of a message as it arrives) and `Audit`,
   and what they need of the world is in `ports.rs`, `cleanup_ports.rs` and `arrival_ports.rs`. In `mm-store`,
   `curation.rs` holds `CurationStore`: the rule book, the `rules` document in the database, changed in one write block
-  (`RuleBook::change`), and stored mail by sender; `rule_book.rs` reads that document for the classifier only when its
-  version moved; `curation_inbox.rs` reads each stored inbox for a sweep's plan; and `curation_cleanup.rs` reads
+  (`RuleBook::change`), and stored mail by sender; `curation_inbox.rs` reads each stored inbox for a sweep's plan; and `curation_cleanup.rs` reads
   `messages` as a read model, owns `unsub_log` and `sender_unsub`, and is the `SweepTrail` port: a record of each
   message a sweep or expiry trashes (`swept`) and of each sender's cleanup (`cleaned_up`), rows of `audit_events`.
   `Audit::read` reads every trail as one for `/api/audit` (`AuditTrail::newest`). `mm-oneclick` is the one-click POST
@@ -284,9 +281,9 @@ See [Architecture](architecture.md) for the layers around them.
   too, over the `LiveSession` port that `ServerSession` in `cleanup_wiring.rs` answers on one of the Mailbox's
   sessions. The crate depends on `mm-kernel` and `mm-content`, with `regex` and `serde_json`.
 - `mm-attention` is what asks for you later: snooze, mute, reply later and follow-ups. It holds `snoozing` (a wake
-  time from a preset or a date within its window, `wake_time` and `in_window`, what a request names, `Target`, and
-  what Undo gives back, `restorations`), `muting` (a repeat does nothing, and what Undo gives back), `events`,
-  `threads` (which thread a request names) and `followups`: how long a thread may wait (`GRACE_DAYS`, `EXPIRE_DAYS`),
+  time from a preset or a date within its window, `wake_time` and `in_window`, and what Undo gives back,
+  `restorations`), `muting` (a repeat does nothing, and what Undo gives back), `events`,
+  `threads` (the conversation each row named is in) and `followups`: how long a thread may wait (`GRACE_DAYS`, `EXPIRE_DAYS`),
   and what a pin, a dismissal and an un-pin make of a follow-up (`pinned`, `dismissed`, `unpinning_ends`). What a send
   makes of one is said where Compose's sends are bound (`followup_sent` in `mm-server/src/compose_wiring.rs`). The
   every-minute round asks its questions of every thread inside one write, so it runs in SQL, and its conditions are
@@ -296,17 +293,17 @@ See [Architecture](architecture.md) for the layers around them.
   the days from `followups`. The end of a sync asks `resolve_sql` too (`resolve_followups` of
   `mm-store/src/mailbox_sync.rs`). A dismissal stays through every round. `mm-store/src/attention.rs` holds the SQL of `snoozes`, `muted`,
   `tasks` and `followups` (`AttentionStore`), and for a pin or a dismissal reads the follow-up, asks the crate and
-  writes what it says (`AttentionBook::follow_up`). The use cases are `Snoozing`, `Muting`, `FollowUps`, `Tasks` (what
+  writes what it says (`AttentionBook::follow_ups`). The use cases are `Snoozing`, `Muting`, `FollowUps`, `Tasks` (what
   a person confirmed from their mail, kept by message key and never by pk) and `followups::clocked_round`, the
   every-minute job, and what they need of the world is in `ports.rs`. They say what happened once it has committed,
-  through the `Events` port (`AttentionEvent`: `SnoozeSet`, `ThreadMuted`, `FollowUpsChanged` and the like), and
+  through the `Events` port (`AttentionEvent`: `SnoozesChanged`, `MutesChanged`, `FollowUpsChanged` and the like), and
   `Heard` in `mm-server/src/heard.rs` does what that makes stale and tells the tabs. `Attention` in
-  `mm-server/src/bound.rs` binds them, and it's how the routes in `mm-server/src/routes/attention.rs` reach Attention
-  (`app.attention.muting.mute(...)`, `app.attention.follow_ups.waiting_on_others()`). A message's row is read, and a
+  `mm-server/src/bound.rs` binds them, and it's how `mm_server::commands` snoozes, mutes and puts aside (`app.attention.muting.mute(...)`) and
+  the routes in `mm-server/src/routes/attention.rs` answer the rest (`app.attention.follow_ups.waiting_on_others()`). A message's row is read, and a
   flag change queued for its server, in the `AttentionBook` block that decided it, and the `Flags` port (`FilingFlags`
   in `mm-server/src/filing_wiring.rs`) tells the Mailbox's filing. A snooze's undo entry goes on the stack in the
-  block that hides its mail (`AttentionBook::snooze`'s `SnoozeUndo`), so both land or neither; a mute's goes through
-  the `Undo` port (`mm_store::attention::UndoStack`), and the Mailbox's `mm_mailbox::undo::Undo` is handed `SnoozeReverser` and
+  block that hides its mail (`AttentionBook::snooze`'s `SnoozeUndo`), and a mute's in the block that mutes
+  (`AttentionBook::mute`'s `MuteUndo`), so both land or neither, and the Mailbox's `mm_mailbox::undo::Undo` is handed `SnoozeReverser` and
   `MuteReverser`, which call `Snoozing::reverse` and `Muting::reverse`. `mm_kernel::verdict` is a different module,
   what a verdict asks of you. The crate depends on `mm-kernel` and `serde_json` alone.
 - `mm-calendar` is the sixth: invites, recurring series, Today & next and RSVP replies. Its rules are `invite` (what the

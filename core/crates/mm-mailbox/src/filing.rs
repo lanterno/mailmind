@@ -1,8 +1,10 @@
-//! Filing a message as a person asks, through the one command path (`MailCommands`), and what each outcome answers. A
-//! message that has gone is NotFound, and one the server wouldn't take a Conflict in the words for it: either way it is
-//! where it was. The tray's Retry and Discard of what is waiting are here too.
+//! Filing, moving and marking mail as a person asks, through the one command path (`MailCommands`), and what each
+//! outcome answers. Mail is named by the rows it is asked of (`RowName`), one or many, each standing for a message or
+//! for the whole of a conversation in its folder. A change of which nothing is there any more is NotFound, and one a
+//! server won't have is told as an event: either way the mail is as it was. The tray's Retry and Discard of what is
+//! waiting are here too.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,10 +12,11 @@ use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 use mm_kernel::events::Topic;
 use mm_kernel::log::{self, Field};
 use mm_kernel::seams::{Clock, Moment};
+use mm_kernel::{MessageCopy, RowName};
 use serde_json::{Value, json};
 
 use crate::command::{Accepted, Outcome};
-use crate::command_ports::{self, Tokens, Tx};
+use crate::command_ports::{self, Tx};
 use crate::commands::{MailCommands, Told, Withdrawn};
 use crate::folders::Folders;
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
@@ -26,115 +29,116 @@ use crate::undo;
 const TAG: &str = "do";
 /// What a message gone from where the request saw it is told.
 pub const GONE: &str = "not found";
-/// Rows one request may file: the page sends more as more requests, under one undo group.
-pub const BULK_MAX: usize = 500;
-/// The filing verbs a marked row may take.
-pub const FILING_VERBS: [&str; 3] = ["archive", "trash", "junk"];
-/// The status of a move a person was answered for once it was accepted, its try still to come.
-pub const ACCEPTED: &str = "accepted";
-/// The flags a request may set: \Deleted, \Draft and \Answered are the app's to set, never a request's.
-pub const FLAG_NAMES: [&str; 2] = ["flagged", "seen"];
 
-/// A copy of a message as a request names it: its key, its folder, and its uid there where given.
-pub type NamedCopy = (i64, String, Option<i64>);
+/// What became of one message a change was asked of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Went {
+    /// Its server holds the change.
+    Landed,
+    /// The change is accepted and its try still to come, after the answer (`Filing::try_accepted`): what becomes of it
+    /// is told as events.
+    Accepted,
+    /// The worker has it: its server can't be reached, or its account's gate stayed held.
+    Queued,
+    /// An Undo or a Discard took it back first.
+    Cancelled,
+    /// It won't happen (`Outcome::wont_happen`): the message is where it was, its marks as they were.
+    Refused,
+    /// There is no such message to change: it has gone, or is on its way out already.
+    Gone,
+}
 
-/// What each verb's filing is called once done.
-fn filed(kind: &str) -> &'static str {
-    match kind {
-        "trash" => "trashed",
-        "archive" => "archived",
-        "junk" => "junked",
-        _ => "moved",
+/// One message filed, moved or marked: what became of it, and whether an Undo can take it back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct One {
+    went: Went,
+    undoable: bool,
+}
+
+impl One {
+    fn never(went: Went) -> One {
+        One { went, undoable: false }
+    }
+
+    /// Whether the change was taken: it holds, or is on its way.
+    fn taken(self) -> bool {
+        !matches!(self.went, Went::Refused | Went::Gone)
     }
 }
 
-/// Whether an answer `file_untold` gave says its move landed within the request, as it does in its verb's word.
-pub fn went(said: &Value) -> bool {
-    said.get("msg")
-        .and_then(Value::as_str)
-        .is_some_and(|m| ["trash", "archive", "junk", "move"].map(filed).contains(&m))
+/// What became of the rows a person acted on, each standing for one message or for its conversation's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Filed {
+    /// Each message taken, by the copy it was. A change the worker has counts, as it does when it is the only one.
+    pub taken: Vec<MessageCopy>,
+    /// How many of their messages weren't: each is as it was.
+    pub failed: usize,
+    /// Of those taken, how many the worker has.
+    pub queued: usize,
+    pub undoable: bool,
+    /// How many rows had none of their messages taken, or whose copy has gone; and whether any had only some.
+    pub rows_failed: usize,
+    pub partial: bool,
 }
 
-/// What a person is told of a move of `kind` that won't happen: the verb's own words, else the plain ones.
-pub fn refusal(kind: &str, outcome: Outcome) -> &'static str {
-    match (kind, outcome) {
-        ("archive", Outcome::NoFolder) => "no archive folder on this account",
-        ("junk", Outcome::NoFolder) => "no junk folder on this account",
-        ("archive", _) => "the server refused the archive",
-        _ => "the server refused the move",
+/// Rows accepted: each message with its acceptance, in order and once each; the messages each row stands for, none
+/// where its copy has gone; and every message's name.
+#[derive(Debug, Default)]
+struct AcceptedRows {
+    messages: Vec<(i64, Option<Accepted>)>,
+    rows: Vec<Option<Vec<i64>>>,
+    names: BTreeMap<i64, MessageCopy>,
+}
+
+impl AcceptedRows {
+    /// How the rows went, by what each message came to: one that wasn't taken is as it was, and the rest stay changed.
+    fn came_to(&self, results: &HashMap<i64, One>) -> Filed {
+        let of = |pk: &i64| results.get(pk).copied().filter(|one| one.taken());
+        let taken: Vec<(i64, One)> = self.messages.iter().filter_map(|(pk, _)| Some((*pk, of(pk)?))).collect();
+        let (mut rows_failed, mut partial) = (0, false);
+        for row in &self.rows {
+            match row.as_ref().map(|pks| (pks.len(), pks.iter().filter(|pk| of(pk).is_some()).count())) {
+                // A row that asks nothing of its messages is as it was asked to be.
+                Some((0, _)) => {}
+                Some((asked, went)) if went > 0 => partial |= went < asked,
+                _ => rows_failed += 1,
+            }
+        }
+        Filed {
+            failed: self.messages.len() - taken.len(),
+            queued: taken.iter().filter(|(_, one)| one.went == Went::Queued).count(),
+            undoable: taken.iter().any(|(_, one)| one.undoable),
+            taken: taken.iter().filter_map(|(pk, _)| self.names.get(pk).cloned()).collect(),
+            rows_failed,
+            partial,
+        }
+    }
+
+    /// What the person is answered of a change of `kind` once it is accepted, and the tries to come after: NotFound
+    /// where nothing of any row is there.
+    fn answered(self, kind: &str) -> Result<(Filed, Accepting), Failure> {
+        let filed = self.came_to(&self.messages.iter().map(|(pk, one)| (*pk, once_accepted(one.as_ref()))).collect());
+        if filed.rows_failed == self.rows.len() {
+            return Err(Problem::not_found(GONE).into());
+        }
+        Ok((filed, Accepting { kind: kind.to_owned(), accepted: self.messages }))
     }
 }
 
-/// What one message of many came to: its answer, or what it raised.
-type Said = Result<Value, Problem>;
-
-/// What the person hears of many moves: one the server refused went back alone, and the rest stay filed, named by
-/// their key, folder and uid as they were. With none filed, what the first raised, or NotFound with none to file. A
-/// move the worker has, queued or waiting on its account's gate, counts as queued, as it does when it is the only one.
-/// A move answered for once accepted, its try to come, counts as filed.
-pub fn of_many(
-    accepted: &[(i64, Option<Accepted>)],
-    results: &HashMap<i64, Said>,
-    names: &std::collections::BTreeMap<i64, (i64, String, i64)>,
-) -> Result<Value, Problem> {
-    let filed: Vec<(i64, &Value)> =
-        accepted.iter().filter_map(|(p, _)| results.get(p).and_then(|r| r.as_ref().ok()).map(|v| (*p, v))).collect();
-    if filed.is_empty() {
-        let first = accepted.iter().find_map(|(p, _)| results.get(p).and_then(|r| r.as_ref().err()));
-        return Err(first.cloned().unwrap_or_else(|| Problem::not_found(GONE)));
+/// What a change comes to once it is accepted, its try still to come (`Filing::try_accepted`): a resubmit of a request
+/// already accepted, or one whose claim another try has, is the worker's.
+fn once_accepted(accepted: Option<&Accepted>) -> One {
+    match accepted {
+        None => One::never(Went::Gone),
+        Some(accepted) if !accepted.created || accepted.claimed.is_none() => One::never(Went::Queued),
+        Some(accepted) => One { went: Went::Accepted, undoable: accepted.reversal.is_some() },
     }
-    let queued = filed
-        .iter()
-        .filter(|(_, said)| matches!(said.get("status").and_then(Value::as_str), Some("queued" | "waiting")))
-        .count();
-    let named: Vec<Value> = filed
-        .iter()
-        .filter_map(|(p, _)| names.get(p))
-        .map(|(key, folder, uid)| json!({"key": key, "folder": folder, "uid": uid}))
-        .collect();
-    let undoable = filed.iter().any(|(_, said)| said.get("undoable").is_some_and(crate::command::truthy));
-    Ok(json!({"ok": true, "msg": if queued > 0 { "queued" } else { "filed" }, "filed": named, "count": filed.len(),
-              "failed": accepted.len() - filed.len(), "queued": queued, "undoable": undoable}))
 }
 
-/// What each message a person filed answers once it is accepted, before any try (`accepted_answer`).
-fn answers_once_accepted(kind: &str, accepted: &[(i64, Option<Accepted>)]) -> HashMap<i64, Said> {
-    accepted.iter().map(|(pk, one)| (*pk, accepted_answer(kind, one.as_ref()))).collect()
-}
-
-/// What a person hears of one move once it is accepted: the verb's word, as a client says it, with the status
-/// `accepted`: its try is still to come (`Filing::try_accepted`), and what becomes of it is told as events. A resubmit
-/// of a request already accepted, or one whose claim another try has, is `queued`; one with no message to move is
-/// NotFound.
-fn accepted_answer(kind: &str, accepted: Option<&Accepted>) -> Said {
-    let Some(accepted) = accepted else { return Err(Problem::not_found(GONE)) };
-    if !accepted.created || accepted.claimed.is_none() {
-        return Ok(json!({"ok": true, "msg": "queued", "status": "queued", "undoable": false}));
-    }
-    Ok(json!({"ok": true, "msg": filed(kind), "status": ACCEPTED, "undoable": accepted.undoable}))
-}
-
-/// The answer for marked rows: `of_many`'s, with how many rows failed whole and whether any only in part.
-fn rows_said(
-    accepted: &[(i64, Option<Accepted>)],
-    results: &HashMap<i64, Said>,
-    members: &[Vec<i64>],
-    names: &std::collections::BTreeMap<i64, (i64, String, i64)>,
-) -> Result<Value, Problem> {
-    let mut said = of_many(accepted, results, names)?;
-    let (rows_failed, partial) = rows_tally(results, members);
-    said["rows_failed"] = json!(rows_failed);
-    said["partial"] = json!(partial);
-    Ok(said)
-}
-
-/// Marked rows accepted: each message with its acceptance, the messages each row stands for, and their names.
-type AcceptedRows = (Vec<(i64, Option<Accepted>)>, Vec<Vec<i64>>, std::collections::BTreeMap<i64, (i64, String, i64)>);
-
-/// Moves a person was answered for once they were accepted, whose tries are still to come: `Filing::try_accepted`
+/// Changes a person was answered for once they were accepted, whose tries are still to come: `Filing::try_accepted`
 /// runs them once that answer has gone.
 #[derive(Debug)]
-#[must_use = "a move accepted waits for its try, which try_accepted runs"]
+#[must_use = "a change accepted waits for its try, which try_accepted runs"]
 pub struct Accepting {
     kind: String,
     accepted: Vec<(i64, Option<Accepted>)>,
@@ -147,16 +151,6 @@ impl Accepting {
     }
 }
 
-/// How marked rows came out, each standing for members of its own: a row failed if none of its messages was filed,
-/// and is partial if only some were.
-fn rows_tally(results: &HashMap<i64, Said>, members: &[Vec<i64>]) -> (usize, bool) {
-    let each: Vec<usize> =
-        members.iter().map(|pks| pks.iter().filter(|p| results.get(p).is_some_and(Result::is_ok)).count()).collect();
-    let failed = each.iter().filter(|n| **n == 0).count();
-    let partial = each.iter().zip(members).any(|(n, pks)| *n > 0 && *n < pks.len());
-    (failed, partial)
-}
-
 #[derive(Debug)]
 pub struct Filing {
     commands: Arc<MailCommands>,
@@ -166,7 +160,6 @@ pub struct Filing {
     gates: Arc<dyn Gates>,
     clock: Arc<dyn Clock>,
     events: Arc<dyn Events>,
-    tokens: Arc<dyn Tokens>,
     stats: Arc<LiveStats>,
 }
 
@@ -181,7 +174,6 @@ pub struct FilingParts {
     pub gates: Arc<dyn Gates>,
     pub clock: Arc<dyn Clock>,
     pub events: Arc<dyn Events>,
-    pub tokens: Arc<dyn Tokens>,
     /// The counts the page shows, which a change that lands, or is given back, moves.
     pub stats: Arc<LiveStats>,
 }
@@ -191,8 +183,8 @@ impl Filing {
     pub const PENDING_WAIT: Duration = Duration::from_secs(15);
 
     pub fn new(parts: FilingParts) -> Filing {
-        let FilingParts { commands, ingest, syncs, folders, gates, clock, events, tokens, stats } = parts;
-        Filing { commands, ingest, syncs, folders, gates, clock, events, tokens, stats }
+        let FilingParts { commands, ingest, syncs, folders, gates, clock, events, stats } = parts;
+        Filing { commands, ingest, syncs, folders, gates, clock, events, stats }
     }
 
     /// The worker has changes to carry: it starts on them now, and the tray shows them. What another context queued
@@ -203,16 +195,8 @@ impl Filing {
         self.events.publish(MailboxEvent::Page { topic: Topic::Outbox, data: json!({}) });
     }
 
-    /// A queued change reached the server or won't, or a person asked it again or dropped it.
-    pub fn settled(&self) {
-        self.stats.invalidate();
-        self.events.publish(MailboxEvent::Page { topic: Topic::CommandsChanged, data: json!({}) });
-    }
-
-    /// Changes a person asked for landed on their server within the request, so no worker will say so: a client
-    /// reads its lists and counts again, once for the request however many messages it moved, as it does when a
-    /// queued move lands (`settled`).
-    pub fn landed(&self) {
+    /// What the lists hold may have changed: the clients read theirs again, once however many messages it was of.
+    fn lists_changed(&self) {
         self.events.publish(MailboxEvent::Page { topic: Topic::CommandsChanged, data: json!({}) });
     }
 
@@ -224,109 +208,64 @@ impl Filing {
         }
     }
 
-    /// What keeps a move's reversal under `group`, in the block that accepts the move.
-    fn pushing(&self, group: Option<&str>) -> impl Fn(&dyn Tx, &Value) -> Result<(), Fault> + '_ {
-        let group = group.map(str::to_owned);
-        move |tx, entry| undo::push(tx, entry, group.as_deref(), self.clock.now())
-    }
-
-    /// A move accepted and committed: a try at it, what the person hears of it, and whether it landed on its server
-    /// within the request, which no worker will tell a client of. `told` says whether anyone waits for that answer:
+    /// A change accepted and committed: a try at it, and what became of it. `told` says whether anyone waits for that:
     /// with no one waiting, a refusal goes to the tray (`MailCommands::submit_after_answer`).
-    fn submit_move(&self, kind: &str, accepted: Option<&Accepted>, told: Told) -> Result<(Value, bool), Failure> {
-        let Some(accepted) = accepted else { return Err(Problem::not_found(GONE).into()) };
-        if !accepted.created {
-            return Ok((json!({"ok": true, "msg": "queued", "status": "queued", "undoable": false}), false));
+    fn submit_one(&self, accepted: Option<&Accepted>, told: Told) -> Result<One, Fault> {
+        match accepted {
+            None => Ok(One::never(Went::Gone)),
+            Some(accepted) if !accepted.created => Ok(One::never(Went::Queued)),
+            Some(accepted) => Ok(self.became(accepted, self.try_one(accepted, told, Duration::ZERO)?)),
         }
-        let tried = self.try_move(accepted, told, Duration::ZERO)?;
-        self.said_of(kind, accepted, tried)
     }
 
-    /// The try at a move accepted afresh, as `told` says: one after its answer leaves the gate `first` to what its
+    /// The try at a change accepted afresh, as `told` says: one after its answer leaves the gate `first` to what its
     /// asker asks next.
-    fn try_move(&self, accepted: &Accepted, told: Told, first: Duration) -> Result<Outcome, Fault> {
+    fn try_one(&self, accepted: &Accepted, told: Told, first: Duration) -> Result<Outcome, Fault> {
         match told {
             Told::Now => self.commands.submit(accepted),
             Told::Later => self.commands.submit_after_answer(accepted, first),
         }
     }
 
-    /// What `submit_move` says of a try that came to `tried`, and whether it landed.
-    fn said_of(&self, kind: &str, accepted: &Accepted, tried: Outcome) -> Result<(Value, bool), Failure> {
+    /// What became of a change whose try came to `tried`: the counts and the worker hear it here.
+    fn became(&self, accepted: &Accepted, tried: Outcome) -> One {
+        let undoable = accepted.reversal.is_some();
         match tried {
             Outcome::Applied => {
                 self.invalidate();
-                Ok((json!({"ok": true, "msg": filed(kind), "undoable": accepted.undoable}), true))
+                One { went: Went::Landed, undoable }
             }
-            outcome @ (Outcome::Queued | Outcome::Waiting) => {
+            Outcome::Queued | Outcome::Waiting => {
                 self.flags_queued();
-                let said =
-                    json!({"ok": true, "msg": "queued", "status": outcome.name(), "undoable": accepted.undoable});
-                Ok((said, false))
+                One { went: Went::Queued, undoable }
             }
-            Outcome::Cancelled => Ok((json!({"ok": true, "msg": "cancelled", "undoable": false}), false)),
-            outcome => {
-                // The message is listed again.
+            Outcome::Cancelled => One::never(Went::Cancelled),
+            Outcome::Refused | Outcome::NoFolder | Outcome::Removed => {
+                // The message is listed again, or its marks are as they were.
                 self.stats.invalidate();
-                Err(Problem::new(Kind::Conflict, refusal(kind, outcome)).into())
+                One::never(Went::Refused)
             }
         }
     }
 
-    /// A move of one message a person asked for, through the command path: what they hear once it is accepted, and
-    /// its try, for `try_accepted` once that answer is on its way.
-    pub fn file(
-        &self,
-        kind: &str,
-        pk: i64,
-        undo_group: Option<&str>,
-        mutation_id: Option<&str>,
-        to: Option<&str>,
-    ) -> Result<(Value, Accepting), Failure> {
-        let push = self.pushing(undo_group);
-        let accepted = self.commands.accept_move(kind, pk, mutation_id, Some(&push), to)?;
-        let said = accepted_answer(kind, accepted.as_ref())?;
-        Ok((said, Accepting { kind: kind.to_owned(), accepted: vec![(pk, accepted)] }))
-    }
-
-    /// The tries at moves a person was answered for once they were accepted (`file` and the rest), with no one
-    /// waiting on them, as filing many is tried: each tells the clients what became of it, a landing as `landed`, a
-    /// wait as the tray's (`flags_queued`) and a refusal as the worker's (`MailboxEvent::Restored`, the tray's
-    /// error). Run it once the answer has gone, on work of its own.
+    /// The tries at changes a person was answered for once they were accepted (`file_rows` and the rest), with no one
+    /// waiting on them: the clients are told what became of them, moves that landed once for them all
+    /// (`lists_changed`), a wait as the tray's (`flags_queued`) and a refusal as the worker's
+    /// (`MailboxEvent::Restored`, the tray's error). A mark that landed is told to no one: who asked for it shows it
+    /// already. Run it once the answer has gone, on work of its own.
     pub fn try_accepted(&self, accepting: Accepting) {
         self.try_each(&accepting.kind, &accepting.accepted, Told::Later);
-    }
-
-    /// A move of one message, telling no client, whose try the caller waits for: what it hears of it, and whether it
-    /// landed within the request. What files many one at a time (a plan, a sender's cleanup) tells once for all.
-    pub fn file_untold(
-        &self,
-        kind: &str,
-        pk: i64,
-        undo_group: Option<&str>,
-        mutation_id: Option<&str>,
-        to: Option<&str>,
-    ) -> Result<(Value, bool), Failure> {
-        let push = self.pushing(undo_group);
-        let accepted = self.commands.accept_move(kind, pk, mutation_id, Some(&push), to)?;
-        self.submit_move(kind, accepted.as_ref(), Told::Now)
     }
 
     /// Trash message `pk` with nothing for Undo to reverse, as blocking its sender does: whether it went or will go.
     /// One that has gone, or that its server wouldn't take, is where it was.
     pub fn trash_now(&self, pk: i64) -> Result<bool, Fault> {
-        let accepted = self.commands.accept_move("trash", pk, None, None, None)?;
-        match self.submit_move("trash", accepted.as_ref(), Told::Now) {
-            Ok((_, landed)) => {
-                if landed {
-                    self.landed();
-                }
-                Ok(true)
-            }
-            Err(Failure::Problem(no)) if matches!(no.kind, Kind::NotFound | Kind::Conflict) => Ok(false),
-            Err(Failure::Problem(_)) => Err(Fault::new("Problem")),
-            Err(Failure::Fault(fault)) => Err(fault),
+        let accepted = self.commands.accept_move("trash", pk)?;
+        let one = self.submit_one(accepted.as_ref(), Told::Now)?;
+        if one.went == Went::Landed {
+            self.lists_changed();
         }
+        Ok(one.taken())
     }
 
     /// Flag changes another program asked for (`mm_server::mcp_marks`), left to the worker: what the lists show of
@@ -335,7 +274,7 @@ impl Filing {
         self.commands.queue_flags(changes)?;
         self.invalidate();
         self.flags_queued();
-        self.landed();
+        self.lists_changed();
         Ok(())
     }
 
@@ -353,60 +292,40 @@ impl Filing {
         }
         self.invalidate();
         self.flags_queued();
-        self.landed();
+        self.lists_changed();
         Ok(accepted)
     }
 
-    /// A flag change, through the command path: what the person hears of it.
-    pub fn set_flags(&self, pk: i64, flags: &[(&str, bool)], mutation_id: Option<&str>) -> Result<Value, Failure> {
-        let Some(accepted) = self.commands.accept_flags(pk, flags, mutation_id)? else {
-            return Err(Problem::not_found(GONE).into());
-        };
-        if !accepted.created {
-            return Ok(json!({"ok": true, "msg": "queued", "status": "queued", "undoable": false}));
-        }
-        match self.commands.submit(&accepted)? {
-            Outcome::Applied => {
-                self.invalidate();
-                Ok(json!({"ok": true, "msg": "ok", "undoable": false}))
+    /// Set `flag` on the rows, or take it off, so that each reads as asked: the answer once every message's change is
+    /// accepted, which its lists show from then on, and their tries, for `try_accepted`. A conversation's row reads as
+    /// read when none of it is unread, and as starred when any of it is: so marking one read, or taking its star off,
+    /// takes each message of it in its folder that stands in the way, and the other way round the row's own message
+    /// alone, or where that has gone the latest the conversation has there.
+    pub fn flag_rows(&self, flag: &str, on: bool, rows: &[RowName]) -> Result<(Filed, Accepting), Failure> {
+        let every = on == (flag == "seen");
+        let asks = |tx: &dyn Tx, row: &RowName| {
+            let Some(pks) = Self::stands_for(tx, row)? else { return Ok(None) };
+            if row.conversation.is_none() {
+                return Ok(Some(pks));
             }
-            outcome @ (Outcome::Queued | Outcome::Waiting) => {
-                self.flags_queued();
-                Ok(json!({"ok": true, "msg": "queued", "status": outcome.name(), "undoable": false}))
+            if !every {
+                let own = Self::copy_named(tx, row)?.filter(|own| pks.contains(own)).or(pks.first().copied());
+                return Ok(Some(own.into_iter().collect()));
             }
-            Outcome::Cancelled => Ok(json!({"ok": true, "msg": "cancelled", "undoable": false})),
-            _ => Err(Problem::new(Kind::Conflict, "the server refused the flag change").into()),
-        }
-    }
-
-    /// The message a move to a picked folder names and where it goes, as (its account, the folder), once it's a
-    /// folder the message's own account may file into. Reads and lets go, and may ask the server what folders it has.
-    fn picked_folder(&self, pk: i64, to: &str) -> Result<String, Failure> {
-        if to.is_empty() {
-            return Err(Problem::bad_request().into());
-        }
-        let Some(row) = command_ports::read(self.commands.store(), |tx| tx.message(pk))? else {
-            return Err(Problem::not_found(GONE).into());
+            let mut asked = Vec::new();
+            for pk in pks {
+                if tx.message(pk)?.is_some_and(|m| m.holds(flag) != on) {
+                    asked.push(pk);
+                }
+            }
+            Ok(Some(asked))
         };
-        if row.folder == to {
-            return Err(Problem::refused("it's in that folder already").into());
-        }
-        self.folders.ensure_takes_filing(&row.account, to)?;
-        Ok(row.account)
-    }
-
-    /// Move one message to a folder of its account's that a person picked, as `file` does.
-    pub fn move_to(
-        &self,
-        pk: i64,
-        to: &str,
-        undo_group: Option<&str>,
-        mutation_id: Option<&str>,
-    ) -> Result<(Value, Accepting), Failure> {
-        let account = self.picked_folder(pk, to)?;
-        let filed = self.file("move", pk, undo_group, mutation_id, Some(to))?;
-        self.folders.touched(&account, to)?;
-        Ok(filed)
+        let accepted = command_ports::write(self.commands.store(), |tx| {
+            Self::accept_rows(tx, rows, asks, |pk| self.commands.accept_flags_within(tx, pk, &[(flag, on)]))
+        })?;
+        // Its lists show it from now on, and the counts with them.
+        self.stats.invalidate();
+        accepted.answered("flag")
     }
 
     /// The messages a conversation's row stands for: its thread in its folder. One without a thread id is a
@@ -419,88 +338,58 @@ impl Filing {
         Ok(vec![pk])
     }
 
-    /// Archive, trash or move a whole conversation: every message sharing the anchor's thread in the anchor's folder.
-    /// One transaction accepts them all under one undo group, so they leave the lists together and a single Undo
-    /// restores them. The answer is once they are accepted; then each is tried on its own (`try_accepted`).
-    pub fn file_thread(
-        &self,
-        kind: &str,
-        pk: i64,
-        to: Option<&str>,
-        undo_group: Option<&str>,
-        mutation_id: Option<&str>,
-    ) -> Result<(Value, Accepting), Failure> {
-        let account = match to {
-            Some(to) => Some(self.picked_folder(pk, to)?),
-            None => None,
-        };
-        let group = match undo_group {
-            Some(g) if !g.is_empty() => g.to_owned(),
-            _ => format!("thread:{}", self.tokens.hex(6)),
-        };
-        let push = self.pushing(Some(&group));
-        let (accepted, names) = command_ports::write(self.commands.store(), |tx| {
-            let pks = Self::conversation_of(tx, pk)?;
-            let names = tx.names_of(&pks)?;
-            let mut accepted = Vec::new();
-            for p in pks {
-                accepted.push((p, self.commands.accept_move_within(tx, kind, p, mutation_id, Some(&push), to)?));
+    /// The message a row's own copy is, where that copy is still there.
+    fn copy_named(tx: &dyn Tx, RowName { copy, .. }: &RowName) -> Result<Option<i64>, Fault> {
+        tx.copy_pk(copy.key.0, &copy.folder, Some(copy.uid))
+    }
+
+    /// The messages a row stands for: its copy's, or where it stands for a conversation those the conversation has in
+    /// the copy's folder, the latest first. The conversation is the one the copy is in now, since arriving mail may
+    /// have joined it to another; where the copy has gone, the one the row names. None where nothing is there any more.
+    fn stands_for(tx: &dyn Tx, row: &RowName) -> Result<Option<Vec<i64>>, Fault> {
+        let pks = match (Self::copy_named(tx, row)?, &row.conversation) {
+            (Some(pk), None) => vec![pk],
+            (Some(pk), Some(_)) => Self::conversation_of(tx, pk)?,
+            (None, Some(named)) if !named.thread_id.trim().is_empty() => {
+                tx.thread_pks_in(&named.account, &row.copy.folder, &named.thread_id)?
             }
-            Ok((accepted, names))
-        })?;
-        let said = of_many(&accepted, &answers_once_accepted(kind, &accepted), &names)?;
-        if let (Some(account), Some(to)) = (account, to) {
-            self.folders.touched(&account, to)?;
-        }
-        Ok((said, Accepting { kind: kind.to_owned(), accepted }))
+            (None, _) => Vec::new(),
+        };
+        Ok(Some(pks).filter(|pks| !pks.is_empty()))
     }
 
-    /// The messages a marked row stands for, none if its copy has gone.
-    fn row_members(tx: &dyn Tx, named: &NamedCopy, whole: bool) -> Result<Vec<i64>, Fault> {
-        let Some(pk) = tx.copy_pk(named.0, &named.1, named.2)? else { return Ok(Vec::new()) };
-        if whole { Self::conversation_of(tx, pk) } else { Ok(vec![pk]) }
-    }
-
-    /// Archive, trash or junk the marked rows a person marked as one: the answer once they are accepted, and their
-    /// tries, for `try_accepted`. A row counts as failed if none of its messages could be, and is `partial` if some
+    /// Archive, trash or junk the rows as one, under one undo group: the answer once they are accepted, and their
+    /// tries, for `try_accepted`. A row counts as failed if none of its messages could be, and as partial if only some
     /// were.
-    pub fn file_many(
-        &self,
-        verb: &str,
-        rows: &[(NamedCopy, bool)],
-        undo_group: Option<&str>,
-        mutation_id: Option<&str>,
-    ) -> Result<(Value, Accepting), Failure> {
-        self.file_rows(verb, rows, undo_group, mutation_id, None)
+    pub fn file_rows(&self, verb: &str, rows: &[RowName], undo_group: &str) -> Result<(Filed, Accepting), Failure> {
+        self.accept_moves(verb, rows, undo_group, None, None)?.answered(verb)
     }
 
-    /// File the rows as one as `file_many` does, but the caller waits for their tries (Tidy's run, a sender's
-    /// cleanup): a row counts as failed if none of its messages was filed, which a refusal counts in.
-    pub fn file_many_now(
+    /// File the rows as `file_rows` does, but the caller waits for their tries (Tidy's run, a sender's cleanup), as
+    /// long as they take about as long as one: what a server refused counts with what wasn't there, and nothing filed
+    /// is an answer too. `request` names the moves, for who finds them by it again.
+    pub fn file_rows_now(
         &self,
         verb: &str,
-        rows: &[(NamedCopy, bool)],
-        undo_group: Option<&str>,
-        mutation_id: Option<&str>,
-    ) -> Result<Value, Failure> {
-        let (accepted, members, names) = self.accept_rows(verb, rows, undo_group, mutation_id, None)?;
-        let results = self.try_each(verb, &accepted, Told::Now);
-        Ok(rows_said(&accepted, &results, &members, &names)?)
+        rows: &[RowName],
+        undo_group: &str,
+        request: Option<&str>,
+    ) -> Result<Filed, Fault> {
+        let accepted = self.accept_moves(verb, rows, undo_group, request, None)?;
+        Ok(accepted.came_to(&self.try_each(verb, &accepted.messages, Told::Now)))
     }
 
-    /// Move the marked rows to a folder a person picked, as `file_many` files them. A folder is one account's, so
-    /// rows of two accounts are refused whole, before any leaves a list.
-    pub fn move_many(
-        &self,
-        to: &str,
-        rows: &[(NamedCopy, bool)],
-        undo_group: Option<&str>,
-        mutation_id: Option<&str>,
-    ) -> Result<(Value, Accepting), Failure> {
+    /// Move the rows to a folder a person picked, as `file_rows` files them. A folder is one account's, so rows of two
+    /// accounts are refused whole, before any leaves a list.
+    pub fn move_rows(&self, to: &str, rows: &[RowName], undo_group: &str) -> Result<(Filed, Accepting), Failure> {
         let accounts: HashSet<String> = command_ports::read(self.commands.store(), |tx| {
             let mut accounts = HashSet::new();
-            for ((key, folder, uid), _) in rows {
-                if let Some(pk) = tx.copy_pk(*key, folder, *uid)? {
+            for row in rows {
+                let one = match Self::copy_named(tx, row)? {
+                    Some(pk) => Some(pk),
+                    None => Self::stands_for(tx, row)?.and_then(|pks| pks.first().copied()),
+                };
+                if let Some(pk) = one {
                     accounts.extend(tx.message(pk)?.map(|m| m.account));
                 }
             }
@@ -515,66 +404,67 @@ impl Filing {
         if to.is_empty() {
             return Err(Problem::bad_request().into());
         }
+        if rows.iter().all(|row| row.copy.folder == to) {
+            return Err(Problem::refused("it's in that folder already").into());
+        }
         let account = accounts.into_iter().next().unwrap_or_default();
         self.folders.ensure_takes_filing(&account, to)?;
-        let filed = self.file_rows("move", rows, undo_group, mutation_id, Some(to))?;
+        let filed = self.accept_moves("move", rows, undo_group, None, Some(to))?.answered("move")?;
         self.folders.touched(&account, to)?;
         Ok(filed)
     }
 
-    fn file_rows(
+    /// The rows' messages, each move accepted in one transaction, and what takes them back put on the undo stack in it,
+    /// under one group.
+    fn accept_moves(
         &self,
         verb: &str,
-        rows: &[(NamedCopy, bool)],
-        undo_group: Option<&str>,
-        mutation_id: Option<&str>,
-        to: Option<&str>,
-    ) -> Result<(Value, Accepting), Failure> {
-        let (accepted, members, names) = self.accept_rows(verb, rows, undo_group, mutation_id, to)?;
-        let said = rows_said(&accepted, &answers_once_accepted(verb, &accepted), &members, &names)?;
-        Ok((said, Accepting { kind: verb.to_owned(), accepted }))
-    }
-
-    /// The marked rows' messages, each accepted under one undo group in one transaction: each with its acceptance,
-    /// the messages each row stands for, and their names.
-    fn accept_rows(
-        &self,
-        verb: &str,
-        rows: &[(NamedCopy, bool)],
-        undo_group: Option<&str>,
-        mutation_id: Option<&str>,
+        rows: &[RowName],
+        undo_group: &str,
+        request: Option<&str>,
         to: Option<&str>,
     ) -> Result<AcceptedRows, Fault> {
-        let group = match undo_group {
-            Some(g) if !g.is_empty() => g.to_owned(),
-            _ => format!("bulk:{}", self.tokens.hex(6)),
-        };
-        let push = self.pushing(Some(&group));
-        command_ports::write(self.commands.store(), |tx| {
-            // Before any leaves a list.
-            let mut members = Vec::new();
-            for (named, whole) in rows {
-                members.push(Self::row_members(tx, named, *whole)?);
-            }
-            let all: Vec<i64> = members.iter().flatten().copied().collect();
-            let names = tx.names_of(&all)?;
-            let mut taken = HashSet::new();
-            let mut accepted = Vec::new();
-            for p in members.iter().flatten() {
-                // Two rows of one conversation.
-                if taken.insert(*p) {
-                    accepted.push((*p, self.commands.accept_move_within(tx, verb, *p, mutation_id, Some(&push), to)?));
-                }
-            }
-            Ok((accepted, members, names))
-        })
+        let accepted = command_ports::write(self.commands.store(), |tx| {
+            let accepted = Self::accept_rows(tx, rows, Self::stands_for, |pk| {
+                self.commands.accept_move_within(tx, verb, pk, request, to)
+            })?;
+            let back: Vec<Value> =
+                accepted.messages.iter().filter_map(|(_, one)| one.as_ref()?.reversal.clone()).collect();
+            undo::push(tx, &back, undo_group, self.clock.now())?;
+            Ok(accepted)
+        })?;
+        // They have left the lists, and the counts with them.
+        self.stats.invalidate();
+        Ok(accepted)
     }
 
-    /// Moves accepted and committed: a try at each, as filing one message is, on the gate with no transaction open.
+    /// Rows accepted in the caller's block: `asks` says which messages each row asks the change of, none where nothing
+    /// of it is there any more, and all of them are read before `accept` takes the first off a list. Two rows of one
+    /// conversation accept it once.
+    fn accept_rows(
+        tx: &dyn Tx,
+        rows: &[RowName],
+        asks: impl Fn(&dyn Tx, &RowName) -> Result<Option<Vec<i64>>, Fault>,
+        accept: impl Fn(i64) -> Result<Option<Accepted>, Fault>,
+    ) -> Result<AcceptedRows, Fault> {
+        let rows = rows.iter().map(|row| asks(tx, row)).collect::<Result<Vec<_>, Fault>>()?;
+        let all: Vec<i64> = rows.iter().flatten().flatten().copied().collect();
+        let names = tx.names_of(&all)?;
+        let mut seen = HashSet::new();
+        let mut messages = Vec::new();
+        for pk in all {
+            if seen.insert(pk) {
+                messages.push((pk, accept(pk)?));
+            }
+        }
+        Ok(AcceptedRows { messages, rows, names })
+    }
+
+    /// Changes accepted and committed: a try at each, as one message's is, on the gate with no transaction open.
     /// A try takes about as long as one: past FILE_WAIT the rest are left to the worker. Once one finds its verb has
     /// no folder to go to on its account (`Outcome::NoFolder`), the rest of that account's are forgone, since each
     /// would find the same: no server is asked again, and the one refusal is all that is told.
-    fn try_each(&self, kind: &str, accepted: &[(i64, Option<Accepted>)], told: Told) -> HashMap<i64, Said> {
+    fn try_each(&self, kind: &str, accepted: &[(i64, Option<Accepted>)], told: Told) -> HashMap<i64, One> {
         let mut out = HashMap::new();
         // Tries after the answer: the first leaves the gate a moment to what its asker asks next, the next message's
         // body, and the rest follow it.
@@ -584,78 +474,62 @@ impl Filing {
         };
         let wait = i64::try_from((first + MailCommands::FILE_WAIT).as_micros()).unwrap_or(i64::MAX);
         let until = Moment::from_micros(self.clock.now().micros().saturating_add(wait));
-        let (mut left, mut landed) = (false, false);
+        let mut left = Vec::new();
         let mut nowhere: HashSet<String> = HashSet::new();
-        for (i, (p, one)) in accepted.iter().enumerate() {
-            let undoable = one.as_ref().is_some_and(|a| a.undoable);
+        for (i, (pk, one)) in accepted.iter().enumerate() {
             let fresh = one.as_ref().filter(|a| a.created && a.claimed.is_some());
-            let late = i > 0 && one.as_ref().is_some_and(|a| a.created) && self.clock.now() >= until;
-            let said = match (late, one, fresh) {
-                (_, _, Some(one)) if nowhere.contains(&one.account) => self
-                    .commands
-                    .forgo(one)
-                    .map_err(Failure::from)
-                    .and_then(|()| self.said_of(kind, one, Outcome::NoFolder))
-                    .map(|(said, _)| said),
-                (true, Some(one), _) => self.commands.leave_to_worker(one).map_err(Failure::from).map(|status| {
-                    left = true;
-                    json!({"ok": true, "msg": "queued", "status": status.name(), "undoable": undoable})
-                }),
-                (false, _, Some(one)) => {
-                    self.try_move(one, told, std::mem::take(&mut first)).map_err(Failure::from).and_then(|tried| {
-                        if tried == Outcome::NoFolder {
-                            nowhere.insert(one.account.clone());
-                        }
-                        let (said, went) = self.said_of(kind, one, tried)?;
-                        landed |= went;
-                        Ok(said)
-                    })
+            let tried = match fresh {
+                Some(one) if nowhere.contains(&one.account) => {
+                    self.commands.forgo(one).map(|()| self.became(one, Outcome::NoFolder))
                 }
-                _ => self.submit_move(kind, one.as_ref(), told).map(|(said, went)| {
-                    landed |= went;
-                    said
-                }),
-            };
-            let said = match said {
-                Ok(value) => Ok(value),
-                Err(Failure::Problem(no)) if matches!(no.kind, Kind::NotFound | Kind::Conflict) => Err(no),
-                Err(failure) => {
-                    // It's back in the queue; the rest are claimed, and wait on this loop.
-                    let class = match &failure {
-                        Failure::Fault(fault) => fault.class,
-                        Failure::Problem(_) => "Problem",
-                    };
-                    log::warning(TAG, "%(what)s failed", &[(Field::What, kind)], Some(class));
-                    self.flags_queued();
-                    Ok(json!({"ok": true, "status": "queued", "undoable": undoable}))
+                Some(one) if i > 0 && self.clock.now() >= until => {
+                    left.push(one);
+                    Ok(One { went: Went::Queued, undoable: one.reversal.is_some() })
                 }
+                Some(one) => self.try_one(one, told, std::mem::take(&mut first)).map(|tried| {
+                    if tried == Outcome::NoFolder {
+                        nowhere.insert(one.account.clone());
+                    }
+                    self.became(one, tried)
+                }),
+                None => self.submit_one(one.as_ref(), told),
             };
-            out.insert(*p, said);
+            let came_to = tried.unwrap_or_else(|fault| {
+                // It's back in the queue; the rest are claimed, and wait on this loop.
+                log::warning(TAG, "%(what)s failed", &[(Field::What, kind)], Some(fault.class));
+                self.flags_queued();
+                One { went: Went::Queued, undoable: one.as_ref().is_some_and(|a| a.reversal.is_some()) }
+            });
+            out.insert(*pk, came_to);
         }
-        if left {
+        if !left.is_empty() {
+            if let Err(fault) = self.commands.leave_to_worker(&left) {
+                log::warning(TAG, "%(what)s failed", &[(Field::What, kind)], Some(fault.class));
+            }
             self.flags_queued();
         }
         // Once for them all; the worker tells of each it was left.
-        if landed {
-            self.landed();
+        if kind != "flag" && out.values().any(|one| one.went == Went::Landed) {
+            self.lists_changed();
         }
         out
     }
 
     /// The tray's Retry: a change the queue gave up on goes back in.
-    pub fn pending_retry(&self, id: i64) -> Result<Value, Failure> {
+    pub fn pending_retry(&self, id: i64) -> Result<(), Failure> {
         if !self.commands.retry(id)? {
             return Err(Problem::not_found("").into());
         }
         // Due now, which no wait for the next one due says.
         self.commands.kick();
-        self.settled();
-        Ok(json!({"ok": true}))
+        self.stats.invalidate();
+        self.lists_changed();
+        Ok(())
     }
 
     /// The tray's Discard, on the account's gate. A message whose row went when it was queued, or that the server put
     /// back where it was, is read back. A gate that stays held is Busy.
-    pub fn pending_discard(&self, id: i64) -> Result<Value, Failure> {
+    pub fn pending_discard(&self, id: i64) -> Result<(), Failure> {
         let Some(row) = command_ports::read(self.commands.store(), |tx| tx.command(id))? else {
             return Err(Problem::not_found("").into());
         };
@@ -685,7 +559,46 @@ impl Filing {
             Ok(Ok(false)) => return Err(Problem::not_found("").into()),
             Ok(Ok(true)) => {}
         }
-        self.settled();
-        Ok(json!({"ok": true}))
+        self.stats.invalidate();
+        self.lists_changed();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LANDED: One = One { went: Went::Landed, undoable: true };
+    const QUEUED: One = One { went: Went::Queued, undoable: true };
+
+    fn copy(pk: i64) -> MessageCopy {
+        MessageCopy::new(pk * 10, "INBOX", pk * 100)
+    }
+
+    /// Rows standing for these messages, none for a row whose copy has gone, each named for its pk.
+    fn rows(each: &[Option<&[i64]>]) -> AcceptedRows {
+        let rows: Vec<Option<Vec<i64>>> = each.iter().map(|row| row.map(<[i64]>::to_vec)).collect();
+        let messages: Vec<(i64, Option<Accepted>)> = rows.iter().flatten().flatten().map(|pk| (*pk, None)).collect();
+        let names = messages.iter().map(|(pk, _)| (*pk, copy(*pk))).collect();
+        AcceptedRows { messages, rows, names }
+    }
+
+    #[test]
+    fn rows_say_what_was_taken_of_them_and_what_wasnt() {
+        let accepted = rows(&[Some(&[1]), Some(&[2, 3]), Some(&[4]), None]);
+        let refused = One::never(Went::Refused);
+        let filed = accepted.came_to(&HashMap::from([(1, LANDED), (2, QUEUED), (3, refused), (4, refused)]));
+        assert_eq!(filed.taken, [copy(1), copy(2)]);
+        assert_eq!((filed.failed, filed.queued, filed.undoable), (2, 1, true));
+        assert_eq!((filed.rows_failed, filed.partial), (2, true), "one refused whole, one gone, and one taken in part");
+    }
+
+    #[test]
+    fn a_change_asked_of_rows_of_which_nothing_is_there_is_not_found() {
+        let gone = |rows: AcceptedRows| rows.answered("flag").map(|(filed, _)| filed);
+        assert_eq!(gone(rows(&[None, None])), Err(Problem::not_found(GONE).into()));
+        assert_eq!(gone(rows(&[Some(&[1])])), Err(Problem::not_found(GONE).into()), "on its way out already");
+        assert_eq!(gone(rows(&[None, Some(&[])])).map(|filed| filed.rows_failed), Ok(1), "one asks nothing more of it");
     }
 }

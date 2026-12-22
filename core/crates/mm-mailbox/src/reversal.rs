@@ -16,7 +16,7 @@ use crate::ingest::Ingest;
 use crate::ports::FolderSyncs;
 use crate::server_ops::PutBack;
 use crate::session::ServerError;
-use crate::undo::{Reversed, Reverser};
+use crate::undo::Reverser;
 
 const TAG: &str = "undo";
 
@@ -29,10 +29,6 @@ pub struct Reversals {
 
 fn text<'a>(entry: &'a Value, name: &str) -> &'a str {
     entry.get(name).and_then(Value::as_str).unwrap_or_default()
-}
-
-fn done(account: &str, folder: &str, ok: bool) -> Reversed {
-    (ok, Some(account.to_owned()), Some(folder.to_owned()))
 }
 
 impl Reversals {
@@ -98,9 +94,9 @@ impl Reversals {
     /// The entry, reconciled with the command path. A move that hasn't applied (waiting, being tried or given up) is
     /// taken back (`MailCommands::withdraw`) and its message listed again: its row waited, marked, for the move to
     /// settle, so no server is asked, unless a try may have reached one (`begun`), which puts it back there first.
-    /// The answer, or None when a counter-move is still needed; and the entry, with where the move went and what the
-    /// server did on the way.
-    fn settled_with_command(&self, entry: &Value) -> Result<(Option<Reversed>, Value), Fault> {
+    /// Whether it went back, or None when a counter-move is still needed; and the entry, with where the move went and
+    /// what the server did on the way.
+    fn settled_with_command(&self, entry: &Value) -> Result<(Option<bool>, Value), Fault> {
         let mut entry = entry.clone();
         let (account, mid) = (text(&entry, "account").to_owned(), text(&entry, "message_id").to_owned());
         if mid.is_empty() {
@@ -118,7 +114,7 @@ impl Reversals {
                     Ok(withdrawn) => withdrawn,
                     // The server wouldn't put it back: the move still waits, and so does its entry.
                     Err(TryFailed::Server(ServerError::Refused(_))) => {
-                        return Ok((Some(done(&account, &src, false)), entry));
+                        return Ok((Some(false), entry));
                     }
                     Err(TryFailed::Server(error)) => return Err(Fault::new(error.class())),
                     Err(TryFailed::Store(fault)) => return Err(fault),
@@ -128,22 +124,22 @@ impl Reversals {
                 match withdrawn.put_back {
                     Some(PutBack::Returned) => {
                         self.read_back(&account, &src, &mid);
-                        return Ok((Some(done(&account, &src, true)), entry));
+                        return Ok((Some(true), entry));
                     }
                     // Where it went no one here knows.
-                    Some(PutBack::Gone) => return Ok((Some(done(&account, &src, false)), entry)),
+                    Some(PutBack::Gone) => return Ok((Some(false), entry)),
                     Some(PutBack::Stayed) | None => {}
                 }
                 if command_ports::read(store, |tx| tx.copy_in(&account, &src, &mid, true))? {
-                    return Ok((Some(done(&account, &src, true)), entry));
+                    return Ok((Some(true), entry));
                 }
                 if self.read_back(&account, &src, &mid) > 0 {
-                    return Ok((Some(done(&account, &src, true)), entry));
+                    return Ok((Some(true), entry));
                 }
                 if withdrawn.put_back.is_some() || text(&entry, "dest_folder").is_empty() {
                     // The server says it is where it was, or it left by no doing of ours and nothing names where to
                     // look.
-                    return Ok((Some(done(&account, &src, true)), entry));
+                    return Ok((Some(true), entry));
                 }
                 Ok((None, entry))
             }
@@ -161,7 +157,7 @@ impl Reversals {
     }
 
     /// A move back from where it went.
-    fn move_back(&self, entry: &Value) -> Result<Reversed, Fault> {
+    fn move_back(&self, entry: &Value) -> Result<bool, Fault> {
         let (settled, entry) = self.settled_with_command(entry)?;
         if let Some(settled) = settled {
             return Ok(settled);
@@ -174,15 +170,15 @@ impl Reversals {
             .server()
             .move_by_msgid(account, text(&entry, "dest_folder"), src, mid, unseen)
             .map_err(|e| Fault::new(e.class()))?;
-        let Some(uid) = moved else { return Ok(done(account, src, false)) };
+        let Some(uid) = moved else { return Ok(false) };
         self.note_undone(&entry);
         self.read_back(account, src, mid);
         self.forget_left(account, text(&entry, "dest_folder"), mid, uid);
-        Ok(done(account, src, true))
+        Ok(true)
     }
 
     /// Gmail's archive reversed: \Inbox back on it in All Mail.
-    fn gmail_archive(&self, entry: &Value) -> Result<Reversed, Fault> {
+    fn gmail_archive(&self, entry: &Value) -> Result<bool, Fault> {
         let (settled, entry) = self.settled_with_command(entry)?;
         if let Some(settled) = settled {
             return Ok(settled);
@@ -197,12 +193,12 @@ impl Reversals {
         let relabeled =
             server.relabel_by_msgid(account, &all_mail, mid, "\\Inbox").map_err(|e| Fault::new(e.class()))?;
         if !relabeled {
-            return Ok(done(account, "INBOX", false));
+            return Ok(false);
         }
         self.note_undone(&entry);
         // Gmail keeps the original INBOX UID on a relabel: a targeted read, not a watermark sync.
         self.read_back(account, "INBOX", mid);
-        Ok(done(account, "INBOX", true))
+        Ok(true)
     }
 }
 
@@ -213,7 +209,7 @@ impl Reversals {
     /// A sweep's ways back, one account's, at once: on one session each message found in the Trash it went to by its
     /// Message-ID moves back to where it was, then one more session reads them all in. One still where it was, which
     /// the sweep never moved, is back.
-    fn swept_back(&self, entries: &[Value]) -> Result<Vec<Reversed>, Fault> {
+    fn swept_back(&self, entries: &[Value]) -> Result<Vec<bool>, Fault> {
         self.commands.refuse_writes()?;
         // Where each went from and to: (its account, its Trash, where it was).
         let places: Vec<(&str, &str, &str)> = entries
@@ -223,7 +219,7 @@ impl Reversals {
                 src => (text(e, "account"), text(e, "dest_folder"), src),
             })
             .collect();
-        let mut answers: Vec<Reversed> = places.iter().map(|(account, _, src)| done(account, src, false)).collect();
+        let mut went = vec![false; entries.len()];
         let mut asked: Vec<(&str, &str, &str)> = Vec::new();
         for (k, place) in places.iter().enumerate() {
             if asked.contains(place) || text(&entries[k], "message_id").is_empty() {
@@ -238,16 +234,16 @@ impl Reversals {
             let back =
                 self.commands.server().move_back_many(account, trash, to, &mids).map_err(|e| Fault::new(e.class()))?;
             let mut read = Vec::new();
-            for ((j, mid), went) in at.iter().zip(mids).zip(back) {
-                answers[*j].0 = went;
-                if went {
+            for ((j, mid), back) in at.iter().zip(mids).zip(back) {
+                went[*j] = back;
+                if back {
                     read.push(mid);
                 }
             }
             // Read in as each message put back is (`read_back`), on one more session for them all.
             _ = self.read_all_back(account, to, &read);
         }
-        Ok(answers)
+        Ok(went)
     }
 }
 
@@ -256,13 +252,10 @@ impl Reverser for Reversals {
         matches!(kind, "move" | "gmail_archive" | SWEEP_BACK)
     }
 
-    fn reverse(&self, entry: &Value) -> Result<Reversed, Fault> {
+    fn reverse(&self, entry: &Value) -> Result<bool, Fault> {
         match entry.get("kind").and_then(Value::as_str) {
             Some("gmail_archive") => self.gmail_archive(entry),
-            Some(SWEEP_BACK) => {
-                let mut answers = self.swept_back(std::slice::from_ref(entry))?;
-                Ok(answers.pop().unwrap_or((false, None, None)))
-            }
+            Some(SWEEP_BACK) => Ok(self.swept_back(std::slice::from_ref(entry))? == [true]),
             _ => self.move_back(entry),
         }
     }
@@ -271,7 +264,7 @@ impl Reverser for Reversals {
         kind == SWEEP_BACK
     }
 
-    fn reverse_together(&self, entries: &[Value]) -> Result<Vec<Reversed>, Fault> {
+    fn reverse_together(&self, entries: &[Value]) -> Result<Vec<bool>, Fault> {
         if entries.iter().all(|e| e.get("kind").and_then(Value::as_str) == Some(SWEEP_BACK)) {
             self.swept_back(entries)
         } else {

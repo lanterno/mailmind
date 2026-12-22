@@ -3,14 +3,15 @@
 
 use std::sync::Arc;
 
-use mm_kernel::errors::{Failure, Problem, READ_ONLY};
+use mm_kernel::RowName;
+use mm_kernel::errors::{Failure, READ_ONLY};
 use mm_kernel::seams::Clock;
 use serde_json::{Value, json};
 
 use crate::events::AttentionEvent;
 use crate::ports::{Accounts, AttentionBook, Copy, Events, Flags, MuteFound, MuteUndo};
 use crate::snoozing::copy_named;
-use crate::threads::{Named, Threads};
+use crate::threads::{Conversations, Taken, Threads};
 
 fn copy_json(c: &Copy) -> Value {
     json!([c.key, c.folder])
@@ -18,11 +19,11 @@ fn copy_json(c: &Copy) -> Value {
 
 /// The undo entry of a mute: what it marked read, by key and folder, since a pk isn't stable, and one member, which
 /// can say later which thread this has become.
-pub fn undo_entry(account: &str, thread_id: &str, marked: &[Copy], member: Option<&Copy>) -> Value {
+pub fn undo_entry(MuteFound { conversation, unread, member }: &MuteFound) -> Value {
     json!({
-        "kind": "mute", "account": account, "thread_id": thread_id,
-        "unread": marked.iter().map(copy_json).collect::<Vec<_>>(), "label": "Muted",
-        "member": member.map(copy_json),
+        "kind": "mute", "account": conversation.account, "thread_id": conversation.thread_id,
+        "unread": unread.iter().map(copy_json).collect::<Vec<_>>(), "label": "Muted",
+        "member": member.as_ref().map(copy_json),
     })
 }
 
@@ -55,39 +56,33 @@ impl Muting {
         Muting { threads: Threads::new(book.clone(), accounts), book, flags, events, clock, read_only }
     }
 
-    /// `POST /api/mute`: the thread silenced, and its unread mail marked read, here and on its server. A thread muted
+    /// Silence the conversations `rows` are in, their unread mail marked read, here and on its server. One muted
     /// already is left as it is: by then its mail reads as all seen, and an Undo that remembered that would mark
-    /// nothing unread. A read-only process refuses it (`READ_ONLY`), and the thread stays as it was. The mute and the
-    /// undo entry that takes it back are one block of the database (`AttentionBook::mute`): both land, or neither.
-    pub fn mute(&self, named: &Named, undo_group: Option<&str>) -> Result<Value, Failure> {
-        let Some((account, thread_id)) = self.threads.target(named)? else {
-            return Err(Problem::refused("bad mute target").into());
-        };
+    /// nothing unread. A read-only process refuses it (`READ_ONLY`), and they stay as they were. The mute and the undo
+    /// entry that takes it back are one block of the database (`AttentionBook::mute`): both land, or neither.
+    pub fn mute(&self, rows: &[RowName], undo_group: &str) -> Result<Taken, Failure> {
+        let Conversations { found, rows_failed } = self.threads.of(rows)?;
         if self.read_only {
             return Err(READ_ONLY.into());
         }
         let now = self.clock.now();
-        let when = mm_kernel::when::iso(now);
-        let entry = |found: &MuteFound| undo_entry(&account, &thread_id, &found.unread, found.member.as_ref());
-        let undo = MuteUndo { entry: &entry, group: undo_group, now };
-        let Some(found) = self.book.mute(&account, &thread_id, &when, &undo)? else {
-            return Ok(json!({"ok": true, "thread_id": thread_id}));
-        };
-        self.events.publish(AttentionEvent::ThreadMuted { account, thread_id: thread_id.clone() });
-        if !found.unread.is_empty() {
+        let undo = MuteUndo { entry: &undo_entry, group: undo_group, now };
+        let muted = self.book.mute(&found, &mm_kernel::when::iso(now), &undo)?;
+        if !muted.is_empty() {
+            self.events.publish(AttentionEvent::MutesChanged);
+        }
+        if muted.iter().any(|it| !it.unread.is_empty()) {
             self.flags.flags_queued();
         }
-        Ok(json!({"ok": true, "thread_id": thread_id}))
+        Ok(Taken { count: found.len(), rows_failed, undoable: !muted.is_empty() })
     }
 
-    /// `POST /api/unmute`.
-    pub fn unmute(&self, named: &Named) -> Result<Value, Failure> {
-        let Some((account, thread_id)) = self.threads.target(named)? else {
-            return Err(Problem::refused("bad mute target").into());
-        };
-        self.book.unmute(&account, &thread_id)?;
-        self.events.publish(AttentionEvent::ThreadUnmuted { account, thread_id: thread_id.clone() });
-        Ok(json!({"ok": true, "thread_id": thread_id}))
+    /// Let the conversations `rows` are in speak again.
+    pub fn unmute(&self, rows: &[RowName]) -> Result<Taken, Failure> {
+        let Conversations { found, rows_failed } = self.threads.of(rows)?;
+        self.book.unmute(&found)?;
+        self.events.publish(AttentionEvent::MutesChanged);
+        Ok(Taken { count: found.len(), rows_failed, undoable: false })
     }
 
     /// Undo of a mute: unmuted, the thread the entry names and the one its member is in now, and unread again what

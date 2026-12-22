@@ -86,26 +86,23 @@ impl mm_accounts::ports::AccountEvents for AccountsHeard {
 impl mm_attention::ports::Events for Heard {
     fn publish(&self, event: AttentionEvent) {
         match event {
-            AttentionEvent::SnoozeSet { .. } | AttentionEvent::SnoozeLifted { .. } => self.stats.invalidate(),
+            // Mail left the lists, or came back to them, as when it is filed.
+            AttentionEvent::SnoozesChanged => {
+                self.stats.invalidate();
+                self.hub.publish(Topic::CommandsChanged, json!({}));
+            }
             // Snoozed mail pops back into an open inbox.
             AttentionEvent::SnoozeWoke { count, accounts } => {
                 self.stats.invalidate();
                 self.hub.publish(Topic::SnoozeWake, json!({"count": count, "accounts": accounts}));
             }
-            AttentionEvent::ThreadMuted { account, .. } | AttentionEvent::ThreadUnmuted { account, .. } => {
+            AttentionEvent::MutesChanged => {
                 self.stats.invalidate();
-                self.hub.publish(Topic::Mute, json!({"account": account}));
+                self.hub.publish(Topic::Mute, json!({}));
             }
-            AttentionEvent::FollowUpsChanged { count } => {
+            AttentionEvent::FollowUpsChanged => {
                 self.stats.invalidate();
-                self.hub.publish(Topic::Followup, json!({"count": count}));
-            }
-            AttentionEvent::FollowUpDismissed { account, .. } => {
-                self.stats.invalidate();
-                self.hub.publish(Topic::Followup, json!({"account": account}));
-            }
-            AttentionEvent::ReplyLaterChanged { account, .. } => {
-                self.hub.publish(Topic::Followup, json!({"account": account}));
+                self.hub.publish(Topic::Followup, json!({}));
             }
             AttentionEvent::TasksChanged => self.hub.publish(Topic::TasksChanged, json!({})),
         }

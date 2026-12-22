@@ -1,18 +1,14 @@
-//! The contract as JSON lines, for the carriers that cross a process or a thread: the browser's worker, the
-//! desktop shell's channel and the daemon's socket. One `Dispatcher` serves one connection.
+//! The contract as JSON lines, for a `Session` a shell reaches across a process or a thread: the browser's worker, the
+//! desktop shell's window and the daemon's socket. Each line a shell sends is a request, and the line that answers it
+//! names its id back.
 //!
-//! A request carries an id, and its reply names the id back. A view's batches arrive at any time after the
-//! reply that opened it.
-
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+//! What it carries is a store alone, so a list is all it answers: no command, and no change to a list to hear.
 
 use mm_kernel::Refusal;
 use serde::{Deserialize, Serialize};
 
-use crate::list::{ListQuery, ListView, ViewBatch, ViewObserver};
-use crate::{Session, lock};
+use crate::list::{CloseView, OpenList, OpenedList, ShowRows, ViewAnswer};
+use crate::session::Session;
 
 /// One request from a shell.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,112 +23,54 @@ pub struct Request {
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum Call {
-    OpenList { query: ListQuery },
-    SetVisible { view: u32, first: u32, count: u32 },
-    CloseView { view: u32 },
+    OpenList(OpenList),
+    ShowRows(ShowRows),
+    CloseView(CloseView),
 }
 
-/// Everything the core sends a shell.
+/// The answer to the request of the same id.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-pub enum Outgoing {
-    Reply { id: u32, outcome: Outcome },
-    Refused { id: u32, refusal: Refusal },
-    Batch { view: u32, batch: ViewBatch },
-    ViewRefused { view: u32, refusal: Refusal },
+pub struct Reply {
+    pub id: u32,
+    #[serde(flatten)]
+    pub outcome: Outcome,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum Outcome {
-    Opened { view: u32, total: u32 },
-    Done,
+    Opened(OpenedList),
+    Served(ViewAnswer),
+    Closed,
+    Refused { refusal: Refusal },
 }
 
-/// Where a dispatcher's messages go: a socket, a worker's `postMessage`, a channel.
-pub type Sink = Arc<dyn Fn(Outgoing) + Send + Sync>;
-
-/// Serves one connection: turns requests into calls on the session, and views' answers into messages.
-pub struct Dispatcher {
-    session: Session,
-    views: Mutex<HashMap<u32, Arc<ListView>>>,
-    next_view: AtomicU32,
-    sink: Sink,
-}
-
-impl std::fmt::Debug for Dispatcher {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Dispatcher").finish_non_exhaustive()
-    }
-}
-
-impl Dispatcher {
-    pub fn new(session: Session, sink: Sink) -> Dispatcher {
-        Dispatcher { session, views: Mutex::new(HashMap::new()), next_view: AtomicU32::new(1), sink }
-    }
-
-    /// Serve one line of JSON. A line that is not a request is refused under its id, or 0 if it has none.
-    pub fn handle_line(&self, line: &str) {
-        match serde_json::from_str::<Request>(line) {
-            Ok(request) => self.handle(request),
-            Err(e) => {
-                let id = serde_json::from_str::<serde_json::Value>(line)
-                    .ok()
-                    .and_then(|v| v.get("id")?.as_u64())
-                    .and_then(|id| u32::try_from(id).ok())
-                    .unwrap_or(0);
-                // The input is not echoed: it may hold what a person typed.
-                let detail = format!("not a request this core knows (line {}, column {})", e.line(), e.column());
-                (self.sink)(Outgoing::Refused { id, refusal: Refusal::invalid(detail) });
-            }
+/// The line that answers `line`. One that is not a request is refused under its id, or 0 if it has none.
+pub fn answer_line(session: &Session, line: &str) -> String {
+    let reply = match serde_json::from_str::<Request>(line) {
+        Ok(request) => answer(session, request),
+        Err(e) => {
+            let id = serde_json::from_str::<serde_json::Value>(line)
+                .ok()
+                .and_then(|v| v.get("id")?.as_u64())
+                .and_then(|id| u32::try_from(id).ok())
+                .unwrap_or(0);
+            // The input is not echoed: it may hold what a person typed.
+            let detail = format!("not a request this core knows (line {}, column {})", e.line(), e.column());
+            Reply { id, outcome: Outcome::Refused { refusal: Refusal::invalid(detail) } }
         }
-    }
-
-    pub fn handle(&self, request: Request) {
-        let id = request.id;
-        let message = match self.call(request.call) {
-            Ok(outcome) => Outgoing::Reply { id, outcome },
-            Err(refusal) => Outgoing::Refused { id, refusal },
-        };
-        (self.sink)(message);
-    }
-
-    fn call(&self, call: Call) -> Result<Outcome, Refusal> {
-        match call {
-            Call::OpenList { query } => {
-                let view = self.next_view.fetch_add(1, Ordering::Relaxed);
-                let observer = Arc::new(WireObserver { view, sink: Arc::clone(&self.sink) });
-                let list = self.session.open_list(query, observer)?;
-                let total = list.total();
-                lock(&self.views).insert(view, list);
-                Ok(Outcome::Opened { view, total })
-            }
-            Call::SetVisible { view, first, count } => {
-                let list = lock(&self.views).get(&view).cloned().ok_or_else(|| Refusal::not_found("this view"))?;
-                list.set_visible(first, count);
-                Ok(Outcome::Done)
-            }
-            Call::CloseView { view } => {
-                lock(&self.views).remove(&view).ok_or_else(|| Refusal::not_found("this view"))?;
-                Ok(Outcome::Done)
-            }
-        }
-    }
+    };
+    // A reply is numbers, text and lists of them, which JSON always holds.
+    serde_json::to_string(&reply).unwrap_or_default()
 }
 
-struct WireObserver {
-    view: u32,
-    sink: Sink,
-}
-
-impl ViewObserver for WireObserver {
-    fn on_batch(&self, batch: ViewBatch) {
-        (self.sink)(Outgoing::Batch { view: self.view, batch });
-    }
-
-    fn on_refusal(&self, refusal: Refusal) {
-        (self.sink)(Outgoing::ViewRefused { view: self.view, refusal });
-    }
+fn answer(session: &Session, Request { id, call }: Request) -> Reply {
+    let answered = match call {
+        Call::OpenList(asked) => session.open_list(asked).map(Outcome::Opened),
+        Call::ShowRows(asked) => session.show_rows(asked).map(Outcome::Served),
+        Call::CloseView(asked) => session.close_view(asked).map(|()| Outcome::Closed),
+    };
+    Reply { id, outcome: answered.unwrap_or_else(|refusal| Outcome::Refused { refusal }) }
 }

@@ -1,10 +1,8 @@
 //! What the AI's verdict on a message asks of you. Each question has its one answer here: the lists and the routes
-//! ask these, and the page reads what they say instead of working it out.
+//! ask these, and a shell reads what they say instead of working it out.
 //!
 //! A verdict is the importance (1 to 5), the category and the next step the AI wrote. A message with no verdict yet
 //! has none of them, and asks nothing of you.
-
-use serde_json::{Map, Value};
 
 pub const ACTION_NEEDED: &str = "action-needed";
 
@@ -13,7 +11,7 @@ fn has_step(action: Option<&str>) -> bool {
 }
 
 /// Worth drafting a reply to ahead of time. A next step alone isn't: it never spends a call.
-pub fn reply_worthy(importance: Option<i64>, category: Option<&str>) -> bool {
+fn reply_worthy(importance: Option<i64>, category: Option<&str>) -> bool {
     importance.unwrap_or(0) >= 4 || category == Some(ACTION_NEEDED)
 }
 
@@ -23,29 +21,39 @@ pub fn needs_you(importance: Option<i64>, category: Option<&str>, action: Option
 }
 
 /// A next step that belongs on the agenda, not every low-priority nudge.
-pub fn commitment_worthy(importance: Option<i64>, category: Option<&str>, action: Option<&str>) -> bool {
+fn commitment_worthy(importance: Option<i64>, category: Option<&str>, action: Option<&str>) -> bool {
     has_step(action) && (importance.unwrap_or(0) >= 3 || category == Some(ACTION_NEEDED))
 }
 
 /// Noise Tidy offers to file: low importance, no next step, plain info or other. A missing importance counts as low,
 /// since filing is reversible.
-pub fn safe_to_file(importance: Option<i64>, category: Option<&str>, action: Option<&str>) -> bool {
+fn safe_to_file(importance: Option<i64>, category: Option<&str>, action: Option<&str>) -> bool {
     // `importance or 1`: a 0 counts as missing.
     importance.filter(|i| *i != 0).unwrap_or(1) <= 2 && !has_step(action) && matches!(category, Some("info" | "other"))
 }
 
-/// All four, as a list row in the API carries them, added to `row`. A message read as junk asks none of them, whatever
-/// the AI said of it before: the brief leaves junk out and a sweep files it, so mail from a sender blocked after the AI
-/// read it stops needing you in the lists as it does in the brief.
-pub fn answers(
-    row: &mut Map<String, Value>,
-    importance: Option<i64>,
-    category: Option<&str>,
-    action: Option<&str>,
-    junk: bool,
-) {
-    row.insert("needs_you".into(), (!junk && needs_you(importance, category, action)).into());
-    row.insert("reply_worthy".into(), (!junk && reply_worthy(importance, category)).into());
-    row.insert("commitment_worthy".into(), (!junk && commitment_worthy(importance, category, action)).into());
-    row.insert("safe_to_file".into(), (!junk && safe_to_file(importance, category, action)).into());
+/// All it asks of you.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Asks {
+    pub needs_you: bool,
+    pub reply_worthy: bool,
+    pub commitment_worthy: bool,
+    pub safe_to_file: bool,
+}
+
+impl Asks {
+    /// What a verdict asks, of a message that is `junk` or not. One read as junk asks nothing, whatever the AI said of
+    /// it before: the brief leaves junk out and a sweep files it, so mail from a sender blocked after the AI read it
+    /// stops needing you in the lists as it does in the brief.
+    pub fn of(importance: Option<i64>, category: Option<&str>, action: Option<&str>, junk: bool) -> Asks {
+        if junk {
+            return Asks::default();
+        }
+        Asks {
+            needs_you: needs_you(importance, category, action),
+            reply_worthy: reply_worthy(importance, category),
+            commitment_worthy: commitment_worthy(importance, category, action),
+            safe_to_file: safe_to_file(importance, category, action),
+        }
+    }
 }

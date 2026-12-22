@@ -42,7 +42,8 @@ async fn remove_task(State(app): State<Arc<App>>, request: Request) -> Response<
   Content-Type, a UTF-8 byte order mark before it allowed, `{}` for one with no declared length or nothing in it, and
   anything that isn't a JSON object the `bad request` problem. A body that runs past its cap
   without having declared its length is a 413. An answer is written in `json::dumps`' bytes: `, ` and `: ` between
-  items, everything outside printable ASCII escaped, keys in the order written.
+  items, everything outside printable ASCII escaped, keys in the order written; a call of the contract's
+  (`routes/contract.rs`) as `serde_json` writes its type, compact and in UTF-8.
 - An answer that isn't JSON is built with `answer::bytes`, naming its `Content-Type`. One that streams is a
   `Body::from_stream`: the event stream's `TabStream` (`routes/events.rs`), whose listener goes when the tab hangs up
   and the stream is dropped, and an export's download (`routes/export.rs`), whose file goes when its `Download` does,
@@ -56,19 +57,24 @@ async fn remove_task(State(app): State<Arc<App>>, request: Request) -> Response<
   stays optional unless going without already answers `bad request`, so a use case keeps its own words for what is
   left out. A field nobody reads is ignored. What a read refuses answers the `bad request` problem (`/problems/refused`)
   with 400, GET included.
-- A field that names one of a closed set (a snooze preset, a tone, a rewrite, a verb, a decision, a mode) is read with
-  `one_of`, or `body::kind::choice`, against the set: the context's own where its use case checks against one
-  (`mm_attention::snoozing::PRESETS`), else a list beside the route (`TONES` in `routes/assistant.rs`). A value outside
-  it is the `bad request`, and one left out is still the use case's to word. The schema document names the same set
-  (`SnoozePreset`), so the page has it as a type; the two are kept in step by hand.
-- `api/openapi.json` is the schema document: each route's request model and, for each status, its answer's, a failure
-  as `Failure`, the problem document, under `application/problem+json`. It is documentation, kept by hand: the server
+- A list of mail and a change to mail are the core's contract, over HTTP in `routes/contract.rs`: five calls of a view
+  (`/api/view/open` and the four after it) and `/api/command`. Their bodies and answers are `mm_app`'s own types, read
+  whole with `body::typed`, so there a name the type doesn't have is refused rather than ignored. The schema document
+  names each type and says nothing of what is in it; `just gen-api` writes them for the page
+  (`web/src/lib/contract.gen`) and `just gen-bindings` for the apps ([Clients](clients.md#one-contract-three-carriers)).
+- A field that names one of a closed set (a tone, a rewrite, a verb, a decision, a mode) is read with `one_of`, or
+  `body::kind::choice`, against the set: the context's own where its use case checks against one
+  (`mm_compose::attachments::PICTURES`), else a list beside the route (`TONES` in `routes/assistant.rs`). A value
+  outside it is the `bad request`, and one left out is still the use case's to word. The schema document names the same
+  set, so the page has it as a type; the two are kept in step by hand.
+- `api/openapi.json` is the schema document: each route's request model and, for each status, its answer's, a failure as
+  `Failure`, the problem document, under `application/problem+json`. It is documentation, kept by hand: the server
   neither reads it nor filters an answer by it, and a route or a schema that changes is changed there in the same
-  change. `just gen-api` writes the page's types from it (`web/src/lib/api/schema.gen.ts`) and the Mac app's
-  (`shells/apple/Sources/Client/API.gen.swift`), and the page's limits (`web/src/lib/api/limits.gen.ts`) from
-  `mm-server/src/page_limits.rs`; `just verify` fails when either is stale (`check-web`, `check-apple-api`). So a
-  model that says less than its route answers is one the page can't read. A file, a document or a stream has no model
-  there.
+  change. `just gen-api` writes the page's types from it (`web/src/lib/api/schema.gen.ts`), and the page's limits
+  (`web/src/lib/api/limits.gen.ts`) from `mm-server/src/page_limits.rs`; `just apple gen-api` writes the Apple apps'
+  (`shells/apple/Sources/Client/API.gen.swift`) from both; `just verify` fails when either is stale (`check-web`,
+  `check-apple-api`). So a model that says less than its route answers is one the page can't read. A file, a document or
+  a stream has no model there.
 
 A use case that can't do what was asked answers a `Failure` (`mm_kernel::errors`): a `Problem`, carrying what a person
 is told, or a `Fault`, of which no person is told anything. `answer::failure` answers a `Problem` as a problem document
@@ -82,16 +88,16 @@ path and the fault's class logged and nothing else. A POST a read-only process r
 `/problems/read-only`, 409. A call to the AI that was never sent (`mm_assistant::refusals::NotSent`) keeps its own in
 `routes/assistant.rs`: AI off is `/problems/ai-off`, 409, and a call over the day's limit `/problems/over-limit`, 402.
 
-No refusal answers a 200: `ok` is only ever `true`, on what a route did. A result stays a 200, though it may say not all went: a
-login that didn't work (`connect: false`), a group Undo that reversed some (`failed`), a move the worker has (`queued`, `waiting`),
-marked rows some of which stayed (`rows_failed`) and a prefetch that gave way (`prefetched: false`). What means none of the kinds is
-`about:blank`, titled by its status, through `problem::blank(status, detail)`: 410 for a plan expired, 413, 503 for too many
-listeners, 504 for a summary still going, and each route's own worded 500. The perimeter's refusals answer the same
-(`serve::answer`), and so does a path of the API no route takes (`answer::no_route`: 404, or 501 for a method the app has none
-of). What isn't the API answers in text: the page's 404 when nothing is built, an asset's 404 and `no_route`'s 404
-and 501 elsewhere. A mail body's frame (`body.html`) answers a failure as a document. The page reads a failure as an
-`ApiError` (`web/src/lib/api/client.ts`): its `detail`, `type`, flags and the `problem` itself, and `refusalOf` says whether it is
-the server's no, a 4xx.
+No refusal answers a 200: `ok` is only ever `true`, on what a route did. A result stays a 200, though it may say not all
+went: a login that didn't work (`connect: false`), an Undo that put back some (`CommandDone`'s `failed`), a command some
+of whose rows stayed (its `rows_failed` and `partial`) and a prefetch that gave way (`prefetched: false`). What means
+none of the kinds is `about:blank`, titled by its status, through `problem::blank(status, detail)`: 410 for a plan
+expired, 413, 503 for too many listeners, 504 for a summary still going, and each route's own worded 500. The
+perimeter's refusals answer the same (`serve::answer`), and so does a path of the API no route takes
+(`answer::no_route`: 404, or 501 for a method the app has none of). What isn't the API answers in text: the page's 404
+when nothing is built, an asset's 404 and `no_route`'s 404 and 501 elsewhere. A mail body's frame (`body.html`) answers
+a failure as a document. The page reads a failure as an `ApiError` (`web/src/lib/api/client.ts`): its `detail`, `type`,
+flags and the `problem` itself, and `refusalOf` says whether it is the server's no, a 4xx.
 
 In a webmail install (people mode) the front (`mm-server/src/front.rs`) answers every request first, and some paths
 are its own, which no App's router takes. Three are the sign-in's, which no `routes/` module holds:

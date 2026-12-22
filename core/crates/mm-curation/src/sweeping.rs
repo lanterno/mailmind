@@ -294,7 +294,7 @@ pub struct SweepsParts {
     pub audit: Arc<dyn SweepTrail>,
     pub rows: Arc<dyn SweptRows>,
     pub filing: Arc<dyn Filing>,
-    /// Where an undo group's name comes from, when the request names none.
+    /// Where each sweep's undo group gets its name.
     pub ids: Arc<dyn Ids>,
     pub clock: Arc<dyn Clock>,
     /// False in a read-only process, which moves nothing.
@@ -462,7 +462,7 @@ impl Sweeps {
             .map(|r| undo_entry(account, trash, r))
             .collect();
         if !back.is_empty() {
-            self.filing.undo_push_many(&back, group)?;
+            self.filing.undo_push(&back, group)?;
         }
         Ok(!back.is_empty())
     }
@@ -470,8 +470,8 @@ impl Sweeps {
     /// `POST /api/sweep`: a sweep a person asked for, of the account named or of every one (`all`, or none named). An
     /// account whose sweep reads its server does so on its own gate alone: one account's slow server holds up only its
     /// own turn. A dry run from the stored INBOX waits for no gate. What it moves, in every account, goes under one undo
-    /// group, the request's or one of its own, which the answer names.
-    pub fn run(&self, account: Option<&str>, dry_run: bool, undo_group: Option<&str>) -> Result<Value, Failure> {
+    /// group of its own, which the answer names.
+    pub fn run(&self, account: Option<&str>, dry_run: bool) -> Result<Value, Failure> {
         if !dry_run && !self.writes_allowed {
             // It moves mail, and its moves can't wait in a queue.
             return Err(READ_ONLY.into());
@@ -484,10 +484,7 @@ impl Sweeps {
             None => accounts,
         };
         let rules = self.rules.load()?.sets();
-        let group = match undo_group {
-            Some(group) if !group.is_empty() => group.to_owned(),
-            _ => format!("sweep:{}", self.ids.hex(16)),
-        };
+        let group = format!("sweep:{}", self.ids.hex(16));
         let mut results = Vec::with_capacity(named.len());
         let mut pushed = false;
         for each in &named {

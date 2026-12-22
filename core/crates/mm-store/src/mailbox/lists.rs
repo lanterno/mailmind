@@ -1,10 +1,10 @@
-//! What the page lists, Attention's lists among them: none holds a row on its way out (`pending_removal`), and a
-//! folder's or the Inboxes' none snoozed or muted. Each read is one connection, its rows and its total read together.
+//! What a shell lists, Attention's lists among them: none holds a row on its way out (`pending_removal`), and a
+//! folder's or the Inboxes' none snoozed or muted. Each read is one connection.
 
 use std::sync::Arc;
 
 use mm_kernel::errors::Fault;
-use mm_mailbox::ports::{Conversation, Order, Page, Placed, Row, Standing, StoredLists};
+use mm_mailbox::ports::{Conversation, Order, Placed, Row, Standing, StoredLists};
 use mm_mailbox::sync_plan::Scan;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, Params, ToSql, params, params_from_iter};
@@ -39,10 +39,6 @@ pub(crate) fn value_of(v: ValueRef<'_>) -> Value {
     }
 }
 
-fn one_number(c: &Connection, sql: &str, values: impl Params) -> rusqlite::Result<i64> {
-    c.prepare_cached(sql)?.query_row(values, |r| r.get::<_, Option<i64>>(0)).map(Option::unwrap_or_default)
-}
-
 /// Not snoozed: one with no key isn't, where a NOT IN would leave it out of every list.
 const NOT_SNOOZED: &str =
     "NOT EXISTS (SELECT 1 FROM snoozes z WHERE z.message_key=m.message_key AND z.folder=m.folder)";
@@ -69,43 +65,13 @@ fn in_inboxes(accounts: usize) -> String {
 }
 
 /// What a list reads of each copy `m` and its verdict `s`, one copy a row: the columns a list's row is made from
-/// (`listing::listed_item`, and `mm_app::MessageRow`), a session's own lists' too (`Store::rows`).
+/// (`mm_app::MessageRow`), a session's own lists' too (`Store::rows`).
 pub(crate) const MESSAGE_COLUMNS: &str = "m.pk, m.message_key, m.uid, m.account, m.folder, m.from_addr, m.from_name, \
      m.recipients, m.subject, m.date_iso, m.ts, m.snippet, m.seen, m.flagged, m.has_attach, m.is_junk, m.bucket, \
      m.thread_id, s.importance, s.summary, s.action, s.category";
 
-fn message_rows_sql(picked: &str) -> String {
-    format!(
-        "SELECT {MESSAGE_COLUMNS} \
-         FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
-         WHERE {} ORDER BY m.ts DESC, m.pk DESC LIMIT ? OFFSET ?",
-        listed(picked)
-    )
-}
-
-/// One row a conversation (its latest message) with what the rest of it adds up to, newest first. `partition` is
-/// what names a conversation here, and `cnt` how many of it the list holds; `thread_count` is all of it, as opening
-/// it shows, asked of this page's rows only.
-fn conversation_rows_sql(picked: &str, partition: &str) -> String {
-    format!(
-        "WITH fm AS (
-           SELECT m.*, s.importance, s.summary, s.action, s.category,
-             ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY m.ts DESC, m.pk DESC) rn,
-             COUNT(*)        OVER (PARTITION BY {partition}) cnt,
-             SUM(CASE WHEN m.seen=0 THEN 1 ELSE 0 END) OVER (PARTITION BY {partition}) unread,
-             MAX(m.flagged)  OVER (PARTITION BY {partition}) any_flagged,
-             MAX(m.has_attach) OVER (PARTITION BY {partition}) any_attach
-           FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key
-           WHERE {}),
-         page AS (SELECT * FROM fm WHERE rn=1 ORDER BY ts DESC, pk DESC LIMIT ? OFFSET ?)
-         SELECT page.*, {} AS thread_count FROM page ORDER BY ts DESC, pk DESC",
-        listed(picked),
-        count_sql("page")
-    )
-}
-
-/// The order of every row `picked` lists, as `message_rows_sql` and `conversation_rows_sql` give them: each copy's
-/// pk, or each conversation's account and thread.
+/// The order of every row `picked` lists, newest first: each copy's pk, or each conversation's account and thread, by
+/// its latest message. `grouped` is what names a conversation here.
 fn order_sql(picked: &str, grouped: Option<&str>) -> String {
     match grouped {
         None => format!("SELECT m.pk FROM messages m WHERE {} ORDER BY m.ts DESC, m.pk DESC", listed(picked)),
@@ -147,17 +113,16 @@ fn standing_sql(picked: &str, grouped: Option<&str>) -> String {
 fn placed_copies_sql(picked: &str) -> String {
     format!(
         "WITH wanted AS (SELECT CAST(key AS INTEGER) AS placed_at, value AS pk FROM json_each(?))
-         SELECT w.placed_at, m.pk, m.message_key, m.uid, m.account, m.folder, m.from_addr, m.from_name, m.recipients,
-           m.subject, m.date_iso, m.ts, m.snippet, m.seen, m.flagged, m.has_attach, m.is_junk, m.bucket, m.thread_id,
-           s.importance, s.summary, s.action, s.category
+         SELECT w.placed_at, {MESSAGE_COLUMNS}
          FROM wanted w CROSS JOIN messages m ON m.pk=w.pk LEFT JOIN assessments s ON s.message_key=m.message_key
          WHERE {}",
         listed(picked)
     )
 }
 
-/// The row `picked` lists for each conversation a JSON list of `[account, thread]` names, as `conversation_rows_sql`
-/// gives it, each with `placed_at`, its place in that list.
+/// The row `picked` lists for each conversation a JSON list of `[account, thread]` names, each with `placed_at`, its
+/// place in that list: its latest message with what the rest of it adds up to. `cnt` is how many of it the list holds,
+/// and `thread_count` all of it, as opening it shows.
 fn placed_conversations_sql(picked: &str) -> String {
     format!(
         "WITH wanted AS (
@@ -169,7 +134,8 @@ fn placed_conversations_sql(picked: &str) -> String {
              COUNT(*)        OVER (PARTITION BY w.placed_at) cnt,
              SUM(CASE WHEN m.seen=0 THEN 1 ELSE 0 END) OVER (PARTITION BY w.placed_at) unread,
              MAX(m.flagged)  OVER (PARTITION BY w.placed_at) any_flagged,
-             MAX(m.has_attach) OVER (PARTITION BY w.placed_at) any_attach
+             MAX(m.has_attach) OVER (PARTITION BY w.placed_at) any_attach,
+             MIN(m.draft)    OVER (PARTITION BY w.placed_at) all_drafts
            FROM wanted w CROSS JOIN messages m ON m.account=w.account AND m.thread_id IS w.thread_id
            LEFT JOIN assessments s ON s.message_key=m.message_key
            WHERE {})
@@ -270,40 +236,7 @@ pub(crate) fn latest_of_thread() -> &'static str {
      AND m2.pending_removal IS NULL ORDER BY m2.draft, m2.ts DESC, m2.pk DESC LIMIT 1)"
 }
 
-fn with_page<'a>(named: &'a [&'a dyn ToSql], limit: &'a i64, offset: &'a i64) -> Vec<&'a dyn ToSql> {
-    let mut values = named.to_vec();
-    values.push(limit);
-    values.push(offset);
-    values
-}
-
 impl StoredLists for Database {
-    fn folder_page(&self, account: &str, folder: &str, grouped: bool, limit: i64, offset: i64) -> Result<Page, Fault> {
-        self.read(|c| {
-            let named: [&dyn ToSql; 2] = [&account, &folder];
-            let values = with_page(&named, &limit, &offset);
-            if grouped {
-                Ok(Page {
-                    rows: rows_of(c, &conversation_rows_sql(IN_FOLDER, "m.thread_id"), values.as_slice())?,
-                    total: one_number(
-                        c,
-                        &format!("SELECT COUNT(DISTINCT m.thread_id) FROM messages m WHERE {}", listed(IN_FOLDER)),
-                        named.as_slice(),
-                    )?,
-                })
-            } else {
-                Ok(Page {
-                    rows: rows_of(c, &message_rows_sql(IN_FOLDER), values.as_slice())?,
-                    total: one_number(
-                        c,
-                        &format!("SELECT COUNT(*) FROM messages m WHERE {}", listed(IN_FOLDER)),
-                        named.as_slice(),
-                    )?,
-                })
-            }
-        })
-    }
-
     fn folder_order(&self, account: &str, folder: &str, grouped: bool) -> Result<Order, Fault> {
         let sql = order_sql(IN_FOLDER, grouped.then_some("m.thread_id"));
         self.read(|c| order_of(c, &sql, &[&account, &folder], grouped))
@@ -322,51 +255,22 @@ impl StoredLists for Database {
     }
 
     fn copy_row(&self, account: &str, folder: &str, uid: Option<i64>, key: Option<i64>) -> Result<Option<Row>, Fault> {
-        let (limit, offset) = (1_i64, 0_i64);
-        self.read(|c| {
-            let mut picked = IN_FOLDER.to_owned();
-            let mut values: Vec<&dyn ToSql> = vec![&account, &folder];
-            if let Some(uid) = &uid {
-                picked.push_str(" AND m.uid=?");
-                values.push(uid);
-            }
-            if let Some(key) = &key {
-                picked.push_str(" AND m.message_key=?");
-                values.push(key);
-            }
-            values.extend([&limit as &dyn ToSql, &offset]);
-            Ok(rows_of(c, &message_rows_sql(&picked), values.as_slice())?.into_iter().next())
-        })
-    }
-
-    fn inboxes_page(&self, accounts: &[String], grouped: bool, limit: i64, offset: i64) -> Result<Page, Fault> {
-        let picked = in_inboxes(accounts.len());
-        self.read(|c| {
-            let named: Vec<&dyn ToSql> = accounts.iter().map(|a| a as &dyn ToSql).collect();
-            let values = with_page(&named, &limit, &offset);
-            if grouped {
-                Ok(Page {
-                    rows: rows_of(c, &conversation_rows_sql(&picked, "m.account, m.thread_id"), values.as_slice())?,
-                    total: one_number(
-                        c,
-                        &format!(
-                            "SELECT COUNT(*) FROM (SELECT DISTINCT m.account, m.thread_id FROM messages m WHERE {})",
-                            listed(&picked)
-                        ),
-                        named.as_slice(),
-                    )?,
-                })
-            } else {
-                Ok(Page {
-                    rows: rows_of(c, &message_rows_sql(&picked), values.as_slice())?,
-                    total: one_number(
-                        c,
-                        &format!("SELECT COUNT(*) FROM messages m WHERE {}", listed(&picked)),
-                        named.as_slice(),
-                    )?,
-                })
-            }
-        })
+        let mut picked = IN_FOLDER.to_owned();
+        let mut values: Vec<&dyn ToSql> = vec![&account, &folder];
+        if let Some(uid) = &uid {
+            picked.push_str(" AND m.uid=?");
+            values.push(uid);
+        }
+        if let Some(key) = &key {
+            picked.push_str(" AND m.message_key=?");
+            values.push(key);
+        }
+        let sql = format!(
+            "SELECT {MESSAGE_COLUMNS} FROM messages m LEFT JOIN assessments s ON s.message_key=m.message_key \
+             WHERE {} ORDER BY m.ts DESC, m.pk DESC LIMIT 1",
+            listed(&picked)
+        );
+        self.read(|c| Ok(rows_of(c, &sql, values.as_slice())?.pop()))
     }
 
     fn inboxes_order(&self, accounts: &[String], grouped: bool) -> Result<Order, Fault> {
@@ -396,35 +300,17 @@ impl StoredLists for Database {
         })
     }
 
-    fn snoozed_page(&self, accounts: &[String], limit: i64, offset: i64) -> Result<Page, Fault> {
-        let among = format!("m.account IN ({})", placeholders(accounts.len()));
-        self.read(|c| {
-            let named: Vec<&dyn ToSql> = accounts.iter().map(|a| a as &dyn ToSql).collect();
-            let values = with_page(&named, &limit, &offset);
-            Ok(Page {
-                rows: rows_of(
-                    c,
-                    &format!(
-                        "SELECT m.pk, m.message_key, m.uid, m.account, m.folder, m.from_addr, m.from_name, m.recipients, \
-                         m.subject, m.date_iso, m.ts, m.snippet, m.seen, m.flagged, m.has_attach, m.is_junk, m.bucket, m.thread_id, \
-                         z.until AS snoozed_until, s.importance, s.category, s.action \
-                         FROM snoozes z CROSS JOIN messages m ON m.message_key=z.message_key AND m.folder=z.folder \
-                         LEFT JOIN assessments s ON s.message_key=m.message_key \
-                         WHERE {among} AND m.pending_removal IS NULL \
-                         ORDER BY z.until ASC, m.folder, m.ts, m.pk LIMIT ? OFFSET ?"
-                    ),
-                    values.as_slice(),
-                )?,
-                total: one_number(
-                    c,
-                    &format!(
-                        "SELECT COUNT(*) FROM snoozes z CROSS JOIN messages m ON m.message_key=z.message_key \
-                         AND m.folder=z.folder WHERE {among} AND m.pending_removal IS NULL"
-                    ),
-                    named.as_slice(),
-                )?,
-            })
-        })
+    fn snoozed(&self, accounts: &[String]) -> Result<Vec<Row>, Fault> {
+        let sql = format!(
+            "SELECT m.pk, m.message_key, m.uid, m.account, m.folder, m.from_addr, m.from_name, m.recipients, m.subject, \
+             m.date_iso, m.ts, m.snippet, m.seen, m.flagged, m.has_attach, m.is_junk, m.bucket, m.thread_id, \
+             z.until AS snoozed_until, s.importance, s.category, s.action \
+             FROM snoozes z CROSS JOIN messages m ON m.message_key=z.message_key AND m.folder=z.folder \
+             LEFT JOIN assessments s ON s.message_key=m.message_key \
+             WHERE m.account IN ({}) AND m.pending_removal IS NULL ORDER BY z.until ASC, m.folder, m.ts, m.pk",
+            placeholders(accounts.len())
+        );
+        self.read(|c| rows_of(c, &sql, params_from_iter(accounts.iter())))
     }
 
     fn muted(&self, accounts: &[String]) -> Result<Vec<Row>, Fault> {
@@ -443,7 +329,8 @@ impl StoredLists for Database {
         let sql = format!(
             "SELECT m.*, f.kind AS f_kind, f.first_sent_ts AS f_first_sent, f.due_ts AS f_due, {} AS thread_count \
              FROM followups f JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
-             WHERE f.account IN ({}) AND f.state='due' AND f.kind!='replylater' AND {} ORDER BY f.due_ts DESC",
+             WHERE f.account IN ({}) AND f.state='due' AND f.kind!='replylater' AND {} AND {NOT_MUTED} \
+             ORDER BY f.due_ts DESC",
             count_sql("m"),
             placeholders(accounts.len()),
             latest_of_thread()
@@ -457,7 +344,7 @@ impl StoredLists for Database {
         let sql = format!(
             "SELECT m.*, f.created_at AS f_created, {} AS thread_count \
              FROM followups f JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
-             WHERE f.account IN ({}) AND f.kind='replylater' AND f.state='due' \
+             WHERE f.account IN ({}) AND f.kind='replylater' AND f.state='due' AND {NOT_MUTED} \
              AND m.pk=(SELECT pk FROM messages m2 WHERE m2.account=m.account AND m2.thread_id=m.thread_id \
              AND m2.pending_removal IS NULL \
              ORDER BY m2.draft, lower(m2.from_addr)=lower(m2.account), m2.ts DESC, m2.pk DESC LIMIT 1) \

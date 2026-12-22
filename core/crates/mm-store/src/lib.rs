@@ -86,7 +86,7 @@ use std::path::Path;
 
 use mm_kernel::Refusal;
 use mm_mailbox::ports::Row;
-use rusqlite::{Connection, ToSql, params};
+use rusqlite::{Connection, params};
 
 use crate::mailbox::lists::{MESSAGE_COLUMNS, rows_of};
 
@@ -175,29 +175,22 @@ impl Store {
         self.conn.execute_batch(schema::LIST_TABLES).map_err(storage)
     }
 
-    /// The messages of `folder` in `accounts`, newest first, as row numbers. The numbers stay inside the core.
-    pub fn list_order(&self, accounts: &[String], folder: &str) -> Result<Vec<i64>, Refusal> {
-        if accounts.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut statement = self.conn.prepare_cached(&list_order_sql(accounts.len())).map_err(storage)?;
-        let mut values: Vec<&dyn ToSql> = accounts.iter().map(|a| a as &dyn ToSql).collect();
-        values.push(&folder);
-        let rows = statement.query_map(values.as_slice(), |r| r.get::<_, i64>(0)).map_err(storage)?;
+    /// The messages of `folder`, in `account` or in every account, newest first, as row numbers. The numbers stay
+    /// inside the core.
+    pub fn list_order(&self, account: Option<&str>, folder: &str) -> Result<Vec<i64>, Refusal> {
+        let mut statement = self.conn.prepare_cached(&list_order_sql(account)).map_err(storage)?;
+        let named = rusqlite::params_from_iter([Some(folder), account].into_iter().flatten());
+        let rows = statement.query_map(named, |r| r.get::<_, i64>(0)).map_err(storage)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(storage)
     }
 
     /// What SQLite does to answer `list_order`, one step a line, as `EXPLAIN QUERY PLAN` says it. For tests: the
     /// order must come from an index (m51's `idx_msg_listed`), never from sorting the folder.
-    pub fn list_order_plan(&self, accounts: &[String], folder: &str) -> Result<Vec<String>, Refusal> {
-        if accounts.is_empty() {
-            return Ok(Vec::new());
-        }
-        let sql = format!("EXPLAIN QUERY PLAN {}", list_order_sql(accounts.len()));
+    pub fn list_order_plan(&self, account: Option<&str>, folder: &str) -> Result<Vec<String>, Refusal> {
+        let sql = format!("EXPLAIN QUERY PLAN {}", list_order_sql(account));
         let mut statement = self.conn.prepare(&sql).map_err(storage)?;
-        let mut values: Vec<&dyn ToSql> = accounts.iter().map(|a| a as &dyn ToSql).collect();
-        values.push(&folder);
-        let rows = statement.query_map(values.as_slice(), |r| r.get::<_, String>(3)).map_err(storage)?;
+        let named = rusqlite::params_from_iter([Some(folder), account].into_iter().flatten());
+        let rows = statement.query_map(named, |r| r.get::<_, String>(3)).map_err(storage)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(storage)
     }
 
@@ -296,11 +289,10 @@ fn journal(conn: &Connection) -> Result<(), Refusal> {
 }
 
 // The order a list shows: newest first, a tie by the newer row. `idx_msg_listed` holds exactly this order.
-fn list_order_sql(accounts: usize) -> String {
+fn list_order_sql(account: Option<&str>) -> String {
+    let of_account = if account.is_some() { " AND account = ?" } else { "" };
     format!(
-        "SELECT pk FROM messages WHERE account IN ({}) AND folder = ? AND pending_removal IS NULL \
-         ORDER BY ts DESC, pk DESC",
-        placeholders(accounts)
+        "SELECT pk FROM messages WHERE folder = ?{of_account} AND pending_removal IS NULL ORDER BY ts DESC, pk DESC"
     )
 }
 

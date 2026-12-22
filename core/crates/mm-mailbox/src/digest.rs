@@ -8,6 +8,7 @@ use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use mm_kernel::MessageCopy;
 use mm_kernel::errors::Failure;
 use mm_kernel::relative::rel_time;
 use mm_kernel::seams::Clock;
@@ -15,7 +16,7 @@ use mm_kernel::when::iso;
 use mm_kernel::zone::Zone;
 use serde_json::{Map, Value, json};
 
-use crate::listing::{add_attention, attention, col, int, or, text};
+use crate::listing::{asks, col, int, or, text, truthy};
 use crate::lists::HeldRow;
 use crate::ports::{AccountBook, AiStatus, DigestReads, Row, SyncStatus};
 
@@ -75,14 +76,22 @@ impl Digest {
                 it.insert("when".into(), Value::String(rel_time(text(r, "date_iso"), now, &*self.zone)));
                 it.insert("summary".into(), col(r, "summary").clone());
                 it.insert("importance".into(), col(r, "importance").clone());
-                add_attention(&mut it, r);
+                let asks = asks(r);
+                for (name, asked) in [
+                    ("needs_you", asks.needs_you),
+                    ("reply_worthy", asks.reply_worthy),
+                    ("commitment_worthy", asks.commitment_worthy),
+                    ("safe_to_file", asks.safe_to_file),
+                ] {
+                    it.insert(name.into(), Value::Bool(asked));
+                }
                 it.insert("category".into(), col(r, "category").clone());
                 it.insert("action".into(), or(col(r, "action"), json!("")));
                 let webmail = named(&faces.webmail, col(r, "account"));
                 it.insert("link".into(), Value::String(deep_link(r, webmail.as_str())));
                 it.insert("bucket".into(), col(r, "bucket").clone());
                 for name in ["seen", "flagged", "has_attach"] {
-                    it.insert(name.into(), Value::Bool(crate::listing::truthy(col(r, name))));
+                    it.insert(name.into(), Value::Bool(truthy(col(r, name))));
                 }
                 for name in ["thread_id", "folder", "ts"] {
                     it.insert(name.into(), col(r, name).clone());
@@ -110,15 +119,14 @@ impl Digest {
     /// it: what a shell holds as a view of it (#90). What needs you lists a conversation once, by its weightiest
     /// message, the weightiest first and then the newest, as the Inbox counts it; what is safe to file lists the copies
     /// so marked; and a topic, the copies the brief named for it, in its order, leaving out any the digest no longer
-    /// holds. Each is marked as the digest's items mark it (`listing::attention`), which the page's brief lists by.
+    /// holds. Each is marked as the digest's items mark it (`listing::asks`), which the page's brief lists by.
     pub fn list(&self, brief: &Brief) -> Result<Vec<HeldRow>, Failure> {
         let rows = self.stored.digest(LIMIT)?.rows;
         let now = self.clock.now();
-        let asks = |r: &Row| attention(col(r, "importance"), col(r, "category"), col(r, "action"), col(r, "is_junk"));
         let number = |r: &Row, name: &str| int(r, name).unwrap_or(0);
         let chosen: Vec<Row> = match brief {
             Brief::NeedsYou => {
-                let mut needs: Vec<Row> = rows.into_iter().filter(|r| asks(r)[0].1).collect();
+                let mut needs: Vec<Row> = rows.into_iter().filter(|r| asks(r).needs_you).collect();
                 needs.sort_by_key(|r| Reverse((number(r, "importance"), number(r, "message_key"))));
                 let mut listed = HashSet::new();
                 needs.retain(|r| {
@@ -131,12 +139,12 @@ impl Digest {
                 });
                 needs
             }
-            Brief::SafeToFile => rows.into_iter().filter(|r| asks(r)[3].1).collect(),
+            Brief::SafeToFile => rows.into_iter().filter(|r| asks(r).safe_to_file).collect(),
             Brief::Topic(copies) => copies
                 .iter()
                 .filter_map(|copy| {
                     rows.iter().find(|r| {
-                        number(r, "message_key") == copy.key
+                        number(r, "message_key") == copy.key.0
                             && number(r, "uid") == copy.uid
                             && text(r, "folder") == Some(copy.folder.as_str())
                     })
@@ -154,15 +162,7 @@ impl Digest {
 pub enum Brief {
     NeedsYou,
     SafeToFile,
-    Topic(Vec<Copy>),
-}
-
-/// A copy, by its key, folder and UID.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Copy {
-    pub key: i64,
-    pub folder: String,
-    pub uid: i64,
+    Topic(Vec<MessageCopy>),
 }
 
 /// A link that opens the message in its provider's own web client, else the account's webmail, else ""

@@ -170,7 +170,7 @@ impl Background {
     /// Tidy on its own, for someone who turned it on: it reads what the AI said, so not with AI off or held back.
     pub fn tidy_round(&self) -> RoundOutcome {
         if self.turned_on("auto_tidy")? && self.calls.engine() != "none" && self.held_back("auto-tidy").is_none() {
-            self.tidying.round().map_err(|failure| class(&failure))?;
+            self.tidying.round().map_err(|fault| fault.class)?;
         }
         Ok(None)
     }

@@ -1,11 +1,16 @@
-//! The app in the shell's own process (`mm_host`), for Swift: a home opened, the routes the page calls answered, and
-//! the event stream heard through a listener. What crosses is a request's method, target and body (with, once a person
-//! says yes to going over the day's AI limit, their leave), and an answer's status, headers and bytes: the routes' own
-//! JSON, which the shell decodes with the types the API's schemas make.
+//! The app in the shell's own process (`mm_host`): a home opened, the contract's calls answered (its lists held as
+//! views, and its commands), the routes the page calls answered, and the event stream heard through a listener. What
+//! crosses for a route is a request's method, target and body (with, once a person says yes to going over the day's AI
+//! limit, their leave), and an answer's status, headers and bytes: the route's own JSON, which the shell decodes with
+//! the types the API's schemas make.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use mm_app::{
+    CloseView, Command, CommandDone, FindRow, HearChange, MailList, MessageKey, MessageRow, OpenList, OpenedList,
+    RowName, RowsShown, ShowRows, ViewAnswer,
+};
 use zeroize::Zeroize;
 
 /// Where the app runs and what it is given. The shell chooses the folder; the core never guesses a platform's path.
@@ -179,7 +184,7 @@ impl CoreHost {
         Ok(Arc::new(CoreHost { inner }))
     }
 
-    /// The answer to `method` on `target`, a path and its query (`/api/messages?folder=INBOX`), with `body` for a POST
+    /// The answer to `method` on `target`, a path and its query (`/api/audit?limit=20`), with `body` for a POST
     /// (JSON). It blocks until the answer is whole: call it off the main thread.
     pub fn request(&self, method: String, target: String, body: Vec<u8>) -> CoreAnswer {
         self.inner.request(&method, &target, &body).into()
@@ -189,6 +194,49 @@ impl CoreHost {
     /// say yes to its question. It is the only header a shell can add. It blocks as `request` does.
     pub fn request_over_limit(&self, method: String, target: String, body: Vec<u8>) -> CoreAnswer {
         self.inner.request_over_limit(&method, &target, &body).into()
+    }
+
+    /// Open a list of mail as a view (`mm_app::OpenList`), with the rows shown first and the row open in the reader, if
+    /// one is. It blocks until it is answered, as each call of the contract's does: call them off the main thread. A
+    /// refusal is the route's, so its problem document says why.
+    pub fn open_list(
+        &self,
+        list: MailList,
+        keep: Option<RowName>,
+        shown: RowsShown,
+    ) -> Result<OpenedList, HostProblem> {
+        self.asked("/api/view/open", &OpenList { list, keep, shown })
+    }
+
+    /// Show other rows of a view: those the shell lacks, or none.
+    pub fn show_rows(&self, view: u32, shown: RowsShown) -> Result<ViewAnswer, HostProblem> {
+        self.asked("/api/view/show", &ShowRows { view, shown })
+    }
+
+    /// Have a view hear that its list may have changed, as an event said, with the row open in the reader now.
+    pub fn hear_change(&self, view: u32, keep: Option<RowName>) -> Result<ViewAnswer, HostProblem> {
+        self.asked("/api/view/hear", &HearChange { view, keep })
+    }
+
+    /// Let a view go, which the shell no longer shows.
+    pub fn close_view(&self, view: u32) -> Result<(), HostProblem> {
+        self.asked("/api/view/close", &CloseView { view })
+    }
+
+    /// The row an account's folder lists of one message, by its uid there, or by its key where that isn't known.
+    pub fn find_row(
+        &self,
+        account: String,
+        folder: String,
+        uid: Option<i64>,
+        key: Option<MessageKey>,
+    ) -> Result<MessageRow, HostProblem> {
+        self.asked("/api/view/row", &FindRow { account, folder, uid, key })
+    }
+
+    /// Carry out a change to the person's mail: what it came to.
+    pub fn run(&self, command: Command) -> Result<CommandDone, HostProblem> {
+        self.asked("/api/command", &command)
     }
 
     /// Hear the event stream until the subscription is cancelled or released, or the host closes.
@@ -282,6 +330,14 @@ impl CoreHost {
 }
 
 impl CoreHost {
+    fn asked<Q: serde::Serialize, A: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        asked: &Q,
+    ) -> Result<A, HostProblem> {
+        self.inner.ask(path, asked).map_err(|answer| HostProblem::Refused { answer: answer.into() })
+    }
+
     fn world(&self) -> Result<&mm_host::testworld::Controls, TestWorldProblem> {
         self.inner.test_world().ok_or(TestWorldProblem::NotATestWorld)
     }

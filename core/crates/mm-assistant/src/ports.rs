@@ -7,6 +7,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use mm_kernel::MessageCopy;
 use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::errors::Fault;
 use mm_kernel::seams::Secret;
@@ -447,12 +448,12 @@ pub trait AskIndex: Send + Sync + fmt::Debug {
     fn for_asking(&self, fts_match: &str, accounts: &[String], limit: i64) -> Result<Option<Vec<AskRow>>, Fault>;
 }
 
-/// What a bulk command's filter reaches: how many messages, each by its key and the folder it was seen in, the few a
-/// preview shows, and how many rows the filter says whatever it may reach.
+/// What a bulk command's filter reaches: how many messages, each by the copy it was seen as, the few a preview shows,
+/// and how many rows the filter says whatever it may reach.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reached {
     pub count: i64,
-    pub messages: Vec<(i64, String)>,
+    pub messages: Vec<MessageCopy>,
     pub sample: Vec<Value>,
     pub matched: i64,
 }

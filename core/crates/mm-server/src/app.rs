@@ -161,10 +161,10 @@ pub struct App {
     pub commands: Arc<MailCommands>,
     pub undo: Arc<Undo>,
     pub filing: Arc<Filing>,
+    /// Names no one can guess, by which each command's changes are taken back (`commands::run`).
+    pub names: Arc<dyn Tokens>,
     /// A folder a person makes, renames or deletes, on the server and then here.
     pub folder_changes: mm_mailbox::folder_changes::FolderChanges,
-    /// A plan a bulk command's preview froze, carried out (`/api/ai/do-confirm`).
-    pub plans: mm_mailbox::plans::Plans,
     /// Each account's INBOX synced, one round at a time (`/api/refresh`).
     pub syncing: Arc<Syncing>,
     /// IDLE's workers, one for each account, which `Workers::start` starts: none in the served suites.
@@ -241,7 +241,7 @@ pub struct App {
     /// The zone a webmail person chose, which every use case of their App reads the clock in: a change to their
     /// `time_zone` preference changes it at once. None on the desktop, which is in the machine's own zone.
     pub chosen_zone: Option<Arc<mm_store::zone_file::ChosenZone>>,
-    /// The page's lists held as the core's views, a window at a time (`/api/view/open`).
+    /// The lists every client shows, held as the core's views, a window at a time (`/api/view/open`).
     pub views: crate::views::Views,
     /// MailMind as an MCP server, which `Server::run` answers `/mcp` with: None unless MAILMIND_MCP is on or the app is
     /// for programs alone, and always for a webmail person's App and one that opens no port of its own.
@@ -554,7 +554,6 @@ impl App {
             gates: gates.clone(),
             clock: seams.clock.clone(),
             events: mailbox_events.clone(),
-            tokens,
             stats: stats.clone(),
         }));
         // A person's filters, judged of new Inbox mail as a sync stores it: what they ask is queued as Filing queues it.
@@ -587,7 +586,6 @@ impl App {
         let flags = Arc::new(FilingFlags(filing.clone()));
         let attention =
             crate::bound::Attention::assemble(&database, &directory, &seams.clock, &zone, flags, heard, read_only);
-        let plans = crate::plan_wiring::plans(&filing, &database, &attention.snoozing);
         let undo = Arc::new(Undo::new(
             database.clone(),
             gates.clone(),
@@ -728,7 +726,6 @@ impl App {
                         filing: filing.clone(),
                         commands: commands.clone(),
                         undo: undo.clone(),
-                        folders: folders.clone(),
                     }),
                 }),
             };
@@ -782,8 +779,8 @@ impl App {
             commands,
             undo,
             filing,
+            names: tokens,
             folder_changes,
-            plans,
             syncing,
             realtime,
             reconciler,

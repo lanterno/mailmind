@@ -8,7 +8,8 @@
 
 use std::sync::Arc;
 
-use mm_kernel::errors::{Failure, Problem};
+use mm_kernel::RowName;
+use mm_kernel::errors::Failure;
 use mm_kernel::log;
 use mm_kernel::relative::{ago, rel_time};
 use mm_kernel::seams::Clock;
@@ -18,7 +19,7 @@ use serde_json::{Value, json};
 use crate::events::AttentionEvent;
 use crate::ports::{Accounts, AttentionBook, Events, FollowUpChange, WaitingRow};
 use crate::snoozing::Snoozing;
-use crate::threads::{Named, Threads};
+use crate::threads::{Conversations, Taken, Threads};
 
 /// The grace before a sent-no-reply or unanswered thread surfaces as Waiting, in days.
 pub const GRACE_DAYS: i64 = 3;
@@ -136,41 +137,36 @@ impl FollowUps {
         let mut accounts = self.accounts.emails()?;
         accounts.sort();
         accounts.dedup();
-        let now = self.clock.now().whole_seconds();
-        let Some(count) = self.book.follow_up_round(&accounts, now, &self.now_iso())? else { return Ok(false) };
-        self.events.publish(AttentionEvent::FollowUpsChanged { count });
-        Ok(true)
+        let changed = self.book.follow_up_round(&accounts, self.clock.now().whole_seconds(), &self.now_iso())?;
+        if changed {
+            self.events.publish(AttentionEvent::FollowUpsChanged);
+        }
+        Ok(changed)
     }
 
     /// A reply marked `account`'s original answered, in the thread `answered` where it has one: what that met resolves
     /// now, not at the next minute's round, and the tabs hear it where the due ones changed. Whether they did.
     pub fn resolve(&self, account: &str, answered: Option<&str>) -> Result<bool, Failure> {
-        let Some(count) = self.book.resolve_follow_ups(account, answered)? else { return Ok(false) };
-        self.events.publish(AttentionEvent::FollowUpsChanged { count });
-        Ok(true)
+        let changed = self.book.resolve_follow_ups(account, answered)?;
+        if changed {
+            self.events.publish(AttentionEvent::FollowUpsChanged);
+        }
+        Ok(changed)
     }
 
-    /// `POST /api/followups/dismiss`.
-    pub fn dismiss(&self, named: &Named) -> Result<Value, Failure> {
-        let Some((account, thread_id)) = self.threads.target(named)? else {
-            return Err(Problem::refused("bad target").into());
-        };
+    /// Wait on the conversations `rows` are in no more: nothing starts another follow-up of one (`dismissed`).
+    pub fn dismiss(&self, rows: &[RowName]) -> Result<Taken, Failure> {
         let when = self.now_iso();
-        self.book.follow_up(&account, &thread_id, &mut |current, _| match dismissed(current, &when) {
+        self.change(rows, &mut |current, _| match dismissed(current, &when) {
             Some(f) => FollowUpChange::Settle(f),
             None => FollowUpChange::Nothing,
-        })?;
-        self.events.publish(AttentionEvent::FollowUpDismissed { account, thread_id: thread_id.clone() });
-        Ok(json!({"ok": true, "thread_id": thread_id}))
+        })
     }
 
-    /// Pin a thread to the Reply Later stack, or with `on` false take it off.
-    pub fn reply_later(&self, named: &Named, on: bool) -> Result<Value, Failure> {
-        let Some((account, thread_id)) = self.threads.target(named)? else {
-            return Err(Problem::refused("bad target").into());
-        };
+    /// Pin the conversations `rows` are in to the Reply Later stack, or with `on` false take them off it.
+    pub fn reply_later(&self, rows: &[RowName], on: bool) -> Result<Taken, Failure> {
         let when = self.now_iso();
-        self.book.follow_up(&account, &thread_id, &mut |current, last_ts| {
+        self.change(rows, &mut |current, last_ts| {
             if on {
                 FollowUpChange::Put(pinned(current, last_ts, &when))
             } else if unpinning_ends(current.as_ref()) {
@@ -178,9 +174,18 @@ impl FollowUps {
             } else {
                 FollowUpChange::Nothing
             }
-        })?;
-        self.events.publish(AttentionEvent::ReplyLaterChanged { account, thread_id: thread_id.clone() });
-        Ok(json!({"ok": true, "thread_id": thread_id, "on": on}))
+        })
+    }
+
+    fn change(
+        &self,
+        rows: &[RowName],
+        change: &mut dyn FnMut(Option<FollowUp>, Option<i64>) -> FollowUpChange,
+    ) -> Result<Taken, Failure> {
+        let Conversations { found, rows_failed } = self.threads.of(rows)?;
+        self.book.follow_ups(&found, change)?;
+        self.events.publish(AttentionEvent::FollowUpsChanged);
+        Ok(Taken { count: found.len(), rows_failed, undoable: false })
     }
 
     /// Every account's sent threads still with no reply, the longest wait first.

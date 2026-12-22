@@ -93,10 +93,11 @@ impl Drop for Running<'_> {
 }
 
 /// The most a POST to `path` may carry, in bytes, judged by its Content-Length before the body is read: 38 MB where
-/// mail and its attachments go up (compose's `MAX_SEND_POST`), 1 MB everywhere else. Any other method carries none.
+/// mail and its attachments go up (compose's `MAX_SEND_POST`), and where a command names each row a person chose, which
+/// may be all of a large folder; 1 MB everywhere else. Any other method carries none.
 pub fn body_cap(method: &Method, path: &str) -> u64 {
     match (method, path) {
-        (&Method::POST, "/api/send" | "/api/draft") => 38 << 20,
+        (&Method::POST, "/api/send" | "/api/draft" | "/api/command") => 38 << 20,
         (&Method::POST, _) => 1 << 20,
         _ => 0,
     }
@@ -174,8 +175,7 @@ async fn answered(
             answer::no_route(method.as_str(), &path)
         }
         None => {
-            // Someone is here: a request past the perimeter, for the cost governor's presence gate.
-            app.assistant.touched(&path);
+            app.assistant.touched(&method, &path);
             request.extensions_mut().insert(perimeter::Token(guard.csrf.to_owned()));
             let mut routes = routes;
             match crate::asked::within(method.as_str(), &path, routes.call(request)).await {
