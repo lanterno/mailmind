@@ -2539,10 +2539,6 @@ export interface components {
             kind: string;
             /** Sweepable */
             sweepable: number;
-            /** Top Senders */
-            top_senders: {
-                [key: string]: string[];
-            };
         };
         /**
          * AccountSwept
@@ -3481,14 +3477,10 @@ export interface components {
         DigestStats: {
             /** Kept */
             kept: number;
-            /** Needs */
-            needs: number;
             /** Summarized */
             summarized: number;
             /** Total */
             total: number;
-            /** Verified */
-            verified: number;
         };
         /** Document */
         Document: {
@@ -4842,8 +4834,6 @@ export interface components {
             account: string;
             /** Attempts */
             attempts: number;
-            /** Created At */
-            created_at: string;
             /** Dest */
             dest: string | null;
             /** Error */
@@ -5667,19 +5657,13 @@ export interface components {
         };
         /**
          * RuleBody
-         * @description A block trashes the copy `key` and `folder` name too, if it is still there. `expire` gives the sender's or the domain's mail a shelf life of `hours`, in place of any it had, and 0 clears it.
+         * @description `expire` gives the sender's or the domain's mail a shelf life of `hours`, in place of any it had, and 0 clears it.
          */
         RuleBody: {
-            /** Folder */
-            folder?: string | null;
             /** Hours */
             hours?: number | null;
-            /** Key */
-            key?: number | null;
             /** Token */
             token?: string | null;
-            /** Uid */
-            uid?: number | null;
             verdict?: components["schemas"]["RuleChange"] | null;
         };
         /** RuleBook */
@@ -5694,15 +5678,11 @@ export interface components {
              * @constant
              */
             ok: true;
-            /** Placed In */
-            placed_in: string | null;
             /** Reclassified */
             reclassified: number;
             rules: components["schemas"]["Rules"];
             /** Token */
             token: string;
-            /** Trashed */
-            trashed: boolean;
         };
         /** Rules */
         Rules: {
@@ -6592,53 +6572,18 @@ export interface components {
         WaitingRow: {
             /** Account */
             account: string;
-            /** Bucket */
-            bucket: string | null;
-            /** Count */
-            count: number;
-            /** Flagged */
-            flagged: boolean;
             /** Folder */
             folder: string;
-            /** From Addr */
-            from_addr: string | null;
-            /** From Name */
-            from_name: string | null;
-            /** Has Attach */
-            has_attach: boolean;
-            /** Is Junk */
-            is_junk: boolean;
             /** Key */
             key: number;
-            /** Kind */
-            kind: string;
-            /** Seen */
-            seen: boolean;
-            /** Sent To */
-            sent_to: components["schemas"]["Addressee"][];
-            /** Sent To More */
-            sent_to_more: number;
-            /** Snippet */
-            snippet: string;
             /** Subject */
             subject: string;
-            /** Thread Id */
-            thread_id: string | null;
             /** To */
             to: string;
             /** Ts */
             ts: number | null;
             /** Uid */
             uid: number;
-            /**
-             * Waiting
-             * @constant
-             */
-            waiting: true;
-            /** Waiting Label */
-            waiting_label: string;
-            /** When */
-            when: string;
         };
         /**
          * WayOut

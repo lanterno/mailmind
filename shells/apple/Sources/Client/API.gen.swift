@@ -319,9 +319,8 @@ extension API {
         public var keep: Int
         public var kind: String
         public var sweepable: Int
-        public var topSenders: [String: [String]]
 
-        public init(account: String, alias: String? = nil, byBucket: [String: Int], error: String? = nil, inInbox: Int, junk: Int, keep: Int, kind: String, sweepable: Int, topSenders: [String: [String]]) {
+        public init(account: String, alias: String? = nil, byBucket: [String: Int], error: String? = nil, inInbox: Int, junk: Int, keep: Int, kind: String, sweepable: Int) {
             self.account = account
             self.alias = alias
             self.byBucket = byBucket
@@ -331,7 +330,6 @@ extension API {
             self.keep = keep
             self.kind = kind
             self.sweepable = sweepable
-            self.topSenders = topSenders
         }
 
         enum CodingKeys: String, CodingKey {
@@ -344,7 +342,6 @@ extension API {
             case keep
             case kind
             case sweepable
-            case topSenders = "top_senders"
         }
     }
 
@@ -1681,17 +1678,13 @@ extension API {
 
     public struct DigestStats: Codable, Hashable, Sendable {
         public var kept: Int
-        public var needs: Int
         public var summarized: Int
         public var total: Int
-        public var verified: Int
 
-        public init(kept: Int, needs: Int, summarized: Int, total: Int, verified: Int) {
+        public init(kept: Int, summarized: Int, total: Int) {
             self.kept = kept
-            self.needs = needs
             self.summarized = summarized
             self.total = total
-            self.verified = verified
         }
     }
 
@@ -3476,7 +3469,6 @@ extension API {
     public struct PendingChange: Codable, Hashable, Sendable {
         public var account: String
         public var attempts: Int
-        public var createdAt: String
         public var dest: String?
         public var error: String?
         public var flags: [String: Bool]?
@@ -3487,10 +3479,9 @@ extension API {
         public var state: String
         public var subject: String?
 
-        public init(account: String, attempts: Int, createdAt: String, dest: String? = nil, error: String? = nil, flags: [String: Bool]? = nil, folder: String, id: Int, nextAttemptAt: Int, op: String, state: String, subject: String? = nil) {
+        public init(account: String, attempts: Int, dest: String? = nil, error: String? = nil, flags: [String: Bool]? = nil, folder: String, id: Int, nextAttemptAt: Int, op: String, state: String, subject: String? = nil) {
             self.account = account
             self.attempts = attempts
-            self.createdAt = createdAt
             self.dest = dest
             self.error = error
             self.flags = flags
@@ -3505,7 +3496,6 @@ extension API {
         enum CodingKeys: String, CodingKey {
             case account
             case attempts
-            case createdAt = "created_at"
             case dest
             case error
             case flags
@@ -4661,21 +4651,15 @@ extension API {
         }
     }
 
-    /// A block trashes the copy `key` and `folder` name too, if it is still there. `expire` gives the sender's or the domain's mail a shelf life of `hours`, in place of any it had, and 0 clears it.
+    /// `expire` gives the sender's or the domain's mail a shelf life of `hours`, in place of any it had, and 0 clears it.
     public struct RuleBody: Codable, Hashable, Sendable {
-        public var folder: String?
         public var hours: Int?
-        public var key: Int?
         public var token: String?
-        public var uid: Int?
         public var verdict: RuleChange?
 
-        public init(folder: String? = nil, hours: Int? = nil, key: Int? = nil, token: String? = nil, uid: Int? = nil, verdict: RuleChange? = nil) {
-            self.folder = folder
+        public init(hours: Int? = nil, token: String? = nil, verdict: RuleChange? = nil) {
             self.hours = hours
-            self.key = key
             self.token = token
-            self.uid = uid
             self.verdict = verdict
         }
     }
@@ -4697,28 +4681,15 @@ extension API {
 
     public struct RuleChanged: Codable, Hashable, Sendable {
         public var ok: Bool
-        public var placedIn: String?
         public var reclassified: Int
         public var rules: Rules
         public var token: String
-        public var trashed: Bool
 
-        public init(ok: Bool, placedIn: String? = nil, reclassified: Int, rules: Rules, token: String, trashed: Bool) {
+        public init(ok: Bool, reclassified: Int, rules: Rules, token: String) {
             self.ok = ok
-            self.placedIn = placedIn
             self.reclassified = reclassified
             self.rules = rules
             self.token = token
-            self.trashed = trashed
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case ok
-            case placedIn = "placed_in"
-            case reclassified
-            case rules
-            case token
-            case trashed
         }
     }
 
@@ -5946,79 +5917,21 @@ extension API {
 
     public struct WaitingRow: Codable, Hashable, Sendable {
         public var account: String
-        public var bucket: String?
-        public var count: Int
-        public var flagged: Bool
         public var folder: String
-        public var fromAddr: String?
-        public var fromName: String?
-        public var hasAttach: Bool
-        public var isJunk: Bool
         public var key: Int
-        public var kind: String
-        public var seen: Bool
-        public var sentTo: [Addressee]
-        public var sentToMore: Int
-        public var snippet: String
         public var subject: String
-        public var threadId: String?
         public var to: String
         public var ts: Int?
         public var uid: Int
-        public var waiting: Bool
-        public var waitingLabel: String
-        public var when: String
 
-        public init(account: String, bucket: String? = nil, count: Int, flagged: Bool, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasAttach: Bool, isJunk: Bool, key: Int, kind: String, seen: Bool, sentTo: [Addressee], sentToMore: Int, snippet: String, subject: String, threadId: String? = nil, to: String, ts: Int? = nil, uid: Int, waiting: Bool, waitingLabel: String, when: String) {
+        public init(account: String, folder: String, key: Int, subject: String, to: String, ts: Int? = nil, uid: Int) {
             self.account = account
-            self.bucket = bucket
-            self.count = count
-            self.flagged = flagged
             self.folder = folder
-            self.fromAddr = fromAddr
-            self.fromName = fromName
-            self.hasAttach = hasAttach
-            self.isJunk = isJunk
             self.key = key
-            self.kind = kind
-            self.seen = seen
-            self.sentTo = sentTo
-            self.sentToMore = sentToMore
-            self.snippet = snippet
             self.subject = subject
-            self.threadId = threadId
             self.to = to
             self.ts = ts
             self.uid = uid
-            self.waiting = waiting
-            self.waitingLabel = waitingLabel
-            self.when = when
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case bucket
-            case count
-            case flagged
-            case folder
-            case fromAddr = "from_addr"
-            case fromName = "from_name"
-            case hasAttach = "has_attach"
-            case isJunk = "is_junk"
-            case key
-            case kind
-            case seen
-            case sentTo = "sent_to"
-            case sentToMore = "sent_to_more"
-            case snippet
-            case subject
-            case threadId = "thread_id"
-            case to
-            case ts
-            case uid
-            case waiting
-            case waitingLabel = "waiting_label"
-            case when
         }
     }
 
