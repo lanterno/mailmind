@@ -58,7 +58,7 @@ impl ReplyDrafts {
         if rows.is_empty() {
             return Err(Problem::not_found("nothing to reply to").into());
         }
-        let (blocks, _) = self.context.gather(&rows)?;
+        let (blocks, _) = self.context.gather(&rows);
         let subject = rows[0].subject.as_deref().filter(|s| !s.is_empty()).unwrap_or("(no subject)");
         let tone_word = prompts::look_up(&prompts::TONES, asked.tone)
             .or_else(|| prompts::look_up(&prompts::TONES, prompts::DEFAULT_TONE))

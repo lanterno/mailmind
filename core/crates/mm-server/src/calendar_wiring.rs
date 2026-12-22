@@ -15,7 +15,7 @@ use mm_compose::builder::reference_chain;
 use mm_compose::delivery::Delivery;
 use mm_compose::sending::{Mint, Outgoing};
 use mm_compose::spec::{Attachment, MessageSpec};
-use mm_kernel::errors::{Failure, Fault, Kind, NOT_YET, Problem};
+use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 use mm_kernel::log::{self, Field};
 use mm_kernel::seams::Clock;
 use mm_kernel::zone::Zone;
@@ -60,7 +60,6 @@ impl Messages for RsvpMessages {
     fn body(&self, pk: i64) -> Result<Vec<u8>, Failure> {
         match self.fetch.fetch(pk) {
             Ok(raw) => Ok(raw.unwrap_or_default()),
-            Err(NOT_YET) => Err(Failure::Fault(NOT_YET)),
             Err(fault) => {
                 let id = pk.to_string();
                 log::warning(

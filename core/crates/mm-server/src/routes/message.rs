@@ -14,10 +14,10 @@ use axum::http::{HeaderMap, HeaderValue, Method, Response, Uri, header};
 use axum::routing::get;
 use mm_kernel::errors::{Failure, Fault, Problem};
 use mm_mailbox::bodies::{Document, Part};
-use mm_mailbox::ports::NOT_YET;
 use serde_json::{Map, Value};
 
-use super::reading::{query, run};
+use super::reading::query;
+use super::run;
 use crate::app::App;
 use crate::body::{Fields, kind};
 use crate::query::Query;
@@ -119,19 +119,16 @@ fn framed(document: Document, policy: &'static str) -> Response<Body> {
     answer
 }
 
-/// Work on the blocking pool, a part the Rust server can't do yet answering as such.
+/// Work on the blocking pool that makes a document.
 async fn document(
     app: &Arc<App>,
-    uri: &Uri,
     policy: &'static str,
-    work: impl FnOnce(&App) -> Result<Document, Fault> + Send + 'static,
+    work: impl FnOnce(&App) -> Document + Send + 'static,
 ) -> Response<Body> {
     let app = app.clone();
-    match tokio::task::spawn_blocking(move || work(&app)).await {
-        Ok(Ok(document)) => framed(document, policy),
-        Ok(Err(fault)) if fault == NOT_YET => answer::not_yet(uri.path()),
-        _ => framed((500, mm_content::frame::of_text(Some(mm_mailbox::bodies::FAILED))), policy),
-    }
+    let made = tokio::task::spawn_blocking(move || work(&app)).await;
+    let failed = |_| (500, mm_content::frame::of_text(Some(mm_mailbox::bodies::FAILED)));
+    framed(made.unwrap_or_else(failed), policy)
 }
 
 /// The document a message's frame loads: text and nothing but, so nothing here is refused. A copy these name no longer
@@ -141,7 +138,7 @@ async fn body_document(State(app): State<Arc<App>>, uri: Uri) -> Response<Body> 
     let text = |name: &str| given.text(name).unwrap_or_default().to_owned();
     let (key, folder, uid) = (text("key"), text("folder"), text("uid"));
     let load_images = given.text("images") == Some("1");
-    document(&app, &uri, mail_frame_policy(load_images), move |app| {
+    document(&app, mail_frame_policy(load_images), move |app| {
         app.reading.bodies.copy_document(&key, &folder, &uid, load_images)
     })
     .await
@@ -152,8 +149,7 @@ async fn preview(State(app): State<Arc<App>>, uri: Uri) -> Response<Body> {
     let given = query(&uri);
     let text = |name: &str| given.text(name).unwrap_or_default().to_owned();
     let (key, folder, uid, part_id) = (text("key"), text("folder"), text("uid"), text("part_id"));
-    document(&app, &uri, PREVIEW_POLICY, move |app| app.reading.bodies.preview_document(&key, &folder, &uid, &part_id))
-        .await
+    document(&app, PREVIEW_POLICY, move |app| app.reading.bodies.preview_document(&key, &folder, &uid, &part_id)).await
 }
 
 /// Never trust a filename a message gave: no path, and no control character, quote or line break.
@@ -225,7 +221,6 @@ async fn attachment(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Re
     };
     match found.unwrap_or(Err(Failure::Fault(Fault::new("Panicked")))) {
         Ok(part) => download(part),
-        Err(Failure::Fault(fault)) if fault == NOT_YET => answer::not_yet(uri.path()),
         Err(failure) => answer::failure(&failure, method.as_str(), uri.path()),
     }
 }

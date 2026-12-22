@@ -180,7 +180,7 @@ impl Mail for Database {
 
     /// A body that hasn't come down is read from its server, which the store doesn't reach: the program's `Mail` does.
     fn fetch_text(&self, _pk: i64) -> Result<Option<String>, Fault> {
-        Err(mm_kernel::errors::NOT_YET)
+        Err(mm_mailbox::ports::UNREACHED)
     }
 
     fn thread_stamps(&self, account: &str, thread_id: &str) -> Result<Vec<Stamp>, Fault> {

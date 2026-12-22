@@ -146,7 +146,7 @@ impl ThreadDigest {
         rows: &[crate::ports::Said],
         fp: &str,
     ) -> Result<Value, AiFailure> {
-        let (blocks, omitted) = self.context.gather(rows)?;
+        let (blocks, omitted) = self.context.gather(rows);
         let subject = rows[0].subject.as_deref().filter(|s| !s.is_empty()).unwrap_or("(no subject)").to_owned();
         let kind = if scope == "message" { "MESSAGE" } else { "THREAD" };
         let omit =

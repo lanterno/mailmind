@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use mm_kernel::errors::{Fault, NOT_YET};
+use mm_kernel::errors::Fault;
 
 use crate::ports::{AccountList, ConversationBy, Mail, Said};
 use crate::text::{cut, length, lines, strip};
@@ -107,22 +107,18 @@ impl Context {
     }
 
     /// A message's text, asked of its server only if it has none stored and none has come down yet. A fetch that
-    /// fails is no text; one the Rust server can't make yet is `NOT_YET`.
-    pub fn body_of(&self, r: &Said) -> Result<String, Fault> {
+    /// fails is no text.
+    pub fn body_of(&self, r: &Said) -> String {
         let stored =
             [&r.body_text, &r.snippet].into_iter().flatten().find(|t| !t.is_empty()).cloned().unwrap_or_default();
         if !stored.is_empty() || r.body_fetched {
-            return Ok(stored);
+            return stored;
         }
-        match self.mail.fetch_text(r.pk) {
-            Ok(text) => Ok(text.unwrap_or_default()),
-            Err(fault) if fault == NOT_YET => Err(fault),
-            Err(_) => Ok(String::new()),
-        }
+        self.mail.fetch_text(r.pk).ok().flatten().unwrap_or_default()
     }
 
     /// The blocks the model is shown, and how many older messages were left out.
-    pub fn gather(&self, rows: &[Said]) -> Result<(Vec<String>, usize), Fault> {
+    pub fn gather(&self, rows: &[Said]) -> (Vec<String>, usize) {
         let mut omitted = 0;
         let kept: Vec<&Said> = if rows.len() > CAP_MSGS {
             omitted = rows.len() - CAP_MSGS;
@@ -133,7 +129,7 @@ impl Context {
         let mut blocks = Vec::new();
         let mut total = 0;
         for (i, r) in kept.into_iter().enumerate() {
-            let mut body = trim(&self.body_of(r)?);
+            let mut body = trim(&self.body_of(r));
             if total + length(&body) > CAP_TOTAL {
                 body = cut(&body, CAP_TOTAL.saturating_sub(total)).to_owned();
             }
@@ -150,6 +146,6 @@ impl Context {
                 break;
             }
         }
-        Ok((blocks, omitted))
+        (blocks, omitted)
     }
 }

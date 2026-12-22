@@ -68,17 +68,6 @@ pub fn failure(failure: &Failure, method: &str, path: &str) -> Response<Body> {
     }
 }
 
-/// What a route this server doesn't answer yet gets: a 501 that says so, a problem document under /api/ and a line
-/// of text elsewhere.
-pub fn not_yet(path: &str) -> Response<Body> {
-    const SAID: &str = "not on the Rust server yet";
-    if crate::perimeter::is_api(path) {
-        problem_document(501, &problem::blank(501, SAID))
-    } else {
-        bytes(501, "text/plain", SAID.as_bytes().to_vec())
-    }
-}
-
 /// What a path no route answers gets, under /api/ a problem document and elsewhere a line of text. GET and POST are
 /// all the app answers, so any other method is one it doesn't implement.
 pub fn no_route(method: &str, path: &str) -> Response<Body> {

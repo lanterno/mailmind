@@ -11,7 +11,8 @@ use axum::routing::get;
 use mm_discovery::documents::{GROUPINGS, asked};
 use mm_kernel::errors::{Failure, Problem};
 
-use super::reading::{query, run};
+use super::reading::query;
+use super::run;
 use crate::answer;
 use crate::app::App;
 

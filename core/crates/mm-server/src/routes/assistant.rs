@@ -20,7 +20,7 @@ use mm_assistant::refusals::{AiFailure, NotSent};
 use mm_assistant::thread_digest::Asked;
 use mm_kernel::RowName;
 use mm_kernel::ai_provider::AiProvider;
-use mm_kernel::errors::{Failure, Fault, Kind, NOT_YET, Problem};
+use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 use mm_kernel::log;
 use serde_json::{Map, Value, json};
 
@@ -95,13 +95,12 @@ fn not_sent(not: NotSent, method: &Method, uri: &Uri) -> Response<Body> {
     }
 }
 
-/// What an AI request that failed answers. A problem says what it says; what the Rust server can't do yet says so;
-/// anything else is logged as `what` and answered as `failed`.
+/// What an AI request that failed answers. A problem says what it says; anything else is logged as `what` and answered
+/// as `failed`.
 fn failed(failure: AiFailure, what: &'static str, said: &'static str, method: &Method, uri: &Uri) -> Response<Body> {
     match failure {
         AiFailure::NotSent(not) => not_sent(not, method, uri),
         AiFailure::Failure(Failure::Problem(p)) => answer::problem(&p),
-        AiFailure::Failure(Failure::Fault(fault)) if fault == NOT_YET => answer::not_yet(uri.path()),
         AiFailure::Failure(Failure::Fault(fault)) => {
             log::error("ai", what, &[], Some(fault.class));
             answer::problem_document(500, &problem::blank(500, said))

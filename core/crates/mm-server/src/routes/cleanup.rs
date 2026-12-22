@@ -1,8 +1,8 @@
 //! A sender's cleanup and a sweep: the preview a cleanup must come from, the cleanup of one sender or of many, and a
 //! sweep of an inbox's junk.
 //!
-//! Each reads its body through its schema, so a field the schema refuses is the `bad request` 400 before
-//! anything is looked up. An unsubscribe this server can't send yet answers as not yet served, having changed nothing.
+//! Each reads its body through its schema, so a field the schema refuses is the `bad request` 400 before anything is
+//! looked up.
 
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ use axum::http::{Method, Request, Response, Uri};
 use axum::routing::{get, post};
 use mm_curation::cleaning::Asked;
 use mm_curation::sweeping::READ_ONLY;
-use mm_kernel::errors::{Failure, Fault, NOT_YET, Problem};
+use mm_kernel::errors::{Failure, Fault, Problem};
 use mm_kernel::log;
 use serde_json::Value;
 
@@ -41,8 +41,7 @@ enum Worded {
     RequestFailed,
 }
 
-/// `work`'s answer on the blocking pool. What this server can't send yet is a route not yet served, and a write a
-/// read-only process may not make is the read-only 409.
+/// `work`'s answer on the blocking pool. A write a read-only process may not make is the read-only 409.
 async fn answered(
     app: Arc<App>,
     method: Method,
@@ -53,7 +52,6 @@ async fn answered(
     let done = tokio::task::spawn_blocking(move || work(&app)).await;
     match done.unwrap_or(Err(Failure::Fault(Fault::new("Panicked")))) {
         Ok(value) => answer::json(200, &value),
-        Err(Failure::Fault(NOT_YET)) => answer::not_yet(uri.path()),
         Err(Failure::Fault(READ_ONLY)) if method == Method::POST => answer::read_only(uri.path()),
         Err(Failure::Fault(fault)) if matches!(worded, Worded::CleanupFailed) => {
             log::error(TAG, "error", &[], Some(fault.class));

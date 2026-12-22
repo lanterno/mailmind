@@ -55,7 +55,7 @@ impl Extractor {
         let weekday = WEEKDAYS[usize::try_from((days + 3).rem_euclid(7)).unwrap_or(0)];
         let today_text = format!("{weekday}, {:04}-{:02}-{:02}", today.0, today.1, today.2);
         let some = |v: &Option<String>| v.clone().filter(|s| !s.is_empty());
-        let body = extraction::readable(&self.context.body_of(row)?);
+        let body = extraction::readable(&self.context.body_of(row));
         let prompt = prompts::EXTRACT.fill(&[
             ("today", &today_text),
             ("sent", &some(&row.date_iso).unwrap_or_else(|| "an unknown day".into())),

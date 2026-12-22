@@ -41,7 +41,7 @@ async fn outbox(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Respon
         Ok(limit) => limit,
         Err(problem) => return answer::failure(&Failure::Problem(problem), method.as_str(), uri.path()),
     };
-    super::reading::run(&app, &method, &uri, move |app| Ok(app.reading.outbox.tray(limit)?)).await
+    super::run(&app, &method, &uri, move |app| Ok(app.reading.outbox.tray(limit)?)).await
 }
 
 /// Every snippet kept.

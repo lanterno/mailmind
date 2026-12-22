@@ -90,9 +90,6 @@ pub trait MailSessions: Send + Sync + fmt::Debug {
 /// the use case to tell rows apart by; none leaves the core.
 pub type Row = serde_json::Map<String, serde_json::Value>;
 
-/// A part of a route the Rust server can't do yet: its route answers it as one it doesn't implement.
-pub use mm_kernel::errors::NOT_YET;
-
 /// A held list's order, taken as it opened: each copy by its row number, or each conversation by its account and
 /// thread, in the order its list gives them. The row numbers stay in the core, in the view that took them.
 #[derive(Clone, Debug, PartialEq, Eq)]

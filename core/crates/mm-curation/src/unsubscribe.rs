@@ -3,8 +3,7 @@
 //! stays retryable.
 //!
 //! Two ways out send something: a one-click POST to the list's host (RFC 8058), and a message from each account the
-//! sender wrote to. Each goes through a port (`SafeHttp`, `SystemSend`), and a port that can't send yet says so before
-//! the cleanup changes anything (`Unsubscribing::ready`).
+//! sender wrote to. Each goes through a port (`SafeHttp`, `SystemSend`).
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -552,15 +551,6 @@ impl Unsubscribing {
             },
             _ => Next::Unsent(without_sending(info)),
         })
-    }
-
-    /// Whether what `next` would send can be sent from this server.
-    pub fn ready(&self, next: &Next) -> bool {
-        match next {
-            Next::OneClick(_) => self.http.ready(),
-            Next::Mailto(_) => self.send.ready(),
-            Next::Answered(_) | Next::Unsent(_) => true,
-        }
     }
 
     /// Send the mailto: from each affected account (the list knows a person by their From), through the outbox, so a

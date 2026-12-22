@@ -181,8 +181,7 @@ it replaced was removed, and with it the Python command line. How a slice is bui
 - **A route is a plain `async fn` on a literal path** in `mm-server/src/routes/<context>.rs`, merged once in
   `routes::router` (axum refuses a path routed twice when the server starts). It reads a query with `query::Query` and
   a POST's body with `body::read`, runs the use case through `routes::run` (on the blocking pool, off the async
-  threads) and answers its value as JSON or its refusal as a problem document. A use case that meets a port
-  the program hasn't bound (`mm_kernel::errors::NOT_YET`) answers `answer::not_yet`, a 501.
+  threads) and answers its value as JSON or its refusal as a problem document.
 - **A change to mail on a server goes through `MailCommands`** (`mm_mailbox::commands`), and IMAP work through the
   account's gate (`mm_mailbox::gates`). The page hears of a
   change on the event stream (`mm-server/src/events.rs`).

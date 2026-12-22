@@ -56,8 +56,6 @@ pub trait ListHeaders: Send + Sync + fmt::Debug {
 
 /// The one request MailMind makes to an address a message named: RFC 8058's one-click POST.
 pub trait SafeHttp: Send + Sync + fmt::Debug {
-    /// Whether this server can make it.
-    fn ready(&self) -> bool;
     /// Whether it went, and the status the host answered.
     fn one_click_post(&self, url: &str) -> (bool, Option<i64>);
 }
@@ -65,8 +63,6 @@ pub trait SafeHttp: Send + Sync + fmt::Debug {
 /// A message MailMind sends for itself, from one of the person's accounts, through the outbox. `key` makes a second try
 /// the same send.
 pub trait SystemSend: Send + Sync + fmt::Debug {
-    /// Whether this server can send one.
-    fn ready(&self) -> bool;
     fn send(
         &self,
         account: &str,

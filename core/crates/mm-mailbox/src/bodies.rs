@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::image_senders::ImageSenders;
 use crate::inline_images;
-use crate::ports::{BodyFetch, NOT_YET, Opening, PdfPages, Row, Sanitizer, StoredBodies, UNREACHED};
+use crate::ports::{BodyFetch, Opening, PdfPages, Row, Sanitizer, StoredBodies, UNREACHED};
 use crate::session::NO_SUCH_FOLDER;
 
 /// What a frame says of a copy that isn't there.
@@ -265,26 +265,24 @@ impl Bodies {
 
     /// The document the frame of the copy `key`, `folder` and `uid` loads: a key, folder and uid that name no copy
     /// now are a document saying so. A server that couldn't be reached or didn't answer in time is a 502 document
-    /// saying so, and what this server got wrong itself a 500 one. A part the Rust server can't do yet is the
-    /// `NOT_YET` fault.
-    pub fn copy_document(&self, key: &str, folder: &str, uid: &str, load_images: bool) -> Result<Document, Fault> {
+    /// saying so, and what this server got wrong itself a 500 one.
+    pub fn copy_document(&self, key: &str, folder: &str, uid: &str, load_images: bool) -> Document {
         let done = self.copy_named(key, folder, uid).and_then(|named| match named {
             (Some(pk), Some(number), at) => self.as_document(pk, number, load_images, at),
             _ => Ok((404, frame::of_text(Some(GONE)))),
         });
         match done {
-            Err(fault) if fault == NOT_YET => Err(fault),
-            Err(UNREACHED) => Ok((502, frame::of_text(Some(NOT_REACHED)))),
-            Err(_) => Ok((500, frame::of_text(Some(FAILED)))),
-            Ok(document) => Ok(document),
+            Ok(document) => document,
+            Err(UNREACHED) => (502, frame::of_text(Some(NOT_REACHED))),
+            Err(_) => (500, frame::of_text(Some(FAILED))),
         }
     }
 
     /// The document the preview of a part loads: the image it holds, of the kinds `frame::image_type` finds in its
     /// bytes, or a PDF's first pages drawn (`pdf::is_pdf`), whatever its sender called it, and otherwise a document
     /// saying why not. A PDF that won't draw says so as anything else that can't be shown does.
-    pub fn preview_document(&self, key: &str, folder: &str, uid: &str, part_id: &str) -> Result<Document, Fault> {
-        let done = (|| {
+    pub fn preview_document(&self, key: &str, folder: &str, uid: &str, part_id: &str) -> Document {
+        let done = (|| -> Result<Document, Fault> {
             let (Some(pk), _, _) = self.copy_named(key, folder, uid)? else {
                 return Ok((404, frame::of_text(Some(NO_PREVIEW))));
             };
@@ -303,10 +301,9 @@ impl Bodies {
             }
         })();
         match done {
-            Err(fault) if fault == NOT_YET => Err(fault),
-            Err(UNREACHED) => Ok((502, frame::of_text(Some(PREVIEW_NOT_REACHED)))),
-            Err(_) => Ok((500, frame::of_text(Some(PREVIEW_FAILED)))),
-            Ok(document) => Ok(document),
+            Ok(document) => document,
+            Err(UNREACHED) => (502, frame::of_text(Some(PREVIEW_NOT_REACHED))),
+            Err(_) => (500, frame::of_text(Some(PREVIEW_FAILED))),
         }
     }
 

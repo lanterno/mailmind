@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use mm_kernel::MessageCopy;
-use mm_kernel::errors::{Failure, Fault, NOT_YET, Problem, READ_ONLY};
+use mm_kernel::errors::{Failure, Fault, Problem, READ_ONLY};
 use mm_kernel::log;
 use mm_kernel::seams::Clock;
 use serde_json::{Value, json};
@@ -239,9 +239,6 @@ impl Cleaning {
             }
             _ => None,
         };
-        if next.as_ref().is_some_and(|next| !self.unsubscribing.ready(next)) {
-            return Err(NOT_YET.into());
-        }
         self.block(&block_token, &format!("Cleaned up {from}"), &group)?;
         let (targets, capped) = self.targets(from)?;
         let trashed = self.sweep(&targets, &group);

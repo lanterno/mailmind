@@ -95,10 +95,6 @@ pub(crate) struct OneClickHttp {
 }
 
 impl SafeHttp for OneClickHttp {
-    fn ready(&self) -> bool {
-        true
-    }
-
     fn one_click_post(&self, url: &str) -> (bool, Option<i64>) {
         if self.read_only {
             return (false, Some(0));
@@ -117,10 +113,6 @@ pub(crate) struct OutboxSend {
 }
 
 impl SystemSend for OutboxSend {
-    fn ready(&self) -> bool {
-        true
-    }
-
     fn send(
         &self,
         account: &str,
@@ -435,7 +427,6 @@ mod tests {
     #[test]
     fn the_one_click_post_is_ready_and_asks_before_it_looks_a_host_up() {
         let (shut, http) = http(false);
-        assert!(http.ready());
         // Refused before its lookup: no answer came, so its status is 0.
         assert_eq!(http.one_click_post("https://loom.example.test/u/ada-218"), (false, Some(0)));
         assert_eq!(*shut.reached.lock().unwrap(), ["loom.example.test"]);
