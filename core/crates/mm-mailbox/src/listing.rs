@@ -244,6 +244,22 @@ pub fn replylater_item(r: &Row, now: Moment, zone: &dyn Zone) -> Value {
     Value::Object(it)
 }
 
+/// The message a reply to `account`'s conversation answers, by its key: the latest that is neither a draft nor from an
+/// address in `own`, every account's (lowercase), so a reply already saved or sent there is never the one answered. In a
+/// conversation between two of them, the latest that isn't from `account`; with neither, the latest that is no draft, and
+/// else the latest.
+pub fn answered_next(rows: &[Row], account: &str, own: &[String]) -> Value {
+    let said = || rows.iter().rev().filter(|r| !truthy(col(r, "draft")));
+    let from = |r: &Row| text(r, "from_addr").unwrap_or_default().trim().to_lowercase();
+    let account = account.to_lowercase();
+    said()
+        .find(|r| !own.contains(&from(r)))
+        .or_else(|| said().find(|r| from(r) != account))
+        .or_else(|| said().next())
+        .or(rows.last())
+        .map_or(Value::Null, |r| col(r, "message_key").clone())
+}
+
 /// A conversation's messages as it opens, each once: a Gmail copy in the Inbox and in All Mail is one message. One
 /// with no Message-ID has nothing to be the same as.
 pub fn thread_items(rows: &[Row], now: Moment, zone: &dyn Zone) -> Vec<Value> {

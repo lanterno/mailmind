@@ -13,6 +13,7 @@ use rusqlite::{Connection, OptionalExtension, params_from_iter};
 
 use crate::db::Database;
 use crate::discovery::not_snoozed_sql;
+use crate::mailbox::lists::latest_of_thread;
 use crate::placeholders;
 
 /// A call's row added to its day's: each count of tokens and the cost held at the most a row's 64 bits take, as
@@ -107,6 +108,10 @@ impl UsageDays for Database {
 const SAID: &str = "SELECT pk, account, from_name, from_addr, date_iso, subject, snippet, body_text, message_id, \
                     COALESCE(body_fetched, 0) != 0, ts FROM messages";
 
+/// Of a conversation's messages, those said in it: a draft only where it has nothing else.
+const SAID_ONLY: &str = " AND (draft = 0 OR NOT EXISTS (SELECT 1 FROM messages o WHERE o.account = messages.account \
+                         AND o.thread_id = messages.thread_id AND o.draft = 0))";
+
 fn said(r: &rusqlite::Row<'_>) -> rusqlite::Result<Said> {
     Ok(Said {
         pk: r.get(0)?,
@@ -164,7 +169,9 @@ impl Mail for Database {
             ConversationBy::MessageId => "message_id",
             ConversationBy::Pk => "pk",
         };
-        let sql = format!("{SAID} WHERE account = ? AND {column} = ? ORDER BY ts ASC, pk ASC");
+        // A draft is nothing said yet, so a conversation leaves it out; one named itself is read as it stands.
+        let said_only = if matches!(by, ConversationBy::Thread) { SAID_ONLY } else { "" };
+        let sql = format!("{SAID} WHERE account = ? AND {column} = ?{said_only} ORDER BY ts ASC, pk ASC");
         self.read(|c| c.prepare_cached(&sql)?.query_map([account, value], said)?.collect())
     }
 
@@ -179,9 +186,11 @@ impl Mail for Database {
 
     fn thread_stamps(&self, account: &str, thread_id: &str) -> Result<Vec<Stamp>, Fault> {
         self.read(|c| {
-            c.prepare_cached("SELECT message_id, ts FROM messages WHERE account = ? AND thread_id = ?")?
-                .query_map([account, thread_id], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect()
+            c.prepare_cached(&format!(
+                "SELECT message_id, ts FROM messages WHERE account = ? AND thread_id = ?{SAID_ONLY}"
+            ))?
+            .query_map([account, thread_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect()
         })
     }
 
@@ -485,9 +494,8 @@ fn week_in(
         .prepare(&format!(
             "SELECT f.account, f.thread_id, m.pk, m.message_key, m.uid, m.folder, f.first_sent_ts, m.subject, m.recipients \
              FROM followups f LEFT JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
-             AND m.pk=(SELECT pk FROM messages m2 WHERE m2.account=f.account AND m2.thread_id=f.thread_id \
-             ORDER BY m2.ts DESC, m2.pk DESC LIMIT 1) \
-             WHERE f.state='due' AND f.kind='sent'{fac} ORDER BY f.first_sent_ts ASC LIMIT ?"
+             AND {} WHERE f.state='due' AND f.kind='sent'{fac} ORDER BY f.first_sent_ts ASC LIMIT ?",
+            latest_of_thread()
         ))?
         .query_map(params_from_iter(fap.iter().cloned().chain([Sql::Integer(top)])), |r| {
             Ok(Awaiting {

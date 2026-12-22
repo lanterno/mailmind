@@ -263,10 +263,11 @@ fn placed_rows(
     Ok(out)
 }
 
-/// The latest row of each thread `f` names, of those not on their way out, joined to `f`'s table (Attention's views).
-fn latest_of_thread() -> &'static str {
+/// The latest row of each thread `f` names, of those not on their way out, joined to `f`'s table (Attention's views): a
+/// draft only where the thread has nothing else, so a reply being written never stands for what was put aside.
+pub(crate) fn latest_of_thread() -> &'static str {
     "m.pk=(SELECT pk FROM messages m2 WHERE m2.account=m.account AND m2.thread_id=m.thread_id \
-     AND m2.pending_removal IS NULL ORDER BY m2.ts DESC, m2.pk DESC LIMIT 1)"
+     AND m2.pending_removal IS NULL ORDER BY m2.draft, m2.ts DESC, m2.pk DESC LIMIT 1)"
 }
 
 fn with_page<'a>(named: &'a [&'a dyn ToSql], limit: &'a i64, offset: &'a i64) -> Vec<&'a dyn ToSql> {
@@ -451,13 +452,18 @@ impl StoredLists for Database {
     }
 
     fn reply_later(&self, accounts: &[String]) -> Result<Vec<Row>, Fault> {
+        // What was put aside: their latest message, before one's own answer to it or a draft of one. Filing the row files
+        // the copies beside it, so one's own would go out of Sent and theirs stay in the Inbox.
         let sql = format!(
             "SELECT m.*, f.created_at AS f_created, {} AS thread_count \
              FROM followups f JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
-             WHERE f.account IN ({}) AND f.kind='replylater' AND f.state='due' AND {} ORDER BY f.created_at DESC",
+             WHERE f.account IN ({}) AND f.kind='replylater' AND f.state='due' \
+             AND m.pk=(SELECT pk FROM messages m2 WHERE m2.account=m.account AND m2.thread_id=m.thread_id \
+             AND m2.pending_removal IS NULL \
+             ORDER BY m2.draft, lower(m2.from_addr)=lower(m2.account), m2.ts DESC, m2.pk DESC LIMIT 1) \
+             ORDER BY f.created_at DESC",
             count_sql("m"),
-            placeholders(accounts.len()),
-            latest_of_thread()
+            placeholders(accounts.len())
         );
         self.read(|c| rows_of(c, &sql, params_from_iter(accounts.iter())))
     }
@@ -467,7 +473,7 @@ impl StoredLists for Database {
             rows_of(
                 c,
                 "SELECT pk, message_key, uid, folder, from_addr, from_name, recipients, subject, date_iso, ts, snippet, \
-                 seen, flagged, answered, has_attach, is_junk, message_id \
+                 seen, flagged, answered, draft, has_attach, is_junk, message_id \
                  FROM messages WHERE account=? AND thread_id=? AND pending_removal IS NULL \
                  ORDER BY ts ASC, pk ASC",
                 params![account, thread_id],

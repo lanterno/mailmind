@@ -350,14 +350,16 @@ impl Lists {
     }
 
     /// All messages in a conversation within an account, oldest to newest, each Message-ID once (so a Gmail copy
-    /// in the Inbox and in All Mail shows once). Refused when either isn't named.
+    /// in the Inbox and in All Mail shows once), and the one a reply answers (`reply_key`). Refused when either isn't
+    /// named.
     pub fn thread(&self, account: Option<&str>, thread_id: Option<&str>) -> Result<Value, Failure> {
         let (Some(account), Some(thread_id)) = (account, thread_id) else {
             return Err(Problem::refused("missing account/thread").into());
         };
         let rows = self.stored.thread(account, thread_id)?;
         let items = listing::thread_items(&rows, self.clock.now(), &*self.zone);
-        let reply_key = items.last().and_then(|it| it.get("key")).cloned().unwrap_or(Value::Null);
+        let own: Vec<String> = self.accounts.emails()?.iter().map(|email| email.to_lowercase()).collect();
+        let reply_key = listing::answered_next(&rows, account, &own);
         let count = items.len();
         Ok(json!({"ok": true, "account": account, "thread_id": thread_id, "items": items, "count": count,
                   "reply_key": reply_key}))
