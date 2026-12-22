@@ -11,8 +11,9 @@ places only. `/api/events` opens with `hello{build}` (`HELLO` in `mm-server/src/
 restart changes. A tab that loaded another offers a reload (`newBuild` in `app/realtime.ts`). `web/src` is strict TypeScript, and its API client
 is `lib/api/client.ts`, typed by `lib/api/types.ts` from the routes' schemas. A held list's rows are the core's contract's
 (`MessageRow`), typed by `lib/core.ts` from the TypeScript `just web gen` writes from `mm-app` (ts-rs), which
-`lib/core.test.ts` holds to the schema document's `ViewRow`; and so is what it asks of mail (`Command`: filing, marks and
-snooze, `features/mailbox/actions.ts`'s `command`), each command's body held there to its route's. Where you are lives in the URL
+`lib/core.test.ts` holds to the schema document's `ViewRow`; and so is what it asks of mail (`Command`, which
+[clients.md](clients.md#step-5-the-page-on-the-cores-views) lists, `features/mailbox/actions.ts`'s `command`), each command's body
+held there to its route's. Where you are lives in the URL
 (`app/route.ts`: a `ListSource` and what is open), and code outside React reads it through `currentRoute()`, never from
 `location` itself. A URL names nothing of a person's ([At rest](security.md#at-rest)): `pathOf` writes a route that holds an
 address, a folder, a search, a topic or an opened message as a place, `/p/<id>`, with a random id made in the page and kept

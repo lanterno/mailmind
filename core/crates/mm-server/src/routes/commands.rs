@@ -1,13 +1,14 @@
 //! The contract's commands (`mm_app::Command`) as the page sends them (#90): filing rows, moving them, a mark on a
 //! copy, a snooze set or lifted, a conversation muted, unmuted, put aside to reply to later or waited on no more, the last
-//! thing done taken back, and a change its server hasn't taken asked again or dropped.
+//! thing done that can be undone taken back, a change given up on asked again, and one its server hasn't taken dropped.
 //!
 //! Each is a POST to a literal path named for its command, whose body is the command's fields as the contract writes
 //! them, read field by field as every route reads its body. `run` runs a command as the server binds it: filing, marks
 //! and the tray's changes through the Mailbox's filing, and so its one path for a change to mail on a server
 //! (`MailCommands`), an Undo through its undo stack, and a snooze or what a conversation is to a person through
-//! Attention's. A command answers what its use case answers, as the route of old did, once the change
-//! is accepted; what becomes of it on the server reaches the page as events.
+//! Attention's. A command answers what its use case answers, as the route of old did: filing, moving and asking again
+//! once the change is accepted, what becomes of it on the server reaching the page as events; an Undo once it was carried
+//! out; and a discard once the change is withdrawn, on its account's gate.
 
 use std::sync::Arc;
 

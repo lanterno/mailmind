@@ -1,13 +1,12 @@
 //! The commands: what a shell asks to change of a person's mail. A view shows mail; a command files it, marks it, hides
-//! it for a while, says what a conversation is to a person (muted, to reply to later, no longer waited on), takes the
-//! last of these back, or asks again for a change its server hasn't taken.
+//! it for a while, says what a conversation is to a person (muted, to reply to later, no longer waited on), takes back
+//! what was filed, moved, snoozed or muted, or asks again for a change that was given up on.
 //!
 //! A command names mail as a shell holds it: a copy by its message key, its folder and its uid there, never a row
 //! number, and a conversation by its account and thread. What runs one is the program that reaches the mail: the
 //! server runs each through the Mailbox's one path for a change to mail on a server (`mm_mailbox::commands`, through
 //! its filing and its undo), and what a conversation is to a person through Attention's, and answers what its use case
-//! says. A session over a store alone
-//! reaches no server, so the wire carries no command yet.
+//! says. A session over a store alone reaches no server, so the wire carries no command yet.
 
 use mm_kernel::MessageKey;
 use serde::{Deserialize, Serialize};
@@ -150,8 +149,9 @@ pub enum Conversation {
     Of(Copy),
 }
 
-/// A change a shell asks of a person's mail. The core answers each once it is accepted, and what becomes of it on
-/// the mail's server reaches the shell as its lists change.
+/// A change a shell asks of a person's mail. The core answers one that files, moves or asks again once it is accepted,
+/// and what becomes of it on the mail's server reaches the shell as its lists change. An `undo` answers once it was
+/// carried out, saying what went back and what didn't, and a `discard_change` once the change is withdrawn.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -218,13 +218,16 @@ pub enum Command {
         #[serde(flatten)]
         about: Conversation,
     },
-    /// Take back what `undo_group` of an earlier command named, or with no `group` the last thing done.
+    /// Take back what `undo_group` of an earlier command named, or with no `group` the last thing done that can be.
+    /// Filing, moving, a snooze and a mute can; a mark, waking, unmuting, putting aside and waiting no more can't, and
+    /// an `undo` after one of those takes back what was done before it.
     Undo {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         group: Option<String>,
     },
-    /// Ask again for a change its server hasn't taken, by the id the tray names it by.
+    /// Ask again for a change that was given up on (`error` in the tray), by the id the tray names it by. One still
+    /// waiting is asked again on its own, and is not found here.
     RetryChange {
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         id: i64,

@@ -264,17 +264,21 @@ What is built:
   `flag` sets a mark on a copy or takes it off (`Flag`: seen or flagged), and `snooze` and `unsnooze` hide mail until
   a preset or a time and wake it, about a conversation or copies (`Snoozed`, `When`). `mute` and `unmute` silence a
   conversation and let it speak, `reply_later` puts it in that stack or takes it off (`on`), and `dismiss_follow_up`
-  waits on it no more. `undo` takes back what an undo group named, or with none the last thing done; and
-  `retry_change` and `discard_change` ask again for a change its server hasn't taken, or drop it, by the id the tray
-  names it by. The page sends each to `/api/command/<command>` (`actions.ts`'s `command`, which takes a `Command`),
-  its body the command's other fields as the contract writes them, and the server runs it (`routes::commands::run`):
-  filing, marks and the tray's changes through the Mailbox's filing, so through `MailCommands` and its gates, an Undo
-  through its undo stack, and a snooze or what a conversation is to a person through Attention's, answering what the
-  use case answers, once the change is accepted. One row, or the conversation it stands for, is a `file` or `move` of
-  one row (`Filing::file_many`, `Filing::move_many`), so one message and marked rows go the same way. The contract's
-  closed sets are the use cases' (`FILING_VERBS`, `FLAG_NAMES`, `PRESETS`), which a test holds them to. The routes the
-  page asked before (`/api/archive`, `/api/thread/*`, `/api/bulk/*`, `/api/seen`, `/api/flag`, `/api/snooze`,
-  `/api/mute`, `/api/replylater`, `/api/undo`, `/api/pending/retry` and the rest) stay, for the Mac and Android apps.
+  waits on it no more. `undo` takes back what an undo group named, or with none the last thing done that can be
+  undone: filing, moving, a snooze or a mute, whatever was done since that can't (a mark, waking, unmuting, Reply
+  later, a follow-up dismissed). By the id the tray names a change by, `retry_change` asks again for one that was
+  given up on (its `state` is `error`; one still waiting is asked again on its own, and is a 404 here), and
+  `discard_change` drops any its server hasn't taken. The page sends each to `/api/command/<command>` (`actions.ts`'s
+  `command`, which takes a `Command`), its body the command's other fields as the contract writes them, and the server
+  runs it (`routes::commands::run`): filing, marks and the tray's changes through the Mailbox's filing, so through
+  `MailCommands` and its gates, an Undo through its undo stack, and a snooze or what a conversation is to a person
+  through Attention's, answering what the use case answers: filing, moving and a retry once the change is accepted, an
+  Undo once it was carried out, with what went back and what didn't, and a discard once the change is withdrawn. One
+  row, or the conversation it stands for, is a `file` or `move` of one row (`Filing::file_many`, `Filing::move_many`),
+  so one message and marked rows go the same way. The contract's closed sets are the use cases' (`FILING_VERBS`,
+  `FLAG_NAMES`, `PRESETS`), which a test holds them to. The routes the page asked before (`/api/archive`,
+  `/api/thread/*`, `/api/bulk/*`, `/api/seen`, `/api/flag`, `/api/snooze`, `/api/mute`, `/api/replylater`,
+  `/api/undo`, `/api/pending/retry` and the rest) stay, for the Mac and Android apps.
 - **The Mac app's window holds its lists as views too** (`shells/apple`'s `MailListModel`, over a `ListViewLink` that
   `Lists.held` and `Lists.view` make for a place). A folder, All inboxes, the views that aren't folders and a search
   each open a view (`Mailbox.held`), an Inbox tab one of its own (`InboxTab.only`), naming the copy open in the reader

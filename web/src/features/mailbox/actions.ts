@@ -1,6 +1,6 @@
 // What you can do to a message from anywhere: the list, the reader, the keyboard. Filing hides the row at once and
-// asks the server; an answer of no, or no answer, puts it back and says so. Filing, marks and snooze are the core's
-// commands (`/api/command/*`, mm_app's `Command`), each naming mail as the page holds it: a copy, or a conversation.
+// asks the server; an answer of no, or no answer, puts it back and says so. Each is one of the core's commands
+// (`/api/command/*`, mm_app's `Command`), naming mail as the page holds it: a copy, or a conversation.
 import type { QueryClient } from "@tanstack/react-query";
 import { get, post, refusalOf } from "../../lib/api/client";
 import { LIMITS } from "../../lib/api/limits.gen";
