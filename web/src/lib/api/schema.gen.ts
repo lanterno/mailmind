@@ -4874,13 +4874,68 @@ export interface components {
         };
         /**
          * HeldPreferences
-         * @description What a browser kept under its old keys, once, in the block's words. Any value: one no preference can be is left out, since
-         *     nobody asked for it to be refused.
+         * @description What a browser kept under its old keys, once, in the block's words: each preference by its name. Any value: one no
+         *     preference can be is left out, since nobody asked for it to be refused.
          */
         HeldPreferences: {
             /** Held */
             held: {
-                [key: string]: unknown;
+                /** Ai Base Url */
+                ai_base_url?: unknown;
+                /** Gentlemail Cloud Ai */
+                gentlemail_cloud_ai?: unknown;
+                /** Ai Enabled */
+                ai_enabled?: unknown;
+                /** Ai Model */
+                ai_model?: unknown;
+                /** Ai Provider */
+                ai_provider?: unknown;
+                /** Auto Tidy */
+                auto_tidy?: unknown;
+                /** Conversations */
+                conversations?: unknown;
+                /** Density */
+                density?: unknown;
+                /** Draft Ahead */
+                draft_ahead?: unknown;
+                /** Draft Tone */
+                draft_tone?: unknown;
+                /** Guide Offered */
+                guide_offered?: unknown;
+                /** High Contrast */
+                high_contrast?: unknown;
+                /** Mail Colors */
+                mail_colors?: unknown;
+                /** Morning Brief */
+                morning_brief?: unknown;
+                /** Notify Meetings */
+                notify_meetings?: unknown;
+                /** Notify New Mail */
+                notify_new_mail?: unknown;
+                /** Quiet From */
+                quiet_from?: unknown;
+                /** Quiet Hours */
+                quiet_hours?: unknown;
+                /** Quiet Until */
+                quiet_until?: unknown;
+                /** Read Font */
+                read_font?: unknown;
+                /** Read Size */
+                read_size?: unknown;
+                /** Read Width */
+                read_width?: unknown;
+                /** Search Scope */
+                search_scope?: unknown;
+                /** Single Keys */
+                single_keys?: unknown;
+                /** Theme */
+                theme?: unknown;
+                /** Time Zone */
+                time_zone?: unknown;
+                /** Undo Send Seconds */
+                undo_send_seconds?: unknown;
+                /** Weekly Review */
+                weekly_review?: unknown;
             };
         };
         /** Idle */
