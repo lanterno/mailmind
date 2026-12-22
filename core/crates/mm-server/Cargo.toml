@@ -61,10 +61,11 @@ tower-service.workspace = true
 # The install's key and its file's text, wiped once dropped.
 zeroize.workspace = true
 
-# The child that draws a PDF confined, on Linux: the system calls it may make once it has read its PDF, and the limits and
-# descriptors it is left with (`pdf_pages`). Only with the `pdf` feature.
-[target.'cfg(target_os = "linux")'.dependencies]
+# The child that draws a PDF confined: the limits and descriptors it is left with once it has read its PDF, and on Linux
+# the system calls it may make (`pdf_pages`). Only with the `pdf` feature.
 libc = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 seccompiler = { workspace = true, optional = true }
 
 [features]
