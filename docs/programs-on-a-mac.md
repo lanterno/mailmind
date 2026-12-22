@@ -23,6 +23,10 @@ uv run python shells/apple/Measure/demo_home.py /tmp/mailmind-check/mnt/MailMind
 Where the `.dmg` is gone, `just apple demo` builds the app and opens the same thing; that needs Xcode, XcodeGen and Rust.
 Quit the app to end it, then `hdiutil detach /tmp/mailmind-check/mnt`.
 
+Its mail servers do what is typed in that terminal as it runs: `mail` or `mail 3000` has mail come, `reply` a message
+in the lunch conversation, and `silent`, `refusing` and `answering` say how they take a move or a mark. An agent can
+start it with `tail -f /tmp/mailmind-check/lines |` before the last command, and add a line to that file.
+
 ## Ask as a program does
 
 Once check 2 has put a token on the pasteboard, in another terminal:

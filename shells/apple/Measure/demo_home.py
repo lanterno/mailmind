@@ -9,7 +9,8 @@ tripwire as well. The app keeps such a run's preferences apart from yours by its
 RunPreferences.swift): none of your MailMind's settings or window frames are read or written, and the run's own are kept
 in the temp home, as Library/Preferences/<the app's identifier>.plist, which this checks after each run.
 
-    python shells/apple/Measure/demo_home.py APP            # the app, until you quit it (or Ctrl-C here)
+    python shells/apple/Measure/demo_home.py APP            # the app, until you quit it (or Ctrl-C here); a line typed
+                                                            # here has mail come, or a server go silent (demo.TYPED)
     python shells/apple/Measure/demo_home.py APP --smoke    # opens, waits for mail in the inbox's rows, quits: 0 if it showed
     python shells/apple/Measure/demo_home.py APP --measure  # launch to first rows and idle memory: one launch to sync, then 7;
                                                             # the medians go to build/measure/budgets.txt as well
@@ -37,7 +38,7 @@ import guard                                        # noqa: E402
 guard.install()                                     # before the world keeps a password: never in the login Keychain
 
 import fake_keychain                                # noqa: E402
-from demo import populate                          # noqa: E402
+from demo import listen, populate                  # noqa: E402
 from fakes.anthropic_api import FakeAnthropic      # noqa: E402
 from fakes.imap_server import FakeIMAPServer       # noqa: E402
 from fakes.smtp_server import FakeSMTPServer       # noqa: E402
@@ -174,7 +175,8 @@ def main():
                 f.write(f"mac_home_idle_memory_mb={statistics.median(memory):.1f}\n")
             return
         print("Fictional mail only: a temp data folder, fake servers on loopback and the fake Claude API.", flush=True)
-        with subprocess.Popen(app, env=env) as running:
+        with subprocess.Popen(app, env=env, stdin=subprocess.DEVNULL) as running:
+            listen(imap)
             try:
                 running.wait()
             except KeyboardInterrupt:

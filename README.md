@@ -1015,6 +1015,7 @@ git clone https://github.com/<you>/mailmind.git && cd mailmind
 # To look around first: the whole app on fictional mail, fake servers and a temp data directory.
 # Nothing of yours is read or changed, it finds no model server on this Mac, and Ctrl-C ends it.
 # (Needs uv, just, Rust and Node.)
+# Type `mail` in its terminal and a new message comes.
 just demo                         # http://127.0.0.1:8721   (custom port: just demo 9000)
 
 # 1. Build the page and the server, then run it on your own mail

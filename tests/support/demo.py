@@ -9,11 +9,13 @@ accounts' passwords in the tests' stand-in for the Keychain (a file in that dire
 on, here and in the server: it refuses the real data files, any host off this machine and the programs that hold your
 credentials. Ada's Inbox also has a report with a fictional PDF that draws, for the Document Hub's preview. The server says each refusal as "Tripwire: ..." as it stops, though the app swallows the error. Settings
 finds no model server on this Mac, as the Mac app's demo finds none: the server is told there are none to ask. What a
-send sends lands in the fake SMTP server, and what a filing moves moves on the fake IMAP server.
+send sends lands in the fake SMTP server, and what a filing moves moves on the fake IMAP server. A line typed at it as
+it runs has mail come, or a server go silent (TYPED).
 
     python tests/support/demo.py [port [dist]]     # Ctrl-C ends it; `dist` is a build of the page other than web/dist
 """
 import email.utils
+import itertools
 import os
 import re
 import secrets
@@ -21,6 +23,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from datetime import datetime, timezone
 from email.message import EmailMessage
 
@@ -74,6 +77,60 @@ def a_report():
     return m.as_bytes()
 
 
+TYPED = """Type a line here as it runs:
+  mail         a message from Lin comes to Ada's Inbox (mail 3000: that many)
+  reply        one comes in their conversation about lunch
+  silent       the mail servers answer no move and no mark
+  refusing     they refuse each one
+  answering    they answer them again"""
+CHANGES = ("UID MOVE", "UID COPY", "UID STORE")
+
+
+def typed(server, lines):
+    """Does what each line of TYPED says, until there are no more."""
+    numbers = itertools.count(1)
+
+    def comes(subject=None, answers=None):
+        n = next(numbers)
+        answers = answers or f"<none-{n}@example.test>"
+        server.deliver(w.ADA, "INBOX", w.variant(
+            "ada-inbox-02-lunch-confirm.eml", Message_ID=f"<demo-{n}@example.test>", Subject=subject or f"Letter {n}",
+            In_Reply_To=answers, References=answers, Date=email.utils.format_datetime(datetime.now(timezone.utc))))
+
+    for line in lines:
+        match line.split():
+            case ["mail"]:
+                comes()
+            case ["mail", many] if many.isdecimal():
+                for _ in range(int(many)):
+                    comes()
+            case ["reply"]:
+                comes("Re: Lunch on Thursday?", "<lunch-3@lin.example.test>")
+            case ["silent"]:
+                for command in CHANGES:
+                    server.stall(command)
+            case ["refusing"]:
+                for command in CHANGES:
+                    server.fail(command, times=None)
+            case ["answering"]:
+                server.clear_faults()
+            case [_, *_]:
+                print(TYPED, flush=True)
+
+
+def listen(server):
+    """Has the mail servers do what is typed at the demo. One started in the background is typed nothing, and isn't
+    stopped for reading: the terminal says no instead."""
+    def read():
+        try:
+            typed(server, sys.stdin)
+        except OSError:
+            pass
+    signal.signal(signal.SIGTTIN, signal.SIG_IGN)
+    print(TYPED, flush=True)
+    threading.Thread(target=read, daemon=True).start()
+
+
 def interrupted(*_):
     raise KeyboardInterrupt
 
@@ -105,6 +162,7 @@ def main():
                 if ready[:1] != ["ready"]:
                     sys.exit("the server didn't start")
                 print(f"MailMind → http://127.0.0.1:{ready[1]}  (Ctrl-C ends it)", flush=True)
+                listen(imap)
                 serving.wait()
             except KeyboardInterrupt:
                 pass
