@@ -1,55 +1,29 @@
 // The message list, virtualized: one fixed row height, a node only for the rows on screen, and only the rows the
 // core says to hold kept in memory. Rows the core has not sent yet show as placeholders.
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import type { MailList } from "#contract/MailList";
+import type { MessageRow } from "#contract/MessageRow";
+import type { RowsShown } from "#contract/RowsShown";
 import type { CoreClient } from "../core/client";
-import { describe } from "../core/client";
-import type { ListQuery } from "../core/generated/ListQuery";
-import type { MessageRow } from "../core/generated/MessageRow";
-import { ListRows } from "../core/list-rows";
+import { HeldList } from "../core/held-list";
 
 const ROW_HEIGHT = 64;
 // Rows drawn past each edge of the screen, so a fast scroll shows rows rather than gaps.
 const OVERSCAN = 6;
 
-type Opened = { view: number; total: number };
-
-export function MessageList({ client, query }: { client: CoreClient; query: ListQuery }) {
-  const [rows] = useState(() => new ListRows());
-  const [opened, setOpened] = useState<Opened>();
+export function MessageList({ client, list }: { client: CoreClient; list: MailList }) {
+  const [held, setHeld] = useState<HeldList>();
   const [failure, setFailure] = useState<string>();
   const [, rowsArrived] = useReducer((n: number) => n + 1, 0);
-  const [visible, setShown] = useState({ first: 0, count: 0 });
+  const [visible, setVisible] = useState<RowsShown>({ first: 0, count: 0 });
   const scroller = useRef<HTMLDivElement>(null);
   const frame = useRef(0);
 
   useEffect(() => {
-    let view: number | undefined;
-    let closed = false;
-    client
-      .openList(query, {
-        batch(batch) {
-          rows.apply(batch);
-          rowsArrived();
-        },
-        refused: (refusal) => setFailure(describe(refusal)),
-      })
-      .then(
-        (list) => {
-          if (closed) {
-            void client.closeView(list.view);
-            return;
-          }
-          view = list.view;
-          rows.total = list.total;
-          setOpened(list);
-        },
-        (e: unknown) => setFailure(e instanceof Error ? e.message : String(e)),
-      );
-    return () => {
-      closed = true;
-      if (view !== undefined) void client.closeView(view);
-    };
-  }, [client, query, rows]);
+    const opened = new HeldList(client, list, rowsArrived, setFailure);
+    setHeld(opened);
+    return () => opened.close();
+  }, [client, list]);
 
   const measure = useCallback(() => {
     frame.current = 0;
@@ -57,7 +31,7 @@ export function MessageList({ client, query }: { client: CoreClient; query: List
     if (!element) return;
     const first = Math.floor(element.scrollTop / ROW_HEIGHT);
     const count = Math.ceil(element.clientHeight / ROW_HEIGHT) + 1;
-    setShown((was) => (was.first === first && was.count === count ? was : { first, count }));
+    setVisible((was) => (was.first === first && was.count === count ? was : { first, count }));
   }, []);
 
   // Scroll events come faster than frames: the window is read once a frame, and sent only when it changed.
@@ -78,20 +52,18 @@ export function MessageList({ client, query }: { client: CoreClient; query: List
   }, [measure]);
 
   useEffect(() => {
-    if (opened && visible.count > 0) {
-      client.setVisible(opened.view, visible.first, visible.count).catch((e: unknown) => setFailure(String(e)));
-    }
-  }, [client, opened, visible]);
+    if (visible.count > 0) held?.show(visible);
+  }, [held, visible]);
 
-  const firstShown = rows.row(visible.first) !== undefined;
+  const firstShown = held?.row(visible.first) !== undefined;
   useFirstRowsMark(firstShown);
 
-  const total = opened?.total ?? 0;
+  const total = held?.total ?? 0;
   const start = Math.max(0, visible.first - OVERSCAN);
   const end = Math.min(total, visible.first + visible.count + OVERSCAN);
   const drawn = [];
   for (let i = start; i < end; i++) {
-    drawn.push(<Row key={i} index={i} total={total} row={rows.row(i)} />);
+    drawn.push(<Row key={i} index={i} total={total} row={held?.row(i)} />);
   }
 
   return (

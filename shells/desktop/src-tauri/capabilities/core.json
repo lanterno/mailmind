@@ -3,5 +3,5 @@
   "identifier": "core",
   "description": "The page reaches the core and nothing else: no file, shell, network or window API.",
   "windows": ["main"],
-  "permissions": ["allow-core-listen", "allow-core-send"]
+  "permissions": ["allow-core-answer"]
 }

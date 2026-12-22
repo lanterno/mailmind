@@ -16,7 +16,10 @@
     "verbatimModuleSyntax": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "paths": { "#transport": ["./src/core/connect-web.ts"] }
+    "paths": {
+      "#transport": ["./src/core/connect-web.ts"],
+      "#contract/*": ["../../web/src/lib/contract.gen/*"]
+    }
   },
   "include": ["src"]
 }

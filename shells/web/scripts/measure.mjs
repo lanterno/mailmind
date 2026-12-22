@@ -117,8 +117,8 @@ async function firstRows(page, timeout) {
   return Math.round(await handle.jsonValue());
 }
 
-// When each step of a load happened, in milliseconds since navigation: the worker's marks and its first two lines
-// (the list's open, then its first window, each with how long the core took), and the page's marks.
+// When each step of a load happened, in milliseconds since navigation: the worker's marks, the list's open (its first
+// window with it) and how long the core took over that, and the page's marks.
 async function breakdown(page) {
   const pageOrigin = await page.evaluate(() => performance.timeOrigin);
   const worker = page.workers()[0];

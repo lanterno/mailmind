@@ -19,7 +19,7 @@ export function App({ client, status }: { client: CoreClient; status: StatusStor
           {said(current)}
         </p>
       </header>
-      <MessageList client={client} query={DEMO_INBOX} />
+      <MessageList client={client} list={DEMO_INBOX} />
     </main>
   );
 }

@@ -2,11 +2,13 @@
 
 A bare React page that shows the inbox, and the Rust core running under it in the browser. The core is
 `core/crates/mm-wasm`, compiled to WebAssembly and run in a dedicated worker, with the encrypted database in the
-origin's private file system (OPFS, through SQLite's "sahpool" VFS). The page talks to the core only in the JSON
-lines of `mm_app::wire`, through `src/core/client.ts` over a `Transport`:
+origin's private file system (OPFS, through SQLite's "sahpool" VFS). The page asks the core only in the JSON lines of
+`mm_app::wire`, a line in and the line that answers it out, through `src/core/client.ts` over a `Transport`:
 
 - `WorkerTransport`: postMessage to and from the worker (`src/core/worker.ts`).
-- `TauriTransport`: the desktop shell's channel and commands (`shells/desktop`).
+- `TauriTransport`: the desktop shell's one command (`shells/desktop`).
+
+`src/core/held-list.ts` holds the list as the core's view, and `src/list/MessageList.tsx` draws it.
 
 The page picks Tauri when it runs inside it, and the worker otherwise. `vite build --mode desktop` makes the
 desktop's page, which has neither the worker nor the WebAssembly (`#transport` points at `connect-desktop.ts`).
@@ -23,18 +25,17 @@ unpack a wasi-sdk release under `~/.local/share/wasi-sdk`, or set `WASI_SDK_PATH
 ```bash
 just web build          # mm-wasm, then the page, into dist/
 just web dev            # the page on http://localhost:5173
-just web test           # tsc, and the client's handling of the core's lines (vitest)
+just web test           # tsc, and the client's handling of the core's answers (vitest)
 just web check          # clippy on mm-wasm for wasm32, then test
 just web measure        # first rows, memory and the WebAssembly's size, in headless Chromium
-just web gen            # the TypeScript types of the contract, from the core (ts-rs)
 ```
 
 ## Rules
 
 - **The page decides nothing about mail.** What a list holds, its order and what each row says come from the
   core. The page keeps only the rows the core says to hold, draws them, and says which rows are visible.
-- **`src/core/generated/` is never edited by hand.** `just web gen` writes it from `mm-app` and `mm-kernel`;
-  commit its diff on its own. A contract change starts in `mm-app` (see `core/CLAUDE.md`).
+- **The contract's types are the page's** (`web/src/lib/contract.gen`, imported here as `#contract/*`): `just gen-api`
+  writes them from `mm-app` and `mm-kernel`. A contract change starts in `mm-app` (see `core/CLAUDE.md`).
 - **The content security policy stays script files only:** no inline script, no event-handler attribute, no
   `eval`, no `data:` script. The page's policy is in `vite.config.ts` (the browser's adds `'wasm-unsafe-eval'` for
   the worker's WebAssembly; the desktop's adds Tauri's IPC and matches `tauri.conf.json`). Styles come from

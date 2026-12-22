@@ -19,7 +19,7 @@ build-desktop: _deps
 dev: wasm _deps
     cd "{{here}}" && npx vite
 
-# The client's handling of the core's lines, and the types it reads them with
+# The client's handling of the core's answers, and the types it reads them with
 test: _deps
     cd "{{here}}" && npx tsc --noEmit && npx vitest run
 
@@ -40,15 +40,6 @@ measure messages="100000": build
     echo "mm-wasm: $(wc -c < "$wasm") bytes raw, $(gzip -9 -c "$wasm" | wc -c) gzip -9, $(brotli -q 11 -c "$wasm" | wc -c) brotli -q 11 (budget 2.5 MB compressed)"
     echo "wasm_compressed_mb=$(brotli -q 11 -c "$wasm" | wc -c | awk '{printf "%.2f", $1 / 1048576}')" >&2
     node scripts/measure.mjs {{messages}}
-
-# The TypeScript the client reads the core's messages with, from mm-app and mm-kernel (ts-rs), into src/core/generated
-gen:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cd "{{core}}"
-    rm -f ../shells/web/src/core/generated/*.ts
-    # ts-rs writes each type when its test runs; core/.cargo/config.toml says where (TS_RS_EXPORT_DIR).
-    cargo test -q -p mm-kernel -p mm-app --features ts export_bindings
 
 # mm-wasm in release, through wasm-bindgen, into wasm/ (not committed)
 wasm:

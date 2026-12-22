@@ -12,7 +12,7 @@ export interface Boot {
 
 // The first message is the boot; every later one is a line for the core.
 export type ToWorker = { boot: Boot } | string;
-// Lines from the core, and the worker's own status.
+// The core's answers, each to the line before it in turn, and the worker's own status.
 export type FromWorker = string | { status: CoreStatus };
 
 interface WorkerScope {
@@ -23,25 +23,25 @@ interface WorkerScope {
 const scope = self as unknown as WorkerScope & Record<string, unknown>;
 let core: Core | undefined;
 const early: string[] = [];
-// The first lines are timed, for `just web measure`: the list's open and its first window.
-let timed = 0;
+// The first line is timed, for `just web measure`: the list's open, with its first window.
+let timed = false;
 
 scope.onmessage = (event) => {
   const data = event.data;
   if (typeof data !== "string") {
     void start(data.boot);
   } else if (core) {
-    send(core, data);
+    answer(core, data);
   } else {
     early.push(data);
   }
 };
 
-function send(open: Core, line: string): void {
-  if (timed >= 2) return open.send(line);
+function answer(open: Core, line: string): void {
   const start = performance.now();
-  open.send(line);
-  performance.measure(`mailmind:line-${++timed}`, { start });
+  scope.postMessage(open.answer(line));
+  if (!timed) performance.measure("mailmind:list-open", { start });
+  timed = true;
 }
 
 function status(state: CoreStatus): void {
@@ -59,12 +59,12 @@ async function start(boot: Boot): Promise<void> {
       buildFixture(boot.database, boot.messages);
     }
     // Step 0 opens only the demo mailbox, whose key guards only fictional mail.
-    core = Core.open(boot.database, fixtureKeyHex(), (line: string) => scope.postMessage(line));
+    core = Core.open(boot.database, fixtureKeyHex());
     performance.mark("mailmind:core-open");
     // For `just web measure`, which reads it through Playwright's handle on this worker.
     scope.mailmindMemory = () => ({ wasm: wasm.memory.buffer.byteLength, sqlite: sqliteMemoryUsed() });
     status({ state: "ready" });
-    for (const line of early.splice(0)) send(core, line);
+    for (const line of early.splice(0)) answer(core, line);
   } catch (e) {
     status({ state: "failed", detail: e instanceof Error ? e.message : String(e) });
   }

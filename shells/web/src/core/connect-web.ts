@@ -4,10 +4,7 @@ import { DEMO_MESSAGES } from "./demo";
 import type { CoreStatus, Transport } from "./transport";
 
 export async function connect(onStatus: (status: CoreStatus) => void): Promise<Transport> {
-  if (isTauri()) {
-    const { TauriTransport } = await import("./tauri-transport");
-    return new TauriTransport(onStatus);
-  }
+  if (isTauri()) return (await import("./connect-desktop")).connect(onStatus);
   const { WorkerTransport } = await import("./worker-transport");
   const asked = Number(new URLSearchParams(location.search).get("messages"));
   const messages = Number.isInteger(asked) && asked > 0 ? asked : DEMO_MESSAGES;

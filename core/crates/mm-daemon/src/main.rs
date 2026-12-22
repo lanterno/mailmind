@@ -9,10 +9,9 @@
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex};
 
-use mm_app::wire::{Dispatcher, Outgoing, Sink};
-use mm_app::{DbKey, Session, SessionConfig};
+use mm_app::wire::answer_line;
+use mm_app::{DbKey, Session};
 
 fn main() -> ExitCode {
     let mut database = None;
@@ -32,8 +31,7 @@ fn main() -> ExitCode {
         eprintln!("mm-daemon: MAILMIND_DB_KEY holds no key");
         return ExitCode::FAILURE;
     };
-    let session = DbKey::from_hex(&hex).and_then(|key| Session::open(SessionConfig { database, key, workers: 1 }));
-    let session = match session {
+    let session = match DbKey::from_hex(&hex).and_then(|key| Session::open(&database, &key)) {
         Ok(session) => session,
         Err(refusal) => {
             eprintln!("mm-daemon: {refusal}");
@@ -61,27 +59,15 @@ fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
-/// Serve one connection until its input ends.
-fn serve(session: &Session, input: impl BufRead, output: impl Write + Send + 'static) {
-    let output = Arc::new(Mutex::new(output));
-    let sink: Sink = Arc::new(move |message: Outgoing| {
-        let Ok(mut line) = serde_json::to_vec(&message) else {
-            return;
-        };
-        line.push(b'\n');
-        let mut out = output.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        // A shell that has gone away is not an error worth stopping for: its input ends next.
-        let _ = out.write_all(&line).and_then(|()| out.flush());
-    });
-    let dispatcher = Dispatcher::new(session.clone(), sink);
+/// Serve one connection until its input ends: a line out for each line in.
+fn serve(session: &Session, input: impl BufRead, mut output: impl Write) {
     for line in input.lines() {
         let Ok(line) = line else { break };
         if !line.trim().is_empty() {
-            dispatcher.handle_line(&line);
+            // A shell that has gone away is not an error worth stopping for: its input ends next.
+            let _ = writeln!(output, "{}", answer_line(session, &line)).and_then(|()| output.flush());
         }
     }
-    // The shell has said all it will: send what it asked for before letting go.
-    session.settle();
 }
 
 #[cfg(unix)]

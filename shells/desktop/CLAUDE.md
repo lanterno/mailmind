@@ -1,13 +1,11 @@
 # shells/desktop: MailMind for macOS, Windows and Linux
 
 Tauri 2 around the web shell's page (`shells/web`): its dev server in `just desktop dev`, its `dist-desktop/` in a
-build. The core runs natively in the app's process (`mm-app`, one thread for views), not in the page: the page's
-desktop build carries no worker and no WebAssembly.
+build. The core runs natively in the app's process (`mm-app`), not in the page: the page's desktop build carries no
+worker and no WebAssembly.
 
-The page reaches the core through two commands and nothing else (`src-tauri/src/main.rs`):
-
-- `core_listen(channel)` keeps the page's channel; every line the core sends goes down it.
-- `core_send(line)` hands one JSON line of `mm_app::wire` to the core's thread, in order.
+The page reaches the core through one command and nothing else (`src-tauri/src/main.rs`): `core_answer(line)` takes one
+JSON line of `mm_app::wire` and answers with the line the core says to it, off the window's thread.
 
 Step 0 opens only the demo mailbox: 100,000 fictional messages, made in the app's data folder on first launch
 and opened with the fixture key, which guards only fictional mail.
@@ -30,9 +28,8 @@ just desktop measure    # launch to first rows and idle memory; on Windows and L
 
 ## Rules
 
-- **Grant only `core_listen` and `core_send`.** No plugin (shell, fs, http, dialog, opener, ...), no `core:`
-  permission. `build.rs` names the commands, so each needs a permission, and `capabilities/core.json` grants
-  exactly these two to the one window.
+- **Grant only `core_answer`.** No plugin (shell, fs, http, dialog, opener, ...), no `core:` permission. `build.rs`
+  names the command, so it needs a permission, and `capabilities/core.json` grants exactly that one to the one window.
 - **The page decides nothing about mail.** The same rules as `shells/web/CLAUDE.md`: the page only draws what
   the core sends.
 - **The content security policy stays script files only.** `app.security.csp` in `tauri.conf.json` matches the
