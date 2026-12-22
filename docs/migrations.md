@@ -21,7 +21,8 @@ The database's code is `mm-store` (`core/crates/mm-store`); `App::assemble` read
   (`CommandStore` with its `Tx` in `mm_mailbox::command_ports`, the `Book` in `mm_compose::sending_ports`), and
   `mm-store` implements the port over `Database::read` and `Database::write`, one connection a block. `Database::write`
   takes `BEGIN IMMEDIATE` up front, commits as the block returns and rolls back if it
-  fails. The order is read and let go, then the network, then a short write. A loop that commits midway is a block for each
+  fails. Those a process asks for go in the order it asked: of two marks of a message, the later is the one it keeps.
+  The order is read and let go, then the network, then a short write. A loop that commits midway is a block for each
   commit. A block that writes only sometimes reads first and opens a write only if there is something to do, unless what it
   read decides what it writes, where the read belongs in the write.
 - `mm_store::migrate::MIGRATIONS` is a list of `Migration`s, each with the `version` it brings a database to and the
