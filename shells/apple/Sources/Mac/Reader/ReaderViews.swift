@@ -126,7 +126,8 @@ struct MessageContent: View {
                               if abs((height ?? -1) - measured) >= 1 { height = measured }
                           },
                           hovered: { linkHover?.url = $0 })
-                    .id("\(url.absoluteString)\n\(look.css)\n\(look.paper ?? "")")
+                    // The message, not its copy: filed elsewhere while it is read, its document is the same one.
+                    .id("\(copy.account)\n\(copy.key)\n\(images)\n\(look.css)\n\(look.paper ?? "")")
                     .frame(height: min(shown, MailFrame.tallest))
                     .clipShape(RoundedRectangle(cornerRadius: look.sheet ? 12 : 0))
                     // A white sheet on Day's pale paper needs its edge drawn.

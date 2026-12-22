@@ -254,14 +254,15 @@ function subscribe(fn: () => void) {
   };
 }
 
-// Goes to a route, and says the URL it wrote.
-export function go(route: Route, { replace = false } = {}): string {
+// Goes to a route, and says the URL it wrote. `unasked`: the page goes on by itself, as mail changes under what is open. A
+// layer open over it (the composer, a menu) keeps its entry in the history then, which closing it gives back.
+export function go(route: Route, { replace = false, unasked = false } = {}): string {
   const path = pathOf(route);
   const place = PLACE.exec(path)?.[1];
   if (place) offer(place);
   navigate((overTrap) => {
     if (path === read()) return;
-    if (replace || overTrap) history.replaceState(null, "", path);
+    if (replace || overTrap) history.replaceState(overTrap && unasked ? history.state : null, "", path);
     else history.pushState(null, "", path);
     listeners.forEach((fn) => fn());
   });

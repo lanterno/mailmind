@@ -8,7 +8,7 @@ import { isVirtual, sourceKey, type ListSource } from "../../app/route";
 import { pref } from "../../lib/prefs";
 import { copyId, copyQuery, type Copy } from "../../lib/copy";
 import { isHeld, type ListData, type Sync } from "./listData";
-import { GONE, changesOf, holdsOpen, openHeld, taken, windowOf, type Held, type HeldList, type Shown } from "./listView";
+import { GONE, changesOf, holdsOpen, openHeld, taken, windowOf, type Held, type HeldList, type Kept, type Shown } from "./listView";
 import type { Row } from "./rows";
 
 const q = encodeURIComponent;
@@ -96,13 +96,13 @@ const QUIET: Sync = { syncing: false, syncFailed: false, catchingUp: false };
 // in the reader each is shown with now, which a tab's view, or a search's, holds where it stands as it hears a change, and
 // which a tab opens again with where its view is gone.
 const heard = new Set<string>();
-const openers = new Map<string, { list: HeldList; kept: Copy | null }>();
+const openers = new Map<string, { list: HeldList; kept: Kept | null }>();
 
 // Show the window `want` of the held list at `key`: the batch its view sends taken on the rows the page holds as it lands
 // (so rows filed meanwhile stay off), or the list opened again there. A window asked while another is on its way waits for
 // it, and only the last asked meanwhile goes; each ask is done once that one is in. A list not open yet opens at the last one
 // asked. One a move asks for (`move`) isn't taken over by what the list says it shows while it is on its way.
-function showWindow(qc: QueryClient, key: readonly unknown[], list: HeldList, kept: Copy | null, want: Shown, move = false): Promise<void> {
+function showWindow(qc: QueryClient, key: readonly unknown[], list: HeldList, kept: Kept | null, want: Shown, move = false): Promise<void> {
   const k = JSON.stringify(key);
   if (move) moving.add(k);
   else if (moving.has(k)) return asking.get(k) ?? Promise.resolve();
@@ -221,7 +221,7 @@ export interface Listing {
 
 // A list, as the route says: `only` the Inbox tab it is held to, and `kept` the copy open in the reader, which a tab, or a
 // search, holds in its place whatever it is now.
-export function useMessages(source: ListSource | null, grouped: boolean, only: ViewTab | null = null, kept: Copy | null = null): Listing {
+export function useMessages(source: ListSource | null, grouped: boolean, only: ViewTab | null = null, kept: Kept | null = null): Listing {
   const qc = useQueryClient();
   const scope = searchScope.useValue();
   const held = heldListOf(source, grouped, only, scope);
@@ -315,16 +315,19 @@ export const useBody = (copy: Copy | null) =>
   useQuery({
     queryKey: ["body", copy?.key, copy?.folder, copy?.uid],
     queryFn: ({ signal }) => get(`/api/message/body?${copyQuery(copy!)}`, { signal }) as Promise<Opened>,
+    // Filed elsewhere while it is read, a message is another copy, whose body is the same: what is shown stays until it comes.
+    placeholderData: (was, before) => (before?.queryKey[1] === copy?.key ? was : undefined),
     enabled: copy !== null,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
 
-export const useThread = (account: string | undefined, threadId: string | undefined) =>
+// A conversation, whole. `key` is a message of it: arriving mail can join it to another, whose id it goes on under, and by
+// that message the server answers it still, under the id it has now.
+export const useThread = (account: string, threadId: string, key: number) =>
   useQuery({
     queryKey: ["thread", account, threadId],
-    queryFn: () => get(`/api/thread?account=${q(account!)}&thread_id=${q(threadId!)}`),
-    enabled: Boolean(account && threadId),
+    queryFn: () => get(`/api/thread?account=${q(account)}&thread_id=${q(threadId)}&key=${key}`),
   });
 
 export const useViews = () => useQuery({ queryKey: ["views"], queryFn: () => get("/api/views") });

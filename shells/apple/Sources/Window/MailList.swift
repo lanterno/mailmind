@@ -33,9 +33,18 @@ struct MailCopy: Hashable, Codable, Sendable {
         uid = row.uid
         account = row.account
     }
+}
 
-    /// The copy as a view or a command names it: its key, folder and uid.
-    var named: API.Copy { API.Copy(folder: folder, key: key, uid: uid) }
+/// The copy open in the reader, as a list's view is told it (`keep`), and the conversation it is read in where its row
+/// stands for one whole: a tab holds that one's row, whichever of its messages the row shows.
+struct OpenCopy: Equatable, Sendable {
+    let copy: MailCopy
+    var thread: String?
+
+    var named: API.KeptCopy {
+        API.KeptCopy(account: thread.map { _ in copy.account }, folder: copy.folder, key: copy.key, thread: thread,
+                     uid: copy.uid)
+    }
 }
 
 /// The message the window shows: the reader opens it, and the list keeps its row chosen while rows move.
@@ -79,9 +88,9 @@ struct ListFacts: Equatable, Sendable {
 /// it shows first (`/api/view/open`), ask for the rows a window lacks (`visible`), have the view hear that its list may
 /// have changed (`changed`), and let it go (`close`). A view the server no longer holds answers 404.
 struct ListViewLink: Sendable {
-    var open: @Sendable (_ first: Int, _ count: Int, _ keep: MailCopy?) async throws -> API.ViewOpened
+    var open: @Sendable (_ first: Int, _ count: Int, _ keep: OpenCopy?) async throws -> API.ViewOpened
     var visible: @Sendable (_ view: Int, _ first: Int, _ count: Int) async throws -> API.ViewBatch?
-    var changed: @Sendable (_ view: Int, _ keep: MailCopy?) async throws -> API.ViewChanged
+    var changed: @Sendable (_ view: Int, _ keep: OpenCopy?) async throws -> API.ViewChanged
     var close: @Sendable (_ view: Int) async -> Void
 }
 
@@ -159,6 +168,8 @@ final class MailListModel: MessageRows {
     /// Run once, as the next reading of the list (the view opened, or a change it heard) is answered, read or
     /// refused: what waits on knowing which rows it holds now.
     @ObservationIgnored var onceRead: (@MainActor () -> Void)?
+    /// The conversation a copy open in the reader is read in, where the window has it open as one.
+    @ObservationIgnored var openThread: (@MainActor (MailCopy) -> String?)?
 
     init(selection: Selection? = nil, dated: Bool = true, holdsOpen: Bool = false, link: ListViewLink) {
         self.selection = selection
@@ -444,9 +455,10 @@ final class MailListModel: MessageRows {
         return sent
     }
 
-    /// The copy the view is to hold where it stands, for a tab's.
-    private func kept() -> MailCopy? {
-        holdsOpen ? selection?.copy : nil
+    /// The copy the view is to hold where it stands, for a tab's, with the conversation it is open as.
+    private func kept() -> OpenCopy? {
+        guard holdsOpen, let open = selection?.copy else { return nil }
+        return OpenCopy(copy: open, thread: openThread?(open))
     }
 
     /// The rows on screen as places in the view's list, past the rows left out: the window the view is told is shown.

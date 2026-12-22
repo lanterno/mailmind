@@ -82,6 +82,26 @@ final class Mailbox {
     /// once as it opens (`readListing`).
     @ObservationIgnored private var outsideListed: API.FolderRow?
     @ObservationIgnored private var listing: MailCopy?
+    /// The conversations the readers show, which are read again as mail changes: one in each mail window open, held
+    /// weakly.
+    private struct ShownConversation {
+        weak var model: ConversationModel?
+    }
+
+    @ObservationIgnored private var shownConversations: [ShownConversation] = []
+
+    /// The message the conversation open goes by, its row's, and those it went by before mail made that row another
+    /// message's (`goOnWithConversation`). It is read as one for as long as it is open, though its row is left with one
+    /// message, the rest filed elsewhere.
+    struct OpenConversation: Equatable {
+        var now: MailCopy
+        var before: Set<MailCopy> = []
+    }
+
+    private(set) var openConversation: OpenConversation?
+    /// The row opened beside rows marked (`openBeside`), as it was then: it is among neither the rows chosen nor, once
+    /// its place is another message's, the list's.
+    @ObservationIgnored private var beside: API.FolderRow?
 
     /// What a person was last told, with the Undo it offers.
     private(set) var toast: Toast?
@@ -312,7 +332,8 @@ final class Mailbox {
     /// accounts the digest names have changed, their folders and counts are read again. Summaries landing change what
     /// rows say and which need you, and no folder's count: a lane on screen and the message open from outside are read
     /// again, the list by the window (`MailApp.heard`) and the rail's count with the brief's (the desk's `heard`), and
-    /// the digest, whose AI says whether mail still waits to be read (`summarizing`).
+    /// the digest, whose AI says whether mail still waits to be read (`summarizing`). The conversation open is read
+    /// again after mail changed.
     func heard(_ event: CoreEvent) {
         // A move answered at the click that its server refused after: said now, as the page's toast says it, while
         // the list read again below brings its message back.
@@ -327,6 +348,7 @@ final class Mailbox {
         if MailApp.mailChanged.contains(event.name) || event.name == "folder-synced" {
             lane?.refresh()
             rereadOutside()
+            readConversationsAgain()
             if let account = Self.account(of: event), !accounts.contains(account) {
                 Task {
                     await readDigest()
@@ -431,15 +453,72 @@ final class Mailbox {
         chosenRows = rows
         self.unheld = unheld
         markedAlone = false
+        beside = nil
         let one = rows.count == 1 && unheld.isEmpty ? MailCopy(rows[0]) : nil
         app?.open(one)
         if let one { warmNext(after: one) }
+    }
+
+    /// The conversation open is one row of the list, by its latest message there: mail that arrives in it, or its latest
+    /// filed, makes that row another message's. The row is the one chosen still, and the window goes by its message
+    /// now, so j, k and the verbs go on from it, while the reader shows what it showed. Only to a row in the folder it
+    /// was opened in, which is what filing it takes, and never in a list just gone to, whose first rows say whether
+    /// what is open stays (`MailApp.keepIfListed`), nor in one whose rows are messages, not conversations: there its row
+    /// has only scrolled away, and another message of it is another row.
+    func goOnWithConversation() {
+        guard let app, let list = app.list, list.onceRead == nil, listsConversations, let open = app.selection.copy,
+              let was = marking ? beside : chosenRows.first, MailCopy(was) == open,
+              was.isConversation(grouped: grouped) || openConversation?.now == open, list.position(of: open) == nil
+        else { return }
+        let ids = Set([was.threadId].compactMap { $0 }
+            + shownConversations.compactMap(\.model).filter { $0.account == open.account }.map(\.id))
+        guard let at = list.position(where: {
+            $0.account == open.account && $0.folder == open.folder && ids.contains($0.threadId ?? "")
+        }), let row = list.copy(at: at) else { return }
+        let now = MailCopy(row)
+        let before = openConversation.flatMap { $0.now == open ? $0.before : nil } ?? []
+        openConversation = OpenConversation(now: now, before: before.union([open]))
+        if marking { beside = row } else { chosenRows = [row] }
+        app.goOn(as: now)
+    }
+
+    /// Whether each row of the list on screen stands for a whole conversation: not in a search, nor in Snoozed, which
+    /// lists each message snoozed.
+    private var listsConversations: Bool {
+        guard grouped, let listed = app?.listed, listed.search == nil else { return false }
+        if case .virtual(.snoozed, _) = listed { return false }
+        return true
+    }
+
+    /// `copy` as the window names it now: what was asked of the conversation open by the message it went by then (a
+    /// snooze's time still being chosen as mail came in it) is asked of it by the one it goes by now.
+    func goesBy(_ copy: MailCopy) -> MailCopy {
+        guard let openConversation, openConversation.before.contains(copy),
+              app?.selection.copy == openConversation.now else { return copy }
+        return openConversation.now
+    }
+
+    /// The reader has the message open as its whole conversation, or (`nil`) alone.
+    func readsWhole(_ copy: MailCopy?) {
+        guard openConversation?.now != copy else { return }
+        openConversation = copy.map { OpenConversation(now: $0) }
+    }
+
+    /// A reader shows `model`: it is read again as mail changes, for as long as the reader keeps it.
+    func shows(_ model: ConversationModel) {
+        shownConversations.removeAll { $0.model == nil || $0.model === model }
+        shownConversations.append(ShownConversation(model: model))
+    }
+
+    func readConversationsAgain() {
+        for shown in shownConversations { shown.model?.readAgain() }
     }
 
     /// Open `row` beside the rows marked, which stay marked: the row the keyboard is on, as j and k move it.
     func openBeside(_ row: API.FolderRow) {
         let copy = MailCopy(row)
         app?.open(copy)
+        beside = row
         warmNext(after: copy)
     }
 
@@ -526,10 +605,11 @@ final class Mailbox {
 
     /// `copies` were sent away from where they were (filed, deleted, junked, moved, snoozed, done with), by a verb
     /// from any window: the windows of their own that show one close, and the last that can be undone opens again
-    /// on its Undo, as the pane's message does. The gate showing one reads its queue again.
-    func sentAway(_ copies: [MailCopy]) {
+    /// on its Undo, as the pane's message does. The gate showing one reads its queue again. `shown` is what those
+    /// windows may show them by, where that is more: a conversation that has gone on by another of its messages.
+    func sentAway(_ copies: [MailCopy], shown: Set<MailCopy> = []) {
         wentAway?(copies)
-        let gone = Set(copies)
+        let gone = shown.union(copies)
         ownWindows.removeAll { $0.verbs == nil }
         for window in ownWindows.compactMap(\.verbs) where gone.contains(window.copy) && !window.left {
             window.sentAway()
@@ -591,6 +671,7 @@ final class Mailbox {
     func heldRow(of copy: MailCopy) -> API.FolderRow? {
         if let row = row(of: copy) { return row }
         if let hit = lane?.hits.first(where: { MailCopy(API.FolderRow($0)) == copy }) { return API.FolderRow(hit) }
+        if let beside, MailCopy(beside) == copy, app?.selection.copy == copy { return beside }
         return chosenRows.first { MailCopy($0) == copy }
     }
 
@@ -797,8 +878,15 @@ extension MailApp {
     /// Open `copy` in the reader, or nothing, as choosing its row does.
     func open(_ copy: MailCopy?) {
         guard copy != selection.copy else { return }
+        mailbox.readsWhole(nil)
         selection.copy = copy
         reader.open(copy)
+    }
+
+    /// The conversation open goes by `copy` now, another of its messages, and stays open (`goOnWithConversation`).
+    func goOn(as copy: MailCopy) {
+        selection.copy = copy
+        reader.goOn(as: copy)
     }
 }
 #endif

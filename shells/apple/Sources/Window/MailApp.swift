@@ -233,6 +233,9 @@ final class MailApp {
             return
         }
         let list = MailListModel(selection: selection, dated: held.dated, holdsOpen: held.holdsOpen, link: held.link)
+        #if os(macOS)
+        list.openThread = { [weak self] copy in self?.mailbox.conversation(of: [copy])?.thread }
+        #endif
         self.list = list
         list.start()
     }

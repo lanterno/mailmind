@@ -17,7 +17,8 @@ type Suggested = Found["events"][number];
 type SuggestedTask = Found["tasks"][number];
 type Card = { kind: "loading" } | { kind: "error"; error: string; off?: boolean } | { kind: "done"; found: Found };
 
-const cards = createStore<{ id: string; card: Card } | null>(null);
+// What was found, and in which message: by its key, which it keeps wherever it is filed.
+const cards = createStore<{ key: number; card: Card } | null>(null);
 const inFlight = new Set<string>();
 
 // Asks once however many times it's clicked, and shows what it found in the reader.
@@ -25,7 +26,7 @@ export async function findSuggestions(copy: Copy) {
   const id = copyId(copy);
   if (inFlight.has(id)) return;
   inFlight.add(id);
-  const show = (card: Card) => cards.set({ id, card });
+  const show = (card: Card) => cards.set({ key: copy.key, card });
   show({ kind: "loading" });
   try {
     show({ kind: "done", found: await post("/api/ai/extract", copyOf(copy), { askOverLimit }) });
@@ -137,11 +138,12 @@ function Lists({ copy, found }: { copy: Copy; found: Found }) {
   );
 }
 
-export function SuggestionCard({ copy }: { copy: Copy | null }) {
+// The card of what was found in one of `copies`: the message open, or a conversation's messages, whichever of them is the
+// one a reply answers by now.
+export function SuggestionCard({ copies }: { copies: Copy[] }) {
   const state = cards.useValue();
-  if (!copy) return null;
-  const shown = state?.id === copyId(copy) ? state.card : null;
-  if (!shown) return null;
+  const copy = copies.find((c) => c.key === state?.key), shown = state?.card;
+  if (!copy || !shown) return null;
   const heading = <span className="ai-mark"><Icon name="todo" />Found in this message</span>;
   if (shown.kind === "loading") {
     return (

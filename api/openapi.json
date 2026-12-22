@@ -7045,6 +7045,53 @@
     "title": "Kept",
     "type": "object"
    },
+   "KeptCopy": {
+    "additionalProperties": false,
+    "description": "The copy open in the reader, which a tab or a search holds where it stands. `account` and `thread` name the conversation\nit is read in, both or neither, where the reader has it open as one: a list of conversations then holds that one's row\nin a tab whichever of its messages the row shows, where that is in the copy's folder.",
+    "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account"
+     },
+     "folder": {
+      "title": "Folder",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "integer"
+     },
+     "thread": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Thread"
+     },
+     "uid": {
+      "title": "Uid",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "key",
+     "folder",
+     "uid"
+    ],
+    "title": "KeptCopy",
+    "type": "object"
+   },
    "KeyBody": {
     "description": "An AI provider's API key, as typed or pasted.",
     "properties": {
@@ -9049,7 +9096,7 @@
      "keep": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/Copy"
+        "$ref": "#/components/schemas/KeptCopy"
        },
        {
         "type": "null"
@@ -14815,13 +14862,18 @@
      "reply_key"
     ],
     "title": "Thread",
-    "type": "object"
+    "type": "object",
+    "description": "A conversation's messages in an account, oldest first, each once, and the message a reply answers (`reply_key`).\nArriving mail can join a conversation to another, whose id it goes on under: asked with the `key` of a message of it,\nit is answered under the id it has now (`thread_id`) where none is left under the one asked."
    },
    "ThreadMessage": {
     "additionalProperties": false,
     "properties": {
      "answered": {
       "title": "Answered",
+      "type": "boolean"
+     },
+     "draft": {
+      "title": "Draft",
       "type": "boolean"
      },
      "flagged": {
@@ -14913,7 +14965,8 @@
      "flagged",
      "has_attach",
      "is_junk",
-     "answered"
+     "answered",
+     "draft"
     ],
     "title": "ThreadMessage",
     "type": "object"
@@ -15692,7 +15745,7 @@
      "keep": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/Copy"
+        "$ref": "#/components/schemas/KeptCopy"
        },
        {
         "type": "null"
@@ -36667,6 +36720,22 @@
         }
        ],
        "title": "Account"
+      }
+     },
+     {
+      "in": "query",
+      "name": "key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Key"
       }
      },
      {

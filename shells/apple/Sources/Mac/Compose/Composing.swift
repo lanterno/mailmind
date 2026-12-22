@@ -89,6 +89,28 @@ final class Composing: ComposeHost {
     /// The saves closing started, by composer, until each settles: Reply waits for them, so the message it reads says
     /// what answers it once they have landed.
     @ObservationIgnored private var closingSaves: [UUID: Task<Bool?, Never>] = [:]
+    /// What a reply in `conversation` answers, in the reader's box and by its keys alike: the message a reply open in the
+    /// box is for, or one closed there with its words kept while this conversation has been open, so mail that comes
+    /// meanwhile takes no reply out from under the person writing it; else the one the server names.
+    func answering(in conversation: ConversationModel) -> (member: API.ThreadMessage, copy: MailCopy)? {
+        let account = conversation.account
+        if let inline, !inline.composer.closed, inline.copy.account == account,
+           let member = conversation.members.first(where: { $0.key == inline.copy.key }) {
+            return (member, inline.copy)
+        }
+        if let key = conversation.boxAnswered,
+           boxDrafts.keys.contains(where: { $0.account == account && $0.key == key }),
+           let member = conversation.members.first(where: { $0.key == key }) {
+            return (member, MailCopy(member, account: account))
+        }
+        return conversation.replyMember.map { ($0, MailCopy($0, account: account)) }
+    }
+
+    /// Whether a reply to `copy` is open in the reader's box: it stays there, wherever the message is filed meanwhile.
+    func writes(to copy: MailCopy) -> Bool {
+        inline.map { !$0.composer.closed && $0.copy == copy } ?? false
+    }
+
     /// The message the reader offers its reply box for: a plain reply to it opens there. Moving to another message
     /// closes a reply left open, which saves it to Drafts as closing a window does.
     var inlineSlot: MailCopy? {

@@ -342,6 +342,7 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
         // below it gives that row its day's head, and its height already made room for it.
         redraw(rows: IndexSet(reshown.map { row(at: $0) }))
         // New mail above the rows chosen moves them: keep the rows, not the positions.
+        mailbox?.goOnWithConversation()
         let chosen = mailbox?.marked ?? []
         follow(chosen, scroll: false)
         if !firstRowsShown { showChosen(chosen) }
@@ -474,9 +475,11 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
     /// Show `copy` as the row the keyboard is on while rows are marked, and scroll it into view as j and k move it.
     func setCursor(_ copy: MailCopy?) {
         guard copy != cursor else { return }
+        // A conversation that goes by another of its messages, as mail came in it, pulls the list nowhere.
+        let wentOn = copy != nil && cursor.flatMap { mailbox?.goesBy($0) } == copy
         cursor = copy
         refreshStates()
-        if let copy, let position = list.position(of: copy) { table.scrollRowToVisible(row(at: position)) }
+        if !wentOn, let copy, let position = list.position(of: copy) { table.scrollRowToVisible(row(at: position)) }
     }
 
     // MARK: How each row stands

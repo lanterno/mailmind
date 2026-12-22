@@ -100,12 +100,17 @@ async fn inboxes(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Respo
     run(&app, &method, &uri, move |app| app.reading.lists.all_inboxes(page)).await
 }
 
-/// A conversation's messages, oldest first.
+/// A conversation's messages, oldest first: with `key`, the one that message is in now where none is left under
+/// `thread_id`.
 async fn thread(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
     let given = query(&uri);
+    let key = match given.text("key").map(|n| text_as_int(n).ok_or_else(Problem::bad_request)).transpose() {
+        Ok(key) => key,
+        Err(problem) => return refused(problem, &method, &uri),
+    };
     let account = given.text("account").map(str::to_owned);
     let thread_id = given.text("thread_id").map(str::to_owned);
-    run(&app, &method, &uri, move |app| app.reading.lists.thread(account.as_deref(), thread_id.as_deref())).await
+    run(&app, &method, &uri, move |app| app.reading.lists.thread(account.as_deref(), thread_id.as_deref(), key)).await
 }
 
 /// Snoozed, Muted, Waiting and Reply Later counted over every account, for the rail on All inboxes.

@@ -48,11 +48,17 @@ enum RemoteImages: Equatable {
 @Observable
 final class ShownImages {
     static let shared = ShownImages()
-    private var shown: Set<MailCopy> = []
+    /// The messages by their account and key, which each keeps wherever it is filed.
+    private struct Message: Hashable {
+        let account: String
+        let key: Int
+    }
 
-    func contains(_ copy: MailCopy) -> Bool { shown.contains(copy) }
+    private var shown: Set<Message> = []
 
-    func show(_ copy: MailCopy) { shown.insert(copy) }
+    func contains(_ copy: MailCopy) -> Bool { shown.contains(Message(account: copy.account, key: copy.key)) }
+
+    func show(_ copy: MailCopy) { shown.insert(Message(account: copy.account, key: copy.key)) }
 }
 
 /// The senders whose remote images always show, once a person has said so (`/api/sender/images`). The server keeps

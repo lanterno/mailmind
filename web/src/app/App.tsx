@@ -381,6 +381,7 @@ export function App() {
             held={list.held ? { total: list.held.total, show: list.show } : null}
             mine={myAddresses(m.digest)}
             openId={m.openId}
+            openedAs={m.openedAs}
             marks={m.marks}
             label={title}
             folder={folder}

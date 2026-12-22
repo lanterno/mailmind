@@ -63,9 +63,10 @@ struct ReaderPane: View {
     }
 
     /// The conversation the chosen row opens whole, as the page decides: conversations on, more than one message,
-    /// and not in a drafts folder.
+    /// and not in a drafts folder. One open stays so when its row is left with one message, the rest filed elsewhere.
     private var thread: Thread? {
-        guard prefs.conversations, let row, (row.count ?? 0) > 1, let id = row.threadId, !id.isEmpty,
+        guard prefs.conversations, let row, let id = row.threadId, !id.isEmpty,
+              (row.count ?? 0) > 1 || app.mailbox.openConversation?.now == MailCopy(row),
               row.folder.range(of: "draft", options: .caseInsensitive) == nil else { return nil }
         return Thread(account: row.account, id: id)
     }
@@ -85,9 +86,9 @@ struct ReaderPane: View {
         return nil
     }
 
-    /// What a reply answers: the message, or the conversation's latest that isn't yours.
+    /// What a reply answers: the message, or in a conversation what its reply box does.
     private var replyTo: MailCopy? {
-        if thread != nil, let conversation { return conversation.replyTo }
+        if thread != nil, let conversation { return composing.answering(in: conversation)?.copy }
         return openMessage?.isDraft == true ? nil : openCopy
     }
 
@@ -128,14 +129,22 @@ struct ReaderPane: View {
         .task(id: thread) {
             guard let thread, let core = app.core else {
                 conversation = nil
+                app.mailbox.readsWhole(nil)
                 return
             }
+            app.mailbox.readsWhole(app.selection.copy)
+            // The one open, which goes on under another id where arriving mail joined it to another.
+            let open = app.selection.copy?.key
+            if let conversation, conversation.goesOn(as: thread.id, of: thread.account, holding: open) { return }
             let model = ConversationModel(routes: core, account: thread.account, id: thread.id,
+                                          key: app.selection.copy?.key,
                                           profile: { Composing.shared.digest?.profile },
                                           marked: { [weak app] in app?.mailbox.markedRead($0) })
             conversation = model
+            app.mailbox.shows(model)
             await model.load()
         }
+        .onChange(of: conversation?.id) { app.mailbox.goOnWithConversation() }
         .task(id: openCopy) { await dwell() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await composing.readPreferences() }
@@ -182,14 +191,14 @@ struct ReaderPane: View {
         return ReaderTools(print: { printOpen() }, find: { find.show() })
     }
 
-    /// File › Print: the message open, or a conversation's latest, whose head is read first.
+    /// File › Print: the message open, or a conversation's that stands open, whose head is read first.
     private func printOpen() {
         guard let core = app.core else { return }
         let window = NSApp.keyWindow, prefs = prefs
-        if thread != nil, let conversation, let latest = conversation.members.last {
+        if thread != nil, let conversation, let reading = conversation.reading {
             Task {
-                guard case .messageOpened(let opened)? = try? await conversation.body(latest) else { return }
-                MessagePrinter.shared.print(MailCopy(latest, account: conversation.account), opened: opened,
+                guard case .messageOpened(let opened)? = try? await conversation.body(reading) else { return }
+                MessagePrinter.shared.print(MailCopy(reading, account: conversation.account), opened: opened,
                                             core: core, prefs: prefs, window: window)
             }
         } else if let copy = openCopy, let opened = openMessage {

@@ -474,16 +474,20 @@ extension Mailbox {
         depart(rows.map(MailCopy.init))
     }
 
-    func depart(_ copies: [MailCopy]) -> Departure {
+    func depart(_ asked: [MailCopy]) -> Departure {
+        let copies = asked.map(goesBy)
         let leaving = Set(copies)
+        // The windows of their own may show the conversation by a message it went by before.
+        var shown = leaving.union(asked)
+        if let open = openConversation, asked.contains(open.now) { shown.formUnion(open.before) }
         let after = nextOpen(leaving: leaving)
         let gone = Departure(copies: copies, left: after == nil ? nil : app?.selection.copy, to: after.flatMap { $0 },
-                             windows: windowsShowing(leaving), list: app?.list, lane: lane)
+                             windows: windowsShowing(shown), list: app?.list, lane: lane)
         // Whether it can be undone isn't known yet: what its Undo opens again is kept once the server says (`went`).
         reopenable = false
         gone.list?.leave(leaving)
         gone.lane?.leave(leaving)
-        moveOn(after, leaving: copies)
+        moveOn(after, leaving: copies, shown: shown)
         return gone
     }
 
@@ -550,7 +554,7 @@ extension Mailbox {
     /// clock, the brief's card), so its words can say which. Nil for the message open, for several, or for one the
     /// window doesn't hold.
     func subjectAway(_ copies: [MailCopy]) -> String? {
-        guard copies.count == 1, let copy = copies.first, copy != app?.selection.copy,
+        guard copies.count == 1, let copy = copies.first.map(goesBy), copy != app?.selection.copy,
               let subject = heldRow(of: copy)?.subject, !subject.isEmpty else { return nil }
         return subject
     }
@@ -559,8 +563,9 @@ extension Mailbox {
     /// here, as filing reads one: a snooze then names its thread, as the page's names the thread it has open or a
     /// conversation's row, so none of its messages stays behind as a row of its own. Nil for a message, or several.
     func conversation(of copies: [MailCopy]) -> Conversation? {
-        guard copies.count == 1, let copy = copies.first, let row = heldRow(of: copy),
-              row.isConversation(grouped: grouped), let thread = row.threadId else { return nil }
+        guard copies.count == 1, let copy = copies.first.map(goesBy), let row = heldRow(of: copy),
+              row.isConversation(grouped: grouped) || openConversation?.now == copy, let thread = row.threadId, !thread.isEmpty
+        else { return nil }
         return Conversation(account: row.account, thread: thread)
     }
 
@@ -581,8 +586,8 @@ extension Mailbox {
     /// Open what comes next, chosen as a click on its row chooses it, or close the message. Where what moved it on
     /// can be undone, its Undo opens the message that left again (`undoNow`). With the message open staying, the rows
     /// that left lose their marks.
-    private func moveOn(_ after: MailCopy??, leaving: [MailCopy]) {
-        sentAway(leaving)
+    private func moveOn(_ after: MailCopy??, leaving: [MailCopy], shown: Set<MailCopy>) {
+        sentAway(leaving, shown: shown)
         guard let after else { return unmark(Set(leaving)) }
         if reopenable, let left = app?.selection.copy { reopens = left }
         // The message in the pane left on its own (the pane's bar) while other rows stay marked: they keep their
@@ -616,15 +621,16 @@ extension Mailbox {
         say(String(localized: "Choose a message first"), refused: true)
     }
 
-    /// Read again what a verb changed: the list in place, the lane, the message open from outside them, the sidebar's
-    /// counts, and the brief's tallies (the rail's Needs you and the Inbox's brief row), which count the same mail as
-    /// the list. The server has taken the change by now, so the tallies leave out all it filed: a conversation's every
-    /// message, where only the row's own left them at once (`sentAway`), and with no event to follow when its moves
-    /// reached the server inside the request.
+    /// Read again what a verb changed: the list in place, the lane, the message open from outside them, the conversation
+    /// open, the sidebar's counts, and the brief's tallies (the rail's Needs you and the Inbox's brief row), which count
+    /// the same mail as the list. The server has taken the change by now, so the tallies leave out all it filed: a
+    /// conversation's every message, where only the row's own left them at once (`sentAway`), and with no event to
+    /// follow when its moves reached the server inside the request.
     func readAgain() {
         app?.list?.refresh()
         lane?.refresh()
         rereadOutside()
+        readConversationsAgain()
         rereadsTallies?()
         Task { await readCounts() }
     }
@@ -637,6 +643,7 @@ extension Mailbox {
         if let list = app?.list {
             if list.facts.syncFailed { list.reopen() } else { list.refresh() }
         }
+        readConversationsAgain()
         Task { await readCounts() }
     }
 }

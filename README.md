@@ -261,6 +261,9 @@ and the AI provider you chose (Claude by default).
 - **Conversations file whole.** On a conversation — its row, the thread reader, `e`/`d`
   or a bulk selection — Archive and Delete take every message of it in that folder (your
   replies in Sent stay put), and one Undo brings them all back.
+- **A conversation keeps up while you read it.** Mail that arrives in it shows under what you
+  are reading, closed and marked unread until you open it, and your own reply shows once it has
+  gone. Its row in the list stays the one chosen, and what you are reading doesn't move.
 - **Bulk triage on demand.** Mark rows with `x` or the checkbox on each avatar, then archive,
   delete, read, unread, star, junk, snooze or mute the whole set. Archive, delete, junk, snooze
   and mute go as **one** undo group; read, unread and star aren't on the undo stack.

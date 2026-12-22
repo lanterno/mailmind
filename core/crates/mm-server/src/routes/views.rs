@@ -10,6 +10,7 @@ use axum::routing::post;
 use mm_discovery::search::Asked;
 use mm_kernel::errors::{Failure, Problem};
 use mm_mailbox::lists::{Held, Kept, Marked, Only};
+use mm_mailbox::ports::Conversation;
 use serde_json::Value;
 
 use crate::app::App;
@@ -162,7 +163,8 @@ fn only(body: &Fields) -> Result<Option<Only>, Failure> {
         .and_then(|named| TABS.iter().find(|(name, _)| *name == named).map(|(_, only)| *only)))
 }
 
-/// `keep`, the copy open in the reader (`key`, `folder` and `uid`), if one is.
+/// `keep`, the copy open in the reader (`key`, `folder` and `uid`), if one is, and the conversation it is read in
+/// (`account` and `thread`, both or neither) where it is open as one.
 fn kept(body: &Fields) -> Result<Option<Kept>, Failure> {
     Ok(match body.given("keep") {
         None | Some(Value::Null) => None,
@@ -170,7 +172,14 @@ fn kept(body: &Fields) -> Result<Option<Kept>, Failure> {
             let copy = body.nested(fields);
             let (key, folder, uid) =
                 (copy.required_number("key"), copy.required_text("folder"), copy.required_number("uid"));
-            Ok::<_, Problem>(Kept { key: key?, folder: folder?.to_owned(), uid: uid? })
+            let thread = match (copy.text("account")?, copy.text("thread")?) {
+                (Some(account), Some(thread)) => {
+                    Some(Conversation { account: account.into(), thread_id: Some(thread.to_owned()) })
+                }
+                (None, None) => None,
+                _ => return Err(Problem::bad_request()),
+            };
+            Ok::<_, Problem>(Kept { key: key?, folder: folder?.to_owned(), uid: uid?, thread })
         })?),
         Some(_) => return Err(Problem::bad_request().into()),
     })

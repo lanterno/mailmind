@@ -4,11 +4,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { aiOffered } from "../../lib/ai";
 import { EMPTY } from "../../lib/emptyWords";
 import { ApiError, post, refusalOf } from "../../lib/api/client";
-import type { GetAnswers, RsvpDecision } from "../../lib/api/types";
+import type { RsvpDecision } from "../../lib/api/types";
 import { BriefPane, findSuggestions, inviteWhen, nextOf, repeats, SuggestionCard, upcomingQuery } from "../assistant";
 import { composing, guardLine, isMine, myAddresses, redirectOf, answer, forget, useDraftAhead, useDraftChip, canQuickReply, QUICK } from "../compose";
 import { createStore } from "../../lib/store";
-import { copyId, copyOf, copyQuery, eachCopyOnce, type Copy } from "../../lib/copy";
+import { copyId, copyOf, copyQuery, type Copy } from "../../lib/copy";
 import { READ_ONLY_REFUSED, refusedReadOnly } from "../../lib/readOnly";
 import { alwaysShows, imageSendersSaid, senderKey, setImageSender } from "../../lib/imageSenders";
 import { fileSize } from "../../lib/text";
@@ -16,6 +16,7 @@ import { toast } from "../../lib/toast";
 import { Icon } from "../../lib/ui/Icon";
 import { armDwell, cancelDwell, leavesOrganisation, MailFrame, markOpenedRead, useBody, useReadOnly, useThread, warmMembers, whoOf, type MailBody, type Mailbox, type Opened } from "../mailbox";
 import { AiCard, summarize } from "./AiCard";
+import { membersOf, readOn, type Member, type ThreadMessage } from "./members";
 import { MoreMenu } from "./MoreMenu";
 import { ReadMenu } from "./ReadMenu";
 import { snoozeAsk } from "../attention";
@@ -279,7 +280,8 @@ function ImagesBar({ remote, shown, always, sender, load }: { remote: number; sh
   );
 }
 
-function MailContent({ copy, mine, minHeight, pad, whole = false }: { copy: Copy; mine: ReadonlySet<string>; minHeight: number; pad: number; whole?: boolean }) {
+// `gone`: the server has the message no more, and what was read of it is shown, without what would ask for the rest of it.
+function MailContent({ copy, gone: left = false, mine, minHeight, pad, whole = false }: { copy: Copy; gone?: boolean; mine: ReadonlySet<string>; minHeight: number; pad: number; whole?: boolean }) {
   const [images, setImages] = useState(false);
   const said = imageSendersSaid.useValue();
   const { data: d, error, isError, refetch } = useBody(copy);
@@ -296,9 +298,15 @@ function MailContent({ copy, mine, minHeight, pad, whole = false }: { copy: Copy
     <>
       <ExternalBar d={d} blocked={shown ? 0 : remote} />
       <ReplyGoesElsewhere d={d} mine={mine} />
-      <Invite d={d} />
-      <ImagesBar remote={remote} shown={shown} always={always} sender={sender} load={() => setImages(true)} />
-      <Attachments d={d} />
+      {left
+        ? <div className="rd-imgbar" role="note"><Icon name="alert" /> Moved or deleted on another device: its pictures and files can’t be opened here</div>
+        : (
+          <>
+            <Invite d={d} />
+            <ImagesBar remote={remote} shown={shown} always={always} sender={sender} load={() => setImages(true)} />
+            <Attachments d={d} />
+          </>
+        )}
       <MailFrame body={d as MailBody} images={shown} minHeight={minHeight} pad={pad} />
     </>
   );
@@ -366,7 +374,7 @@ function MessageView({ copy, m }: { copy: Copy; m: Mailbox }) {
       {ai && (
         <>
           <AiCard target={m.target()} row={row} />
-          <SuggestionCard copy={copy} />
+          <SuggestionCard copies={[copy]} />
         </>
       )}
       <MailContent key={copyId(copy)} copy={copy} mine={mine} minHeight={400} pad={30} whole />
@@ -376,27 +384,35 @@ function MessageView({ copy, m }: { copy: Copy; m: Mailbox }) {
   );
 }
 
-function Member({ m, mine, startsOpen }: { m: Extract<GetAnswers["/api/thread"], { ok: true }>["items"][number]; mine: ReadonlySet<string>; startsOpen: boolean }) {
+// A message of a conversation. `openedOn` is the one the conversation opened on, whose measure it takes.
+// `fresh`: the server has said how the conversation stands since it was opened, rather than the page as it last read it.
+function Turn({ m, gone, mine, startsOpen, openedOn, fresh, onOpen }: { m: ThreadMessage; gone: boolean; mine: ReadonlySet<string>; startsOpen: boolean; openedOn: boolean; fresh: boolean; onOpen: () => void }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(startsOpen);
   const [wasOpened, setWasOpened] = useState(startsOpen);
   const { key, folder, uid } = m;
   // Opened, it is marked read, once the digest has said read only is off: after a reload that can come after the member.
+  // Decided once, as it opens, on the server's word of it: marked unread again while it is open, it stays so.
   const marks = useReadOnly() === false;
+  const markRead = useEffectEvent(() => {
+    if (!m.seen && !gone) markOpenedRead(qc, { key, folder, uid });
+  });
   useEffect(() => {
-    if (open && !m.seen && marks) markOpenedRead(qc, { key, folder, uid });
-  }, [qc, open, key, folder, uid, m.seen, marks]);
+    if (open && marks && fresh) markRead();
+  }, [open, marks, fresh]);
   return (
-    <div className={open ? "tmsg open" : "tmsg"} data-key={m.key} data-folder={m.folder} data-uid={m.uid}>
+    <div className={open ? "tmsg open" : "tmsg"} data-key={m.key} data-folder={m.folder} data-uid={m.uid} data-opened-on={openedOn || undefined}>
       <button
         className="tmsg-hd"
         aria-expanded={open}
         onClick={() => {
           setOpen(!open);
           setWasOpened(true);
+          if (!open) onOpen();
         }}
       >
         <span className="tnm">{m.from_name}</span>
+        {!m.seen && !wasOpened && <span className="tnew">Unread</span>}
         {m.flagged && <span className="rflag" style={{ color: "var(--gold)" }}><Icon name="star" className="fill" /></span>}
         {m.has_attach && <span className="rflag" style={{ color: "var(--mute)" }}><Icon name="clip" /></span>}
         {m.answered && <span className="tans">↩</span>}
@@ -404,23 +420,51 @@ function Member({ m, mine, startsOpen }: { m: Extract<GetAnswers["/api/thread"],
         <span className="tsnip">{m.snippet}</span>
       </button>
       {/* Kept once opened, so closing and opening again doesn't reload the frame. */}
-      <div className="tmsg-body">{wasOpened && <MailContent copy={copyOf(m)} mine={mine} minHeight={300} pad={24} />}</div>
+      <div className="tmsg-body">{wasOpened && <MailContent copy={copyOf(m)} gone={gone} mine={mine} minHeight={300} pad={24} />}</div>
     </div>
   );
 }
 
-function ConversationView({ opened, m }: { opened: { id: string; account: string }; m: Mailbox }) {
-  const { data: d, isError } = useThread(opened.account, opened.id);
-  const items = eachCopyOnce(d?.items ?? []);
-  const latest = items.find((x) => x.key === d?.reply_key);
+// A conversation, which is read again as mail changes (app/realtime.ts). It opens on its latest message. What arrives while
+// it is read goes under the rest, closed and unread until it is opened; one already read, as your own reply is once it goes,
+// comes open. What a person reads stays where it is: a message filed elsewhere is the same one, and one opened stays though
+// the server has it no more.
+function ConversationView({ opened, m }: { opened: { id: string; account: string; key: number }; m: Mailbox }) {
+  const { data, isError, isFetching, isFetchedAfterMount } = useThread(opened.account, opened.id, opened.key);
+  const [settled, setSettled] = useState<string>();
+  const [openedByHand, setOpenedByHand] = useState<ReadonlySet<string>>(new Set());
+  const [read, setRead] = useState<{ from: typeof data; d: typeof data; members: Member[] }>({ from: undefined, d: undefined, members: [] });
+  let shown = read;
+  if (data && data !== read.from) {
+    // A draft isn't kept once it is gone: it was sent, or thrown away.
+    const stays = ({ name, m: x }: Member) => !x.draft && (name === settled || openedByHand.has(name));
+    shown = { from: data, d: data.items.length > 0 || !read.d ? data : read.d, members: readOn(read.members, membersOf(data.items), stays) };
+    setRead(shown);
+  }
+  const { d, members } = shown;
+  // The message it opens on is its latest as the server says now: one read before and opened again shows what it held then
+  // first.
+  const last = members.at(-1)?.name;
+  if (settled === undefined && last !== undefined && (isFetchedAfterMount || !isFetching)) setSettled(last);
+  const openedOn = settled ?? last;
+  const startsOpen = ({ name, m: x }: Member) => name === openedOn || (name === last && x.seen);
+  const latest = members.find(({ m: x }) => x.key === d?.reply_key)?.m;
   const replyTo = latest ? copyOf(latest) : null;
   const ai = aiOffered(m.digest?.ai);
   useDraftAhead(replyTo, false, !ai || m.folder === "__muted__");
   const mine = myAddresses(m.digest);
   const quick = latest && canQuickReply(latest.from_addr, mine, { isJunk: Boolean(latest.is_junk), bucket: m.openRow?.bucket });
   const qc = useQueryClient();
-  // The members still closed, made ready: the last opens by itself, and one read already needs nothing.
-  const closed = items.slice(0, -1).filter((x) => qc.getQueryData(["body", x.key, x.folder, x.uid]) === undefined);
+  const joined = data && data.items.length > 0 && data.thread_id !== opened.id ? data.thread_id : undefined;
+  const goOn = useEffectEvent((id: string) => {
+    qc.setQueryData(["thread", opened.account, id], data);
+    m.goOnUnder(id);
+  });
+  useEffect(() => {
+    if (joined) goOn(joined);
+  }, [joined]);
+  // The members still closed, made ready: one that opens by itself, or was read already, needs nothing.
+  const closed = members.filter((x) => !x.gone && !startsOpen(x) && qc.getQueryData(["body", x.m.key, x.m.folder, x.m.uid]) === undefined).map((x) => x.m);
   const closedNow = closed.map(copyId).join("\n");   // by value: the array itself is new each render
   const warmClosed = useEffectEvent((wanted: () => boolean) => void warmMembers(closed, wanted));
   useEffect(() => {
@@ -442,18 +486,18 @@ function ConversationView({ opened, m }: { opened: { id: string; account: string
         <MoreMenu />
         <ReaderNav m={m} />
       </div>
-      {isError && <div className="nores">Couldn’t load.</div>}
-      {d && items.length > 0 && (
+      {isError && !d && <div className="nores">Couldn’t load.</div>}
+      {d && members.length > 0 && (
         <>
-          <div className="rd-subj">{items[0]!.subject || "(no subject)"} <span className="thr-n">{d.count} message{d.count === 1 ? "" : "s"}</span></div>
+          <div className="rd-subj">{members[0]!.m.subject || "(no subject)"} <span className="thr-n">{members.length} message{members.length === 1 ? "" : "s"}</span></div>
           {ai && (
             <>
               <AiCard target={m.target()} row={m.openRow} />
-              <SuggestionCard copy={m.replyTo()} />
+              <SuggestionCard copies={members.map((x) => copyOf(x.m))} />
             </>
           )}
           <div className="thread" id="thread">
-            {items.map((x, i) => <Member key={copyId(x)} m={x} mine={mine} startsOpen={i === items.length - 1} />)}
+            {members.map((x) => <Turn key={x.name} m={x.m} gone={Boolean(x.gone)} mine={mine} startsOpen={startsOpen(x)} openedOn={x.name === openedOn} fresh={settled !== undefined} onOpen={() => setOpenedByHand((was) => new Set(was).add(x.name))} />)}
           </div>
           {quick && replyTo && <QuickReplies to={replyTo} />}
           <UpNext m={m} canArchive />
@@ -475,7 +519,7 @@ export function Reader({ m }: { m: Mailbox }) {
     <section className="reader" id="reader" aria-label="Message" data-mm="reader">
       {opened.kind === "message"
         ? <MessageView key={copyId(opened)} copy={copyOf(opened)} m={m} />
-        : <ConversationView key={opened.id} opened={opened} m={m} />}
+        : <ConversationView key={m.openedAs} opened={opened} m={m} />}
     </section>
   );
 }

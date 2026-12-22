@@ -68,6 +68,11 @@ const closing = new Set<number>();
 
 export const keyOf = (list: HeldList) => JSON.stringify(list);
 
+// The copy open in the reader, and the conversation it is read in where it is open as one: a tab holds that one's row,
+// whichever of its messages the row shows.
+export interface Kept extends Copy { account?: string; thread?: string }
+const keepOf = (kept: Kept) => ({ ...copyOf(kept), ...(kept.thread ? { account: kept.account, thread: kept.thread } : {}) });
+
 function letGo(view: number) {
   if (onTheWay.has(view)) closing.add(view);
   else void post("/api/view/close", { view }).catch(() => undefined);
@@ -123,8 +128,8 @@ export function taken(was: Held, batch: Batch | null | undefined, asked: Shown):
 // the reader, which a tab holds where it stands. `wanted` says, as the answer comes, whether the page still shows what
 // it brings: a list read again twice at once shows only the open asked last, whichever answers first, so an open no
 // longer wanted lets its own view go, and leaves the one the page shows open.
-export async function openHeld(list: HeldList, kept: Copy | null, asked: Shown, wanted: () => boolean = () => true): Promise<Held> {
-  const body: PostBodies["/api/view/open"] = { ...list, ...(list.only && kept ? { keep: copyOf(kept) } : {}), ...asked };
+export async function openHeld(list: HeldList, kept: Kept | null, asked: Shown, wanted: () => boolean = () => true): Promise<Held> {
+  const body: PostBodies["/api/view/open"] = { ...list, ...(list.only && kept ? { keep: keepOf(kept) } : {}), ...asked };
   const a: Opened = await post("/api/view/open", body);
   if (wanted()) keep(keyOf(list), a.view);
   else letGo(a.view);
@@ -171,7 +176,7 @@ export const holdsOpen = (list: HeldList) => Boolean(list.only) || list.list ===
 
 // What moved of the rows the page holds once `view` heard its list change (null where nothing did), and how many rows each
 // tab holds now where it is one. `kept` is the copy open in the reader now, which a tab holds where it stands.
-export async function changesOf(view: number, kept: Copy | null = null): Promise<{ batch: Batch | null; counts: ViewTabCounts | null } | typeof GONE> {
-  const a = await orGone(view, () => post("/api/view/changed", { view, ...(kept ? { keep: copyOf(kept) } : {}) }));
+export async function changesOf(view: number, kept: Kept | null = null): Promise<{ batch: Batch | null; counts: ViewTabCounts | null } | typeof GONE> {
+  const a = await orGone(view, () => post("/api/view/changed", { view, ...(kept ? { keep: keepOf(kept) } : {}) }));
   return a === GONE ? GONE : { batch: a.batch ?? null, counts: a.counts ?? null };
 }

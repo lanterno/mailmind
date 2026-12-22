@@ -274,7 +274,7 @@ pub fn thread_items(rows: &[Row], now: Moment, zone: &dyn Zone) -> Vec<Value> {
         let mut it = who(r);
         it.insert("when".into(), when(r, now, zone));
         it.insert("snippet".into(), cut(r, "snippet", SNIPPET_CHARS));
-        for name in ["seen", "flagged", "answered", "has_attach", "is_junk"] {
+        for name in ["seen", "flagged", "answered", "draft", "has_attach", "is_junk"] {
             it.insert(name.into(), flag(r, name));
         }
         items.push(Value::Object(it));

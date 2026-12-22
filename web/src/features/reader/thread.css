@@ -12,6 +12,7 @@
   .tmsg-hd .tfolder{font-size:10.5px;color:var(--faint);background:var(--panel-hi);border:none;border-radius:var(--r-xs);padding:0 6px}
   .tmsg-hd .twhen{margin-left:auto;color:var(--faint);font-size:11px;flex:none;font-family:var(--font-mono)}
   .tmsg-hd .tans{color:var(--ok)}
+  .tmsg-hd .tnew{font-size:10.5px;font-weight:700;color:var(--primary-ink);background:var(--primary-wash);border-radius:var(--r-xs);padding:0 6px}
   .tmsg-hd .tsnip{flex-basis:100%;color:var(--faint);font-size:12.5px;
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .tmsg.open .tmsg-hd .tsnip{display:none}

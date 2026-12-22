@@ -481,6 +481,31 @@ impl StoredLists for Database {
         })
     }
 
+    fn thread_holding(&self, account: &str, key: i64) -> Result<Option<String>, Fault> {
+        self.read(|c| {
+            c.prepare_cached(
+                "SELECT thread_id FROM messages WHERE account=? AND message_key=? AND pending_removal IS NULL \
+                 AND thread_id IS NOT NULL AND thread_id<>'' ORDER BY pk LIMIT 1",
+            )?
+            .query_map(params![account, key], |r| r.get(0))?
+            .next()
+            .transpose()
+        })
+    }
+
+    fn conversations_holding(&self, key: i64, folder: &str, uid: i64) -> Result<Vec<Conversation>, Fault> {
+        self.read(|c| {
+            c.prepare_cached(
+                "SELECT DISTINCT account, thread_id FROM messages \
+                 WHERE message_key=? AND folder=? AND uid=? AND pending_removal IS NULL",
+            )?
+            .query_map(params![key, folder, uid], |r| {
+                Ok(Conversation { account: r.get::<_, String>(0)?.into(), thread_id: r.get(1)? })
+            })?
+            .collect()
+        })
+    }
+
     fn scan_begun(&self, account: &str, folder: &str) -> Result<bool, Fault> {
         self.read(|c| {
             let state: Option<String> = c

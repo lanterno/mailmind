@@ -23,6 +23,9 @@ const inboxTab = createStore<InboxTab>(initialTab());
 // The view each Inbox tab holds its list to (`HeldList.only`).
 const ONLY: Record<InboxTab, ViewTab> = { needs: "needs_you", all: "everything", unread: "unread" };
 const grouping = pref("conversations");
+// The conversation that last went on under another id, and the id it had as it opened. A store, as the route is one: a render
+// that has the new id has this too.
+const joined = createStore<{ account: string; id: string; was: string } | null>(null);
 
 export function setInboxTab(tab: InboxTab) {
   inboxTab.set(tab);
@@ -50,7 +53,8 @@ export function useMailbox() {
   const openCopy: Copy | null = opened ? copyOf(opened) : null;
   const openId = openCopy ? copyId(openCopy) : null;
   // The Inbox's tabs are views of their own, which hold the copy open in the reader where it stands.
-  const list = useMessages(source, grouped, inInbox && !searching ? ONLY[tab] : null, openCopy);
+  const list = useMessages(source, grouped, inInbox && !searching ? ONLY[tab] : null,
+    opened?.kind === "thread" ? { ...copyOf(opened), account: opened.account, thread: opened.id } : openCopy);
   const account = source?.kind === "folder" ? source.account : source?.kind === "search" && source.account ? source.account : allInboxes || across ? undefined : accounts[0];
   const { data: folderData } = useFolders(account);
   const everyFolder = useEveryAccountsFolders(accounts);
@@ -105,6 +109,7 @@ export function useMailbox() {
   // Where the copy open last stood in a held list: one the page let go of as the list scrolled on is not gone, and one
   // that stood past the last row is, where the page holds the list's end.
   const openAt = useRef<{ id: string | null; at: number | null }>({ id: null, at: null });
+  const movedOff = useRef(new Set<string>());     // the copies gone that it moved off: come back to by Back, it moves off them again
   useEffect(() => {
     if (openAt.current.id !== openId) openAt.current = { id: openId, at: null };
     if (openRow?.at !== undefined) openAt.current.at = openRow.at;
@@ -112,12 +117,38 @@ export function useMailbox() {
   const moveOffGoneCopy = useEffectEvent(() => {
     const held = list.held, at = openAt.current.at;
     const end = held ? held.first + held.count : 0;
-    if (held && (at === null || at < held.first || (at >= end && end < held.total))) return;
-    go({ source, opened: rows[0] ? opening(rows[0]) : null }, { replace: true });
+    const again = openId !== null && movedOff.current.has(openId);
+    if (!again && held && (at === null || at < held.first || (at >= end && end < held.total))) return;
+    if (openId !== null) movedOff.current.add(openId);
+    go({ source, opened: rows[0] ? opening(rows[0]) : null }, { replace: true, unasked: true });
   });
   useEffect(() => {
     if (copyGone) moveOffGoneCopy();   // once, as it goes: a list refreshing after that must not send you anywhere
   }, [copyGone]);
+
+  // A conversation's row is its latest message in the list: mail that arrives in the one being read, or its latest filed,
+  // makes that row another message's, and the page goes with it, so the row stays chosen and j, k and filing go on from it.
+  // Only to a row in the folder it was opened in, which is what filing it takes: opened from a to-do over the list of
+  // another folder, it isn't that folder's messages of it a person has in front of them.
+  const following = opened?.kind === "thread" && grouped && !searching && !heldOpen
+    ? all.find((r) => r.account === opened.account && r.threadId === opened.id && r.folder === opened.folder) : undefined;
+  const follow = useEffectEvent(() => {
+    if (following && opened?.kind === "thread") go({ source, opened: { ...opened, ...copyOf(following) } }, { replace: true, unasked: true });
+  });
+  const followingId = following?.id;
+  useEffect(() => {
+    if (followingId) follow();
+  }, [followingId]);
+  // The conversation being read goes on under another id: mail that arrived joined it to another. `openedAs` names what is
+  // open for as long as it is: a message by its copy, a conversation by the id it had as it opened.
+  const under = joined.useValue();
+  const opensUnder = opened?.kind !== "thread" ? null : under?.account === opened.account && under.id === opened.id ? under.was : opened.id;
+  const openedAs = opened?.kind === "thread" ? JSON.stringify([opened.account, opensUnder]) : openId;
+  const goOnUnder = (id: string) => {
+    if (opened?.kind !== "thread" || opensUnder === null) return;
+    joined.set({ account: opened.account, id, was: opensUnder });
+    go({ source, opened: { ...opened, id } }, { replace: true, unasked: true });
+  };
 
   // On a desktop a folder opens on its first message, as the Inbox opens on the brief. A phone stays on the list. Once per
   // list, so a message you closed stays closed, and not over a message already open.
@@ -134,10 +165,28 @@ export function useMailbox() {
     openFirst();
   }, [list.isSuccess, sourceNow, hasFirst, stillReading]);
 
+  // The rows on each side of what is open, as they last stood: j, k and filing go on from them once its own row is none the
+  // page holds (filed elsewhere, or a conversation's gone to the top of a long list by what came in it).
+  const sides = useRef<{ of: string | null; next?: string; before?: string }>({ of: null });
+  const openPlace = rows.findIndex((r) => r.id === openId);
+  const nextId = rows[openPlace + 1]?.id, beforeId = rows[openPlace - 1]?.id;
+  useEffect(() => {
+    if (openPlace >= 0) sides.current = { of: openedAs, next: nextId, before: beforeId };
+  }, [openPlace, openedAs, nextId, beforeId]);
+  const beside = (by: number): Row | undefined => {
+    if (openedAs === null || sides.current.of !== openedAs) return undefined;
+    const id = by > 0 ? sides.current.next : sides.current.before;
+    return id === undefined ? undefined : rows.find((r) => r.id === id);
+  };
+
   // Where to go once the copies `ids` leave the list: on to the next, if what you were reading is among them.
   const afterLeaving = (ids: string[]): Route | null => {
     if (openId === null || !ids.includes(openId)) return null;
-    const i = rows.findIndex((r) => r.id === openId);
+    const i = openPlace;
+    if (i < 0) {
+      const next = [beside(1), beside(-1)].find((r) => r && !ids.includes(r.id));
+      return { source, opened: next ? opening(next) : null };
+    }
     const left = rows.filter((r) => !ids.includes(r.id) || r.id === openId);
     const at = left.findIndex((r) => r.id === openId);
     const next = i >= 0 ? (left[at + 1] ?? left[at - 1]) : undefined;
@@ -165,7 +214,7 @@ export function useMailbox() {
       });
       return;
     }
-    const target = next ?? rows[i < 0 ? shownFirst() : Math.max(0, Math.min(rows.length - 1, i + by))];
+    const target = next ?? (i < 0 ? beside(by) : undefined) ?? rows[i < 0 ? shownFirst() : Math.max(0, Math.min(rows.length - 1, i + by))];
     if (target) open(target);
   };
   // Where the row open is in its list, and how many the list holds: a held list counts them all, its view says.
@@ -272,6 +321,7 @@ export function useMailbox() {
     views,
     openCopy,
     openId,
+    openedAs,
     openRow,
     conversation,
     marks,
@@ -283,6 +333,7 @@ export function useMailbox() {
     open,
     openAny,
     openNamed,
+    goOnUnder,
     showBrief,
     openSettings: () => openSettings(),
     close,
@@ -312,7 +363,9 @@ export function useMailbox() {
       if (t) void actions.replyLater(qc, t, nextAfterOpen());
     },
     replyLaterDone: () => onOpen((t, r, a) => void actions.replyLaterDone(qc, t, r, a), muteTarget),
-    snooze: (t: actions.Target, when: actions.Snoozing, ids: string[]) => {
+    snooze: (t: actions.Target, when: actions.Snoozing, asked: string[]) => {
+      // The conversation open may show in the list by another of its messages than when the menu opened.
+      const ids = "thread_id" in t && opened?.kind === "thread" && t.thread_id === opened.id && openId !== null ? [openId] : asked;
       void actions.snooze(qc, t, when, ids, afterLeaving(ids));
       actions.clearMarks();
     },

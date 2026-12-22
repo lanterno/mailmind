@@ -10,7 +10,7 @@ use mm_kernel::zone::Zone;
 use serde_json::{Map, Value, json};
 
 use crate::listing;
-use crate::ports::{AccountBook, FolderSyncs, Opened, Order, Row, Standing, StoredLists, StoredMail};
+use crate::ports::{AccountBook, Conversation, FolderSyncs, Opened, Order, Row, Standing, StoredLists, StoredMail};
 
 pub const INBOX: &str = "INBOX";
 
@@ -84,12 +84,16 @@ pub enum Only {
     Unread,
 }
 
-/// A copy, by its key, folder and UID: for a conversation, the latest of it, the copy its row shows.
+/// A copy, by its key, folder and UID: for a conversation, the latest of it, the copy its row shows. `thread` is the
+/// conversation, where the reader has it open as one: its row in that folder is held whichever of its messages it shows,
+/// so mail that arrives in it, or its latest filed elsewhere, takes the row from no tab. A message open alone holds its
+/// own row only.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Kept {
     pub key: i64,
     pub folder: String,
     pub uid: i64,
+    pub thread: Option<Conversation>,
 }
 
 /// How many rows each of a held list's tabs holds, `keep` left out.
@@ -126,14 +130,16 @@ pub struct HeldRow {
 
 impl Tab {
     /// `standing`'s order, held to the rows this tab shows, and how many each tab holds. A row needs you and is unread
-    /// as its list's row says (`listing::listed_item`).
-    fn applied(&self, standing: Standing) -> HeldOrder {
+    /// as its list's row says (`listing::listed_item`). `open` is the conversation the reader has open, by each
+    /// thread it may be under now.
+    fn applied(&self, standing: Standing, open: &[Conversation]) -> HeldOrder {
         let grouped = standing.order.grouped();
         let mut counts = TabCounts { everything: standing.rows.len(), ..TabCounts::default() };
         let shown: Vec<bool> = standing
             .rows
             .iter()
-            .map(|r| {
+            .enumerate()
+            .map(|(at, r)| {
                 let [(_, needs_you), ..] = listing::attention(
                     listing::col(r, "importance"),
                     listing::col(r, "category"),
@@ -147,11 +153,13 @@ impl Tab {
                 };
                 counts.needs_you += usize::from(needs_you);
                 counts.unread += usize::from(unread);
-                let kept = self.keep.as_ref().is_some_and(|k| {
+                let shows = self.keep.as_ref().is_some_and(|k| {
                     listing::int(r, "message_key") == Some(k.key)
                         && listing::text(r, "folder") == Some(k.folder.as_str())
                         && listing::int(r, "uid") == Some(k.uid)
                 });
+                let here = self.keep.as_ref().is_some_and(|k| listing::text(r, "folder") == Some(k.folder.as_str()));
+                let kept = shows || here && standing.order.conversation(at).is_some_and(|it| open.contains(it));
                 kept || match self.only {
                     Only::Everything => true,
                     Only::NeedsYou => needs_you,
@@ -351,12 +359,21 @@ impl Lists {
 
     /// All messages in a conversation within an account, oldest to newest, each Message-ID once (so a Gmail copy
     /// in the Inbox and in All Mail shows once), and the one a reply answers (`reply_key`). Refused when either isn't
-    /// named.
-    pub fn thread(&self, account: Option<&str>, thread_id: Option<&str>) -> Result<Value, Failure> {
+    /// named. Arriving mail can join a conversation to another, whose id it goes on under: where none is left under
+    /// `thread_id`, the one the message `key` is in now is answered, under its own id.
+    pub fn thread(&self, account: Option<&str>, thread_id: Option<&str>, key: Option<i64>) -> Result<Value, Failure> {
         let (Some(account), Some(thread_id)) = (account, thread_id) else {
             return Err(Problem::refused("missing account/thread").into());
         };
-        let rows = self.stored.thread(account, thread_id)?;
+        let mut thread_id = thread_id.to_owned();
+        let mut rows = self.stored.thread(account, &thread_id)?;
+        if rows.is_empty()
+            && let Some(key) = key
+            && let Some(joined) = self.stored.thread_holding(account, key)?
+        {
+            rows = self.stored.thread(account, &joined)?;
+            thread_id = joined;
+        }
         let items = listing::thread_items(&rows, self.clock.now(), &*self.zone);
         let own: Vec<String> = self.accounts.emails()?.iter().map(|email| email.to_lowercase()).collect();
         let reply_key = listing::answered_next(&rows, account, &own);
@@ -405,7 +422,17 @@ impl Lists {
             Held::Folder { account, folder } => self.stored.folder_standing(account, folder, grouped)?,
             Held::Inboxes => self.stored.inboxes_standing(&self.accounts.emails()?, grouped)?,
         };
-        Ok(tab.applied(standing))
+        // The conversation as the reader names it, and as the store has the copy it opened by: arriving mail can join it
+        // to another, whose thread it goes on under, before the reader hears of it.
+        let open = match &tab.keep {
+            Some(Kept { key, folder, uid, thread: Some(thread) }) if grouped => {
+                let mut open = self.stored.conversations_holding(*key, folder, *uid)?;
+                open.push(thread.clone());
+                open
+            }
+            _ => Vec::new(),
+        };
+        Ok(tab.applied(standing, &open))
     }
 
     /// A held list's rows from `start` up to `end` of the order it took as it opened, read as its route reads them

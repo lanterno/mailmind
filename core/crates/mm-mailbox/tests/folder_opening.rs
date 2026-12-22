@@ -18,8 +18,8 @@ use mm_mailbox::ingest::{Progress, SyncError, Synced};
 use mm_mailbox::opening::{FolderOpening, OpeningParts, Waits};
 use mm_mailbox::opening_ports::{Background, FolderSync, InboxSync, OlderMail};
 use mm_mailbox::ports::{
-    Accounts, FolderSyncs, MailSession, MailSessions, Opened, Order, Page, Placed, Row, SessionError, Standing,
-    StoredLists, StoredMail, ViewCounts,
+    Accounts, Conversation, FolderSyncs, MailSession, MailSessions, Opened, Order, Page, Placed, Row, SessionError,
+    Standing, StoredLists, StoredMail, ViewCounts,
 };
 use mm_mailbox::session::ServerError;
 use mm_mailbox::sync_ports::{Events, MailboxEvent};
@@ -100,6 +100,14 @@ impl StoredLists for Scanned {
     }
 
     fn thread(&self, _: &str, _: &str) -> Result<Vec<Row>, Fault> {
+        Ok(Vec::new())
+    }
+
+    fn thread_holding(&self, _: &str, _: i64) -> Result<Option<String>, Fault> {
+        Ok(None)
+    }
+
+    fn conversations_holding(&self, _: i64, _: &str, _: i64) -> Result<Vec<Conversation>, Fault> {
         Ok(Vec::new())
     }
 

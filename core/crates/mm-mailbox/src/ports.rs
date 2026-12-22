@@ -153,6 +153,14 @@ impl Order {
         }
     }
 
+    /// The conversation at the place `at`, where each row is one.
+    pub fn conversation(&self, at: usize) -> Option<&Conversation> {
+        match self {
+            Order::Copies(_) => None,
+            Order::Conversations(conversations) => conversations.get(at),
+        }
+    }
+
     /// The places `keep` says yes to, by their place in this order, in the same order.
     #[must_use]
     pub fn only(self, keep: impl Fn(usize) -> bool) -> Order {
@@ -221,6 +229,11 @@ pub trait StoredLists: Send + Sync + fmt::Debug {
     fn reply_later(&self, accounts: &[String]) -> Result<Vec<Row>, Fault>;
     /// A conversation's messages in the account, oldest first, every copy of each.
     fn thread(&self, account: &str, thread_id: &str) -> Result<Vec<Row>, Fault>;
+    /// The conversation the account's copies of the message `key` are in now, if it holds one.
+    fn thread_holding(&self, account: &str, key: i64) -> Result<Option<String>, Fault>;
+    /// The conversations holding the copy of the message `key` at `uid` in `folder`: one, unless two accounts' folders
+    /// hold the message under the same number.
+    fn conversations_holding(&self, key: i64, folder: &str, uid: i64) -> Result<Vec<Conversation>, Fault>;
     /// Whether the folder's first scan has begun (`sync_state.scan_state`): it read the folder whole, or its newest
     /// mail with the rest still being read.
     fn scan_begun(&self, account: &str, folder: &str) -> Result<bool, Fault>;

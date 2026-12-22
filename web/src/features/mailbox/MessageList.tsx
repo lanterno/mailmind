@@ -82,12 +82,13 @@ function RowItem({ row, mine, whole, selected, isMarked, showAccount, onOpen, on
   );
 }
 
-export function MessageList({ above, rows, held, mine, openId, marks, label, folder, isWhole, accountChip, onOpen, onFile, onSnooze, onStar, onSeen, onFocusRead, empty }: {
+export function MessageList({ above, rows, held, mine, openId, openedAs, marks, label, folder, isWhole, accountChip, onOpen, onFile, onSnooze, onStar, onSeen, onFocusRead, empty }: {
   above?: React.ReactNode;
   rows: Row[];
   held: HeldWindow | null;     // a list held as the core's view: `rows` are what it holds, each with its place
   mine: ReadonlySet<string>;   // your addresses: a row of your own mail names whom it went to
   openId: string | null;
+  openedAs: string | null;     // what is open, by a name that lasts as its row becomes another message's: the list scrolls to it once
   marks: ReadonlySet<string>;
   label: string;
   folder: string;
@@ -105,12 +106,12 @@ export function MessageList({ above, rows, held, mine, openId, marks, label, fol
   const sections = inDaySections(rows, folder);
   const scrolled = useRef<string | null>(null);
   useEffect(() => {
-    if (openId === null || scrolled.current === openId) return;
+    if (openId === null || scrolled.current === openedAs) return;
     const el = document.getElementById(rowId(openId));
     if (!el) return;      // not among the rows the page holds yet: it scrolls there once they come
-    scrolled.current = openId;
+    scrolled.current = openedAs;
     el.scrollIntoView({ block: "nearest" });
-  }, [openId, rows]);
+  }, [openId, openedAs, rows]);
 
   // A held list draws the rows its view holds between two spaces standing in for the rest, and says which it shows.
   const { box, lead, before, after } = useHeldScroll(held, rows);

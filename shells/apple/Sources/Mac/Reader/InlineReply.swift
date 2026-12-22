@@ -20,11 +20,16 @@ struct ReplyBoxWords {
         self.init(name: side.name, address: side.address, following: following)
     }
 
-    /// The box under a conversation, answering `member`: named as it is, unless it is yours and `opened` (the latest
-    /// message, as it opened) is it, whose people are named as a reply to it goes to them.
+    /// The box under a conversation, answering `member`: named as it is, unless it is yours, whose people are named as a
+    /// reply to it goes to them: as `opened` (the message open there) says them where it is that one, else as its line
+    /// does.
     init(answering member: API.ThreadMessage, opened: API.MessageOpened?, mine: Set<String>, following: Bool) {
-        if let opened, opened.key == member.key, SendGuard.isMine((member.fromAddr ?? "").lowercased(), mine) {
+        let yours = SendGuard.isMine((member.fromAddr ?? "").lowercased(), mine)
+        if let opened, opened.key == member.key, yours {
             self.init(answering: opened, mine: mine, following: following)
+        } else if yours, let other = member.sentTo.first(where: { !SendGuard.isMine($0.addr.lowercased(), mine) }) {
+            self.init(name: other.name.flatMap { $0.isEmpty ? nil : $0 } ?? other.addr, address: other.addr,
+                      following: following)
         } else {
             self.init(name: member.fromName.flatMap { $0.isEmpty ? nil : $0 } ?? member.fromAddr ?? "",
                       address: member.fromAddr, following: following)

@@ -25,7 +25,20 @@ final class ReaderModel {
             return
         }
         stage = .loading(copy)
-        opening = Task { [weak self] in
+        opening = read(copy, from: core)
+    }
+
+    /// What is open goes by `copy` now, another message of its conversation: that one's headers are read, and what is
+    /// open stays until they have come.
+    func goOn(as copy: MailCopy) {
+        guard let core, case .open = stage else { return open(copy) }
+        opening?.cancel()
+        opening = read(copy, from: core, keeping: true)
+    }
+
+    /// Read the headers of `copy` and show it, or say why it can't be, unless what is open is kept then (`keeping`).
+    private func read(_ copy: MailCopy, from core: Core, keeping: Bool = false) -> Task<Void, Never> {
+        Task { [weak self] in
             let query: KeyValuePairs<String, String?> = ["key": String(copy.key), "folder": copy.folder, "uid": String(copy.uid)]
             let read: Stage
             do {
@@ -37,6 +50,7 @@ final class ReaderModel {
                 read = .failed(copy, (error as? Problem)?.description ?? String(localized: "This message couldn't be opened."))
             }
             guard !Task.isCancelled else { return }
+            if keeping, case .failed = read { return }
             self?.stage = read
         }
     }

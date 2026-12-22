@@ -413,6 +413,7 @@ struct EarlierMessage: View {
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(meadow.line, lineWidth: 1) }
         .task(id: open) {
             guard open else { return }
+            model.opened(member)
             await model.markRead(member)
             if opened == nil { await load() }
         }
@@ -422,6 +423,11 @@ struct EarlierMessage: View {
     private var line: some View {
         HStack(spacing: 10) {
             MeadowAvatar(name: name, size: .small)
+            if !member.seen, opened == nil {
+                Circle().fill(meadow.sun).frame(width: 7, height: 7)
+                    .accessibilityElement()
+                    .accessibilityLabel("Unread")
+            }
             Text(name)
                 .font(.meadow(.ui, 13, .bold))
                 .foregroundStyle(meadow.ink)
