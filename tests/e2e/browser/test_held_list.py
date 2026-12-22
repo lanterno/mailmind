@@ -354,3 +354,27 @@ def test_a_list_told_twice_at_once_that_it_changed_hears_it_from_the_view_it_sho
     expect(r).to_have_count(0)
     assert opened == [] and closed == [], "the list was opened again, or its view let go"
     clean(page)
+
+
+def test_a_message_read_from_a_search_for_unread_mail_stays_in_it_until_the_reader_moves_on(page, app, world):
+    a_long_inbox(world, 5)
+    page.goto("/search?q=is%3Aunread")
+    notes = held(page).filter(has=page.locator(".sj", has_text=re.compile(r"^Note \d$")))
+    expect(notes).to_have_count(5)
+    name = notes.nth(1).locator(".sj").text_content()
+    read = re.compile(r"/api/command/flag$")
+    with page.pw.expect_response(read):                   # read once the reader dwells on it
+        notes.nth(1).click()
+    lands(app, world, 1)                                  # and the search hears of a change
+    late = held(page).filter(has=page.locator(".sj", has_text=re.compile("^Late 0$")))
+    expect(late).to_have_count(1)
+    expect(notes).to_have_count(5)
+    expect(notes.nth(1).locator(".sj")).to_have_text(name)
+    expect(notes.nth(1)).to_have_attribute("aria-selected", "true")
+    with page.pw.expect_response(read):
+        page.keyboard.press("j")
+    lands(app, world, 1, tag="later")
+    expect(late).to_have_count(2)
+    expect(notes).to_have_count(4)                        # the reader moved on: it is no longer unread
+    expect(notes.filter(has_text=name)).to_have_count(0)
+    clean(page)

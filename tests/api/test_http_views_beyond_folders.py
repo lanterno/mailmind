@@ -302,3 +302,58 @@ def test_a_briefs_topic_holds_the_mail_the_brief_named_for_it(app, world, ai):
 ])
 def test_a_list_it_doesnt_know_is_a_bad_request(app, body):
     assert app.post("/api/view/open", body).status == 400
+
+
+# -- the message open in the reader, held in a search -------------------------------------------------------------------
+
+def searched(app, q):
+    """A search's list on screen, by its view: its rows' keys as they stand, each change heard with the copy open."""
+    view = opened(app, list="search", q=q, scope="all", first=0, count=50)
+    rows = [r["key"] for r in rows_of(view["batch"])]
+
+    def hears(keep=None):
+        nonlocal rows
+        r = app.post("/api/view/changed", {"view": view["view"], **({"keep": keep} if keep else {})})
+        assert r.status == 200, r.json
+        if batch := r.json["batch"]:
+            now = {m["to"] + i: rows[m["from"] + i] for m in batch.get("moved") or [] for i in range(m["count"])}
+            now.update({g["first"] + i: row["key"] for g in batch["ranges"] for i, row in enumerate(g["rows"])})
+            rows = [now[at] for at in range(batch["total"])]
+        return rows
+    return rows, hears
+
+
+def read(app, copy):
+    assert app.post("/api/seen", {**copy, "seen": True}).status == 200
+
+
+def test_a_message_read_from_a_search_for_unread_mail_stays_until_the_reader_moves_on(app, world):
+    keys, hears = searched(app, "is:unread")
+    found = {i["key"]: {k: i[k] for k in ("key", "folder", "uid")} for i in search(app, q="is:unread", scope="all")}
+    first, second = keys[2], keys[3]
+    read(app, found[first])
+    assert hears(found[first]) == keys, "read, it stands where it did"
+    # Mail that lands above it moves it down with the rest, and it is still the one row of its message.
+    world.server.deliver(w.ADA, "INBOX", w.variant("ada-inbox-02-lunch-confirm.eml", Message_ID="<late@example.test>",
+                                                   Subject="Late", Date="Mon, 02 Nov 2026 11:59:00 +0000"))
+    app.work("sync", w.ADA, "INBOX")
+    [late] = [k for k in hears(found[first]) if k not in keys]
+    assert hears(found[first]) == [late, *keys]
+    # The reader moves on to the next: the first leaves, and that one stays in its turn.
+    read(app, found[second])
+    assert hears(found[second]) == [late, *(k for k in keys if k != first)]
+    assert hears() == [late, *(k for k in keys if k not in (first, second))]
+
+
+def test_a_message_filed_from_a_search_or_never_found_by_it_is_held_by_none(app, world):
+    keys, hears = searched(app, "is:unread")
+    copy = world.copy(RECEIPT)
+    assert copy["key"] in keys
+    read(app, copy)
+    assert app.post("/api/archive", copy).json["ok"]
+    app.settle()
+    assert hears(copy) == [k for k in keys if k != copy["key"]]
+    # Another list's message, open as this search hears a change, was never among its results.
+    elsewhere = world.copy(CI)
+    assert elsewhere["key"] not in keys
+    assert elsewhere["key"] not in hears(elsewhere)

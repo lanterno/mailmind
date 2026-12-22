@@ -273,6 +273,15 @@ final class MailboxListsTests: XCTestCase {
         XCTAssertEqual(VirtualFolder.allCases.map(\.list), ["replylater", "waiting", "snoozed", "muted"])
     }
 
+    /// The Inbox's tabs and a search hold the copy open in the reader as they hear a change, so a message read from
+    /// `is:unread` stays until the reader moves on; no other list does.
+    func testATabAndASearchHoldTheCopyOpenAndNoOtherList() throws {
+        XCTAssertTrue(Lists.holdsOpen(try XCTUnwrap(held(.search(Search(q: "is:unread"))))))
+        XCTAssertFalse(Lists.holdsOpen(try XCTUnwrap(held(.folder(account: Fixture.ada, folder: "Archive")))))
+        XCTAssertFalse(Lists.holdsOpen(try XCTUnwrap(held(.virtual(.waiting, account: nil)))))
+        XCTAssertTrue(Lists.holdsOpen(API.OpenViewBody(account: Fixture.ada, folder: "INBOX", list: "folder", only: .unread)))
+    }
+
     func testASearchIsHeldInTheScopeItAsksAndAConversationsInItsAccount() {
         let mine = Search(q: "invoice", account: Fixture.ada)
         XCTAssertEqual(held(.search(mine)),
