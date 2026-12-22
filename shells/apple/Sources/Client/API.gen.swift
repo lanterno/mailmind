@@ -1128,6 +1128,16 @@ extension API {
         }
     }
 
+    /// The contract's `retry_change` and `discard_change` commands: a change its server hasn't taken, by the id the tray
+    /// names it by.
+    public struct ChangeCommand: Codable, Hashable, Sendable {
+        public var id: Int
+
+        public init(id: Int) {
+            self.id = id
+        }
+    }
+
     /// What changes. What a request doesn't name keeps what it was, so two tabs can each change their own.
     public struct ChangedPreferences: Codable, Hashable, Sendable {
         public var aiBaseUrl: String?
@@ -1366,6 +1376,32 @@ extension API {
             case ok
             case recent
             case replied
+        }
+    }
+
+    /// The contract's `unmute` and `dismiss_follow_up` commands: a conversation by its account and thread (`account` and `thread_id`), which goes
+    /// first, or by a copy of one of its messages (`key`, `folder` and `uid`).
+    public struct ConversationCommand: Codable, Hashable, Sendable {
+        public var account: String?
+        public var folder: String?
+        public var key: Int?
+        public var threadId: String?
+        public var uid: Int?
+
+        public init(account: String? = nil, folder: String? = nil, key: Int? = nil, threadId: String? = nil, uid: Int? = nil) {
+            self.account = account
+            self.folder = folder
+            self.key = key
+            self.threadId = threadId
+            self.uid = uid
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case account
+            case folder
+            case key
+            case threadId = "thread_id"
+            case uid
         }
     }
 
@@ -3672,6 +3708,36 @@ extension API {
         }
     }
 
+    /// The contract's `mute` command: a conversation by its account and thread (`account` and `thread_id`), which goes
+    /// first, or by a copy of one of its messages (`key`, `folder` and `uid`),
+    /// silenced under `undo_group` if one is named.
+    public struct MuteCommand: Codable, Hashable, Sendable {
+        public var account: String?
+        public var folder: String?
+        public var key: Int?
+        public var threadId: String?
+        public var uid: Int?
+        public var undoGroup: String?
+
+        public init(account: String? = nil, folder: String? = nil, key: Int? = nil, threadId: String? = nil, uid: Int? = nil, undoGroup: String? = nil) {
+            self.account = account
+            self.folder = folder
+            self.key = key
+            self.threadId = threadId
+            self.uid = uid
+            self.undoGroup = undoGroup
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case account
+            case folder
+            case key
+            case threadId = "thread_id"
+            case uid
+            case undoGroup = "undo_group"
+        }
+    }
+
     public struct MutedListing: Codable, Hashable, Sendable {
         public var account: String?
         public var folder: String
@@ -5103,6 +5169,36 @@ extension API {
         public var uid: Int?
 
         public init(account: String? = nil, folder: String? = nil, key: Int? = nil, on: Bool? = nil, threadId: String? = nil, uid: Int? = nil) {
+            self.account = account
+            self.folder = folder
+            self.key = key
+            self.on = on
+            self.threadId = threadId
+            self.uid = uid
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case account
+            case folder
+            case key
+            case on
+            case threadId = "thread_id"
+            case uid
+        }
+    }
+
+    /// The contract's `reply_later` command: a conversation by its account and thread (`account` and `thread_id`), which goes
+    /// first, or by a copy of one of its messages (`key`, `folder` and `uid`),
+    /// put in the stack to reply to later (`on`), or taken off it.
+    public struct ReplyLaterCommand: Codable, Hashable, Sendable {
+        public var account: String?
+        public var folder: String?
+        public var key: Int?
+        public var on: Bool
+        public var threadId: String?
+        public var uid: Int?
+
+        public init(account: String? = nil, folder: String? = nil, key: Int? = nil, on: Bool, threadId: String? = nil, uid: Int? = nil) {
             self.account = account
             self.folder = folder
             self.key = key
@@ -7073,6 +7169,15 @@ extension API {
         }
     }
 
+    /// The contract's `undo` command: what `group` named is taken back, or with none the last thing done.
+    public struct UndoCommand: Codable, Hashable, Sendable {
+        public var group: String?
+
+        public init(group: String? = nil) {
+            self.group = group
+        }
+    }
+
     public struct Undone: Codable, Hashable, Sendable {
         public var account: String?
         public var failed: Int?
@@ -8589,14 +8694,28 @@ extension API {
         public enum CleanupExecute {}
         /// POST /api/cleanup/rationale
         public enum CleanupRationale {}
+        /// POST /api/command/discard_change
+        public enum CommandDiscardChange {}
+        /// POST /api/command/dismiss_follow_up
+        public enum CommandDismissFollowUp {}
         /// POST /api/command/file
         public enum CommandFile {}
         /// POST /api/command/flag
         public enum CommandFlag {}
         /// POST /api/command/move
         public enum CommandMove {}
+        /// POST /api/command/mute
+        public enum CommandMute {}
+        /// POST /api/command/reply_later
+        public enum CommandReplyLater {}
+        /// POST /api/command/retry_change
+        public enum CommandRetryChange {}
         /// POST /api/command/snooze
         public enum CommandSnooze {}
+        /// POST /api/command/undo
+        public enum CommandUndo {}
+        /// POST /api/command/unmute
+        public enum CommandUnmute {}
         /// POST /api/command/unsnooze
         public enum CommandUnsnooze {}
         /// POST /api/compose/preview
@@ -9219,6 +9338,18 @@ extension API.Post.CleanupRationale: PostRoute {
     public typealias Body = API.RationaleBody
 }
 
+extension API.Post.CommandDiscardChange: PostRoute {
+    public static let path = "/api/command/discard_change"
+    public typealias Answer = API.Done
+    public typealias Body = API.ChangeCommand
+}
+
+extension API.Post.CommandDismissFollowUp: PostRoute {
+    public static let path = "/api/command/dismiss_follow_up"
+    public typealias Answer = API.OnThread
+    public typealias Body = API.ConversationCommand
+}
+
 extension API.Post.CommandFile: PostRoute {
     public static let path = "/api/command/file"
     public typealias Answer = API.RowsFiled
@@ -9237,10 +9368,40 @@ extension API.Post.CommandMove: PostRoute {
     public typealias Body = API.MoveCommand
 }
 
+extension API.Post.CommandMute: PostRoute {
+    public static let path = "/api/command/mute"
+    public typealias Answer = API.OnThread
+    public typealias Body = API.MuteCommand
+}
+
+extension API.Post.CommandReplyLater: PostRoute {
+    public static let path = "/api/command/reply_later"
+    public typealias Answer = API.RepliedLater
+    public typealias Body = API.ReplyLaterCommand
+}
+
+extension API.Post.CommandRetryChange: PostRoute {
+    public static let path = "/api/command/retry_change"
+    public typealias Answer = API.Done
+    public typealias Body = API.ChangeCommand
+}
+
 extension API.Post.CommandSnooze: PostRoute {
     public static let path = "/api/command/snooze"
     public typealias Answer = API.Snoozed
     public typealias Body = API.SnoozeCommand
+}
+
+extension API.Post.CommandUndo: PostRoute {
+    public static let path = "/api/command/undo"
+    public typealias Answer = API.Undone
+    public typealias Body = API.UndoCommand
+}
+
+extension API.Post.CommandUnmute: PostRoute {
+    public static let path = "/api/command/unmute"
+    public typealias Answer = API.OnThread
+    public typealias Body = API.ConversationCommand
 }
 
 extension API.Post.CommandUnsnooze: PostRoute {
