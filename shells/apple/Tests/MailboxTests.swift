@@ -804,12 +804,12 @@ final class MailboxVerbsTests: XCTestCase {
     }
 
     /// z, or ⌘Z, before the last verb has been answered takes that one back once it has been, by the group its answer
-    /// names; and nothing where it was refused, never what was done before it.
+    /// names; and nothing where it was refused, never what was done before it. The undo manager groups by event here, as
+    /// a window's does: the app's Undo runs right as the verb's is offered, which no group the test held open allows.
     func testAnUndoAskedBeforeAVerbIsAnsweredTakesThatOneBack() async throws {
         for (refused, byMenu) in [(false, false), (false, true), (true, false), (true, true)] {
             let server = Fixture.server(rows: (1...4).map { Fixture.row($0) }, grouped: false), gate = Gate(shut: false)
             let app = await opened(server), mailbox = app.mailbox, undo = UndoManager()
-            undo.groupsByEvent = false
             mailbox.undoManager = undo
             server.runs { command in
                 if case .file(.trash, _) = command {
@@ -819,24 +819,19 @@ final class MailboxVerbsTests: XCTestCase {
                 }
                 return FakeCore.wentWell(command, group: "first")
             }
-            undo.beginUndoGrouping()
             await mailbox.fileNow(.archive, rows: [try XCTUnwrap(app.list?.row(at: 0))])
-            undo.endUndoGrouping()
             gate.shut()
             mailbox.file(.trash, rows: [try XCTUnwrap(app.list?.row(at: 0))])
             await until { server.commands.count == 2 }
             if byMenu {
                 undo.undo()
-                undo.beginUndoGrouping()
                 await until { mailbox.offers == 2 }
-                undo.endUndoGrouping()
                 XCTAssertEqual(undo.undoActionName, "Archive", "what the menu took is offered again, under the last")
             } else {
                 mailbox.undo()
             }
             try await Task.sleep(for: .milliseconds(20))
             XCTAssertEqual(server.commands.count, 2, "it waits for the answer")
-            if !refused { undo.beginUndoGrouping() }
             gate.open()
             await until { !mailbox.isAnswering }
             if refused {
