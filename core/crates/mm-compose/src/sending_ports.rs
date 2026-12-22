@@ -281,6 +281,15 @@ pub trait Book {
     fn message(&self, pk: i64) -> Result<Option<Row>, Fault>;
     /// The newest row of a message by its Message-ID: none for none.
     fn message_by_msgid(&self, account: &str, message_id: Option<&str>) -> Result<Option<Row>, Fault>;
+    /// The newest row of a message by its Message-ID in one folder, at `uid` where one is given, and not on its way out:
+    /// Gmail keeps a draft in All Mail too, under the same Message-ID.
+    fn message_in(
+        &self,
+        account: &str,
+        folder: &str,
+        message_id: Option<&str>,
+        uid: Option<i64>,
+    ) -> Result<Option<Row>, Fault>;
     /// The newest row of a message by its key.
     fn message_by_key(&self, account: &str, key: i64) -> Result<Option<Row>, Fault>;
     /// A copy of the message a key names.
@@ -381,12 +390,19 @@ pub struct Appended {
     pub removed: Vec<i64>,
 }
 
+/// Where a copy was filed: its folder, and its UID there where the server said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Filed {
+    pub folder: String,
+    pub uid: Option<i64>,
+}
+
 /// The copies Compose keeps on a mail server, in the Mailbox. Each opens a session of its own; all but `probe` run with
 /// the account's gate held.
 pub trait Copies: Send + Sync + fmt::Debug {
     /// APPEND the sent bytes to the account's Sent, \Seen; given `message_id`, a copy filed under it already is kept
-    /// and nothing is appended. The folder.
-    fn append_to_sent(&self, account: &str, raw: &[u8], message_id: Option<&str>) -> Result<String, CopyFailed>;
+    /// and nothing is appended. Where it is.
+    fn append_to_sent(&self, account: &str, raw: &[u8], message_id: Option<&str>) -> Result<Filed, CopyFailed>;
     /// Whether a message under this Message-ID is in the account's Sent.
     fn in_sent(&self, account: &str, message_id: &str) -> Result<bool, CopyFailed>;
     /// APPEND a draft to the account's Drafts, \Draft, then remove the copies it replaces.
@@ -414,6 +430,10 @@ pub trait Copies: Send + Sync + fmt::Debug {
     /// A stored message's raw bytes, read from its server where they aren't stored: None when its row has gone, empty
     /// when the server has nothing.
     fn fetch_body(&self, pk: i64) -> Result<Option<Vec<u8>>, CopyFailed>;
+    /// Store the copy just filed, under this Message-ID, so the lists of its folder show it without opening it again:
+    /// whether it is stored. A folder no list has opened stores nothing, and where the copy can't be read the folder is
+    /// read again in the background. Best effort: it never fails what filed the copy.
+    fn read_in(&self, account: &str, filed: &Filed, message_id: &str) -> bool;
     /// A folder synced whole, as only a full scan brings back older UIDs.
     fn sync_whole(&self, account: &str, folder: &str) -> Result<(), CopyFailed>;
 }
@@ -444,9 +464,10 @@ pub trait Effects: Send + Sync + fmt::Debug {
     fn mark_answered(&self, pk: Option<i64>, account: &str, message_id: Option<&str>) -> Result<bool, CopyFailed>;
     /// A sent-no-reply follow-up on the thread, unless it has one.
     fn followup_sent(&self, account: &str, thread_id: &str, now: i64, at: &str) -> Result<(), Fault>;
-    /// The account's original was marked answered just now: what an answer meets is settled at once, a thread
-    /// waiting on the reply leaving Waiting, rather than at the minute's round. Best effort: it never fails a send.
-    fn answered(&self, account: &str);
+    /// The account's original, in this thread of its, was marked answered just now: what an answer meets is settled at
+    /// once, the thread that waited on the reply leaving Waiting and Reply later, rather than at the minute's round. Best
+    /// effort: it never fails a send.
+    fn answered(&self, account: &str, thread_id: Option<&str>);
 }
 
 /// What the Mailbox keeps about folders, and what the page is told.
@@ -455,10 +476,12 @@ pub trait Screen: Send + Sync + fmt::Debug {
     fn names_drafts(&self, folder: &str) -> bool;
     /// Whether the folder is the account's Drafts, as the last LIST said.
     fn plays_drafts(&self, account: &str, folder: &str) -> bool;
+    /// The account's Sent, as the last LIST that worked said, or None before one has.
+    fn sent_folder(&self, account: &str) -> Option<String>;
     /// MailMind put mail in the folder: its next open catches it up at once.
     fn touched(&self, account: &str, folder: &str);
-    /// A copy MailMind saved came to the folder, or one left it and its row went with it: a list of it on screen loads
-    /// again, and its catch-up shows the copy that came.
+    /// A copy MailMind filed came to the folder and is stored (`Copies::read_in`), or one left it and its row went with
+    /// it: the lists of it hear so.
     fn list_changed(&self, account: &str, folder: &str);
     /// The outbox tray changed.
     fn outbox_changed(&self);
@@ -469,6 +492,11 @@ pub trait Screen: Send + Sync + fmt::Debug {
 /// Where Compose's events go.
 pub trait Events: Send + Sync + fmt::Debug {
     fn publish(&self, event: ComposeEvent);
+}
+
+/// Work a send leaves for after it: on a thread of its own, which a stop waits for.
+pub trait Background: Send + Sync + fmt::Debug {
+    fn spawn(&self, job: Box<dyn FnOnce() + Send>);
 }
 
 /// The outbox's worker, which waits for a send to come due.

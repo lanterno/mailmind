@@ -23,8 +23,8 @@ use crate::ports::{Row, Tracked};
 use crate::resume::{self as reopening, ResumedFile, TrackedCopy};
 use crate::sending::Mint;
 use crate::sending_ports::{
-    self, Accounts, Book, ComposeStore, Copies, CopyFailed, DraftRow, Gate, GateWait, Priority, Record, Save, Screen,
-    Waiting, on_gate, on_gates,
+    self, Accounts, Book, ComposeStore, Copies, CopyFailed, DraftRow, Filed, Gate, GateWait, Priority, Record, Save,
+    Screen, Waiting, on_gate, on_gates,
 };
 use crate::spec::Built;
 
@@ -426,7 +426,6 @@ impl Drafting {
             &draft_journal::tried_ids(Some(j)),
         )?;
         let folder = appended.folder.clone();
-        self.parts.screen.touched(&j.account, &folder);
         let mut gone: Vec<(String, String, i64)> =
             appended.removed.iter().map(|uid| (j.account.clone(), folder.clone(), *uid)).collect();
         // Only now that the new copy is saved, so a save that fails never leaves no copy at all.
@@ -455,6 +454,11 @@ impl Drafting {
             tail_html: j.tail_html.clone(),
             bcc: j.bcc.clone(),
         };
+        // Stored before the rows of the copies it replaces go, so no list of the folder is ever without the draft, and
+        // not before the draft's own row is to name it, or it would pass for another app's meanwhile.
+        let filed = Filed { folder: folder.clone(), uid: appended.uid };
+        self.parts.copies.read_in(&j.account, &filed, &message_id);
+        self.parts.screen.touched(&j.account, &folder);
         let (now, version) = (self.now(), j.version);
         self.write(|book| {
             book.draft_settle_push(prev.id, &j.account, &folder, appended.uid, &message_id, appended.uidvalidity, now)?;
@@ -465,8 +469,7 @@ impl Drafting {
             }
             Ok(())
         })?;
-        // A list of the folder on screen loads again, and shows the new copy, as it does when one leaves: a first push
-        // removes none.
+        // The lists of the folder hear of the new copy as they do of one that leaves: a first push removes none.
         let mut changed = vec![(j.account.as_str(), folder.as_str())];
         for (account, in_folder, _) in &gone {
             if !changed.contains(&(account.as_str(), in_folder.as_str())) {
@@ -703,46 +706,55 @@ impl Drafting {
         let Some(folder) = d.folder.as_deref().filter(|f| !f.is_empty()) else {
             return Err(Problem::new(Kind::Conflict, draft::REACHED).into());
         };
-        let mut pk = self.listed(d)?;
-        if pk.is_none() {
-            if self.parts.accounts.sending(&d.account)?.is_none() {
-                return Err(
-                    Problem::refused("That draft\u{2019}s account isn\u{2019}t set up in MailMind any more.").into()
-                );
+        if let Some(pk) = self.listed(d)? {
+            match self.resume(None, Some(pk)) {
+                // That copy had left its server: the draft may be there under another UID, which the sync below finds.
+                Err(Failure::Problem(no)) if no.kind == Kind::Conflict && self.left_its_place(d)? => {}
+                opened => return opened,
             }
-            let caught_up = on_gate(&*self.parts.gate, &d.account, Priority::Interactive, GateWait::Ever, || {
-                self.parts.copies.sync_whole(&d.account, folder)
-            });
-            match caught_up {
-                Ok(Ok(())) => {}
-                Ok(Err(failed)) if failed.unreachable => {
-                    log::warning(RESUME_TAG, "drafts catch-up failed", &[], Some(failed.class));
-                    return Err(Problem::new(Kind::Unreachable, NOT_LOADED).into());
-                }
-                Ok(Err(failed)) => {
-                    log::warning(RESUME_TAG, "drafts catch-up failed", &[], Some(failed.class));
-                    return Err(Problem::new(Kind::Conflict, draft::REACHED).into());
-                }
-                Err(_) => return Err(Problem::new(Kind::Unreachable, NOT_LOADED).into()),
-            }
-            pk = self.listed(d)?;
         }
-        let Some(pk) = pk else {
-            self.write(|book| book.draft_answers_nothing(d))?;
-            return Err(Problem::not_found(draft::GONE).into());
-        };
-        self.resume(None, Some(pk))
+        if self.parts.accounts.sending(&d.account)?.is_none() {
+            return Err(
+                Problem::refused("That draft\u{2019}s account isn\u{2019}t set up in MailMind any more.").into()
+            );
+        }
+        let caught_up = on_gate(&*self.parts.gate, &d.account, Priority::Interactive, GateWait::Ever, || {
+            self.parts.copies.sync_whole(&d.account, folder)
+        });
+        match caught_up {
+            Ok(Ok(())) => {}
+            Ok(Err(failed)) if failed.unreachable => {
+                log::warning(RESUME_TAG, "drafts catch-up failed", &[], Some(failed.class));
+                return Err(Problem::new(Kind::Unreachable, NOT_LOADED).into());
+            }
+            Ok(Err(failed)) => {
+                log::warning(RESUME_TAG, "drafts catch-up failed", &[], Some(failed.class));
+                return Err(Problem::new(Kind::Conflict, draft::REACHED).into());
+            }
+            Err(_) => return Err(Problem::new(Kind::Unreachable, NOT_LOADED).into()),
+        }
+        // Wherever its server numbers it now: a folder numbered afresh, or the draft saved again by another app under
+        // its Message-ID, keeps the draft, and opening it names the copy it is.
+        if let Some(pk) = self.listed(&DraftRow { uid: None, ..d.clone() })? {
+            return self.resume(None, Some(pk));
+        }
+        self.write(|book| book.draft_answers_nothing(d))?;
+        Err(Problem::not_found(draft::GONE).into())
     }
 
-    /// The pk of the copy a draft's row names, as its folder lists it now.
+    /// Whether the copy `d` names is where it was no more, and no save has moved the draft on to another since.
+    fn left_its_place(&self, d: &DraftRow) -> Result<bool, Fault> {
+        let now = self.read(|book| book.draft_get(d.id))?;
+        let same = now.is_some_and(|now| (now.uid, &now.message_id) == (d.uid, &d.message_id));
+        Ok(same && self.listed(d)?.is_none())
+    }
+
+    /// The pk of the copy a draft's row names, as its folder lists it now: at its UID, or at any where `d` names none.
     fn listed(&self, d: &DraftRow) -> Result<Option<i64>, Fault> {
-        let Some(row) = self.read(|book| book.message_by_msgid(&d.account, d.message_id.as_deref()))? else {
-            return Ok(None);
-        };
-        let moved = text(&row, "folder").as_deref() != d.folder.as_deref()
-            || row.get("pending_removal").is_some_and(|v| !v.is_null())
-            || d.uid.is_some_and(|uid| uid != 0 && number(&row, "uid") != Some(uid));
-        Ok(if moved { None } else { number(&row, "pk") })
+        let folder = d.folder.as_deref().unwrap_or_default();
+        let uid = d.uid.filter(|uid| *uid != 0);
+        let row = self.read(|book| book.message_in(&d.account, folder, d.message_id.as_deref(), uid))?;
+        Ok(row.and_then(|row| number(&row, "pk")))
     }
 
     /// Another app changed the copy while a save waited here: the save goes on as a draft of its own.

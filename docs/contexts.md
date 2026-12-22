@@ -293,9 +293,8 @@ See [Architecture](architecture.md) for the layers around them.
   stated there and nowhere else: `mm-store/src/attention.rs` builds each statement condition by condition, in the
   order `AttentionBook::follow_up_round` runs them: `resolve_sql` (what meets a commitment), `EXPIRE` (a received
   nudge that has nagged long enough), `promote_sql` (a sent one comes due) and `detect_sql` (a received nudge), taking
-  the days from `followups`. What meets a commitment is written a second time, in `resolve_followups` of
-  `mm-store/src/mailbox_sync.rs`, which the end of a sync runs: a change to one goes in both, and no test holds the two
-  together. A dismissal stays through every round. `mm-store/src/attention.rs` holds the SQL of `snoozes`, `muted`,
+  the days from `followups`. The end of a sync asks `resolve_sql` too (`resolve_followups` of
+  `mm-store/src/mailbox_sync.rs`). A dismissal stays through every round. `mm-store/src/attention.rs` holds the SQL of `snoozes`, `muted`,
   `tasks` and `followups` (`AttentionStore`), and for a pin or a dismissal reads the follow-up, asks the crate and
   writes what it says (`AttentionBook::follow_up`). The use cases are `Snoozing`, `Muting`, `FollowUps`, `Tasks` (what
   a person confirmed from their mail, kept by message key and never by pk) and `followups::clocked_round`, the

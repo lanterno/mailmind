@@ -210,13 +210,16 @@ on = "mailmind-server, 2026-11-25"
 # The first 64 KiB of each body is read, so the long one's 137 KiB costs no more than that.
 
 [counts.imap_reply_filed_to_sent]
-what = "IMAP commands to send a reply: its copy filed in Sent and the original marked answered"
-limit = 3
-measured = 3
-on = "mailmind-server, 2026-12-05"
-# APPEND, SELECT and UID STORE \Answered. Sent is the folder the rail's last LIST named, as the page lists the folders
-# when it loads, so no LIST of every folder goes before the APPEND (#69); before any LIST, or where the server refuses
-# that name, one still does.
+what = "IMAP commands to send a reply: its copy filed in Sent and read back for the lists, and the original marked answered"
+limit = 6
+measured = 6
+on = "mailmind-server, 2026-12-22"
+# APPEND, SELECT and UID STORE \Answered, then, once the send is done, EXAMINE and two UID FETCHes that read the copy
+# back, its headers and its text, so a list of Sent shows it with no sync of the folder (#90); it was 3 while no list
+# heard of the copy. Sent is the folder the rail's last LIST named, as the page lists the folders when it loads, so no
+# LIST of every folder goes before the APPEND (#69); before any LIST, or where the server refuses that name, one still
+# does. The copy is read by the UID its APPENDUID says: a server without UIDPLUS is asked, with a UID SEARCH by
+# Message-ID. A Sent no list has opened reads nothing back.
 
 # What each signed-in person costs a webmail install (people mode), measured by tests/perf/test_people_cost.py on the
 # suites' program (`just test -m perf`, Linux only: it reads /proc): people signed in one after another on the fakes,

@@ -13,15 +13,18 @@ use mm_compose::events::ComposeEvent;
 use mm_compose::outbox_item::{MAX_ATTEMPTS, SendMeta, UNSURE};
 use mm_compose::ports::{Row, Tracked};
 use mm_compose::sending_ports::{
-    Accounts, Appended, Book, Busy, ComposeStore, Copies, CopyFailed, DraftRow, Effects, Events, Gate, GateWait,
-    InPlace, Mark, NewSend, NotSent, OutboxRow, Priority, Quote, Record, Save, Screen, SendingAccount, Transport,
-    Waiting, Worker,
+    Accounts, Appended, Background, Book, Busy, ComposeStore, Copies, CopyFailed, DraftRow, Effects, Events, Filed,
+    Gate, GateWait, InPlace, Mark, NewSend, NotSent, OutboxRow, Priority, Quote, Record, Save, Screen, SendingAccount,
+    Transport, Waiting, Worker,
 };
 use mm_compose::spec::Built;
 use mm_kernel::errors::{Fault, READ_ONLY};
 use mm_kernel::seams::{Clock, Moment};
 
 const ADA: &str = "ada@example.test";
+const SENT: &str = "Sent";
+/// The UID a copy filed in Sent has there.
+const FILED_AT: i64 = 7;
 /// What the wire panics on before a byte goes, and once the last bytes have begun to.
 const PANICS: &[u8] = b"panics";
 const PANICS_AT_THE_DOT: &[u8] = b"panics at the dot";
@@ -303,6 +306,10 @@ impl Book for Rows<'_> {
         unreachable!("a send never asks it")
     }
 
+    fn message_in(&self, _: &str, _: &str, _: Option<&str>, _: Option<i64>) -> Result<Option<Row>, Fault> {
+        unreachable!("a send never asks it")
+    }
+
     fn message_by_msgid(&self, _account: &str, _message_id: Option<&str>) -> Result<Option<Row>, Fault> {
         unreachable!("a send never asks it")
     }
@@ -357,18 +364,30 @@ impl Transport for Wire {
     }
 }
 
-/// The account's Sent, on its IMAP server: its next copy panics while `panics` is set.
+/// A copy read back into the store: its Message-ID, its UID where one was told, and what had been said by then.
+#[derive(Debug, PartialEq, Eq)]
+struct ReadBack {
+    message_id: String,
+    uid: Option<i64>,
+    after: Vec<ComposeEvent>,
+}
+
+/// The account's Sent, on its IMAP server: its next copy panics while `panics` is set, and no copy is there to read back
+/// while `missing` is.
 #[derive(Debug, Default)]
 struct SentFolder {
     panics: AtomicBool,
     took: Mutex<Vec<Vec<u8>>>,
+    missing: AtomicBool,
+    read: Mutex<Vec<ReadBack>>,
+    said: Arc<Said>,
 }
 
 impl Copies for SentFolder {
-    fn append_to_sent(&self, _account: &str, raw: &[u8], _message_id: Option<&str>) -> Result<String, CopyFailed> {
+    fn append_to_sent(&self, _account: &str, raw: &[u8], _message_id: Option<&str>) -> Result<Filed, CopyFailed> {
         assert!(!self.panics.swap(false, Ordering::SeqCst), "a panic whose words could quote mail");
         self.took.lock().unwrap().push(raw.to_vec());
-        Ok("Sent".to_owned())
+        Ok(Filed { folder: SENT.to_owned(), uid: Some(FILED_AT) })
     }
 
     fn in_sent(&self, _account: &str, _message_id: &str) -> Result<bool, CopyFailed> {
@@ -406,6 +425,13 @@ impl Copies for SentFolder {
 
     fn fetch_body(&self, _pk: i64) -> Result<Option<Vec<u8>>, CopyFailed> {
         unreachable!("a send never asks it")
+    }
+
+    fn read_in(&self, account: &str, filed: &Filed, message_id: &str) -> bool {
+        assert_eq!((account, filed.folder.as_str()), (ADA, SENT));
+        let after = self.said.0.lock().unwrap().clone();
+        self.read.lock().unwrap().push(ReadBack { message_id: message_id.to_owned(), uid: filed.uid, after });
+        !self.missing.load(Ordering::SeqCst)
     }
 
     fn sync_whole(&self, _account: &str, _folder: &str) -> Result<(), CopyFailed> {
@@ -447,15 +473,19 @@ impl Effects for NoEffects {
         unreachable!("none of these sends is a reply")
     }
 
-    fn answered(&self, _account: &str) {
+    fn answered(&self, _account: &str, _thread_id: Option<&str>) {
         unreachable!("none of these sends is a reply")
     }
 }
 
-#[derive(Debug)]
-struct NoScreen;
+/// The folders whose lists heard of a copy, and those whose next open was to catch them up.
+#[derive(Debug, Default)]
+struct Lists {
+    changed: Mutex<Vec<String>>,
+    touched: Mutex<Vec<String>>,
+}
 
-impl Screen for NoScreen {
+impl Screen for Lists {
     fn names_drafts(&self, _folder: &str) -> bool {
         false
     }
@@ -464,9 +494,17 @@ impl Screen for NoScreen {
         false
     }
 
-    fn touched(&self, _account: &str, _folder: &str) {}
+    fn sent_folder(&self, _account: &str) -> Option<String> {
+        Some(SENT.to_owned())
+    }
 
-    fn list_changed(&self, _account: &str, _folder: &str) {}
+    fn touched(&self, _account: &str, folder: &str) {
+        self.touched.lock().unwrap().push(folder.to_owned());
+    }
+
+    fn list_changed(&self, _account: &str, folder: &str) {
+        self.changed.lock().unwrap().push(folder.to_owned());
+    }
 
     fn outbox_changed(&self) {}
 
@@ -488,6 +526,16 @@ struct NoWorker;
 
 impl Worker for NoWorker {
     fn wake(&self) {}
+}
+
+/// Work left for after a send, done at once.
+#[derive(Debug)]
+struct AtOnce;
+
+impl Background for AtOnce {
+    fn spawn(&self, job: Box<dyn FnOnce() + Send>) {
+        job();
+    }
 }
 
 /// Every account's gate, always free.
@@ -521,6 +569,7 @@ struct Sending {
     outbox: Arc<Outbox>,
     wire: Arc<Wire>,
     sent_folder: Arc<SentFolder>,
+    lists: Arc<Lists>,
     said: Arc<Said>,
     clock: Arc<Seconds>,
 }
@@ -532,22 +581,24 @@ impl Sending {
 
     fn writing(saves_sent: bool, writes: bool) -> Sending {
         let (outbox, wire) = (Arc::new(Outbox::default()), Arc::new(Wire::default()));
-        let sent_folder = Arc::new(SentFolder::default());
         let (said, clock) = (Arc::new(Said::default()), Arc::new(Seconds(AtomicI64::new(1_000))));
+        let sent_folder = Arc::new(SentFolder { said: said.clone(), ..SentFolder::default() });
+        let lists = Arc::new(Lists::default());
         let delivery = Arc::new(Delivery::new(DeliveryParts {
             store: outbox.clone(),
             transport: wire.clone(),
             copies: sent_folder.clone(),
             accounts: Arc::new(Ada { saves_sent }),
             effects: Arc::new(NoEffects),
-            screen: Arc::new(NoScreen),
+            screen: lists.clone(),
             events: said.clone(),
             worker: Arc::new(NoWorker),
+            background: Arc::new(AtOnce),
             gate: Arc::new(Open),
             clock: clock.clone(),
             writes,
         }));
-        Sending { delivery, outbox, wire, sent_folder, said, clock }
+        Sending { delivery, outbox, wire, sent_folder, lists, said, clock }
     }
 
     /// One pass of the outbox, which must come back: a lane a pass never freed would keep it waiting for good.
@@ -665,4 +716,43 @@ fn a_send_goes_out_dated_as_it_leaves_with_its_message_id_kept_and_its_copy_in_s
     assert_eq!(*sending.sent_folder.took.lock().unwrap(), [went.to_vec()]);
     let row = sending.outbox.row(1);
     assert_eq!((row.state.as_str(), row.raw.as_slice()), ("sent", went));
+}
+
+#[test]
+fn a_sends_copy_in_sent_is_stored_once_it_owes_nothing_and_its_lists_hear_so() {
+    // Whether MailMind files the copy or the server does.
+    for (saves_sent, uid) in [(false, Some(FILED_AT)), (true, None)] {
+        let sending = Sending::new(saves_sent);
+        sending.outbox.queue(1, b"Hi");
+        sending.pass();
+        let read = std::mem::take(&mut *sending.sent_folder.read.lock().unwrap());
+        let message_id = "<1@example.test>".to_owned();
+        assert_eq!(read, [ReadBack { message_id, uid, after: vec![sent(1)] }], "after the send said it went");
+        assert_eq!(*sending.lists.changed.lock().unwrap(), [SENT]);
+    }
+}
+
+#[test]
+fn a_send_that_still_owes_something_stores_its_copy_once_it_no_longer_does() {
+    let sending = Sending::new(false);
+    sending.sent_folder.panics.store(true, Ordering::SeqCst);
+    sending.outbox.queue(1, b"Hi");
+    sending.pass();
+    assert!(sending.sent_folder.read.lock().unwrap().is_empty(), "nothing is in Sent yet");
+    sending.later(900);
+    sending.pass();
+    assert_eq!(sending.outbox.row(1).state, "sent");
+    assert_eq!(sending.sent_folder.read.lock().unwrap().len(), 1);
+    assert_eq!(*sending.lists.changed.lock().unwrap(), [SENT]);
+}
+
+#[test]
+fn a_copy_its_server_hasnt_filed_yet_leaves_the_send_done_and_sents_next_open_to_read_it() {
+    let sending = Sending::new(true);
+    sending.sent_folder.missing.store(true, Ordering::SeqCst);
+    sending.outbox.queue(1, b"Hi");
+    sending.pass();
+    assert_eq!(sending.outbox.row(1).state, "sent");
+    assert!(sending.lists.changed.lock().unwrap().is_empty(), "no list is told of a copy it can't show");
+    assert_eq!(*sending.lists.touched.lock().unwrap(), [SENT]);
 }

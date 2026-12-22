@@ -6,7 +6,8 @@
 //! go.
 //!
 //! Only INBOX is synced in the background, so another folder is caught up as it opens, at most once a minute, unless
-//! MailMind put mail there since (`Folders::touched`). An open while a sync of that folder runs joins it, rather than
+//! MailMind put mail there since (`Folders::touched`). A copy MailMind puts in a folder is read back by itself, and where
+//! that can't be, it is read again in the background, or its folder caught up, with no one opening it (`read_again`). An open while a sync of that folder runs joins it, rather than
 //! start another. An Inbox no scan has begun joins the background's sync of it (`InboxSync`), which takes no gate,
 //! so a message opens while it reads.
 //!
@@ -163,6 +164,40 @@ impl Inner {
         Ok(done)
     }
 
+    /// The messages `message_ids` names read from `folder`, each by itself: a sync asks for what is above the folder's
+    /// watermark, and Gmail gives a message back to its Inbox under the UID it had. Where they aren't all read, a sync
+    /// of the folder, if a scan of it has begun: one no list has opened waits for its first, as it opens.
+    fn read_filed(self: &Arc<Inner>, account: &str, folder: &str, message_ids: &[String]) -> Result<(), Fault> {
+        let read = on_gate(&*self.gates, account, Priority::AfterUser, Wait::Ever, || {
+            self.sync.read_messages(account, folder, message_ids)
+        });
+        match read {
+            Ok(Ok(stored)) if stored >= message_ids.len() => {
+                self.told(account, folder, true, stored);
+                return Ok(());
+            }
+            Ok(Err(error)) => log::warning(TAG, "a copy filed couldn't be read back", &[], Some(error.class())),
+            _ => {}
+        }
+        if self.stored.scan_begun(account, folder)? {
+            self.folder_sync(account, folder, false)?;
+            // That took the folder for caught up as it began: should it fail, its next open still catches it up.
+            self.folders.touched(account, folder)?;
+        }
+        Ok(())
+    }
+
+    /// A read of the folder ended, storing `new` messages: the rail's counts go where it stored any, and the lists hear.
+    fn told(&self, account: &str, folder: &str, ok: bool, new: usize) {
+        if new > 0
+            && let Err(fault) = self.folders.invalidate(Some(account))
+        {
+            log::warning(TAG, "the rail's counts kept couldn't go", &[], Some(fault.class));
+        }
+        let data = json!({"account": account, "folder": folder, "ok": ok, "new": new});
+        self.events.publish(MailboxEvent::Page { topic: Topic::FolderSynced, data });
+    }
+
     /// The sync itself, on its own thread: then what it ended in, told. The Inbox's is the background's, joined. One
     /// that panics, as a malformed answer could make it, ends as one that failed: else the folder's opens would join a
     /// sync that never ends, and wait on it each time.
@@ -182,14 +217,7 @@ impl Inner {
             running.syncs.remove(&key);
         }
         done.set();
-        let (ok, new) = (new.is_some(), new.unwrap_or(0));
-        if new > 0
-            && let Err(fault) = self.folders.invalidate(Some(account))
-        {
-            log::warning(TAG, "the rail's counts kept couldn't go", &[], Some(fault.class));
-        }
-        let data = json!({"account": account, "folder": folder, "ok": ok, "new": new});
-        self.events.publish(MailboxEvent::Page { topic: Topic::FolderSynced, data });
+        self.told(account, folder, new.is_some(), new.unwrap_or(0));
     }
 
     /// How many messages a sync as the folder opens stored, or None where it failed.
@@ -250,5 +278,15 @@ impl FolderSyncs for FolderOpening {
             return Ok(false);
         }
         Ok(!self.0.folder_sync(account, folder, true)?.wait(Duration::ZERO))
+    }
+
+    fn read_again(&self, account: &str, folder: &str, message_ids: &[String]) {
+        let (inner, account, folder) = (self.0.clone(), account.to_owned(), folder.to_owned());
+        let message_ids = message_ids.to_vec();
+        self.0.background.spawn(Box::new(move || {
+            if let Err(fault) = caught(|| inner.read_filed(&account, &folder, &message_ids)) {
+                log::warning(TAG, "a folder MailMind put mail in couldn't be read again", &[], Some(fault.class));
+            }
+        }));
     }
 }

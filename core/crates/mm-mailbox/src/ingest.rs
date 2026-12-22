@@ -41,12 +41,13 @@ use crate::flights::{Flight, Flights};
 use crate::folders::Folders;
 use crate::listing::SNIPPET_CHARS;
 use crate::session::{
-    HEADER_BATCH, HEADER_FIELDS, Headers, MailServer, MailServers, Search, ServerError, found_by_message_id,
+    HEADER_BATCH, HEADER_FIELDS, Headers, MailServer, MailServers, Search, Selected, ServerError, found_by_message_id,
     select_or_gone,
 };
 use crate::sync_plan::{self, FLAG_REFRESH, OLDER_FLAG_REFRESH, Scan, Step};
 use crate::sync_ports::{
-    Classifier, Envelope, Events, FlagRow, Incoming, MailboxEvent, Place, Stored, SyncAccount, SyncAccounts, SyncStore,
+    Classifier, Envelope, Events, FlagRow, FolderState, Incoming, MailboxEvent, Place, Stored, SyncAccount,
+    SyncAccounts, SyncStore,
 };
 
 const TAG: &str = "ingest";
@@ -118,6 +119,13 @@ pub struct Synced {
     pub afresh: bool,
     /// How far the folder's first scan has got, while older mail is still to read in the background.
     pub reading: Option<Progress>,
+}
+
+/// Whether the server has numbered the folder afresh since what is stored of it was read, so a stored UID may be another
+/// message's now.
+fn renumbered(selected: &Selected, state: &FolderState) -> bool {
+    matches!((selected.uidvalidity, state.uidvalidity), (Some(now), Some(known))
+        if now != 0 && known != 0 && i64::from(now) != known)
 }
 
 /// A sync whose account was removed goes no further: there is no account to read for.
@@ -407,9 +415,7 @@ impl Ingest {
         let mut s = Open(self.servers.open(&acct.email, TIMEOUT_SECONDS)?);
         let selected = select_or_gone(&mut *s.0, folder, true)?;
         let state = self.store.folder_state(&acct.email, folder)?;
-        let renumbered = matches!((selected.uidvalidity, state.uidvalidity), (Some(now), Some(known))
-            if now != 0 && known != 0 && i64::from(now) != known);
-        if renumbered || state.scan != Scan::Down(floor) {
+        if renumbered(&selected, &state) || state.scan != Scan::Down(floor) {
             // The next sync reads it afresh.
             return Ok(None);
         }
@@ -450,25 +456,60 @@ impl Ingest {
 
     /// The same for each of `message_ids`, on one session: Undo's way to bring back a sweep's hundreds at once. Each
     /// is read with its text, junk too and whatever the folder, so its row shows as it did before it left, not bare
-    /// until the body backfill comes to it. How many it stored.
+    /// until the body backfill comes to it. How many it stored: none in a folder its server has numbered afresh.
     pub fn ingest_messages(&self, account: &str, folder: &str, message_ids: &[String]) -> Result<usize, SyncError> {
         if message_ids.iter().all(String::is_empty) {
             return Ok(0);
         }
+        self.ingest_found(account, folder, |s| {
+            let mut uids = Vec::with_capacity(message_ids.len());
+            for mid in message_ids.iter().filter(|mid| !mid.is_empty()) {
+                uids.extend(found_by_message_id(s, mid)?);
+            }
+            Ok(uids)
+        })
+    }
+
+    /// The same for the copy MailMind just filed in `folder`, as its server numbered it: `uid`, where the server said,
+    /// which spares it a search of the whole folder, else by its Message-ID.
+    pub fn ingest_filed(
+        &self,
+        account: &str,
+        folder: &str,
+        uid: Option<u32>,
+        message_id: &str,
+    ) -> Result<usize, SyncError> {
+        match uid {
+            Some(uid) => self.ingest_found(account, folder, |_| Ok(vec![uid])),
+            None => self.ingest_message(account, folder, message_id),
+        }
+    }
+
+    /// Store the messages `find` names in `folder`, on one session, past the watermark.
+    fn ingest_found(
+        &self,
+        account: &str,
+        folder: &str,
+        find: impl FnOnce(&mut dyn MailServer) -> Result<Vec<u32>, ServerError>,
+    ) -> Result<usize, SyncError> {
         let flight = self.flights.fly(account);
         let acct = self.account(account)?;
         let mut s = Open(self.servers.open(&acct.email, TIMEOUT_SECONDS)?);
-        if let Err(error) = select_or_gone(&mut *s.0, folder, true) {
-            // Another client deleted or renamed it: forgotten, as a sync forgets it.
-            if let (true, Some(folders)) = (error.is_gone(), &self.folders) {
-                folders.gone(&acct.email, folder)?;
+        let selected = match select_or_gone(&mut *s.0, folder, true) {
+            Ok(selected) => selected,
+            Err(error) => {
+                // Another client deleted or renamed it: forgotten, as a sync forgets it.
+                if let (true, Some(folders)) = (error.is_gone(), &self.folders) {
+                    folders.gone(&acct.email, folder)?;
+                }
+                return Err(error.into());
             }
-            return Err(error.into());
+        };
+        if renumbered(&selected, &self.store.folder_state(&acct.email, folder)?) {
+            // Its UIDs now name other messages than the rows stored under them: the next sync reads it afresh.
+            return Ok(0);
         }
-        let mut uids = Vec::with_capacity(message_ids.len());
-        for mid in message_ids.iter().filter(|mid| !mid.is_empty()) {
-            uids.extend(found_by_message_id(&mut *s.0, mid)?);
-        }
+        let mut uids = find(&mut *s.0)?;
         uids.sort_unstable();
         uids.dedup();
         if uids.is_empty() {
@@ -486,7 +527,7 @@ impl Ingest {
             }
         }
         self.store.settle(&acct.email, folder, None, &stored, &self.now(), !self.read_only)?;
-        Ok(uids.len())
+        Ok(fetched.len())
     }
 
     /// The messages `uids` names in the selected folder: their headers, classified, and the text of those the pass
@@ -623,10 +664,16 @@ impl Ingest {
         let fetched = self.fetch(s, acct, &step.uids, pass)?;
         going_on(flight)?;
         let news: Vec<bool> = match filters {
-            Some(_) => fetched
-                .iter()
-                .map(|f| self.store.is_known(&acct.email, &f.fields).map(|k| !k))
-                .collect::<Result<_, _>>()?,
+            Some(_) => {
+                let sent = match &self.folders {
+                    Some(folders) => folders.listed_playing(&acct.email, "sent")?,
+                    None => None,
+                };
+                fetched
+                    .iter()
+                    .map(|f| self.store.is_known(&acct.email, &f.fields, sent.as_deref()).map(|k| !k))
+                    .collect::<Result<_, _>>()?
+            }
             None => vec![false; fetched.len()],
         };
         let place = Place { watermark: step.watermark, leaves: step.leaves, holds: step.holds, when: self.now() };

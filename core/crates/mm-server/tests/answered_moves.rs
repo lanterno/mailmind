@@ -18,6 +18,7 @@ use mm_mailbox::commands::{CommandParts, MailCommands};
 use mm_mailbox::destination::Provider;
 use mm_mailbox::filing::{Filing, FilingParts};
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait};
+use mm_mailbox::ports::{FolderSyncs, Opened};
 use mm_mailbox::server_ops::ServerOps;
 use mm_mailbox::sync_ports::{Events, MailboxEvent};
 use mm_server::gates::GateTime;
@@ -208,6 +209,22 @@ impl Tokens for Counted {
     }
 }
 
+/// No folder opens here, and none is read again.
+#[derive(Debug)]
+struct NoSyncs;
+
+impl FolderSyncs for NoSyncs {
+    fn on_open(&self, _account: &str, _folder: &str) -> Result<Opened, Fault> {
+        Ok(Opened::Done)
+    }
+
+    fn scanning_first(&self, _account: &str, _folder: &str) -> Result<bool, Fault> {
+        Ok(false)
+    }
+
+    fn read_again(&self, _account: &str, _folder: &str, _message_ids: &[String]) {}
+}
+
 #[derive(Debug)]
 struct Unheard;
 
@@ -234,6 +251,7 @@ fn filing_counting_yields(w: &World) -> (Filing, Arc<Yields>) {
     let filing = Filing::new(FilingParts {
         commands,
         ingest: w.app.ingest.clone(),
+        syncs: Arc::new(NoSyncs),
         folders: w.app.folders.clone(),
         gates: gates.clone(),
         clock: w.app.clock.clone(),

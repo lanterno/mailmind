@@ -530,17 +530,7 @@ fn on_ingest(c: &Connection, account: &str, when: &str, queue: bool) -> rusqlite
 /// The account's live follow-ups whose commitment is met go (`resolve_followups`): the thread is muted, they
 /// answered what was sent, or it was replied to.
 fn resolve_followups(c: &Connection, account: &str) -> rusqlite::Result<()> {
-    c.prepare_cached(
-        "DELETE FROM followups WHERE account=? AND state IN ('pending','due') AND (\
-         EXISTS (SELECT 1 FROM muted mu WHERE mu.account=followups.account AND mu.thread_id=followups.thread_id) \
-         OR (followups.kind='sent' AND EXISTS (SELECT 1 FROM messages m WHERE m.account=followups.account \
-         AND m.thread_id=followups.thread_id AND m.ts > IFNULL(followups.first_sent_ts,0) \
-         AND lower(m.from_addr) <> lower(followups.account))) \
-         OR (followups.kind IN ('received','replylater') AND EXISTS (SELECT 1 FROM messages m \
-         WHERE m.account=followups.account AND m.thread_id=followups.thread_id AND (m.answered=1 OR \
-         (lower(m.from_addr)=lower(followups.account) AND m.draft=0)))))",
-    )?
-    .execute([account])?;
+    c.prepare_cached(&crate::attention::resolve_sql())?.execute([account])?;
     Ok(())
 }
 
@@ -787,15 +777,20 @@ impl SyncStore for Database {
         })
     }
 
-    fn is_known(&self, account: &str, f: &Fields) -> Result<bool, Fault> {
+    fn is_known(&self, account: &str, f: &Fields, sent: Option<&str>) -> Result<bool, Fault> {
         let (who, was) = identities(f);
         self.read(|c| {
-            let mut known = c.prepare_cached("SELECT 1 FROM message_identity WHERE account=? AND identity=?")?;
-            if known.exists(params![account, who])? {
+            // With no copy left it was here once; with one only in `sent`, it was only ever sent from here.
+            let mut known = c.prepare_cached(
+                "SELECT 1 FROM message_identity i WHERE i.account=?1 AND i.identity=?2 AND (?3 IS NULL \
+                 OR NOT EXISTS (SELECT 1 FROM messages m WHERE m.message_key=i.key AND m.folder=?3) \
+                 OR EXISTS (SELECT 1 FROM messages m WHERE m.message_key=i.key AND m.folder<>?3))",
+            )?;
+            if known.exists(params![account, who, sent])? {
                 return Ok(true);
             }
             match was {
-                Some(was) => known.exists(params![account, was]),
+                Some(was) => known.exists(params![account, was, sent]),
                 None => Ok(false),
             }
         })

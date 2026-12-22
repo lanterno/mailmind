@@ -261,7 +261,7 @@ Date: Mon, 02 Nov 2026 09:00:00 +0000\r\n\r\n";
         ..now.clone()
     };
     database.store_step(&ada(), "INBOX", &[then], &place(1, Some(Scan::Whole), None)).unwrap();
-    assert!(database.is_known(ADA, &now).unwrap());
+    assert!(database.is_known(ADA, &now, None).unwrap());
     let mut copy = message(7);
     copy.fields = now.clone();
     database.store_step(&ada(), "Archive", &[copy], &place(7, Some(Scan::Whole), None)).unwrap();

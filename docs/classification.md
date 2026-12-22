@@ -36,8 +36,8 @@ pasted before an address, two addresses or a name in brackets would make a rule 
 so it is refused in words the page and the Mac app show (`screener::NOT_A_SENDER`). A removal asks only `is_token`, so a
 rule kept before still goes.
 It also holds a person's filters (`rulebook::Filter`, changed through `filters::Filters`): a search that stars or marks
-read. `Ingest` (`mm_mailbox::ingest`) runs them (`Arriving::on_arrival`) only on mail never seen before, on an incremental
-sync of the Inbox (`FolderPlan::arrives_in`), and what they ask is queued for the server as a flag change is; a read-only
+read. `Ingest` (`mm_mailbox::ingest`) runs them (`Arriving::on_arrival`) only on mail never seen before (a copy in the
+account's own Sent aside, as a note to oneself has), on an incremental sync of the Inbox (`FolderPlan::arrives_in`), and what they ask is queued for the server as a flag change is; a read-only
 process runs none, since a mark kept here alone would be taken back by the same sync's read of the flags. A filter takes
 the search's grammar and its index (`mm_store::discovery::fits`), and refuses what mail arriving can't answer yet
 (`mm_discovery::arrival::refusal`: `body:`, `has:attachment`, `category:`, dates).

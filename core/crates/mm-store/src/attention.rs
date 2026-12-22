@@ -21,6 +21,7 @@ use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
 use crate::blocks;
 use crate::db::Database;
 use crate::discovery::not_snoozed_sql;
+use crate::mailbox::lists::latest_of_thread;
 use crate::mailbox_sync::{index_message, queue_flags, queue_or_show};
 
 /// Attention's view of the database.
@@ -159,8 +160,12 @@ fn detect_sql() -> String {
             "EXISTS (SELECT 1 FROM messages mi JOIN assessments s ON s.message_key=mi.message_key \
              WHERE mi.account=m.account AND mi.thread_id=m.thread_id AND {reply_worthy})"
         ),
+        "lower(m.from_addr) <> lower(m.account)".to_owned(),
+        // A message of mine answers only what came before it: the one that began the conversation answers nothing.
         "NOT EXISTS (SELECT 1 FROM messages mo WHERE mo.account=m.account AND mo.draft=0 \
-         AND mo.thread_id=m.thread_id AND lower(mo.from_addr)=lower(m.account))"
+         AND mo.thread_id=m.thread_id AND lower(mo.from_addr)=lower(m.account) \
+         AND EXISTS (SELECT 1 FROM messages th WHERE th.account=mo.account AND th.thread_id=mo.thread_id \
+         AND th.draft=0 AND lower(th.from_addr) <> lower(th.account) AND th.ts < mo.ts))"
             .to_owned(),
         "NOT EXISTS (SELECT 1 FROM muted mu WHERE mu.account=m.account AND mu.thread_id=m.thread_id)".to_owned(),
         "NOT EXISTS (SELECT 1 FROM followups f WHERE f.account=m.account AND f.thread_id=m.thread_id)".to_owned(),
@@ -172,8 +177,10 @@ fn detect_sql() -> String {
     )
 }
 
-/// What meets a live follow-up's commitment: `MET`'s muted, they_answered and i_replied.
-fn resolve_sql() -> String {
+/// What meets a live follow-up's commitment: `MET`'s muted, they_answered and i_replied. A reply is one only where it
+/// came after what the follow-up is about (`last_msg_ts`): a message of mine before it, as the one that began the
+/// conversation, answers nothing. The minute's round and the end of a sync both ask it.
+pub(crate) fn resolve_sql() -> String {
     let met = [
         MUTED.to_owned(),
         "(followups.kind='sent' AND EXISTS (SELECT 1 FROM messages m WHERE m.account=followups.account \
@@ -181,8 +188,9 @@ fn resolve_sql() -> String {
          AND lower(m.from_addr) <> lower(followups.account)))"
             .to_owned(),
         "(followups.kind IN ('received','replylater') AND EXISTS (SELECT 1 FROM messages m \
-         WHERE m.account=followups.account AND m.thread_id=followups.thread_id AND (m.answered=1 OR \
-         (lower(m.from_addr)=lower(followups.account) AND m.draft=0))))"
+         WHERE m.account=followups.account AND m.thread_id=followups.thread_id AND \
+         ((m.answered=1 AND m.ts >= IFNULL(followups.last_msg_ts,0)) OR \
+         (lower(m.from_addr)=lower(followups.account) AND m.draft=0 AND m.ts > IFNULL(followups.last_msg_ts,0)))))"
             .to_owned(),
     ];
     format!("DELETE FROM followups WHERE account=? AND state IN ('pending','due') AND ({})", met.join(" OR "))
@@ -469,9 +477,16 @@ impl AttentionBook for AttentionStore {
         })
     }
 
-    fn resolve_follow_ups(&self, account: &str) -> Result<Option<usize>, Fault> {
+    fn resolve_follow_ups(&self, account: &str, answered: Option<&str>) -> Result<Option<usize>, Fault> {
         self.db.write(|c| {
             let before = due_keys(c)?;
+            if let Some(thread_id) = answered {
+                c.prepare_cached(
+                    "DELETE FROM followups WHERE account=? AND thread_id=? AND kind IN ('received','replylater') \
+                     AND state IN ('pending','due')",
+                )?
+                .execute([account, thread_id])?;
+            }
             c.prepare_cached(&resolve_sql())?.execute([account])?;
             let after = due_keys(c)?;
             Ok((after != before).then_some(after.len()))
@@ -485,9 +500,8 @@ impl AttentionBook for AttentionStore {
              {THREAD_COUNT} AS thread_count \
              FROM followups f JOIN messages m ON m.account=f.account AND m.thread_id=f.thread_id \
              WHERE f.account IN ({marks}) AND f.state='due' AND f.kind='sent' \
-             AND m.pk=(SELECT pk FROM messages m2 WHERE m2.account=m.account AND m2.thread_id=m.thread_id \
-             AND m2.pending_removal IS NULL ORDER BY m2.ts DESC, m2.pk DESC LIMIT 1) \
-             ORDER BY m.ts, m.pk LIMIT ?"
+             AND {} ORDER BY m.ts, m.pk LIMIT ?",
+            latest_of_thread()
         );
         let mut given: Vec<&dyn rusqlite::ToSql> = accounts.iter().map(|a| a as &dyn rusqlite::ToSql).collect();
         given.push(&limit);

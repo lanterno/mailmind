@@ -109,7 +109,8 @@ impl StoredLists for Scanned {
 }
 
 /// A sync that writes down each folder it was asked for and whether whole, finds `new` messages, fails while `fails`
-/// says, leaves older mail to read while `leaves_older` says, and waits while the test holds `hold`.
+/// says, leaves older mail to read while `leaves_older` says, and waits while the test holds `hold`. Each message asked
+/// for by its Message-ID is written down with its folder, and read while `here` holds it.
 #[derive(Debug, Default)]
 struct Syncs {
     scanned: Arc<Scanned>,
@@ -120,9 +121,17 @@ struct Syncs {
     new: Mutex<usize>,
     leaves_older: Mutex<bool>,
     hold: Mutex<()>,
+    named: Mutex<Vec<(String, String)>>,
+    here: Mutex<HashSet<String>>,
 }
 
 impl FolderSync for Syncs {
+    fn read_messages(&self, _account: &str, folder: &str, message_ids: &[String]) -> Result<usize, SyncError> {
+        self.named.lock().unwrap().extend(message_ids.iter().map(|mid| (folder.to_owned(), mid.clone())));
+        let here = self.here.lock().unwrap();
+        Ok(message_ids.iter().filter(|mid| here.contains(*mid)).count())
+    }
+
     fn sync_folder(&self, _account: &str, folder: &str, full: bool) -> Result<Synced, SyncError> {
         self.asked.lock().unwrap().push((folder.to_owned(), full));
         assert!(!std::mem::take(&mut *self.panics.lock().unwrap()), "a server's answer the sync couldn't read");
@@ -306,6 +315,15 @@ impl World {
     }
 }
 
+/// Waits until `what` holds, a few seconds at most.
+fn until(what: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !what() {
+        assert!(std::time::Instant::now() < deadline, "it never came");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 fn synced(folder: &str, ok: bool, new: usize) -> (Topic, Value) {
     (Topic::FolderSynced, json!({"account": ADA, "folder": folder, "ok": ok, "new": new}))
 }
@@ -417,6 +435,43 @@ fn mail_put_in_a_folder_lets_its_next_open_catch_up_at_once() {
     world.folders.touched(ADA, "Drafts").unwrap();
     world.open("Drafts");
     assert_eq!(world.asked(), [("Drafts".to_owned(), false), ("Drafts".to_owned(), false)]);
+}
+
+#[test]
+fn a_message_put_back_that_wasnt_read_is_read_by_its_id_and_not_by_a_sync_which_may_not_see_it() {
+    // Gmail gives an archive undone the Inbox UID it had, below what a sync asks for.
+    let world = World::new(&["INBOX"]);
+    world.syncs.here.lock().unwrap().insert("<a@example.test>".to_owned());
+    world.opening.read_again(ADA, "INBOX", &["<a@example.test>".to_owned()]);
+    assert_eq!(world.told.nth(0), synced("INBOX", true, 1));
+    assert_eq!(*world.syncs.named.lock().unwrap(), [("INBOX".to_owned(), "<a@example.test>".to_owned())]);
+    assert!(world.asked().is_empty());
+    assert_eq!(*world.gates.0.lock().unwrap(), [(Priority::AfterUser, Wait::Ever)]);
+}
+
+#[test]
+fn a_message_that_cant_be_read_by_its_id_has_its_folder_caught_up_and_again_as_it_opens() {
+    let world = World::new(&["Drafts"]);
+    world.open("Drafts");
+    world.told.nth(0);
+    *world.syncs.fails.lock().unwrap() = true;
+    world.opening.read_again(ADA, "Drafts", &["<gone@example.test>".to_owned()]);
+    assert_eq!(world.told.nth(1), synced("Drafts", false, 0), "its end is told");
+    // The one that failed doesn't stand for the minute's.
+    *world.syncs.fails.lock().unwrap() = false;
+    until(|| world.folders.since_caught_up(ADA, "Drafts").unwrap().is_none());
+    world.open("Drafts");
+    assert_eq!(world.asked(), vec![("Drafts".to_owned(), false); 3]);
+}
+
+#[test]
+fn a_folder_no_list_has_opened_is_scanned_by_no_message_put_there() {
+    let world = World::new(&[]);
+    world.opening.read_again(ADA, "Junk", &["<gone@example.test>".to_owned()]);
+    until(|| !world.syncs.named.lock().unwrap().is_empty());
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(world.asked().is_empty());
+    assert_eq!(world.told.count(), 0);
 }
 
 #[test]

@@ -36,8 +36,8 @@ use crate::events::ComposeEvent;
 use crate::outbox_item::{self, FailedTry, OriginalRow, SendMeta};
 use crate::ports::Row;
 use crate::sending_ports::{
-    self, Accounts, Book, ComposeStore, Copies, DraftRow, Effects, Events, Gate, GateWait, Mark, OutboxRow, Priority,
-    Screen, Transport, Worker, on_gate,
+    self, Accounts, Background, Book, ComposeStore, Copies, DraftRow, Effects, Events, Filed, Gate, GateWait, Mark,
+    OutboxRow, Priority, Screen, Transport, Worker, on_gate,
 };
 use crate::spec::Built;
 
@@ -66,6 +66,8 @@ pub struct DeliveryParts {
     pub events: Arc<dyn Events>,
     /// The worker a send wakes. In the served suites none waits on it: they run each pass themselves.
     pub worker: Arc<dyn Worker>,
+    /// Where a send's copy in Sent is read back, apart from the pass that sent it.
+    pub background: Arc<dyn Background>,
     pub gate: Arc<dyn Gate>,
     pub clock: Arc<dyn Clock>,
     /// Whether this process writes to mail servers: a read-only one queues no send, and a send queued before waits for
@@ -265,9 +267,16 @@ impl Delivery {
     }
 
     /// What a delivered send owes, each done once and only until its flag is set. Each IMAP step is a job of its own on
-    /// its account's gate. What failed is said back, scrubbed, for `send_one` to try again.
-    fn side_effects(&self, id: i64, row: &OutboxRow, saves_sent: bool) -> Result<Option<String>, Fault> {
+    /// its account's gate. What failed is said back, scrubbed, for `send_one` to try again; and where its copy went in
+    /// Sent, where this filed it.
+    fn side_effects(
+        &self,
+        id: i64,
+        row: &OutboxRow,
+        saves_sent: bool,
+    ) -> Result<(Option<String>, Option<Filed>), Fault> {
         let mut owed: Option<String> = None;
+        let mut filed = None;
         let owes = outbox_item::owed(row, saves_sent);
         if owes.sent_filed_for_us {
             self.write(|book| book.outbox_set(id, &[Mark::SentAppended]))?;
@@ -277,7 +286,10 @@ impl Delivery {
                 self.parts.copies.append_to_sent(&row.account, &row.raw, look_for)
             });
             match copied {
-                Ok(Ok(_)) => self.write(|book| book.outbox_set(id, &[Mark::SentAppended]))?,
+                Ok(Ok(there)) => {
+                    filed = Some(there);
+                    self.write(|book| book.outbox_set(id, &[Mark::SentAppended]))?;
+                }
                 Ok(Err(failed)) => {
                     owed = Some(format!("sent copy failed: {}", failed.class));
                     log::warning(TAG, "Sent copy failed", &[(Field::Id, &id.to_string())], Some(failed.class));
@@ -307,13 +319,15 @@ impl Delivery {
                 }
             }
         }
+        let thread_of_reply = || -> Result<Option<String>, Fault> {
+            let orig =
+                self.original(self.original_pk(row), row.orig_account.as_deref(), row.orig_message_id.as_deref())?;
+            Ok(outbox_item::thread_of_reply(row, orig.as_ref().and_then(|o| o.thread_id.as_deref())))
+        };
         if owes.followup {
             // Best effort: it never fails the send, and nothing is asked again for it.
             let recorded = (|| -> Result<(), Fault> {
-                let orig =
-                    self.original(self.original_pk(row), row.orig_account.as_deref(), row.orig_message_id.as_deref())?;
-                let thread = outbox_item::thread_of_reply(row, orig.as_ref().and_then(|o| o.thread_id.as_deref()));
-                if let Some(thread) = thread {
+                if let Some(thread) = thread_of_reply()? {
                     self.parts.effects.followup_sent(&row.account, &thread, self.now(), &self.stamp())?;
                 }
                 self.write(|book| book.outbox_set(id, &[Mark::FollowupRecorded]))
@@ -324,7 +338,7 @@ impl Delivery {
         }
         if answered_now {
             // After the follow-up step, so a reply to a thread that waited on you starts no `sent` one of its own.
-            self.parts.effects.answered(&orig_account);
+            self.parts.effects.answered(&orig_account, thread_of_reply().unwrap_or(None).as_deref());
         }
         if owes.draft
             && let Err(why) = self.draft_cleanup(id, row)
@@ -332,7 +346,7 @@ impl Delivery {
             owed.get_or_insert_with(|| format!("removing the draft's copy failed: {why}"));
             log::warning(TAG, "draft cleanup failed", &[(Field::Id, &id.to_string())], Some(why));
         }
-        Ok(owed)
+        Ok((owed, filed))
     }
 
     /// The draft a delivered send came from: its copy goes, and its row with it, under its account's gate.
@@ -431,20 +445,45 @@ impl Delivery {
             }
             self.write(|book| book.outbox_delivered(id))?;
         }
-        match self.side_effects(id, row, account.saves_sent) {
-            Ok(Some(owed)) => self.still_owes(row, &owed)?,
-            Ok(None) => {
+        let (done, filed) = match self.side_effects(id, row, account.saves_sent) {
+            Ok((Some(owed), filed)) => (self.still_owes(row, &owed)?, filed),
+            Ok((None, filed)) => {
                 let at = self.stamp();
                 self.write(|book| book.outbox_finish(id, &at))?;
                 log::info(TAG, "sent", &[(Field::Id, &id.to_string())]);
+                (true, filed)
             }
             Err(fault) => {
                 log::warning(TAG, "post-send bookkeeping deferred", &[(Field::Id, &id.to_string())], Some(fault.class));
                 return Ok(());
             }
-        }
+        };
         self.parts.events.publish(ComposeEvent::Sent { outbox_id: id, account: row.account.clone() });
+        if done {
+            self.show_sent(row, filed);
+        }
         Ok(())
+    }
+
+    /// The send's copy in Sent, stored and told to the lists, so one of Sent on screen shows it: the one `filed` here
+    /// just now, else as Sent holds it, filed by a try before or by its server, which may not have yet. Only once the
+    /// send owes nothing more, or nothing that is tried again, as a reply stored in its thread settles follow-ups the send's own steps read first; and
+    /// apart from the outbox's pass, which no server slow to read it back holds up. Best effort: where it isn't stored,
+    /// Sent's next open reads it.
+    fn show_sent(&self, row: &OutboxRow, filed: Option<Filed>) {
+        let (account, message_id) = (row.account.clone(), row.message_id.clone());
+        let known = || self.parts.screen.sent_folder(&account).map(|folder| Filed { folder, uid: None });
+        let Some(filed) = filed.or_else(known) else { return };
+        let (gate, copies, screen) = (self.parts.gate.clone(), self.parts.copies.clone(), self.parts.screen.clone());
+        self.parts.background.spawn(Box::new(move || {
+            let shown = on_gate(&*gate, &account, Priority::AfterUser, GateWait::Ever, || {
+                copies.read_in(&account, &filed, &message_id)
+            });
+            screen.touched(&account, &filed.folder);
+            if shown.unwrap_or(false) {
+                screen.list_changed(&account, &filed.folder);
+            }
+        }));
     }
 
     /// A try that didn't deliver `row`, as claimed: back in the queue after its back-off, or to error when it gives
@@ -475,14 +514,15 @@ impl Delivery {
         Ok(())
     }
 
-    /// `row`, as claimed, went out, and `owed` says what it still owes: that is tried again after a back-off.
-    fn still_owes(&self, row: &OutboxRow, owed: &str) -> Result<(), Fault> {
+    /// `row`, as claimed, went out, and `owed` says what it still owes: that is tried again after a back-off. Whether it
+    /// was its last try, and it is given up.
+    fn still_owes(&self, row: &OutboxRow, owed: &str) -> Result<bool, Fault> {
         let attempts = outbox_item::attempts_since_delivery(row) + 1;
         let terminal = attempts >= outbox_item::MAX_ATTEMPTS;
         let next = self.now() + outbox_item::backoff(attempts);
         self.write(|book| book.outbox_retry_later(row.id, attempts, terminal, next, owed))?;
         log::warning(TAG, "sent; what it still owes is tried again", &[(Field::Id, &row.id.to_string())], None);
-        Ok(())
+        Ok(terminal)
     }
 
     /// A try at `row`, as claimed, panicked. As it stands now: one that went out still owes its bookkeeping; one
@@ -495,7 +535,7 @@ impl Delivery {
             return Ok(());
         }
         if now.delivered {
-            return self.still_owes(row, PANICKED_AFTER);
+            return self.still_owes(row, PANICKED_AFTER).map(drop);
         }
         self.try_failed(row, &outbox_item::failed_try(now.wire_begun, false, PANICKED))
     }

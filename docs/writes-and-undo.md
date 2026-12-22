@@ -174,7 +174,8 @@
   with what is stored and `syncing: true`; a scan that failed answers `sync_failed: true`.
   Opening a folder already read, other than INBOX, catches it up the same way, an incremental
   sync waited for up to `Waits::catch_up` (`catching_up: true` past that), at most once
-  every `Waits::catch_up_every` unless `Folders::touched` says MailMind put mail in it.
+  every `Waits::catch_up_every` unless `Folders::touched` says MailMind put mail in it. The same catch-up runs with no
+  one opening the folder where a copy MailMind put there can't be read (`FolderSyncs::read_again`).
   Each sync ends by publishing `folder-synced` with how many it stored.
 - An Inbox's first scan stores mail that was there before, so it is no new mail: the sync counts
   none ("0 new") and publishes no `new-mail`, so no badge or notification follows, only `sync-done`. So a list open as
@@ -336,12 +337,13 @@
 - Reopening prefers the journal when the copy opened is the one pushed. Where another app changed it, `Drafting`'s `keep_apart`
   gives the waiting save a row of its own, so both stay. `/api/outbox` also answers `drafts` (`Outbox::tray`), what should
   have reached its server and hasn't and what a read-only run kept here (`kept`), for the tray, and `/api/draft/resume`
-  opens one by `draft_id`: from the journal while a save waits there, else from its copy, which a Drafts not caught up
-  since the push lists first (`Drafting`'s `resume_reached`, a full sync of that folder under the gate). A copy gone by then
-  answers 404, and its row answers no message any more (`draft_answers_nothing`).
+  opens one by `draft_id`: from the journal while a save waits there, else from its copy, which is listed first where it
+  isn't yet, as in a Drafts no list has opened (`Drafting`'s `resume_reached`, a full sync of that folder under the gate).
+  A copy gone from its server by then answers 404, listed here or not, and its row answers no message any more
+  (`draft_answers_nothing`).
 - Reply opens the reply already saved to a message, never a second, empty one. Every save writes the Message-ID its
-  In-Reply-To names into `drafts.in_reply_to` (migration 52), which outlives the journal: between a push and Drafts'
-  next catch-up nothing else here says what a pushed draft answers. The message as it opens (`/api/message/body`) names
+  In-Reply-To names into `drafts.in_reply_to` (migration 52), which outlives the journal: where a pushed draft's copy
+  isn't stored, as in a Drafts no list has opened, nothing else here says what it answers. The message as it opens (`/api/message/body`) names
   the newest such draft as `reply_draft` (`Drafts::answering`): MailMind's own by `draft_id`, and another app's, listed in
   Drafts with that In-Reply-To (`thread_links`), by its copy (`in_drafts`), with how many `more` answer it. None a send
   holds or a discard is taking. Both clients already read that answer for the quote, so knowing costs no request. The
@@ -375,9 +377,28 @@
   (`orig_*`) and its key (`original_key`), so `\Answered` and the follow-up land after an
   archive deleted the row.
 - A copy that leaves the server takes its `messages` row with it, in the step that records the save,
-  discard or send, and `reconcile` names the folder so a list of it on screen loads again (its
-  catch-up brings the new copy). Every push names its Drafts so, a first push too, which removes none. A copy the
-  server wouldn't remove stays listed.
+  discard or send, and `reconcile` names the folder so a list of it on screen hears it. Every push names its Drafts so,
+  a first push too, which removes none. A copy the server wouldn't remove stays listed.
+- A copy MailMind files is stored before any list is told of it, so a list hears it with no sync of its folder: a
+  draft's as it is pushed, before the rows of those it replaces go, and a message's in Sent (`Delivery::show_sent`),
+  whether MailMind filed it or its server did, once its send owes nothing more, and apart from the outbox's pass, so a
+  server slow to give it back holds up no other send. `Copies::read_in` reads back that one copy (`Ingest::ingest_filed`),
+  by the UID its server's APPENDUID gave, else by its Message-ID, and only where a list has opened the folder
+  (`StoredLists::scan_begun`). Nothing is stored in a folder its server has numbered afresh since it was read, where the
+  copy's UID may be the one another message's row still has. One that can't be read back, or a message an Undo or a
+  Discard put back that can't, is read again in the background by its Message-ID, as Gmail gives a message back to its
+  Inbox under the UID it had, below what a sync asks for; and where that fails too its folder is caught up
+  (`FolderSyncs::read_again`). `folder-synced` says how it went. A server that files sent mail itself (`saves_sent`) may
+  not have yet: Sent's next open catches it up (`Folders::touched`).
+- What a person writes is so in its conversation at once, and nothing takes it for what they answer, put aside or said. A
+  reply answers the conversation's latest that is neither a draft nor their own (`reply_key`, `listing::answered_next`). A
+  thread that waits on an answer shows by its latest that is no draft, in Waiting, the brief and the review alike
+  (`latest_of_thread`), and one in Reply later by the other person's latest, which is what was put aside and what filing
+  the row files. A reply MailMind sends meets the pin or the nudge of its thread at once, whichever message it answers
+  (`Effects::answered`); any other message of theirs only where it came after what that is about
+  (`attention::resolve_sql`), and one that began the conversation keeps no nudge from its answer (`detect_sql`). The AI
+  reads no draft among what a conversation says. And a message whose only copy is in Sent hasn't arrived yet, so a
+  person's filters judge a note to oneself as it comes (`SyncStore::is_known`).
 - A composer's saves go in turn. `save` (`features/compose/machine.ts`) chains on `x.saving` and names the copy the
   last save left, autosave skips a tick while one is in flight, and Send and Discard wait for it.
   It clears `dirty` only if `x.edits` hasn't moved since it began, so call `markEdited(x)` at

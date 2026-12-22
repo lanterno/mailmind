@@ -492,6 +492,21 @@ impl Book for Block<'_> {
         )
     }
 
+    fn message_in(
+        &self,
+        account: &str,
+        folder: &str,
+        message_id: Option<&str>,
+        uid: Option<i64>,
+    ) -> Result<Option<Row>, Fault> {
+        let Some(message_id) = message_id.filter(|m| !m.is_empty()) else { return Ok(None) };
+        self.row(
+            "SELECT * FROM messages WHERE account=?1 AND folder=?2 AND message_id=?3 AND pending_removal IS NULL \
+             AND (?4 IS NULL OR uid=?4) ORDER BY pk DESC LIMIT 1",
+            params![account, folder, message_id, uid],
+        )
+    }
+
     fn message_by_key(&self, account: &str, key: i64) -> Result<Option<Row>, Fault> {
         self.row(
             "SELECT * FROM messages WHERE account=? AND message_key=? ORDER BY pk DESC LIMIT 1",

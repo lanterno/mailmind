@@ -18,17 +18,19 @@ use mm_compose::delivery::{Delivery, DeliveryParts};
 use mm_compose::drafting::{Drafting, DraftingParts};
 use mm_compose::sending::{Mint, Outgoing, Sending};
 use mm_compose::sending_ports::{
-    self, Accounts, Appended, Busy, Copies, CopyFailed, Effects, Gate, GateWait, InPlace, NotSent, Priority, Screen,
-    SendingAccount, Transport,
+    self, Accounts, Appended, Busy, Copies, CopyFailed, Effects, Filed, Gate, GateWait, InPlace, NotSent, Priority,
+    Screen, SendingAccount, Transport,
 };
 use mm_compose::spec::Draws;
 use mm_kernel::errors::Fault;
 use mm_kernel::events::{Events, Topic};
+use mm_kernel::log;
 use mm_kernel::seams::{Clock, Outside};
 use mm_mailbox::command_ports;
 use mm_mailbox::folders::Folders;
 use mm_mailbox::gates::{Gates, Wait};
-use mm_mailbox::ingest::Ingest;
+use mm_mailbox::ingest::{Ingest, SyncError};
+use mm_mailbox::ports::{FolderSyncs, StoredLists as _};
 use mm_mailbox::session::{MailServer, MailServers, Search, ServerError, find_role, found_by_message_id};
 use mm_mailbox::stats::LiveStats;
 use mm_mailbox::workers::{Kick, Queue};
@@ -38,6 +40,7 @@ use serde_json::{Value, json};
 
 use crate::heard::Heard;
 use crate::outbox_worker::{KickWorker, OutboxQueue};
+use crate::sync_wiring::WorkThreads;
 
 /// What a session waits for each answer, and an SMTP connection for each reply.
 const TIMEOUT_SECONDS: u64 = 60;
@@ -163,6 +166,8 @@ pub(crate) struct ImapCopies {
     pub(crate) servers: Arc<dyn MailServers>,
     pub(crate) database: Arc<Database>,
     pub(crate) ingest: Arc<Ingest>,
+    /// What reads a folder again where a copy filed there couldn't be read back.
+    pub(crate) syncs: Arc<dyn FolderSyncs>,
     pub(crate) clock: Arc<dyn Clock>,
     /// What the last LIST said of each account's folders, so a send's copy goes to Sent with no LIST of its own.
     pub(crate) folders: Arc<Folders>,
@@ -184,16 +189,22 @@ impl ImapCopies {
         format!("{day:02}-{name}-{year:04} {:02}:{:02}:{:02} +0000", within / 3600, within % 3600 / 60, within % 60)
     }
 
-    /// A send's copy APPENDed to `sent`, unless a copy under its Message-ID is there already (a retry's).
-    fn file_in_sent(&self, s: &mut Open, sent: &str, raw: &[u8], message_id: Option<&str>) -> Result<(), ServerError> {
+    /// A send's copy APPENDed to `sent`, unless a copy under its Message-ID is there already (a retry's): where it is.
+    fn file_in_sent(
+        &self,
+        s: &mut Open,
+        sent: &str,
+        raw: &[u8],
+        message_id: Option<&str>,
+    ) -> Result<Filed, ServerError> {
+        let filed = |uid: Option<u32>| Filed { folder: sent.to_owned(), uid: uid.map(i64::from) };
         if let Some(message_id) = message_id.filter(|m| !m.is_empty()) {
             s.0.select(sent, true)?;
-            if !s.0.search(Search::UndeletedMessageId(message_id))?.is_empty() {
-                return Ok(());
+            if let Some(there) = s.0.search(Search::UndeletedMessageId(message_id))?.into_iter().max() {
+                return Ok(filed(Some(there)));
             }
         }
-        s.0.append(sent, raw, &["\\Seen"], Some(&self.now()))?;
-        Ok(())
+        Ok(filed(s.0.append(sent, raw, &["\\Seen"], Some(&self.now()))?))
     }
 
     /// The account's folder playing `role`, else `fallback`.
@@ -224,7 +235,7 @@ fn uid32(uid: i64) -> Option<u32> {
 }
 
 impl Copies for ImapCopies {
-    fn append_to_sent(&self, account: &str, raw: &[u8], message_id: Option<&str>) -> Result<String, CopyFailed> {
+    fn append_to_sent(&self, account: &str, raw: &[u8], message_id: Option<&str>) -> Result<Filed, CopyFailed> {
         let mut s = self.open(account, TIMEOUT_SECONDS)?;
         // Sent as the rail's last LIST found it, which spares a LIST of every folder before each send's copy; else,
         // or where the server refuses that name (renamed or deleted since), Sent as the server lists it now.
@@ -233,7 +244,7 @@ impl Copies for ImapCopies {
         if let Some(sent) = known.as_deref() {
             match self.file_in_sent(&mut s, sent, raw, message_id) {
                 Err(no @ ServerError::Refused(_)) => refused = Some(no),
-                done => return done.map(|()| sent.to_owned()).map_err(failed),
+                done => return done.map_err(failed),
             }
         }
         let sent = ImapCopies::role(&mut s, "sent", "Sent")?;
@@ -241,8 +252,7 @@ impl Copies for ImapCopies {
             // Sent is where it was, and turned the copy down: asking it again would answer the same.
             return Err(failed(no));
         }
-        self.file_in_sent(&mut s, &sent, raw, message_id).map_err(failed)?;
-        Ok(sent)
+        self.file_in_sent(&mut s, &sent, raw, message_id).map_err(failed)
     }
 
     fn in_sent(&self, account: &str, message_id: &str) -> Result<bool, CopyFailed> {
@@ -370,11 +380,30 @@ impl Copies for ImapCopies {
         Ok(Some(s.0.body(uid).map_err(failed)?.unwrap_or_default()))
     }
 
+    fn read_in(&self, account: &str, filed: &Filed, message_id: &str) -> bool {
+        let folder = filed.folder.as_str();
+        match self.database.scan_begun(account, folder) {
+            Ok(true) => {}
+            Ok(false) => return false,
+            Err(fault) => {
+                log::warning("compose", "a copy filed couldn't be read back", &[], Some(fault.class));
+                return false;
+            }
+        }
+        match self.ingest.ingest_filed(account, folder, filed.uid.and_then(uid32), message_id) {
+            Ok(stored) if stored > 0 => return true,
+            Ok(_) => {}
+            Err(error) => log::warning("compose", "a copy filed couldn't be read back", &[], Some(error.class())),
+        }
+        self.syncs.read_again(account, folder, &[message_id.to_owned()]);
+        false
+    }
+
     fn sync_whole(&self, account: &str, folder: &str) -> Result<(), CopyFailed> {
-        self.ingest
-            .sync_folder(account, folder, true, None)
-            .map(drop)
-            .map_err(|e| CopyFailed { class: e.class(), unreachable: false })
+        self.ingest.sync_folder(account, folder, true, None).map(drop).map_err(|e| CopyFailed {
+            class: e.class(),
+            unreachable: matches!(e, SyncError::Server(server) if server.is_unreachable()),
+        })
     }
 }
 
@@ -493,8 +522,8 @@ impl Effects for SendEffects {
         })
     }
 
-    fn answered(&self, account: &str) {
-        if let Err(failure) = self.follow_ups.resolve(account) {
+    fn answered(&self, account: &str, thread_id: Option<&str>) {
+        if let Err(failure) = self.follow_ups.resolve(account, thread_id) {
             let class = match failure {
                 mm_kernel::errors::Failure::Fault(fault) => fault.class,
                 mm_kernel::errors::Failure::Problem(_) => "Problem",
@@ -519,6 +548,10 @@ impl Screen for ComposeScreen {
 
     fn plays_drafts(&self, account: &str, folder: &str) -> bool {
         self.folders.plays_drafts(account, folder).unwrap_or_else(|_| mm_mailbox::roles::names_drafts(folder))
+    }
+
+    fn sent_folder(&self, account: &str) -> Option<String> {
+        self.folders.listed_playing(account, "sent").ok().flatten()
     }
 
     /// A folder's next open catches it up at once.
@@ -576,6 +609,12 @@ fn gate_wait(wait: GateWait) -> Wait {
     }
 }
 
+impl sending_ports::Background for WorkThreads {
+    fn spawn(&self, job: Box<dyn FnOnce() + Send>) {
+        self.0.spawn(job);
+    }
+}
+
 /// Numbers from the operating system's random source, for Message-IDs, boundaries and keys.
 #[derive(Debug)]
 pub(crate) struct RandomDraws;
@@ -604,8 +643,12 @@ pub(crate) struct Parts {
     pub(crate) folders: Arc<Folders>,
     pub(crate) events: Arc<dyn Events>,
     pub(crate) ingest: Arc<Ingest>,
+    /// What reads a folder again where a copy filed there couldn't be read back.
+    pub(crate) syncs: Arc<dyn FolderSyncs>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) read_only: bool,
+    /// The threads a request, or a send, sets going and answers before they end.
+    pub(crate) work: WorkThreads,
     /// The counts `/api/stats` keeps, which a save lets go of.
     pub(crate) stats: Arc<LiveStats>,
     /// Where Sent, Failed and DraftCopyRemoved are heard.
@@ -640,6 +683,7 @@ impl Compose {
             servers: parts.servers.clone(),
             database: parts.database.clone(),
             ingest: parts.ingest.clone(),
+            syncs: parts.syncs,
             clock: parts.clock.clone(),
             folders: parts.folders.clone(),
         });
@@ -674,6 +718,7 @@ impl Compose {
             screen: screen.clone(),
             events: parts.heard,
             worker: Arc::new(KickWorker(kick.clone())),
+            background: Arc::new(parts.work),
             gate: gate.clone(),
             clock: parts.clock.clone(),
             writes,

@@ -505,22 +505,23 @@ impl App {
         // A folder's sync as it opens, on a thread counted as the requests being answered are.
         let work = Arc::new(Work::default());
         let jobs = Arc::new(Jobs::new(seams.clock.clone()));
-        let syncs = Arc::new(mm_mailbox::opening::FolderOpening::new(mm_mailbox::opening::OpeningParts {
-            stored: database.clone(),
-            sync: ingest.clone(),
-            gates: gates.clone(),
-            events: mailbox_events.clone(),
-            folders: folders.clone(),
-            background: Arc::new(crate::sync_wiring::WorkThreads(work.clone())),
-            waits: mm_mailbox::opening::Waits::default(),
-            inbox: live_sync.clone(),
-            older: jobs.clone(),
-        }));
+        let syncs: Arc<dyn mm_mailbox::ports::FolderSyncs> =
+            Arc::new(mm_mailbox::opening::FolderOpening::new(mm_mailbox::opening::OpeningParts {
+                stored: database.clone(),
+                sync: ingest.clone(),
+                gates: gates.clone(),
+                events: mailbox_events.clone(),
+                folders: folders.clone(),
+                background: Arc::new(crate::sync_wiring::WorkThreads(work.clone())),
+                waits: mm_mailbox::opening::Waits::default(),
+                inbox: live_sync.clone(),
+                older: jobs.clone(),
+            }));
         let reading = crate::reading::Reading::assemble(
             crate::reading::Adapters {
                 accounts: Arc::new(KnownAccounts(directory.clone())),
                 database: database.clone(),
-                syncs,
+                syncs: syncs.clone(),
                 ai: Arc::new(crate::assistant_wiring::SharedStatus(assistant.status.clone())),
                 folders: folders.clone(),
                 invites: mm_calendar::invites::Invites::new(zones.clone(), zone.clone()),
@@ -544,10 +545,11 @@ impl App {
             tokens: tokens.clone(),
             read_only,
         }));
-        let reversals = Arc::new(Reversals::new(commands.clone(), ingest.clone()));
+        let reversals = Arc::new(Reversals::new(commands.clone(), ingest.clone(), syncs.clone()));
         let filing = Arc::new(Filing::new(FilingParts {
             commands: commands.clone(),
             ingest: ingest.clone(),
+            syncs: syncs.clone(),
             folders: folders.clone(),
             gates: gates.clone(),
             clock: seams.clock.clone(),
@@ -680,6 +682,8 @@ impl App {
             folders: folders.clone(),
             events: events.clone(),
             ingest: ingest.clone(),
+            syncs,
+            work: crate::sync_wiring::WorkThreads(work.clone()),
             clock: seams.clock.clone(),
             read_only,
             stats: stats.clone(),

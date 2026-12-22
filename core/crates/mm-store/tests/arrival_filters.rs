@@ -103,10 +103,10 @@ fn a_message_is_known_once_any_copy_of_it_is_stored() {
     let dir = tempfile::tempdir().unwrap();
     let database = database(dir.path());
     let fields = mime::fields(LUNCH);
-    assert!(!database.is_known("ada@example.test", &fields).unwrap());
+    assert!(!database.is_known("ada@example.test", &fields, None).unwrap());
     stored(&database, 5, [0; 5]);
-    assert!(database.is_known("ada@example.test", &fields).unwrap());
-    assert!(!database.is_known("bo@example.test", &fields).unwrap());
+    assert!(database.is_known("ada@example.test", &fields, None).unwrap());
+    assert!(!database.is_known("bo@example.test", &fields, None).unwrap());
 }
 
 #[test]

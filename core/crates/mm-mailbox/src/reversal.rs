@@ -13,6 +13,7 @@ use crate::command::Command;
 use crate::command_ports::{self, Tx};
 use crate::commands::{MailCommands, TryFailed};
 use crate::ingest::Ingest;
+use crate::ports::FolderSyncs;
 use crate::server_ops::PutBack;
 use crate::session::ServerError;
 use crate::undo::{Reversed, Reverser};
@@ -23,6 +24,7 @@ const TAG: &str = "undo";
 pub struct Reversals {
     commands: Arc<MailCommands>,
     ingest: Arc<Ingest>,
+    syncs: Arc<dyn FolderSyncs>,
 }
 
 fn text<'a>(entry: &'a Value, name: &str) -> &'a str {
@@ -34,8 +36,8 @@ fn done(account: &str, folder: &str, ok: bool) -> Reversed {
 }
 
 impl Reversals {
-    pub fn new(commands: Arc<MailCommands>, ingest: Arc<Ingest>) -> Reversals {
-        Reversals { commands, ingest }
+    pub fn new(commands: Arc<MailCommands>, ingest: Arc<Ingest>, syncs: Arc<dyn FolderSyncs>) -> Reversals {
+        Reversals { commands, ingest, syncs }
     }
 
     fn command_of(tx: &dyn Tx, entry: &Value) -> Result<Option<Command>, Fault> {
@@ -77,7 +79,20 @@ impl Reversals {
 
     /// Re-read the exact message put back: a watermark sync would miss a reused UID.
     fn read_back(&self, account: &str, folder: &str, message_id: &str) -> usize {
-        self.ingest.ingest_message(account, folder, message_id).unwrap_or(0)
+        self.read_all_back(account, folder, &[message_id.to_owned()])
+    }
+
+    /// The same for each of `message_ids`, on one session. Where they weren't all read, they are read again in the
+    /// background, so what is back on the server still comes to the lists.
+    fn read_all_back(&self, account: &str, folder: &str, message_ids: &[String]) -> usize {
+        let mut asked = message_ids.to_vec();
+        asked.sort_unstable();
+        asked.dedup();
+        let read = self.ingest.ingest_messages(account, folder, &asked).unwrap_or(0);
+        if read < asked.len() {
+            self.syncs.read_again(account, folder, &asked);
+        }
+        read
     }
 
     /// The entry, reconciled with the command path. A move that hasn't applied (waiting, being tried or given up) is
@@ -230,7 +245,7 @@ impl Reversals {
                 }
             }
             // Read in as each message put back is (`read_back`), on one more session for them all.
-            _ = self.ingest.ingest_messages(account, to, &read);
+            _ = self.read_all_back(account, to, &read);
         }
         Ok(answers)
     }

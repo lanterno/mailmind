@@ -184,7 +184,7 @@ impl SyncStore for World {
     fn settle(&self, _: &str, _: &str, _: Option<u64>, _: &[i64], _: &str, _: bool) -> Result<(), Fault> {
         Ok(())
     }
-    fn is_known(&self, _: &str, _: &Fields) -> Result<bool, Fault> {
+    fn is_known(&self, _: &str, _: &Fields, _: Option<&str>) -> Result<bool, Fault> {
         unreachable!()
     }
     fn queue_filtered(&self, _: i64, _: &[(&'static str, bool)], _: &str) -> Result<bool, Fault> {

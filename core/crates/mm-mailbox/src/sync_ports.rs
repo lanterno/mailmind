@@ -180,8 +180,9 @@ pub trait SyncStore: Send + Sync + fmt::Debug {
         queue: bool,
     ) -> Result<(), Fault>;
     /// Whether any copy of the message these fields name has been seen before in the account: what storing it would
-    /// find of its identity (`is_known`).
-    fn is_known(&self, account: &str, fields: &Fields) -> Result<bool, Fault>;
+    /// find of its identity (`is_known`). One whose only copy is in `sent`, the account's Sent where that is known,
+    /// hasn't arrived yet: a note to oneself, or a list's copy of one's own post, is new mail as it comes.
+    fn is_known(&self, account: &str, fields: &Fields, sent: Option<&str>) -> Result<bool, Fault>;
     /// What a person's filters asked of the stored message `pk`, queued for its server where the row doesn't hold it
     /// already, and shown on the row at once. Whether anything was queued.
     fn queue_filtered(&self, pk: i64, wanted: &[(&'static str, bool)], when: &str) -> Result<bool, Fault>;

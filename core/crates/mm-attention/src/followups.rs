@@ -142,10 +142,10 @@ impl FollowUps {
         Ok(true)
     }
 
-    /// A reply marked `account`'s original answered: what that met resolves now, not at the next minute's round, and
-    /// the tabs hear it where the due ones changed. Whether they did.
-    pub fn resolve(&self, account: &str) -> Result<bool, Failure> {
-        let Some(count) = self.book.resolve_follow_ups(account)? else { return Ok(false) };
+    /// A reply marked `account`'s original answered, in the thread `answered` where it has one: what that met resolves
+    /// now, not at the next minute's round, and the tabs hear it where the due ones changed. Whether they did.
+    pub fn resolve(&self, account: &str, answered: Option<&str>) -> Result<bool, Failure> {
+        let Some(count) = self.book.resolve_follow_ups(account, answered)? else { return Ok(false) };
         self.events.publish(AttentionEvent::FollowUpsChanged { count });
         Ok(true)
     }

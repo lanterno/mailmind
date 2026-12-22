@@ -18,6 +18,7 @@ use crate::commands::{MailCommands, Told, Withdrawn};
 use crate::folders::Folders;
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
 use crate::ingest::Ingest;
+use crate::ports::FolderSyncs;
 use crate::stats::LiveStats;
 use crate::sync_ports::{Events, MailboxEvent};
 use crate::undo;
@@ -160,6 +161,7 @@ fn rows_tally(results: &HashMap<i64, Said>, members: &[Vec<i64>]) -> (usize, boo
 pub struct Filing {
     commands: Arc<MailCommands>,
     ingest: Arc<Ingest>,
+    syncs: Arc<dyn FolderSyncs>,
     folders: Arc<Folders>,
     gates: Arc<dyn Gates>,
     clock: Arc<dyn Clock>,
@@ -173,6 +175,8 @@ pub struct Filing {
 pub struct FilingParts {
     pub commands: Arc<MailCommands>,
     pub ingest: Arc<Ingest>,
+    /// What reads a folder again where a discarded move's message couldn't be read back.
+    pub syncs: Arc<dyn FolderSyncs>,
     pub folders: Arc<Folders>,
     pub gates: Arc<dyn Gates>,
     pub clock: Arc<dyn Clock>,
@@ -187,8 +191,8 @@ impl Filing {
     pub const PENDING_WAIT: Duration = Duration::from_secs(15);
 
     pub fn new(parts: FilingParts) -> Filing {
-        let FilingParts { commands, ingest, folders, gates, clock, events, tokens, stats } = parts;
-        Filing { commands, ingest, folders, gates, clock, events, tokens, stats }
+        let FilingParts { commands, ingest, syncs, folders, gates, clock, events, tokens, stats } = parts;
+        Filing { commands, ingest, syncs, folders, gates, clock, events, tokens, stats }
     }
 
     /// The worker has changes to carry: it starts on them now, and the tray shows them. What another context queued
@@ -663,9 +667,14 @@ impl Filing {
             let listed = command_ports::read(self.commands.store(), |tx| {
                 tx.copy_in(&gone.account, &gone.src_folder, &gone.message_id, false)
             })?;
-            // The next open of the folder has another chance.
-            if !listed && let Err(e) = self.ingest.ingest_message(&gone.account, &gone.src_folder, &gone.message_id) {
-                log::warning("pending", "reading a discarded move's message back", &[], Some(e.class()));
+            if !listed {
+                let read = self.ingest.ingest_message(&gone.account, &gone.src_folder, &gone.message_id);
+                if let Err(e) = &read {
+                    log::warning("pending", "reading a discarded move's message back", &[], Some(e.class()));
+                }
+                if !matches!(read, Ok(stored) if stored > 0) {
+                    self.syncs.read_again(&gone.account, &gone.src_folder, &[gone.message_id]);
+                }
             }
             Ok(true)
         };
