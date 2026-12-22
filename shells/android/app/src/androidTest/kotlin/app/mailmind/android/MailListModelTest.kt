@@ -168,6 +168,23 @@ class MailListModelTest {
         }
     }
 
+    /** What holds the views may go on for another activity: an ended list leaves none there, nor one still opening. */
+    @Test
+    fun aListThatEndsLetsItsViewGo() {
+        open(PROJECTS)
+        onMain { list.end() }
+        until("its view is let go") { views.closes.get() == 1 }
+        val answers = CountDownLatch(1)
+        views.waits = answers
+        onMain {
+            val left = MailListModel({ views })
+            left.open(PROJECTS)
+            left.end()
+        }
+        answers.countDown()
+        until("one that came too late is let go as well") { views.opens.get() == 2 && views.closes.get() == 2 }
+    }
+
     private fun open(which: MailList) {
         onMain { list.open(which) }
         until("it is open") { list.total == 3 }
@@ -202,6 +219,7 @@ class MailListModelTest {
         val shown = ConcurrentLinkedQueue<RowsShown>()
         val hears = AtomicInteger()
         val hearings = ConcurrentLinkedQueue<CountDownLatch>() // what each hearing waits for before it is answered
+        val closes = AtomicInteger()
 
         private fun batch(): ViewBatch {
             refusal?.let { throw it }
@@ -226,7 +244,9 @@ class MailListModelTest {
             return ViewAnswer(batch(), counts = null)
         }
 
-        override fun closeView(view: UInt) = Unit
+        override fun closeView(view: UInt) {
+            closes.incrementAndGet()
+        }
     }
 
     private companion object {

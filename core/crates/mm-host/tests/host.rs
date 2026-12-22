@@ -487,6 +487,30 @@ fn until(what: impl Fn() -> bool) {
     }
 }
 
+/// Two apps over one mailbox would each send what waits in its outbox.
+#[test]
+fn a_home_open_already_opens_again_only_once_it_has_closed() {
+    let folder = tempfile::tempdir().expect("a home");
+    let host = opened(folder.path());
+    let again = Host::open(home(folder.path())).expect_err("this process has it open");
+    assert_eq!(again.kind, FailureKind::TryAgain, "{again}");
+    // By another name it is the same home, and another's home is another's.
+    #[cfg(unix)]
+    {
+        let beside = tempfile::tempdir().expect("a folder for a link");
+        std::os::unix::fs::symlink(folder.path(), beside.path().join("mail")).expect("a link");
+        assert!(Host::open(home(&beside.path().join("mail"))).is_err());
+    }
+    drop(opened(tempfile::tempdir().expect("a home").path()));
+    host.close();
+    opened(folder.path()).close();
+    // One that doesn't open holds nothing.
+    let gone = folder.path().join("gone");
+    assert!(Host::open(home(&gone)).is_err());
+    std::fs::create_dir(&gone).expect("a home");
+    drop(opened(&gone));
+}
+
 #[test]
 fn a_wake_syncs_now_rather_than_at_the_next_round() {
     let folder = tempfile::tempdir().expect("a home");

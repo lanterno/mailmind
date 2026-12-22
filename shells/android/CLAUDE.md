@@ -35,8 +35,9 @@ uses it.
 The instrumented tests are in `app/src/androidTest`. `MailListScrollTest` launches the app on the demo mailbox and jumps
 its list, which is the mailbox's own over a store alone, to row 90,000 and to the last row, waiting each time for the
 row the core sends. A row the core sent carries a test tag naming its position (`messageRowTag`); a placeholder carries
-none. `MailListModelTest` scripts what a list's view answers and refuses, in the core's place. CI runs them on an x86_64
-emulator at `minSdk`, the oldest Android the core is compiled for.
+none. `MailListModelTest` scripts what a list's view answers and refuses, in the core's place. `MailEngineTest` joins
+and leaves the engine as activities do. CI runs them on an x86_64 emulator at `minSdk`, the oldest Android the core is
+compiled for.
 
 ## Rules
 
