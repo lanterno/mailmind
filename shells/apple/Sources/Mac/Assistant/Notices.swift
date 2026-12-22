@@ -16,6 +16,30 @@ extension Undoable {
     }
 }
 
+/// The undo groups the core said have nothing left to take back (`undo-gone`): undone, refused by a mail server after
+/// the answer or dropped from the outbox, whichever app saw to it. Each is remembered, as an answer still to be read
+/// may name it.
+struct UndosGone {
+    private var groups: Set<String> = []
+
+    private struct Said: Decodable { let group: String }
+
+    /// The group `event` says has nothing left, if it says so of one.
+    mutating func heard(_ event: CoreEvent) -> String? {
+        guard event.name == "undo-gone", let group = event.decoded(Said.self)?.group else { return nil }
+        groups.insert(group)
+        return group
+    }
+
+    /// Whether `group` is one of them.
+    func names(_ group: String) -> Bool { groups.contains(group) }
+
+    /// `undo`, where it still has something to take back.
+    func left(of undo: Undoable?) -> Undoable? {
+        undo.flatMap { names($0.group) ? nil : $0 }
+    }
+}
+
 /// What asking the core to take something back came to.
 struct TakenBack: Equatable {
     /// What is said of it.

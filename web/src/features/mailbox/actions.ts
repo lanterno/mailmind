@@ -13,7 +13,7 @@ import { readOnlyOr, undoWaits } from "../../lib/readOnly";
 import { toast } from "../../lib/toast";
 import { showAhead } from "./ahead";
 import { again, listsChanged } from "./data";
-import { isAnswering, lastRefused, offerAgain, takeOffer, verbAsked } from "./offers";
+import { isAnswering, lastRefused, offerAgain, takeOffer, verbAsked, withdrawOffer } from "./offers";
 import { filedWords, type Row } from "./rows";
 
 export type Filing = FilingVerb;
@@ -84,13 +84,17 @@ export function readAgain(qc: QueryClient) {
 // A change to mail, asked of the core: what it came to.
 export const command = (asked: Command): Promise<CommandDone> => post("/api/command", asked);
 
-// The commands in flight, and a mail server's no heard meanwhile (`givenBack`): it may be of one of them, so it is said once
-// the last is answered, and nothing says after it that the change was made.
+// The commands in flight, and what was heard meanwhile that may be of one of them: a mail server's no (`givenBack`), and that
+// nothing is left to undo (`undoGone`). It waits for the last to be answered, so nothing says after it that the change was
+// made, or offers its Undo.
 let inFlight = 0;
 let refusal = "";
-function sayRefusal() {
-  if (inFlight || !refusal) return;
-  toast(refusal);
+const undone = new Set<string>();
+function sayHeard() {
+  if (inFlight) return;
+  undone.forEach(withdrawOffer);
+  undone.clear();
+  if (refusal) toast(refusal);
   refusal = "";
 }
 
@@ -98,7 +102,13 @@ function sayRefusal() {
 // in `words`.
 export function givenBack(words: string) {
   refusal = words;
-  sayRefusal();
+  sayHeard();
+}
+
+// What the core did under `group` is all taken back, or was never done, whoever saw to it: its Undo is offered no more.
+export function undoGone(group: string) {
+  undone.add(group);
+  sayHeard();
 }
 
 // Ask the core for a change, say what came of it (`done`), or that nothing did (`no`), and have what it may have moved read
@@ -109,7 +119,7 @@ async function ask(qc: QueryClient, asked: Command, done: (came: CommandDone) =>
     await command(asked).then(done, no);
   } finally {
     inFlight--;
-    sayRefusal();
+    sayHeard();
     readLists(qc);
   }
 }
@@ -287,19 +297,18 @@ export async function undo(qc: QueryClient) {
   if (await takeBack(qc, offer?.group) && offer) offerAgain(offer);
 }
 
-// Rows shown marked at once and then asked of the server as one command. How it went is said in `words`, where a person
-// asked for it. A conversation's row reads as read when none of it is unread, and as starred when any of it is: the core
-// marks what makes it so.
+// Rows shown marked at once, then asked of the server as one command. How it went is said in `words`. A conversation's row
+// reads as read when none of it is unread, and as starred when any of it is: the core marks what makes it so.
 function mark(
-  qc: QueryClient, rows: RowName[], flag: MailFlag, on: boolean, words?: { done: (done: CommandDone) => string; couldnt: string },
+  qc: QueryClient, rows: RowName[], flag: MailFlag, on: boolean, words: { done: (done: CommandDone) => string; couldnt: string },
 ) {
   const marked = showAhead(qc, rows.map(({ copy }) => copyId(copy)), flag === "seen" ? { seen: on } : { flagged: on });
   return ask(qc, { command: "flag", flag, on, rows }, (done) => {
     marked.taken();
-    if (words) toast(words.done(done));
+    toast(words.done(done));
   }, (e) => {
     marked.refused();
-    if (words) toast(readOnlyOr(e, words.couldnt));
+    toast(readOnlyOr(e, words.couldnt));
   });
 }
 
@@ -311,10 +320,13 @@ const DWELL_MS = 1200;
 let dwell: ReturnType<typeof setTimeout> | undefined;
 export const cancelDwell = () => clearTimeout(dwell);
 
-// What opening a message marks read, on its own. Read only would refuse it, so it isn't asked, and the row stays as the server
-// has it rather than flicker; nor is it asked before the digest has said whether read only is on, as after a reload.
+// What opening a message marks read, on its own: nobody asked for it, so nothing is said of it. Read only would refuse it, so
+// it isn't asked, and the row stays as the server has it rather than flicker; nor is it asked before the digest has said
+// whether read only is on, as after a reload.
 export function markOpenedRead(qc: QueryClient, copy: Copy) {
-  if (readOnly.get() === false) void mark(qc, [alone(copy)], "seen", true);
+  if (readOnly.get() !== false) return;
+  const marked = showAhead(qc, [copyId(copy)], { seen: true });
+  void ask(qc, { command: "opened", rows: [alone(copy)] }, () => marked.taken(), () => marked.refused());
 }
 
 export function armDwell(qc: QueryClient, copy: Copy) {

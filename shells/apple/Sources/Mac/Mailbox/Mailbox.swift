@@ -154,16 +154,13 @@ final class Mailbox {
     @ObservationIgnored private var digestSoon: Task<Void, Never>?
     /// What the mailbox has put on Edit ▸ Undo and hasn't taken back there, the latest last: while that is the next
     /// thing undone there, Undo goes through it.
-    @ObservationIgnored private(set) var offered: [Undoable] = []
-    /// The message the last thing that can be undone moved the pane on from, which its Undo opens again
-    /// (`undoNow`), and whether what was said last offered an Undo, so a verb that can't be undone never sets it.
-    @ObservationIgnored var reopens: MailCopy?
-    @ObservationIgnored var reopenable = false
+    @ObservationIgnored private(set) var offered: [Offer] = []
+    @ObservationIgnored private(set) var undosGone = UndosGone()
+    /// What the last thing that can be undone closed, which its Undo opens again (`undoNow`).
+    @ObservationIgnored var reopens: Reopening?
     /// The messages open in windows of their own, each of which closes once a verb from any window sends its message
-    /// away (`sentAway`); and the message of the one the last thing that can be undone closed, which its Undo opens
-    /// in a window of its own again.
+    /// away (`sentAway`).
     @ObservationIgnored private var ownWindows: [OwnWindow] = []
-    @ObservationIgnored var reopensWindow: MailCopy?
     /// The assistant's (area D): what `?words` in the search field asks, and what `!words` plans.
     @ObservationIgnored var asks: ((String) -> Void)?
     @ObservationIgnored var plans: ((String) -> Void)?
@@ -369,6 +366,7 @@ final class Mailbox {
         // A move answered at the click that its server refused after: said now, as the page's toast says it, while
         // the list read again below brings its message back.
         if let refused = OutboxTray.givenBack(event) { say(refused, refused: true, givenBack: true) }
+        if let group = undosGone.heard(event) { withdraw(group) }
         if event.name == MailApp.summarized {
             lane?.refresh()
             rereadOutside()
@@ -662,16 +660,14 @@ final class Mailbox {
     }
 
     /// `copies` were sent away from where they were (filed, deleted, junked, moved, snoozed, done with), by a verb
-    /// from any window: the windows of their own that show one close, and the last that can be undone opens again
-    /// on its Undo, as the pane's message does. `shown` is what those windows may show them by, where that is more: a
-    /// conversation that has gone on by another of its messages.
+    /// from any window: the windows of their own that show one close. `shown` is what those windows may show them by,
+    /// where that is more: a conversation that has gone on by another of its messages.
     func sentAway(_ copies: [MailCopy], shown: Set<MailCopy> = []) {
         wentAway?(copies)
         let gone = shown.union(copies)
         ownWindows.removeAll { $0.verbs == nil }
         for window in ownWindows.compactMap(\.verbs) where gone.contains(window.copy) && !window.left {
             window.sentAway()
-            if reopenable { reopensWindow = window.copy }
         }
     }
 
@@ -925,13 +921,12 @@ final class Mailbox {
     /// says something was done; `givenBack` is a mail server's, of a change answered before.
     func say(_ text: String, detail: String? = nil, undo: Undoable? = nil, refused: Bool = false,
              givenBack: Bool = false) {
+        let undo = undosGone.left(of: undo)
         if let undo {
             offer(undo)
-            // Its Undo opens nothing again, unless it moves the pane on next (`moveOn`).
+            // Its Undo opens nothing again, unless what it did closed something (`went`).
             reopens = nil
-            reopensWindow = nil
         }
-        reopenable = undo != nil
         toastNumber += 1
         let number = toastNumber
         toast = Toast(text: text, detail: detail, undo: undo, refused: refused, givenBack: givenBack)
@@ -950,16 +945,27 @@ final class Mailbox {
     private func offer(_ undo: Undoable) {
         offers += 1
         guard let undoManager else { return }
-        undoManager.registerUndo(withTarget: self) { mailbox in
-            if let at = mailbox.offered.lastIndex(of: undo) { mailbox.offered.remove(at: at) }
+        let offer = Offer(undo, on: undoManager)
+        undoManager.registerUndo(withTarget: offer) { [weak self] offer in
+            guard let self else { return }
+            offered.removeAll { $0 === offer }
             Task {
-                guard mailbox.isAnswering else { return await mailbox.undoNow(undo) }
-                mailbox.offer(undo)
-                mailbox.undo()
+                guard self.isAnswering else { return await self.undoNow(undo) }
+                self.offer(undo)
+                self.undo()
             }
         }
         undoManager.setActionName(undo.name)
-        offered.append(undo)
+        offered.append(offer)
+    }
+
+    /// Nothing is left to take back of what the core did under `group`, whichever app saw to it: its Undo goes from
+    /// the toast and from Edit ▸ Undo, in whichever window that was, and any other stays.
+    private func withdraw(_ group: String) {
+        if toast?.undo?.group == group { toast?.undo = nil }
+        if reopens?.group == group { reopens = nil }
+        for offer in offered where offer.undo.group == group { offer.manager?.removeAllActions(withTarget: offer) }
+        offered.removeAll { $0.undo.group == group }
     }
 
     /// A verb that takes mail away is asked of the core.
@@ -982,6 +988,28 @@ final class Mailbox {
         if isAnswering { await withCheckedContinuation { waiting.append($0) } }
         return refusedLast
     }
+}
+
+/// An Undo on Edit ▸ Undo, as an object of its own: a window's undo manager knows what it holds by its target, so one
+/// can be taken off there and the rest stay. The manager doesn't keep it, so it goes only once taken off there: each
+/// window has a manager of its own, and `manager` is the one that holds this.
+@MainActor
+final class Offer {
+    let undo: Undoable
+    private(set) weak var manager: UndoManager?
+
+    init(_ undo: Undoable, on manager: UndoManager) {
+        self.undo = undo
+        self.manager = manager
+    }
+}
+
+/// What a verb closed as it took mail away, for the Undo of its `group` to open again: the message the pane moved on
+/// from, and the last of those open in windows of their own.
+struct Reopening: Equatable {
+    let group: String
+    let message: MailCopy?
+    let window: MailCopy?
 }
 
 /// What a person is told after a verb (lib/toast.tsx): its words, the server's reason when it refused, and the Undo

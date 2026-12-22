@@ -323,7 +323,7 @@ final class BriefModel {
         do {
             let filed = try await routes.run(.file(verb: verb, rows: [copy.alone]))
             notices.say(Self.filedWords(verb), undo: Undoable(Words.filing(verb).undo, filed.undoGroup))
-            left(.took(undoable: filed.undoGroup != nil))
+            left(.took(undoGroup: filed.undoGroup))
         } catch {
             filing.remove(copy)
             left(.refused)

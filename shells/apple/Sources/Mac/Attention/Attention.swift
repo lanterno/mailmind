@@ -75,9 +75,9 @@ extension LeftOut {
 }
 
 /// How the server answered a verb that took mail off the place shown at a person's click, before it had: it took it,
-/// and whether Undo can bring it back, or it refused, and the mail comes back.
+/// under the group an Undo takes back where one can, or it refused, and the mail comes back.
 enum ServerSaid: Equatable, Sendable {
-    case took(undoable: Bool)
+    case took(undoGroup: String?)
     case refused
 }
 
@@ -190,7 +190,7 @@ final class AttentionModel {
         do {
             let done = try await routes.run(command(names))
             notices.say(said(done, copies.count) + Words.gone(done), undo: Undoable(undo, done.undoGroup))
-            settle?(.took(undoable: done.undoGroup != nil))
+            settle?(.took(undoGroup: done.undoGroup))
         } catch {
             notices.say(ReadOnlyWords.said(error, else: fail(DeskRefusal.message(error))), refused: true)
             settle?(.refused)

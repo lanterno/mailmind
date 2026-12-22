@@ -22,6 +22,12 @@ export function takeOffer(): Offer | null {
   return was;
 }
 
+// There is nothing left to undo of `group`: it is offered no more, nor once what is still being answered has been.
+export function withdrawOffer(group: string) {
+  if (next.offer?.group === group) next = { ...next, offer: null };
+  if (offered?.group === group) takeOffer();
+}
+
 // The verbs an Undo could take back that are still being answered, how many have been asked, and whether the last of them was
 // refused. `next` is what is offered once all have been: the newest done, by its turn, else what stood before the first.
 let unanswered = 0, asked = 0, refusedLast = false;

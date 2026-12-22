@@ -114,7 +114,7 @@ extension Mailbox {
             let took = try await calls.run(command)
             say(rows.count > 1 ? Words.rows(done, rows.count, took, to: label) : Words.filed(done, took, to: label),
                 undo: Undoable(undo, took.undoGroup))
-            went(gone, undoable: took.undoGroup != nil)
+            went(gone, undoGroup: took.undoGroup)
             return true
         } catch {
             let (text, detail) = couldnt(error)
@@ -173,7 +173,7 @@ extension Mailbox {
     func undo() {
         if isAnswering {
             Task { if await !allAnswered() { undo() } }
-        } else if let undoManager, undoManager.canUndo, undoManager.undoActionName == offered.last?.name {
+        } else if let undoManager, undoManager.canUndo, undoManager.undoActionName == offered.last?.undo.name {
             undoManager.undo()
         } else {
             let standing = toast?.undo
@@ -188,9 +188,9 @@ extension Mailbox {
     func undoNow(_ undo: Undoable? = nil) async {
         guard let calls else { return }
         dismissToast()
-        let back = reopens, window = reopensWindow, before = offers
-        reopens = nil
-        reopensWindow = nil
+        // Another window's Edit ▸ Undo may hold one that isn't the last thing done.
+        let back = undo == nil || undo?.group == reopens?.group ? reopens : nil, before = offers
+        if back != nil { reopens = nil }
         let answer = await calls.takeBack(undo, again: "press ⌘Z to try again"), isLast = offers == before
         // What was said meanwhile stands: a mail server's refusal, as nothing else says why its message is back, and an
         // Undo of what was done since.
@@ -200,14 +200,13 @@ extension Mailbox {
         }
         readAgain()
         if answer.undone { afterUndo?() }
-        guard isLast else { return }
+        guard isLast, let back else { return }
         if answer.undone {
-            if let back { reopen(back) }
-            if let window { reopenWindow(window) }
+            if let message = back.message { reopen(message) }
+            if let window = back.window { reopenWindow(window) }
         } else if answer.stays {
             // Nothing of it went back, so nor has what it opens again.
             reopens = back
-            reopensWindow = window
         }
     }
 
@@ -295,8 +294,6 @@ extension Mailbox {
         let after = nextOpen(leaving: leaving)
         let gone = Departure(copies: copies, left: after == nil ? nil : app?.selection.copy, to: after.flatMap { $0 },
                              windows: windowsShowing(shown), list: app?.list, lane: lane)
-        // Whether it can be undone isn't known yet: what its Undo opens again is kept once the server says (`went`).
-        reopenable = false
         verbAsked()
         gone.list?.leave(leaving)
         gone.lane?.leave(leaving)
@@ -304,15 +301,14 @@ extension Mailbox {
         return gone
     }
 
-    /// The server took what left: an Undo opens again the message the pane moved on from, and the last window that
-    /// closed. The list read again after this is the server's own, and so is the gate that showed one of them.
-    func went(_ gone: Departure, undoable: Bool) {
+    /// The server took what left, and said it can be taken back under `undoGroup`: that Undo opens again what closed.
+    /// The list read again after this is the server's own, and so is the gate that showed one of them.
+    func went(_ gone: Departure, undoGroup: String?) {
         verbAnswered(refused: false)
         settle(gone)
         taken?(gone.copies)
-        guard undoable else { return }
-        if let left = gone.left { reopens = left }
-        if let window = gone.windows.last { reopensWindow = window }
+        guard let undoGroup, !undosGone.names(undoGroup) else { return }
+        reopens = Reopening(group: undoGroup, message: gone.left, window: gone.windows.last)
     }
 
     /// The server took none of what left: the list read again after this brings the rows back, the pane opens the
@@ -389,7 +385,7 @@ extension Mailbox {
         let gone = depart(copies)
         return { [weak self] said in
             switch said {
-            case .took(let undoable): self?.went(gone, undoable: undoable)
+            case .took(let undoGroup): self?.went(gone, undoGroup: undoGroup)
             case .refused: self?.comeBack(gone)
             }
         }
@@ -400,13 +396,11 @@ extension Mailbox {
         app?.list?.positions(of: copies).isEmpty == false || lane?.hits.contains { copies.contains(MailCopy($0)) } == true
     }
 
-    /// Open what comes next, chosen as a click on its row chooses it, or close the message. Where what moved it on
-    /// can be undone, its Undo opens the message that left again (`undoNow`). With the message open staying, the rows
-    /// that left lose their marks.
+    /// Open what comes next, chosen as a click on its row chooses it, or close the message. With the message open
+    /// staying, the rows that left lose their marks.
     private func moveOn(_ after: MailCopy??, leaving: [MailCopy], shown: Set<MailCopy>) {
         sentAway(leaving, shown: shown)
         guard let after else { return unmark(Set(leaving)) }
-        if reopenable, let left = app?.selection.copy { reopens = left }
         // The message in the pane left on its own (the pane's bar) while other rows stay marked: they keep their
         // marks, and what comes next opens beside them.
         let gone = Set(leaving)

@@ -25,6 +25,7 @@ final class MobileMailbox {
     /// Why something a person asked for didn't happen, in an alert.
     var issue: String?
     @ObservationIgnored private var calls: (any CoreCalls)?
+    @ObservationIgnored private var undosGone = UndosGone()
 
     /// The place whose list is wanted: a search while something is typed, else the one chosen.
     var wanted: Place {
@@ -64,11 +65,12 @@ final class MobileMailbox {
         if let open = selection.copy, !accounts.contains(open.account) { selection.copy = nil }
     }
 
-    /// What `event` says: that the list may have changed, and that a mail server refused a change answered before,
-    /// whose message the list then brings back. A stream opened again begins with its `hello`, and tells nothing of
-    /// what changed while there was none.
+    /// What `event` says: that the list may have changed, that a mail server refused a change answered before, whose
+    /// message the list then brings back, and that nothing is left for the notice's Undo. A stream opened again begins
+    /// with its `hello`, and tells nothing of what changed while there was none.
     func heard(_ event: CoreEvent) {
         if let refused = MobileNotice.heard(event) { notice = refused }
+        if let group = undosGone.heard(event), notice?.undo?.group == group { notice?.undo = nil }
         if event.name == "hello" { list?.refresh() } else { list?.heard(event) }
     }
 
@@ -117,7 +119,7 @@ final class MobileMailbox {
             let took = try await calls.run(command)
             notice = MobileNotice(Words.filed(done, took, to: folder),
                                   subject: row.subject.isEmpty ? String(localized: "No subject") : row.subject,
-                                  undo: Undoable(undo, took.undoGroup))
+                                  undo: undosGone.left(of: Undoable(undo, took.undoGroup)))
         } catch {
             // Back where it was, unless another message was opened meanwhile.
             if wasOpen, selection.copy == nil { selection.copy = copy }

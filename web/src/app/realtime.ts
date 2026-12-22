@@ -8,7 +8,7 @@ import type { GetAnswers } from "../lib/api/types";
 import { onNewMail, onSnoozeWake } from "../features/assistant/NewMail";
 import { onDraftReady } from "../features/compose/draftAhead";
 import { givenBackWords } from "../features/compose/tray";
-import { givenBack } from "../features/mailbox/actions";
+import { givenBack, undoGone } from "../features/mailbox/actions";
 import { again as readAgain, listsChanged } from "../features/mailbox/data";
 import type { Held } from "../features/mailbox/listView";
 import { createStore } from "../lib/store";
@@ -119,6 +119,11 @@ export function useRealtime() {
       again("pending");
       const d = JSON.parse((e as MessageEvent<string>).data) as { given_back?: { op?: string; why?: string } };
       if (d.given_back) givenBack(givenBackWords(d.given_back));
+    });
+    // Nothing is left to take back of what the core did under a name, whichever client saw to it.
+    es.addEventListener("undo-gone", (e) => {
+      const { group } = JSON.parse((e as MessageEvent<string>).data) as { group: string };
+      undoGone(group);
     });
     es.addEventListener("tasks-changed", () => again("tasks"));
     es.addEventListener("draft-ready", (e) => onDraftReady((JSON.parse((e as MessageEvent<string>).data) as { key?: number }).key));

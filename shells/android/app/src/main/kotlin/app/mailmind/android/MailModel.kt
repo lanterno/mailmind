@@ -65,6 +65,8 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     /** The last thing done that can be taken back, in words that name it. One done since that cannot be leaves it. */
     var undoable by mutableStateOf<Undoable?>(null)
         private set
+    /** The undo groups with nothing left to take back, whichever app saw to it. */
+    private val undone = HashSet<String>() // an answer still to come may name one
 
     var snoozePresets by mutableStateOf<List<SnoozeChoice>>(emptyList())
         private set
@@ -177,6 +179,10 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
                     list.hear()
                     trayChanged()
                     data.optJSONObject("given_back")?.let { problem = givenBackWords(it) }
+                }
+                "undo-gone" -> {
+                    undone += data.string("group")
+                    offer(undoable)
                 }
                 "outbox", "draft-ready" -> trayChanged()
                 "resync" -> {
@@ -336,10 +342,11 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         inlineDocument = document
         summary = null
         reader = row to body
-        // The one message that was read, whatever its row stands for. It is asked once the reader has the row, which
-        // the list then holds in its place.
-        if (row.unread) mark(RowName(row.asCopy(), conversation = null), MailFlag.SEEN, on = true) {
-            problem = "The message opened, but could not be marked as read."
+        // The one message that was read, whatever its row stands for. It is said once the reader has the row, which the
+        // list then holds in its place. Nobody asked for the mark, so nothing is said where it is not made.
+        if (row.unread) {
+            val opened = RowName(row.asCopy(), conversation = null)
+            mark(opened, MailFlag.SEEN, on = true, Command.Opened(listOf(opened))) {}
         }
     }
 
@@ -534,7 +541,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
             val done = "${planDid(result.string("verb"))} ${result.optInt("count")}"
             val gone = result.optInt("gone")
             val group = result.string("undo_group")
-            if (group.isNotBlank()) undoable = Undoable(done, group)
+            if (group.isNotBlank()) offer(Undoable(done, group), undoable)
             notice = if (gone > 0) "$done. $gone had moved." else "$done."
         }
     }
@@ -687,10 +694,13 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /** The reader shows a mark at once, and takes it back where the core refuses it. The list shows the core's own. */
-    private fun mark(name: RowName, flag: MailFlag, on: Boolean, refused: (Throwable) -> Unit) {
+    private fun mark(
+        name: RowName, flag: MailFlag, on: Boolean, asked: Command = Command.Flag(flag, on, listOf(name)),
+        refused: (Throwable) -> Unit,
+    ) {
         showMark(name, flag, on)
         marking += 1
-        change(Command.Flag(flag, on, listOf(name)), refused = {
+        change(asked, refused = {
             marking -= 1
             showMark(name, flag, !on)
             refused(it)
@@ -730,13 +740,13 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         val before = undoable
         undoable = null
         change(command(rows.map(::named)), leaving = if (leaves) copies else emptyList(), refused = {
-            undoable = undoable ?: before
+            offer(undoable, before)
             problem = words(it)
         }) { done ->
             // A conversation's other messages went with its row, the one open or on its way perhaps among them.
             if (reader?.first?.asCopy() in done.filed) clearReader()
             coming?.gone?.addAll(done.filed)
-            undoable = done.undoable(did) ?: undoable ?: before
+            offer(done.undoable(did), undoable, before)
             // One message that left the list says enough by that.
             notice = done.words(did) ?: "$did.".takeUnless { leaves }
         }
@@ -798,6 +808,11 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         deleteSnippet(trigger)
         snippets()
     }) { snippets = it }
+
+    /** The first of these that has something left to take back is what Undo offers. */
+    private fun offer(vararg latestFirst: Undoable?) {
+        undoable = latestFirst.firstOrNull { it != null && it.group !in undone }
+    }
 
     /** Take back the last thing done that can be. */
     fun undo() {
